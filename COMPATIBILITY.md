@@ -9,7 +9,8 @@ DOCTYPE, CDATA · ✅ Elementos vacíos (13 del estándar) · ✅ RAWTEXT
 numéricas dec/hex · ✅ html/head/body implícitos y explícitos · ✅ Cierre
 automático (p, li, dt/dd, td/th/tr, tbody/thead/tfoot, h1-h6, a) · ✅ Foster
 parenting de texto en tablas · ✅ Contenido extranjero SVG con capitalización y
-self-closing · ✅ Recuperación de malformados (end tags sueltos, sin cerrar) ·
+self-closing · ✅ Ajuste de nombres SVG del estándar (linearGradient, clipPath,
+viewBox, gradientUnits… — §13.2.6.2) · ✅ Recuperación de malformados (end tags sueltos, sin cerrar) ·
 🟡 Adoption agency completa (misnested formatting) — recuperación simple
 ❌ Plantillas/template contents · ❌ Errores con línea/columna exacta
 
@@ -48,7 +49,8 @@ Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :checked
 ## Cascada y valores
 ✅ Origen UA/autor/inline · ✅ Importancia · ✅ Especificidad (a,b,c con :not/:is)
 · ✅ Orden de aparición · ✅ Herencia selectiva · ✅ Valores iniciales (UA sheet
-tipo Chrome) · ✅ Variables CSS con var() y fallback · ✅ Shorthands: margin,
+tipo Chrome) · ✅ Variables CSS (incl. dentro de calc()) · ✅ Shorthand `background` multicapa
+con gradientes anidados (rgba/calc dentro del gradiente, paréntesis balanceados) con var() y fallback · ✅ Shorthands: margin,
 padding, inset, border*, radius, overflow, gap, flex, flex-flow, place-*,
 text-decoration, font, background, transition, animation, outline, list-style,
 grid-area/row/column, margin/padding-block/inline, inset-block/inline · ✅
@@ -146,3 +148,20 @@ viewBox + preserveAspectRatio (meet/slice) · ✅ stroke dash/cap/join, opacity 
 ✅ @font-face con fuentes locales (mismos archivos que la referencia) · ✅
 favicon/manifest se ignoran silenciosamente · 🟡 Recursos remotos CORS (fetch
 simple sin modo CORS explícito) · ❌ srcset, preload/prefetch
+
+## Animaciones y transiciones (nuevo)
+✅ @keyframes con fill-mode (backwards/forwards/both) — las animaciones
+terminadas conservan su efecto y **no se reinician** aunque el estilo se
+recalcule · ✅ iteration-count/direction (alternate, reverse, alternate-reverse)
+· ✅ play-state paused · ✅ Transiciones CSS (property/duration/delay/timing)
+con detección valor-viejo→valor-nuevo tras la recascada · ✅ Interpolación de
+colores, longitudes, transform (matrix), opacity · ✅ Optimización: las
+propiedades paint-only (transform/opacity/colores/sombras) no provocan
+re-layout; capas blur y sombras cacheadas por versión de estilos.
+
+## Interacción (nuevo)
+✅ Hit-test que ignora `visibility: hidden` y `display: none` · ✅
+`Element.click()` conforme a DOM §2.4 (click sintético en el propio elemento,
+sin hit-test) · ✅ keydown/keyup burbujean hasta el documento (Esc cierra
+modal, "/" enfoca búsqueda) · ✅ Sticky offsets coherentes al scroll antes del
+paint.

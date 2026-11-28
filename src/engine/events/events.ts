@@ -197,6 +197,10 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
 }
 
 function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx): HitResult | null {
+  // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
+  // con visibility visible SÍ, pero este motor no los separa aún)
+  if (box.style && box.style.get('visibility') === 'hidden') return null;
+  if (box.display === 'none') return null;
   const isFixed = box.positioned === 'fixed';
   // scroll acumulado de contenedores interiores
   let offX = 0, offY = 0;

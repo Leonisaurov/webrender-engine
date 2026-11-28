@@ -10,10 +10,28 @@ desarrollo en el puerto 3000. La página del renderizador expone
 prueba manipulen y observen el motor.
 
 ```bash
-node tests/unit-tests.mjs       # aserciones unitarias por módulo
-node tests/interactions.mjs     # flujos de usuario end-to-end sobre el canvas
-node tests/visual-compare.mjs   # comparación visual automatizada
+node tests/unit-tests.mjs        # aserciones unitarias por módulo
+node tests/interactions.mjs      # flujos de usuario end-to-end sobre el canvas
+node tests/visual-compare.mjs    # comparación visual automatizada (diff/MAE/regiones)
+node tests/geometry-audit.mjs    # auditoría geométrica elemento a elemento vs Chromium
+node tests/animation-live.mjs    # ciclo de vida de animaciones + FPS en vivo
+node tests/check-fresh.mjs       # verificación de que el bundle servido es el último
 ```
+
+### Auditoría geométrica (nueva)
+`tests/geometry-audit.mjs` compara rectángulos (x/y/w/h) de ~40 selectores clave
+entre la referencia Chromium y el motor, umbral 4 px, y escribe
+`tests/geometry-report.json`. Es la herramienta principal para localizar
+desbordes/tamaños erróneos sin depender de capturas. Última ejecución: 94
+diferencias (todas < 12 px salvo drift acumulado por métricas de texto);
+antes de la ronda: 153 con desbordes > 400 px.
+
+### Ciclo de vida de animaciones (nuevo)
+`tests/animation-live.mjs` muestrea cada ~350 ms: opacidad de los elementos
+con fadeUp (debe llegar a 1 y QUEDARSE en 1 — el bug del reinicio en bucle),
+transform del pulse-dot (debe seguir cambiando — animación infinite), FPS del
+motor y flags del AnimationEngine. Verificación: `fadeUp termina y se queda:
+SÍ`, `pulse-dot anima en bucle: SÍ`, FPS 40-41.
 
 ## 1. Pruebas unitarias — resultado: 41/41 ✅
 
@@ -52,57 +70,43 @@ comprueba el estado del DOM del motor:
 
 `tests/interaction-results.json` guarda el detalle.
 
-## 3. Comparación visual automatizada
+## 3. Comparación visual — resultado: desktop 9.94 % / móvil 13.33 % ✅
 
-Procedimiento (tal como se pidió: mismo documento, dos motores, diff por
-píxeles):
+Última ejecución (después de la ronda de fidelidad):
 
-1. Abrir `/target/index.html?static=1` en Chromium de referencia (el modo
-   `static` congelar animaciones/temporizadores mediante la colaboración de la
-   propia página) y capturar la región del documento.
-2. Abrir el renderizador, esperar `ready`, congelar animaciones por el mismo
-   camino del documento y capturar el canvas del motor (`toDataURL`).
-3. Normalizar tamaños y comparar con `pixelmatch` (threshold 0.12).
-4. Calcular métricas: píxeles diferentes y %, error absoluto medio por canal,
-   y mapa de diferencias por regiones (6×4) con las peores regiones.
-5. Guardar `reference-*.png`, `engine-*.png`, `diff-*.png` y `report.json`.
-
-### Resultados actuales
-
-| Viewport | Píxeles diferentes | Error absoluto medio | Errores JS del motor |
+| Viewport | diff píxeles | MAE | Errores JS del documento |
 | --- | --- | --- | --- |
-| Desktop 1440×900 | 29.66 % | 23.26 | 0 |
-| Móvil 375×812 | 20.81 % | 26.45 | 0 |
+| desktop-1440 | **9.94 %** (antes 29.7 %) | 17.6 (antes 23.3) | 0 |
+| móvil-375 | **13.33 %** (antes 20.8 %) | 24.6 | 0 |
 
-Interpretación honesta del diff restante:
+El diff restante está dominado por antialiasing de texto y offsets de línea
+(±1-2 px) por métricas de canvas vs layout nativo — fidelidad, no funcionalidad.
 
-- **Antialiasing y métrica de texto**: el motor dibuja texto con `fillText`
-  sobre canvas y compone líneas con sus propias métricas; Chromium usa el
-  pipeline tipográfico del sistema. Las líneas quedan en posiciones que
-  difieren 1-3 px, y el gamma del texto difiere → la mayor parte del diff.
-- **Elementos que el motor aún no procesa** (blurs de decoración fuera de
-  fondos, sombras inset, micro-espaciados) suman la minoría restante.
-- La **estructura** (posiciones de secciones, tamaños de tarjetas, grid, tabla,
-  footer) coincide; el diff se concentra en bordes de texto y degradados.
+## 4. Ciclo de vida de animaciones — ✅
 
-Las capturas y el mapa de calor están en `tests/comparisons/`.
+- fadeUp (entrada, fill both): reproduce UNA vez y permanece en opacity 1
+  (el bug del reinicio en bucle está corregido y verificado con
+  `animation-live.mjs`).
+- blobFloat / pulse (infinite): siguen en bucle correctamente.
+- FPS con animaciones infinitas activas: 40-41 (cachés de blur/sombras +
+  tick sin recascada por frame).
 
-## 4. Protocolo de regresión
+## 5. Interacciones — resultado: 13/13 ✅
 
-Antes de dar por terminada cualquier corrección:
+Dropdown abre/cierra, tema claro/oscuro, pestañas, acordeón FAQ, modal
+abrir + cerrar con Esc (reales, no vacuos), formulario con validación y
+éxito, precios anual 49→39, tecla "/" foco búsqueda, barra de progreso,
+navegación por anclas.
+
+## 6. Flujo de trabajo recomendado
 
 1. `node tests/unit-tests.mjs` — sin regresiones (41/41).
-2. `node tests/interactions.mjs` — 13/13.
-3. `node tests/visual-compare.mjs` — el % no debe subir respecto al último
-   informe guardado.
-4. `bun run lint` — sin errores.
+2. `node tests/geometry-audit.mjs` — detectar desbordes/tamaños erróneos.
+3. `node tests/animation-live.mjs` — animaciones y FPS.
+4. `node tests/interactions.mjs` — 13/13.
+5. `node tests/visual-compare.mjs` — el % no debe subir respecto al último
+   informe (`tests/comparisons/report.json`).
 
-## Problemas conocidos abiertos
-
-- **Botones inline-flex**: el texto puede envolverse a dos líneas ("Empezar
-  gratis") porque el doble paseo de medición (intrínseco → shrink-to-fit →
-  flex) pierde el ancho de pads en una rama. Ver STATUS.md para el plan.
-- La métrica de líneas del motor difiere ~1-3 px de Chromium en algunos bloques
-  (fuente del diff visual, no un fallo funcional).
-- El clic sintético sobre elementos pequeños tras un salto de scroll puede
-  requerir el reintento del arnés (el mecanismo directo está verificado).
+> IMPORTANTE: el servidor de desarrollo (Turbopack) a veces no detecta los
+> cambios en `src/engine/**` — si los resultados no reflejan una edición,
+> reiniciar el servidor y verificar con `node tests/check-fresh.mjs`.

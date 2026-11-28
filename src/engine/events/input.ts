@@ -149,7 +149,7 @@ export class InputController {
       const ev = new EngineEvent('keydown', {
         key: e.key, code: e.code, repeat: e.repeat,
         altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
-        cancelable: true,
+        bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       const notPrevented = focused ? dispatchEvent(focused, ev) : true;
@@ -176,6 +176,7 @@ export class InputController {
       const ev = new EngineEvent('keyup', {
         key: e.key, code: e.code,
         altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
+        bubbles: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       if (focused) dispatchEvent(focused, ev);
@@ -443,29 +444,19 @@ export class InputController {
 
   /** Sintetiza un clic completo sobre un elemento (usado por Element.click()). */
   synthesizeClick(el: Element) {
-    const box = (el as any)._primaryBox as Box | undefined;
-    if (!box) {
-      const ev = new EngineEvent('click', { bubbles: true });
-      dispatchEvent(el, ev);
-      return;
-    }
-    const x = box.x + box.width / 2;
-    const y = box.y + Math.min(box.height / 2, 20);
-    const root = this.engine.rootBox;
-    if (!root) return;
-    const scroll = this.engine.rootScroll;
-    const hit = hitTest(root, x + scroll.x, y + scroll.y, x, y, scroll.x, scroll.y);
-    const target = hit?.element ?? el;
-    this.downElement = target;
-    this.downPoint = { x, y: y - scroll.y };
-    this.setActiveChain(target, true);
-    if (isFocusable(target)) this.engine.requestFocus(target);
-    dispatchEvent(target, new EngineEvent('mousedown', { clientX: x - scroll.x, clientY: y - scroll.y, pageX: x, pageY: y }));
-    dispatchEvent(target, new EngineEvent('mouseup', { clientX: x - scroll.x, clientY: y - scroll.y, pageX: x, pageY: y }));
-    const clickEv = new EngineEvent('click', { clientX: x - scroll.x, clientY: y - scroll.y, pageX: x, pageY: y, detail: 1 });
-    const notPrevented = dispatchEvent(target, clickEv);
-    this.setActiveChain(target, false);
-    if (notPrevented) this.defaultClickAction(target, { clientX: x - scroll.x, clientY: y - scroll.y, docX: x, docY: y });
+    // Element.click() (DOM §2.4): evento click sintético EN el propio elemento,
+    // SIN hit-test de por medio (el hit-test solo aplica a clicks de puntero)
+    const x = 0, y = 0;
+    this.downElement = el;
+    this.downPoint = { x, y };
+    this.setActiveChain(el, true);
+    if (isFocusable(el)) this.engine.requestFocus(el);
+    dispatchEvent(el, new EngineEvent('mousedown', { bubbles: true, clientX: x, clientY: y }));
+    dispatchEvent(el, new EngineEvent('mouseup', { bubbles: true, clientX: x, clientY: y }));
+    const clickEv = new EngineEvent('click', { bubbles: true, clientX: x, clientY: y, detail: 1 });
+    const notPrevented = dispatchEvent(el, clickEv);
+    this.setActiveChain(el, false);
+    if (notPrevented) this.defaultClickAction(el, { clientX: x, clientY: y, docX: x, docY: y });
     this.engine.requestPaint();
   }
 

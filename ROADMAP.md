@@ -1,5 +1,26 @@
 # ROADMAP — Etapas y objetivos
 
+## Actualización de esta ronda (fidelidad + optimización)
+
+Corregidos y verificados: reinicio en bucle de animaciones ( ciclo de vida con
+estado finished + fill), tick sin recascada por frame + cachés de blur/sombras
+(FPS 4→40), colapso de espacios entre elementos inline, medición de botones
+(hoja UA `white-space: pre`), bases flex border-box consistentes (solapes y
+desbordes), spans de grid, estirado de items grid, calc() con operador `-`
+(tokenizer), shorthand `background` multicapa con paréntesis anidados,
+ajuste de nombres SVG (linearGradient/viewBox), blur de capa completa,
+hit-test de `visibility: hidden`, `Element.click()` sin hit-test, bubbling de
+teclado. Resultados: 41/41 unitarias, 13/13 interacciones, diff visual
+desktop 29.7→9.94 % / móvil 20.8→13.3 %, FPS 40-41.
+
+Prioridades siguientes (por impacto):
+1. Compositor por capas / dirty-rect → 60 fps con animaciones.
+2. Half-leading por fragmento (line-height heredado por item) para cerrar el
+   drift vertical residual de ±10-30 px en secciones profundas.
+3. Más documentos de prueba reales (tablas complejas, formularios largos,
+   otros temas oscuros).
+
+
 Estado al cierre de esta sesión: **etapas 1-6 con recorrido completo y verificación
 automatizada** (41/41 unitarias, 13/13 interacciones, comparación visual con 0
 errores de JS). El motor renderiza el documento objetivo completo y responde a

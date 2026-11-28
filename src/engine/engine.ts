@@ -687,6 +687,9 @@ export class RenderEngine {
       this.rootScroll.x = nx;
       this.rootScroll.y = ny;
       this.dirtyPaint = true;
+      // mantener los desplazamientos sticky coherentes con el scroll ANTES de
+      // cualquier hit-test/paint (si no, los boxes sticky quedan viejos)
+      this.computeSticky();
       this.dispatchScrollEvent(this.document?.documentElement ?? null);
     }
   }

@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-11-28T19:11:59.478Z",
+  "fecha": "2026-11-28T20:17:05.848Z",
   "total": 13,
-  "passed": 11,
+  "passed": 13,
   "results": [
     {
       "name": "dropdown: clic abre el panel",
@@ -30,7 +30,7 @@
     },
     {
       "name": "modal: se abre con el botón",
-      "ok": false,
+      "ok": true,
       "info": ""
     },
     {
@@ -50,8 +50,8 @@
     },
     {
       "name": "precios: toggle anual actualiza",
-      "ok": false,
-      "info": "49→49"
+      "ok": true,
+      "info": "49→39"
     },
     {
       "name": "teclado: \"/\" enfoca la búsqueda",
