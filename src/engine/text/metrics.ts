@@ -121,8 +121,25 @@ export interface Word {
   breakAfter: boolean;
 }
 
-/** Divide un texto en palabras medibles según white-space. */
+/** Divide un texto en palabras medibles según white-space.
+ *  Con caché: la segmentación depende solo de (texto, fuente, white-space) —
+ *  nunca del ancho disponible — así los re-layouts reutilizan las palabras
+ *  (y sus medidas) sin re-partir ni re-medir. Los Word son inmutables durante
+ *  layoutLines (solo se leen), así que compartir objetos es seguro. */
+const segmentCache = new Map<string, Word[]>();
+
 export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
+  const ls = style.letterSpacing ?? 0;
+  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${ls}|${text}`;
+  const hit = segmentCache.get(key);
+  if (hit) return hit;
+  const words = segmentTextUncached(text, style, mode);
+  if (segmentCache.size > 6000) segmentCache.clear();
+  segmentCache.set(key, words);
+  return words;
+}
+
+function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
   const words: Word[] = [];
   const pushWord = (t: string, spaceBefore: number, breakAfter: boolean) => {
     if (t === '') {
@@ -165,6 +182,10 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
       // espacio final del fragmento: queda pendiente para el siguiente
       words[words.length - 1].spaceAfter = spaceBefore;
       words[words.length - 1].breakAfter = true;
+    } else if (spaceBefore > 0) {
+      // fragmento SOLO de espacios (p. ej. un ' ' entre <a> y <a>): el espacio
+      // debe sobrevivir como palabra pseudo-vacía para fusionarse entre cajas
+      words.push({ text: '', width: 0, spaceBefore, spaceAfter: spaceBefore, breakAfter: true });
     }
     return words;
   }
@@ -187,6 +208,9 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
         if (words.length > 0) {
           words[words.length - 1].spaceAfter = spaceWidth;
           words[words.length - 1].breakAfter = true;
+        } else {
+          // fragmento SOLO de espacios (un ' ' entre dos inline): pseudo-palabra
+          words.push({ text: '', width: 0, spaceBefore: spaceWidth, spaceAfter: spaceWidth, breakAfter: true });
         }
       } else {
         pushWord(word, spaceWidth, true);
@@ -239,6 +263,8 @@ export interface LayoutItemInput {
   height?: number;
   baseline?: number;
   verticalAlign?: string;
+  /** desplazamiento de baseline vertical (sup/sub), px positivos = subir */
+  baselineShift?: number;
   decoration?: string;
   _box?: any;
 }
@@ -267,8 +293,15 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
   const flushLine = () => {
     if (current.length === 0 && !forceBreak) return;
     // 1) Ajustar ascent/descent por line-height de cada item (half-leading,
-    //    puede ser NEGATIVO: line-height fija la altura de línea exacta)
+    //    puede ser NEGATIVO: line-height fija la altura de línea exacta).
+    //    El baselineShift (sup/sub) sube/baja el glifo manteniendo la altura.
     for (const it of current) {
+      const shift = (it as any).baselineShift ?? 0;
+      if (shift && it.kind === 'text') {
+        it.ascent += shift;
+        it.descent -= shift;
+        if (it.descent < 1) it.descent = 1;
+      }
       const lh = opts.lineHeightPx(it);
       const itemH = it.ascent + it.descent;
       const extra = lh - itemH;
@@ -338,6 +371,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         style,
         element: (item as any).element,
         decoration: (item as any).decoration,
+        baselineShift: (item as any).baselineShift ?? 0,
         x: x + spacePlaced,
         ascent: fm.ascent,
         descent: fm.descent,

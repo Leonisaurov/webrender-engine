@@ -8,6 +8,28 @@ import { Box } from './box';
 import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins } from './layout';
 
 export function createTableLayout(engine: LayoutEngine) {
+  // cellpadding= en la tabla ancestro: padding por defecto de las celdas
+  // (HTML §14.3.2). Pierde frente a un padding CSS explícito en la celda.
+  const cellPaddingFromAttr = (cellEl: Element): number | null => {
+    let p: Element | null = cellEl.parentElement;
+    while (p) {
+      if (p.tagName === 'table') {
+        const cp = p.getAttribute('cellpadding');
+        return cp && NUM_RE.test(cp) ? parseInt(cp, 10) : null;
+      }
+      p = p.parentElement;
+    }
+    return null;
+  };
+  const NUM_RE = /^\d+$/;
+  const cellPadsFor = (cellEl: Element, cellStyle: ComputedStyle, containerW: number | undefined): number[] => {
+    const attr = cellPaddingFromAttr(cellEl);
+    if (attr !== null && !cellStyle.has('padding-top') && !cellStyle.has('padding-left')) {
+      return [attr, attr, attr, attr];
+    }
+    return engine.resolveSideLengths(cellStyle, 'padding', containerW);
+  };
+
   return function layoutTable(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = new Box(el, cs);
     box.x = absX;
@@ -89,7 +111,7 @@ export function createTableLayout(engine: LayoutEngine) {
       let c = 0;
       for (const cell of row.cells) {
         const cellBorders = engine.readBorders(cell.style, undefined);
-        const cellPads = engine.resolveSideLengths(cell.style, 'padding', undefined);
+        const cellPads = cellPadsFor(cell.el, cell.style, undefined);
         const cellPadW = cellPads[1] + cellPads[3];
         const cellBorderW = cellBorders[1].width + cellBorders[3].width;
         const iw = engine.measureIntrinsicWidth(cell.el) + cellPadW + cellBorderW;
@@ -136,7 +158,7 @@ export function createTableLayout(engine: LayoutEngine) {
         const cellX = cellOffsetsX[c] ?? 0;
         const cellStyle = cell.style;
         const cellBorders = engine.readBorders(cellStyle, cellW);
-        const cellPads = engine.resolveSideLengths(cellStyle, 'padding', cellW);
+        const cellPads = cellPadsFor(cell.el, cellStyle, cellW);
         const cellPadW = cellPads[1] + cellPads[3];
         const cellBorderW = cellBorders[1].width + cellBorders[3].width;
         const innerW = Math.max(0, cellW - cellPadW - cellBorderW);

@@ -1,0 +1,94 @@
+[
+ {
+  "site": "example",
+  "engine": {
+   "ready": true,
+   "docH": 900,
+   "boxes": 8,
+   "texts": 0,
+   "links": 0,
+   "imgs": 0,
+   "tables": 0,
+   "h1": 0,
+   "rootW": 1440,
+   "docW": 1440,
+   "consoleErrors": 0,
+   "errorSample": []
+  },
+  "ref": {
+   "url": "http://localhost:3000/target-sites/example.html"
+  },
+  "diffPct": 0.87
+ },
+ {
+  "site": "cern",
+  "engine": {
+   "ready": true,
+   "docH": 900,
+   "boxes": 51,
+   "texts": 0,
+   "links": 25,
+   "imgs": 0,
+   "tables": 0,
+   "h1": 1,
+   "rootW": 1440,
+   "docW": 1440,
+   "consoleErrors": 0,
+   "errorSample": []
+  },
+  "ref": {
+   "url": "http://localhost:3000/target-sites/cern.html"
+  },
+  "diffPct": 4.63
+ },
+ {
+  "site": "hn",
+  "engine": {
+   "ready": true,
+   "docH": 1145.03,
+   "boxes": 781,
+   "texts": 0,
+   "links": 199,
+   "imgs": 2,
+   "tables": 4,
+   "h1": 0,
+   "rootW": 1440,
+   "docW": 1440,
+   "consoleErrors": 2,
+   "errorSample": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  },
+  "ref": {
+   "url": "http://localhost:3000/target-sites/hn.html"
+  },
+  "diffPct": 8.54
+ },
+ {
+  "site": "wiki",
+  "engine": {
+   "ready": true,
+   "docH": 8209.251999999999,
+   "boxes": 3070,
+   "texts": 0,
+   "links": 980,
+   "imgs": 6,
+   "tables": 21,
+   "h1": 0,
+   "rootW": 1440,
+   "docW": 1440,
+   "consoleErrors": 4,
+   "errorSample": [
+    "Access to image at 'http://upload.wikimedia.org/wikipedia/commons/d/d6/Lock-gray-alt-2.svg' from origin 'http://localhost:3000' has been blocked by CORS policy:",
+    "Failed to load resource: net::ERR_FAILED",
+    "Access to image at 'http://upload.wikimedia.org/wikipedia/commons/6/65/Lock-green.svg' from origin 'http://localhost:3000' has been blocked by CORS policy: No '",
+    "Failed to load resource: net::ERR_FAILED"
+   ]
+  },
+  "ref": {
+   "url": "http://localhost:3000/target-sites/wiki.html"
+  },
+  "diffPct": 13.73
+ }
+]

@@ -1,0 +1,33 @@
+/* Estilo base para la copia REST de Wikipedia (sin CSS propio).
+   Imita el look esencial de Vector 2022 para probar tablas, listas,
+   infoboxes y tipografía real. */
+body { margin: 0; font-family: sans-serif; font-size: 14px; line-height: 1.6; color: #202122; background: #fff; }
+.content { margin: 0 auto; padding: 16px; max-width: 960px; }
+h1 { font-size: 1.8em; border-bottom: 1px solid #a2a9b1; padding-bottom: 4px; font-weight: normal; }
+h2 { font-size: 1.5em; border-bottom: 1px solid #a2a9b1; padding-bottom: 3px; margin-top: 1.2em; font-weight: normal; }
+h3 { font-size: 1.2em; font-weight: bold; margin-top: 1em; }
+p { margin: 0.5em 0; }
+a { color: #3366cc; text-decoration: none; }
+a.new { color: #d33; }
+ul, ol { margin: 0.3em 0 0 1.6em; }
+table { border-collapse: collapse; background: #f8f9fa; margin: 0.8em 0; font-size: 0.95em; }
+table.wikitable > * > tr > th, table.wikitable > * > tr > td { border: 1px solid #a2a9b1; padding: 4px 8px; }
+table.wikitable > * > tr > th { background: #eaecf0; }
+table.infobox { float: right; clear: right; width: 300px; border: 1px solid #a2a9b1; background: #f8f9fa; margin: 0 0 1em 1em; padding: 4px; font-size: 0.9em; }
+table.infobox th { text-align: left; vertical-align: top; padding: 2px 6px; }
+table.infobox td { padding: 2px 6px; vertical-align: top; }
+caption { font-weight: bold; padding: 4px; }
+th[scope="col"] { background: #eaecf0; }
+img { max-width: 100%; }
+figure { margin: 0.8em 0; }
+figcaption { font-size: 0.85em; color: #54595d; padding: 4px 2px; }
+sup.reference { font-size: 0.75em; }
+.mw-editsection { display: none; }
+.navbox { display: none; }
+.mbox-small, .ambox { border: 1px solid #a2a9b1; background: #fef6e7; padding: 6px 10px; margin: 0.6em 0; font-size: 0.9em; }
+.toc { display: inline-block; border: 1px solid #a2a9b1; background: #f8f9fa; padding: 10px 16px; margin: 0.8em 0; }
+blockquote { border-left: 3px solid #c8ccd1; margin: 0.6em 0 0.6em 1.6em; padding-left: 10px; }
+dl { margin: 0.6em 0; }
+dd { margin-left: 1.6em; }
+hr { border: 0; border-top: 1px solid #a2a9b1; margin: 1em 0; }
+.hatnote { font-style: italic; padding-left: 1.6em; color: #54595d; }

@@ -97,7 +97,10 @@ export function parseStylesheet(cssText: string, url: string | null = null): Sty
   }
 
   function parseMediaCondition(cond: string): MediaCondition {
-    const s = cond.trim().toLowerCase();
+    // normalizar whitespace: los @media reales suelen partirse en varias
+    // líneas (`only screen\nand (min-width...)`) y el split por ' and '
+    // literal fallaría con saltos de línea
+    const s = cond.trim().toLowerCase().replace(/\s+/g, ' ');
     if (!s) return { kind: 'always' };
     // Coma = OR
     const orParts = splitTop(s, ',');

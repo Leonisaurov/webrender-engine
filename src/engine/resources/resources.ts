@@ -31,6 +31,10 @@ export class ResourceLoader {
     }
   }
 
+  /** El RenderEngine inyecta: al asentarse una imagen hay que re-layoutar
+   * (el tamaño intrínseco cambió el flujo, como en un navegador real). */
+  onImageSettled: (() => void) | null = null;
+
   /** Carga una imagen; resuelve al terminar (o null si falla). */
   loadImage(url: string): Promise<HTMLImageElement | null> {
     if (this.imageCache.has(url)) {
@@ -40,14 +44,32 @@ export class ResourceLoader {
       return this.pendingImages.get(url)!;
     }
     const promise = new Promise<HTMLImageElement | null>((resolve) => {
+      const finish = (img: HTMLImageElement | null) => {
+        this.pendingImages.delete(url);
+        // el tamaño intrínseco ya está: el documento debe re-layoutarse
+        try { this.onImageSettled?.(); } catch { /* noop */ }
+        resolve(img);
+      };
       const img = new Image();
       img.onload = () => {
         this.imageCache.set(url, img);
-        resolve(img);
+        finish(img);
       };
       img.onerror = () => {
-        resolve(null);
+        // reintento sin crossOrigin (servidor sin CORS: la imagen se muestra,
+        // aunque contamine el canvas para exportación)
+        if ((img as any).__retried) { finish(null); return; }
+        (img as any).__retried = true;
+        const plain = new Image();
+        plain.onload = () => { this.imageCache.set(url, plain); finish(plain); };
+        plain.onerror = () => finish(null);
+        plain.src = url;
       };
+      // cross-origin: pedir CORS para poder exportar el canvas sin taint;
+      // mismo origen: no hace falta
+      if (/^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)) {
+        img.crossOrigin = 'anonymous';
+      }
       img.src = url;
     });
     this.pendingImages.set(url, promise);

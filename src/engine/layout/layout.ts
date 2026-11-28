@@ -44,6 +44,11 @@ export class LayoutEngine {
   rootFontSize = 16;
   layoutVersion = layoutVersionCounter++;
   private intrinsicCache = new Map<number, { version: number; width: number }>();
+  /** flujo inline por elemento, válido SOLO dentro de una pasada layoutDocument */
+  private flowItemsCache = new Map<Element, FlowItems>();
+  /** Autocuración: resuelve el estilo de un elemento sin computed (lo inyecta
+   * el RenderEngine; necesita el estilo del padre para la herencia). */
+  resolveMissingStyle: ((el: Element) => void) | null = null;
   private minContentCache = new Map<number, { version: number; width: number }>();
   onWarning: ((msg: string) => void) | null = null;
   document: Document | null = null;
@@ -76,7 +81,15 @@ export class LayoutEngine {
     this.document = doc;
     this.layoutVersion = layoutVersionCounter++;
     this.intrinsicCache.clear();
+    this.flowItemsCache.clear();
     this.rootAbsoluteBoxes = [];
+    // con la recascada acotada, los elementos NO recalculados conservan
+    // _absChildren de la pasada anterior: limpiar aquí evita duplicados
+    const clearAbs = (el: Element) => {
+      (el as any)._absChildren = undefined;
+      for (const c of el.children) clearAbs(c);
+    };
+    if (doc.documentElement) clearAbs(doc.documentElement);
     const htmlEl = doc.documentElement!;
     const htmlStyle = htmlEl._computedStyle!;
     const cb: ContainingBlock = {
@@ -104,6 +117,8 @@ export class LayoutEngine {
     const node = parseLengthValue(raw);
     if (!node) return null;
     if (node.type === 'keyword') return null;
+    // ruta rápida: px no necesita contexto (la mayoría absoluta de llamadas)
+    if (node.type === 'length' && node.unit === 'px') return node.num;
     const ctx = this.resCtx(cs, containerW, containerH);
     return resolveLength(node, ctx, axis);
   }
@@ -446,6 +461,11 @@ export class LayoutEngine {
   }
 
   flowItemsOf(el: Element): FlowItems {
+    // caché por pasada de layout: el DOM no cambia durante un layoutDocument;
+    // los elementos inline anidados se re-preguntan varias veces (probes de
+    // intrínsecos + buildItems) y este walk es la parte dominante del walk.
+    const cached = this.flowItemsCache.get(el);
+    if (cached) return cached;
     const items: FlowItems = {
       seq: [], inlineRun: [], blocks: [], absolute: [], hasBlocks: false,
     };
@@ -456,7 +476,16 @@ export class LayoutEngine {
     const stream: StreamEntry[] = [];
     if (pseudoBefore) stream.push({ el: pseudoBefore, pseudo: 'before' });
     for (const child of el.childNodes) {
-      if (child.nodeType === ELEMENT_NODE) stream.push({ el: child as Element });
+      if (child.nodeType === ELEMENT_NODE) {
+        const childEl = child as Element;
+        // AUTOCURACIÓN: si la recascada acotada no alcanzó a este elemento
+        // (carrera invalidación/frame), resolver su estilo aquí en vez de
+        // saltarlo (que colapsaría el layout del documento)
+        if (!childEl._computedStyle && this.resolveMissingStyle) {
+          this.resolveMissingStyle(childEl);
+        }
+        stream.push({ el: childEl });
+      }
       else if (child.nodeType === 3) stream.push({ textNode: child as Text });
     }
     if (pseudoAfter) stream.push({ el: pseudoAfter, pseudo: 'after' });
@@ -513,6 +542,7 @@ export class LayoutEngine {
       cursorX += measureText(applyTextTransform(text, parentStyle.textTransform), this.fontStyleOf(parentStyle));
     }
     flushInline();
+    this.flowItemsCache.set(el, items);
     return items;
   }
 
@@ -577,6 +607,11 @@ export class LayoutEngine {
           width: geom.width, height: geom.cbHeight,
           x: geom.x, y: childY, box: box, isInitial: false,
         }, geom.x, childY);
+        // <center>: -webkit-center también centra las CAJAS bloque hijas
+        if (parentCs.get('text-align') === '-aurora-center' && childBox.marginBoxW < geom.width - 1) {
+          const dx = (geom.width - childBox.marginBoxW) / 2;
+          if (dx > 0) this.shiftBox(childBox, dx, 0);
+        }
         (child.element as any)._primaryBox = childBox;
         box.children.push(childBox);
         cursorY = childY + childBox.marginBoxH;
@@ -630,7 +665,9 @@ export class LayoutEngine {
   }): number {
     const lineItems: LayoutItemInput[] = [];
 
-    const buildItems = (nodes: FlowInlineItem[], inheritedDecoration: string, inheritedEl: Element) => {
+    // shift acumulado de baseline (sup/sub anidados): el texto de un inline
+    // con vertical-align super/sub se dibuja desplazado sobre la línea
+    const buildItems = (nodes: FlowInlineItem[], inheritedDecoration: string, inheritedEl: Element, shift = 0) => {
       for (const item of nodes) {
         if (item.itemType === 'break') {
           lineItems.push({ kind: 'break' });
@@ -647,6 +684,7 @@ export class LayoutEngine {
           for (const w of words) {
             lineItems.push({
               kind: 'text', word: w, style: fontStyle,
+              baselineShift: shift,
               decoration: newDeco(inheritedDecoration, item.style.textDecorationLine),
               element: inheritedEl,
             } as any);
@@ -701,7 +739,12 @@ export class LayoutEngine {
             innerRun.push(...s.run);
           }
         }
-        buildItems(innerRun, deco, childEl);
+        // vertical-align super/sub del inline desplaza TODO su texto
+        const va = childStyle.get('vertical-align');
+        const childShift = va === 'super' ? childStyle.fontSizePx * 0.38
+          : va === 'sub' ? -childStyle.fontSizePx * 0.22
+          : 0;
+        buildItems(innerRun, deco, childEl, shift + childShift);
         const pa = (childEl as any)._pseudoAfter as Element | undefined;
         if (pa && pa._computedStyle) {
           this.pushPseudoText(pa, pa._computedStyle as ComputedStyle, childEl, lineItems);
@@ -720,7 +763,9 @@ export class LayoutEngine {
 
     buildItems(run, '', containerEl);
 
-    const align = cs.textAlign;
+    // -aurora-center (elemento <center>, Chrome: -webkit-center): centra texto
+    // Y TAMBIÉN cajas bloque hijas (el bloque lo implementa layoutBlockChildrenFull)
+    const align = cs.textAlign === '-aurora-center' ? 'center' : cs.textAlign;
     const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
 
     const lineHeightPx = (item: LayoutItemInput): number => {

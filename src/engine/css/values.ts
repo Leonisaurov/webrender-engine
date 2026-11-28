@@ -34,7 +34,21 @@ export function isKeywordLength(v: LengthNode): v is { type: 'keyword'; value: s
   return v.type === 'keyword';
 }
 
+const lengthParseCache = new Map<string, LengthNode | null>();
+
 export function parseLengthValue(raw: string): LengthNode | null {
+  // caché de parseo: esta función es pura y se llama decenas de miles de
+  // veces por layout (paddings, margins, borders, tamaños); el AST es
+  // inmutable para resolveLength, así que compartirlo es seguro.
+  const hit = lengthParseCache.get(raw);
+  if (hit !== undefined) return hit;
+  const node = parseLengthValueUncached(raw);
+  if (lengthParseCache.size > 8000) lengthParseCache.clear();
+  lengthParseCache.set(raw, node);
+  return node;
+}
+
+function parseLengthValueUncached(raw: string): LengthNode | null {
   const s = raw.trim();
   if (s === '') return null;
   if (s === '0') return { type: 'length', num: 0, unit: 'px' };
@@ -269,7 +283,19 @@ const NAMED_COLORS: Record<string, string> = {
   darkorchid: '#9932cc', thistle: '#d8bfd8', plum2: '#dda0dd',
 };
 
+const colorParseCache = new Map<string, Color | null>();
+
 export function parseColor(raw: string): Color | null {
+  // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
+  const hit = colorParseCache.get(raw);
+  if (hit !== undefined) return hit;
+  const c = parseColorUncached(raw);
+  if (colorParseCache.size > 4000) colorParseCache.clear();
+  colorParseCache.set(raw, c);
+  return c;
+}
+
+function parseColorUncached(raw: string): Color | null {
   const s = raw.trim().toLowerCase();
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
   if (s === 'currentcolor') return { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };

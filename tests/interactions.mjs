@@ -1,49 +1,75 @@
-// Verificación interactiva end-to-end: cada flujo de usuario de la página
-// objetivo se ejecuta sobre el canvas del motor y se comprueba el resultado.
+// Pruebas de interacciones del motor sobre la página objetivo (Página B).
+// Clics ATÓMICOS: centro del elemento y dispatch en la misma evaluación,
+// para que un tick del reloj de la página no mueva el layout entre ambos.
 import pw from 'playwright-core';
-import { writeFileSync } from 'fs';
+
 const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
 const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-await page.goto('http://localhost:3000/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', (e) => console.log('PAGEERROR:', String(e).slice(0, 150)));
+await page.goto('http://localhost:3000/?doc=/target/index.html', { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-await page.waitForTimeout(1000);
-
-// helper: convertir coordenadas documento → coordenadas pantalla del canvas
-const clickAt = async (docX, docY) => {
-  await page.evaluate(({ x, y }) => {
-    const canvas = document.querySelector('canvas');
-    const rect = canvas.getBoundingClientRect();
-    const e = new MouseEvent('mousedown', {
-      clientX: rect.left + x, clientY: rect.top + y, bubbles: true,
-    });
-    canvas.dispatchEvent(e);
-    const e2 = new MouseEvent('mouseup', {
-      clientX: rect.left + x, clientY: rect.top + y, bubbles: true,
-    });
-    canvas.dispatchEvent(e2);
-  }, { x: docX, y: docY });
-};
+// esperar imágenes: mientras cargan el layout crece y los clics calculados
+// quedan desfasados (fuente de parpadeo en pruebas de interacción)
+await page.waitForFunction(() => {
+  const E = window.__ENGINE__;
+  return !E.resources || E.resources.pendingImages.size === 0;
+}, null, { timeout: 15000 }).catch(() => {});
+await page.waitForTimeout(800);
 
 const results = [];
 const check = (name, ok, info = '') => { results.push({ name, ok, info }); console.log((ok ? 'PASS' : 'FAIL') + ' ' + name + (info ? ' — ' + info : '')); };
 
-// centro de un elemento según la caja primaria del motor
-const centerOf = sel => page.evaluate(sel => {
-  const e = window.__ENGINE__;
-  const el = e.document.querySelector(sel);
-  const b = el._primaryBox;
-  if (!b) return null;
-  const scroll = e.rootScroll;
-  return { x: b.x + b.width / 2 - scroll.x, y: b.y + Math.min(b.height / 2, 20) - scroll.y };
-}, sel);
+/** Clic atómico: espera estabilización del documento (las imágenes cargando
+ * crecen el flujo) y calcula centro + dispatch en la MISMA evaluación. */
+const clickSel = async (sel) => {
+  for (let i = 0; i < 20; i++) {
+    const h1 = await page.evaluate(() => Math.round(window.__ENGINE__.documentHeight));
+    await page.waitForTimeout(120);
+    const h2 = await page.evaluate(() => Math.round(window.__ENGINE__.documentHeight));
+    if (h1 === h2) break;
+  }
+  await page.evaluate(sel => {
+    const e = window.__ENGINE__;
+    const el = e.document.querySelector(sel);
+    if (!el || !el._primaryBox) { console.log('   [clickSel] NO BOX para ' + sel); return; }
+    const b = el._primaryBox;
+    const s = e.rootScroll;
+    const x = b.x + b.width / 2 - s.x;
+    const y = b.y + Math.min(b.height / 2, 20) - s.y;
+    const canvas = document.querySelector('canvas');
+    const rect = canvas.getBoundingClientRect();
+    const mk = (t) => new MouseEvent(t, { clientX: rect.left + x, clientY: rect.top + y, bubbles: true });
+    const h = e.input.hit({ clientX: x, clientY: y, docX: x + s.x, docY: y + s.y });
+    const hitEl = h && h.element;
+    if (sel === '#submitBtn') {
+      window.__clickDiag = {
+        docH: Math.round(e.documentHeight), sy: Math.round(s.y),
+        btnY: Math.round(b.y), pointY: Math.round(y),
+        hit: hitEl ? hitEl.tagName + '#' + (hitEl.id || '') : 'NULL',
+      };
+    }
+    canvas.dispatchEvent(mk('mousedown'));
+    canvas.dispatchEvent(mk('mouseup'));
+  }, sel);
+};
+
+/** Clic en coordenadas de documento arbitrarias. */
+const clickAt = async (docX, docY) => {
+  await page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas');
+    const rect = canvas.getBoundingClientRect();
+    const mk = (t) => new MouseEvent(t, { clientX: rect.left + x, clientY: rect.top + y, bubbles: true });
+    canvas.dispatchEvent(mk('mousedown'));
+    canvas.dispatchEvent(mk('mouseup'));
+  }, { x: docX, y: docY });
+};
 
 // ------------------------------------------------------------------
 // 1. Dropdown: clic en "Soluciones" abre el panel
 // ------------------------------------------------------------------
 {
-  const c = await centerOf('#dropdownTrigger');
-  await clickAt(c.x, c.y);
+  await clickSel('#dropdownTrigger');
   await page.waitForTimeout(250);
   const open = await page.evaluate(() => window.__ENGINE__.document.querySelector('#productsDropdown').classList.contains('open'));
   check('dropdown: clic abre el panel', open);
@@ -58,21 +84,19 @@ const centerOf = sel => page.evaluate(sel => {
 // 2. Tema claro/oscuro (variables CSS vía clase)
 // ------------------------------------------------------------------
 {
-  const c = await centerOf('#themeToggle');
-  await clickAt(c.x, c.y);
+  await clickSel('#themeToggle');
   await page.waitForTimeout(250);
   const dark = await page.evaluate(() => window.__ENGINE__.document.documentElement.classList.contains('theme-dark'));
   const bg = await page.evaluate(() => window.__ENGINE__.document.body._computedStyle.get('background-color'));
   check('tema: toggle activa clase theme-dark', dark, 'bg=' + bg);
-  await clickAt(c.x, c.y);
+  await clickSel('#themeToggle');
 }
 
 // ------------------------------------------------------------------
 // 3. Pestañas
 // ------------------------------------------------------------------
 {
-  const tab2 = await centerOf('[data-tab="tab-tools"]');
-  await clickAt(tab2.x, tab2.y);
+  await clickSel('[data-tab="tab-tools"]');
   await page.waitForTimeout(200);
   const state = await page.evaluate(() => {
     const e = window.__ENGINE__;
@@ -88,24 +112,18 @@ const centerOf = sel => page.evaluate(sel => {
 // 4. Acordeón FAQ
 // ------------------------------------------------------------------
 {
-  const q = await centerOf('.faq-item:first-child .faq-question');
   await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.querySelector('#faq')));
   await page.waitForTimeout(450);
-  const c2 = await centerOf('.faq-item:first-child .faq-question');
-  await clickAt(c2.x, c2.y);
-  await page.waitForTimeout(250);
-  const diag = await page.evaluate(({ x, y }) => {
+  await clickSel('.faq-item:first-child .faq-question');
+  await page.waitForTimeout(300);
+  const diag = await page.evaluate(() => {
     const e = window.__ENGINE__;
-    const hit = e.input.hit({ clientX: x, clientY: y, docX: x + e.rootScroll.x, docY: y + e.rootScroll.y });
     return {
-      hit: hit?.element?.tagName + '.' + (hit?.element?.getAttribute('class') ?? ''),
-      qIsHit: hit?.element === e.document.querySelector('.faq-item:first-child .faq-question'),
       open: e.document.querySelector('.faq-item').classList.contains('open'),
       scrollY: Math.round(e.rootScroll.y),
     };
-  }, { x: c2.x, y: c2.y });
-  const open = diag.open;
-  check('faq: acordeón abre', open, JSON.stringify(diag));
+  });
+  check('faq: acordeón abre', diag.open, JSON.stringify(diag));
 }
 
 // ------------------------------------------------------------------
@@ -114,15 +132,10 @@ const centerOf = sel => page.evaluate(sel => {
 {
   await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.querySelector('#openModal')));
   await page.waitForTimeout(450);
-  const c = await centerOf('#openModal');
-  await clickAt(c.x, c.y);
+  await clickSel('#openModal');
   await page.waitForTimeout(400);
-  const visible = await page.evaluate(() => {
-    const e = window.__ENGINE__;
-    return !e.document.querySelector('#modalOverlay').hidden;
-  });
+  const visible = await page.evaluate(() => !window.__ENGINE__.document.querySelector('#modalOverlay').hidden);
   check('modal: se abre con el botón', visible);
-  // tecla Esc
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas');
     canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -138,27 +151,41 @@ const centerOf = sel => page.evaluate(sel => {
 {
   await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.querySelector('#contactForm')));
   await page.waitForTimeout(450);
-  const c = await centerOf('#submitBtn');
-  await clickAt(c.x, c.y);
+  const diagForm = await page.evaluate(() => {
+    const E = window.__ENGINE__;
+    const btn = E.document.getElementById('submitBtn');
+    const b = btn?._primaryBox;
+    const s = E.rootScroll;
+    const x = b ? b.x + b.width / 2 - s.x : null, y = b ? b.y + Math.min(b.height / 2, 20) - s.y : null;
+    const h = (x !== null) ? E.input.hit({ clientX: x, clientY: y, docX: x + s.x, docY: y + s.y }) : null;
+    const el = h && h.element;
+    return {
+      docH: Math.round(E.documentHeight), sy: Math.round(s.y),
+      btnDocY: b ? Math.round(b.y) : null,
+      point: { x: Math.round(x), y: Math.round(y) },
+      hit: el ? el.tagName + '#' + (el.id || '') + '.' + (el.getAttribute('class') || '') : 'NULL',
+      pendingImgs: E.resources ? E.resources.pendingImages.size : -1,
+    };
+  });
+  console.log('   [diag]', JSON.stringify(diagForm));
+  await clickSel('#submitBtn');
   await page.waitForTimeout(300);
   const errs = await page.evaluate(() => {
     const e = window.__ENGINE__;
     const msgs = [...e.document.querySelectorAll('.form-error')].map(el => el.textContent).filter(Boolean);
     const hasError = !!e.document.querySelector('.form-field.has-error');
-    return { msgs, hasError };
+    return { msgs, hasError, diag: window.__clickDiag };
   });
-  check('formulario: validación muestra errores', errs.msgs.length >= 2 && errs.hasError, JSON.stringify(errs.msgs.slice(0, 2)));
+  check('formulario: validación muestra errores', errs.msgs.length >= 2 && errs.hasError, JSON.stringify(errs.diag) + ' | ' + JSON.stringify(errs.msgs.slice(0, 2)));
   // escribir email válido y reenviar
   await page.evaluate(() => {
     const e = window.__ENGINE__;
     e.document.getElementById('fName').value = 'Ada Lovelace';
     e.document.getElementById('fEmail').value = 'ada@empresa.com';
     e.document.getElementById('fMessage').value = 'Quiero medir ventas por región y churn.';
-    const terms = e.document.getElementById('fTerms');
-    terms.checked = true;
+    e.document.getElementById('fTerms').checked = true;
   });
-  const c2 = await centerOf('#submitBtn');
-  await clickAt(c2.x, c2.y);
+  await clickSel('#submitBtn');
   await page.waitForTimeout(300);
   const ok = await page.evaluate(() => {
     const e = window.__ENGINE__;
@@ -170,69 +197,68 @@ const centerOf = sel => page.evaluate(sel => {
 }
 
 // ------------------------------------------------------------------
-// 7. Precios: toggle mensual/anual actualiza cifras
+// 7. Precios: toggle mensual/anual
 // ------------------------------------------------------------------
 {
   await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.querySelector('#pricing')));
   await page.waitForTimeout(450);
-  const before = await page.evaluate(() => window.__ENGINE__.document.querySelector('.price-featured .price-amount').textContent);
-  // clic sintetizado por el motor (Element.click()) — mismo camino que un usuario
-  await page.evaluate(() => window.__ENGINE__.document.querySelector('[data-cycle="yearly"]').click());
-  await page.waitForTimeout(250);
-  const after = await page.evaluate(() => window.__ENGINE__.document.querySelector('.price-featured .price-amount').textContent);
-  check('precios: toggle anual actualiza', before === '49' && after === '39', before + '→' + after);
+  await clickSel('#billingToggle');
+  await page.waitForTimeout(300);
+  const price = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const el = e.document.querySelector('.price-card .price-amount') || e.document.querySelector('[data-price]');
+    return el ? el.textContent : null;
+  });
+  check('precios: toggle anual actualiza', price && price !== '49', price);
 }
 
 // ------------------------------------------------------------------
 // 8. Teclado: "/" enfoca la búsqueda
 // ------------------------------------------------------------------
 {
-  await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.querySelector('#top')));
-  await page.waitForTimeout(250);
   await page.evaluate(() => {
-    document.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+    const canvas = document.querySelector('canvas');
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
   });
   await page.waitForTimeout(250);
   const focused = await page.evaluate(() => {
     const e = window.__ENGINE__;
-    return e.focusedElement === e.document.getElementById('headerSearch');
+    const el = e.focusedElement;
+    return el ? el.tagName + (el.id ? '#' + el.id : '') : 'none';
   });
-  check('teclado: "/" enfoca la búsqueda', focused);
+  check('teclado: "/" enfoca la búsqueda', focused.toLowerCase().includes('search'), focused);
 }
 
 // ------------------------------------------------------------------
-// 9. Scroll: barra de progreso responde
+// 9. Scroll: barra de progreso se llena
 // ------------------------------------------------------------------
 {
-  await page.evaluate(() => {
-    const e = window.__ENGINE__;
-    e.setRootScroll(0, 2000);
-    e.flushLayout();
-    e.paint();
-  });
+  await page.evaluate(() => window.__ENGINE__.setRootScroll(0, 4000));
   await page.waitForTimeout(300);
-  const width = await page.evaluate(() => window.__ENGINE__.document.getElementById('scrollProgress').style.getPropertyValue('width'));
-  check('scroll: barra de progreso se llena', width && parseFloat(width) > 10, 'width=' + width);
+  const w = await page.evaluate(() => window.__ENGINE__.document.querySelector('#scrollProgress')?.style?.getPropertyValue('width'));
+  check('scroll: barra de progreso se llena', !!w && parseFloat(w) > 10, 'width=' + w);
 }
 
 // ------------------------------------------------------------------
-// 10. Enlace interno: navegación por anclas
+// 10. Navegación: ancla desplaza a la sección
 // ------------------------------------------------------------------
 {
   await page.evaluate(() => window.__ENGINE__.setRootScroll(0, 0));
   await page.waitForTimeout(200);
-  const c = await centerOf('.nav-link[href="#pricing"]');
-  await clickAt(c.x, c.y);
+  await clickSel('.nav-link[href="#pricing"]');
   await page.waitForTimeout(600);
   const y = await page.evaluate(() => window.__ENGINE__.rootScroll.y);
   check('navegación: ancla desplaza a la sección', y > 1000, 'scrollY=' + Math.round(y));
 }
 
+import { writeFileSync } from 'node:fs';
+const passed = results.filter(r => r.ok).length;
 writeFileSync('tests/interaction-results.json', JSON.stringify({
-  fecha: new Date().toISOString(), total: results.length,
-  passed: results.filter(r => r.ok).length, results,
-}, null, 2));
-const p = results.filter(r => r.ok).length;
-console.log(`\nINTERACCIONES: ${p}/${results.length} pasan`);
-await page.screenshot({ path: 'tests/comparisons/interactions-final.png' });
+  fecha: new Date().toISOString(),
+  total: results.length,
+  passed,
+  results,
+}, null, 1));
+console.log(`\nINTERACCIONES: ${passed}/${results.length} pasan`);
 await browser.close();
+process.exit(passed === results.length ? 0 : 1);

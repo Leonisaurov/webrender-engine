@@ -64,6 +64,10 @@ export class RenderEngine {
   loadError: string | null = null;
   status = '';
   private styleVersion = 0;
+  private fullCascade = true; // invalidate('style') fuerza recascada completa
+  /** >0 durante mutaciones multi-op (textContent/innerHTML): suprime
+   * invalidaciones intermedias; una única al final. */
+  invalidateGuard = 0;
   private listeners = new Map<string, Set<(data: any) => void>>();
   private dirtyStyle = false;
   private dirtyLayout = false;
@@ -106,12 +110,27 @@ export class RenderEngine {
     this.animationEngine.engine = this;
     this.resources = new ResourceLoader();
     this.resources.engine = this;
+    // cuando una imagen termina de cargar el documento debe re-layoutarse
+    // (el tamaño intrínseco modifica el flujo, como en un navegador real)
+    this.resources.onImageSettled = () => this.invalidate('layout');
     this.layoutEngine._flexImpl = createFlexLayout(this.layoutEngine);
     this.layoutEngine._gridImpl = createGridLayout(this.layoutEngine);
     this.layoutEngine._tableImpl = createTableLayout(this.layoutEngine);
     installReplacedLayout(this.layoutEngine);
     this.paintEngine = new PaintEngine(ctx, (url: string) =>
       this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')));
+    // Autocuración en layout: si un elemento llega sin computed (carrera entre
+    // la invalidación acotada y el frame), el layout lo resuelve en vez de
+    // saltarlo (evita colapso del documento).
+    this.layoutEngine.resolveMissingStyle = (el: Element) => {
+      const parent = el.parentElement;
+      const parentCs = (parent?._computedStyle as ComputedStyle) ?? null;
+      const cs = this.styleEngine.computeStyle(el, parentCs);
+      cs.viewportRef = this.viewport;
+      cs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
+      el._computedStyle = cs;
+      (el as any)._styleVersion = this.styleVersion;
+    };
     // Dimensionar el canvas según el viewport y dpr del motor
     this.canvas.width = Math.round(this.viewport.width * this.dpr);
     this.canvas.height = Math.round(this.viewport.height * this.dpr);
@@ -347,35 +366,72 @@ export class RenderEngine {
     if (!doc?.documentElement) return;
     this.styleVersion++;
     const engine = this.styleEngine;
+    const full = this.fullCascade;
+    this.fullCascade = false;
+
+    // ¿cambiaron las props heredables (o custom props) entre dos computed?
+    // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
+    const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
+      if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
+      const oc = oldCs.customProps, nc = newCs.customProps;
+      if (oc.size !== nc.size) return true;
+      for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
+      const o = oldCs.longhands, n = newCs.longhands;
+      if (o.size !== n.size) return true;
+      for (const [k, v] of o) {
+        if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
+        if (n.get(k) !== v) return true;
+      }
+      for (const [k] of n) {
+        if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
+        if (!o.has(k)) return true;
+      }
+      return false;
+    };
 
     // font-size raíz: html sin padre
     const htmlEl = doc.documentElement;
-    const computeWalk = (el: Element, parentCs: ComputedStyle | null) => {
-      const cs = engine.computeStyle(el, parentCs);
-      cs.viewportRef = this.viewport;
-      cs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
-      el._computedStyle = cs;
-      (el as any)._styleVersion = this.styleVersion;
-      (el as any)._absChildren = undefined;
-      // pseudo-elementos
-      this.applyPseudoElements(el, cs);
+    const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
+      const cs = el._computedStyle as ComputedStyle | undefined;
+      const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
+      let selfCs: ComputedStyle;
+      let changedForChildren = false;
+      if (need) {
+        const oldCs = cs;
+        selfCs = engine.computeStyle(el, parentCs);
+        selfCs.viewportRef = this.viewport;
+        selfCs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
+        el._computedStyle = selfCs;
+        (el as any)._styleVersion = this.styleVersion;
+        (el as any)._absChildren = undefined;
+        // pseudo-elementos
+        this.applyPseudoElements(el, selfCs);
+        changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
+        (el as any)._cascadeDirty = false;
+      } else {
+        selfCs = cs;
+      }
       for (const child of el.children) {
-        computeWalk(child, cs);
+        computeWalk(child, selfCs, changedForChildren);
       }
     };
     // root font-size del html: calcular primero sin padre
+    const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
     const htmlCs = engine.computeStyle(htmlEl, null);
     htmlCs.viewportRef = this.viewport;
     htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
     this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
     htmlEl._computedStyle = htmlCs;
     (htmlEl as any)._styleVersion = this.styleVersion;
+    (htmlEl as any)._cascadeDirty = false;
     this.applyPseudoElements(htmlEl, htmlCs);
+    // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
+    const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
     const bodyEl = doc.body;
-    if (bodyEl) computeWalk(bodyEl, htmlCs);
+    if (bodyEl) computeWalk(bodyEl, htmlCs, htmlChangedForKids);
     // hijos de html distintos de body (raro pero posible)
     for (const child of htmlEl.children) {
-      if (child !== bodyEl) computeWalk(child, htmlCs);
+      if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
     }
     // keyframes
     const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
@@ -487,9 +543,20 @@ export class RenderEngine {
     } else if (kind === 'style') {
       this.dirtyStyle = true;
       this.dirtyLayout = true;
+      this.fullCascade = true;
     } else {
       this.dirtyLayout = true;
     }
+    this.dirtyPaint = true;
+    this.ensureLoop();
+  }
+
+  /** Invalidación DOM acotada: los elementos a recascadar ya fueron marcados
+   * (por _invalidateSubtree/_onAttrsChanged) limpiando SOLO sus _computedStyle.
+   * La recascada resultante procesa únicamente esos subárboles. */
+  invalidateScopedDom() {
+    this.dirtyStyle = true;
+    this.dirtyLayout = true;
     this.dirtyPaint = true;
     this.ensureLoop();
   }
@@ -530,6 +597,20 @@ export class RenderEngine {
   }
 
   private tick(t: number) {
+    // re-entrancy: el runtime JS puede ceder (async jobs) en mitad de una
+    // mutación y provocar un tick anidado con estilos a medio invalidar
+    if (this._inTick) return;
+    this._inTick = true;
+    try {
+      this.tickInner(t);
+    } finally {
+      this._inTick = false;
+    }
+  }
+
+  private _inTick = false;
+
+  private tickInner(t: number) {
     // scroll suave
     if (this.smoothScroll) {
       const s = this.smoothScroll;

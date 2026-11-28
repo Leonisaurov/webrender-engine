@@ -397,11 +397,21 @@ export class InputController {
 
   private setActiveChain(el: Element, active: boolean) {
     let node: Element | null = el;
+    let changed = false;
     while (node) {
+      if (node._state.active !== active) changed = true;
       node._state.active = active;
       node = node.parentElement;
     }
-    if (active) this.engine.invalidate('style');
+    if (active && changed) {
+      // :active en la cadena; recascada acotada al subárbol del elemento
+      const clear = (n: any) => {
+        if (n.nodeType === 1) { n._computedStyle = undefined; n._cascadeDirty = true; }
+        for (const c of n.childNodes) clear(c);
+      };
+      clear(el);
+      this.engine.invalidateScopedDom();
+    }
     this.engine.requestPaint();
   }
 
@@ -439,7 +449,25 @@ export class InputController {
       }
     }
     this.hoverElement = newHover;
-    this.engine.invalidate('style');
+    // recascada acotada: los pseudo-estados :hover cambian en las dos cadenas
+    // afectadas. `.x:hover` en self/descendientes (subárbol) y hermanos
+    // (`.a:hover + .b`). Si algo más depende de hover global, la próxima
+    // invalidación 'style' completa lo cubre.
+    const markSubtree = (el: Element | null) => {
+      if (!el) return;
+      const clear = (n: any) => {
+        if (n.nodeType === 1) { n._computedStyle = undefined; n._cascadeDirty = true; }
+        for (const c of n.childNodes) clear(c);
+      };
+      clear(el);
+      const p = el.parentNode;
+      if (p) for (const sib of p.childNodes) {
+        if (sib !== el && sib.nodeType === 1) clear(sib);
+      }
+    };
+    for (const el of clearChain) if (!enterChain.includes(el)) markSubtree(el);
+    for (const el of enterChain) if (!clearChain.includes(el)) markSubtree(el);
+    this.engine.invalidateScopedDom();
   }
 
   /** Sintetiza un clic completo sobre un elemento (usado por Element.click()). */

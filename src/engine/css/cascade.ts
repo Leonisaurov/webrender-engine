@@ -49,7 +49,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
-  'font-family': 'Arial, Helvetica, sans-serif', 'font-size': '16px', 'font-weight': '400',
+  'font-family': 'Times New Roman, Times, serif', 'font-size': '16px', 'font-weight': '400',
   'font-style': 'normal', 'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal',
   'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
   'white-space': 'normal', 'text-indent': '0px', 'vertical-align': 'baseline',

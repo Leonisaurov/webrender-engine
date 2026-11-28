@@ -134,22 +134,37 @@ export class DomNode {
   }
 
   _invalidateSubtree(node: DomNode): void {
-    if (this._engine) {
-      this._engine.invalidateDom();
-    } else if ((this as any).parentNode) {
-      // propagar hacia arriba si el engine está en un ancestro
+    // recascada ACOTADA: solo se limpian los computed del subárbol del nodo,
+    // de sus hermanos (nth/only-child y combinadores adyacentes pueden cambiar)
+    // y del padre (:empty). El resto del documento no se re-evalúa.
+    let eng = this._engine;
+    if (!eng) {
       let p: DomNode | null = this.parentNode;
-      while (p) {
-        if (p._engine) { p._engine.invalidateDom(); break; }
-        p = p.parentNode;
-      }
+      while (p) { if (p._engine) { eng = p._engine; break; } p = p.parentNode; }
     }
-    for (const d of node.descendants()) {
-      if (d.nodeType === ELEMENT_NODE) {
-        const el = d as Element;
+    const clearSubtree = (n: DomNode) => {
+      if (n.nodeType === ELEMENT_NODE) {
+        const el = n as Element;
         el._computedStyle = undefined;
         el._boxes = undefined;
+        el._cascadeDirty = true;
       }
+      for (const c of n.childNodes) clearSubtree(c);
+    };
+    clearSubtree(node);
+    // anfitrión de hermanos: el padre real del nodo, o this si el nodo ya fue
+    // desmontado (removeChild lo desvincula antes de invalidar)
+    const siblingHost = node.parentNode ?? (this !== node && this.nodeType === ELEMENT_NODE ? (this as unknown as Element) : null);
+    if (siblingHost) {
+      for (const sib of siblingHost.childNodes) {
+        if (sib !== node && sib.nodeType === ELEMENT_NODE) clearSubtree(sib);
+      }
+      // padre: :empty y contadores de hijos pueden cambiar
+      clearSubtree(siblingHost);
+    }
+    if (eng) {
+      if (eng.invalidateGuard > 0) return;
+      eng.invalidateScopedDom();
     }
   }
 
@@ -164,9 +179,40 @@ export class DomNode {
     return out;
   }
   set textContent(value: string) {
-    for (const c of [...this.childNodes]) this.removeChild(c);
-    if (value) this.appendChild(new Text(value));
+    // ruta rápida: único hijo texto → mutar data sin reconstruir estructura
+    // (típicos contadores/relojes JS que escriben cada frame)
+    if (this.nodeType === ELEMENT_NODE && this.childNodes.length === 1 &&
+        this.childNodes[0].nodeType === TEXT_NODE) {
+      const t = this.childNodes[0] as Text;
+      if (t.data !== value) {
+        t.data = value;
+        this._invalidateTextOnly();
+      }
+      return;
+    }
+    const eng = (this as any)._engine as any;
+    if (eng) eng.invalidateGuard++;
+    try {
+      for (const c of [...this.childNodes]) this.removeChild(c);
+      if (value) this.appendChild(new Text(value));
+    } finally {
+      if (eng) eng.invalidateGuard--;
+    }
     this._invalidateSubtree(this);
+  }
+
+  /** Cambio solo de texto: no afecta a la cascada (salvo :empty, que no cambia
+   * porque sigue habiendo un nodo texto). Solo layout+paint. */
+  _invalidateTextOnly(): void {
+    let eng = this._engine;
+    if (!eng) {
+      let p: DomNode | null = this.parentNode;
+      while (p) { if (p._engine) { eng = p._engine; break; } p = p.parentNode; }
+    }
+    if (eng) {
+      if (eng.invalidateGuard > 0) return;
+      eng.invalidateScopedDom();
+    }
   }
 
   // --- Listeners ---
@@ -197,7 +243,12 @@ export class Text extends DomNode {
     this.data = data;
   }
   get textContent(): string { return this.data; }
-  set textContent(v: string) { this.data = v; this._invalidateSubtree(this); }
+  set textContent(v: string) {
+    if (this.data !== v) {
+      this.data = v;
+      this._invalidateTextOnly();
+    }
+  }
   get wholeText(): string { return this.data; }
 }
 
@@ -298,6 +349,7 @@ export class Element extends DomNode {
   // Estado del motor
   _computedStyle: any = undefined;
   _boxes: any = undefined;
+  _cascadeDirty?: boolean;
   _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; disabled: boolean | undefined } = {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
@@ -332,11 +384,20 @@ export class Element extends DomNode {
     // (viewBox, gradientUnits…); HTML los minúsculiza
     const norm = this.namespace === 'svg' || this.namespace === 'math' ? name : name.toLowerCase();
     this._attrs.set(norm, String(value));
+    // style="..." en el markup → InlineStyleDeclaration (los estilos inline
+    // estáticos de páginas reales deben llegar a la cascada)
+    if (norm === 'style' && this.style) {
+      try { (this.style as any).cssText = String(value); } catch { /* decl inválida */ }
+    }
     this._onAttrsChanged();
   }
   setAttributeNS(_ns: string, name: string, value: string): void { this.setAttribute(name, value); }
   removeAttribute(name: string): void {
-    this._attrs.delete(name.toLowerCase());
+    const norm = name.toLowerCase();
+    this._attrs.delete(norm);
+    if (norm === 'style' && this.style) {
+      try { (this.style as any).cssText = ''; } catch { /* noop */ }
+    }
     this._onAttrsChanged();
   }
   hasAttribute(name: string): boolean { return this._attrs.has(name.toLowerCase()); }
@@ -386,9 +447,30 @@ export class Element extends DomNode {
       (this.classList as any)._set.clear();
       if (cls) for (const t of cls.split(/\s+/)) if (t) (this.classList as any)._set.add(t);
     }
+    // recascada acotada: este subárbol + hermanos (`.a + .b` puede cambiar)
     this._computedStyle = undefined;
     this._boxes = undefined;
-    if (this._engine) this._engine.invalidateDom();
+    (this as any)._cascadeDirty = true;
+    const clearSubtree = (n: DomNode) => {
+      if (n.nodeType === ELEMENT_NODE) {
+        const el = n as Element;
+        el._computedStyle = undefined;
+        el._boxes = undefined;
+        el._cascadeDirty = true;
+      }
+      for (const c of n.childNodes) clearSubtree(c);
+    };
+    for (const c of this.childNodes) clearSubtree(c);
+    const p = this.parentNode;
+    if (p) {
+      for (const sib of p.childNodes) {
+        if (sib !== this && sib.nodeType === ELEMENT_NODE) clearSubtree(sib);
+      }
+    }
+    if (this._engine) {
+      if (this._engine.invalidateGuard > 0) return;
+      this._engine.invalidateScopedDom();
+    }
   }
 
   // --- Estructura de elementos ---
@@ -404,8 +486,15 @@ export class Element extends DomNode {
 
   // --- textContent / innerHTML ---
   set innerHTML(html: string) {
-    for (const c of [...this.childNodes]) this.removeChild(c);
-    domHooks.parseHtmlIntoElement?.(this, html);
+    const eng = (this as any)._engine as any;
+    if (eng) eng.invalidateGuard++;
+    try {
+      for (const c of [...this.childNodes]) this.removeChild(c);
+      domHooks.parseHtmlIntoElement?.(this, html);
+    } finally {
+      if (eng) eng.invalidateGuard--;
+    }
+    this._invalidateSubtree(this);
   }
   get innerHTML(): string {
     return domHooks.serializeElementChildren?.(this) ?? '';
@@ -440,7 +529,8 @@ export class Element extends DomNode {
   }
   set value(v: string) {
     this._value = String(v);
-    if (this._engine) this._engine.invalidateDom();
+    // el value no participa en la cascada (solo en el layout del control)
+    if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
   }
   get checked(): boolean {
     if (this._state.checked !== undefined) return this._state.checked;
@@ -448,10 +538,11 @@ export class Element extends DomNode {
   }
   set checked(v: boolean) {
     this._state.checked = !!v;
-    if (this._engine) this._engine.invalidateDom();
+    // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
+    this._onAttrsChanged();
   }
   get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
-  set disabled(v: boolean) { this._state.disabled = !!v; if (this._engine) this._engine.invalidateDom(); }
+  set disabled(v: boolean) { this._state.disabled = !!v; this._onAttrsChanged(); }
   get readOnly(): boolean { return this.hasAttribute('readonly'); }
   set readOnly(v: boolean) { if (v) this.setAttribute('readonly', ''); else this.removeAttribute('readonly'); }
   get required(): boolean { return this.hasAttribute('required'); }

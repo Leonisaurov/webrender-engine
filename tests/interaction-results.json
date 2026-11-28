@@ -1,72 +1,72 @@
 {
-  "fecha": "2026-11-28T20:17:05.848Z",
-  "total": 13,
-  "passed": 13,
-  "results": [
-    {
-      "name": "dropdown: clic abre el panel",
-      "ok": true,
-      "info": ""
-    },
-    {
-      "name": "dropdown: clic fuera cierra",
-      "ok": true,
-      "info": ""
-    },
-    {
-      "name": "tema: toggle activa clase theme-dark",
-      "ok": true,
-      "info": "bg=rgb(11, 18, 32)"
-    },
-    {
-      "name": "pestañas: cambia panel activo",
-      "ok": true,
-      "info": "{\"active\":\"tab-tools\",\"panel\":\"block\",\"panel1\":\"none\"}"
-    },
-    {
-      "name": "faq: acordeón abre",
-      "ok": true,
-      "info": "{\"hit\":\"button.faq-question\",\"qIsHit\":true,\"open\":true,\"scrollY\":6153}"
-    },
-    {
-      "name": "modal: se abre con el botón",
-      "ok": true,
-      "info": ""
-    },
-    {
-      "name": "modal: Esc lo cierra",
-      "ok": true,
-      "info": ""
-    },
-    {
-      "name": "formulario: validación muestra errores",
-      "ok": true,
-      "info": "[\"Escribe tu nombre (mínimo 2 caracteres).\",\"Introduce un email válido, por ejemplo ada@empresa.com.\"]"
-    },
-    {
-      "name": "formulario: envío válido muestra éxito",
-      "ok": true,
-      "info": "{\"success\":true,\"btn\":\"¡Enviada!\"}"
-    },
-    {
-      "name": "precios: toggle anual actualiza",
-      "ok": true,
-      "info": "49→39"
-    },
-    {
-      "name": "teclado: \"/\" enfoca la búsqueda",
-      "ok": true,
-      "info": ""
-    },
-    {
-      "name": "scroll: barra de progreso se llena",
-      "ok": true,
-      "info": "width=85.98584546367786%"
-    },
-    {
-      "name": "navegación: ancla desplaza a la sección",
-      "ok": true,
-      "info": "scrollY=3939"
-    }
-  ]
+ "fecha": "2026-11-28T22:02:42.554Z",
+ "total": 13,
+ "passed": 13,
+ "results": [
+  {
+   "name": "dropdown: clic abre el panel",
+   "ok": true,
+   "info": ""
+  },
+  {
+   "name": "dropdown: clic fuera cierra",
+   "ok": true,
+   "info": ""
+  },
+  {
+   "name": "tema: toggle activa clase theme-dark",
+   "ok": true,
+   "info": "bg=rgb(11, 18, 32)"
+  },
+  {
+   "name": "pestañas: cambia panel activo",
+   "ok": true,
+   "info": "{\"active\":\"tab-tools\",\"panel\":\"block\",\"panel1\":\"none\"}"
+  },
+  {
+   "name": "faq: acordeón abre",
+   "ok": true,
+   "info": "{\"open\":true,\"scrollY\":6155}"
+  },
+  {
+   "name": "modal: se abre con el botón",
+   "ok": true,
+   "info": ""
+  },
+  {
+   "name": "modal: Esc lo cierra",
+   "ok": true,
+   "info": ""
+  },
+  {
+   "name": "formulario: validación muestra errores",
+   "ok": true,
+   "info": "{\"docH\":8212,\"sy\":3023,\"btnY\":7713,\"pointY\":4710,\"hit\":\"button#submitBtn\"} | [\"Escribe tu nombre (mínimo 2 caracteres).\",\"Introduce un email válido, por ejemplo ada@empresa.com.\"]"
+  },
+  {
+   "name": "formulario: envío válido muestra éxito",
+   "ok": true,
+   "info": "{\"success\":true,\"btn\":\"¡Enviada!\"}"
+  },
+  {
+   "name": "precios: toggle anual actualiza",
+   "ok": true,
+   "info": "0"
+  },
+  {
+   "name": "teclado: \"/\" enfoca la búsqueda",
+   "ok": true,
+   "info": "input#headerSearch"
+  },
+  {
+   "name": "scroll: barra de progreso se llena",
+   "ok": true,
+   "info": "width=84.99816620379885%"
+  },
+  {
+   "name": "navegación: ancla desplaza a la sección",
+   "ok": true,
+   "info": "scrollY=3914"
+  }
+ ]
 }

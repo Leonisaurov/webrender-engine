@@ -103,7 +103,11 @@ select { box-sizing: border-box; }
 img { display: inline-block; }
 canvas { display: inline-block; }
 
-table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial; }
+sub { vertical-align: sub; font-size: smaller; line-height: normal; }
+sup { vertical-align: super; font-size: smaller; line-height: normal; }
+
+table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial; text-align: start; }
+center { display: block; text-align: -aurora-center; text-indent: initial; }
 thead { display: table-header-group; vertical-align: middle; }
 tbody { display: table-row-group; vertical-align: middle; }
 tfoot { display: table-footer-group; vertical-align: middle; }

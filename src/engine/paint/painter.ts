@@ -111,6 +111,9 @@ export class PaintEngine {
       skipHtmlBodyBg: htmlBgPainted,
       runCollector: this.paintedRunsWithStyle,
     };
+    // límites de pintura (visual overflow) + marcas de fixed: una pasada O(n)
+    // antes de pintar permite culling por viewport sin perder hijos escapados
+    this.rebuildPaintBounds(root);
 
     // Contenido con scroll (los fixed se pintan aparte, sin scroll)
     ctx.save();
@@ -256,9 +259,95 @@ export class PaintEngine {
     ctx.restore();
   }
 
+  /**
+   * Pasa O(n) que calcula por caja sus límites de pintura (rect propio
+   * transformado ∪ fragmentos ∪ hijos, con overflow:hidden recortando) y si
+   * el subárbol contiene fixed. Permite culling por viewport sin perder
+   * hijos que escapan del bbox del padre.
+   */
+  private rebuildPaintBounds(root: Box) {
+    const union = (a: { x: number; y: number; w: number; h: number }, x: number, y: number, w: number, h: number) => {
+      const x2 = Math.max(a.x + a.w, x + w);
+      const y2 = Math.max(a.y + a.h, y + h);
+      a.x = Math.min(a.x, x);
+      a.y = Math.min(a.y, y);
+      a.w = Math.max(0, x2 - a.x);
+      a.h = Math.max(0, y2 - a.y);
+    };
+    const walk = (box: Box): void => {
+      let hx = box.x, hy = box.y, hw = box.width, hh = box.height;
+      // propio transform: bbox de las 4 esquinas transformadas
+      const t = box.transform;
+      if (t) {
+        const origin = this.transformOrigin(box);
+        const corners = [[0, 0], [box.width, 0], [0, box.height], [box.width, box.height]];
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const [cx, cy] of corners) {
+          const dx = cx - origin.x, dy = cy - origin.y;
+          const nx = box.x + origin.x + t.a * dx + t.c * dy + t.e;
+          const ny = box.y + origin.y + t.b * dx + t.d * dy + t.f;
+          minX = Math.min(minX, nx); minY = Math.min(minY, ny);
+          maxX = Math.max(maxX, nx); maxY = Math.max(maxY, ny);
+        }
+        hx = minX; hy = minY; hw = maxX - minX; hh = maxY - minY;
+      }
+      const bounds = { x: hx, y: hy, w: hw, h: hh };
+      const clips = box.style.overflowX !== 'visible' || box.style.overflowY !== 'visible';
+      let hasFixed = box.positioned === 'fixed';
+      for (const child of box.children) {
+        if (child.style.display === 'none' || child.style.visibility === 'hidden') continue;
+        walk(child);
+        const cp = (child as any)._paintBounds as { x: number; y: number; w: number; h: number };
+        if (child.positioned === 'fixed') {
+          // el fixed se ancla al viewport: no contribuye a los límites doc
+          hasFixed = true;
+          continue;
+        }
+        if (clips) {
+          // recortar la contribución del hijo al padding box del padre
+          const bx = box.x + box.borders[3].width, by = box.y + box.borders[0].width;
+          const bw = Math.max(0, box.width - box.borders[3].width - box.borders[1].width);
+          const bh = Math.max(0, box.height - box.borders[0].width - box.borders[2].width);
+          union(bounds, Math.max(cp.x, bx), Math.max(cp.y, by),
+            Math.min(cp.w, bx + bw - Math.max(cp.x, bx)), Math.min(cp.h, by + bh - Math.max(cp.y, by)));
+        } else {
+          union(bounds, cp.x, cp.y, cp.w, cp.h);
+        }
+        hasFixed = hasFixed || !!(child as any)._subtreeHasFixed;
+      }
+      // fragmentos de texto propios (nowrap puede desbordar el ancho);
+      // extensión vertical de la línea contenedora (f.y es baseline)
+      for (const f of box.fragments) {
+        const li = box.lineInfos?.[f.lineIndex];
+        const top = li ? li.y : f.y - 20;
+        const hh = li ? li.height : 30;
+        union(bounds, f.x, top, f.width, hh);
+      }
+      (box as any)._paintBounds = bounds;
+      (box as any)._subtreeHasFixed = hasFixed;
+    };
+    walk(root);
+  }
+
   private paintChild(child: Box, pctx: PaintCtx) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden') return;
+    // culling por viewport: usa _paintBounds (incluye overflow visual de
+    // transforms/fragments). Los fixed se miden en coords de viewport; un
+    // subárbol con fixed pegado no se recorta nunca (escapa del scroll).
+    {
+      const isFixed = child.positioned === 'fixed';
+      const pb = (child as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
+      let vx = isFixed ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
+      let vy = isFixed ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
+      const vw = isFixed ? child.width : (pb ? pb.w : child.width);
+      const vh = isFixed ? child.height : (pb ? pb.h : child.height);
+      const M = 160;
+      if (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
+          vx + vw < -M || vy + vh < -M) {
+        if (!(child as any)._subtreeHasFixed) return;
+      }
+    }
     const ctx = pctx.ctx;
     const isFixed = child.positioned === 'fixed';
     ctx.save();
@@ -335,7 +424,10 @@ export class PaintEngine {
         // caché de sombras: la silueta no cambia frame a frame para elementos
         // estáticos (las animaciones de transform son paint-only)
         const shKey = shadows.map(sh => `${sh.x},${sh.y},${sh.blur},${sh.spread},${colorToCss(sh.color)}`).join(';');
-        const cacheKey = `${box.element?.uid ?? 0}|${w}|${h}|${shKey}|${this.paintVersion}`;
+        // clave por versión de estilo del PROPIO elemento: otras cascadas (p. ej.
+        // un textContent lejano) no invalidan esta silueta
+        const elVer = (box.element as any)?._styleVersion ?? 0;
+        const cacheKey = `${box.element?.uid ?? 0}|${w}|${h}|${shKey}|${elVer}`;
         let off = this.shadowCache.get(cacheKey);
         if (!off) {
         off = document.createElement('canvas');
@@ -405,8 +497,13 @@ export class PaintEngine {
       const oh = Math.ceil(bgArea.clipH + pad * 2);
       if (ow > 0 && oh > 0 && ow < 4000 && oh < 4000) {
         // caché de la capa difuminada: el fondo del elemento no cambia frame
-        // a frame (las animaciones de transform son paint-only)
-        const cacheKey = `${box.element?.uid ?? 0}|${ow}|${oh}|${blurPx}|${this.paintVersion}`;
+        // a frame (las animaciones de transform son paint-only). Clave con
+        // versión de estilo del elemento + huella del fondo pintado (color,
+        // nº capas, radios) para que cambios de tema/fondo la invaliden.
+        const elVer = (box.element as any)?._styleVersion ?? 0;
+        const imgs = cs.backgroundImages ?? [];
+        const bgFp = `${colorToCss(cs.backgroundColor)}|${imgs.length}|${imgs.map(i => (i as any).type ?? (i as any).url ?? '').join('.')}`;
+        const cacheKey = `${box.element?.uid ?? 0}|${ow}|${oh}|${blurPx}|${elVer}|${bgFp}`;
         let off = this.blurLayerCache.get(cacheKey);
         if (!off) {
           off = document.createElement('canvas');
@@ -855,9 +952,6 @@ export class PaintEngine {
     const ctx = pctx.ctx;
     const el = box.element;
     if (!el._svgTree && el.children.length === 0) return;
-    if (box.contentW > 700 || box.contentH > 700) {
-      console.log('[paint-giant] svg inline', el.tagName, Math.round(box.contentW), Math.round(box.contentH), 'en', Math.round(box.x), Math.round(box.y));
-    }
     ctx.save();
     // clip con radios
     const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);
@@ -878,9 +972,6 @@ export class PaintEngine {
     const el = box.element;
     // SVG externo
     const svgDoc = (el as any)._svgDocument as Element | null;
-    if (svgDoc && (box.contentW > 700 || box.contentH > 700)) {
-      console.log('[paint-giant] img svg', el.getAttribute('src'), Math.round(box.contentW), Math.round(box.contentH), 'en', Math.round(box.x), Math.round(box.y));
-    }
     if (svgDoc) {
       ctx.save();
       const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);

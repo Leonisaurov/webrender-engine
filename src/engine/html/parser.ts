@@ -308,6 +308,7 @@ export class HTMLParser {
     for (const [k, v] of t.attrs ?? []) {
       el.setAttribute(k, decodeEntities(v));
     }
+    applyPresentationalHints(el, tag);
     this.insertNode(el);
     if (tag === 'script') this.scripts.push(el);
     if (!VOID_ELEMENTS.has(tag) && !t.selfClosing) {
@@ -497,4 +498,48 @@ function adjustSvgTagName(lower: string): string {
 }
 function adjustSvgAttrName(lower: string): string {
   return SVG_ATTR_ADJUST[lower] ?? lower;
+}
+
+// ---------------------------------------------------------------------------
+// Atributos de presentación (HTML §14.3.2, obsoletos pero universales en
+// páginas reales: Hacker News, documentación antigua…). Se traducen a estilo
+// inline en tiempo de parseo, como hacen los navegadores con sus "hints".
+// ---------------------------------------------------------------------------
+const PRES_ALIGNS = new Set(['left', 'center', 'right', 'justify']);
+const NUM_RE = /^\d+$/;
+const PCT_RE = /^\d+%$/;
+
+function applyPresentationalHints(el: Element, tag: string): void {
+  const a = (n: string) => el.getAttribute(n);
+  const decls: string[] = [];
+  const bg = a('bgcolor');
+  if (bg) decls.push(`background-color:${bg}`);
+  const valign = a('valign');
+  if (valign) decls.push(`vertical-align:${valign}`);
+  const w = a('width');
+  if (w && NUM_RE.test(w)) decls.push(`width:${w}px`);
+  else if (w && PCT_RE.test(w)) decls.push(`width:${w}`);
+  const h = a('height');
+  if (h && NUM_RE.test(h)) decls.push(`height:${h}px`);
+  else if (h && PCT_RE.test(h)) decls.push(`height:${h}`);
+  const align = a('align');
+  if (align && PRES_ALIGNS.has(align)) {
+    if (tag === 'img') {
+      // alineación de imagen: float para left/right (histórico)
+      if (align === 'left' || align === 'right') decls.push(`float:${align}`);
+    } else if (tag === 'table') {
+      // alineación horizontal de la caja de la tabla (margins auto)
+      if (align === 'center') decls.push('margin-left:auto', 'margin-right:auto');
+      else if (align === 'right') decls.push('margin-left:auto');
+      else if (align === 'left') decls.push('margin-right:auto');
+    } else {
+      decls.push(`text-align:${align}`);
+    }
+  }
+  const spacing = a('cellspacing');
+  if (spacing && NUM_RE.test(spacing) && tag === 'table') decls.push(`border-spacing:${spacing}px`);
+  if (decls.length) {
+    const existing = el.getAttribute('style');
+    el.setAttribute('style', (existing ? existing.replace(/;\s*$/, '') + ';' : '') + decls.join(';'));
+  }
 }

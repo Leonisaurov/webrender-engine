@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-11-28T20:17:17.798Z",
+  "fecha": "2026-11-28T21:24:57.515Z",
   "motor": "Aurora v1 (parser propio + QuickJS WASM)",
   "referencia": "Chromium (Playwright)",
   "threshold": 0.12,
@@ -7,9 +7,9 @@
     {
       "viewport": "desktop-1440",
       "size": "1440x900",
-      "diffPixels": 128871,
-      "diffPercent": 9.94,
-      "meanAbsError": 17.61,
+      "diffPixels": 130646,
+      "diffPercent": 10.08,
+      "meanAbsError": 18.12,
       "worstRegions": [
         {
           "region": "f1c1",
@@ -19,7 +19,7 @@
             480,
             450
           ],
-          "diffRatio": 0.341
+          "diffRatio": 0.369
         },
         {
           "region": "f2c1",
@@ -29,17 +29,7 @@
             480,
             675
           ],
-          "diffRatio": 0.275
-        },
-        {
-          "region": "f2c4",
-          "box": [
-            960,
-            450,
-            1200,
-            675
-          ],
-          "diffRatio": 0.266
+          "diffRatio": 0.285
         },
         {
           "region": "f2c0",
@@ -49,7 +39,17 @@
             240,
             675
           ],
-          "diffRatio": 0.263
+          "diffRatio": 0.266
+        },
+        {
+          "region": "f2c4",
+          "box": [
+            960,
+            450,
+            1200,
+            675
+          ],
+          "diffRatio": 0.262
         },
         {
           "region": "f1c2",
@@ -59,7 +59,7 @@
             720,
             450
           ],
-          "diffRatio": 0.215
+          "diffRatio": 0.238
         }
       ],
       "engineErrors": [],
@@ -68,9 +68,9 @@
     {
       "viewport": "mobile-375",
       "size": "375x812",
-      "diffPixels": 40590,
-      "diffPercent": 13.33,
-      "meanAbsError": 24.59,
+      "diffPixels": 40567,
+      "diffPercent": 13.32,
+      "meanAbsError": 24.31,
       "worstRegions": [
         {
           "region": "f1c1",
@@ -80,17 +80,7 @@
             125,
             406
           ],
-          "diffRatio": 0.352
-        },
-        {
-          "region": "f1c0",
-          "box": [
-            0,
-            203,
-            62,
-            406
-          ],
-          "diffRatio": 0.329
+          "diffRatio": 0.321
         },
         {
           "region": "f1c3",
@@ -100,17 +90,7 @@
             250,
             406
           ],
-          "diffRatio": 0.324
-        },
-        {
-          "region": "f2c0",
-          "box": [
-            0,
-            406,
-            62,
-            609
-          ],
-          "diffRatio": 0.323
+          "diffRatio": 0.307
         },
         {
           "region": "f1c2",
@@ -120,7 +100,27 @@
             187,
             406
           ],
-          "diffRatio": 0.303
+          "diffRatio": 0.301
+        },
+        {
+          "region": "f1c4",
+          "box": [
+            250,
+            203,
+            312,
+            406
+          ],
+          "diffRatio": 0.278
+        },
+        {
+          "region": "f2c1",
+          "box": [
+            62,
+            406,
+            125,
+            609
+          ],
+          "diffRatio": 0.256
         }
       ],
       "engineErrors": [],

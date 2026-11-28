@@ -364,8 +364,9 @@ export function createFlexLayout(engine: LayoutEngine) {
           x: 0, y: 0, box: null, isInitial: false,
         }, 0, 0);
         item.box = probe;
-        const crossOuter = probe.marginBoxH;
-        crossProbes.push({ item, height: probe.height });
+        // AXIS: en fila el cross es el alto; en COLUMNA el cross es el ANCHO
+        const crossOuter = isRow ? probe.marginBoxH : probe.marginBoxW;
+        crossProbes.push({ item, height: crossOuter });
         lineCross = Math.max(lineCross, crossOuter);
       }
       // stretch: los items con align stretch estiran al lineCross
@@ -378,7 +379,9 @@ export function createFlexLayout(engine: LayoutEngine) {
       }
       const isMultiLine = wrapMode === 'wrap' || wrapMode === 'wrap-reverse';
       if (explicitCross !== null && alignContentRaw === 'normal' && !isMultiLine) {
-        lineCross = cs.boxSizing === 'border-box' ? Math.max(0, explicitCross - padH - borderH) : explicitCross;
+        lineCross = cs.boxSizing === 'border-box'
+          ? Math.max(0, explicitCross - (isRow ? padH + borderH : padW + borderW))
+          : explicitCross;
       }
       placedLines.push({ items: line, crossSize: lineCross, offset: crossCursor });
       crossCursor += lineCross + crossGap;
