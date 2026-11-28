@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="380" viewBox="0 0 520 380">
+  <defs>
+    <linearGradient id="bgF" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#101b2d"/>
+      <stop offset="100%" stop-color="#1b2b45"/>
+    </linearGradient>
+    <linearGradient id="nodeA" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="nodeB" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="nodeC" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+  </defs>
+  <rect width="520" height="380" rx="16" fill="url(#bgF)"/>
+  <text x="28" y="44" font-family="Arial" font-size="14" font-weight="bold" fill="#e2e8f0">Flujo: alerta de churn</text>
+  <text x="28" y="62" font-family="Arial" font-size="10" fill="#7da39c">Activo · última ejecución hace 3 min</text>
+  <!-- nodos -->
+  <rect x="40" y="96" width="180" height="56" rx="12" fill="url(#nodeA)"/>
+  <text x="58" y="120" font-family="Arial" font-size="11" font-weight="bold" fill="#04211d">DETECTAR</text>
+  <text x="58" y="138" font-family="Arial" font-size="10" fill="#04211d">churn semanal &gt; 5%</text>
+  <rect x="270" y="96" width="180" height="56" rx="12" fill="url(#nodeB)"/>
+  <text x="288" y="120" font-family="Arial" font-size="11" font-weight="bold" fill="#3d2b04">ENRIQUECER</text>
+  <text x="288" y="138" font-family="Arial" font-size="10" fill="#3d2b04">añadir datos del CRM</text>
+  <rect x="155" y="196" width="180" height="56" rx="12" fill="url(#nodeC)"/>
+  <text x="173" y="220" font-family="Arial" font-size="11" font-weight="bold" fill="#3b0a14">NOTIFICAR</text>
+  <text x="173" y="238" font-family="Arial" font-size="10" fill="#3b0a14">Slack #datos-criticos</text>
+  <rect x="155" y="290" width="180" height="52" rx="12" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.25)"/>
+  <text x="173" y="312" font-family="Arial" font-size="11" font-weight="bold" fill="#e2e8f0">CREAR TICKET</text>
+  <text x="173" y="330" font-family="Arial" font-size="10" fill="#9fb0c8">Linear · prioridad alta</text>
+  <!-- conexiones -->
+  <path d="M220 124 L270 124" stroke="rgba(94,234,212,0.6)" stroke-width="2.5" fill="none" stroke-dasharray="4 5"/>
+  <path d="M360 152 C 360 176, 300 170, 270 196" stroke="rgba(252,211,77,0.6)" stroke-width="2.5" fill="none" stroke-dasharray="4 5"/>
+  <path d="M245 252 L245 290" stroke="rgba(251,113,133,0.6)" stroke-width="2.5" fill="none" stroke-dasharray="4 5"/>
+  <circle cx="220" cy="124" r="4" fill="#5eead4"/>
+  <circle cx="270" cy="124" r="4" fill="#fcd34d"/>
+  <circle cx="245" cy="252" r="4" fill="#fb7185"/>
+  <circle cx="245" cy="290" r="4" fill="#e2e8f0"/>
+</svg>

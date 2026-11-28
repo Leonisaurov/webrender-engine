@@ -1,0 +1,130 @@
+{
+  "fecha": "2026-11-28T07:00:41.333Z",
+  "motor": "Aurora v1 (parser propio + QuickJS WASM)",
+  "referencia": "Chromium (Playwright)",
+  "threshold": 0.12,
+  "resultados": [
+    {
+      "viewport": "desktop-1440",
+      "size": "1440x900",
+      "diffPixels": 384454,
+      "diffPercent": 29.66,
+      "meanAbsError": 23.26,
+      "worstRegions": [
+        {
+          "region": "f2c4",
+          "box": [
+            960,
+            450,
+            1200,
+            675
+          ],
+          "diffRatio": 0.492
+        },
+        {
+          "region": "f1c1",
+          "box": [
+            240,
+            225,
+            480,
+            450
+          ],
+          "diffRatio": 0.412
+        },
+        {
+          "region": "f1c0",
+          "box": [
+            0,
+            225,
+            240,
+            450
+          ],
+          "diffRatio": 0.236
+        },
+        {
+          "region": "f1c2",
+          "box": [
+            480,
+            225,
+            720,
+            450
+          ],
+          "diffRatio": 0.231
+        },
+        {
+          "region": "f2c3",
+          "box": [
+            720,
+            450,
+            960,
+            675
+          ],
+          "diffRatio": 0.229
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    },
+    {
+      "viewport": "mobile-375",
+      "size": "375x812",
+      "diffPixels": 63376,
+      "diffPercent": 20.81,
+      "meanAbsError": 26.45,
+      "worstRegions": [
+        {
+          "region": "f2c3",
+          "box": [
+            187,
+            406,
+            250,
+            609
+          ],
+          "diffRatio": 0.5
+        },
+        {
+          "region": "f2c4",
+          "box": [
+            250,
+            406,
+            312,
+            609
+          ],
+          "diffRatio": 0.466
+        },
+        {
+          "region": "f2c2",
+          "box": [
+            125,
+            406,
+            187,
+            609
+          ],
+          "diffRatio": 0.319
+        },
+        {
+          "region": "f2c1",
+          "box": [
+            62,
+            406,
+            125,
+            609
+          ],
+          "diffRatio": 0.293
+        },
+        {
+          "region": "f1c4",
+          "box": [
+            250,
+            203,
+            312,
+            406
+          ],
+          "diffRatio": 0.29
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    }
+  ]
+}

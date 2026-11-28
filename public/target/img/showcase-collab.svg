@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="380" viewBox="0 0 520 380">
+  <defs>
+    <linearGradient id="bgC" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef2f1"/>
+    </linearGradient>
+    <linearGradient id="av1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="av2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="av3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#be123c"/>
+    </linearGradient>
+  </defs>
+  <rect width="520" height="380" rx="16" fill="url(#bgC)"/>
+  <!-- ventana del panel -->
+  <rect x="30" y="26" width="460" height="90" rx="12" fill="#ffffff" stroke="#e2e8e6"/>
+  <circle cx="54" cy="48" r="7" fill="#fb7185"/>
+  <circle cx="72" cy="48" r="7" fill="#fcd34d"/>
+  <circle cx="90" cy="48" r="7" fill="#34d399"/>
+  <text x="52" y="86" font-family="Arial" font-size="14" font-weight="bold" fill="#0f172a">Ingresos Q4 por región</text>
+  <rect x="350" y="62" width="112" height="30" rx="15" fill="#ccfbf1"/>
+  <text x="406" y="82" font-family="Arial" font-size="11" fill="#0f766e" text-anchor="middle" font-weight="bold">Compartir</text>
+  <!-- barras -->
+  <rect x="52" y="140" width="90" height="150" rx="8" fill="#0d9488"/>
+  <rect x="162" y="170" width="90" height="120" rx="8" fill="#14b8a6"/>
+  <rect x="272" y="200" width="90" height="90" rx="8" fill="#2dd4bf"/>
+  <rect x="382" y="225" width="90" height="65" rx="8" fill="#99f6e4"/>
+  <!-- hilo de comentarios -->
+  <rect x="330" y="90" width="176" height="76" rx="12" fill="#ffffff" stroke="#e2e8e6"/>
+  <circle cx="352" cy="114" r="13" fill="url(#av1)"/>
+  <text x="372" y="110" font-family="Arial" font-size="10" font-weight="bold" fill="#0f172a">Dana Ríos</text>
+  <text x="372" y="124" font-family="Arial" font-size="9" fill="#64748b">¿La caída de órbita es</text>
+  <text x="372" y="136" font-family="Arial" font-size="9" fill="#64748b">el cambio de precio?</text>
+  <rect x="330" y="178" width="176" height="66" rx="12" fill="#0b1220"/>
+  <circle cx="352" cy="202" r="13" fill="url(#av2)"/>
+  <text x="372" y="198" font-family="Arial" font-size="10" font-weight="bold" fill="#e2e8f0">Marc Cid</text>
+  <text x="372" y="212" font-family="Arial" font-size="9" fill="#9fb0c8">Sí — miro la cohort del</text>
+  <text x="372" y="224" font-family="Arial" font-size="9" fill="#9fb0c8">7 de oct. ahora mismo</text>
+  <rect x="330" y="256" width="176" height="58" rx="12" fill="#ffffff" stroke="#e2e8e6"/>
+  <circle cx="352" cy="280" r="13" fill="url(#av3)"/>
+  <text x="372" y="276" font-family="Arial" font-size="10" font-weight="bold" fill="#0f172a">Lía Pons</text>
+  <text x="372" y="290" font-family="Arial" font-size="9" fill="#64748b">Creo el ticket ✓</text>
+  <!-- línea de tiempo resuelta -->
+  <circle cx="470" cy="330" r="5" fill="#0d9488"/>
+  <text x="452" y="352" font-family="Arial" font-size="9" fill="#64748b">resuelto hoy</text>
+</svg>

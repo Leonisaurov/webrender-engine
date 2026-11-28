@@ -1,0 +1,161 @@
+// ResourceLoader — carga de recursos externos: hojas de estilo (<link>),
+// imágenes (<img> y background-image), fuentes (@font-face vía FontFace del
+// host para que el host y el motor compartan exactamente los mismos archivos).
+
+import { Element, Document } from '../dom/nodes';
+import { HTMLParser } from '../html/parser';
+import { FontFaceRule } from '../css/parser';
+
+export class ResourceLoader {
+  private imageCache = new Map<string, HTMLImageElement>();
+  private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
+  private fontFaces: FontFace[] = [];
+  engine: any;
+
+  resolveUrl(url: string, baseUrl: string): string {
+    if (!url) return url;
+    if (url.startsWith('data:')) return url;
+    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('//')) {
+      return url.startsWith('//') ? window.location.protocol + url : url;
+    }
+    let absoluteBase = baseUrl;
+    if (baseUrl.startsWith('/')) {
+      absoluteBase = window.location.origin + baseUrl;
+    } else if (!/^https?:\/\//.test(baseUrl)) {
+      absoluteBase = window.location.origin + '/' + baseUrl.replace(/^\.\//, '');
+    }
+    try {
+      return new URL(url, absoluteBase).href;
+    } catch {
+      return url;
+    }
+  }
+
+  /** Carga una imagen; resuelve al terminar (o null si falla). */
+  loadImage(url: string): Promise<HTMLImageElement | null> {
+    if (this.imageCache.has(url)) {
+      return Promise.resolve(this.imageCache.get(url)!);
+    }
+    if (this.pendingImages.has(url)) {
+      return this.pendingImages.get(url)!;
+    }
+    const promise = new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        this.imageCache.set(url, img);
+        resolve(img);
+      };
+      img.onerror = () => {
+        resolve(null);
+      };
+      img.src = url;
+    });
+    this.pendingImages.set(url, promise);
+    return promise;
+  }
+
+  getCachedImage(url: string): HTMLImageElement | null {
+    return this.imageCache.get(url) ?? null;
+  }
+
+  /** Carga el texto de una hoja de estilo. */
+  async loadStylesheetText(url: string): Promise<string | null> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      return await res.text();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Carga un archivo SVG (para <img src="*.svg">) y lo parsea. */
+  async loadSvgDocument(url: string): Promise<Element | null> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const text = await res.text();
+      // Buscar el elemento <svg> raíz
+      const m = text.match(/<svg[\s\S]*<\/svg>/i);
+      const svgText = m ? m[0] : text;
+      const frag = HTMLParser.parseFragment(svgText);
+      for (const child of frag.childNodes) {
+        if (child.nodeType === 1 && (child as Element).tagName === 'svg') return child as Element;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Registra las fuentes @font-face de las hojas y espera su carga. */
+  async loadFontFaces(rules: FontFaceRule[], baseUrl: string, onLog?: (msg: string) => void): Promise<void> {
+    const jobs: Promise<void>[] = [];
+    for (const rule of rules) {
+      if (!rule.sourceUrl) continue;
+      const url = this.resolveUrl(rule.sourceUrl, baseUrl);
+      try {
+        const weight = rule.weight === 'normal' ? '400' : rule.weight === 'bold' ? '700' : rule.weight;
+        const ff = new FontFace(rule.family, `url(${url})`, {
+          weight,
+          style: rule.style,
+          display: rule.display as any,
+        });
+        this.fontFaces.push(ff);
+        jobs.push(
+          ff.load().then(() => {
+            document.fonts.add(ff);
+          }).catch((err) => {
+            onLog?.(`fallo al cargar fuente ${rule.family}: ${err}`);
+          }),
+        );
+      } catch (err: any) {
+        onLog?.(`fallo al registrar fuente ${rule.family}: ${err?.message ?? err}`);
+      }
+    }
+    await Promise.all(jobs);
+  }
+
+  /** Carga todas las imágenes del documento. */
+  async loadDocumentImages(doc: Document, baseUrl: string): Promise<void> {
+    const jobs: Promise<void>[] = [];
+    for (const img of doc.getElementsByTagName('img')) {
+      const src = img.getAttribute('src');
+      if (!src) continue;
+      const url = this.resolveUrl(src, baseUrl);
+      jobs.push(
+        this.loadImage(url).then((loaded) => {
+          if (loaded) {
+            (img as any)._loadedImage = loaded;
+          } else {
+            (img as any)._imageFailed = true;
+          }
+        }),
+      );
+      // SVG externo: parsear para renderizarlo con el motor propio
+      if (/\.svg(\?|$)/i.test(url)) {
+        jobs.push(
+          this.loadSvgDocument(url).then((svgDoc) => {
+            if (svgDoc) (img as any)._svgDocument = svgDoc;
+          }),
+        );
+      }
+    }
+    // imágenes de fondo (background-image: url(...))
+    const bgUrls = new Set<string>();
+    for (const el of [...doc.descendants()]) {
+      if (el.nodeType !== 1) continue;
+      const cs = (el as Element)._computedStyle;
+      if (cs) {
+        for (const image of cs.backgroundImages ?? []) {
+          if (image.type === 'url') bgUrls.add(image.url);
+        }
+      }
+    }
+    for (const raw of bgUrls) {
+      const url = this.resolveUrl(raw, baseUrl);
+      jobs.push(this.loadImage(url).then(() => undefined));
+    }
+    await Promise.all(jobs);
+  }
+}

@@ -1,0 +1,555 @@
+// CSS Grid — implementación práctica de grid: pistas con repeat/auto-fill/
+// auto-fit/minmax/fr/px/%/auto, colocación automática y explícita (líneas y
+// spans), gaps y alineación (align-items/justify-items/content).
+
+import { Element, Text, ELEMENT_NODE } from '../dom/nodes';
+import { ComputedStyle } from '../css/cascade';
+import { Box } from './box';
+import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins } from './layout';
+
+interface TrackDef {
+  min: string;             // 'auto' | 'min-content' | 'max-content' | '240px' | '50%' | '1fr'
+  max: string;
+  isFr: boolean;
+  frValue: number;
+}
+
+interface PlacedItem {
+  element: Element;
+  style: ComputedStyle;
+  box: Box | null;
+  rowStart: number; colStart: number; // 1-based
+  rowSpan: number; colSpan: number;
+  margins: { top: number; right: number; bottom: number; left: number };
+}
+
+export function createGridLayout(engine: LayoutEngine) {
+  return function layoutGrid(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
+    const box = new Box(el, cs);
+    box.x = absX;
+    box.y = absY;
+    box.display = cs.display === 'inline-grid' ? 'inline-block' : 'grid';
+    box.positioned = cs.position;
+    const containerW = cb.width;
+
+    const margins = engine.readMargins(cs, containerW);
+    box.marginTop = margins.top; box.marginRight = margins.right;
+    box.marginBottom = margins.bottom; box.marginLeft = margins.left;
+    box.marginTopAuto = margins.topAuto; box.marginRightAuto = margins.rightAuto;
+    box.marginBottomAuto = margins.bottomAuto; box.marginLeftAuto = margins.leftAuto;
+    const paddings = engine.resolveSideLengths(cs, 'padding', containerW);
+    box.paddingTop = paddings[0]; box.paddingRight = paddings[1];
+    box.paddingBottom = paddings[2]; box.paddingLeft = paddings[3];
+    box.borders = engine.readBorders(cs, containerW);
+    box.borderRadius = engine.readRadii(cs, undefined, undefined);
+
+    const borderW = box.borders[3].width + box.borders[1].width;
+    const borderH = box.borders[0].width + box.borders[2].width;
+    const padW = box.paddingLeft + box.paddingRight;
+    const padH = box.paddingTop + box.paddingBottom;
+
+    const explicitW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
+    const explicitH = engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y');
+    let gridW: number;
+    if (explicitW !== null) gridW = cs.boxSizing === 'border-box' ? Math.max(0, explicitW - padW - borderW) : explicitW;
+    else if (containerW >= INTRINSIC_SENTINEL - 1) gridW = INTRINSIC_SENTINEL;
+    else gridW = Math.max(0, containerW - padW - borderW);
+
+    const rowGap = engine.resolveLen(cs, cs.get('row-gap'), containerW, undefined, 'x') ?? 0;
+    const colGap = engine.resolveLen(cs, cs.get('column-gap'), containerW, undefined, 'x') ?? 0;
+    const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
+    const justifyItemsRaw = cs.get('justify-items');
+    const justifyItems = justifyItemsRaw === 'legacy' || justifyItemsRaw === 'normal' ? 'stretch' : justifyItemsRaw;
+
+    // --- Pistas ---
+    const colsTemplate = cs.get('grid-template-columns');
+    const rowsTemplate = cs.get('grid-template-rows');
+    const autoRowsRaw = cs.get('grid-auto-rows');
+    const autoColsRaw = cs.get('grid-auto-columns');
+    const autoFlow = cs.get('grid-auto-flow').startsWith('column') ? 'column' : 'row';
+
+    let colTracks = parseTrackList(colsTemplate, gridW, engine, cs);
+    // auto-fill / auto-fit necesitan el ancho disponible
+    colTracks = resolveAutoTracks(colTracks, gridW, colGap, engine, cs);
+    const rowTracks = parseTrackList(rowsTemplate, undefined, engine, cs);
+
+    // --- Items ---
+    const items: PlacedItem[] = [];
+    let textBuffer = '';
+    const flushText = () => {
+      if (textBuffer.trim()) {
+        const anon = engine.makeAnonymousTextElement(textBuffer, cs);
+        items.push(makePlaced(anon, anon._computedStyle as ComputedStyle, engine, gridW));
+        textBuffer = '';
+      } else textBuffer = '';
+    };
+    const childrenForGrid: Array<{ el: Element; style: ComputedStyle }> = [];
+    const pb = (el as any)._pseudoBefore as Element | undefined;
+    const pa = (el as any)._pseudoAfter as Element | undefined;
+    if (pb && pb._computedStyle && !['none', 'normal', ''].includes((pb._computedStyle as ComputedStyle).get('content'))) {
+      childrenForGrid.push({ el: pb, style: pb._computedStyle as ComputedStyle });
+    }
+    for (const child of el.childNodes) {
+      if (child.nodeType === ELEMENT_NODE) {
+        const st = (child as Element)._computedStyle as ComputedStyle | undefined;
+        if (!st || st.display === 'none') continue;
+        flushText();
+        childrenForGrid.push({ el: child as Element, style: st });
+      } else if (child.nodeType === 3) {
+        textBuffer += (child as Text).data;
+      }
+    }
+    flushText();
+    if (pa && pa._computedStyle && !['none', 'normal', ''].includes((pa._computedStyle as ComputedStyle).get('content'))) {
+      childrenForGrid.push({ el: pa, style: pa._computedStyle as ComputedStyle });
+    }
+
+    for (const c of childrenForGrid) {
+      if (c.style.position === 'absolute' || c.style.position === 'fixed') {
+        (el as any)._absChildren = (el as any)._absChildren ?? [];
+        (el as any)._absChildren.push({ element: c.el, style: c.style, staticX: 0, staticY: 0 });
+        continue;
+      }
+      items.push(makePlaced(c.el, c.style, engine, gridW));
+    }
+
+    const numExplicitCols = colTracks.length || 1;
+    const numExplicitRows = rowTracks.length;
+
+    // --- Colocación ---
+    const occupied = new Map<string, boolean>(); // "r,c" → true
+    const key = (r: number, c: number) => `${r},${c}`;
+    const isFree = (r: number, c: number, rs: number, cs2: number): boolean => {
+      for (let i = 0; i < rs; i++) for (let j = 0; j < cs2; j++) {
+        if (occupied.has(key(r + i, c + j))) return false;
+      }
+      return true;
+    };
+    const occupy = (r: number, c: number, rs: number, cs2: number) => {
+      for (let i = 0; i < rs; i++) for (let j = 0; j < cs2; j++) occupied.set(key(r + i, c + j), true);
+    };
+
+    let cursorRow = 1, cursorCol = 1;
+    let maxRow = 1, maxCol = 1;
+
+    for (const item of items) {
+      // columnas explícitas
+      const colStart = parseLine(item.style.get('grid-column-start'), numExplicitCols, 'start');
+      const colEnd = parseLine(item.style.get('grid-column-end'), numExplicitCols, 'end');
+      const rowStart = parseLine(item.style.get('grid-row-start'), numExplicitRows, 'start');
+      const rowEnd = parseLine(item.style.get('grid-row-end'), numExplicitRows, 'end');
+
+      if (colStart !== null) {
+        item.colStart = colStart;
+        item.colSpan = colEnd !== null ? Math.max(1, colEnd - colStart) : item.colSpan;
+        if (colEnd !== null && colEnd < colStart) item.colSpan = 1;
+      }
+      if (rowStart !== null) {
+        item.rowStart = rowStart;
+        item.rowSpan = rowEnd !== null ? Math.max(1, rowEnd - rowStart) : item.rowSpan;
+      }
+
+      if (item.colStart !== null && item.rowStart !== null) {
+        // totalmente explícito
+      } else if (autoFlow === 'row') {
+        if (item.colStart !== null) {
+          // fila automática a partir del cursor
+          let r = Math.max(cursorRow, 1);
+          while (!isFree(r, item.colStart, item.rowSpan, item.colSpan)) r++;
+          item.rowStart = r;
+          cursorRow = r;
+        } else if (item.rowStart !== null) {
+          let c = 1;
+          while (!isFree(item.rowStart, c, item.rowSpan, item.colSpan)) c++;
+          item.colStart = c;
+        } else {
+          // auto-placement con cursor
+          let placed = false;
+          let r = cursorRow, c = cursorCol;
+          let guard = 0;
+          while (!placed && guard++ < 1000) {
+            if (c + item.colSpan - 1 > numExplicitCols) {
+              r++; c = 1;
+              continue;
+            }
+            if (isFree(r, c, item.rowSpan, item.colSpan)) {
+              item.rowStart = r; item.colStart = c;
+              placed = true;
+              cursorRow = r; cursorCol = c + item.colSpan;
+            } else {
+              c++;
+            }
+          }
+          if (!placed) { item.rowStart = cursorRow; item.colStart = 1; }
+        }
+      }
+      occupy(item.rowStart, item.colStart, item.rowSpan, item.colSpan);
+      maxRow = Math.max(maxRow, item.rowStart + item.rowSpan - 1);
+      maxCol = Math.max(maxCol, item.colStart + item.colSpan - 1);
+    }
+
+    // --- Resolver columnas ---
+    const colCount = Math.max(numExplicitCols, maxCol);
+    const colSizes: number[] = [];
+    let fixedCols = 0;
+    for (let i = 0; i < colCount; i++) {
+      const t = colTracks[i];
+      if (!t) {
+        // pista implícita
+        colSizes.push(resolveTrackBasis(autoColsRaw === 'auto' ? null : trackFromRaw(autoColsRaw, engine, cs, gridW), null, engine, cs, gridW, items, i, 'col'));
+        continue;
+      }
+      if (t.isFr) {
+        colSizes.push(-1); // flexible, se resuelve después
+        continue;
+      }
+      const minPx = resolveTrackSize(t.min, engine, cs, gridW, undefined);
+      colSizes.push(minPx ?? 0);
+      fixedCols++;
+    }
+    // pistas intrínsecas (auto/min-content/max-content): medir items
+    for (let i = 0; i < colCount; i++) {
+      const t = colTracks[i];
+      if (!t) continue;
+      if (t.isFr) continue;
+      const isIntrinsic = ['auto', 'min-content', 'max-content'].includes(t.min) || t.min.startsWith('minmax(');
+      if (isIntrinsic) {
+        let maxContent = 0;
+        for (const item of items) {
+          if (item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1 && item.rowStart !== null) {
+            const iw = engine.measureIntrinsicWidth(item.element);
+            maxContent = Math.max(maxContent, iw / (item.colSpan || 1));
+          }
+        }
+        const minPart = t.min.startsWith('minmax(') ? resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0 : 0;
+        colSizes[i] = Math.max(colSizes[i] === -1 ? 0 : colSizes[i], maxContent, minPart);
+      }
+    }
+    // Distribuir fr
+    const usedFixed = colSizes.filter(s => s >= 0).reduce((a, b) => a + b, 0);
+    const availableForFr = gridW - usedFixed - colGap * Math.max(0, colCount - 1);
+    const frTracks = colTracks.filter(t => t && t.isFr);
+    const totalFr = frTracks.reduce((s, t) => s + t.frValue, 0);
+    if (totalFr > 0 && availableForFr > 0) {
+      let frAcc = 0;
+      for (let i = 0; i < colCount; i++) {
+        if (colSizes[i] === -1) {
+          const t = colTracks[i]!;
+          const share = availableForFr * t.frValue / totalFr;
+          colSizes[i] = share;
+          frAcc += share;
+        }
+      }
+      void frAcc;
+    } else {
+      for (let i = 0; i < colCount; i++) {
+        if (colSizes[i] === -1) colSizes[i] = 0;
+      }
+    }
+    // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
+    void fixedCols;
+
+    // --- Resolver filas ---
+    const rowCount = Math.max(numExplicitRows, maxRow);
+    const rowSizes: number[] = [];
+    for (let r = 0; r < rowCount; r++) {
+      const t = rowTracks[r];
+      if (t && !t.isFr && t.min !== 'auto' && !t.min.startsWith('minmax(')) {
+        const px = resolveTrackSize(t.min, engine, cs, undefined, undefined);
+        rowSizes.push(px ?? 0);
+      } else if (t && t.isFr) {
+        rowSizes.push(-1);
+      } else {
+        rowSizes.push(0); // medir por contenido después
+      }
+    }
+
+    // Layout de items en celdas y medición de filas
+    const cellOffsetsX: number[] = [];
+    let accX = 0;
+    for (let i = 0; i < colCount; i++) {
+      cellOffsetsX.push(accX);
+      accX += colSizes[i] + colGap;
+    }
+    const gridTotalW = accX - colGap;
+
+    // posiciones temporales para medir
+    const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number }> = [];
+    const rowContentHeights = new Array(rowCount).fill(0);
+    for (const item of items) {
+      const r0 = item.rowStart - 1;
+      const c0 = item.colStart - 1;
+      let cellW = 0;
+      for (let j = 0; j < item.colSpan && c0 + j < colCount; j++) cellW += colSizes[c0 + j] + (j > 0 ? colGap : 0);
+      let cellX = cellOffsetsX[c0] ?? 0;
+      const itemOuterW = Math.max(0, cellW - item.margins.left - item.margins.right);
+      const probe = engine.layoutElement(item.element, item.style, {
+        width: itemOuterW, height: null, x: 0, y: 0, box: null, isInitial: false,
+      }, 0, 0);
+      item.box = probe;
+      const outerH = probe.marginBoxH;
+      for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) {
+        if (item.rowSpan === 1 || j === 0) {
+          rowContentHeights[r0 + j] = Math.max(rowContentHeights[r0 + j], outerH / Math.max(1, item.rowSpan));
+        }
+      }
+      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
+    }
+
+    // filas fr: distribuir si hay altura definida
+    const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
+    if (gridH !== null) {
+      const usedRows = rowContentHeights.reduce((a, b) => a + b, 0);
+      const rowGapTotal = rowGap * Math.max(0, rowCount - 1);
+      const availForFr = gridH - usedRows - rowGapTotal;
+      const frRowIdx: number[] = [];
+      rowSizes.forEach((s, i) => { if (s === -1) frRowIdx.push(i); });
+      const frSum = frRowIdx.reduce((s, i) => s + (rowTracks[i]?.frValue ?? 1), 0);
+      if (frSum > 0 && availForFr > 0) {
+        for (const i of frRowIdx) {
+          rowSizes[i] = availForFr * (rowTracks[i]?.frValue ?? 1) / frSum;
+        }
+      }
+    }
+
+    for (let r = 0; r < rowCount; r++) {
+      if (rowSizes[r] === -1) rowSizes[r] = 0;
+      if (rowSizes[r] === 0) rowSizes[r] = rowContentHeights[r] || (autoRowsRaw !== 'auto' ? (resolveTrackSize(autoRowsRaw, engine, cs, undefined, undefined) ?? 0) : 0);
+    }
+
+    const cellOffsetsY: number[] = [];
+    let accY = 0;
+    for (let i = 0; i < rowCount; i++) {
+      cellOffsetsY.push(accY);
+      accY += rowSizes[i] + rowGap;
+    }
+    const gridTotalH = accY - rowGap;
+
+    // Posicionar items
+    for (const cell of itemCells) {
+      const { item } = cell;
+      const r0 = item.rowStart - 1;
+      const c0 = item.colStart - 1;
+      const cellH = (() => {
+        let h = 0;
+        for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) h += rowSizes[r0 + j] + (j > 0 ? rowGap : 0);
+        return h;
+      })();
+      const targetX = box.contentX + cell.x + item.margins.left;
+      const targetY = box.contentY + cellOffsetsY[r0] + item.margins.top;
+      // align/justify
+      const itemOuterW = item.box!.marginBoxW;
+      const itemOuterH = item.box!.marginBoxH;
+      let dx = 0, dy = 0;
+      const jSelf = item.style.get('justify-self');
+      const jAlign = jSelf === 'auto' || jSelf === 'normal' ? justifyItems : jSelf;
+      if (jAlign === 'center') dx = (cell.w - itemOuterW) / 2;
+      else if (jAlign === 'end') dx = cell.w - itemOuterW - item.margins.right;
+      const aSelf = item.style.get('align-self');
+      const aAlign = aSelf === 'auto' || aSelf === 'normal' ? alignItems : aSelf;
+      if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
+      else if (aAlign === 'end') dy = cellH - itemOuterH - item.margins.bottom;
+      engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
+      (item.element as any)._primaryBox = item.box;
+      box.children.push(item.box!);
+    }
+
+    // Tamaño final del contenedor
+    box.contentW = gridW >= INTRINSIC_SENTINEL - 1 ? Math.min(gridTotalW, INTRINSIC_SENTINEL) : gridW;
+    box.contentH = gridH !== null ? gridH : gridTotalH;
+    box.width = box.contentW + padW + borderW;
+    box.height = box.contentH + padH + borderH;
+
+    // Overflow
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+      let extW = box.contentW, extH = box.contentH;
+      for (const child of box.children) {
+        extW = Math.max(extW, child.x + child.marginBoxW - box.contentX);
+        extH = Math.max(extH, child.y + child.marginBoxH - box.contentY);
+      }
+      box.scroll = {
+        x: (el as any)._scrollX ?? 0, y: (el as any)._scrollY ?? 0,
+        contentW: extW, contentH: extH,
+        enabledX: cs.overflowX === 'scroll' || (cs.overflowX === 'auto' && extW > box.contentW + 1),
+        enabledY: cs.overflowY === 'scroll' || (cs.overflowY === 'auto' && extH > box.contentH + 1),
+      };
+    }
+
+    // centrado con márgenes auto
+    applyAutoMargins(box, containerW);
+
+    // relative
+    {
+      const top = engine.resolveLen(cs, cs.get('top'), undefined, engine.viewport.height, 'y');
+      const left = engine.resolveLen(cs, cs.get('left'), undefined, engine.viewport.width, 'x');
+      const right = engine.resolveLen(cs, cs.get('right'), undefined, engine.viewport.width, 'x');
+      const bottom = engine.resolveLen(cs, cs.get('bottom'), undefined, engine.viewport.height, 'y');
+      let dx = 0, dy = 0;
+      if (left !== null) dx = left; else if (right !== null) dx = -right;
+      if (top !== null) dy = top; else if (bottom !== null) dy = -bottom;
+      if (dx !== 0 || dy !== 0) engine.shiftBox(box, dx, dy);
+    }
+
+    return box;
+  };
+
+  function makePlaced(element: Element, style: ComputedStyle, _engine: LayoutEngine, _gridW: number): PlacedItem {
+    return {
+      element, style, box: null,
+      rowStart: null as any, colStart: null as any,
+      rowSpan: 1, colSpan: 1,
+      margins: engine.readMargins(style, undefined),
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Parsing de listas de pistas
+// ---------------------------------------------------------------------------
+export function parseTrackList(value: string, availW: number | undefined, engine: LayoutEngine, cs: ComputedStyle): TrackDef[] {
+  const tracks: TrackDef[] = [];
+  if (!value || value === 'none') return tracks;
+  const parts = splitTrackTokens(value);
+  let i = 0;
+  while (i < parts.length) {
+    const p = parts[i];
+    if (p.toLowerCase().startsWith('repeat(')) {
+      const closeIdx = findClosingParen(value, value.toLowerCase().indexOf('repeat(') + 7);
+      // más simple: parts ya viene separado por tokens; reconstruir
+      const inner = p.slice(7, -1);
+      const commaIdx = inner.indexOf(',');
+      let countStr = inner.slice(0, commaIdx).trim();
+      const trackListStr = inner.slice(commaIdx + 1);
+      let count: number;
+      if (countStr === 'auto-fill' || countStr === 'auto-fit') {
+        count = -1; // marcador
+        tracks.push({ min: `__repeat_${countStr}_${trackListStr}`, max: '', isFr: false, frValue: 0 });
+        i++;
+        continue;
+      }
+      count = parseInt(countStr, 10);
+      if (isNaN(count)) count = 1;
+      const innerTracks = parseTrackList(trackListStr, availW, engine, cs);
+      for (let k = 0; k < count; k++) tracks.push(...innerTracks);
+      i++;
+      continue;
+    }
+    tracks.push(trackFromRaw(p, engine, cs, availW));
+    i++;
+  }
+  return tracks;
+}
+
+function splitTrackTokens(value: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let buf = '';
+  for (const ch of value) {
+    if (ch === '(') { depth++; buf += ch; continue; }
+    if (ch === ')') { depth--; buf += ch; continue; }
+    if (ch === ' ' && depth === 0) {
+      if (buf) { out.push(buf); buf = ''; }
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf) out.push(buf);
+  return out;
+}
+
+function findClosingParen(text: string, openIdx: number): number {
+  let depth = 0;
+  for (let i = openIdx; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return text.length - 1;
+}
+
+export function trackFromRaw(raw: string, engine: LayoutEngine, cs: ComputedStyle, availW: number | undefined): TrackDef {
+  const s = raw.trim().toLowerCase();
+  void engine; void cs;
+  if (s.endsWith('fr')) {
+    return { min: s, max: s, isFr: true, frValue: parseFloat(s) || 1 };
+  }
+  if (s.startsWith('minmax(')) {
+    const inner = s.slice(7, -1);
+    const commaIdx = inner.indexOf(',');
+    return { min: inner.slice(0, commaIdx).trim(), max: inner.slice(commaIdx + 1).trim(), isFr: inner.slice(commaIdx + 1).trim().endsWith('fr'), frValue: inner.slice(commaIdx + 1).trim().endsWith('fr') ? parseFloat(inner.slice(commaIdx + 1).trim()) || 1 : 0 };
+  }
+  return { min: s, max: s, isFr: false, frValue: 0 };
+}
+
+function resolveTrackSize(raw: string, engine: LayoutEngine, cs: ComputedStyle, availW: number | undefined, availH: number | undefined): number | null {
+  const s = raw.trim().toLowerCase();
+  if (s === 'auto' || s === 'min-content' || s === 'max-content') return null;
+  if (s.endsWith('fr')) return null;
+  return engine.resolveLen(cs, raw, availW, availH, 'x');
+}
+
+/** Resuelve pistas repeat(auto-fill/auto-fit). */
+function resolveAutoTracks(tracks: TrackDef[], gridW: number, gap: number, engine: LayoutEngine, cs: ComputedStyle): TrackDef[] {
+  const out: TrackDef[] = [];
+  for (const t of tracks) {
+    if (t.min.startsWith('__repeat_')) {
+      const m = t.min.match(/^__repeat_(auto-fill|auto-fit)_(.*)$/);
+      if (!m) continue;
+      const kind = m[1];
+      const inner = parseTrackList(m[2], gridW, engine, cs);
+      if (inner.length === 0) continue;
+      const track = inner[0];
+      // tamaño mínimo de la pista
+      let minSize = 0;
+      if (track.min.endsWith('fr')) minSize = 0;
+      else {
+        const resolved = resolveTrackSize(track.min, engine, cs, gridW, undefined);
+        minSize = resolved ?? 0;
+      }
+      const count = Math.max(1, Math.floor((gridW + gap) / (minSize + gap)));
+      for (let k = 0; k < count; k++) out.push(track);
+      void kind;
+    } else {
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+function resolveTrackBasis(t: TrackDef | null, _fallback: any, engine: LayoutEngine, cs: ComputedStyle, gridW: number, items: PlacedItem[], colIndex: number, axis: 'col' | 'row'): number {
+  void axis;
+  if (!t) {
+    // auto: medir contenido de los items de esa pista
+    let maxW = 0;
+    for (const item of items) {
+      if (item.colStart === colIndex + 1) {
+        maxW = Math.max(maxW, engine.measureIntrinsicWidth(item.element));
+      }
+    }
+    return maxW;
+  }
+  if (t.isFr) return 0;
+  const px = resolveTrackSize(t.min, engine, cs, gridW, undefined);
+  return px ?? 0;
+}
+
+/** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */
+function parseLine(raw: string, count: number, kind: 'start' | 'end'): number | null {
+  const s = (raw ?? 'auto').trim().toLowerCase();
+  void kind;
+  if (s === 'auto' || s === '') return null;
+  const spanMatch = s.match(/^span\s+(\d+)$/);
+  if (spanMatch) {
+    // span se maneja en el llamador por defecto; aquí tratamos start=1 aprox
+    return null;
+  }
+  const n = parseInt(s, 10);
+  if (isNaN(n)) return null;
+  if (n < 0) {
+    // desde el final
+    return Math.max(1, count + n + 1);
+  }
+  return n;
+}

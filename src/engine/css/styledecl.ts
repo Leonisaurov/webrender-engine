@@ -1,0 +1,109 @@
+// InlineStyleDeclaration — la interfaz `element.style` del DOM.
+// Mapea propiedades camelCase ↔ kebab-case, soporta setProperty/custom props
+// y provoca invalidación del render en el motor.
+
+import { Element } from '../dom/nodes';
+
+function camelToKebab(name: string): string {
+  if (name.startsWith('--')) return name;
+  return name.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+}
+function kebabToCamel(name: string): string {
+  return name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+export class InlineStyleDeclaration {
+  private _props: Map<string, string> = new Map(); // kebab-case → valor
+  private _owner: Element | null;
+
+  constructor(owner: Element | null = null) {
+    this._owner = owner;
+  }
+
+  /** Analiza un cssText y lo convierte en declaraciones inline. */
+  set cssText(text: string) {
+    this._props.clear();
+    for (const decl of splitDeclarations(text)) {
+      const idx = decl.indexOf(':');
+      if (idx > 0) {
+        const name = decl.slice(0, idx).trim().toLowerCase();
+        const value = decl.slice(idx + 1).trim();
+        if (name && value) this._props.set(name, value);
+      }
+    }
+    this._invalidate();
+  }
+  get cssText(): string {
+    let out = '';
+    for (const [k, v] of this._props) out += `${k}: ${v}; `;
+    return out.trim();
+  }
+
+  get length(): number { return this._props.size; }
+  item(i: number): string { return [...this._props.keys()][i] ?? ''; }
+  getPropertyValue(name: string): string { return this._props.get(name.toLowerCase()) ?? ''; }
+  getPropertyPriority(_name: string): string { return ''; }
+  setProperty(name: string, value: string | null, _priority?: string): void {
+    const norm = name.toLowerCase();
+    if (value === null || value === undefined || value === '') this._props.delete(norm);
+    else this._props.set(norm, String(value));
+    this._invalidate();
+  }
+  removeProperty(name: string): string {
+    const prev = this._props.get(name.toLowerCase()) ?? '';
+    this._props.delete(name.toLowerCase());
+    this._invalidate();
+    return prev;
+  }
+
+  /** Acceso por propiedad camelCase genérica. */
+  getProp(camelName: string): string {
+    return this.getPropertyValue(camelToKebab(camelName));
+  }
+  setProp(camelName: string, value: string): void {
+    this.setProperty(camelToKebab(camelName), value);
+  }
+  hasProp(camelName: string): boolean {
+    return this._props.has(camelToKebab(camelName));
+  }
+
+  cloneFor(owner: Element): InlineStyleDeclaration {
+    const d = new InlineStyleDeclaration(owner);
+    d._props = new Map(this._props);
+    return d;
+  }
+
+  /** Devuelve pares [nombre, valor] para la cascada (orden de declaración). */
+  entries(): Array<[string, string]> {
+    return [...this._props.entries()];
+  }
+
+  private _invalidate(): void {
+    if (this._owner) this._owner._onAttrsChanged();
+  }
+}
+
+/** Divide un bloque de declaraciones por ';' respetando paréntesis y comillas. */
+export function splitDeclarations(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let buf = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      buf += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue; }
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ';' && depth === 0) { out.push(buf); buf = ''; continue; }
+    buf += ch;
+  }
+  if (buf.trim()) out.push(buf);
+  return out;
+}
+
+export { camelToKebab, kebabToCamel };

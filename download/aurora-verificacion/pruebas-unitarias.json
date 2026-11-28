@@ -1,0 +1,213 @@
+{
+  "total": 41,
+  "passed": 41,
+  "failed": 0,
+  "cases": [
+    {
+      "name": "parser: estructura básica",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "parser: elementos vacíos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "parser: entidades",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "parser: comentarios",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "parser: recuperación de malformado",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "parser: rawtext (script/style)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: querySelector/querySelectorAll",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: classList",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: appendChild/removeChild/insertBefore",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: innerHTML get/set",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: closest y matches",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: dataset y atributos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: textContent y createTextNode",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: parseo de selectores complejos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: especificidad (id > clase)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: variables CSS con var()",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: calc() y clamp()",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: herencia tipográfica",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: media queries responsivas",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: pseudoelementos ::before/::after",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: box-sizing border-box",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el documento produce altura",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: header sticky ocupa 64px",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: grid de características con 3 columnas",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: flexbox reparte anchos (hero-cta)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: tabla comparativa con filas",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: imágenes con tamaño natural",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: contenedor centrado con margin auto",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: overflow hidden recorta (media-crop)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: dos viewports producen layouts distintos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: medición de palabras y salto de línea",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: transform uppercase en eyebrow",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "eventos: click con bubbling y preventDefault",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "eventos: hover cambia estilos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "js: la página ejecutó su script sin errores",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "js: el script de la página registró listeners (scroll)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "js: timers activos (reloj del servidor)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "svg: contenido svg inline renderizado (marcas de brand)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "svg: imagen svg externa cargada y parseada",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "recursos: fuentes personalizadas cargadas",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "recursos: hoja de estilo externa aplicada",
+      "ok": true,
+      "info": ""
+    }
+  ],
+  "fecha": "2026-11-28T07:00:16.628Z"
+}

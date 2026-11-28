@@ -1,0 +1,425 @@
+// Tree builder HTML — construcción del árbol DOM a partir de los tokens.
+// Sigue la lógica de los "insertion modes" de la especificación en versión
+// práctica: html/head/body implícitos, cierre automático (p, li, dt/dd,
+// td/th/tr, opciones, headings), foster parenting mínimo y contenido
+// extranjero SVG. Recupera documentos malformados de forma razonable.
+
+import { HTMLTokenizer, Token, VOID_ELEMENTS } from './tokenizer';
+import { decodeEntities, escapeHtml } from './entities';
+import {
+  Document, DocumentFragment, DocumentType, DomNode, Element, Text, Comment,
+  elementWithStyle, domHooks,
+} from '../dom/nodes';
+
+const BLOCK_CLOSERS = new Set([
+  'p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'section',
+  'article', 'header', 'footer', 'nav', 'aside', 'table', 'blockquote', 'pre',
+  'form', 'hr', 'dl', 'figure', 'figcaption', 'main', 'address', 'fieldset',
+  'details', 'dialog', 'video', 'audio', 'canvas',
+]);
+const HEAD_ELEMENTS = new Set(['base', 'link', 'meta', 'title', 'style', 'script', 'noscript', 'template']);
+const SPECIAL_TEXT_NO_ENTITIES = new Set(['script', 'style']);
+
+export class ParseError { line = 0; message: string; constructor(m: string) { this.message = m; } }
+
+interface OpenEntry {
+  node: DomNode;
+  tag: string;          // nombre de etiqueta (minúsculas)
+  namespace: 'html' | 'svg' | 'math';
+}
+
+export class HTMLParser {
+  private doc: Document;
+  private stack: OpenEntry[] = [];
+  private bodyStarted = false;
+  private headDone = false;
+  errors: string[] = [];
+  scripts: Element[] = [];
+  /** Contexto de fragmento: elemento bajo el que se parsea (para innerHTML) */
+  private fragmentContext: Element | null = null;
+
+  constructor(fragmentContext?: Element) {
+    this.doc = new Document();
+    this.fragmentContext = fragmentContext ?? null;
+  }
+
+  private docOut: Document | null = null;
+  /** Parsea un documento completo. */
+  static parseDocument(input: string): HTMLParser {
+    const p = new HTMLParser();
+    p.parse(input);
+    p.docOut = p.doc;
+    return p;
+  }
+  getDocument(): Document {
+    return this.docOut ?? this.doc;
+  }
+
+  /** Parsea un fragmento (contenido de innerHTML / template). */
+  static parseFragment(input: string, context?: Element): DocumentFragment {
+    const frag = new DocumentFragment(context?.ownerDocument ?? null);
+    const p = new HTMLParser(context);
+    p.parse(input, frag as unknown as DomNode);
+    return frag;
+  }
+
+  private parse(input: string, root?: DomNode) {
+    const tok = new HTMLTokenizer(input);
+    // Inicializar el árbol
+    if (this.fragmentContext) {
+      this.stack.push({ node: this.fragmentContext, tag: '#fragment-root', namespace: 'html' });
+    } else if (root) {
+      this.stack.push({ node: root, tag: '#fragment-root', namespace: 'html' });
+    } else {
+      this.doc = new Document();
+      const doctype = new DocumentType('html');
+      this.doc.appendChild(doctype);
+      this.stack.push({ node: this.doc, tag: '#document', namespace: 'html' });
+    }
+
+    let token: Token | null;
+    while ((token = tok.next()) !== null) {
+      this.processToken(token);
+    }
+    // Cerrar lo que quede abierto
+    while (this.stack.length > 1) this.stack.pop();
+    if (!this.fragmentContext && !root) {
+      this.finalizeDocument();
+    }
+  }
+
+  private get current(): DomNode {
+    return this.stack[this.stack.length - 1].node;
+  }
+
+  private get inForeignContent(): boolean {
+    return this.stack[this.stack.length - 1].namespace !== 'html';
+  }
+
+  private processToken(t: Token) {
+    switch (t.type) {
+      case 'text': {
+        const data = t.rawName ? (t.data ?? '') : decodeEntities(t.data ?? '');
+        if (this.inForeignContent || SPECIAL_TEXT_NO_ENTITIES.has(this.stack[this.stack.length - 1].tag)) {
+          this.insertText(t.data ?? ''); // rawtext sin decodificar
+        } else {
+          this.insertText(data);
+        }
+        break;
+      }
+      case 'comment': {
+        this.insertNode(new Comment(t.data ?? ''));
+        break;
+      }
+      case 'doctype': {
+        if (!this.fragmentContext) {
+          // Reemplazar el doctype placeholder si existe
+          const existing = this.doc.firstChild;
+          if (existing && existing.nodeType === 10) {
+            (existing as DocumentType).name = (t.data || 'html').trim() || 'html';
+          }
+        }
+        break;
+      }
+      case 'start': {
+        this.insertStartElement(t);
+        break;
+      }
+      case 'end': {
+        this.processEndTag(t);
+        break;
+      }
+    }
+  }
+
+  private insertText(data: string) {
+    if (data === '') return;
+    const cur = this.stack[this.stack.length - 1];
+    // Foster parenting mínimo: texto directo en tabla (fuera de celdas)
+    const tag = cur.tag;
+    if (!this.fragmentContext && (tag === 'table' || tag === 'tbody' || tag === 'thead' || tag === 'tfoot' || tag === 'tr')) {
+      if (data.trim() !== '') {
+        const tableNode = this.stack.find(e => e.tag === 'table');
+        if (tableNode && tableNode.node.parentNode) {
+          const text = new Text(data);
+          tableNode.node.parentNode.insertBefore(text, tableNode.node);
+          return;
+        }
+      }
+    }
+    const last = cur.node.lastChild;
+    if (last && last.nodeType === 3) {
+      (last as Text).data += data;
+    } else {
+      cur.node.appendChild(new Text(data));
+    }
+  }
+
+  private insertNode(node: DomNode) {
+    this.current.appendChild(node);
+    if (node.nodeType === 1) {
+      (node as Element).ownerDocument = this.doc;
+    }
+  }
+
+  private autoCloseBefore(tag: string): boolean {
+    let did = false;
+    const top = () => this.stack[this.stack.length - 1];
+    // <p> cerrado por bloques
+    if (BLOCK_CLOSERS.has(tag) && tag !== 'p') {
+      while (top().tag === 'p') { this.stack.pop(); did = true; }
+    }
+    if (tag === 'li') {
+      while (top().tag === 'li' || top().tag === 'p') { this.stack.pop(); did = true; }
+    }
+    if (tag === 'dt' || tag === 'dd') {
+      while (top().tag === 'dt' || top().tag === 'dd' || top().tag === 'p') { this.stack.pop(); did = true; }
+    }
+    if (tag === 'option') {
+      while (top().tag === 'option' || top().tag === 'p') { this.stack.pop(); did = true; }
+    }
+    if (tag === 'td' || tag === 'th') {
+      while (top().tag === 'td' || top().tag === 'th') { this.stack.pop(); did = true; }
+    }
+    if (tag === 'tr') {
+      while (top().tag === 'td' || top().tag === 'th' || top().tag === 'tr') { this.stack.pop(); did = true; }
+    }
+    if (tag === 'tbody' || tag === 'thead' || tag === 'tfoot') {
+      while (top().tag === 'td' || top().tag === 'th' || top().tag === 'tr' ||
+             top().tag === 'tbody' || top().tag === 'thead' || top().tag === 'tfoot') {
+        this.stack.pop(); did = true;
+      }
+    }
+    if (/^h[1-6]$/.test(tag)) {
+      while (/^h[1-6]$/.test(top().tag)) { this.stack.pop(); did = true; }
+    }
+    if (tag === 'a') {
+      while (top().tag === 'a') { this.stack.pop(); did = true; }
+    }
+    return did;
+  }
+
+  private insertStartElement(t: Token) {
+    const tag = t.name!;
+    if (this.inForeignContent) {
+      this.insertForeignStart(t, tag);
+      return;
+    }
+
+    // --- Gestión html/head/body ---
+    if (!this.fragmentContext) {
+      if (tag === 'html') {
+        // Atributos del <html> explícito
+        const htmlEl = this.ensureHtml(t);
+        if (this.stack[this.stack.length - 1].tag === '#document') {
+          this.stack.push({ node: htmlEl, tag: 'html', namespace: 'html' });
+        }
+        return;
+      }
+      if (HEAD_ELEMENTS.has(tag) && !this.bodyStarted && !this.headDone) {
+        this.ensureHtml(null);
+        if (!this.stack.some(e => e.tag === 'head')) {
+          const head = elementWithStyle('head');
+          this.doc.head = head;
+          this.appendChildToHtml(head);
+          this.stack.push({ node: head, tag: 'head', namespace: 'html' });
+        }
+        if (tag === 'head') return; // la etiqueta <head> explícita ya está en el stack
+        this.insertRegularElement(t, tag);
+        return;
+      }
+      if (tag === 'body') {
+        this.ensureHtml(null);
+        const existing = this.doc.body;
+        if (existing && this.bodyStarted) {
+          // <body> duplicado: fusionar atributos
+          for (const [k, v] of t.attrs ?? []) {
+            if (!existing.hasAttribute(k)) existing.setAttribute(k, v);
+          }
+          return;
+        }
+        if (!this.doc.body) {
+          const body = elementWithStyle('body');
+          this.doc.body = body;
+          this.appendChildToHtml(body);
+          this.stack.push({ node: body, tag: 'body', namespace: 'html' });
+        }
+        this.bodyStarted = true;
+        this.headDone = true;
+        return;
+      }
+    }
+
+    // Cierre automático
+    if (this.autoCloseBefore(tag)) {
+      // nada más
+    }
+
+    // head → body implícito si aparece contenido de body
+    if (!this.fragmentContext && !this.bodyStarted) {
+      const top = this.stack[this.stack.length - 1].tag;
+      const isHeadOnly = HEAD_ELEMENTS.has(tag);
+      if (top === 'head' && !isHeadOnly) {
+        this.stack.pop();
+        this.headDone = true;
+        this.openBodyImplicit();
+      } else if ((top === 'html' || top === '#document') && !isHeadOnly && !HEAD_ELEMENTS.has(tag)) {
+        this.openBodyImplicit();
+      }
+    }
+
+    this.insertRegularElement(t, tag);
+  }
+
+  private openBodyImplicit() {
+    if (!this.doc.body) {
+      const body = elementWithStyle('body');
+      this.doc.body = body;
+      this.appendChildToHtml(body);
+    }
+    this.stack.push({ node: this.doc.body!, tag: 'body', namespace: 'html' });
+    this.bodyStarted = true;
+    this.headDone = true;
+  }
+
+  private htmlElement: Element | null = null;
+  private ensureHtml(t: Token | null): Element {
+    if (!this.htmlElement) {
+      this.htmlElement = elementWithStyle('html');
+      this.doc.documentElement = this.htmlElement;
+      if (this.doc.childNodes.some(n => n.nodeType === 1)) {
+        // ya existe (parse en dos fases no ocurre aquí)
+      }
+      this.doc.appendChild(this.htmlElement);
+    }
+    if (t) for (const [k, v] of t.attrs ?? []) this.htmlElement.setAttribute(k, v);
+    return this.htmlElement;
+  }
+  private appendChildToHtml(el: Element) {
+    this.ensureHtml(null);
+    this.htmlElement!.appendChild(el);
+  }
+
+  private insertRegularElement(t: Token, tag: string) {
+    const el = elementWithStyle(tag);
+    for (const [k, v] of t.attrs ?? []) {
+      el.setAttribute(k, decodeEntities(v));
+    }
+    this.insertNode(el);
+    if (tag === 'script') this.scripts.push(el);
+    if (!VOID_ELEMENTS.has(tag) && !t.selfClosing) {
+      this.stack.push({ node: el, tag, namespace: 'html' });
+    }
+  }
+
+  private insertForeignStart(t: Token, rawTag: string) {
+    const top = this.stack[this.stack.length - 1];
+    // Volver a HTML si cerramos svg/math
+    if (t.type === 'end') return;
+    const name = (t.rawName ?? rawTag) || rawTag;
+    const isSelfClosing = !!t.selfClosing;
+    const el = elementWithStyle(name, top.namespace === 'svg' ? 'svg' : 'math');
+    if (top.namespace === 'svg') el.namespace = 'svg';
+    for (const [k, v] of t.attrs ?? []) {
+      el.setAttribute(k, decodeEntities(v)); // capitalización preservada, entidades decodificadas
+    }
+    this.insertNode(el);
+    if (!isSelfClosing) {
+      this.stack.push({ node: el, tag: name.toLowerCase(), namespace: el.namespace as 'svg' | 'math' });
+    }
+  }
+
+  private processEndTag(t: Token) {
+    const tag = t.name!;
+    if (this.inForeignContent) {
+      // Buscar el elemento correspondiente en el stack extranjero
+      const idxFromTop = [...this.stack].reverse().findIndex(e => e.tag === tag);
+      if (idxFromTop >= 0) {
+        // Cerrar hasta él
+        for (let i = 0; i <= idxFromTop; i++) this.stack.pop();
+        // Si ahora el top es html, volvemos a contexto HTML
+        if (this.stack[this.stack.length - 1].tag === 'html' || this.stack[this.stack.length - 1].tag === 'body') {
+          // el namespace del stack entry es html, así que inForeignContent será false
+        }
+      }
+      return;
+    }
+    if (!this.fragmentContext) {
+      if (tag === 'body') { this.bodyStarted = true; return; }
+      if (tag === 'head') {
+        this.headDone = true;
+        // cerrar el <head> abierto (y todo lo que quede dentro de él)
+        for (let i = this.stack.length - 1; i >= 1; i--) {
+          if (this.stack[i].tag === 'head') { this.stack.length = i; break; }
+        }
+        return;
+      }
+      if (tag === 'html') return;
+    }
+    // Buscar el elemento abierto correspondiente
+    for (let i = this.stack.length - 1; i >= 1; i--) {
+      if (this.stack[i].tag === tag) {
+        this.stack.length = i; // cierra también los elementos anidados sin cerrar
+        return;
+      }
+    }
+    // End tag sin apertura: ignorar
+    this.errors.push(`end tag inesperado </${tag}>`);
+  }
+
+  private finalizeDocument() {
+    if (!this.doc.documentElement) {
+      this.ensureHtml(null);
+    }
+    if (!this.doc.body) {
+      this.openBodyImplicit();
+      // el body implícito queda abierto en el stack pero ya cerramos todo;
+      // sacarlo si quedó
+      const top = this.stack[this.stack.length - 1];
+      if (top && top.tag === 'body') this.stack.pop();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Registro de hooks para innerHTML/outerHTML
+// ---------------------------------------------------------------------------
+domHooks.parseHtmlIntoElement = (el, html) => {
+  const frag = HTMLParser.parseFragment(html, el);
+  for (const child of [...frag.childNodes]) el.appendChild(child);
+};
+domHooks.serializeElementChildren = (el) => {
+  let out = '';
+  for (const child of el.childNodes) out += serializeNode(child);
+  return out;
+};
+domHooks.serializeElement = (el) => {
+  return serializeNode(el);
+};
+domHooks.parseFragment = (html, ownerDoc) => {
+  const frag = HTMLParser.parseFragment(html);
+  frag.ownerDocument = ownerDoc;
+  for (const d of frag.descendants()) d.ownerDocument = ownerDoc;
+  return frag;
+};
+
+export function serializeNode(node: DomNode): string {
+  switch (node.nodeType) {
+    case 3: return escapeHtml((node as Text).data);
+    case 8: return `<!--${(node as Comment).data}-->`;
+    case 1: {
+      const el = node as Element;
+      let out = `<${el.tagName}`;
+      for (const [k, v] of el._attrs) {
+        out += ` ${k}="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+      }
+      if (VOID_ELEMENTS.has(el.tagName)) return out + '>';
+      out += '>';
+      for (const child of el.childNodes) out += serializeNode(child);
+      return out + `</${el.tagName}>`;
+    }
+    default: return '';
+  }
+}
+
+export { Document };

@@ -1,0 +1,632 @@
+// Renderizador SVG — dibuja árboles de elementos SVG (inline o de <img> en
+// archivos .svg) sobre un contexto Canvas 2D. Soporta: rect, circle, ellipse,
+// line, polyline, polygon, path (M L H V C S Q T A Z, abs/rel), g, text,
+// linearGradient/radialGradient, transforms, fill/stroke/opacity.
+
+import { Element, ELEMENT_NODE } from '../dom/nodes';
+
+export interface SvgRenderContext {
+  ctx: CanvasRenderingContext2D;
+  /** escala global (dpr) ya aplicada en el ctx */
+  imageResolver?: (url: string) => HTMLImageElement | null;
+}
+
+const SVG_NS = 'svg';
+
+function num(v: string | null | undefined, def = 0): number {
+  if (v === null || v === undefined) return def;
+  const n = parseFloat(v);
+  return isNaN(n) ? def : n;
+}
+
+interface GradientDef {
+  type: 'linear' | 'radial';
+  x1: number; y1: number; x2: number; y2: number;    // linear (objectBoundingBox)
+  cx: number; cy: number; r: number;                  // radial
+  stops: Array<{ offset: number; color: string }>;
+  units: 'objectBoundingBox' | 'userSpaceOnUse';
+}
+
+export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number) {
+  const vbAttr = el.getAttribute('viewBox');
+  let scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;
+  if (vbAttr) {
+    const vb = vbAttr.split(/[\s,]+/).map(parseFloat);
+    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+      const preserve = el.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet';
+      const meet = !preserve.includes('slice');
+      scaleX = width / vb[2];
+      scaleY = height / vb[3];
+      if (!preserve.includes('none')) {
+        if (meet) {
+          const s = Math.min(scaleX, scaleY);
+          scaleX = s; scaleY = s;
+        } else {
+          const s = Math.max(scaleX, scaleY);
+          scaleX = s; scaleY = s;
+        }
+      }
+      offsetX = (width - vb[2] * scaleX) / 2;
+      offsetY = (height - vb[3] * scaleY) / 2;
+      // desplazar por el origen del viewBox
+      ctx.save();
+      ctx.translate(x + offsetX, y + offsetY);
+      ctx.scale(scaleX, scaleY);
+      ctx.translate(-vb[0], -vb[1]);
+      const gradients = collectGradients(el);
+      renderChildren(el, ctx, gradients, 1);
+      ctx.restore();
+      return;
+    }
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  const gradients = collectGradients(el);
+  renderChildren(el, ctx, gradients, 1);
+  ctx.restore();
+}
+
+function collectGradients(el: Element): Map<string, GradientDef> {
+  const map = new Map<string, GradientDef>();
+  const walk = (node: Element) => {
+    if (node.tagName === 'linearGradient' || node.tagName === 'radialGradient') {
+      const id = node.getAttribute('id');
+      if (id) {
+        const stops: Array<{ offset: number; color: string }> = [];
+        for (const child of node.children) {
+          if (child.tagName === 'stop') {
+            const offsetRaw = child.getAttribute('offset') ?? '0';
+            let offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
+            const styleAttr = child.getAttribute('style') ?? '';
+            let color = child.getAttribute('stop-color') ?? '#000';
+            const m = styleAttr.match(/stop-color:\s*([^;]+)/);
+            if (m) color = m[1].trim();
+            const m2 = styleAttr.match(/stop-opacity:\s*([^;]+)/);
+            if (m2) {
+              const c = parseCssColor(color);
+              if (c) color = withAlpha(c, parseFloat(m2[1]) || 1);
+            }
+            stops.push({ offset, color });
+          }
+        }
+        if (node.tagName === 'linearGradient') {
+          map.set(id, {
+            type: 'linear',
+            x1: parseCoord(node.getAttribute('x1') ?? '0%'),
+            y1: parseCoord(node.getAttribute('y1') ?? '0%'),
+            x2: parseCoord(node.getAttribute('x2') ?? '100%'),
+            y2: parseCoord(node.getAttribute('y2') ?? '0%'),
+            cx: 0, cy: 0, r: 0,
+            stops,
+            units: node.getAttribute('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
+          });
+        } else {
+          map.set(id, {
+            type: 'radial',
+            x1: 0, y1: 0, x2: 0, y2: 0,
+            cx: parseCoord(node.getAttribute('cx') ?? '50%'),
+            cy: parseCoord(node.getAttribute('cy') ?? '50%'),
+            r: parseCoord(node.getAttribute('r') ?? '50%'),
+            stops,
+            units: node.getAttribute('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
+          });
+        }
+      }
+    }
+    for (const c of node.children) {
+      if (c.tagName === 'defs' || c.tagName === 'linearGradient' || c.tagName === 'radialGradient') walk(c);
+    }
+  };
+  walk(el);
+  return map;
+}
+
+function parseCoord(v: string): number {
+  if (v.endsWith('%')) return parseFloat(v) / 100;
+  const n = parseFloat(v);
+  return isNaN(n) ? 0 : n;
+}
+
+function parseCssColor(s: string): [number, number, number, number] | null {
+  s = s.trim();
+  if (s.startsWith('#')) {
+    let h = s.slice(1);
+    if (h.length === 3) h = h.split('').map(c => c + c).join('');
+    if (h.length === 8) h = h.slice(0, 6);
+    if (h.length === 6) {
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1];
+    }
+  }
+  const m = s.match(/rgba?\(([^)]+)\)/);
+  if (m) {
+    const parts = m[1].split(/[,\s/]+/).filter(Boolean).map(parseFloat);
+    if (parts.length >= 3) return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+  }
+  const named: Record<string, string> = {
+    black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff',
+    yellow: '#ffff00', orange: '#ffa500', purple: '#800080', gray: '#808080', teal: '#008080',
+    pink: '#ffc0cb', none: '',
+  };
+  if (named[s]) return parseCssColor(named[s]);
+  return null;
+}
+
+function withAlpha(c: [number, number, number, number], a: number): string {
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+}
+
+function applyPaint(ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, GradientDef>, bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string): string | CanvasGradient {
+  if (paint === null) return defaultPaint;
+  paint = paint.trim();
+  if (paint === 'none') return 'rgba(0,0,0,0)';
+  const urlMatch = paint.match(/url\(#([^)]+)\)/);
+  if (urlMatch) {
+    const grad = gradients.get(urlMatch[1]);
+    if (grad && bbox) {
+      if (grad.type === 'linear') {
+        let x1: number, y1: number, x2: number, y2: number;
+        if (grad.units === 'objectBoundingBox') {
+          x1 = bbox.x + grad.x1 * bbox.w;
+          y1 = bbox.y + grad.y1 * bbox.h;
+          x2 = bbox.x + grad.x2 * bbox.w;
+          y2 = bbox.y + grad.y2 * bbox.h;
+        } else {
+          x1 = grad.x1; y1 = grad.y1; x2 = grad.x2; y2 = grad.y2;
+        }
+        const g = ctx.createLinearGradient(x1, y1, x2, y2);
+        for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
+        return g;
+      }
+      const cx = grad.units === 'objectBoundingBox' ? bbox.x + grad.cx * bbox.w : grad.cx;
+      const cy = grad.units === 'objectBoundingBox' ? bbox.y + grad.cy * bbox.h : grad.cy;
+      const r = grad.units === 'objectBoundingBox' ? grad.r * Math.max(bbox.w, bbox.h) : grad.r;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(0.01, r));
+      for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
+      return g;
+    }
+    return defaultPaint;
+  }
+  return paint;
+}
+
+function applyTransform(ctx: CanvasRenderingContext2D, transformAttr: string | null): boolean {
+  if (!transformAttr) return false;
+  const saved = ctx.getTransform();
+  const fns = transformAttr.match(/(\w+)\s*\(([^)]*)\)/g);
+  if (fns) {
+    for (const fn of fns) {
+      const m = fn.match(/(\w+)\s*\(([^)]*)\)/)!;
+      const name = m[1];
+      const args = m[2].split(/[,\s]+/).map(parseFloat).filter(n => !isNaN(n));
+      switch (name) {
+        case 'translate': ctx.translate(args[0] ?? 0, args[1] ?? 0); break;
+        case 'scale': ctx.scale(args[0] ?? 1, args[1] ?? args[0] ?? 1); break;
+        case 'rotate': {
+          const a = (args[0] ?? 0) * Math.PI / 180;
+          const cx = args[1] ?? 0, cy = args[2] ?? 0;
+          if (args.length >= 3) {
+            ctx.translate(cx, cy);
+            ctx.rotate(a);
+            ctx.translate(-cx, -cy);
+          } else {
+            ctx.rotate(a);
+          }
+          break;
+        }
+        case 'matrix':
+          ctx.transform(args[0] ?? 1, args[1] ?? 0, args[2] ?? 0, args[3] ?? 1, args[4] ?? 0, args[5] ?? 0);
+          break;
+        case 'skewX': ctx.transform(1, 0, Math.tan((args[0] ?? 0) * Math.PI / 180), 1, 0, 0); break;
+        case 'skewY': ctx.transform(1, Math.tan((args[0] ?? 0) * Math.PI / 180), 0, 1, 0, 0); break;
+      }
+    }
+  }
+  return true;
+  void saved;
+}
+
+interface PathBuilder { x: number; y: number; startX: number; startY: number; lastCp: { x: number; y: number } | null; }
+
+function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number; w: number; h: number } | null {
+  const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
+  let i = 0;
+  const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null };
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const track = (x: number, y: number) => {
+    minX = Math.min(minX, x); minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  };
+  const next = () => tokens[i++];
+  const nextNum = () => parseFloat(next() ?? '0') || 0;
+
+  ctx.beginPath();
+  let curCmd = '';
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (/[a-zA-Z]/.test(t)) {
+      curCmd = t;
+      i++;
+    }
+    switch (curCmd) {
+      case 'M': {
+        p.x = nextNum(); p.y = nextNum();
+        p.startX = p.x; p.startY = p.y;
+        ctx.moveTo(p.x, p.y); track(p.x, p.y);
+        curCmd = 'L';
+        break;
+      }
+      case 'm': {
+        p.x += nextNum(); p.y += nextNum();
+        p.startX = p.x; p.startY = p.y;
+        ctx.moveTo(p.x, p.y); track(p.x, p.y);
+        curCmd = 'l';
+        break;
+      }
+      case 'L': {
+        p.x = nextNum(); p.y = nextNum();
+        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        break;
+      }
+      case 'l': {
+        p.x += nextNum(); p.y += nextNum();
+        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        break;
+      }
+      case 'H': {
+        p.x = nextNum();
+        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        break;
+      }
+      case 'h': {
+        p.x += nextNum();
+        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        break;
+      }
+      case 'V': {
+        p.y = nextNum();
+        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        break;
+      }
+      case 'v': {
+        p.y += nextNum();
+        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        break;
+      }
+      case 'C': {
+        const x1 = nextNum(), y1 = nextNum(), x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum();
+        ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+        p.lastCp = { x: x2, y: y2 };
+        p.x = x; p.y = y; track(x1, y1); track(x2, y2); track(x, y);
+        break;
+      }
+      case 'c': {
+        const x1 = p.x + nextNum(), y1 = p.y + nextNum(), x2 = p.x + nextNum(), y2 = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
+        ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+        p.lastCp = { x: x2, y: y2 };
+        p.x = x; p.y = y; track(x1, y1); track(x2, y2); track(x, y);
+        break;
+      }
+      case 'S': {
+        const x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum();
+        const c1x = p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
+        const c1y = p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
+        ctx.bezierCurveTo(c1x, c1y, x2, y2, x, y);
+        p.lastCp = { x: x2, y: y2 };
+        p.x = x; p.y = y; track(x, y);
+        break;
+      }
+      case 'Q': {
+        const cx = nextNum(), cy = nextNum(), x = nextNum(), y = nextNum();
+        ctx.quadraticCurveTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy };
+        p.x = x; p.y = y; track(cx, cy); track(x, y);
+        break;
+      }
+      case 'q': {
+        const cx = p.x + nextNum(), cy = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
+        ctx.quadraticCurveTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy };
+        p.x = x; p.y = y; track(x, y);
+        break;
+      }
+      case 'T': {
+        const x = nextNum(), y = nextNum();
+        const cx = p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
+        const cy = p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
+        ctx.quadraticCurveTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy };
+        p.x = x; p.y = y; track(x, y);
+        break;
+      }
+      case 'A': case 'a': {
+        const rx = nextNum(), ry = nextNum(), rot = nextNum(), laf = nextNum(), sf = nextNum();
+        const ex = curCmd === 'a' ? p.x + nextNum() : nextNum();
+        const ey = curCmd === 'a' ? p.y + nextNum() : nextNum();
+        drawArc(ctx, p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey);
+        p.x = ex; p.y = ey; track(ex, ey);
+        curCmd = curCmd === 'a' ? 'a' : 'A';
+        if (curCmd === 'A') curCmd = 'A';
+        break;
+      }
+      case 'Z': case 'z': {
+        ctx.closePath();
+        p.x = p.startX; p.y = p.startY;
+        i++; // consumir el token del comando
+        curCmd = '';
+        break;
+      }
+      default: {
+        // token no consumido por el comando actual: avanzar para no colgar
+        i++;
+        break;
+      }
+    }
+    if (curCmd === 'Z' || curCmd === 'z') curCmd = '';
+    void curCmd;
+  }
+  if (minX === Infinity) return null;
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: number, ry: number, angleDeg: number, largeArc: boolean, sweep: boolean, x2: number, y2: number) {
+  if (rx === 0 || ry === 0 || (x1 === x2 && y1 === y2)) {
+    ctx.lineTo(x2, y2);
+    return;
+  }
+  const phi = angleDeg * Math.PI / 180;
+  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const x1p = cosPhi * dx + sinPhi * dy;
+  const y1p = -sinPhi * dx + cosPhi * dy;
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lambda > 1) {
+    const s = Math.sqrt(lambda);
+    rx *= s; ry *= s;
+  }
+  let sign = largeArc !== sweep ? 1 : -1;
+  let numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+  let denom = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  let co = Math.sqrt(Math.max(0, sign * numerator / denom));
+  const cxp = (co * rx * y1p) / ry;
+  const cyp = (-co * ry * x1p) / rx;
+  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
+  const theta1 = Math.atan2((y1p - cyp) / ry, (x1p - cxp) / rx);
+  const theta2 = Math.atan2((-y1p - cyp) / ry, (-x1p - cxp) / rx);
+  let delta = theta2 - theta1;
+  if (!sweep && delta > 0) delta -= 2 * Math.PI;
+  else if (sweep && delta < 0) delta += 2 * Math.PI;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(phi);
+  ctx.scale(1, ry / rx);
+  ctx.arc(0, 0, rx, theta1, theta1 + delta, !sweep);
+  ctx.restore();
+}
+
+function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number) {
+  for (const child of el.childNodes) {
+    if (child.nodeType !== ELEMENT_NODE) continue;
+    renderShape(child as Element, ctx, gradients, opacity);
+  }
+}
+
+function getInheritedFill(el: Element): string | null {
+  let node: Element | null = el;
+  while (node) {
+    const f = node.getAttribute('fill');
+    if (f !== null) return f;
+    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
+  }
+  return null;
+}
+function getInheritedStroke(el: Element): string | null {
+  let node: Element | null = el;
+  while (node) {
+    const s = node.getAttribute('stroke');
+    if (s !== null) return s;
+    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
+  }
+  return null;
+}
+function getInheritedStrokeWidth(el: Element): number {
+  let node: Element | null = el;
+  while (node) {
+    const s = node.getAttribute('stroke-width');
+    if (s !== null) return parseFloat(s) || 1;
+    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
+  }
+  return 1;
+}
+
+function getInheritedStyleAttr(el: Element, prop: string): string | null {
+  let node: Element | null = el;
+  while (node) {
+    const styleAttr = node.getAttribute('style');
+    if (styleAttr) {
+      const m = styleAttr.match(new RegExp(prop + ':\\s*([^;]+)'));
+      if (m) return m[1].trim();
+    }
+    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
+  }
+  return null;
+}
+
+function getInheritedAttr(el: Element, attr: string): string | null {
+  let node: Element | null = el;
+  while (node) {
+    const v = node.getAttribute(attr);
+    if (v !== null) return v;
+    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
+  }
+  return null;
+}
+
+export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number) {
+  const tag = el.tagName;
+  const opacityAttr = el.getAttribute('opacity');
+  const opacity = parentOpacity * (opacityAttr !== null ? parseFloat(opacityAttr) || 1 : 1);
+  const styleOpacity = getInheritedStyleAttr(el, 'opacity');
+  const finalOpacity = opacity * (styleOpacity ? parseFloat(styleOpacity) || 1 : 1);
+
+  ctx.save();
+  if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
+  applyTransform(ctx, el.getAttribute('transform'));
+
+  const fill = getInheritedFill(el) ?? '#000';
+  const stroke = getInheritedStroke(el);
+  const strokeWidth = getInheritedStrokeWidth(el);
+  let bbox: { x: number; y: number; w: number; h: number } | null = null;
+
+  switch (tag) {
+    case 'defs': case 'linearGradient': case 'radialGradient': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
+      ctx.restore();
+      return;
+    case 'svg': {
+      // svg anidado
+      const w = num(el.getAttribute('width'), 100), h = num(el.getAttribute('height'), 100);
+      renderSvgElement(el, ctx, 0, 0, w, h);
+      ctx.restore();
+      return;
+    }
+    case 'g': {
+      renderChildren(el, ctx, gradients, finalOpacity);
+      ctx.restore();
+      return;
+    }
+    case 'rect': {
+      const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+      const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
+      const rx = num(el.getAttribute('rx'), num(el.getAttribute('ry'), 0));
+      bbox = { x, y, w, h };
+      ctx.beginPath();
+      roundRectPath(ctx, x, y, w, h, rx);
+      break;
+    }
+    case 'circle': {
+      const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), r = num(el.getAttribute('r'));
+      bbox = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+      break;
+    }
+    case 'ellipse': {
+      const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+      const rx = num(el.getAttribute('rx')), ry = num(el.getAttribute('ry'));
+      bbox = { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 };
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      break;
+    }
+    case 'line': {
+      ctx.beginPath();
+      ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
+      ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+      break;
+    }
+    case 'polyline': case 'polygon': {
+      const points = (el.getAttribute('points') ?? '').split(/[\s,]+/).map(parseFloat).filter(n => !isNaN(n));
+      ctx.beginPath();
+      for (let i = 0; i + 1 < points.length; i += 2) {
+        if (i === 0) ctx.moveTo(points[i], points[i + 1]);
+        else ctx.lineTo(points[i], points[i + 1]);
+        trackPoint(points[i], points[i + 1]);
+      }
+      if (tag === 'polygon') ctx.closePath();
+      break;
+    }
+    case 'path': {
+      bbox = pathD(ctx, el.getAttribute('d') ?? '');
+      break;
+    }
+    case 'text': {
+      const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+      const fontSize = num(el.getAttribute('font-size'), 16);
+      const anchor = el.getAttribute('text-anchor') ?? 'start';
+      const fontFamily = getInheritedAttr(el, 'font-family') ?? 'sans-serif';
+      const fontWeight = getInheritedAttr(el, 'font-weight') ?? '400';
+      ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+      const text = el.textContent ?? '';
+      let tx = x;
+      if (anchor === 'middle' || anchor === 'end') {
+        const w = ctx.measureText(text).width;
+        tx = anchor === 'middle' ? x - w / 2 : x - w;
+      }
+      ctx.textBaseline = 'alphabetic';
+      const paintF = applyPaint(ctx, fill, gradients, null, '#000');
+      ctx.fillStyle = paintF as string;
+      ctx.fillText(text, tx, y);
+      if (stroke && stroke !== 'none') {
+        ctx.strokeStyle = applyPaint(ctx, stroke, gradients, null, '#000') as string;
+        ctx.lineWidth = strokeWidth;
+        ctx.strokeText(text, tx, y);
+      }
+      ctx.restore();
+      return;
+    }
+    case 'use': {
+      // no soportado
+      ctx.restore();
+      return;
+    }
+    default: {
+      // elemento desconocido: seguir recorriendo hijos
+      renderChildren(el, ctx, gradients, finalOpacity);
+      ctx.restore();
+      return;
+    }
+  }
+
+  // fill y stroke comunes
+  if (fill !== 'none') {
+    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000') as any;
+    ctx.fill();
+  }
+  if (stroke && stroke !== 'none') {
+    ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
+    ctx.lineWidth = strokeWidth;
+    const linejoin = el.getAttribute('stroke-linejoin') ?? 'miter';
+    ctx.lineJoin = linejoin as CanvasLineJoin;
+    const linecap = el.getAttribute('stroke-linecap') ?? 'butt';
+    ctx.lineCap = linecap as CanvasLineCap;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+let _trackMinX = 0, _trackMinY = 0, _trackMaxX = 0, _trackMaxY = 0;
+function trackPoint(x: number, y: number) {
+  _trackMinX = Math.min(_trackMinX, x);
+  _trackMinY = Math.min(_trackMinY, y);
+  _trackMaxX = Math.max(_trackMaxX, x);
+  _trackMaxY = Math.max(_trackMaxY, y);
+}
+
+export function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.min(r, w / 2, h / 2);
+  if (rr <= 0) {
+    ctx.rect(x, y, w, h);
+    return;
+  }
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.arcTo(x + w, y, x + w, y + rr, rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+  ctx.lineTo(x + rr, y + h);
+  ctx.arcTo(x, y + h, x, y + h - rr, rr);
+  ctx.lineTo(x, y + rr);
+  ctx.arcTo(x, y, x + rr, y, rr);
+  ctx.closePath();
+}
+
+/** Calcula el tamaño natural de un SVG externo (para <img>). */
+export function svgNaturalSize(svgEl: Element): { width: number; height: number } {
+  const w = parseFloat(svgEl.getAttribute('width') ?? '');
+  const h = parseFloat(svgEl.getAttribute('height') ?? '');
+  if (!isNaN(w) && !isNaN(h)) return { width: w, height: h };
+  const vb = (svgEl.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(parseFloat);
+  if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) return { width: vb[2], height: vb[3] };
+  return { width: 300, height: 150 };
+}

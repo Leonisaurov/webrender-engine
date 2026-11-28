@@ -1,0 +1,642 @@
+// DOM Engine — representación propia del árbol de documento.
+// Implementa las APIs DOM más usadas por páginas modernas, con integración
+// al motor (invalidación de render, estado de pseudo-clases, listeners).
+
+
+import { matchesSelector, parseSelectorList } from '../css/matcher';
+import { InlineStyleDeclaration } from '../css/styledecl';
+
+export const ELEMENT_NODE = 1;
+export const TEXT_NODE = 3;
+export const COMMENT_NODE = 8;
+export const DOCUMENT_NODE = 9;
+export const DOCUMENT_TYPE_NODE = 10;
+export const DOCUMENT_FRAGMENT_NODE = 11;
+
+let uidCounter = 1;
+export function nextUid(): number { return uidCounter++; }
+
+// ---------------------------------------------------------------------------
+// Hooks para romper dependencias circulares (parser CSS/HTML ↔ DOM)
+// ---------------------------------------------------------------------------
+export interface DomHooks {
+  parseHtmlIntoElement(el: Element, html: string): void;
+  serializeElementChildren(el: Element): string;
+  serializeElement(el: Element): string;
+  parseFragment(html: string, ownerDoc: Document): DocumentFragment;
+}
+export const domHooks: Partial<DomHooks> = {};
+
+// ---------------------------------------------------------------------------
+// Listeners y eventos (almacenamiento en nodo; la lógica de dispatch vive en
+// events/dispatch.ts)
+// ---------------------------------------------------------------------------
+export interface ListenerRecord {
+  fn: (ev: any) => void;
+  capture: boolean;
+  once: boolean;
+  removed?: boolean;
+}
+
+export class DomNode {
+  nodeType: number;
+  parentNode: DomNode | null = null;
+  childNodes: DomNode[] = [];
+  ownerDocument: Document | null = null;
+  uid = nextUid();
+
+  // Estado interno del motor (asignado externamente)
+  _listeners: Map<string, ListenerRecord[]> | null = null;
+  _engine: any = null;
+
+  constructor(nodeType: number) {
+    this.nodeType = nodeType;
+  }
+
+  // --- Estructura básica ---
+  get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
+  get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+  hasChildNodes(): boolean { return this.childNodes.length > 0; }
+  indexOfChild(node: DomNode): number { return this.childNodes.indexOf(node); }
+
+  get previousSibling(): DomNode | null {
+    if (!this.parentNode) return null;
+    const i = this.parentNode.indexOfChild(this);
+    return i > 0 ? this.parentNode.childNodes[i - 1] : null;
+  }
+  get nextSibling(): DomNode | null {
+    if (!this.parentNode) return null;
+    const i = this.parentNode.indexOfChild(this);
+    return i >= 0 && i < this.parentNode.childNodes.length - 1 ? this.parentNode.childNodes[i + 1] : null;
+  }
+  get previousElementSibling(): Element | null {
+    let n = this.previousSibling;
+    while (n && n.nodeType !== ELEMENT_NODE) n = n.previousSibling;
+    return n as Element | null;
+  }
+  get nextElementSibling(): Element | null {
+    let n = this.nextSibling;
+    while (n && n.nodeType !== ELEMENT_NODE) n = n.nextSibling;
+    return n as Element | null;
+  }
+
+  // --- Mutación del árbol ---
+  appendChild<T extends DomNode>(child: T): T {
+    this.insertBefore(child, null);
+    return child;
+  }
+  insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
+    if (node === ref) return node;
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = this;
+    node.ownerDocument = this.ownerDocument ?? (this as any);
+    if (ref && ref.parentNode === this) {
+      const i = this.indexOfChild(ref);
+      this.childNodes.splice(i, 0, node);
+    } else {
+      this.childNodes.push(node);
+    }
+    this._invalidateSubtree(node);
+    return node;
+  }
+  removeChild<T extends DomNode>(child: T): T {
+    const i = this.indexOfChild(child);
+    if (i < 0) throw new Error('NotFoundError: el nodo no es hijo de este nodo');
+    this.childNodes.splice(i, 1);
+    child.parentNode = null;
+    this._invalidateSubtree(child);
+    return child;
+  }
+  replaceChild(newChild: DomNode, oldChild: DomNode): DomNode {
+    this.insertBefore(newChild, oldChild);
+    this.removeChild(oldChild);
+    return oldChild;
+  }
+  remove(): void {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+
+  contains(node: DomNode | null): boolean {
+    let n: DomNode | null = node;
+    while (n) {
+      if (n === this) return true;
+      n = n.parentNode;
+    }
+    return false;
+  }
+
+  /** Recorre en profundidad (preorden) todos los descendientes. */
+  *descendants(): Generator<DomNode> {
+    for (const child of this.childNodes) {
+      yield child;
+      yield* child.descendants();
+    }
+  }
+
+  _invalidateSubtree(node: DomNode): void {
+    if (this._engine) {
+      this._engine.invalidateDom();
+    } else if ((this as any).parentNode) {
+      // propagar hacia arriba si el engine está en un ancestro
+      let p: DomNode | null = this.parentNode;
+      while (p) {
+        if (p._engine) { p._engine.invalidateDom(); break; }
+        p = p.parentNode;
+      }
+    }
+    for (const d of node.descendants()) {
+      if (d.nodeType === ELEMENT_NODE) {
+        const el = d as Element;
+        el._computedStyle = undefined;
+        el._boxes = undefined;
+      }
+    }
+  }
+
+  // --- textContent ---
+  get textContent(): string {
+    let out = '';
+    for (const d of this.descendants()) {
+      if (d.nodeType === TEXT_NODE) out += (d as Text).data;
+      else if (d.nodeType === COMMENT_NODE) out += (d as Comment).data;
+    }
+    if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
+    return out;
+  }
+  set textContent(value: string) {
+    for (const c of [...this.childNodes]) this.removeChild(c);
+    if (value) this.appendChild(new Text(value));
+    this._invalidateSubtree(this);
+  }
+
+  // --- Listeners ---
+  addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
+    if (!this._listeners) this._listeners = new Map();
+    const capture = typeof options === 'boolean' ? options : !!options?.capture;
+    const once = typeof options === 'object' ? !!options?.once : false;
+    let list = this._listeners.get(type);
+    if (!list) { list = []; this._listeners.set(type, list); }
+    if (!list.some(r => r.fn === fn && r.capture === capture)) {
+      list.push({ fn, capture, once });
+    }
+  }
+  removeEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean }): void {
+    if (!this._listeners) return;
+    const capture = typeof options === 'boolean' ? options : !!options?.capture;
+    const list = this._listeners.get(type);
+    if (!list) return;
+    const idx = list.findIndex(r => r.fn === fn && r.capture === capture);
+    if (idx >= 0) list.splice(idx, 1);
+  }
+}
+
+export class Text extends DomNode {
+  data: string;
+  constructor(data: string) {
+    super(TEXT_NODE);
+    this.data = data;
+  }
+  get textContent(): string { return this.data; }
+  set textContent(v: string) { this.data = v; this._invalidateSubtree(this); }
+  get wholeText(): string { return this.data; }
+}
+
+export class Comment extends DomNode {
+  data: string;
+  constructor(data: string) {
+    super(COMMENT_NODE);
+    this.data = data;
+  }
+}
+
+export class DocumentType extends DomNode {
+  name: string;
+  constructor(name: string) {
+    super(DOCUMENT_TYPE_NODE);
+    this.name = name;
+  }
+}
+
+export class DocumentFragment extends DomNode {
+  constructor(doc: Document | null = null) {
+    super(DOCUMENT_FRAGMENT_NODE);
+    this.ownerDocument = doc;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// classList
+// ---------------------------------------------------------------------------
+export class ClassList {
+  private _set: Set<string> = new Set();
+  owner: Element;
+
+  constructor(owner: Element, initial?: string) {
+    this.owner = owner;
+    if (initial) for (const t of initial.split(/\s+/)) if (t) this._set.add(t);
+  }
+  get length(): number { return this._set.size; }
+  item(i: number): string | null { return [...this._set][i] ?? null; }
+  contains(token: string): boolean { return this._set.has(token); }
+  add(...tokens: string[]): void {
+    let changed = false;
+    for (const t of tokens) {
+      const clean = String(t).trim();
+      if (clean && !this._set.has(clean)) { this._set.add(clean); changed = true; }
+    }
+    if (changed) this._sync();
+  }
+  remove(...tokens: string[]): void {
+    let changed = false;
+    for (const t of tokens) {
+      if (this._set.delete(String(t).trim())) changed = true;
+    }
+    if (changed) this._sync();
+  }
+  toggle(token: string, force?: boolean): boolean {
+    const has = this._set.has(token);
+    const target = force === undefined ? !has : force;
+    if (target === has) return target;
+    if (target) this.add(token); else this.remove(token);
+    return target;
+  }
+  replace(oldToken: string, newToken: string): boolean {
+    if (!this._set.has(oldToken)) return false;
+    this.remove(oldToken);
+    this.add(newToken);
+    return true;
+  }
+  get value(): string { return [...this._set].join(' '); }
+  set value(v: string) {
+    this._set.clear();
+    for (const t of String(v).split(/\s+/)) if (t) this._set.add(t);
+    this._sync();
+  }
+  forEach(fn: (t: string) => void): void { [...this._set].forEach(fn); }
+  toString(): string { return this.value; }
+  [Symbol.iterator]() { return this._set[Symbol.iterator](); }
+
+  private _sync(): void {
+    // Escribir de vuelta al atributo class sin pasar por classList.value (recursión)
+    const serialized = [...this._set].join(' ');
+    const attrs = (this.owner as any)._attrs as Map<string, string>;
+    if (serialized) attrs.set('class', serialized);
+    else attrs.delete('class');
+    this.owner._onAttrsChanged();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Element
+// ---------------------------------------------------------------------------
+export class Element extends DomNode {
+  namespace: 'html' | 'svg' | 'math' = 'html';
+  tagName: string;
+  _attrs: Map<string, string>;
+  classList: ClassList;
+  style: any; // InlineStyleDeclaration (css/styledecl.ts) — evita import circular
+  // Estado del motor
+  _computedStyle: any = undefined;
+  _boxes: any = undefined;
+  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; disabled: boolean | undefined } = {
+    hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
+  };
+  _value: string | null = null;
+  _svgTree: any = null; // árbol SVG parseado para <svg> inline
+  _loadedImage: any = null; // Image del host cargada
+  _imageFailed = false;
+  _fontFamilyUsed = false;
+  _usedRules?: Array<{ rule: any; specificity: [number, number, number]; declarations: any[] }>;
+
+  constructor(tag: string, namespace: 'html' | 'svg' | 'math' = 'html') {
+    super(ELEMENT_NODE);
+    this.tagName = tag;
+    this.namespace = namespace;
+    this._attrs = new Map();
+    this.classList = new ClassList(this);
+    // style se asigna por el motor (InlineStyleDeclaration); aquí placeholder
+    this.style = null;
+  }
+
+  get localName(): string { return this.tagName; }
+  get nodeName(): string { return this.namespace === 'html' ? this.tagName.toUpperCase() : this.tagName; }
+
+  // --- Atributos ---
+  getAttribute(name: string): string | null {
+    const v = this._attrs.get(name.toLowerCase());
+    return v === undefined ? null : v;
+  }
+  setAttribute(name: string, value: string): void {
+    const norm = name.toLowerCase();
+    this._attrs.set(norm, String(value));
+    this._onAttrsChanged();
+  }
+  setAttributeNS(_ns: string, name: string, value: string): void { this.setAttribute(name, value); }
+  removeAttribute(name: string): void {
+    this._attrs.delete(name.toLowerCase());
+    this._onAttrsChanged();
+  }
+  hasAttribute(name: string): boolean { return this._attrs.has(name.toLowerCase()); }
+  hasAttributes(): boolean { return this._attrs.size > 0; }
+  getAttributeNames(): string[] { return [...this._attrs.keys()]; }
+  get attributes(): { length: number; getNamedItem: (n: string) => { name: string; value: string } | null } {
+    const list = [...this._attrs.entries()].map(([name, value]) => ({ name, value }));
+    return {
+      length: list.length,
+      getNamedItem: (n: string) => list.find(a => a.name === n) ?? null,
+    };
+  }
+  get id(): string { return this._attrs.get('id') ?? ''; }
+  set id(v: string) { this.setAttribute('id', v); }
+  get className(): string { return this._attrs.get('class') ?? ''; }
+  set className(v: string) { this.setAttribute('class', v); }
+  get hidden(): boolean { return this.hasAttribute('hidden'); }
+  set hidden(v: boolean) { if (v) this.setAttribute('hidden', ''); else this.removeAttribute('hidden'); }
+
+  get dataset(): any {
+    const proxy = new Proxy({} as Record<string, string>, {
+      get: (_t, prop: string) => {
+        if (typeof prop !== 'string') return undefined;
+        return this._attrs.get('data-' + prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase())) ?? undefined;
+      },
+      set: (_t, prop: string, value: any) => {
+        if (typeof prop === 'string') {
+          this.setAttribute('data-' + prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase()), String(value));
+        }
+        return true;
+      },
+      has: (_t, prop: string) => typeof prop === 'string' && this.hasAttribute('data-' + prop),
+      deleteProperty: (_t, prop: string) => {
+        if (typeof prop === 'string') this.removeAttribute('data-' + prop);
+        return true;
+      },
+    });
+    return proxy;
+  }
+
+  _onAttrsChanged(): void {
+    // classList debe reflejar el atributo class (parse externo o setAttribute)
+    const cls = this._attrs.get('class');
+    const current = this.classList.value;
+    if (cls !== current) {
+      // re-sincronizar el set interno sin reescribir el atributo
+      (this.classList as any)._set.clear();
+      if (cls) for (const t of cls.split(/\s+/)) if (t) (this.classList as any)._set.add(t);
+    }
+    this._computedStyle = undefined;
+    this._boxes = undefined;
+    if (this._engine) this._engine.invalidateDom();
+  }
+
+  // --- Estructura de elementos ---
+  get children(): Element[] { return this.childNodes.filter(n => n.nodeType === ELEMENT_NODE) as Element[]; }
+  get firstElementChild(): Element | null { return this.children[0] ?? null; }
+  get lastElementChild(): Element | null { const c = this.children; return c[c.length - 1] ?? null; }
+  get childElementCount(): number { return this.children.length; }
+  get parentElement(): Element | null {
+    let p = this.parentNode;
+    while (p && p.nodeType !== ELEMENT_NODE) p = p.parentNode;
+    return p as Element | null;
+  }
+
+  // --- textContent / innerHTML ---
+  set innerHTML(html: string) {
+    for (const c of [...this.childNodes]) this.removeChild(c);
+    domHooks.parseHtmlIntoElement?.(this, html);
+  }
+  get innerHTML(): string {
+    return domHooks.serializeElementChildren?.(this) ?? '';
+  }
+  get outerHTML(): string {
+    return domHooks.serializeElement?.(this) ?? '';
+  }
+  set outerHTML(html: string) {
+    const frag = domHooks.parseFragment?.(html, this.ownerDocument!);
+    if (frag && this.parentNode) this.parentNode.replaceChild(frag, this);
+  }
+  insertAdjacentHTML(position: 'beforebegin' | 'afterbegin' | 'beforeend' | 'afterend', html: string): void {
+    const frag = domHooks.parseFragment?.(html, this.ownerDocument!);
+    if (!frag) return;
+    switch (position) {
+      case 'beforebegin': this.parentNode?.insertBefore(frag, this); break;
+      case 'afterbegin': this.insertBefore(frag, this.firstChild); break;
+      case 'beforeend': this.appendChild(frag); break;
+      case 'afterend': this.parentNode?.insertBefore(frag, this.nextSibling); break;
+    }
+  }
+
+  // --- Formularios (elementos de entrada) ---
+  get type(): string { return this.getAttribute('type') ?? (this.tagName === 'input' ? 'text' : this.tagName); }
+  set type(v: string) { this.setAttribute('type', v); }
+  get name(): string { return this.getAttribute('name') ?? ''; }
+  set name(v: string) { this.setAttribute('name', v); }
+  get value(): string {
+    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
+    if (this.tagName === 'select') return this._value ?? '';
+    return this._value ?? this.getAttribute('value') ?? '';
+  }
+  set value(v: string) {
+    this._value = String(v);
+    if (this._engine) this._engine.invalidateDom();
+  }
+  get checked(): boolean {
+    if (this._state.checked !== undefined) return this._state.checked;
+    return this.hasAttribute('checked');
+  }
+  set checked(v: boolean) {
+    this._state.checked = !!v;
+    if (this._engine) this._engine.invalidateDom();
+  }
+  get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
+  set disabled(v: boolean) { this._state.disabled = !!v; if (this._engine) this._engine.invalidateDom(); }
+  get readOnly(): boolean { return this.hasAttribute('readonly'); }
+  set readOnly(v: boolean) { if (v) this.setAttribute('readonly', ''); else this.removeAttribute('readonly'); }
+  get required(): boolean { return this.hasAttribute('required'); }
+  set required(v: boolean) { if (v) this.setAttribute('required', ''); else this.removeAttribute('required'); }
+  get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
+  set placeholder(v: string) { this.setAttribute('placeholder', v); }
+  get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
+
+  /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
+  checkValidity(): boolean {
+    const type = this.tagName === 'textarea' ? 'text' : this.type;
+    const v = this.value ?? '';
+    if (this.disabled || this.readOnly) return true;
+    if (this.required && v.trim() === '') return false;
+    if (v !== '') {
+      if (this.hasAttribute('pattern')) {
+        const re = new RegExp('^(?:' + this.getAttribute('pattern') + ')$');
+        if (!re.test(v)) return false;
+      }
+      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return false;
+      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) return false;
+      if (type === 'number') {
+        const n = parseFloat(v);
+        if (isNaN(n)) return false;
+        const min = this.getAttribute('min'), max = this.getAttribute('max');
+        if (min !== null && n < parseFloat(min)) return false;
+        if (max !== null && n > parseFloat(max)) return false;
+      }
+      const ml = this.maxLength;
+      if (ml >= 0 && v.length > ml) return false;
+    }
+    return true;
+  }
+  get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
+
+  get form(): Element | null {
+    let p = this.parentElement;
+    while (p && p.tagName !== 'form') p = p.parentElement;
+    return p;
+  }
+
+  // --- Selección y coincidencia (delegado al matcher CSS) ---
+  matches(selector: string): boolean {
+    return matchesSelector(this, selector);
+  }
+  closest(selector: string): Element | null {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    let el: Element | null = this;
+    while (el) {
+      if (matchesSelector(el, selector)) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+  querySelector(selector: string): Element | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+  querySelectorAll(selector: string): Element[] {
+    const ast = parseSelectorList(selector);
+    if (!ast) return [];
+    const out: Element[] = [];
+    const root = this as DomNode;
+    const visit = (node: DomNode) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === ELEMENT_NODE) {
+          const c = child as Element;
+          // el propio root no se incluye; los descendientes sí
+          if (c !== root && matchesSelector(c, selector, ast)) out.push(c);
+          visit(c);
+        }
+      }
+    };
+    visit(root);
+    return out;
+  }
+
+  cloneNode(deep = false): DomNode {
+    const clone = new Element(this.tagName, this.namespace);
+    clone._attrs = new Map(this._attrs);
+    (clone.classList as any)._set = new Set((this.classList as any)._set);
+    if (this.style) clone.style = this.style.cloneFor(clone);
+    if (!deep) return clone;
+    for (const child of this.childNodes) {
+      if (child.nodeType === TEXT_NODE) clone.appendChild(new Text((child as Text).data));
+      else if (child.nodeType === COMMENT_NODE) clone.appendChild(new Comment((child as Comment).data));
+      else if (child.nodeType === ELEMENT_NODE) clone.appendChild((child as Element).cloneNode(true));
+    }
+    return clone;
+  }
+
+  // --- Inserciones convenientes ---
+  append(...nodes: (DomNode | string)[]): void {
+    for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n);
+  }
+  prepend(...nodes: (DomNode | string)[]): void {
+    const frag = nodes.map(n => (typeof n === 'string' ? new Text(n) : n));
+    let ref: DomNode | null = this.firstChild;
+    for (const n of frag) { this.insertBefore(n, ref); ref = null; }
+  }
+  before(...nodes: (DomNode | string)[]): void {
+    for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
+  }
+  after(...nodes: (DomNode | string)[]): void {
+    for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this.nextSibling);
+  }
+  replaceWith(...nodes: (DomNode | string)[]): void {
+    for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
+    this.remove();
+  }
+
+  focus(_options?: any): void { this._engine?.requestFocus(this); }
+  blur(): void { this._engine?.requestFocus(null); }
+  click(): void {
+    const engine = (this as any)._engine ?? (this.ownerDocument as any)?._engine;
+    engine?.events?.synthesizeClick(this);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Document
+// ---------------------------------------------------------------------------
+export class Document extends DomNode {
+  documentElement: Element | null = null;
+  head: Element | null = null;
+  body: Element | null = null;
+  _title = '';
+  readyState = 'loading';
+  _location: any = null; // asignado por el motor
+  _engine: any = null;
+
+  constructor() {
+    super(DOCUMENT_NODE);
+    this.ownerDocument = this;
+  }
+
+  createElement(tag: string, namespace?: 'html' | 'svg'): Element {
+    const lower = tag.toLowerCase();
+    const ns = namespace ?? (lower === 'svg' || lower.startsWith('svg:') ? 'svg' : 'html');
+    const el = new Element(ns === 'svg' ? tag : lower, ns);
+    if (ns === 'svg' && tag.includes(':')) el.tagName = tag.split(':')[1];
+    el.ownerDocument = this;
+    return el;
+  }
+  createElementNS(ns: string, tag: string): Element {
+    return this.createElement(tag, ns.includes('svg') ? 'svg' : 'html');
+  }
+  createTextNode(data: string): Text { return new Text(data); }
+  createComment(data: string): Comment { return new Comment(data); }
+  createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
+  createEvent(): any { return {}; }
+
+  getElementById(id: string): Element | null {
+    for (const d of this.descendants()) {
+      if (d.nodeType === ELEMENT_NODE && (d as Element).getAttribute('id') === id) return d as Element;
+    }
+    return null;
+  }
+  getElementsByTagName(tag: string): Element[] {
+    const lower = tag.toLowerCase();
+    return [...this.descendants()].filter(n =>
+      n.nodeType === ELEMENT_NODE && (lower === '*' || (n as Element).tagName === lower)) as Element[];
+  }
+  getElementsByClassName(cls: string): Element[] {
+    const tokens = cls.split(/\s+/).filter(Boolean);
+    return [...this.descendants()].filter(n =>
+      n.nodeType === ELEMENT_NODE && tokens.every(t => (n as Element).classList.contains(t))) as Element[];
+  }
+  querySelector(selector: string): Element | null { return this.documentElement?.querySelector(selector) ?? null; }
+  querySelectorAll(selector: string): Element[] { return this.documentElement?.querySelectorAll(selector) ?? []; }
+
+  get scripts(): Element[] { return this.getElementsByTagName('script'); }
+  get styleSheets(): any[] { return this._engine?.styleSheets ?? []; }
+  get activeElement(): Element | null { return this._engine?.focusedElement ?? this.body; }
+
+  set title(v: string) {
+    this._title = v;
+    const t = this.head?.querySelector('title');
+    if (t) t.textContent = v;
+  }
+  get title(): string {
+    const t = this.head?.querySelector('title');
+    return t?.textContent ?? this._title;
+  }
+}
+
+/** Crea un Element con su InlineStyleDeclaration asignada (usado por parser y createElement del engine). */
+export function elementWithStyle(tag: string, namespace: 'html' | 'svg' | 'math' = 'html'): Element {
+  const el = new Element(tag, namespace);
+  el.style = new InlineStyleDeclaration(el);
+  return el;
+}
