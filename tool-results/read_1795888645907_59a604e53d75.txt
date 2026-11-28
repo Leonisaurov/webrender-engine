@@ -1,0 +1,821 @@
+     1→     1→// RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
+     2→     2→// elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
+     3→     3→// Es la API que consume la interfaz del renderizador (Página A).
+     4→     4→
+     5→     5→import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
+     6→     6→import { HTMLParser, serializeNode } from './html/parser';
+     7→     7→import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule } from './css/parser';
+     8→     8→import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
+     9→     9→import { UA_CSS_NORMALIZED } from './css/uasheet';
+    10→    10→import { LayoutEngine } from './layout/layout';
+    11→    11→import { createFlexLayout } from './layout/flexbox';
+    12→    12→import { createGridLayout } from './layout/grid';
+    13→    13→import { createTableLayout } from './layout/table';
+    14→    14→import { installReplacedLayout } from './layout/replaced';
+    15→    15→import { Box } from './layout/box';
+    16→    16→import { PaintEngine } from './paint/painter';
+    17→    17→import { InputController } from './events/input';
+    18→    18→import { EngineEvent, dispatchEvent } from './events/events';
+    19→    19→import { ResourceLoader } from './resources/resources';
+    20→    20→import { AnimationEngine, parseDuration } from './animation/animation';
+    21→    21→import { ScriptRuntime } from './js/runtime';
+    22→    22→import { isFocusable } from './events/events';
+    23→    23→
+    24→    24→export interface EngineOptions {
+    25→    25→  canvas: HTMLCanvasElement;
+    26→    26→  viewport: { width: number; height: number };
+    27→    27→  dpr?: number;
+    28→    28→}
+    29→    29→
+    30→    30→export interface ConsoleEntry {
+    31→    31→  level: 'log' | 'info' | 'warn' | 'error';
+    32→    32→  parts: any[];
+    33→    33→  source: 'page' | 'engine';
+    34→    34→  time: number;
+    35→    35→}
+    36→    36→
+    37→    37→export class RenderEngine {
+    38→    38→  canvas: HTMLCanvasElement;
+    39→    39→  ctx2d: CanvasRenderingContext2D;
+    40→    40→  dpr: number;
+    41→    41→  viewport: { width: number; height: number };
+    42→    42→  document: Document | null = null;
+    43→    43→  rootBox: Box | null = null;
+    44→    44→  documentHeight = 0;
+    45→    45→  documentWidth = 0;
+    46→    46→  rootScroll = { x: 0, y: 0 };
+    47→    47→  styleSheets: StyleSheet[] = [];
+    48→    48→  uaSheet: StyleSheet;
+    49→    49→  styleEngine: StyleEngine;
+    50→    50→  layoutEngine: LayoutEngine;
+    51→    51→  paintEngine: PaintEngine | null = null;
+    52→    52→  animationEngine: AnimationEngine;
+    53→    53→  resources: ResourceLoader;
+    54→    54→  scriptRuntime: ScriptRuntime | null = null;
+    55→    55→  input: InputController | null = null;
+    56→    56→  events: InputController | null = null;
+    57→    57→  focusedElement: Element | null = null;
+    58→    58→  inspectMode = false;
+    59→    59→  highlightElement: Element | null = null;
+    60→    60→  currentUrl = 'about:blank';
+    61→    61→  baseUrl = '';
+    62→    62→  consoleEntries: ConsoleEntry[] = [];
+    63→    63→  ready = false;
+    64→    64→  loadError: string | null = null;
+    65→    65→  status = '';
+    66→    66→  private styleVersion = 0;
+    67→    67→  private listeners = new Map<string, Set<(data: any) => void>>();
+    68→    68→  private dirtyStyle = false;
+    69→    69→  private dirtyLayout = false;
+    70→    70→  private dirtyPaint = false;
+    71→    71→  private rafCallbacks = new Map<number, (t: number) => void>();
+    72→    72→  private rafSeq = 1;
+    73→    73→  private timers = new Map<number, any>();
+    74→    74→  private timerSeq = 1;
+    75→    75→  private smoothScroll: { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number } | null = null;
+    76→    76→  private lastFrameTime = 0;
+    77→    77→  private running = false;
+    78→    78→  private styleSnapshotPending = false;
+    79→    79→  fps = 0;
+    80→    80→  private frameCount = 0;
+    81→    81→  private fpsTime = 0;
+    82→    82→
+    83→    83→  constructor(opts: EngineOptions) {
+    84→    84→    this.canvas = opts.canvas;
+    85→    85→    this.viewport = { ...opts.viewport };
+    86→    86→    this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    87→    87→    const ctx = this.canvas.getContext('2d')!;
+    88→    88→    this.ctx2d = ctx;
+    89→    89→    this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
+    90→    90→    this.layoutEngine = new LayoutEngine(this.viewport);
+    91→    91→    this.styleEngine = new StyleEngine({
+    92→    92→      viewport: this.viewport,
+    93→    93→      rootFontSize: 16,
+    94→    94→      sheets: this.styleSheets,
+    95→    95→      uaSheet: this.uaSheet,
+    96→    96→      mediaActive: (c) => evaluateMediaQuerySyntax(c, this.viewport),
+    97→    97→    });
+    98→    98→    this.animationEngine = new AnimationEngine();
+    99→    99→    this.animationEngine.engine = this;
+   100→   100→    this.resources = new ResourceLoader();
+   101→   101→    this.resources.engine = this;
+   102→   102→    this.layoutEngine._flexImpl = createFlexLayout(this.layoutEngine);
+   103→   103→    this.layoutEngine._gridImpl = createGridLayout(this.layoutEngine);
+   104→   104→    this.layoutEngine._tableImpl = createTableLayout(this.layoutEngine);
+   105→   105→    installReplacedLayout(this.layoutEngine);
+   106→   106→    this.paintEngine = new PaintEngine(ctx, (url: string) =>
+   107→   107→      this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')));
+   108→   108→    // Dimensionar el canvas según el viewport y dpr del motor
+   109→   109→    this.canvas.width = Math.round(this.viewport.width * this.dpr);
+   110→   110→    this.canvas.height = Math.round(this.viewport.height * this.dpr);
+   111→   111→    this.layoutEngine.onWarning = (msg) => this.log(`[layout] ${msg}`, 'warn', 'engine');
+   112→   112→    // conexión de módulos
+   113→   113→    (this.layoutEngine as any).viewportRef = this.viewport;
+   114→   114→    this.animationEngine.engine = this;
+   115→   115→    this.connectModules();
+   116→   116→  }
+   117→   117→
+   118→   118→  private connectModules() {
+   119→   119→    // layout ↔ engine
+   120→   120→    (this.layoutEngine as any).engine = this;
+   121→   121→  }
+   122→   122→
+   123→   123→  // -----------------------------------------------------------------------
+   124→   124→  // API de eventos para la UI
+   125→   125→  // -----------------------------------------------------------------------
+   126→   126→  on(event: string, fn: (data: any) => void): () => void {
+   127→   127→    if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+   128→   128→    this.listeners.get(event)!.add(fn);
+   129→   129→    return () => this.listeners.get(event)?.delete(fn);
+   130→   130→  }
+   131→   131→  emit(event: string, data?: any) {
+   132→   132→    for (const fn of this.listeners.get(event) ?? []) {
+   133→   133→      try { fn(data); } catch { /* noop */ }
+   134→   134→    }
+   135→   135→  }
+   136→   136→
+   137→   137→  log(message: any, level: 'log' | 'info' | 'warn' | 'error' = 'log', source: 'page' | 'engine' = 'page') {
+   138→   138→    const entry: ConsoleEntry = {
+   139→   139→      level,
+   140→   140→      parts: Array.isArray(message) ? message : [message],
+   141→   141→      source,
+   142→   142→      time: Date.now(),
+   143→   143→    };
+   144→   144→    this.consoleEntries.push(entry);
+   145→   145→    if (this.consoleEntries.length > 500) this.consoleEntries.shift();
+   146→   146→    this.emit('console', entry);
+   147→   147→  }
+   148→   148→
+   149→   149→  reportError(err: any, source: string) {
+   150→   150→    const message = err?.message ?? String(err);
+   151→   151→    const firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
+   152→   152→    this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
+   153→   153→    if (this.document) {
+   154→   154→      const errorEvent = new EngineEvent('error', { bubbles: true });
+   155→   155→      dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+   156→   156→    }
+   157→   157→  }
+   158→   158→
+   159→   159→  // -----------------------------------------------------------------------
+   160→   160→  // Carga de documentos
+   161→   161→  // -----------------------------------------------------------------------
+   162→   162→  async loadUrl(url: string): Promise<void> {
+   163→   163→    try {
+   164→   164→      const res = await fetch(url);
+   165→   165→      if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+   166→   166→      const text = await res.text();
+   167→   167→      await this.loadDocument(text, url);
+   168→   168→    } catch (err: any) {
+   169→   169→      this.loadError = `No se pudo cargar el documento: ${err.message}`;
+   170→   170→      this.log(this.loadError, 'error', 'engine');
+   171→   171→      if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
+   172→   172→      this.emit('load-error', this.loadError);
+   173→   173→    }
+   174→   174→  }
+   175→   175→
+   176→   176→  async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+   177→   177→    this.ready = false;
+   178→   178→    this.currentUrl = url;
+   179→   179→    this.baseUrl = url;
+   180→   180→    this.rootScroll = { x: 0, y: 0 };
+   181→   181→    this.consoleEntries = [];
+   182→   182→    this.focusedElement = null;
+   183→   183→    this.dirtyStyle = this.dirtyLayout = this.dirtyPaint = true;
+   184→   184→    this.status = 'parseando';
+   185→   185→
+   186→   186→    // 1. Parse HTML
+   187→   187→    console.log('[aurora] fase: parse');
+   188→   188→    const parser = HTMLParser.parseDocument(html);
+   189→   189→    this.document = parser.getDocument();
+   190→   190→    console.log('[aurora] parse ok, scripts:', parser.scripts.length);
+   191→   191→    this.document._engine = this;
+   192→   192→    for (const e of parser.errors.slice(0, 10)) {
+   193→   193→      this.log(`[parser] ${e}`, 'warn', 'engine');
+   194→   194→    }
+   195→   195→    this.emit('dom-changed', null);
+   196→   196→
+   197→   197→    // 2. Hojas de estilo: <link rel=stylesheet> + <style> inline
+   198→   198→    // IMPORTANTE: vaciar in-place para conservar la referencia del StyleEngine
+   199→   199→    console.log('[aurora] fase: stylesheets');
+   200→   200→    this.styleSheets.length = 0;
+   201→   201→    const linkJobs: Promise<void>[] = [];
+   202→   202→    const links = this.document.getElementsByTagName('link');
+   203→   203→    for (const link of links) {
+   204→   204→      if ((link.getAttribute('rel') ?? '').toLowerCase().includes('stylesheet')) {
+   205→   205→        const href = link.getAttribute('href');
+   206→   206→        if (href) {
+   207→   207→          const resolved = this.resources.resolveUrl(href, url);
+   208→   208→          linkJobs.push(
+   209→   209→            this.resources.loadStylesheetText(resolved).then((text) => {
+   210→   210→              if (text) {
+   211→   211→                const sheet = parseStylesheet(text, resolved);
+   212→   212→                this.styleSheets.push(sheet);
+   213→   213→              } else {
+   214→   214→                this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
+   215→   215→              }
+   216→   216→            }),
+   217→   217→          );
+   218→   218→        }
+   219→   219→      }
+   220→   220→    }
+   221→   221→    for (const style of this.document.getElementsByTagName('style')) {
+   222→   222→      this.styleSheets.push(parseStylesheet(style.textContent ?? '', url));
+   223→   223→    }
+   224→   224→    await Promise.all(linkJobs);
+   225→   225→    // orden original: links primero (el orden de aparición importa)
+   226→   226→    // (los push ocurrieron async; reordenar por orden de documento)
+   227→   227→    this.styleSheets.sort((a, b) => {
+   228→   228→      const ai = links.findIndex(l => l.getAttribute('href') && this.resources.resolveUrl(l.getAttribute('href')!, url) === a.url);
+   229→   229→      const bi = links.findIndex(l => l.getAttribute('href') && this.resources.resolveUrl(l.getAttribute('href')!, url) === b.url);
+   230→   230→      const av = ai < 0 ? 9999 : ai;
+   231→   231→      const bv = bi < 0 ? 9999 : bi;
+   232→   232→      return av - bv;
+   233→   233→    });
+   234→   234→
+   235→   235→    console.log('[aurora] stylesheets ok:', this.styleSheets.length);
+   236→   236→    // 3. Fuentes @font-face
+   237→   237→    const fontRules: FontFaceRule[] = [];
+   238→   238→    for (const sheet of this.styleSheets) {
+   239→   239→      for (const rule of sheet.rules) {
+   240→   240→        if ('family' in rule) fontRules.push(rule as FontFaceRule);
+   241→   241→      }
+   242→   242→    }
+   243→   243→    this.status = 'cargando fuentes';
+   244→   244→    await this.resources.loadFontFaces(fontRules, url, (msg) => this.log(msg, 'warn', 'engine'));
+   245→   245→
+   246→   246→    // 4. Estilos + layout + primer paint
+   247→   247→    console.log('[aurora] fuentes ok');
+   248→   248→    this.status = 'calculando estilos';
+   249→   249→    this.computeAllStyles();
+   250→   250→    console.log('[aurora] estilos ok');
+   251→   251→    this.status = 'calculando layout';
+   252→   252→    this.layoutDocument();
+   253→   253→    console.log('[aurora] layout ok, docH=', Math.round(this.documentHeight));
+   254→   254→    this.status = 'pintando';
+   255→   255→    this.paint();
+   256→   256→    console.log('[aurora] paint ok');
+   257→   257→
+   258→   258→    // 5. Scripts
+   259→   259→    console.log('[aurora] fase: scripts');
+   260→   260→    const scripts = this.document.getElementsByTagName('script');
+   261→   261→    this.status = 'ejecutando scripts';
+   262→   262→    if (!this.scriptRuntime) {
+   263→   263→      this.scriptRuntime = await ScriptRuntime.create(this);
+   264→   264→      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+   265→   265→      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
+   266→   266→    }
+   267→   267→    for (const script of scripts) {
+   268→   268→      const type = (script.getAttribute('type') ?? '').toLowerCase();
+   269→   269→      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+   270→   270→      const src = script.getAttribute('src');
+   271→   271→      if (src) {
+   272→   272→        const resolved = this.resources.resolveUrl(src, url);
+   273→   273→        try {
+   274→   274→          const res = await fetch(resolved);
+   275→   275→          const code = await res.text();
+   276→   276→          this.runScript(code, resolved, type === 'module');
+   277→   277→        } catch (err: any) {
+   278→   278→          this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+   279→   279→        }
+   280→   280→      } else {
+   281→   281→        this.runScript(script.textContent ?? '', url, type === 'module');
+   282→   282→      }
+   283→   283→    }
+   284→   284→
+   285→   285→    // 6. DOMContentLoaded
+   286→   286→    this.document.readyState = 'interactive';
+   287→   287→    const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
+   288→   288→    dispatchEvent(this.document, dclEvent);
+   289→   289→    this.scriptRuntime?.fireWindowEvent(dclEvent);
+   290→   290→
+   291→   291→    // 7. Imágenes (async; cada carga invalida el layout)
+   292→   292→    this.resources.loadDocumentImages(this.document, url).then(() => {
+   293→   293→      this.invalidate('layout');
+   294→   294→      this.document!.readyState = 'complete';
+   295→   295→      const loadEvent = new EngineEvent('load', { bubbles: true });
+   296→   296→      dispatchEvent(this.document!, loadEvent);
+   297→   297→      this.scriptRuntime?.fireWindowEvent(loadEvent);
+   298→   298→      this.emit('resources-loaded', null);
+   299→   299→    });
+   300→   300→
+   301→   301→    this.ready = true;
+   302→   302→    this.status = 'listo';
+   303→   303→    // Registrar animaciones CSS (keyframes) ahora que hay estilos
+   304→   304→    this.animationEngine.syncAnimations(this.collectElements(), performance.now());
+   305→   305→    this.invalidate('style');
+   306→   306→    this.emit('ready', null);
+   307→   307→    this.emit('status-changed', this.status);
+   308→   308→    this.emit('dom-changed', null);
+   309→   309→    this.ensureLoop();
+   310→   310→    this.input = this.input ?? new InputController(this.canvas, this);
+   311→   311→    this.events = this.input;
+   312→   312→  }
+   313→   313→
+   314→   314→  runScript(code: string, filename: string, isModule: boolean) {
+   315→   315→    if (!this.scriptRuntime) return;
+   316→   316→    if (isModule) {
+   317→   317→      this.scriptRuntime.evalModule(code, filename);
+   318→   318→    } else {
+   319→   319→      this.scriptRuntime.evalScript(code, filename);
+   320→   320→    }
+   321→   321→  }
+   322→   322→
+   323→   323→  navigate(url: string) {
+   324→   324→    const resolved = this.resources.resolveUrl(url, this.currentUrl);
+   325→   325→    this.loadUrl(resolved);
+   326→   326→  }
+   327→   327→
+   328→   328→  reloadDocument() {
+   329→   329→    if (this.currentUrl && this.currentUrl !== 'about:blank') {
+   330→   330→      this.loadUrl(this.currentUrl);
+   331→   331→    }
+   332→   332→  }
+   333→   333→
+   334→   334→  // -----------------------------------------------------------------------
+   335→   335→  // Estilos
+   336→   336→  // -----------------------------------------------------------------------
+   337→   337→  computeAllStyles() {
+   338→   338→    const doc = this.document;
+   339→   339→    if (!doc?.documentElement) return;
+   340→   340→    this.styleVersion++;
+   341→   341→    const engine = this.styleEngine;
+   342→   342→
+   343→   343→    // font-size raíz: html sin padre
+   344→   344→    const htmlEl = doc.documentElement;
+   345→   345→    const computeWalk = (el: Element, parentCs: ComputedStyle | null) => {
+   346→   346→      const cs = engine.computeStyle(el, parentCs);
+   347→   347→      cs.viewportRef = this.viewport;
+   348→   348→      cs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
+   349→   349→      el._computedStyle = cs;
+   350→   350→      (el as any)._styleVersion = this.styleVersion;
+   351→   351→      (el as any)._absChildren = undefined;
+   352→   352→      // pseudo-elementos
+   353→   353→      this.applyPseudoElements(el, cs);
+   354→   354→      for (const child of el.children) {
+   355→   355→        computeWalk(child, cs);
+   356→   356→      }
+   357→   357→    };
+   358→   358→    // root font-size del html: calcular primero sin padre
+   359→   359→    const htmlCs = engine.computeStyle(htmlEl, null);
+   360→   360→    htmlCs.viewportRef = this.viewport;
+   361→   361→    htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
+   362→   362→    this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
+   363→   363→    htmlEl._computedStyle = htmlCs;
+   364→   364→    (htmlEl as any)._styleVersion = this.styleVersion;
+   365→   365→    this.applyPseudoElements(htmlEl, htmlCs);
+   366→   366→    const bodyEl = doc.body;
+   367→   367→    if (bodyEl) computeWalk(bodyEl, htmlCs);
+   368→   368→    // hijos de html distintos de body (raro pero posible)
+   369→   369→    for (const child of htmlEl.children) {
+   370→   370→      if (child !== bodyEl) computeWalk(child, htmlCs);
+   371→   371→    }
+   372→   372→    // keyframes
+   373→   373→    const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
+   374→   374→    for (const sheet of this.styleSheets) {
+   375→   375→      for (const rule of sheet.rules) {
+   376→   376→        if ('frames' in rule) {
+   377→   377→          const kfr = rule as KeyframesRule;
+   378→   378→          if (!kfLookup.has(kfr.name)) kfLookup.set(kfr.name, kfr.frames);
+   379→   379→        }
+   380→   380→      }
+   381→   381→    }
+   382→   382→    this.animationEngine.setKeyframes(kfLookup);
+   383→   383→    (htmlEl as any)._styleVersion = this.styleVersion;
+   384→   384→    void INITIAL_VALUES;
+   385→   385→  }
+   386→   386→
+   387→   387→  private applyPseudoElements(el: Element, parentCs: ComputedStyle) {
+   388→   388→    for (const kind of ['before', 'after'] as const) {
+   389→   389→      const cs = this.styleEngine.computePseudoStyle(el, parentCs, kind);
+   390→   390→      let pseudo: Element | null = null;
+   391→   391→      if (cs) {
+   392→   392→        const content = cs.get('content');
+   393→   393→        if (content !== 'none' && content !== 'normal' && content !== '' &&
+   394→   394→            (content.startsWith('"') || content.startsWith("'") || content.startsWith('attr(') || content.startsWith('counter('))) {
+   395→   395→          pseudo = elementWithStyle('#' + kind);
+   396→   396→          pseudo.ownerDocument = this.document;
+   397→   397→          const text = this.extractPseudoContent(content, el);
+   398→   398→          if (text) pseudo.appendChild(new Text(text));
+   399→   399→          pseudo._computedStyle = cs;
+   400→   400→          (pseudo as any)._styleVersion = this.styleVersion;
+   401→   401→          (pseudo as any)._isPseudo = kind;
+   402→   402→        } else if (content !== 'none' && content !== 'normal') {
+   403→   403→          // content: "" — caja decorativa
+   404→   404→          pseudo = elementWithStyle('#' + kind);
+   405→   405→          pseudo.ownerDocument = this.document;
+   406→   406→          pseudo._computedStyle = cs;
+   407→   407→          (pseudo as any)._styleVersion = this.styleVersion;
+   408→   408→          (pseudo as any)._isPseudo = kind;
+   409→   409→        }
+   410→   410→      }
+   411→   411→      if (kind === 'before') (el as any)._pseudoBefore = pseudo ?? undefined;
+   412→   412→      else (el as any)._pseudoAfter = pseudo ?? undefined;
+   413→   413→    }
+   414→   414→  }
+   415→   415→
+   416→   416→  private extractPseudoContent(content: string, el: Element): string {
+   417→   417→    const s = content.trim();
+   418→   418→    const strMatch = s.match(/^"((?:[^"\\]|\\.)*)"\s*$/);
+   419→   419→    if (strMatch) {
+   420→   420→      return strMatch[1]
+   421→   421→        .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+   422→   422→        .replace(/\\n/g, '\n').replace(/\\"/g, '"');
+   423→   423→    }
+   424→   424→    const attrMatch = s.match(/^attr\(([^)]+)\)$/);
+   425→   425→    if (attrMatch) return el.getAttribute(attrMatch[1].trim()) ?? '';
+   426→   426→    return s.replace(/^['"]|['"]$/g, '');
+   427→   427→  }
+   428→   428→
+   429→   429→  // -----------------------------------------------------------------------
+   430→   430→  // Layout y paint
+   431→   431→  // -----------------------------------------------------------------------
+   432→   432→  layoutDocument() {
+   433→   433→    if (!this.document?.documentElement?._computedStyle) return;
+   434→   434→    const result = this.layoutEngine.layoutDocument(this.document);
+   435→   435→    this.rootBox = result.root;
+   436→   436→    (this.rootBox as any)._rootAbsoluteBoxes = this.layoutEngine.rootAbsoluteBoxes;
+   437→   437→    this.documentHeight = result.documentHeight;
+   438→   438→    this.documentWidth = result.documentWidth;
+   439→   439→    this.dirtyLayout = false;
+   440→   440→    this.dirtyPaint = true;
+   441→   441→    // scroll clamp
+   442→   442→    const maxScroll = Math.max(0, this.documentHeight - this.viewport.height);
+   443→   443→    this.rootScroll.y = Math.min(Math.max(0, this.rootScroll.y), maxScroll);
+   444→   444→  }
+   445→   445→
+   446→   446→  paint() {
+   447→   447→    if (!this.rootBox || !this.paintEngine) return;
+   448→   448→    this.paintEngine.paint(this.rootBox, {
+   449→   449→      scrollX: this.rootScroll.x,
+   450→   450→      scrollY: this.rootScroll.y,
+   451→   451→      viewportWidth: this.viewport.width,
+   452→   452→      viewportHeight: this.viewport.height,
+   453→   453→      dpr: this.dpr,
+   454→   454→      highlightElement: this.highlightElement,
+   455→   455→      hoverElement: this.input?.hoverElement ?? null,
+   456→   456→      showScrollbars: true,
+   457→   457→      inspectMode: this.inspectMode,
+   458→   458→    });
+   459→   459→    this.dirtyPaint = false;
+   460→   460→  }
+   461→   461→
+   462→   462→  flushLayout() {
+   463→   463→    if (this.dirtyStyle) {
+   464→   464→      this.computeAllStyles();
+   465→   465→      this.dirtyStyle = false;
+   466→   466→      this.dirtyLayout = true;
+   467→   467→    }
+   468→   468→    if (this.dirtyLayout) {
+   469→   469→      this.layoutDocument();
+   470→   470→    }
+   471→   471→  }
+   472→   472→
+   473→   473→  invalidate(kind: 'style' | 'layout' | 'dom') {
+   474→   474→    if (kind === 'dom') {
+   475→   475→      this.dirtyStyle = true;
+   476→   476→      this.dirtyLayout = true;
+   477→   477→      this.emit('dom-changed', null);
+   478→   478→    } else if (kind === 'style') {
+   479→   479→      this.dirtyStyle = true;
+   480→   480→      this.dirtyLayout = true;
+   481→   481→    } else {
+   482→   482→      this.dirtyLayout = true;
+   483→   483→    }
+   484→   484→    this.dirtyPaint = true;
+   485→   485→    this.ensureLoop();
+   486→   486→  }
+   487→   487→
+   488→   488→  requestPaint() {
+   489→   489→    this.dirtyPaint = true;
+   490→   490→    this.ensureLoop();
+   491→   491→  }
+   492→   492→
+   493→   493→  /** Alias usado por el DOM al mutar desde JS (nodes.ts). */
+   494→   494→  invalidateDom() {
+   495→   495→    this.invalidate('dom');
+   496→   496→  }
+   497→   497→
+   498→   498→  // -----------------------------------------------------------------------
+   499→   499→  // Bucle de frames
+   500→   500→  // -----------------------------------------------------------------------
+   501→   501→  ensureLoop() {
+   502→   502→    if (this.running) return;
+   503→   503→    this.running = true;
+   504→   504→    const loop = (t: number) => {
+   505→   505→      if (!this.running) return;
+   506→   506→      this.frameCount++;
+   507→   507→      if (t - this.fpsTime > 1000) {
+   508→   508→        this.fps = this.frameCount;
+   509→   509→        this.frameCount = 0;
+   510→   510→        this.fpsTime = t;
+   511→   511→        this.emit('fps', this.fps);
+   512→   512→      }
+   513→   513→      try {
+   514→   514→        this.tick(t);
+   515→   515→      } catch (err: any) {
+   516→   516→        this.reportError(err, 'frame');
+   517→   517→      }
+   518→   518→      requestAnimationFrame(loop);
+   519→   519→    };
+   520→   520→    requestAnimationFrame(loop);
+   521→   521→  }
+   522→   522→
+   523→   523→  private tick(t: number) {
+   524→   524→    // scroll suave
+   525→   525→    if (this.smoothScroll) {
+   526→   526→      const s = this.smoothScroll;
+   527→   527→      const p = Math.min(1, (t - s.start) / s.duration);
+   528→   528→      const eased = 1 - Math.pow(1 - p, 3);
+   529→   529→      this.rootScroll.y = s.fromY + (s.toY - s.fromY) * eased;
+   530→   530→      this.rootScroll.x = s.fromX + (s.toX - s.fromX) * eased;
+   531→   531→      if (p >= 1) this.smoothScroll = null;
+   532→   532→      this.dirtyPaint = true;
+   533→   533→      this.dispatchScrollEvent(this.document?.documentElement ?? null);
+   534→   534→    }
+   535→   535→
+   536→   536→    const hadRaf = this.rafCallbacks.size > 0;
+   537→   537→    // callbacks rAF
+   538→   538→    const rafs = [...this.rafCallbacks.entries()];
+   539→   539→    this.rafCallbacks.clear();
+   540→   540→    for (const [, fn] of rafs) {
+   541→   541→      try { fn(t); } catch (err: any) { this.reportError(err, 'rAF'); }
+   542→   542→    }
+   543→   543→
+   544→   544→    // animaciones activas → restyle por frame
+   545→   545→    const animActive = this.animationEngine.hasActiveAnimations();
+   546→   546→    if (animActive) {
+   547→   547→      this.dirtyStyle = true;
+   548→   548→    }
+   549→   549→    if (this.dirtyStyle) {
+   550→   550→      this.computeAllStyles();
+   551→   551→      this.dirtyStyle = false;
+   552→   552→      this.dirtyLayout = true;
+   553→   553→      // sincronizar animaciones keyframes y transiciones
+   554→   554→      const els = this.collectElements();
+   555→   555→      this.animationEngine.syncAnimations(els, t);
+   556→   556→    }
+   557→   557→    if (this.dirtyLayout || animActive) {
+   558→   558→      // aplicar overrides de animación a los estilos computados
+   559→   559→      const overrides = this.animationEngine.applyAt(t);
+   560→   560→      for (const [el, list] of overrides) {
+   561→   561→        const cs = el._computedStyle as ComputedStyle | undefined;
+   562→   562→        if (!cs) continue;
+   563→   563→        for (const [prop, value] of list) {
+   564→   564→          cs.longhands.set(prop, value);
+   565→   565→          cs._parsed.clear();
+   566→   566→        }
+   567→   567→      }
+   568→   568→      this.layoutDocument();
+   569→   569→    }
+   570→   570→    if (this.dirtyPaint || (animActive && this.rootBox)) {
+   571→   571→      this.computeSticky();
+   572→   572→      this.paint();
+   573→   573→      this.emit('painted', { time: t, stats: this.paintEngine?.stats });
+   574→   574→    }
+   575→   575→    void hadRaf;
+   576→   576→    this.lastFrameTime = t;
+   577→   577→  }
+   578→   578→
+   579→   579→  private collectElements(): Element[] {
+   580→   580→    const out: Element[] = [];
+   581→   581→    const walk = (node: DomNode | null) => {
+   582→   582→      if (!node) return;
+   583→   583→      if (node.nodeType === 1) {
+   584→   584→        out.push(node as Element);
+   585→   585→        for (const child of node.childNodes) walk(child);
+   586→   586→      }
+   587→   587→    };
+   588→   588→    walk(this.document?.documentElement ?? null);
+   589→   589→    return out;
+   590→   590→  }
+   591→   591→
+   592→   592→  /** Calcula los desplazamientos sticky según el scroll actual. */
+   593→   593→  private computeSticky() {
+   594→   594→    if (!this.rootBox) return;
+   595→   595→    const scrollY = this.rootScroll.y;
+   596→   596→    const walk = (box: Box) => {
+   597→   597→      if (box.sticky) {
+   598→   598→        const st = box.sticky;
+   599→   599→        let delta = 0;
+   600→   600→        if (st.top !== undefined) {
+   601→   601→          delta = Math.max(0, Math.min(scrollY + st.top - st.flowY, (st.parentBox ? st.parentBox.y + st.parentBox.height : Infinity) - box.marginBoxH - st.flowY));
+   602→   602→        } else if (st.bottom !== undefined) {
+   603→   603→          const viewBottom = scrollY + this.viewport.height;
+   604→   604→          delta = Math.min(0, Math.max(viewBottom - st.bottom - (st.flowY + box.marginBoxH), (st.parentBox ? st.parentBox.y : -Infinity) - st.flowY));
+   605→   605→        }
+   606→   606→        if (delta !== st.appliedY) {
+   607→   607→          const dy = delta - st.appliedY;
+   608→   608→          st.appliedY = delta;
+   609→   609→          this.layoutEngine.shiftBox(box, 0, dy);
+   610→   610→        }
+   611→   611→      }
+   612→   612→      for (const child of box.children) walk(child);
+   613→   613→    };
+   614→   614→    // resetear: los shiftBox mutan y; reconstruir desde flowY
+   615→   615→    const resetWalk = (box: Box) => {
+   616→   616→      if (box.sticky && box.sticky.appliedY !== 0) {
+   617→   617→        const dy = box.sticky.flowY - box.y;
+   618→   618→        if (dy !== 0) this.layoutEngine.shiftBox(box, 0, dy);
+   619→   619→        box.sticky.appliedY = 0;
+   620→   620→      }
+   621→   621→      for (const child of box.children) resetWalk(child);
+   622→   622→    };
+   623→   623→    resetWalk(this.rootBox);
+   624→   624→    walk(this.rootBox);
+   625→   625→  }
+   626→   626→
+   627→   627→  // -----------------------------------------------------------------------
+   628→   628→  // Scroll
+   629→   629→  // -----------------------------------------------------------------------
+   630→   630→  setRootScroll(x: number, y: number, opts?: { behavior?: string | 'smooth' }) {
+   631→   631→    const maxY = Math.max(0, this.documentHeight - this.viewport.height);
+   632→   632→    const maxX = Math.max(0, this.documentWidth - this.viewport.width);
+   633→   633→    const nx = Math.max(0, Math.min(x, maxX));
+   634→   634→    const ny = Math.max(0, Math.min(y, maxY));
+   635→   635→    if (opts?.behavior === 'smooth' && Math.abs(ny - this.rootScroll.y) > 2) {
+   636→   636→      this.smoothScroll = {
+   637→   637→        fromX: this.rootScroll.x, fromY: this.rootScroll.y,
+   638→   638→        toX: nx, toY: ny,
+   639→   639→        start: performance.now(), duration: 300,
+   640→   640→      };
+   641→   641→    } else {
+   642→   642→      this.rootScroll.x = nx;
+   643→   643→      this.rootScroll.y = ny;
+   644→   644→      this.dirtyPaint = true;
+   645→   645→      this.dispatchScrollEvent(this.document?.documentElement ?? null);
+   646→   646→    }
+   647→   647→  }
+   648→   648→
+   649→   649→  scrollAt(clientX: number, clientY: number, dx: number, dy: number) {
+   650→   650→    const scrollable = this.input?.findScrollableAt(clientX, clientY);
+   651→   651→    if (scrollable && scrollable.scroll) {
+   652→   652→      const s = scrollable.scroll;
+   653→   653→      const maxY = Math.max(0, s.contentH - scrollable.contentH);
+   654→   654→      const maxX = Math.max(0, s.contentW - scrollable.contentW);
+   655→   655→      const oldY = s.y, oldX = s.x;
+   656→   656→      s.y = Math.max(0, Math.min(s.y + dy, maxY));
+   657→   657→      s.x = Math.max(0, Math.min(s.x + dx, maxX));
+   658→   658→      (scrollable.element as any)._scrollY = s.y;
+   659→   659→      (scrollable.element as any)._scrollX = s.x;
+   660→   660→      if (oldY !== s.y || oldX !== s.x) {
+   661→   661→        this.dirtyPaint = true;
+   662→   662→        this.dispatchScrollEvent(scrollable.element);
+   663→   663→      }
+   664→   664→    } else {
+   665→   665→      this.setRootScroll(this.rootScroll.x + dx, this.rootScroll.y + dy);
+   666→   666→    }
+   667→   667→  }
+   668→   668→
+   669→   669→  scrollElementIntoView(el: Element) {
+   670→   670→    const box = (el as any)._primaryBox as Box | undefined;
+   671→   671→    if (!box) return;
+   672→   672→    const scroll = this.rootScroll;
+   673→   673→    const top = box.y - scroll.y;
+   674→   674→    if (top < 0 || top + box.height > this.viewport.height) {
+   675→   675→      this.setRootScroll(scroll.x, Math.max(0, box.y - 60));
+   676→   676→    }
+   677→   677→  }
+   678→   678→
+   679→   679→  dispatchScrollEvent(node: DomNode | null) {
+   680→   680→    if (!node) return;
+   681→   681→    const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
+   682→   682→    dispatchEvent(node, ev);
+   683→   683→    this.scriptRuntime?.fireWindowEvent(ev);
+   684→   684→  }
+   685→   685→
+   686→   686→  // -----------------------------------------------------------------------
+   687→   687→  // Foco
+   688→   688→  // -----------------------------------------------------------------------
+   689→   689→  requestFocus(el: Element | null) {
+   690→   690→    if (this.focusedElement === el) return;
+   691→   691→    const old = this.focusedElement;
+   692→   692→    if (old) {
+   693→   693→      old._state.focus = false;
+   694→   694→      const blurEv = new EngineEvent('blur', { bubbles: false });
+   695→   695→      dispatchEvent(old, blurEv);
+   696→   696→      const focusOutEv = new EngineEvent('focusout', { bubbles: true });
+   697→   697→      dispatchEvent(old, focusOutEv);
+   698→   698→    }
+   699→   699→    this.focusedElement = el;
+   700→   700→    if (el) {
+   701→   701→      el._state.focus = true;
+   702→   702→      (el._state as any).focusVisible = true;
+   703→   703→      const focusEv = new EngineEvent('focus', { bubbles: false });
+   704→   704→      dispatchEvent(el, focusEv);
+   705→   705→      const focusInEv = new EngineEvent('focusin', { bubbles: true });
+   706→   706→      dispatchEvent(el, focusInEv);
+   707→   707→    }
+   708→   708→    this.invalidate('style');
+   709→   709→    this.requestPaint();
+   710→   710→  }
+   711→   711→
+   712→   712→  // -----------------------------------------------------------------------
+   713→   713→  // Timers / rAF (API para el runtime JS)
+   714→   714→  // -----------------------------------------------------------------------
+   715→   715→  scheduleTimeout(fn: () => void, ms: number): number {
+   716→   716→    const id = this.timerSeq++;
+   717→   717→    const handle = setTimeout(fn, ms);
+   718→   718→    this.timers.set(id, handle);
+   719→   719→    return id;
+   720→   720→  }
+   721→   721→  scheduleInterval(fn: () => void, ms: number): number {
+   722→   722→    const id = this.timerSeq++;
+   723→   723→    const handle = setInterval(fn, ms);
+   724→   724→    this.timers.set(id, handle);
+   725→   725→    return id;
+   726→   726→  }
+   727→   727→  clearTimer(id: number) {
+   728→   728→    const handle = this.timers.get(id);
+   729→   729→    if (handle !== undefined) {
+   730→   730→      clearTimeout(handle);
+   731→   731→      clearInterval(handle);
+   732→   732→      this.timers.delete(id);
+   733→   733→    }
+   734→   734→  }
+   735→   735→  scheduleRaf(fn: (t: number) => void): number {
+   736→   736→    const id = this.rafSeq++;
+   737→   737→    this.rafCallbacks.set(id, fn);
+   738→   738→    this.ensureLoop();
+   739→   739→    return id;
+   740→   740→  }
+   741→   741→  cancelRaf(id: number) {
+   742→   742→    this.rafCallbacks.delete(id);
+   743→   743→  }
+   744→   744→
+   745→   745→  // -----------------------------------------------------------------------
+   746→   746→  // Utilidades
+   747→   747→  // -----------------------------------------------------------------------
+   748→   748→  setViewport(width: number, height: number) {
+   749→   749→    this.viewport.width = Math.max(50, Math.round(width));
+   750→   750→    this.viewport.height = Math.max(50, Math.round(height));
+   751→   751→    this.styleEngine.ctx.viewport = this.viewport;
+   752→   752→    this.layoutEngine.viewport = { ...this.viewport };
+   753→   753→    this.invalidate('style');
+   754→   754→    this.requestPaint();
+   755→   755→    const resizeEv = new EngineEvent('resize', { bubbles: true });
+   756→   756→    if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
+   757→   757→    this.scriptRuntime?.fireWindowEvent(resizeEv);
+   758→   758→  }
+   759→   759→
+   760→   760→  evaluateMediaQuery(query: string): boolean {
+   761→   761→    return evaluateMediaConditionString(query, this.viewport);
+   762→   762→  }
+   763→   763→
+   764→   764→  getComputedStyleInfo(el: Element) {
+   765→   765→    this.flushLayout();
+   766→   766→    const cs = el._computedStyle as ComputedStyle | undefined;
+   767→   767→    if (!cs) return null;
+   768→   768→    const box = (el as any)._primaryBox as Box | undefined;
+   769→   769→    return {
+   770→   770→      computed: cs.explicitProps(),
+   771→   771→      box: box ? {
+   772→   772→        x: box.x, y: box.y, width: box.width, height: box.height,
+   773→   773→        margin: [box.marginTop, box.marginRight, box.marginBottom, box.marginLeft],
+   774→   774→        padding: [box.paddingTop, box.paddingRight, box.paddingBottom, box.paddingLeft],
+   775→   775→        border: [box.borders[0].width, box.borders[1].width, box.borders[2].width, box.borders[3].width],
+   776→   776→      } : null,
+   777→   777→      rules: (el._usedRules ?? []).map(r => ({
+   778→   778→        selectorText: r.rule.selectorText,
+   779→   779→        specificity: r.specificity,
+   780→   780→        sheetUrl: r.rule.sheetUrl,
+   781→   781→        declarations: r.rule.declarations.map((d: any) => ({ prop: d.prop, value: d.value, important: d.important })),
+   782→   782→      })),
+   783→   783→    };
+   784→   784→  }
+   785→   785→
+   786→   786→  serializeDom(): any {
+   787→   787→    const walk = (node: DomNode): any => {
+   788→   788→      if (node.nodeType === 3) {
+   789→   789→        const text = (node as any).data.trim();
+   790→   790→        return text ? { type: 'text', text } : null;
+   791→   791→      }
+   792→   792→      if (node.nodeType !== 1) return null;
+   793→   793→      const el = node as Element;
+   794→   794→      const children = node.childNodes.map(walk).filter(Boolean);
+   795→   795→      return {
+   796→   796→        uid: el.uid,
+   797→   797→        tag: el.tagName,
+   798→   798→        id: el.getAttribute('id') ?? undefined,
+   799→   799→        classes: el.classList.value ? el.classList.value.split(' ') : [],
+   800→   800→        attrs: [...el._attrs.entries()].filter(([k]) => !['class', 'id'].includes(k)).map(([k, v]) => ({ name: k, value: v })),
+   801→   801→        children,
+   802→   802→        box: (el as any)._primaryBox ? {
+   803→   803→          x: Math.round((el as any)._primaryBox.x), y: Math.round((el as any)._primaryBox.y),
+   804→   804→          w: Math.round((el as any)._primaryBox.width), h: Math.round((el as any)._primaryBox.height),
+   805→   805→        } : null,
+   806→   806→      };
+   807→   807→    };
+   808→   808→    return walk(this.document?.documentElement ?? null as any);
+   809→   809→  }
+   810→   810→
+   811→   811→  destroy() {
+   812→   812→    this.running = false;
+   813→   813→    this.input?.detach();
+   814→   814→    this.scriptRuntime?.dispose();
+   815→   815→  }
+   816→   816→}
+   817→   817→
+   818→   818→void serializeNode;
+   819→   819→void INITIAL_VALUES;
+   820→   820→void parseDuration;
+   821→   821→

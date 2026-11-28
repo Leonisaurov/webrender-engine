@@ -53,6 +53,7 @@ export function installReplacedLayout(engine: LayoutEngine) {
     box.contentH = height;
     box.width = width + padW + borderW;
     box.height = height + padH + borderH;
+    engine.applyRadiiTo(box);
     box.baseline = box.marginBoxH;
     if (cs.position === 'sticky') {
       const top = engine.resolveLen(cs, cs.get('top'), undefined, engine.viewport.height, 'y');

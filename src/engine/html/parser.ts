@@ -301,14 +301,17 @@ export class HTMLParser {
   }
 
   private insertRegularElement(t: Token, tag: string) {
-    const el = elementWithStyle(tag);
+    // raíz de contenido extranjero: <svg> / <math> establecen el namespace
+    const foreignRoot = tag === 'svg' || tag === 'math' ? (tag as 'svg' | 'math') : null;
+    const el = elementWithStyle(tag, foreignRoot ?? 'html');
+    if (foreignRoot) el.namespace = foreignRoot;
     for (const [k, v] of t.attrs ?? []) {
       el.setAttribute(k, decodeEntities(v));
     }
     this.insertNode(el);
     if (tag === 'script') this.scripts.push(el);
     if (!VOID_ELEMENTS.has(tag) && !t.selfClosing) {
-      this.stack.push({ node: el, tag, namespace: 'html' });
+      this.stack.push({ node: el, tag, namespace: (foreignRoot ?? 'html') as 'html' | 'svg' | 'math' });
     }
   }
 
@@ -316,12 +319,16 @@ export class HTMLParser {
     const top = this.stack[this.stack.length - 1];
     // Volver a HTML si cerramos svg/math
     if (t.type === 'end') return;
-    const name = (t.rawName ?? rawTag) || rawTag;
     const isSelfClosing = !!t.selfClosing;
-    const el = elementWithStyle(name, top.namespace === 'svg' ? 'svg' : 'math');
-    if (top.namespace === 'svg') el.namespace = 'svg';
+    // Ajuste de nombres SVG (HTML §13.2.6.2: los nombres se minúsculizan y
+    // se corrigen con la tabla de ajuste — linearGradient, clipPath, viewBox…)
+    const isSvg = top.namespace === 'svg';
+    const name = isSvg ? adjustSvgTagName((t.rawName ?? rawTag ?? rawTag).toLowerCase()) : (t.rawName || rawTag);
+    const el = elementWithStyle(name, isSvg ? 'svg' : 'math');
+    if (isSvg) el.namespace = 'svg';
     for (const [k, v] of t.attrs ?? []) {
-      el.setAttribute(k, decodeEntities(v)); // capitalización preservada, entidades decodificadas
+      const key = isSvg ? adjustSvgAttrName(k.toLowerCase()) : k;
+      el.setAttribute(key, decodeEntities(v));
     }
     this.insertNode(el);
     if (!isSelfClosing) {
@@ -423,3 +430,71 @@ export function serializeNode(node: DomNode): string {
 }
 
 export { Document };
+
+// ---------------------------------------------------------------------------
+// Ajuste de nombres SVG (HTML Standard §13.2.6.2)
+// ---------------------------------------------------------------------------
+const SVG_TAG_ADJUST: Record<string, string> = {
+  lineargradient: 'linearGradient',
+  radialgradient: 'radialGradient',
+  clippath: 'clipPath',
+  foreignobject: 'foreignObject',
+  textpath: 'textPath',
+  feblend: 'feBlend',
+  fecolormatrix: 'feColorMatrix',
+  fecomponenttransfer: 'feComponentTransfer',
+  fecomposite: 'feComposite',
+  feconvolvematrix: 'feConvolveMatrix',
+  fediffuselighting: 'feDiffuseLighting',
+  fedisplacementmap: 'feDisplacementMap',
+  fedistantlight: 'feDistantLight',
+  fedropshadow: 'feDropShadow',
+  femerge: 'feMerge',
+  femergenode: 'feMergeNode',
+  femorphology: 'feMorphology',
+  feoffset: 'feOffset',
+  fepointlight: 'fePointLight',
+  fespecularlighting: 'feSpecularLighting',
+  fespotlight: 'feSpotLight',
+  fetile: 'feTile',
+  feturbulence: 'feTurbulence',
+  animatemotion: 'animateMotion',
+  animatetransform: 'animateTransform',
+};
+
+const SVG_ATTR_ADJUST: Record<string, string> = {
+  attributename: 'attributeName', attributetype: 'attributeType',
+  basefrequency: 'baseFrequency', baseprofile: 'baseProfile',
+  calcmode: 'calcMode', clippathunits: 'clipPathUnits',
+  contentscripttype: 'contentScriptType', contentstyletype: 'contentStyleType',
+  diffuseconstant: 'diffuseConstant', edgemode: 'edgeMode',
+  filterunits: 'filterUnits', glyphref: 'glyphRef',
+  gradienttransform: 'gradientTransform', gradientunits: 'gradientUnits',
+  kernelmatrix: 'kernelMatrix', kernelunitlength: 'kernelUnitLength',
+  keypoints: 'keyPoints', keysplines: 'keySplines', keytimes: 'keyTimes',
+  lengthadjust: 'lengthAdjust', limitingconeangle: 'limitingConeAngle',
+  markerheight: 'markerHeight', markerunits: 'markerUnits', markerwidth: 'markerWidth',
+  maskcontentunits: 'maskContentUnits', maskunits: 'maskUnits',
+  numoctaves: 'numOctaves', pathlength: 'pathLength',
+  patterncontentunits: 'patternContentUnits', patterntransform: 'patternTransform',
+  patternunits: 'patternUnits', pointsatx: 'pointsAtX', pointsaty: 'pointsAtY', pointsatz: 'pointsAtZ',
+  preservealpha: 'preserveAlpha', preserveaspectratio: 'preserveAspectRatio',
+  primitiveunits: 'primitiveUnits', refx: 'refX', refy: 'refY',
+  repeatcount: 'repeatCount', repeatdur: 'repeatDur',
+  requiredextensions: 'requiredExtensions', requiredfeatures: 'requiredFeatures',
+  specularconstant: 'specularConstant', specularexponent: 'specularExponent',
+  spreadmethod: 'spreadMethod', startoffset: 'startOffset',
+  stddeviation: 'stdDeviation', stitchtiles: 'stitchTiles',
+  surfacescale: 'surfaceScale', systemlanguage: 'systemLanguage',
+  tablevalues: 'tableValues', targetx: 'targetX', targety: 'targetY',
+  textlength: 'textLength', viewbox: 'viewBox', viewtarget: 'viewTarget',
+  xchannelselector: 'xChannelSelector', ychannelselector: 'yChannelSelector',
+  zoomandpan: 'zoomAndPan',
+};
+
+function adjustSvgTagName(lower: string): string {
+  return SVG_TAG_ADJUST[lower] ?? lower;
+}
+function adjustSvgAttrName(lower: string): string {
+  return SVG_ATTR_ADJUST[lower] ?? lower;
+}

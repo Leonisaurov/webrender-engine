@@ -91,10 +91,11 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     for (const child of el.childNodes) {
       if (child.nodeType === ELEMENT_NODE) {
-        const st = (child as Element)._computedStyle as ComputedStyle | undefined;
-        if (!st || st.display === 'none') continue;
+        const st0 = (child as Element)._computedStyle as ComputedStyle | undefined;
+        if (!st0 || st0.display === 'none') continue;
         flushText();
-        childrenForGrid.push({ el: child as Element, style: st });
+        // blockificación de hijos inline (CSS Grid §6)
+        childrenForGrid.push({ el: child as Element, style: engine.blockifyStyle(st0, child as Element) });
       } else if (child.nodeType === 3) {
         textBuffer += (child as Text).data;
       }
@@ -134,19 +135,41 @@ export function createGridLayout(engine: LayoutEngine) {
 
     for (const item of items) {
       // columnas explícitas
-      const colStart = parseLine(item.style.get('grid-column-start'), numExplicitCols, 'start');
-      const colEnd = parseLine(item.style.get('grid-column-end'), numExplicitCols, 'end');
-      const rowStart = parseLine(item.style.get('grid-row-start'), numExplicitRows, 'start');
-      const rowEnd = parseLine(item.style.get('grid-row-end'), numExplicitRows, 'end');
+      const colStartRaw = item.style.get('grid-column-start');
+      const colEndRaw = item.style.get('grid-column-end');
+      const rowStartRaw = item.style.get('grid-row-start');
+      const rowEndRaw = item.style.get('grid-row-end');
+      const colStart = parseLine(colStartRaw, numExplicitCols, 'start');
+      const colEnd = parseLine(colEndRaw, numExplicitCols, 'end');
+      const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start');
+      const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end');
+      // spans: 'span N' en start o end
+      const spanOf = (raw: string | null): number | null => {
+        const m = (raw ?? '').trim().toLowerCase().match(/^span\s+(\d+)$/);
+        return m ? Math.max(1, parseInt(m[1], 10)) : null;
+      };
+      const colSpanStart = spanOf(colStartRaw);
+      const colSpanEnd = spanOf(colEndRaw);
+      const rowSpanStart = spanOf(rowStartRaw);
+      const rowSpanEnd = spanOf(rowEndRaw);
 
       if (colStart !== null) {
         item.colStart = colStart;
-        item.colSpan = colEnd !== null ? Math.max(1, colEnd - colStart) : item.colSpan;
+        if (colEnd !== null) item.colSpan = Math.max(1, colEnd - colStart);
+        else if (colSpanEnd !== null) item.colSpan = colSpanEnd;
+        else if (colSpanStart !== null) item.colSpan = colSpanStart;
         if (colEnd !== null && colEnd < colStart) item.colSpan = 1;
+      } else if (colSpanStart !== null || colSpanEnd !== null) {
+        // solo span: auto-placement con ese tamaño
+        item.colSpan = colSpanStart ?? colSpanEnd ?? 1;
       }
       if (rowStart !== null) {
         item.rowStart = rowStart;
-        item.rowSpan = rowEnd !== null ? Math.max(1, rowEnd - rowStart) : item.rowSpan;
+        if (rowEnd !== null) item.rowSpan = Math.max(1, rowEnd - rowStart);
+        else if (rowSpanEnd !== null) item.rowSpan = rowSpanEnd;
+        else if (rowSpanStart !== null) item.rowSpan = rowSpanStart;
+      } else if (rowSpanStart !== null || rowSpanEnd !== null) {
+        item.rowSpan = rowSpanStart ?? rowSpanEnd ?? 1;
       }
 
       if (item.colStart !== null && item.rowStart !== null) {
@@ -335,6 +358,24 @@ export function createGridLayout(engine: LayoutEngine) {
         for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) h += rowSizes[r0 + j] + (j > 0 ? rowGap : 0);
         return h;
       })();
+      // align stretch: re-layout con la altura final de la fila (los items
+      // se estiran para llenar la celda, CSS Grid §6.1)
+      const aSelfPre = item.style.get('align-self');
+      const aAlignPre = aSelfPre === 'auto' || aSelfPre === 'normal' ? alignItems : aSelfPre;
+      if ((aAlignPre === 'stretch' || aAlignPre === 'normal') && cellH > item.box!.marginBoxH + 1) {
+        const hAvail = Math.max(0, cellH - item.margins.top - item.margins.bottom);
+        const longhands = new Map(item.style.longhands);
+        longhands.set('height', `${hAvail}px`);
+        const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
+        st2.parentFontSize = item.style.parentFontSize;
+        st2.viewportRef = item.style.viewportRef;
+        st2.rootFontSizeRef = item.style.rootFontSizeRef;
+        const reprobe = engine.layoutElement(item.element, st2, {
+          width: Math.max(0, cell.w - item.margins.left - item.margins.right),
+          height: hAvail, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0);
+        item.box = reprobe;
+      }
       const targetX = box.contentX + cell.x + item.margins.left;
       const targetY = box.contentY + cellOffsetsY[r0] + item.margins.top;
       // align/justify

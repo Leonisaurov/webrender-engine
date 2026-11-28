@@ -113,6 +113,10 @@ export interface Word {
   width: number;
   /** espacio colapsable previo (ancho) */
   spaceBefore: number;
+  /** espacio colapsable posterior (ancho) — se transfiere a la siguiente
+   * palabra aunque cruce el límite de un elemento inline (CSS text §3:
+   * las secuencias de espacios colapsables se fusionan entre cajas). */
+  spaceAfter: number;
   /** ¿se puede partir después de esta palabra? */
   breakAfter: boolean;
 }
@@ -128,7 +132,7 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
       }
       return;
     }
-    words.push({ text: t, width: measureText(t, style), spaceBefore, breakAfter });
+    words.push({ text: t, width: measureText(t, style), spaceBefore, spaceAfter: 0, breakAfter });
   };
 
   if (mode === 'pre') {
@@ -146,7 +150,7 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
         if (buf) { pushWord(buf, spaceBefore, true); buf = ''; spaceBefore = 0; }
         if (ch === '\n') {
           // marcador de salto duro: emitir palabra vacía con flag especial
-          words.push({ text: '\n', width: 0, spaceBefore: 0, breakAfter: false });
+          words.push({ text: '\n', width: 0, spaceBefore: 0, spaceAfter: 0, breakAfter: false });
           spaceBefore = 0;
         } else {
           const w = mode === 'pre-wrap' ? measureText(ch === '\t' ? '  ' : ' ', style) : measureText(' ', style);
@@ -157,6 +161,11 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
       }
     }
     if (buf) pushWord(buf, spaceBefore, false);
+    else if (spaceBefore > 0 && words.length > 0) {
+      // espacio final del fragmento: queda pendiente para el siguiente
+      words[words.length - 1].spaceAfter = spaceBefore;
+      words[words.length - 1].breakAfter = true;
+    }
     return words;
   }
 
@@ -164,21 +173,24 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
   const collapsed = text.replace(/[ \t\n\r\f]+/g, ' ');
   let i = 0;
   const n = collapsed.length;
+  const spaceWidth = measureText(' ', style);
   while (i < n) {
     if (collapsed[i] === ' ') {
       // espacio
-      let spaceStart = i;
       while (i < n && collapsed[i] === ' ') i++;
       // palabra siguiente
       let word = '';
       while (i < n && collapsed[i] !== ' ') { word += collapsed[i]; i++; }
-      const spaceWidth = measureText(' ', style);
       if (word === '') {
-        if (words.length > 0) words[words.length - 1].breakAfter = true;
+        // espacio final del fragmento: pendiente para la siguiente palabra,
+        // aunque pertenezca a otro nodo/elemento inline
+        if (words.length > 0) {
+          words[words.length - 1].spaceAfter = spaceWidth;
+          words[words.length - 1].breakAfter = true;
+        }
       } else {
         pushWord(word, spaceWidth, true);
       }
-      void spaceStart;
     } else {
       let word = '';
       while (i < n && collapsed[i] !== ' ') { word += collapsed[i]; i++; }
@@ -248,15 +260,19 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
   let x = 0;
   let lineHasContent = false;
   let forceBreak = false;
+  /** espacio colapsable pendiente del fragmento anterior (se fusiona con
+   * el espacio del siguiente aunque cambien de nodo/elemento). */
+  let pendingSpace = 0;
 
   const flushLine = () => {
     if (current.length === 0 && !forceBreak) return;
-    // 1) Expandir ascent/descent por line-height de cada item (half-leading)
+    // 1) Ajustar ascent/descent por line-height de cada item (half-leading,
+    //    puede ser NEGATIVO: line-height fija la altura de línea exacta)
     for (const it of current) {
       const lh = opts.lineHeightPx(it);
       const itemH = it.ascent + it.descent;
-      if (lh > itemH) {
-        const extra = lh - itemH;
+      const extra = lh - itemH;
+      if (extra !== 0 && it.kind === 'text') {
         it.ascent += extra / 2;
         it.descent += extra / 2;
       }
@@ -289,6 +305,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
     x = 0;
     lineHasContent = false;
     forceBreak = false;
+    pendingSpace = 0;
   };
 
   for (const item of items) {
@@ -306,35 +323,40 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         flushLine();
         continue;
       }
-      const needed = (lineHasContent ? word.spaceBefore : wordAtLineStartTrim(word.spaceBefore, current.length)) + word.width;
+      // el espacio pendiente del fragmento anterior se fusiona con el propio
+      // (una sola secuencia colapsable entre cajas inline)
+      const space = lineHasContent ? Math.max(word.spaceBefore, pendingSpace) : 0;
+      const needed = space + word.width;
       if (x + needed > opts.maxWidth + 0.5 && lineHasContent) {
         // No cabe: nueva línea
         flushLine();
       }
-      const space = current.length === 0 ? wordAtLineStartTrim(word.spaceBefore, 0) : word.spaceBefore;
-      const asc = fm.ascent + word.spaceBefore * 0; // ascent de la fuente
+      const spacePlaced = lineHasContent ? Math.max(word.spaceBefore, pendingSpace) : 0;
       current.push({
         kind: 'text',
         word,
         style,
         element: (item as any).element,
         decoration: (item as any).decoration,
-        x: x + space,
+        x: x + spacePlaced,
         ascent: fm.ascent,
         descent: fm.descent,
         width: word.width,
         verticalAlign: 'baseline',
       } as any);
-      x += space + word.width;
+      x += spacePlaced + word.width;
+      pendingSpace = word.spaceAfter ?? 0;
       lineHasContent = true;
       continue;
     }
     if (item.kind === 'atomic') {
       const w = item.width ?? 0;
       const h = item.height ?? 0;
-      if (lineHasContent && x + w > opts.maxWidth + 0.5) {
+      const space = lineHasContent ? pendingSpace : 0;
+      if (lineHasContent && x + space + w > opts.maxWidth + 0.5) {
         flushLine();
       }
+      const spacePlaced = lineHasContent ? pendingSpace : 0;
       const va = item.verticalAlign ?? 'baseline';
       // baseline del atomic respecto a su top
       const atomicBaseline = item.baseline ?? h;
@@ -369,13 +391,14 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         width: w,
         height: h,
         baseline: atomicBaseline,
-        x: x,
+        x: x + spacePlaced,
         ascent,
         descent,
         verticalAlign: va,
         _box: (item as any)._box,
       } as any);
-      x += w;
+      x += spacePlaced + w;
+      pendingSpace = 0;
       lineHasContent = true;
       continue;
     }

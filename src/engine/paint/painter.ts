@@ -25,6 +25,8 @@ export interface PaintOptions {
   /** elementos fixed se pintan sin scroll */
   showScrollbars?: boolean;
   inspectMode?: boolean;
+  /** versión de estilos para las cachés de capas (blur/sombras) */
+  styleVersion?: number;
 }
 
 interface PaintedRun {
@@ -45,6 +47,11 @@ export class PaintEngine {
   stats = { boxes: 0, runs: 0, timeMs: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
   probePoint: { x: number; y: number } | null = null;
+  /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
+  private blurLayerCache = new Map<string, HTMLCanvasElement>();
+  /** caché de sombras exteriores (offscreen) — key uid|w|h|shadows|ver */
+  private shadowCache = new Map<string, HTMLCanvasElement>();
+  private paintVersion = 0;
   probeHits: string[] = [];
 
   constructor(ctx: CanvasRenderingContext2D, imageResolver: (url: string) => HTMLImageElement | null) {
@@ -60,6 +67,7 @@ export class PaintEngine {
     const start = performance.now();
     const ctx = this.ctx;
     const dpr = opts.dpr;
+    this.paintVersion = opts.styleVersion ?? 0;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, opts.viewportWidth, opts.viewportHeight);
     // Fondo del canvas: color del html/body si existe
@@ -324,7 +332,13 @@ export class PaintEngine {
       const ow = Math.ceil(w + margin * 2);
       const oh = Math.ceil(h + margin * 2);
       if (ow > 0 && oh > 0 && ow < 4000 && oh < 4000) {
-        const off = document.createElement('canvas');
+        // caché de sombras: la silueta no cambia frame a frame para elementos
+        // estáticos (las animaciones de transform son paint-only)
+        const shKey = shadows.map(sh => `${sh.x},${sh.y},${sh.blur},${sh.spread},${colorToCss(sh.color)}`).join(';');
+        const cacheKey = `${box.element?.uid ?? 0}|${w}|${h}|${shKey}|${this.paintVersion}`;
+        let off = this.shadowCache.get(cacheKey);
+        if (!off) {
+        off = document.createElement('canvas');
         off.width = ow;
         off.height = oh;
         const octx = off.getContext('2d')!;
@@ -350,6 +364,12 @@ export class PaintEngine {
           octx.fill();
           octx.restore();
         }
+        this.shadowCache.set(cacheKey, off);
+        if (this.shadowCache.size > 64) {
+          const first = this.shadowCache.keys().next().value;
+          if (first !== undefined) this.shadowCache.delete(first);
+        }
+        }
         ctx.drawImage(off, ox, oy);
       }
     }
@@ -373,17 +393,67 @@ export class PaintEngine {
     }
 
     const hasBg = !(window as any).__noBg && (cs.backgroundColor.a > 0 || (cs.backgroundImages?.length ?? 0) > 0);
-    if (hasBg) {
+    // filter: blur(Npx) — como un navegador: el elemento se pinta en una capa
+    // (fondo ya recortado por border-radius), la capa COMPLETA se difumina y
+    // se compone; así el recorte duro se convierte en glow sin anillo interior.
+    const filterRaw = cs.get('filter');
+    const blurMatch = hasBg ? filterRaw?.match(/blur\(([-\d.]+)px\)/) : null;
+    const blurPx = blurMatch ? Math.max(0, parseFloat(blurMatch[1])) : 0;
+    if (hasBg && blurPx > 0) {
+      const pad = Math.ceil(blurPx * 2 + 8);
+      const ow = Math.ceil(bgArea.clipW + pad * 2);
+      const oh = Math.ceil(bgArea.clipH + pad * 2);
+      if (ow > 0 && oh > 0 && ow < 4000 && oh < 4000) {
+        // caché de la capa difuminada: el fondo del elemento no cambia frame
+        // a frame (las animaciones de transform son paint-only)
+        const cacheKey = `${box.element?.uid ?? 0}|${ow}|${oh}|${blurPx}|${this.paintVersion}`;
+        let off = this.blurLayerCache.get(cacheKey);
+        if (!off) {
+          off = document.createElement('canvas');
+          off.width = ow;
+          off.height = oh;
+          const octx = off.getContext('2d')!;
+          octx.save();
+          octx.translate(pad - bgArea.clipX, pad - bgArea.clipY);
+          octx.beginPath();
+          roundedRectFull(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
+          octx.clip();
+          if (cs.backgroundColor.a > 0) {
+            octx.fillStyle = colorToCss(cs.backgroundColor);
+            octx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+          }
+          const imagesB = cs.backgroundImages ?? [];
+          const sizesB = cs.backgroundSizeList;
+          const repeatsB = cs.backgroundRepeatList;
+          for (let i = imagesB.length - 1; i >= 0; i--) {
+            const layerSize = sizesB.length > 0 ? sizesB[i % sizesB.length] : 'auto';
+            const layerRepeat = repeatsB.length > 0 ? repeatsB[i % repeatsB.length] : 'repeat';
+            this.paintBackgroundLayer(box, imagesB[i], bgArea, layerSize, layerRepeat, octx);
+          }
+          octx.restore();
+          // pre-difuminar DENTRO de la caché (el blur por frame es carísimo):
+          // off (nítido) → blurred (filter) → la caché guarda `blurred`
+          const blurred = document.createElement('canvas');
+          blurred.width = ow;
+          blurred.height = oh;
+          const bctx = blurred.getContext('2d')!;
+          try { bctx.filter = `blur(${blurMatch![1]}px)`; } catch { /* no soportado */ }
+          bctx.drawImage(off, 0, 0);
+          try { bctx.filter = 'none'; } catch { /* noop */ }
+          off = blurred;
+          this.blurLayerCache.set(cacheKey, off);
+          if (this.blurLayerCache.size > 48) {
+            const first = this.blurLayerCache.keys().next().value;
+            if (first !== undefined) this.blurLayerCache.delete(first);
+          }
+        }
+        ctx.drawImage(off, bgArea.clipX - pad, bgArea.clipY - pad, ow, oh);
+      }
+    } else if (hasBg) {
       ctx.save();
       ctx.beginPath();
       roundedRectFull(ctx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
       ctx.clip();
-      // filter: blur(Npx) — se aplica solo al fondo (como un navegador en capa propia)
-      const filterRaw = cs.get('filter');
-      const blurMatch = filterRaw?.match(/blur\(([-\d.]+)px\)/);
-      if (blurMatch) {
-        try { ctx.filter = `blur(${blurMatch[1]}px)`; } catch { /* no soportado */ }
-      }
       if (cs.backgroundColor.a > 0) {
         ctx.fillStyle = colorToCss(cs.backgroundColor);
         ctx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
@@ -398,7 +468,6 @@ export class PaintEngine {
         const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
         this.paintBackgroundLayer(box, image, bgArea, layerSize, layerRepeat, ctx);
       }
-      if (blurMatch) { try { ctx.filter = 'none'; } catch { /* noop */ } }
       ctx.restore();
     }
 

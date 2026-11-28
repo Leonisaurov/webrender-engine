@@ -80,6 +80,13 @@ export class RenderEngine {
   private frameCount = 0;
   private fpsTime = 0;
 
+  /** Propiedades animables que NO afectan al layout (solo repintado). */
+  private static PAINT_ONLY_ANIM_PROPS = new Set([
+    'opacity', 'color', 'background-color', 'border-top-color', 'border-right-color',
+    'border-bottom-color', 'border-left-color', 'outline-color',
+    'box-shadow', 'text-shadow', 'transform',
+  ]);
+
   constructor(opts: EngineOptions) {
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
@@ -180,6 +187,7 @@ export class RenderEngine {
     this.rootScroll = { x: 0, y: 0 };
     this.consoleEntries = [];
     this.focusedElement = null;
+    this.animationEngine.clearAll();
     this.dirtyStyle = this.dirtyLayout = this.dirtyPaint = true;
     this.status = 'parseando';
 
@@ -455,6 +463,7 @@ export class RenderEngine {
       hoverElement: this.input?.hoverElement ?? null,
       showScrollbars: true,
       inspectMode: this.inspectMode,
+      styleVersion: this.styleVersion,
     });
     this.dirtyPaint = false;
   }
@@ -541,39 +550,75 @@ export class RenderEngine {
       try { fn(t); } catch (err: any) { this.reportError(err, 'rAF'); }
     }
 
-    // animaciones activas → restyle por frame
-    const animActive = this.animationEngine.hasActiveAnimations();
-    if (animActive) {
-      this.dirtyStyle = true;
-    }
+    // recascada solo cuando algo invalidó estilos (hover, clases, DOM, viewport)
     if (this.dirtyStyle) {
+      const oldVals = this.collectTransitionSnapshots();
       this.computeAllStyles();
       this.dirtyStyle = false;
       this.dirtyLayout = true;
-      // sincronizar animaciones keyframes y transiciones
-      const els = this.collectElements();
-      this.animationEngine.syncAnimations(els, t);
+      // detectar transiciones (valor viejo → nuevo) y sincronizar keyframes
+      this.animationEngine.detectTransitions(oldVals, this.collectStylesMap(), t);
+      this.animationEngine.syncAnimations(this.collectElements(), t);
     }
-    if (this.dirtyLayout || animActive) {
-      // aplicar overrides de animación a los estilos computados
+
+    // animaciones/transiciones: aplicar overrides SIN recascada completa.
+    // Solo se re-layouta si alguna propiedad animada afecta a la geometría.
+    const hasAnims = this.animationEngine.hasActiveAnimations();
+    const animRunning = this.animationEngine.hasRunningAnimations();
+    if (hasAnims || this.dirtyLayout) {
       const overrides = this.animationEngine.applyAt(t);
+      let layoutAffecting = false;
       for (const [el, list] of overrides) {
         const cs = el._computedStyle as ComputedStyle | undefined;
         if (!cs) continue;
         for (const [prop, value] of list) {
           cs.longhands.set(prop, value);
           cs._parsed.clear();
+          if (!RenderEngine.PAINT_ONLY_ANIM_PROPS.has(prop)) layoutAffecting = true;
         }
       }
-      this.layoutDocument();
+      if (this.dirtyLayout || (animRunning && layoutAffecting)) {
+        this.layoutDocument();
+      } else if (animRunning || overrides.size > 0) {
+        this.dirtyPaint = true;
+      }
     }
-    if (this.dirtyPaint || (animActive && this.rootBox)) {
+    if (this.dirtyPaint || (animRunning && this.rootBox)) {
       this.computeSticky();
       this.paint();
       this.emit('painted', { time: t, stats: this.paintEngine?.stats });
     }
     void hadRaf;
     this.lastFrameTime = t;
+  }
+
+  /** Instantánea de propiedades transicionables de los elementos con
+   * transition-duration, para detectar transiciones tras la recascada. */
+  private collectTransitionSnapshots(): Map<Element, Map<string, string>> {
+    const out = new Map<Element, Map<string, string>>();
+    if (!this.document?.documentElement) return out;
+    const walk = (el: Element) => {
+      const cs = el._computedStyle as ComputedStyle | undefined;
+      if (cs && parseDuration(cs.get('transition-duration')) > 0) {
+        const snap = new Map<string, string>();
+        for (const [prop, value] of cs.longhands) {
+          if (AnimationEngine.isInterpolable(prop)) snap.set(prop, value);
+        }
+        out.set(el, snap);
+      }
+      for (const child of el.children) walk(child);
+    };
+    walk(this.document.documentElement);
+    return out;
+  }
+
+  private collectStylesMap(): Map<Element, ComputedStyle> {
+    const out = new Map<Element, ComputedStyle>();
+    for (const el of this.collectElements()) {
+      const cs = el._computedStyle as ComputedStyle | undefined;
+      if (cs) out.set(el, cs);
+    }
+    return out;
   }
 
   private collectElements(): Element[] {

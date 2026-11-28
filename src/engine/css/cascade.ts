@@ -257,51 +257,48 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'background': {
-      // background: color? image? position/size? repeat? attachment? origin? clip?
+      // background: color? image? position/size? repeat? … — por capas.
+      // Los gradientes con funciones anidadas (rgba, calc) requieren
+      // extracción con paréntesis balanceados.
+      const layers = splitTopLevelSafe(s);
+      const images: string[] = [];
+      const repeats: string[] = [];
+      const positions: string[] = [];
+      const sizes: string[] = [];
       let color = 'rgba(0, 0, 0, 0)';
-      let image = 'none';
-      let position = '0% 0%';
-      let size = 'auto';
-      let repeat = 'repeat';
-      const toks = s.split(/\s+/);
-      // Detectar función de imagen (gradiente o url)
-      const fnMatch = s.match(/((?:repeating-)?(?:linear|radial|conic)-gradient\([^)]*\)|url\([^)]*\))/i);
-      if (fnMatch) {
-        image = fnMatch[1];
-        const rest = s.replace(fnMatch[1], '').trim();
+      for (let li = 0; li < layers.length; li++) {
+        const layer = layers[li];
+        const fnMatch = matchBalancedImageFn(layer);
+        let rest = layer;
+        if (fnMatch) {
+          images.push(fnMatch);
+          rest = layer.replace(fnMatch, ' ').trim();
+        }
+        const isLast = li === layers.length - 1;
+        let position = '0% 0%';
+        let size = 'auto';
+        let repeat = 'repeat';
+        let foundSize = false;
         const restToks = rest.split(/\s+/).filter(Boolean);
         for (const t of restToks) {
-          if (isColorToken(t)) color = t;
-          else if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
-          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^[\d.]+%$/.test(t) || /^[\d.]+px$/.test(t)) {
-            position = t;
-          } else if (/^(border-box|padding-box|content-box)$/.test(t)) { /* clip/origin */ }
+          if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
+          else if (t === '/') { foundSize = true; }
+          else if (/^(cover|contain)$/.test(t) || (foundSize && /^auto$/.test(t))) { size = t; foundSize = true; }
+          else if (foundSize && /^[\d.]+(px|%|em|rem|vw|vh)$|^auto$/.test(t)) { size = size === 'auto' ? t : size + ' ' + t; }
+          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^[\d.]+(px|%|em|rem|vw|vh)$/.test(t)) {
+            position = position === '0% 0%' ? t : position + ' ' + t;
+          } else if (isLast && isColorToken(t)) { color = t; }
         }
-      } else {
-        let foundSize = false;
-        for (let i = 0; i < toks.length; i++) {
-          const t = toks[i];
-          if (isColorToken(t)) color = t;
-          else if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
-          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t)) position = t;
-          else if (/^[\d.]+(px|%)$/.test(t)) {
-            if (!foundSize && toks[i + 1] === '/') { foundSize = true; continue; }
-            if (foundSize) size = t;
-            else position = t;
-          } else if (t === '/') {
-            foundSize = true;
-          } else if (/^(cover|contain|auto)$/.test(t)) {
-            if (foundSize || t !== 'auto') size = t;
-          } else if (isColorToken(t)) color = t;
-        }
+        repeats.push(repeat);
+        positions.push(position);
+        sizes.push(size);
       }
       out.push(['background-color', color]);
-      out.push(['background-image', image]);
-      out.push(['background-position', position]);
-      out.push(['background-size', size]);
-      out.push(['background-repeat', repeat]);
-      out.push(['background-clip', 'border-box']);
-      out.push(['background-origin', 'padding-box']);
+      out.push(['background-image', images.length > 0 ? images.join(', ') : 'none']);
+      out.push(['background-repeat', repeats.join(', ')]);
+      out.push(['background-position', positions.join(', ')]);
+      out.push(['background-size', sizes.join(', ')]);
+      // background-attachment/origin/clip: se ignoran (no pintadas aún)
       break;
     }
     case 'transition': {
@@ -1221,3 +1218,19 @@ function evalMediaFeature(f: string, viewport: { width: number; height: number }
 
 export const evaluateMediaQuerySyntax = evaluateMedia;
 export const evaluateMediaConditionString = evaluateMediaQueryString;
+
+/** Busca una función de imagen (gradiente/url) con paréntesis balanceados. */
+function matchBalancedImageFn(s: string): string | null {
+  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|url\(/i;
+  const m = re.exec(s);
+  if (!m) return null;
+  let depth = 0;
+  for (let i = m.index; i < s.length; i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')') {
+      depth--;
+      if (depth === 0) return s.slice(m.index, i + 1);
+    }
+  }
+  return null;
+}

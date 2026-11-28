@@ -119,6 +119,13 @@ export function tokenizeCss(input: string): CssToken[] {
     }
     // función / ident
     if (/[-a-zA-Z_\u00A0-\uFFFF\\]/.test(ch)) {
+      // un '-' NO seguido de char de ident (espacio, paréntesis, fin…)
+      // es un delimitador: operador de resta en calc (CSS Syntax §4.3.10)
+      if (ch === '-' && !/[-a-zA-Z0-9_\u00A0-\uFFFF]/.test(input[i + 1] ?? '')) {
+        push({ type: 'delim', value: '-' });
+        i++;
+        continue;
+      }
       const name = readIdentChars();
       // ¿función? '(' inmediatamente después
       if (input[i] === '(') {

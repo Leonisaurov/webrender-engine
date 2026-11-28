@@ -157,6 +157,26 @@ export class LayoutEngine {
     });
   }
 
+  /** Recalcula los radios de un box con su tamaño final (los porcentajes
+   * se resuelven contra el border-box según CSS Backgrounds §5.5). */
+  applyRadiiTo(box: Box) {
+    if (!box.style) return;
+    box.borderRadius = this.readRadii(box.style, box.width, box.height);
+  }
+
+  /** Los hijos inline de un contenedor flex/grid se blockifican
+   * (CSS Flexbox §4 / CSS Grid §6). */
+  blockifyStyle(st: ComputedStyle, el: Element): ComputedStyle {
+    if (st.display !== 'inline') return st;
+    const longhands = new Map(st.longhands);
+    longhands.set('display', 'block');
+    const cs = new ComputedStyle(el, longhands, st.customProps);
+    cs.parentFontSize = st.parentFontSize;
+    cs.viewportRef = st.viewportRef;
+    cs.rootFontSizeRef = st.rootFontSizeRef;
+    return cs;
+  }
+
   // -----------------------------------------------------------------------
   // Layout de un elemento
   // -----------------------------------------------------------------------
@@ -254,6 +274,7 @@ export class LayoutEngine {
 
     box.contentW = width;
     box.width = width + padW + borderW;
+    this.applyRadiiTo(box);
 
     // Centro con márgenes auto
     if (!opts?.knownWidth) {
@@ -301,6 +322,11 @@ export class LayoutEngine {
     } else {
       contentH = 0;
     }
+    // controles de formulario sin altura explícita: una línea de texto
+    if (explicitH === null && (el.tagName === 'input' || el.tagName === 'select')) {
+      const fm = fontMetrics(this.fontStyleOf(cs));
+      contentH = Math.max(contentH, fm.lineHeight);
+    }
 
     let height: number;
     if (explicitH !== null) {
@@ -330,6 +356,8 @@ export class LayoutEngine {
     }
     box.contentH = height;
     box.height = height + padH + borderH;
+    // radios en % ya pueden resolverse contra el tamaño final
+    this.applyRadiiTo(box);
 
     // Overflow / scroll
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
@@ -922,6 +950,7 @@ export class LayoutEngine {
       if (el.tagName === 'img') return this.replacedIntrinsicWidth(el, style);
       if (el.tagName === 'input' || el.tagName === 'textarea' || el.tagName === 'button' || el.tagName === 'select') return this.inputIntrinsicWidth(el, style);
       if (el.tagName === 'svg') return this.svgIntrinsicWidth(el, style);
+      if (this.isFlexContainerStyle(style)) return this.flexMaxContent(el, style);
       // texto puro sin layout (suma de palabras + reemplazados)
       return this.maxContentOfChildren(el, style);
     }
@@ -946,6 +975,9 @@ export class LayoutEngine {
       width = this.inputIntrinsicWidth(el, style);
     } else if (el.tagName === 'br') {
       width = 0;
+    } else if (this.isFlexContainerStyle(style)) {
+      // Σ contribuciones border-box + gaps reales (no espacios colapsados)
+      width = this.flexMaxContent(el, style);
     } else {
       const box = this.layoutElement(el, style, {
         width: INTRINSIC_SENTINEL, height: null, x: 0, y: 0, box: null, isInitial: false,
@@ -972,12 +1004,17 @@ export class LayoutEngine {
     }
     let textW = 0;
     const font = this.fontStyleOf(style);
+    let pending = 0;
     for (const item of flow.inlineRun) {
       if (item.itemType === 'text') {
         const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
-        for (const w of words) textW += w.spaceBefore + w.width;
+        for (const w of words) {
+          textW += Math.max(w.spaceBefore, pending) + w.width;
+          pending = w.spaceAfter ?? 0;
+        }
       } else if (item.itemType === 'atomic' || item.itemType === 'element') {
-        textW += this.measureIntrinsicWidth(item.node as Element);
+        textW += pending + this.measureIntrinsicWidth(item.node as Element);
+        pending = 0;
       }
     }
     maxW = Math.max(maxW, textW);
@@ -993,23 +1030,56 @@ export class LayoutEngine {
     let width = 0;
     if (['img', 'svg', 'canvas', 'input', 'textarea', 'button', 'select'].includes(el.tagName)) {
       width = this.measureIntrinsicWidth(el);
+    } else if (this.isFlexContainerStyle(style)) {
+      // nowrap: Σ min-content de los items + gaps reales
+      width = this.flexMinContent(el, style);
     } else {
-      const flow = this.flowItemsOf(el);
+      // Las palabras sin espacio colapsable entre ellas se concatenan aunque
+      // cambien de nodo/elemento inline: min-content de "Nebula<em>Labs</em>"
+      // es "NebulaLabs". Los elementos inline se expanden en el recorrido.
       let maxWord = 0;
-      const font = this.fontStyleOf(style);
-      for (const item of flow.inlineRun) {
-        if (item.itemType === 'text') {
-          const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
-          for (const w of words) maxWord = Math.max(maxWord, w.width);
-        } else if (item.itemType === 'atomic' || item.itemType === 'element') {
-          maxWord = Math.max(maxWord, this.measureMinContentWidth(item.node as Element));
+      const state = { run: '', runW: 0, pending: 0 };
+      const flushRun = () => {
+        if (state.run) { maxWord = Math.max(maxWord, state.runW); state.run = ''; state.runW = 0; }
+      };
+      const walk = (owner: Element, ownerStyle: ComputedStyle) => {
+        const font = this.fontStyleOf(ownerStyle);
+        const flow = this.flowItemsOf(owner);
+        for (const s of flow.seq) {
+          if (s.kind === 'block') {
+            flushRun();
+            state.pending = 0;
+            maxWord = Math.max(maxWord, this.measureMinContentWidth(s.element));
+            continue;
+          }
+          for (const item of s.run) {
+            if (item.itemType === 'text') {
+              const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle));
+              for (const w of words) {
+                if (w.spaceBefore > 0 || state.pending > 0) flushRun();
+                state.run += w.text;
+                state.runW += w.width;
+                state.pending = w.spaceAfter ?? 0;
+              }
+            } else if (item.itemType === 'atomic') {
+              const childStyle = item.style;
+              const inner = this.measureIntrinsicWidth(item.node as Element);
+              if (state.pending > 0) { flushRun(); maxWord = Math.max(maxWord, inner); state.pending = 0; }
+              else { state.run += '\uFFFC'; state.runW += inner; }
+              void childStyle;
+            } else if (item.itemType === 'element') {
+              const childEl = item.node as Element;
+              const childStyle = (childEl._computedStyle ?? ownerStyle) as ComputedStyle;
+              const hadGap = state.pending > 0;
+              if (hadGap) { flushRun(); state.pending = 0; }
+              // expandir el elemento inline continuando el run actual
+              walk(childEl, childStyle);
+            }
+          }
         }
-      }
-      for (const s of flow.seq) {
-        if (s.kind === 'block') {
-          maxWord = Math.max(maxWord, this.measureMinContentWidth(s.element));
-        }
-      }
+      };
+      walk(el, style);
+      flushRun();
       width = maxWord;
     }
     this.minContentCache.set(el.uid, { version, width });
@@ -1039,11 +1109,38 @@ export class LayoutEngine {
     if (t === 'checkbox' || t === 'radio') return 13;
     if (t === 'button' || t === 'submit' || t === 'reset') {
       const font = this.fontStyleOf(style);
-      const label = input.tagName === 'input' ? (input.getAttribute('value') ?? '') : (input.textContent ?? '');
-      const textW = measureText(label, font);
       const pw = this.resolveSideLengths(style, 'padding', undefined);
       const bw = this.readBorders(style, undefined).reduce((a, e) => a + e.width, 0);
-      return textW + pw[1] + pw[3] + bw;
+      // max-content vía items de flujo: texto colapsado + hijos atómicos (iconos)
+      // + el gap propio del contenedor (CSS: max-content contribution)
+      const flow = this.flowItemsOf(input);
+      let inner = 0;
+      let itemCount = 0;
+      for (const item of flow.inlineRun) {
+        if (item.itemType === 'text') {
+          const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
+          let frag = 0;
+          let pending = 0;
+          for (const w of words) {
+            frag += Math.max(w.spaceBefore, pending) + w.width;
+            pending = w.spaceAfter ?? 0;
+          }
+          if (frag > 0) { inner += frag; itemCount++; }
+        } else if (item.itemType === 'atomic' || item.itemType === 'element') {
+          inner += this.measureIntrinsicWidth(item.node as Element);
+          itemCount++;
+        }
+      }
+      if (itemCount === 0) {
+        // sin items de flujo: usar textContent colapsado (value/label)
+        const raw = input.tagName === 'input' ? (input.getAttribute('value') ?? '') : (input.textContent ?? '');
+        const label = raw.replace(/[ \t\n\r\f]+/g, ' ').trim();
+        inner = measureText(label, font);
+      } else if (itemCount > 1) {
+        const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
+        inner += gap * (itemCount - 1);
+      }
+      return inner + pw[1] + pw[3] + bw;
     }
     const w = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');
     if (w !== null) return style.boxSizing === 'border-box' ? w : w;
@@ -1211,10 +1308,129 @@ export class LayoutEngine {
   }
 
   /** Crea un elemento virtual para texto anónimo en flex/grid. */
+  /** Propiedades CSS que SÍ se heredan (las anónimas solo heredan estas). */
+  static INHERITED_PROPS = new Set([
+    'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch',
+    'font-variant', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
+    'text-transform', 'text-decoration-line', 'text-decoration-color', 'text-shadow',
+    'text-indent', 'white-space', 'word-break', 'overflow-wrap', 'word-wrap',
+    'direction', 'visibility', 'cursor', 'quotes', 'list-style-type',
+    'list-style-position', 'orphans', 'widows',
+  ]);
+
+  isFlexContainerStyle(style: ComputedStyle): boolean {
+    const d = style.display;
+    return d === 'flex' || d === 'inline-flex';
+  }
+
+  /** Contenido max-content de un contenedor flex: Σ contribuciones
+   * border-box de los items + gaps reales del contenedor (NO los espacios
+   * colapsados, que entre items flex son el gap). */
+  flexMaxContent(el: Element, style: ComputedStyle): number {
+    const pw = this.resolveSideLengths(style, 'padding', undefined);
+    const borders = this.readBorders(style, undefined);
+    const bw = borders[1].width + borders[3].width;
+    const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
+    const parts = this.flexItemBounds(el);
+    const total = parts.reduce((a, b) => a + b, 0);
+    const gaps = Math.max(0, parts.length - 1) * gap;
+    return total + gaps + pw[1] + pw[3] + bw;
+  }
+
+  /** Contenido min-content de un contenedor flex/grid (nowrap):
+   * Σ min-content de los items + gaps. */
+  flexMinContent(el: Element, style: ComputedStyle): number {
+    const pw = this.resolveSideLengths(style, 'padding', undefined);
+    const borders = this.readBorders(style, undefined);
+    const bw = borders[1].width + borders[3].width;
+    const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
+    const parts = this.flexItemMinParts(el);
+    const total = parts.reduce((a, b) => a + b, 0);
+    const gaps = Math.max(0, parts.length - 1) * gap;
+    return total + gaps + pw[1] + pw[3] + bw;
+  }
+
+  /** Partes max-content de los items flex: nodos de texto contiguos → un
+   * item anónimo; elementos → su intrinsic. */
+  private flexItemBounds(el: Element): number[] {
+    const parts: number[] = [];
+    let textBuf: Text[] = [];
+    const flush = () => {
+      if (textBuf.length > 0) {
+        let sum = 0;
+        let pending = 0;
+        const style = el._computedStyle as ComputedStyle;
+        const font = this.fontStyleOf(style);
+        for (const t of textBuf) {
+          const words = segmentText(applyTextTransform(t.data, style.textTransform), font, this.whiteSpaceMode(style));
+          for (const w of words) {
+            sum += Math.max(w.spaceBefore, pending) + w.width;
+            pending = w.spaceAfter ?? 0;
+          }
+        }
+        if (sum > 0) parts.push(sum);
+        textBuf = [];
+      }
+    };
+    const consider = (child: Element) => {
+      const st = child._computedStyle as ComputedStyle | undefined;
+      if (!st || st.display === 'none') return;
+      if (st.position === 'absolute' || st.position === 'fixed') return;
+      flush();
+      parts.push(this.measureIntrinsicWidth(child));
+    };
+    const pb = (el as any)._pseudoBefore as Element | undefined;
+    const pa = (el as any)._pseudoAfter as Element | undefined;
+    if (pb?._computedStyle) consider(pb);
+    for (const child of el.childNodes) {
+      if (child.nodeType === 1) consider(child as Element);
+      else if (child.nodeType === 3) {
+        if ((child as Text).data.trim() !== '') textBuf.push(child as Text);
+      }
+    }
+    flush();
+    if (pa?._computedStyle) consider(pa);
+    return parts;
+  }
+
+  private flexItemMinParts(el: Element): number[] {
+    const parts: number[] = [];
+    let textRun = 0;
+    const flush = () => {
+      if (textRun > 0) parts.push(textRun);
+      textRun = 0;
+    };
+    const consider = (child: Element) => {
+      const st = child._computedStyle as ComputedStyle | undefined;
+      if (!st || st.display === 'none') return;
+      if (st.position === 'absolute' || st.position === 'fixed') return;
+      flush();
+      parts.push(this.measureMinContentWidth(child));
+    };
+    for (const child of el.childNodes) {
+      if (child.nodeType === 1) consider(child as Element);
+      else if (child.nodeType === 3) {
+        if ((child as Text).data.trim() !== '') {
+          const style = el._computedStyle as ComputedStyle;
+          const font = this.fontStyleOf(style);
+          const words = segmentText(applyTextTransform((child as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
+          textRun = Math.max(textRun, ...words.map(w => w.width), 0);
+        }
+      }
+    }
+    flush();
+    return parts;
+  }
+
   makeAnonymousTextElement(text: string, parentStyle: ComputedStyle): Element {
     const el = new Element('#text');
     el.appendChild(new Text(text));
-    const longhands = new Map(parentStyle.longhands);
+    // Un item anónimo de texto NO hereda propiedades no heredables del
+    // contenedor (padding, border, background…): solo las heredadas.
+    const longhands = new Map<string, string>();
+    for (const [prop, value] of parentStyle.longhands) {
+      if (LayoutEngine.INHERITED_PROPS.has(prop)) longhands.set(prop, value);
+    }
     longhands.set('display', 'inline-block');
     const cs = new ComputedStyle(el, longhands, parentStyle.customProps);
     cs.parentFontSize = parentStyle.fontSizePx;

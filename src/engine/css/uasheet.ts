@@ -91,7 +91,6 @@ button, input[type=button i], input[type=submit i], input[type=reset i] {
   font: 400 13.33px Arial;
   letter-spacing: normal;
   word-spacing: normal;
-  white-space: pre;
   margin: 0em;
 }
 button:active, input[type=button i]:active, input[type=submit i]:active, input[type=reset i]:active {

@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-11-28T07:00:11.975Z",
+  "fecha": "2026-11-28T19:11:59.478Z",
   "total": 13,
-  "passed": 13,
+  "passed": 11,
   "results": [
     {
       "name": "dropdown: clic abre el panel",
@@ -26,11 +26,11 @@
     {
       "name": "faq: acordeón abre",
       "ok": true,
-      "info": "{\"hit\":\"button.faq-question\",\"qIsHit\":true,\"open\":true,\"scrollY\":6005}"
+      "info": "{\"hit\":\"button.faq-question\",\"qIsHit\":true,\"open\":true,\"scrollY\":6153}"
     },
     {
       "name": "modal: se abre con el botón",
-      "ok": true,
+      "ok": false,
       "info": ""
     },
     {
@@ -50,8 +50,8 @@
     },
     {
       "name": "precios: toggle anual actualiza",
-      "ok": true,
-      "info": "49→39"
+      "ok": false,
+      "info": "49→49"
     },
     {
       "name": "teclado: \"/\" enfoca la búsqueda",
@@ -61,12 +61,12 @@
     {
       "name": "scroll: barra de progreso se llena",
       "ok": true,
-      "info": "width=88.56828337074363%"
+      "info": "width=85.98584546367786%"
     },
     {
       "name": "navegación: ancla desplaza a la sección",
       "ok": true,
-      "info": "scrollY=3926"
+      "info": "scrollY=3939"
     }
   ]
 }

@@ -92,6 +92,8 @@ interface KeyframeAnim {
   fill: string;
   easing: EasingFn;
   playState: string;
+  /** 'running' mientras avanza; 'finished' conserva el efecto (fill) sin reiniciar */
+  state: 'running' | 'finished';
 }
 
 export class AnimationEngine {
@@ -131,7 +133,11 @@ export class AnimationEngine {
     }
   }
 
-  /** Registra las animaciones CSS activas (animation-name != none). */
+  /** Registra las animaciones CSS (animation-name != none).
+   * Las animaciones TERMINADAS se conservan mientras el elemento siga
+   * teniendo la misma animation-name: se re-aplica su fotograma final
+   * (fill) y JAMÁS se reinician. Solo se eliminan (y reiniciarían) si el
+   * elemento deja de tener esa animation-name y vuelve a tenerla. */
   syncAnimations(elements: Iterable<Element>, now: number) {
     // quitar animaciones de elementos que ya no la tienen
     const wanted = new Map<string, { el: Element; cs: ComputedStyle }>();
@@ -162,6 +168,7 @@ export class AnimationEngine {
         fill: cs.get('animation-fill-mode'),
         easing: easingFor(cs.get('animation-timing-function')),
         playState: cs.get('animation-play-state'),
+        state: 'running',
       });
     }
   }
@@ -195,18 +202,18 @@ export class AnimationEngine {
     }
     this.transitions = stillActive;
 
-    // keyframes
-    const stillRunning: KeyframeAnim[] = [];
+    // keyframes: las terminadas permanecen (efecto fill) y no se reinician
     for (const a of this.anims) {
-      if (a.playState === 'paused') {
-        stillRunning.push(a);
+      if (a.state === 'finished' || a.playState === 'paused') {
+        if (a.state === 'finished' && (a.fill === 'forwards' || a.fill === 'both')) {
+          this.applyFrame(a, 1, addOverride);
+        }
         continue;
       }
       if (now < a.startTime) {
         if (a.fill === 'backwards' || a.fill === 'both') {
           this.applyFrame(a, 0, addOverride);
         }
-        stillRunning.push(a);
         continue;
       }
       const elapsed = now - a.startTime;
@@ -216,10 +223,11 @@ export class AnimationEngine {
       } else {
         const total = a.duration * a.iterations;
         if (elapsed >= total) {
+          a.state = 'finished';
           if (a.fill === 'forwards' || a.fill === 'both') {
             this.applyFrame(a, 1, addOverride);
           }
-          continue; // terminada
+          continue; // terminada: conservar para no reiniciarla
         }
         const iterationIndex = Math.floor(elapsed / a.duration);
         progress = (elapsed % a.duration) / a.duration;
@@ -228,10 +236,8 @@ export class AnimationEngine {
           progress = 1 - progress;
         }
       }
-      stillRunning.push(a);
       this.applyFrame(a, progress, addOverride);
     }
-    this.anims = stillRunning;
     return overrides;
   }
 
@@ -274,8 +280,26 @@ export class AnimationEngine {
     }
   }
 
+  /** ¿La propiedad se puede interpolar numéricamente? */
+  static isInterpolable(prop: string): boolean {
+    return INTERPOLABLE_PROPS.has(prop);
+  }
+
+  /** Hay objetos de animación/transición registrados (aunque terminados con fill). */
   hasActiveAnimations(): boolean {
     return this.transitions.length > 0 || this.anims.length > 0;
+  }
+
+  /** Hay animación/transición AVANZANDO en este instante (requiere tick). */
+  hasRunningAnimations(): boolean {
+    if (this.transitions.length > 0) return true;
+    return this.anims.some(a => a.state === 'running' && a.playState !== 'paused');
+  }
+
+  /** Elimina todo (recarga de documento / congelado de pruebas). */
+  clearAll() {
+    this.transitions = [];
+    this.anims = [];
   }
 
   /** Interpola dos valores computados de una propiedad. */

@@ -17,7 +17,10 @@ interface FlexItem {
   shrink: number;
   order: number;
   align: string;
-  margins: { top: number; right: number; bottom: number; left: number };
+  margins: ReturnType<LayoutEngine['readMargins']>;
+  /** padding/border en el eje principal (para pasar border-box al probe) */
+  itemPadMain: number;
+  itemBorderMain: number;
   outerMain: number;   // main + margins
   outerCross: number;
   frozen: boolean;
@@ -88,6 +91,8 @@ export function createFlexLayout(engine: LayoutEngine) {
       // medición intrínseca: suma de bases
       mainSize = INTRINSIC_SENTINEL;
     } else {
+      // NOTA: para column con altura auto, mainSize provisional = 0; tras
+      // medir las bases se reemplaza por la suma del contenido (más abajo).
       mainSize = isRow ? Math.max(0, containerW - padW - borderW) : 0;
     }
 
@@ -97,7 +102,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     const pa = (el as any)._pseudoAfter as Element | undefined;
     if (pb && pb._computedStyle && (pb._computedStyle as ComputedStyle).get('content') !== 'none' &&
         !['', 'normal'].includes((pb._computedStyle as ComputedStyle).get('content'))) {
-      rawItems.push({ element: pb, style: pb._computedStyle as ComputedStyle });
+      rawItems.push({ element: pb, style: engine.blockifyStyle(pb._computedStyle as ComputedStyle, pb) });
     }
     let textBuffer = '';
     const flushText = () => {
@@ -112,9 +117,11 @@ export function createFlexLayout(engine: LayoutEngine) {
     };
     for (const child of el.childNodes) {
       if (child.nodeType === ELEMENT_NODE) {
-        const cStyle = (child as Element)._computedStyle as ComputedStyle | undefined;
-        if (!cStyle || cStyle.display === 'none') continue;
+        const cStyle0 = (child as Element)._computedStyle as ComputedStyle | undefined;
+        if (!cStyle0 || cStyle0.display === 'none') continue;
         flushText();
+        // blockificación: los hijos inline se vuelven items de bloque (§4)
+        const cStyle = engine.blockifyStyle(cStyle0, child as Element);
         rawItems.push({ element: child as Element, style: cStyle });
       } else if (child.nodeType === 3) {
         textBuffer += (child as Text).data;
@@ -123,7 +130,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     flushText();
     if (pa && pa._computedStyle && (pa._computedStyle as ComputedStyle).get('content') !== 'none' &&
         !['', 'normal'].includes((pa._computedStyle as ComputedStyle).get('content'))) {
-      rawItems.push({ element: pa, style: pa._computedStyle as ComputedStyle });
+      rawItems.push({ element: pa, style: engine.blockifyStyle(pa._computedStyle as ComputedStyle, pa) });
     }
 
     // Orden y filtrado de items fuera de flujo
@@ -146,6 +153,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         element: raw.element, style: st, box: null,
         baseSize: 0, grow, shrink: shrinkVal, order, align,
         margins: engine.readMargins(st, isRow ? mainSize : cb.width),
+        itemPadMain: 0, itemBorderMain: 0,
         outerMain: 0, outerCross: 0, frozen: false, crossSize: 0, mainSize: 0,
       });
     }
@@ -159,7 +167,10 @@ export function createFlexLayout(engine: LayoutEngine) {
       let base: number | null = null;
       if (basisRaw !== 'auto' && basisRaw !== 'content') {
         const resolved = engine.resolveLen(st, basisRaw, isRow ? mainSize : undefined, isRow ? undefined : mainSize, isRow ? 'x' : 'y');
-        if (resolved !== null) base = resolved;
+        if (resolved !== null) {
+          // base border-box (para box-sizing: border-box el basis lo incluye)
+          base = resolved;
+        }
       }
       if (base === null) {
         const mainLen = engine.resolveLen(st, mainLenRaw, isRow ? mainSize : undefined, isRow ? undefined : mainSize, isRow ? 'x' : 'y');
@@ -173,20 +184,17 @@ export function createFlexLayout(engine: LayoutEngine) {
         } else {
           // contenido
           if (isRow) {
+            // base border-box (measureIntrinsicWidth ya incluye pad/border)
             base = engine.measureIntrinsicWidth(item.element);
-            if (st.boxSizing === 'border-box') {
-              const padB = engine.resolveSideLengths(st, 'padding', undefined);
-              const bd = engine.readBorders(st, undefined);
-              base = Math.max(0, base - padB[1] - padB[3] - bd[1].width - bd[3].width);
-            }
           } else {
-            // columna: alto = layout con ancho disponible
+            // columna: alto = layout con ancho disponible (border-box del probe)
             const crossAvail = explicitCross !== null
               ? Math.max(0, (cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross))
               : (cb.width >= INTRINSIC_SENTINEL - 1 ? engine.measureIntrinsicWidth(item.element) : cb.width - padW - borderW);
             const probe = engine.layoutElement(item.element, st, {
               width: Math.max(0, crossAvail), height: null, x: 0, y: 0, box: null, isInitial: false,
             }, 0, 0);
+            // base border-box
             base = probe.height;
           }
         }
@@ -205,18 +213,44 @@ export function createFlexLayout(engine: LayoutEngine) {
         base = Math.max(base, 0);
       }
       item.baseSize = base;
+      void st;
     }
 
     // Medición intrínseca del contenedor (sentinela)
+    // La contribución de cada item es su tamaño border-box + márgenes
+    // (max-content contribution, CSS Flexbox §9.9)
     if (mainSize >= INTRINSIC_SENTINEL - 1 && isRow) {
       let total = 0;
       for (const item of items) {
-        total += item.baseSize + item.margins.left + item.margins.right;
+        total += engine.measureIntrinsicWidth(item.element);
       }
       total += mainGap * Math.max(0, items.length - 1);
       const padT = padW + borderW;
       return finishBox(box, cs, total + padT, explicitCross !== null ? (cs.boxSizing === 'border-box' ? explicitCross : explicitCross + padH + borderH) : (cb.width >= INTRINSIC_SENTINEL - 1 ? 0 : 0), margins, cb, absX, absY, engine);
     }
+
+    // Column con altura AUTO: el tamaño principal es la suma del CONTENIDO
+    // de los items (los items flexibles con basis 0 contribuyen su tamaño de
+    // contenido, CSS Flexbox §9.9.1) → sin encogimiento espurio.
+    if (!isRow && explicitMain === null && cb.width < INTRINSIC_SENTINEL - 1) {
+      const crossAvailAuto = explicitCross !== null
+        ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
+        : Math.max(0, cb.width - padW - borderW);
+      for (const it of items) {
+        const st2 = it.style;
+        if (st2.position === 'absolute' || st2.position === 'fixed') continue;
+        const p2 = engine.layoutElement(it.element, st2, {
+          width: Math.max(0, crossAvailAuto), height: null, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0);
+        // p2.height ya es border-box
+        it.baseSize = Math.max(it.baseSize, p2.height);
+      }
+      const sumBases = items.reduce((s, it) => s + it.baseSize + it.margins.top + it.margins.bottom, 0);
+      mainSize = sumBases + mainGap * Math.max(0, items.length - 1);
+    }
+
+    // Tamaño exterior de un item en el eje principal (mainSize ya es border-box)
+    const outerOf = (it: FlexItem): number => it.mainSize;
 
     // Envolver en líneas
     const lines: FlexItem[][] = [];
@@ -268,7 +302,7 @@ export function createFlexLayout(engine: LayoutEngine) {
           if (item.grow === 0) item.mainSize = item.baseSize;
         }
       } else if (freeSpace < 0 && totalShrink > 0) {
-        // encoger (algoritmo con congelación simplificado)
+        // encoger (algoritmo con congelación)
         for (const item of line) item.mainSize = item.baseSize;
         let remainingShrink = totalShrink;
         let deficit = -freeSpace;
@@ -280,8 +314,10 @@ export function createFlexLayout(engine: LayoutEngine) {
           const sum = shrinkable.reduce((s, it) => s + it.shrink * it.baseSize, 0);
           if (sum <= 0) break;
           for (const item of shrinkable) {
+            // fracción exacta: shrink×base / Σ(shrink×base); la suma de las
+            // fracciones es 1 → se absorbe el déficit completo (§9.7)
             const scaled = item.shrink * item.baseSize / sum;
-            const shrinkAmount = deficit * scaled / totalShrink;
+            const shrinkAmount = deficit * scaled;
             let newSize = item.mainSize - shrinkAmount;
             // floor: min-content aproximado
             const minC = engine.measureMinContentWidth(item.element);
@@ -299,7 +335,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       // Colocar items en main y medir cross
       let mainCursor = 0;
       const gapTotal = mainGap * Math.max(0, line.length - 1);
-      const totalOuter = line.reduce((s, it) => s + it.mainSize + it.margins.left + it.margins.right, 0) + gapTotal;
+      const totalOuter = line.reduce((s, it) => s + outerOf(it) + it.margins.left + it.margins.right, 0) + gapTotal;
       const justifySpace = mainSize - totalOuter;
       let justifyOffsets: number[] = [];
       if (justify === 'flex-end' || justify === 'end' || justify === 'right') {
@@ -320,7 +356,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
         : Math.max(0, cb.width - padW - borderW);
       for (const item of line) {
-        // ancho disponible del item: fila → main resuelto; columna → cross del contenedor
+        // mainSize es border-box: el probe recibe ese ancho disponible
         const probeWidth = isRow ? item.mainSize : crossAvailContent;
         const probe = engine.layoutElement(item.element, item.style, {
           width: Math.max(0, probeWidth),
@@ -340,7 +376,8 @@ export function createFlexLayout(engine: LayoutEngine) {
           item.crossSize = height;
         }
       }
-      if (explicitCross !== null && alignContentRaw === 'normal' && !wrapMode.includes('wrap')) {
+      const isMultiLine = wrapMode === 'wrap' || wrapMode === 'wrap-reverse';
+      if (explicitCross !== null && alignContentRaw === 'normal' && !isMultiLine) {
         lineCross = cs.boxSizing === 'border-box' ? Math.max(0, explicitCross - padH - borderH) : explicitCross;
       }
       placedLines.push({ items: line, crossSize: lineCross, offset: crossCursor });
@@ -395,12 +432,22 @@ export function createFlexLayout(engine: LayoutEngine) {
     // Posicionar items
     for (const line of placedLines) {
       let mainCursor = 0;
+      void mainCursor;
       const gapTotal = mainGap * Math.max(0, line.items.length - 1);
-      const totalOuter = line.items.reduce((s, it) => s + it.mainSize + it.margins.left + it.margins.right, 0) + gapTotal;
+      const totalOuter = line.items.reduce((s, it) => s + outerOf(it) + it.margins.left + it.margins.right, 0) + gapTotal;
       const justifySpace = mainSize - totalOuter;
       let startOffset = 0;
       let between = 0;
-      if (justify === 'flex-end' || justify === 'end') startOffset = justifySpace;
+      // márgenes auto absorben el espacio libre ANTES de justify-content
+      // (CSS Flexbox §8.1: si hay auto margins, justify-content no tiene efecto)
+      const autoCount = line.items.reduce((n, it) => n + (it.margins.leftAuto ? 1 : 0) + (it.margins.rightAuto ? 1 : 0), 0);
+      if (autoCount > 0 && justifySpace > 0) {
+        const per = justifySpace / autoCount;
+        for (const it of line.items) {
+          if (it.margins.leftAuto) it.margins.left = per;
+          if (it.margins.rightAuto) it.margins.right = per;
+        }
+      } else if (justify === 'flex-end' || justify === 'end') startOffset = justifySpace;
       else if (justify === 'center') startOffset = justifySpace / 2;
       else if (justify === 'space-between' && line.items.length > 1) between = justifySpace / (line.items.length - 1);
       else if (justify === 'space-around') { startOffset = justifySpace / (line.items.length * 2); between = justifySpace / line.items.length; }
@@ -411,7 +458,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         let revCursor = mainSize - startOffset;
         for (let i = line.items.length - 1; i >= 0; i--) {
           const item = line.items[i];
-          revCursor -= item.mainSize + item.margins.right;
+          revCursor -= outerOf(item) + item.margins.right;
           placeItem(engine, item, box, isRow, revCursor, line.offset + crossGap * 0, line.crossSize, false);
           revCursor -= item.margins.left + mainGap;
         }
@@ -420,14 +467,14 @@ export function createFlexLayout(engine: LayoutEngine) {
         for (const item of line.items) {
           cursor += item.margins.left;
           placeItem(engine, item, box, isRow, cursor, line.offset, line.crossSize, true);
-          cursor += item.mainSize + item.margins.right + mainGap + between;
+          cursor += outerOf(item) + item.margins.right + mainGap + between;
         }
       }
     }
 
     // Tamaño final del contenedor
     const contentMain = Math.max(mainSize, placedLines.reduce((mx, l) => {
-      const totalOuter = l.items.reduce((s, it) => s + it.mainSize + it.margins.left + it.margins.right, 0) + mainGap * Math.max(0, l.items.length - 1);
+      const totalOuter = l.items.reduce((s, it) => s + outerOf(it) + it.margins.left + it.margins.right, 0) + mainGap * Math.max(0, l.items.length - 1);
       return Math.max(mx, totalOuter);
     }, 0));
     const contentCross = Math.max(totalCross, 0);
@@ -437,8 +484,38 @@ export function createFlexLayout(engine: LayoutEngine) {
       mainContent = explicitMain !== null ? mainSize : contentMain;
       crossContent = explicitCross !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padH - borderH : explicitCross) : contentCross;
     } else {
-      mainContent = explicitMain !== null ? mainSize : contentCross;
-      crossContent = explicitCross !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross) : contentMain;
+      // column: main = vertical (alto), cross = horizontal (ancho).
+      // Un contenedor flex a nivel de bloque LLENA el ancho disponible
+      // (fill-available); inline-flex se ajusta al contenido.
+      const fillAvail = cs.display === 'flex' && cb.width < INTRINSIC_SENTINEL - 1;
+      mainContent = explicitMain !== null ? mainSize : contentMain;
+      crossContent = explicitCross !== null
+        ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
+        : (fillAvail ? Math.max(0, cb.width - padW - borderW) : contentCross);
+    }
+    // min/max del eje cruzado (p. ej. min-height de un flex row)
+    if (isRow) {
+      const minCross = engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
+      const maxCross = engine.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
+      if (minCross !== null) {
+        const mv = cs.boxSizing === 'border-box' ? Math.max(0, minCross - padH - borderH) : minCross;
+        crossContent = Math.max(crossContent, mv);
+      }
+      if (maxCross !== null) {
+        const mv = cs.boxSizing === 'border-box' ? Math.max(0, maxCross - padH - borderH) : maxCross;
+        crossContent = Math.min(crossContent, mv);
+      }
+    } else {
+      const minCross = engine.resolveLen(cs, cs.get('min-width'), undefined, undefined, 'x');
+      const maxCross = engine.resolveLen(cs, cs.get('max-width'), undefined, undefined, 'x');
+      if (minCross !== null) {
+        const mv = cs.boxSizing === 'border-box' ? Math.max(0, minCross - padW - borderW) : minCross;
+        crossContent = Math.max(crossContent, mv);
+      }
+      if (maxCross !== null) {
+        const mv = cs.boxSizing === 'border-box' ? Math.max(0, maxCross - padW - borderW) : maxCross;
+        crossContent = Math.min(crossContent, mv);
+      }
     }
     // min/max main
     if (minMain !== null) {
@@ -459,6 +536,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     }
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
+    engine.applyRadiiTo(box);
 
     // Overflow
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {

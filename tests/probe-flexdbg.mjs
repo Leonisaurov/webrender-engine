@@ -1,0 +1,12 @@
+import pw from 'playwright-core';
+const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
+const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1860, height: 1020 } });
+await page.goto('http://localhost:3000/?doc=/target/index.html%3Fstatic%3D1', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+await page.evaluate(() => { (window).__flexDbg = []; });
+await page.evaluate(() => { const e = window.__ENGINE__; e.setViewport(1440, 900); e.document.body.className = 'static'; e.invalidate('style'); });
+await page.waitForTimeout(600);
+const dbg = await page.evaluate(() => (window).__flexDbg.slice(0, 3));
+console.log(JSON.stringify(dbg, null, 1).slice(0, 2500));
+await browser.close();

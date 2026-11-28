@@ -323,11 +323,14 @@ export class Element extends DomNode {
 
   // --- Atributos ---
   getAttribute(name: string): string | null {
-    const v = this._attrs.get(name.toLowerCase());
+    // lookup exacto para SVG (case-preserving) con fallback minúsculas
+    const v = this._attrs.get(name) ?? this._attrs.get(name.toLowerCase());
     return v === undefined ? null : v;
   }
   setAttribute(name: string, value: string): void {
-    const norm = name.toLowerCase();
+    // los elementos SVG conservan la capitalización de sus atributos
+    // (viewBox, gradientUnits…); HTML los minúsculiza
+    const norm = this.namespace === 'svg' || this.namespace === 'math' ? name : name.toLowerCase();
     this._attrs.set(norm, String(value));
     this._onAttrsChanged();
   }
