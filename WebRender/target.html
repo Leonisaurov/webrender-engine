@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nodo conecta observabilidad, despliegue y datos para equipos que construyen productos digitales.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <title>Nodo — Infraestructura para productos que crecen</title>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+  <div class="reading-progress" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container nav-shell">
+      <a class="brand" href="#inicio" aria-label="Nodo, inicio">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 23V9l9 14V9l9 14V9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>nodo</span>
+      </a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu-productos">Plataforma</button>
+      <nav class="main-nav" aria-label="Principal">
+        <div class="menu-wrap">
+          <button class="nav-link menu-button" type="button" aria-expanded="false" aria-controls="menu-productos">Plataforma</button>
+          <div class="dropdown" id="menu-productos" hidden>
+            <a href="#plataforma"><strong>Observabilidad</strong><span>Señales claras en cada capa.</span></a>
+            <a href="#plataforma"><strong>Despliegue</strong><span>Entornos reproducibles.</span></a>
+            <a href="#plataforma"><strong>Datos</strong><span>Decisiones con contexto.</span></a>
+          </div>
+        </div>
+        <a class="nav-link" href="#capacidades">Capacidades</a>
+        <a class="nav-link" href="#medicion">Medición</a>
+        <a class="nav-link" href="#contacto">Contacto</a>
+      </nav>
+      <button class="button button-small button-dark" type="button" data-open-dialog>Solicitar demo</button>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <section class="hero" id="inicio">
+      <div class="hero-orb orb-one" aria-hidden="true"></div>
+      <div class="hero-orb orb-two" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1>Infraestructura para productos que crecen.</h1>
+          <p class="lead">Nodo reúne observabilidad, despliegue y datos en una capa comprensible. Menos ruido entre tu equipo y la siguiente decisión.</p>
+          <div class="hero-actions">
+            <button class="button button-primary" type="button" data-open-dialog>Empezar una conversación</button>
+            <a class="button button-ghost" href="#plataforma">Explorar la plataforma</a>
+          </div>
+          <ul class="check-list" aria-label="Ventajas principales">
+            <li>Una vista compartida del sistema</li>
+            <li>Despliegues reversibles por diseño</li>
+            <li>Datos de demostración, no promesas vacías</li>
+          </ul>
+        </div>
+        <figure class="hero-visual">
+          <img src="/assets/console.svg" alt="Panel vectorial de Nodo con latencia media de 38 milisegundos y una gráfica de tráfico sintético" width="720" height="480">
+          <figcaption>Panel conceptual · datos sintéticos</figcaption>
+          <div class="floating-status"><span class="status-dot"></span><span id="live-status">3 regiones sincronizadas</span></div>
+        </figure>
+      </div>
+      <div class="container trust-row" aria-label="Equipos de producto, plataforma y datos">
+        <span>Un lenguaje común para</span>
+        <strong>Producto</strong><strong>Plataforma</strong><strong>Datos</strong><strong>Diseño</strong>
+      </div>
+    </section>
+
+    <section class="section" id="capacidades">
+      <div class="container">
+        <div class="section-heading">
+          <h2>Del síntoma al contexto, sin cambiar de herramienta.</h2>
+          <p>Una arquitectura modular para que cada equipo vea la misma historia desde su propio ángulo.</p>
+        </div>
+        <div class="feature-grid" id="feature-grid">
+          <article class="feature-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m5 9V5m5 13v-7m5 7V3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <h3>Señales con significado</h3>
+            <p>Agrupa métricas, trazas y eventos alrededor de la experiencia que vive una persona.</p>
+            <a href="#plataforma">Ver observabilidad <span aria-hidden="true">→</span></a>
+          </article>
+          <article class="feature-card featured">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <h3>Cambios que se pueden leer</h3>
+            <p>Promociona, compara y revierte un despliegue con una secuencia explícita y auditable.</p>
+            <a href="#plataforma">Ver despliegue <span aria-hidden="true">→</span></a>
+          </article>
+          <article class="feature-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <h3>Datos con procedencia</h3>
+            <p>Consume información sin perder de vista su origen, calidad y momento de actualización.</p>
+            <a href="#plataforma">Ver datos <span aria-hidden="true">→</span></a>
+          </article>
+        </div>
+        <div class="module-actions">
+          <button class="button button-outline" id="add-module" type="button">Añadir módulo de prueba</button>
+          <button class="text-button" id="reset-modules" type="button">Restaurar módulos</button>
+          <span id="module-count" role="status">3 módulos</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="plataforma">
+      <div class="container platform-grid">
+        <div class="platform-copy">
+          <h2>Una plataforma, tres formas de mirar.</h2>
+          <p>Cambia de pestaña para inspeccionar el mismo sistema. La estructura y los estilos se modifican con JavaScript real.</p>
+          <div class="tabs" role="tablist" aria-label="Capas de la plataforma">
+            <button id="tab-observe" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="panel-observe" data-tab="observe">Observar</button>
+            <button id="tab-deploy" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-deploy" data-tab="deploy" tabindex="-1">Desplegar</button>
+            <button id="tab-data" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-data" data-tab="data" tabindex="-1">Decidir</button>
+          </div>
+          <ul class="detail-list">
+            <li><strong>Contexto compartido.</strong> Cada servicio conserva su recorrido.</li>
+            <li><strong>Cambios graduales.</strong> Una release puede detenerse a tiempo.</li>
+            <li><strong>Señales accionables.</strong> La alerta explica qué hacer después.</li>
+          </ul>
+        </div>
+        <div class="tab-panels">
+          <article class="tab-panel active" id="panel-observe" role="tabpanel" aria-labelledby="tab-observe">
+            <div class="panel-top"><span>Vista de servicio</span><span class="status-dot"></span></div>
+            <h3>Checkout · producción</h3>
+            <div class="metric-row"><div><span>Latencia p95</span><strong>84 ms</strong></div><div><span>Errores</span><strong>0,08 %</strong></div></div>
+            <pre><code>service: checkout
+region: eu-west
+release: 2026.11.27
+status: healthy</code></pre>
+          </article>
+          <article class="tab-panel" id="panel-deploy" role="tabpanel" aria-labelledby="tab-deploy" hidden>
+            <div class="panel-top"><span>Secuencia de release</span><span class="status-dot"></span></div>
+            <h3>Canary → 25 % → 100 %</h3>
+            <ol class="release-list"><li>Validación de contratos</li><li>Prueba de humo automatizada</li><li>Promoción gradual</li></ol>
+            <button class="button button-dark" id="simulate-release" type="button">Simular promoción</button>
+          </article>
+          <article class="tab-panel" id="panel-data" role="tabpanel" aria-labelledby="tab-data" hidden>
+            <div class="panel-top"><span>Consulta de ejemplo</span><span class="status-dot"></span></div>
+            <h3>Conversión por cohorte</h3>
+            <table class="mini-table"><thead><tr><th scope="col">Cohorte</th><th scope="col">Sesiones</th><th scope="col">Conversión</th></tr></thead><tbody><tr><th scope="row">Noviembre</th><td>12.480</td><td>4,8 %</td></tr><tr><th scope="row">Octubre</th><td>11.920</td><td>4,5 %</td></tr></tbody></table>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-dark" id="medicion">
+      <div class="container">
+        <div class="section-heading light">
+          <h2>Medir también es una decisión de producto.</h2>
+          <p> Estos valores son datos sintéticos para probar tablas, estados y jerarquía visual.</p>
+        </div>
+        <div class="stats-grid">
+          <div class="stat"><strong data-counter="38">38</strong><span>ms de latencia media</span></div>
+          <div class="stat"><strong data-counter="99">99</strong><span>% disponibilidad sintética</span></div>
+          <div class="stat"><strong data-counter="12">12</strong><span>equipos conectados</span></div>
+          <div class="stat"><strong data-counter="4">4</strong><span>regiones de ejemplo</span></div>
+        </div>
+        <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="table-title">
+          <table class="data-table">
+            <caption id="table-title">Estado sintético de servicios</caption>
+            <thead><tr><th scope="col">Servicio</th><th scope="col">Región</th><th scope="col">Latencia</th><th scope="col">Estado</th><th scope="col">Responsable</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Puerta de acceso</th><td>eu-west</td><td>24 ms</td><td><span class="badge badge-good">Operativo</span></td><td>Plataforma</td></tr>
+              <tr><th scope="row">Catálogo</th><td>us-east</td><td>61 ms</td><td><span class="badge badge-good">Operativo</span></td><td>Producto</td></tr>
+              <tr><th scope="row">Pagos</th><td>eu-west</td><td>112 ms</td><td><span class="badge badge-warn">Degradado</span></td><td>Finanzas</td></tr>
+              <tr><th scope="row">Notificaciones</th><td>ap-south</td><td>47 ms</td><td><span class="badge badge-good">Operativo</span></td><td>Datos</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="contacto">
+      <div class="container contact-grid">
+        <div>
+          <h2>Cuéntanos qué quieres entender mejor.</h2>
+          <p>Este formulario valida en el navegador y no envía datos a ningún servidor. Úsalo para probar foco, errores y eventos.</p>
+          <ul class="detail-list">
+            <li><strong>Validación contextual.</strong> Los errores aparecen al salir del campo o enviar.</li>
+            <li><strong>Mensajes anunciados.</strong> La región live resume el resultado.</li>
+            <li><strong>Sin telemetría.</strong> Todo permanece en la página.</li>
+          </ul>
+        </div>
+        <form class="contact-form" id="contact-form" aria-labelledby="form-title" novalidate>
+          <h3 id="form-title">Solicitar una demostración</h3>
+          <div class="field"><label for="name">Nombre completo <span aria-hidden="true">*</span></label><input id="name" name="name" autocomplete="name" required aria-describedby="name-error"><p class="field-error" id="name-error" aria-live="polite"></p></div>
+          <div class="field"><label for="email">Correo de trabajo <span aria-hidden="true">*</span></label><input id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-error"><p class="field-error" id="email-error" aria-live="polite"></p></div>
+          <div class="field"><label for="message">¿Qué sistema quieres observar?</label><textarea id="message" name="message" rows="4" placeholder="Cuéntanos el contexto"></textarea></div>
+          <label class="checkbox-field"><input id="updates" name="updates" type="checkbox"><span>Quiero recibir actualizaciones del producto</span></label>
+          <button class="button button-primary" type="submit">Enviar solicitud</button>
+          <p class="form-status" id="form-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div><a class="brand footer-brand" href="#inicio"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 23V9l9 14V9l9 14V9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>nodo</span></a><p>Infraestructura comprensible para equipos que construyen.</p></div>
+      <nav aria-label="Producto"><h2>Producto</h2><a href="#plataforma">Plataforma</a><a href="#capacidades">Capacidades</a><a href="#medicion">Medición</a></nav>
+      <nav aria-label="Recursos"><h2>Recursos</h2><a href="#contenido">Documentación</a><a href="#contacto">Contacto</a><a href="#inicio">Estado</a></nav>
+      <div><h2>Última actualización</h2><time id="page-clock" datetime="2026-11-27">27 nov 2026</time><p class="fine-print">Sitio ficticio de prueba. Todas las métricas son sintéticas.</p></div>
+    </div>
+  </footer>
+
+  <dialog id="demo-dialog" aria-labelledby="dialog-title">
+    <h1 id="dialog-title">Hablemos de tu sistema</h1>
+    <p>Este diálogo nativo prueba foco, cierre con Escape y capas superiores.</p>
+    <form method="dialog" class="dialog-actions"><button class="button button-outline" value="cancel">Cancelar</button><button class="button button-primary" value="request">Solicitar demo</button></form>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
