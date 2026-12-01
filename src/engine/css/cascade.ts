@@ -25,7 +25,7 @@ interface CollectedDecl {
   prop: string;
   value: string;
   important: boolean;
-  origin: 'ua' | 'author' | 'inline';
+  origin: 'ua' | 'presentational' | 'author' | 'inline';
   specificity: [number, number, number];
   order: number;       // orden de aparición
   inlineOrder: number;
@@ -448,6 +448,8 @@ export class ComputedStyle {
   _parsed: Map<string, any> = new Map();
   _rulesUsed: Array<{ rule: StyleRule; declarations: Array<[string, string]>; pseudo: string | null }> = [];
   _source: 'normal' = 'normal';
+  /** Derivado de un estilo inline blockificado (layout flex/grid). */
+  _blockified = false;
 
   constructor(el: Element, longhands: Map<string, string>, customProps: Map<string, string>) {
     this.element = el;
@@ -760,15 +762,28 @@ export class StyleEngine {
       const value = this.resolveVars(d.value, customProps, new Set());
       varResolved.set(prop, value);
     }
-    // Añadir shorthands expandidos al mapa de ganadores
-    const expandedWinner = new Map<string, { value: string; important: boolean; origin: CollectedDecl['origin']; spec: [number, number, number]; order: number }>();
+    // Expansión de shorthands respetando la cascada. Una longhand declarada
+    // directamente compite con las que provienen de una shorthand y gana la de
+    // mayor prioridad (importancia, origen, especificidad y orden), no la que
+    // se expandió al final. Así `h1 { margin: 0 }` (reset) ya no pisa
+    // `.hero-title { margin-bottom: 1.1rem }`: antes se aplicaba el shorthand
+    // después y perdía el margen de la clase.
+    const expandedWinner = new Map<string, CascadeCandidate>();
     for (const [prop, d] of winner) {
+      const base: CascadeCandidate = {
+        value: '', important: d.important, origin: d.origin,
+        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder,
+      };
       if (isShorthand(prop)) {
-        for (const [lp, lv] of expandShorthand(prop, varResolved.get(prop) ?? d.value)) {
-          expandedWinner.set(lp, { value: lv, important: d.important, origin: d.origin, spec: d.specificity, order: d.order });
+        for (const [lp, lv] of expandShorthandCached(prop, varResolved.get(prop) ?? d.value)) {
+          const cand = { ...base, value: lv };
+          const cur = expandedWinner.get(lp);
+          if (!cur || winsCascade(cand, cur)) expandedWinner.set(lp, cand);
         }
       } else {
-        expandedWinner.set(prop, { value: varResolved.get(prop) ?? d.value, important: d.important, origin: d.origin, spec: d.specificity, order: d.order });
+        const cand = { ...base, value: varResolved.get(prop) ?? d.value };
+        const cur = expandedWinner.get(prop);
+        if (!cur || winsCascade(cand, cur)) expandedWinner.set(prop, cand);
       }
     }
 
@@ -875,23 +890,20 @@ export class StyleEngine {
     // Colores
     if (prop.endsWith('color') || prop === 'color' || prop === 'outline-color' || prop === 'text-decoration-color' || prop === 'caret-color') {
       if (value === 'currentColor') return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
+      if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
+      // memorización: los mismos pocos colores se repiten cientos de veces
+      const memo = COLOR_MEMO.get(value);
+      if (memo !== undefined) return memo;
       const c = parseColor(value);
       if (c) {
         if (c.kind === 'currentColor') return computed.get('color') ?? '#000000';
-        return rgbaStr(c);
+        const str = rgbaStr(c);
+        if (COLOR_MEMO.size < 4096) COLOR_MEMO.set(value, str);
+        return str;
       }
       return value;
     }
-    // Longitudes simples (propiedades box-model y otras) — em/rem/vw/vh a px; % y calc con % se dejan
-    const lengthProps = new Set([
-      'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-      'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-      'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
-      'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
-      'text-indent', 'outline-width', 'top', 'right', 'bottom', 'left',
-      'row-gap', 'column-gap', 'flex-basis', 'column-width', 'border-spacing',
-    ]);
-    if (lengthProps.has(prop)) {
+    if (LENGTH_PROPS.has(prop)) {
       if (value === 'auto' || value === 'none' || value === 'normal' || value === 'medium' || value === 'thick' || value === 'thin') {
         if (prop.startsWith('border-') && prop.endsWith('-width')) {
           if (value === 'medium') return '3px';
@@ -922,21 +934,138 @@ export class StyleEngine {
     return value;
   }
 
+  /**
+   * Índice de selectores por su compuesto derecho (el que decide si un
+   * elemento puede casar): #id, .clase, tipo o «universal». Sin él, cada
+   * elemento (y cada ::before/::after) recorre las 300+ reglas, lo que
+   * dominaba la cascada completa. La clave incluye la identidad de las hojas
+   * para reindexar si se cargan o sustituyen.
+   */
+  private ruleIndexCache: {
+    key: string;
+    byKey: Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>;
+  } | null = null;
+
+  private ruleIndex() {
+    const sheets = this.ctx.sheets;
+    const fingerprint = (s: StyleSheet) => `${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}`;
+    const key = fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
+    const cached = this.ruleIndexCache;
+    if (cached && cached.key === key) return cached.byKey;
+    const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
+    const addSheet = (sheet: StyleSheet, origin: 'ua' | 'author') => {
+      for (const rule of sheet.rules as StyleRule[]) {
+        if (rule.selectorText === undefined) continue; // keyframes/fontface/import
+        for (let i = 0; i < rule.selectors.length; i++) {
+          const complex = rule.selectors[i];
+          const last = complex.compounds[complex.compounds.length - 1];
+          let key2 = '*';
+          for (const s of last?.simples ?? []) {
+            if (s.kind === 'id') { key2 = '#' + s.name; break; }
+          }
+          if (key2 === '*') {
+            for (const s of last?.simples ?? []) {
+              if (s.kind === 'class') { key2 = '.' + s.name; break; }
+            }
+          }
+          if (key2 === '*') {
+            for (const s of last?.simples ?? []) {
+              if (s.kind === 'type') { key2 = s.name.toLowerCase(); break; }
+            }
+          }
+          let bucket = byKey.get(key2);
+          if (!bucket) { bucket = []; byKey.set(key2, bucket); }
+          bucket.push({ rule, sel: i, origin });
+        }
+      }
+    };
+    addSheet(this.uaSheet, 'ua');
+    for (const sheet of sheets) addSheet(sheet, 'author');
+    this.ruleIndexCache = { key, byKey };
+    return byKey;
+  }
+
+  /** Candidatos (regla + índice de selector) para un elemento, por prefiltro. */  private candidatesFor(el: Element) {
+    const byKey = this.ruleIndex();
+    const out: Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }> = [];
+    const generic = byKey.get('*');
+    if (generic) out.push(...generic);
+    const id = el.id;
+    if (id) { const b = byKey.get('#' + id); if (b) out.push(...b); }
+    const cls = el.className;
+    if (cls) {
+      for (const c of cls.split(/\s+/)) {
+        if (!c) continue;
+        const b = byKey.get('.' + c);
+        if (b) out.push(...b);
+      }
+    }
+    const tag = el.tagName?.toLowerCase();
+    if (tag) { const b = byKey.get(tag); if (b) out.push(...b); }
+    return out;
+  }
+
+  /** ¿Alguna regla del documento usa un selector de atributo [name]? */
+  usesAttributeSelector(name: string): boolean {
+    const byKey = this.ruleIndex();
+    const token = '[' + name.toLowerCase();
+    for (const bucket of byKey.values()) {
+      for (const { rule } of bucket) {
+        const txt = rule.selectorText.toLowerCase();
+        if (txt.includes(token)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * ¿Hay alguna regla `::before`/`::after` que pueda casar con este elemento?
+   * Se usa para saltarse por completo el cálculo de pseudoelementos (que
+   * resolvía herencia, shorthands y valores iniciales) en los elementos que no
+   * pueden tenerlos, que en la práctica son casi todos.
+   */
+  hasPseudoRules(el: Element, kind: 'before' | 'after'): boolean {
+    for (const { rule, sel } of this.candidatesFor(el)) {
+      if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
+      const complex = rule.selectors[sel];
+      const last = complex.compounds[complex.compounds.length - 1];
+      const pe = last?.simples.find(s => s.kind === 'pseudoElement');
+      if (!pe) continue;
+      if (pe.name !== kind) continue;
+      // Solo cuenta si la regla define `content`: sin él el pseudoelemento no
+      // existe. La regla universal `*::before { box-sizing }` hacía que TODOS
+      // los elementos pareciesen tener pseudo y se calculaba su estilo entero.
+      let hasContent = false;
+      for (const d of rule.declarations) {
+        if (d.prop !== 'content') continue;
+        const v = d.value.trim();
+        if (v !== 'none' && v !== 'normal' && v !== 'initial' && v !== 'unset') { hasContent = true; break; }
+      }
+      if (!hasContent) continue;
+      const res = matchForStyle(el, complex);
+      if (res === kind) return true;
+    }
+    return false;
+  }
+
   private collectDeclarations(el: Element, pseudo: string | null): Array<CollectedDecl & { pseudo: string | null }> {
     const out: Array<CollectedDecl & { pseudo: string | null }> = [];
-    let order = 0;
-    // UA sheet
-    for (const rule of this.uaSheet.rules as StyleRule[]) {
-      if ((rule as any).selectorText === undefined) continue; // keyframes/fontface/import
+    // Reglas candidatas: UA primero y luego autor (el orden real de la cascada
+    // lo fija `origin` + `order`, no el recorrido).
+    for (const { rule, sel, origin } of this.candidatesFor(el)) {
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
-      this.matchRule(el, rule, 'ua', out, () => order++, pseudo);
+      this.matchRule(el, rule, origin, out, sel, pseudo);
     }
-    // Author sheets
-    for (const sheet of this.ctx.sheets) {
-      for (const rule of sheet.rules as StyleRule[]) {
-        if ((rule as any).selectorText === undefined) continue;
-        if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
-        this.matchRule(el, rule, 'author', out, () => order++, pseudo);
+    // Pistas de presentación del HTML (width/height en <img>, bgcolor, align…).
+    // Van por debajo del CSS del autor, así una regla como `img { width: 100% }`
+    // gana al atributo `width="560"`, como en un navegador real.
+    if (pseudo === null && (el as any)._presHints) {
+      let hintOrder = 0;
+      for (const [prop, value] of (el as any)._presHints as Map<string, string>) {
+        out.push({
+          prop, value, important: false, origin: 'presentational',
+          specificity: [0, 0, 0], order: -1000 + hintOrder++, inlineOrder: 0, pseudo: null,
+        });
       }
     }
     // Inline (solo para el elemento real)
@@ -952,34 +1081,30 @@ export class StyleEngine {
     return out;
   }
 
-  private matchRule(el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], nextOrder: () => number, wantedPseudo: string | null) {
-    for (let i = 0; i < rule.selectors.length; i++) {
-      const complex = rule.selectors[i];
-      const pe = matchForStyle(el, complex);
-      if (pe === false) continue; // el selector no coincide con este elemento
-      if (pe !== wantedPseudo) {
-        // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
-        continue;
-      }
-      if (pe !== null && pe !== 'before' && pe !== 'after') {
-        continue;
-      }
-      const spec = rule.specificities[i] ?? [0, 0, 0];
-      for (const d of rule.declarations) {
-        out.push({
-          prop: d.prop, value: d.value, important: d.important,
-          origin, specificity: spec, order: rule.order * 1000 + i, inlineOrder: 0,
-          pseudo: pe,
-        });
-      }
-      // Registrar uso para devtools (solo reglas sin pseudoelemento)
-      if (pe === null) {
-        el._usedRules = el._usedRules ?? [];
-        el._usedRules.push({ rule, specificity: spec, declarations: rule.declarations });
-      }
-      break;
+  private matchRule(el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], selIndex: number, wantedPseudo: string | null) {
+    const complex = rule.selectors[selIndex];
+    const pe = matchForStyle(el, complex);
+    if (pe === false) return; // el selector no coincide con este elemento
+    if (pe !== wantedPseudo) {
+      // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
+      return;
     }
-    nextOrder();
+    if (pe !== null && pe !== 'before' && pe !== 'after') {
+      return;
+    }
+    const spec = rule.specificities[selIndex] ?? [0, 0, 0];
+    for (const d of rule.declarations) {
+      out.push({
+        prop: d.prop, value: d.value, important: d.important,
+        origin, specificity: spec, order: rule.order * 1000 + selIndex, inlineOrder: 0,
+        pseudo: pe,
+      });
+    }
+    // Registrar uso para devtools (solo reglas sin pseudoelemento)
+    if (pe === null) {
+      el._usedRules = el._usedRules ?? [];
+      el._usedRules.push({ rule, specificity: spec, declarations: rule.declarations });
+    }
   }
 
   /** Calcula el estilo computado de un pseudoelemento (::before / ::after). */
@@ -1022,15 +1147,29 @@ export class StyleEngine {
       fontSize: fontSizePx, rootFontSize: rootFs,
       viewportW: viewport.width, viewportH: viewport.height,
     };
-    const expanded = new Map<string, string>();
+    // Igual que en la cascada del elemento: shorthands y longhands compiten
+    // por prioridad real (ver comentario en computeStyle).
+    const expandedW = new Map<string, { value: string; cand: CascadeCandidate }>();
     for (const [prop, d] of winner) {
       const value = this.resolveVars(d.value, customProps, new Set());
+      const base: CascadeCandidate = {
+        value: '', important: d.important, origin: d.origin,
+        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder,
+      };
       if (isShorthand(prop)) {
-        for (const [lp, lv] of expandShorthand(prop, value)) expanded.set(lp, lv);
+        for (const [lp, lv] of expandShorthandCached(prop, value)) {
+          const cand = { ...base, value: lv };
+          const cur = expandedW.get(lp);
+          if (!cur || winsCascade(cand, cur.cand)) expandedW.set(lp, { value: lv, cand });
+        }
       } else {
-        expanded.set(prop, value);
+        const cand = { ...base, value };
+        const cur = expandedW.get(prop);
+        if (!cur || winsCascade(cand, cur.cand)) expandedW.set(prop, { value, cand });
       }
     }
+    const expanded = new Map<string, string>();
+    for (const [prop, entry] of expandedW) expanded.set(prop, entry.value);
     for (const [prop, value] of expanded) {
       const finalValue = value === 'inherit' ? (parentCs?.get(prop) ?? INITIAL_VALUES[prop] ?? '')
         : value === 'initial' ? (INITIAL_VALUES[prop] ?? '')
@@ -1055,23 +1194,80 @@ function elementForPseudo(el: Element, kind: string): Element {
   return fake;
 }
 
-function betterThan(a: CollectedDecl, b: CollectedDecl): boolean {
-  // Orden de la cascada (simplificado): inline > !important > origen > especificidad > orden
-  const rankOf = (d: CollectedDecl): number[] => {
-    // [inline, important, author, spec a, spec b, spec c, order]
-    return [
-      d.origin === 'inline' ? 1 : 0,
-      d.important ? 1 : 0,
-      d.origin === 'author' ? 1 : d.origin === 'inline' ? 1 : 0,
-      d.specificity[0], d.specificity[1], d.specificity[2],
-      d.order,
-    ];
-  };
-  const ra = rankOf(a), rb = rankOf(b);
+interface CascadeCandidate {
+  value: string;
+  important: boolean;
+  origin: CollectedDecl['origin'];
+  spec: [number, number, number];
+  order: number;
+  inlineOrder: number;
+}
+
+// Nivel de origen+importancia, de menor a mayor prioridad:
+// normal UA < normal autor < normal inline < !important UA < !important autor
+// < !important inline. (CSS Cascading 4, §6.1)
+function originLevel(c: CascadeCandidate): number {
+  // Las pistas de presentación (atributos width/height/bgcolor/align del HTML)
+  // quedan por debajo del CSS del autor pero por encima de la hoja del UA,
+  // igual que en los navegadores.
+  if (c.important) {
+    if (c.origin === 'inline') return 7;
+    if (c.origin === 'author') return 6;
+    if (c.origin === 'presentational') return 5;
+    return 4;
+  }
+  if (c.origin === 'inline') return 3;
+  if (c.origin === 'author') return 2;
+  if (c.origin === 'presentational') return 1;
+  return 0;
+}
+
+function cascadeRank(c: CascadeCandidate): number[] {
+  return [
+    originLevel(c),
+    c.spec[0], c.spec[1], c.spec[2],
+    c.order,
+    c.inlineOrder,
+  ];
+}
+
+function winsCascade(a: CascadeCandidate, b: CascadeCandidate): boolean {
+  const ra = cascadeRank(a), rb = cascadeRank(b);
   for (let i = 0; i < ra.length; i++) {
     if (ra[i] !== rb[i]) return ra[i] > rb[i];
   }
   return false;
+}
+
+const LENGTH_PROPS = new Set([
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+  'text-indent', 'outline-width', 'top', 'right', 'bottom', 'left',
+  'row-gap', 'column-gap', 'flex-basis', 'column-width', 'border-spacing',
+]);
+
+/** Caché de colores parseados (valor CSS → string rgba). */
+const COLOR_MEMO = new Map<string, string>();
+
+/** Caché de expansión de shorthands (prop+valor → longhands). */
+const SHORTHAND_MEMO = new Map<string, Array<[string, string]>>();
+
+export function expandShorthandCached(prop: string, value: string): Array<[string, string]> {
+  const key = prop + '\u0000' + value;
+  const hit = SHORTHAND_MEMO.get(key);
+  if (hit) return hit;
+  const out = expandShorthand(prop, value);
+  if (SHORTHAND_MEMO.size < 8192) SHORTHAND_MEMO.set(key, out);
+  return out;
+}
+
+function betterThan(a: CollectedDecl, b: CollectedDecl): boolean {
+  return winsCascade(
+    { value: a.value, important: a.important, origin: a.origin, spec: a.specificity, order: a.order, inlineOrder: a.inlineOrder },
+    { value: b.value, important: b.important, origin: b.origin, spec: b.specificity, order: b.order, inlineOrder: b.inlineOrder },
+  );
 }
 
 export function isShorthand(prop: string): boolean {

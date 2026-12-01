@@ -25,6 +25,18 @@ export interface ContainingBlock {
 
 export const INTRINSIC_SENTINEL = 100000;
 
+/** Ranuras de la memorización del modelo de caja. */
+const SLOT_PADDING = 0;
+const SLOT_MARGIN = 1;
+const SLOT_BORDER = 2;
+const SLOT_SIDES = 3;
+
+interface BoxMemo {
+  keys: number[];
+  vals: any[];
+  radii: { w: Array<number | undefined>; h: Array<number | undefined>; v: any[] };
+}
+
 let layoutVersionCounter = 1;
 
 export interface FlowBlockItem { kind: 'block'; element: Element; style: ComputedStyle }
@@ -44,6 +56,7 @@ export class LayoutEngine {
   rootFontSize = 16;
   layoutVersion = layoutVersionCounter++;
   private intrinsicCache = new Map<number, { version: number; width: number }>();
+  private _intrinsicVp = '';
   /** flujo inline por elemento, válido SOLO dentro de una pasada layoutDocument */
   private flowItemsCache = new Map<Element, FlowItems>();
   /** Autocuración: resuelve el estilo de un elemento sin computed (lo inyecta
@@ -80,16 +93,20 @@ export class LayoutEngine {
   layoutDocument(doc: Document): { root: Box; documentHeight: number; documentWidth: number } {
     this.document = doc;
     this.layoutVersion = layoutVersionCounter++;
-    this.intrinsicCache.clear();
+    // intrinsicCache NO se vacía en cada pasada: cada entrada lleva la versión
+    // de estilo del elemento y se invalida sola cuando la cascada lo recalcula.
+    // Vacíala solo si cambia el viewport (vw/vh cambian las medidas en %).
+    const vpKey = `${this.viewport.width}x${this.viewport.height}`;
+    if (vpKey !== this._intrinsicVp) {
+      this._intrinsicVp = vpKey;
+      this.intrinsicCache.clear();
+      this.minContentCache.clear();
+    }
     this.flowItemsCache.clear();
+    this.absOwners = [];
     this.rootAbsoluteBoxes = [];
     // con la recascada acotada, los elementos NO recalculados conservan
     // _absChildren de la pasada anterior: limpiar aquí evita duplicados
-    const clearAbs = (el: Element) => {
-      (el as any)._absChildren = undefined;
-      for (const c of el.children) clearAbs(c);
-    };
-    if (doc.documentElement) clearAbs(doc.documentElement);
     const htmlEl = doc.documentElement!;
     const htmlStyle = htmlEl._computedStyle!;
     const cb: ContainingBlock = {
@@ -123,57 +140,108 @@ export class LayoutEngine {
     return resolveLength(node, ctx, axis);
   }
 
+  /**
+   * Memorización del modelo de caja por estilo computado. Margen, padding,
+   * borde y radios solo dependen del ComputedStyle y del contenedor; el layout
+   * los pide varias veces por elemento (bloque, flex, grid, pintado).
+   *
+   * Se usan RANURAS NUMÉRICAS en vez de claves de texto: construir
+   * `'margin|' + width` y buscar en un Map para cada caja era una parte
+   * medible de la pasada de layout.
+   */
+  private boxMemoCache = new WeakMap<ComputedStyle, BoxMemo>();
+
+  private memo<T>(cs: ComputedStyle, slot: number, key: number, make: () => T): T {
+    const m = this.memoOf(cs);
+    if (m.keys[slot] === key) return m.vals[slot] as T;
+    const value = make();
+    m.keys[slot] = key;
+    m.vals[slot] = value;
+    return value;
+  }
+
+  private memoOf(cs: ComputedStyle): BoxMemo {
+    let m = this.boxMemoCache.get(cs);
+    if (!m) {
+      m = { keys: [], vals: [], radii: { w: [], h: [], v: [] } };
+      this.boxMemoCache.set(cs, m);
+    }
+    return m;
+  }
+
   resolveSideLengths(cs: ComputedStyle, propPrefix: string, containerW: number | undefined): number[] {
-    const sides = ['top', 'right', 'bottom', 'left'];
-    return sides.map(side => {
-      const raw = cs.get(propPrefix + '-' + side);
-      if (raw === 'auto') return 0;
-      const v = this.resolveLen(cs, raw, containerW, undefined, 'x');
-      return v ?? 0;
+    const slot = propPrefix === 'padding' ? SLOT_PADDING : SLOT_SIDES;
+    return this.memo(cs, slot, containerW ?? -1, () => {
+      const sides = ['top', 'right', 'bottom', 'left'];
+      return sides.map(side => {
+        const raw = cs.get(propPrefix + '-' + side);
+        if (raw === 'auto') return 0;
+        const v = this.resolveLen(cs, raw, containerW, undefined, 'x');
+        return v ?? 0;
+      });
     });
   }
 
   readMargins(cs: ComputedStyle, containerW: number | undefined) {
-    const raws = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'].map(p => cs.get(p));
-    const values = raws.map(r => {
-      if (r === 'auto') return 0;
-      return this.resolveLen(cs, r, containerW, undefined, 'x') ?? 0;
+    return this.memo(cs, SLOT_MARGIN, containerW ?? -1, () => {
+      const raws = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'].map(p => cs.get(p));
+      const values = raws.map(r => {
+        if (r === 'auto') return 0;
+        return this.resolveLen(cs, r, containerW, undefined, 'x') ?? 0;
+      });
+      return {
+        top: values[0], right: values[1], bottom: values[2], left: values[3],
+        topAuto: raws[0] === 'auto', rightAuto: raws[1] === 'auto',
+        bottomAuto: raws[2] === 'auto', leftAuto: raws[3] === 'auto',
+      };
     });
-    return {
-      top: values[0], right: values[1], bottom: values[2], left: values[3],
-      topAuto: raws[0] === 'auto', rightAuto: raws[1] === 'auto',
-      bottomAuto: raws[2] === 'auto', leftAuto: raws[3] === 'auto',
-    };
   }
 
   readBorders(cs: ComputedStyle, containerW: number | undefined): [BorderEdge, BorderEdge, BorderEdge, BorderEdge] {
-    const sides = ['top', 'right', 'bottom', 'left'];
-    return sides.map(side => {
-      const styleV = cs.get('border-' + side + '-style');
-      let width = this.resolveLen(cs, cs.get('border-' + side + '-width'), containerW, undefined, 'x') ?? 0;
-      if (styleV === 'none' || styleV === 'hidden') width = 0;
-      const colorV = cs.get('border-' + side + '-color');
-      const color = parseColor(colorV) ?? { r: 0, g: 0, b: 0, a: 1 };
-      if (color.kind === 'currentColor') {
-        const c = cs.color;
-        color.r = c.r; color.g = c.g; color.b = c.b; color.a = c.a;
-      }
-      return { width, style: styleV, color };
-    }) as [BorderEdge, BorderEdge, BorderEdge, BorderEdge];
-  }
-
-  readRadii(cs: ComputedStyle, boxW: number | undefined, boxH: number | undefined) {
-    const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
-    return corners.map(corner => {
-      const raw = cs.get('border-' + corner + '-radius');
-      let rx = this.resolveLen(cs, raw, boxW, undefined, 'x') ?? 0;
-      let ry = this.resolveLen(cs, raw, boxH, undefined, 'y') ?? rx;
-      return [rx, ry] as [number, number];
+    return this.memo(cs, SLOT_BORDER, containerW ?? -1, () => {
+      const sides = ['top', 'right', 'bottom', 'left'];
+      return sides.map(side => {
+        const styleV = cs.get('border-' + side + '-style');
+        let width = this.resolveLen(cs, cs.get('border-' + side + '-width'), containerW, undefined, 'x') ?? 0;
+        if (styleV === 'none' || styleV === 'hidden') width = 0;
+        const colorV = cs.get('border-' + side + '-color');
+        const color = parseColor(colorV) ?? { r: 0, g: 0, b: 0, a: 1 };
+        if ((color as any).kind === 'currentColor') {
+          const c = cs.color;
+          color.r = c.r; color.g = c.g; color.b = c.b; color.a = c.a;
+        }
+        return { width, style: styleV, color };
+      }) as [BorderEdge, BorderEdge, BorderEdge, BorderEdge];
     });
   }
 
-  /** Recalcula los radios de un box con su tamaño final (los porcentajes
-   * se resuelven contra el border-box según CSS Backgrounds §5.5). */
+  /**
+   * Radios: dependen de dos dimensiones, así que se guardan en un anillo con
+   * comparación exacta (sin hashes que puedan colisionar y dar radios falsos).
+   * El layout alterna entre (undefined, undefined) y el tamaño real del box.
+   */
+  readRadii(cs: ComputedStyle, boxW: number | undefined, boxH: number | undefined) {
+    const m = this.memoOf(cs);
+    const r = m.radii;
+    for (let i = 0; i < r.w.length; i++) {
+      if (r.w[i] === boxW && r.h[i] === boxH) return r.v[i] as Array<[number, number]>;
+    }
+    const w = Math.round(boxW ?? -1);
+    const h = Math.round(boxH ?? -1);
+    const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+    const value = corners.map(corner => {
+      const raw = cs.get('border-' + corner + '-radius');
+      if (raw === '0px' || raw === '0' || raw === '') return [0, 0] as [number, number];
+      const rx = this.resolveLen(cs, raw, boxW, undefined, 'x') ?? 0;
+      const ry = this.resolveLen(cs, raw, boxH, undefined, 'y') ?? rx;
+      return [rx, ry] as [number, number];
+    });
+    if (r.w.length >= 4) { r.w.shift(); r.h.shift(); r.v.shift(); }
+    r.w.push(boxW); r.h.push(boxH); r.v.push(value);
+    void w; void h;
+    return value;
+  }
+
   applyRadiiTo(box: Box) {
     if (!box.style) return;
     box.borderRadius = this.readRadii(box.style, box.width, box.height);
@@ -181,14 +249,23 @@ export class LayoutEngine {
 
   /** Los hijos inline de un contenedor flex/grid se blockifican
    * (CSS Flexbox §4 / CSS Grid §6). */
+  private blockifyCache = new WeakMap<ComputedStyle, ComputedStyle>();
+
   blockifyStyle(st: ComputedStyle, el: Element): ComputedStyle {
     if (st.display !== 'inline') return st;
+    // Se invoca en cada pasada de flex/grid para cada hijo inline. El estilo
+    // derivado solo cambia cuando cambia el original, así que se cachea por
+    // instancia de ComputedStyle (que la cascada recrea al recalcular).
+    const hit = this.blockifyCache.get(st);
+    if (hit) return hit;
     const longhands = new Map(st.longhands);
     longhands.set('display', 'block');
     const cs = new ComputedStyle(el, longhands, st.customProps);
     cs.parentFontSize = st.parentFontSize;
     cs.viewportRef = st.viewportRef;
     cs.rootFontSizeRef = st.rootFontSizeRef;
+    cs._blockified = true;
+    this.blockifyCache.set(st, cs);
     return cs;
   }
 
@@ -319,7 +396,12 @@ export class LayoutEngine {
     const flow = this.flowItemsOf(el);
     // Registrar hijos absolutos para la segunda fase
     if (flow.absolute.length > 0) {
+      // Sella la versión de layout: la limpieza de la pasada siguiente solo
+      // toca los elementos que realmente registraron absolutos (antes se
+      // recorría el documento completo para limpiarlos).
       (el as any)._absChildren = flow.absolute;
+      (el as any)._absLayoutVersion = this.layoutVersion;
+      this.absOwners.push(el);
     }
 
     let contentH: number;
@@ -614,7 +696,10 @@ export class LayoutEngine {
         }
         (child.element as any)._primaryBox = childBox;
         box.children.push(childBox);
-        cursorY = childY + childBox.marginBoxH;
+        // childY ya incluye el margen superior (colapsado con el anterior),
+        // así que el cursor avanza solo el border-box; el margen inferior queda
+        // pendiente para colapsar con el próximo hermano.
+        cursorY = childY + childBox.height;
         (box as any)._pendingMarginBottom = marginBottom;
       } else {
         // run inline como bloque anónimo
@@ -959,14 +1044,23 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   // Estilo → texto
   // -----------------------------------------------------------------------
+  private fontStyleCache = new WeakMap<ComputedStyle, { key: string; value: FontStyle }>();
+
   fontStyleOf(cs: ComputedStyle): FontStyle {
-    return {
+    // Se llama para cada fragmento de texto de cada pasada de layout; el objeto
+    // se reutiliza mientras el estilo no cambie (evita basura de GC).
+    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${cs.letterSpacingPx}|${cs.fontFamilyList.join(', ')}`;
+    const hit = this.fontStyleCache.get(cs);
+    if (hit && hit.key === key) return hit.value;
+    const value: FontStyle = {
       family: cs.fontFamilyList.join(', '),
       size: cs.fontSizePx,
       weight: cs.fontWeight,
       style: cs.fontStyle,
       letterSpacing: cs.letterSpacingPx,
     };
+    this.fontStyleCache.set(cs, { key, value });
+    return value;
   }
 
   whiteSpaceMode(cs: ComputedStyle): WhiteSpaceMode {
@@ -1221,21 +1315,30 @@ export class LayoutEngine {
   // Posicionamiento absoluto (segunda fase)
   // -----------------------------------------------------------------------
   private pendingAbsolutes: Array<{ el: Element; cs: ComputedStyle; staticX: number; staticY: number }> = [];
+  /** Elementos con absolutos registrados en la pasada en curso. */
+  private absOwners: Element[] = [];
+
+  /** Flex/grid registran absolutos directamente; deben anotarse igual. */
+  registerAbsOwner(el: Element) {
+    if (this.absOwners[this.absOwners.length - 1] !== el && !this.absOwners.includes(el)) {
+      this.absOwners.push(el);
+    }
+  }
 
   processPendingAbsolutes(rootBox: Box) {
-    // Recorrer el árbol DOM buscando _absChildren
-    const doc = this.document!;
-    const visit = (el: Element) => {
+    // Solo los elementos que registraron absolutos en ESTA pasada (antes se
+    // recorría el documento entero buscando _absChildren).
+    const owners = this.absOwners;
+    for (const el of owners) {
       const abs = (el as any)._absChildren as FlowAbsItem[] | undefined;
-      if (abs && abs.length > 0) {
-        for (const item of abs) {
-          this.layoutAbsolute(item.element, item.style, item.staticX, item.staticY);
-        }
+      if (!abs || abs.length === 0) continue;
+      for (const item of abs) {
+        this.layoutAbsolute(item.element, item.style, item.staticX, item.staticY);
       }
-      for (const child of el.children) visit(child);
-    };
-    // html y body pueden no estar en children() si son el root
-    if (doc.documentElement) visit(doc.documentElement);
+    }
+    // Ninguna entrada sobrevive a la pasada: si un elemento deja de tener
+    // absolutos, su registro se descarta.
+    for (const el of owners) (el as any)._absChildren = undefined;
     void rootBox;
   }
 

@@ -1,7 +1,7 @@
 // Pipeline de comparación visual: página objetivo en Chromium de referencia
 // vs el mismo documento renderizado por el motor Aurora (captura del canvas).
 // Métricas: píxeles diferentes, error absoluto medio, diferencias por regiones.
-import pw from 'playwright-core';
+import pw from './cdp.mjs';
 import { writeFileSync, mkdirSync } from 'fs';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
@@ -9,7 +9,6 @@ import path from 'path';
 import url from 'url';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
 const BASE = 'http://localhost:3000';
 const OUT = path.join(__dirname, 'comparisons');
 
@@ -19,7 +18,7 @@ const VIEWPORTS = [
 ];
 
 mkdirSync(OUT, { recursive: true });
-const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const results = [];
 
 for (const vp of VIEWPORTS) {
@@ -40,21 +39,11 @@ for (const vp of VIEWPORTS) {
   const engPage = await browser.newPage({ viewport: { width: vp.width + 420, height: vp.height + 120 }, deviceScaleFactor: 1 });
   const logs = [];
   engPage.on('pageerror', e => logs.push('PAGEERROR: ' + e.message.slice(0, 200)));
-  await engPage.goto(`${BASE}/?doc=/target/index.html%3Fstatic%3D1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await engPage.goto(`${BASE}/?doc=/target/index.html%3Fstatic%3D1&vw=${vp.width}&vh=${vp.height}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await engPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  // ajustar el viewport del motor si el caso no es el predeterminado
-  if (vp.width !== 1440) {
-    await engPage.evaluate(({ w, h }) => {
-      const canvas = document.querySelector('canvas');
-      const engine = window.__ENGINE__;
-      engine.setViewport(w, h);
-      canvas.width = Math.round(w * engine.dpr);
-      canvas.height = Math.round(h * engine.dpr);
-      canvas.style.width = w + 'px';
-      canvas.style.height = h + 'px';
-    }, { w: vp.width, h: vp.height });
-    await engPage.waitForTimeout(800);
-  }
+  // ajustar el viewport del motor al del caso (la UI expone el helper)
+  await engPage.evaluate(({ w, h }) => window.__auroraSetViewport(w, h), { w: vp.width, h: vp.height });
+  await engPage.waitForTimeout(900);
   // congelar animaciones del motor con el mismo mecanismo del documento
   await engPage.evaluate(() => {
     const e = window.__ENGINE__;

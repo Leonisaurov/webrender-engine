@@ -1,16 +1,23 @@
 # STATUS — Estado real del proyecto
 
-Última actualización: ronda de correcciones de fidelidad visual/funcional y
-optimización (feedback del usuario: animaciones en bucle, geometrías mal
-dibujadas, elementos que desbordan su contenedor).
+Última actualización: migración a HTML estático (sin Next/React), paridad con
+el motor anterior `WebRender` (que ya se eliminó) y suite de pruebas sobre CDP.
+
+## Stack actual
+- **Sin framework**: `index.html` + TypeScript puro (`src/ui/app.ts`,
+  `src/ui/app.css`). Build con esbuild (`scripts/build.mjs`), servidor estático
+  propio (`scripts/serve.mjs`). Sin Next.js, React, Tailwind ni Prisma.
+- **Pruebas**: cliente CDP propio (`tests/cdp.mjs`) sobre Chromium del sistema
+  (`/usr/bin/chromium-headless-shell`), sin Playwright.
 
 ## Métricas actuales (verificadas)
+- **Funciones portadas: 20/20** (`node tests/features.mjs`).
 - **Unitarias: 41/41** (`node tests/unit-tests.mjs`).
 - **Interacciones: 13/13** (`node tests/interactions.mjs`) — se recuperaron
   modal-abrir, Esc-cierra-modal y precios-anual (antes 11/13 con 2 fallos reales).
 - **Comparación visual** (`node tests/visual-compare.mjs`):
-  - desktop-1440: **9.94 %** de píxeles diferentes, MAE 17.6 (antes 29.7 % / 23.3).
-  - móvil-375: **13.33 %**, MAE 24.6 (antes 20.8 %).
+  - desktop-1440: **10.05 %** de píxeles diferentes, MAE 18.0.
+  - móvil-375: **13.45 %**, MAE 24.4.
 - **FPS con animaciones infinitas activas**: 40-41 (antes 4-7) gracias a las
   cachés de capas blur/sombras + tick sin recascada completa.
 
@@ -111,6 +118,7 @@ dibujadas, elementos que desbordan su contenedor).
    (verificado en aislado y en la secuencia completa: 13/13 estable).
 
 ## Próximos pasos
-- Dirty-rect/capas de composición para el bucle de paint.
+- Dirty-rect/capas de composición para el bucle de paint (60 fps).
 - Half-leading por item (line-height heredado por fragmento).
 - Probar con más documentos reales; tablas con bordes colapsados.
+- Cobertura de formularios: `FormData` desde `<fieldset disabled>`, `srcset`.

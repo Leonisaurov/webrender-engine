@@ -6,6 +6,9 @@ import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
 
+/** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
+let svgVersionSeq = 0;
+
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
@@ -158,7 +161,11 @@ export class ResourceLoader {
       if (/\.svg(\?|$)/i.test(url)) {
         jobs.push(
           this.loadSvgDocument(url).then((svgDoc) => {
-            if (svgDoc) (img as any)._svgDocument = svgDoc;
+            if (svgDoc) {
+              (img as any)._svgDocument = svgDoc;
+              // sella la versión: el pintor cachea el rasterizado del SVG
+              (img as any)._svgVersion = ++svgVersionSeq;
+            }
           }),
         );
       }

@@ -3,16 +3,22 @@
 ## Cómo se prueba el motor
 
 El motor necesita un entorno con canvas (medición de texto) y WebAssembly
-(QuickJS), por lo que todas las pruebas se ejecutan en **Chromium real**
-(Playwright, navegador en `~/.cache/ms-playwright`) contra el servidor de
-desarrollo en el puerto 3000. La página del renderizador expone
+(QuickJS), por lo que todas las pruebas se ejecutan en **Chromium real** contra
+el servidor de desarrollo en el puerto 3000. El cliente es propio
+(`tests/cdp.mjs`): lanza Chromium headless y habla el protocolo DevTools por
+WebSocket, sin Playwright. Se usa `/usr/bin/chromium-headless-shell` por
+defecto (o la ruta de `CHROMIUM_PATH`). La página del renderizador expone
 `window.__ENGINE__` (y helpers de parseo/eventos) para que los scripts de
 prueba manipulen y observen el motor.
+
+Para fijar el viewport del documento en las pruebas se pasa `?vw=1440&vh=900`
+en la URL del renderizador (o se llama a `window.__auroraSetViewport(w, h)`).
 
 ```bash
 node tests/unit-tests.mjs        # aserciones unitarias por módulo
 node tests/interactions.mjs      # flujos de usuario end-to-end sobre el canvas
 node tests/visual-compare.mjs    # comparación visual automatizada (diff/MAE/regiones)
+node tests/features.mjs          # paridad de las funciones portadas del motor anterior
 node tests/geometry-audit.mjs    # auditoría geométrica elemento a elemento vs Chromium
 node tests/animation-live.mjs    # ciclo de vida de animaciones + FPS en vivo
 node tests/check-fresh.mjs       # verificación de que el bundle servido es el último

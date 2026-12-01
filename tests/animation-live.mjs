@@ -1,11 +1,12 @@
 // Prueba de runtime de animaciones: fadeUp debe ejecutarse UNA vez (0 → 1 y
 // quedarse), blobFloat debe seguir en bucle, y el coste por frame debe bajar
 // (recascada solo cuando toca).
-import pw from 'playwright-core';
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
-const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+import pw from './cdp.mjs';
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1860, height: 1020 } });
-await page.goto('http://localhost:3000/?doc=/target/index.html', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.goto(`${BASE}/?doc=/target/index.html&vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 await page.waitForTimeout(300);
 

@@ -1,13 +1,14 @@
 // Pruebas de interacciones del motor sobre la página objetivo (Página B).
 // Clics ATÓMICOS: centro del elemento y dispatch en la misma evaluación,
 // para que un tick del reloj de la página no mueva el layout entre ambos.
-import pw from 'playwright-core';
+import pw from './cdp.mjs';
 
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
-const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => console.log('PAGEERROR:', String(e).slice(0, 150)));
-await page.goto('http://localhost:3000/?doc=/target/index.html', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.goto(`${BASE}/?doc=/target/index.html&vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 // esperar imágenes: mientras cargan el layout crece y los clics calculados
 // quedan desfasados (fuente de parpadeo en pruebas de interacción)

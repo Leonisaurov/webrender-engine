@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aurora — motor de renderizado propio</title>
+    <link rel="icon" href="favicon.svg" />
+    <link rel="stylesheet" href="assets/app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">A</div>
+          <div class="brand-text">
+            <strong>Aurora</strong>
+            <span>motor de renderizado propio</span>
+          </div>
+        </div>
+        <form id="load-form" class="load-form">
+          <input
+            id="document-url"
+            type="text"
+            value="/target/index.html"
+            spellcheck="false"
+            aria-label="URL del documento"
+            placeholder="URL del documento (p. ej. /target/index.html)"
+          />
+          <button type="submit" class="primary">Cargar</button>
+        </form>
+        <button id="reload-button" class="ghost">Recargar</button>
+        <label class="ghost file-button">
+          Archivo
+          <input id="file-input" type="file" accept=".html,.htm,text/html" hidden />
+        </label>
+        <button id="paste-button" class="ghost">Pegar</button>
+        <button id="inspect-button" class="ghost" aria-pressed="false">Inspeccionar</button>
+        <a class="ghost" id="reference-link" href="/target/index.html" target="_blank" rel="noopener">
+          Referencia ↗
+        </a>
+      </header>
+
+      <div class="subbar">
+        <span class="muted">Viewport</span>
+        <select id="viewport-preset" aria-label="Preset de viewport"></select>
+        <input id="viewport-width" type="number" min="200" step="1" aria-label="Ancho" />
+        <span class="muted">×</span>
+        <input id="viewport-height" type="number" min="200" step="1" aria-label="Alto" />
+        <span id="status" class="status">iniciando</span>
+      </div>
+
+      <main class="body">
+        <section id="stage" class="stage">
+          <div class="canvas-wrap">
+            <canvas id="document-canvas"></canvas>
+          </div>
+          <div id="stage-caption" class="stage-caption"></div>
+        </section>
+
+        <aside class="panel">
+          <div class="tabs" role="tablist">
+            <button role="tab" data-tab="console" aria-selected="true">Consola</button>
+            <button role="tab" data-tab="elements" aria-selected="false">Elementos</button>
+            <button role="tab" data-tab="styles" aria-selected="false">Estilos</button>
+            <button id="collapse-button" class="collapse" title="Ocultar panel" aria-label="Ocultar panel">▸</button>
+          </div>
+
+          <div class="tab-body" id="tab-console" role="tabpanel">
+            <div class="panel-toolbar">
+              <span id="console-count" class="muted">0 mensajes</span>
+              <button id="clear-console" class="link">limpiar</button>
+            </div>
+            <div id="console-output" class="console-output">
+              <div class="empty">Sin mensajes todavía.</div>
+            </div>
+          </div>
+
+          <div class="tab-body" id="tab-elements" role="tabpanel" hidden>
+            <div id="dom-tree" class="dom-tree">
+              <div class="empty">Cargando documento…</div>
+            </div>
+          </div>
+
+          <div class="tab-body" id="tab-styles" role="tabpanel" hidden>
+            <div id="styles-output" class="styles-output">
+              <div class="empty">Selecciona un elemento en la pestaña Elementos o con el modo Inspeccionar.</div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <div id="loading-layer" class="loading" hidden><div class="spinner"></div><p>Analizando documento…</p></div>
+    <div id="aria-live" class="sr-only" aria-live="polite"></div>
+
+    <script type="module" src="assets/app.js"></script>
+  </body>
+</html>

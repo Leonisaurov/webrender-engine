@@ -37,5 +37,20 @@ Simplifica pintura y hit-testing; el scroll se aplica como traslación al pintar
 soporte de colspan. `table-layout: fixed` se respeta si se declara.
 
 ## D8. Features deliberadamente fuera de alcance v1
-Flotantes (float), writing-mode vertical, grid por áreas nombradas, selectores :has(), Houdini,
-WebGL, Web Components (customElements). Documentados en COMPATIBILITY.md.
+Flotantes (float), writing-mode vertical, grid por áreas nombradas, Houdini, WebGL, Web
+Components (customElements). Documentados en COMPATIBILITY.md.
+
+## D9. Interfaz sin framework y pruebas por CDP
+La Página A pasó de React/Next a DOM nativo + TypeScript, empaquetado con esbuild y servido
+por un servidor estático propio. Menos dependencias y arranque más simple. Las pruebas
+hablan el protocolo DevTools directamente (`tests/cdp.mjs`) en vez de Playwright: el
+navegador del sistema arranca sin las librerías extra que pide el Chromium de Playwright.
+
+## D10. Funciones adoptadas del motor anterior
+`WebRender` (motor hermano) sirvió de referencia para completar la paridad: `:has()`,
+`FormData`, `URLSearchParams`, `toggleAttribute`, `replaceChildren`,
+`insertAdjacentElement`, `getRootNode`/`isConnected`, `document.write`, `createEvent`,
+`reset()` de formularios y las pseudoclases `:focus-within`, `:modal`, `:defined`,
+`:user-invalid`. La diferencia principal: allí el guest es un bootstrap de JS con un puente
+por IDs; aquí los bindings se construyen desde el host con QuickJS. `FormData` se define
+como clase dentro del runtime para que `new` e `instanceof` funcionen.

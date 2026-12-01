@@ -44,11 +44,14 @@ arranca el reloj). El renderizador acepta `/?doc=<ruta>` para cargar otro docume
 node tests/unit-tests.mjs      # 41 aserciones del motor en Chromium real
 node tests/interactions.mjs    # 13 flujos interactivos end-to-end
 node tests/visual-compare.mjs  # comparación visual referencia vs motor (pixelmatch)
+node tests/features.mjs        # paridad de funciones portadas (:has(), FormData…)
 ```
 
-Requisitos: servidor en el puerto 3000 y Chromium de Playwright en
-`~/.cache/ms-playwright`. Los informes quedan en `tests/unit-results.json`,
-`tests/interaction-results.json` y `tests/comparisons/` (capturas + diff + report.json).
+Requisitos: servidor en el puerto 3000 y un Chromium local (por defecto
+`/usr/bin/chromium-headless-shell`; se puede fijar con `CHROMIUM_PATH`). Las
+pruebas hablan CDP directamente (`tests/cdp.mjs`), sin Playwright. Los informes
+quedan en `tests/unit-results.json`, `tests/interaction-results.json`,
+`tests/feature-results.json` y `tests/comparisons/` (capturas + diff + report.json).
 
 ## Estructura
 
@@ -71,7 +74,7 @@ src/engine/            el motor (sin dependencias de React)
   engine.ts            orquestador (scheduler, scroll, foco, media queries)
 public/target/         el documento objetivo (index.html, styles.css, app.js, img, fonts)
 public/engine-wasm/    quickjs.wasm
-src/app/page.tsx       la interfaz del renderizador (Página A)
+index.html + src/ui/   la interfaz del renderizador (Página A, sin framework)
 tests/                 pruebas + comparación visual
 ```
 

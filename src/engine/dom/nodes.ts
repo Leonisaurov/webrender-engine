@@ -42,6 +42,8 @@ export class DomNode {
   nodeType: number;
   parentNode: DomNode | null = null;
   childNodes: DomNode[] = [];
+  /** Caché de hijos elemento (se invalida en mutaciones del árbol). */
+  _elChildren: Element[] | null = null;
   ownerDocument: Document | null = null;
   uid = nextUid();
 
@@ -96,6 +98,7 @@ export class DomNode {
     } else {
       this.childNodes.push(node);
     }
+    this._elChildren = null;
     this._invalidateSubtree(node);
     return node;
   }
@@ -103,6 +106,7 @@ export class DomNode {
     const i = this.indexOfChild(child);
     if (i < 0) throw new Error('NotFoundError: el nodo no es hijo de este nodo');
     this.childNodes.splice(i, 1);
+    this._elChildren = null;
     child.parentNode = null;
     this._invalidateSubtree(child);
     return child;
@@ -278,6 +282,11 @@ export class DocumentFragment extends DomNode {
 // ---------------------------------------------------------------------------
 // classList
 // ---------------------------------------------------------------------------
+/** Atributos que siempre pueden cambiar el resultado de la cascada. */
+const CASCADE_ATTRS = new Set(['id', 'class', 'style', 'hidden', 'type', 'disabled', 'checked',
+  'readonly', 'required', 'selected', 'multiple', 'open', 'value', 'width', 'height', 'align',
+  'bgcolor', 'color', 'size', 'border', 'cellpadding', 'cellspacing', 'valign', 'nowrap']);
+
 export class ClassList {
   private _set: Set<string> = new Set();
   owner: Element;
@@ -333,7 +342,7 @@ export class ClassList {
     const attrs = (this.owner as any)._attrs as Map<string, string>;
     if (serialized) attrs.set('class', serialized);
     else attrs.delete('class');
-    this.owner._onAttrsChanged();
+    this.owner._onAttrsChanged('class');
   }
 }
 
@@ -389,7 +398,7 @@ export class Element extends DomNode {
     if (norm === 'style' && this.style) {
       try { (this.style as any).cssText = String(value); } catch { /* decl inválida */ }
     }
-    this._onAttrsChanged();
+    this._onAttrsChanged(norm);
   }
   setAttributeNS(_ns: string, name: string, value: string): void { this.setAttribute(name, value); }
   removeAttribute(name: string): void {
@@ -398,9 +407,17 @@ export class Element extends DomNode {
     if (norm === 'style' && this.style) {
       try { (this.style as any).cssText = ''; } catch { /* noop */ }
     }
-    this._onAttrsChanged();
+    this._onAttrsChanged(norm);
   }
   hasAttribute(name: string): boolean { return this._attrs.has(name.toLowerCase()); }
+  /** toggleAttribute(name, force?) — alterna el atributo; devuelve su presencia final. */
+  toggleAttribute(name: string, force?: boolean): boolean {
+    const present = this.hasAttribute(name);
+    const next = force === undefined ? !present : !!force;
+    if (next && !present) this.setAttribute(name, '');
+    else if (!next && present) this.removeAttribute(name);
+    return next;
+  }
   hasAttributes(): boolean { return this._attrs.size > 0; }
   getAttributeNames(): string[] { return [...this._attrs.keys()]; }
   get attributes(): { length: number; getNamedItem: (n: string) => { name: string; value: string } | null } {
@@ -438,7 +455,7 @@ export class Element extends DomNode {
     return proxy;
   }
 
-  _onAttrsChanged(): void {
+  _onAttrsChanged(name?: string): void {
     // classList debe reflejar el atributo class (parse externo o setAttribute)
     const cls = this._attrs.get('class');
     const current = this.classList.value;
@@ -446,6 +463,16 @@ export class Element extends DomNode {
       // re-sincronizar el set interno sin reescribir el atributo
       (this.classList as any)._set.clear();
       if (cls) for (const t of cls.split(/\s+/)) if (t) (this.classList as any)._set.add(t);
+    }
+    // Muchos atributos no participan en la cascada (href, src, alt, data-*,
+    // aria-*, title…). Con un selector de atributo [attr] sí pueden hacerlo, así
+    // que solo se evita la recascada cuando NINGUNA regla usa ese atributo.
+    // `hidden` es especial: la hoja del UA lo oculta siempre.
+    if (name && !CASCADE_ATTRS.has(name) && name !== 'hidden' && name !== 'style' && name !== 'class') {
+      if (!this._engine || !(this._engine as any).usesAttributeSelector?.(name)) {
+        // Solo se re-sincroniza el valor; el cálculo queda intacto.
+        return;
+      }
     }
     // recascada acotada: este subárbol + hermanos (`.a + .b` puede cambiar)
     this._computedStyle = undefined;
@@ -474,7 +501,16 @@ export class Element extends DomNode {
   }
 
   // --- Estructura de elementos ---
-  get children(): Element[] { return this.childNodes.filter(n => n.nodeType === ELEMENT_NODE) as Element[]; }
+  get children(): Element[] {
+    // Se consulta en cada recorrido de layout, pintado y eventos; filtrar
+    // childNodes una y otra vez creaba arrays nuevos constantemente.
+    let c = this._elChildren;
+    if (!c) {
+      c = this.childNodes.filter(n => n.nodeType === ELEMENT_NODE) as Element[];
+      this._elChildren = c;
+    }
+    return c;
+  }
   get firstElementChild(): Element | null { return this.children[0] ?? null; }
   get lastElementChild(): Element | null { const c = this.children; return c[c.length - 1] ?? null; }
   get childElementCount(): number { return this.children.length; }
@@ -584,6 +620,20 @@ export class Element extends DomNode {
     return p;
   }
 
+  /** reset() — restaura los campos del formulario a sus valores iniciales.
+   * Se guardan los valores de atributo (o vacío) como estado inicial. */
+  reset(): void {
+    const fields = this.tagName === 'form'
+      ? this.querySelectorAll('input,select,textarea')
+      : [this];
+    for (const field of fields) {
+      field._value = field.getAttribute('value') ?? '';
+      field._state.checked = field.hasAttribute('checked');
+      field._onAttrsChanged?.();
+    }
+    this._engine?.invalidate('style');
+  }
+
   // --- Selección y coincidencia (delegado al matcher CSS) ---
   matches(selector: string): boolean {
     return matchesSelector(this, selector);
@@ -651,6 +701,35 @@ export class Element extends DomNode {
   replaceWith(...nodes: (DomNode | string)[]): void {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
     this.remove();
+  }
+  /** replaceChildren(...nodes) — vacía el nodo y añade los nuevos hijos. */
+  replaceChildren(...nodes: (DomNode | string)[]): void {
+    while (this.firstChild) this.removeChild(this.firstChild);
+    this.append(...nodes);
+  }
+  /** insertAdjacentElement(pos, el) — inserta un nodo respecto a este. */
+  insertAdjacentElement(
+    position: 'beforebegin' | 'afterbegin' | 'beforeend' | 'afterend',
+    element: DomNode,
+  ): DomNode | null {
+    switch (position) {
+      case 'beforebegin': this.parentNode?.insertBefore(element, this); break;
+      case 'afterbegin': this.insertBefore(element, this.firstChild); break;
+      case 'beforeend': this.appendChild(element); break;
+      case 'afterend': this.parentNode?.insertBefore(element, this.nextSibling); break;
+      default: return null;
+    }
+    return element;
+  }
+  /** getRootNode() — raíz del árbol (documento o fragmento). */
+  getRootNode(): DomNode {
+    let root: DomNode = this;
+    while (root.parentNode) root = root.parentNode;
+    return root;
+  }
+  /** isConnected — el nodo pertenece al documento. */
+  get isConnected(): boolean {
+    return this.getRootNode().nodeType === DOCUMENT_NODE;
   }
 
   focus(_options?: any): void { this._engine?.requestFocus(this); }

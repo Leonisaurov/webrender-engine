@@ -38,13 +38,15 @@ selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
 
 ## Selectores
 ✅ Tipo/universal · ✅ .clase #id · ✅ Atributos = ^= $= *= ~= |= · ✅
-Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :checked
-:disabled :enabled :valid :invalid :required :optional :read-only
-:read-write :placeholder-shown :empty :root :link · ✅ :first/last/only-child ·
-✅ :first/last/only-of-type · ✅ :nth-child/last-child/of-type/last-of-type
-(an+b, odd, even) · ✅ :not() (lista) · ✅ :is()/:where() · ✅ ::before
-::after (content texto/attr) · 🟡 ::first-letter (solo en cascada simple) ·
-❌ ::selection ::marker ::backdrop · ❌ :has() · ❌ :lang/:dir · ❌ namespaces
+Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
+:checked :disabled :enabled :valid :invalid :user-invalid :required :optional
+:read-only :read-write :placeholder-shown :empty :root :scope :link :any-link
+:target :defined :modal · ✅ :first/last/only-child · ✅ :first/last/only-of-type
+· ✅ :nth-child/last-child/of-type/last-of-type (an+b, odd, even) · ✅ :not()
+(lista) · ✅ :is()/:where() · ✅ :has() (descendiente, >, +, ~ y listas, con
+recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr) ·
+🟡 ::first-letter (solo en cascada simple) · ❌ ::selection ::marker ::backdrop ·
+🟡 :lang/:dir (declarados, sin efecto) · ❌ namespaces
 
 ## Cascada y valores
 ✅ Origen UA/autor/inline · ✅ Importancia · ✅ Especificidad (a,b,c con :not/:is)
@@ -125,6 +127,9 @@ Proxy, JSON, Math, RegExp) · ✅ document/window/location/navigator/console ·
 getComputedStyle (lectura) · ✅ matchMedia (estático) · ✅ getBoundingClientRect
 · ✅ innerHTML/textContent/classList/style (camelCase + setProperty) · ✅
 dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (memoria)
+· ✅ FormData (append/set/get/getAll/has/delete/entries/keys/values/forEach y
+constructor desde <form>) y URLSearchParams · ✅ document.write/writeln ·
+✅ createEvent · ✅ propiedades booleanas del DOM como true/false
 · ✅ Límites: memoria, stack, tiempo por tarea; errores aislados a la consola ·
 ❌ fetch/XHR/WebSocket · ❌ Módulos ES con imports · ❌ Workers · ❌
 localStorage persistente

@@ -1,0 +1,16 @@
+{
+  "treeVisible": true,
+  "consoleVisible": true,
+  "vpChanged": true,
+  "inspectOn": true,
+  "canvasOk": {
+    "w": 1440,
+    "h": 900,
+    "sample": [
+      10,
+      24,
+      35
+    ]
+  },
+  "problems": []
+}

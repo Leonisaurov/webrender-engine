@@ -1,11 +1,10 @@
 // Prueba de páginas reales famosas: carga cada página en el motor y en
 // Chromium de referencia, mide errores de consola, sanity de geometría y
 // diferencia de píxeles. Informe: tests/comparisons/external-sites.json
-import pw from 'playwright-core';
+import pw from './cdp.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
-const BASE = 'http://localhost:3000';
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const SITES = process.env.SITES
   ? process.env.SITES.split(',')
   : ['example', 'cern', 'hn', 'wiki'];
@@ -18,7 +17,7 @@ async function withPage(browser, fn) {
   try { return await fn(page); } finally { await page.close(); }
 }
 
-const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const report = [];
 
 for (const site of SITES) {
@@ -27,7 +26,7 @@ for (const site of SITES) {
   // ---- motor ----
   entry.engine = await withPage(browser, async (page) => {
     const errors = [];
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 160)); });
+    page.on('console', (m) => { if (m.type === 'error') errors.push(m.text.slice(0, 160)); });
     await page.goto(`${BASE}/?doc=/target-sites/${site}.html`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     const ok = await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 20000 })
       .then(() => true).catch(() => false);

@@ -153,9 +153,9 @@ InputController (ratón/teclado/rueda) ──► Event system ──► ScriptRu
   queries, consola, API de inspección (serializeDom, getComputedStyleInfo) y
   eventos para la UI.
 
-## La Página A (src/app/page.tsx)
+## La Página A (index.html + src/ui/app.ts)
 
-Cliente React que instancia el motor sobre un canvas, con: barra de URL +
+Cliente sin framework (DOM nativo) que instancia el motor sobre un canvas, con: barra de URL +
 carga por archivo/portapapeles + recarga, presets y tamaño manual de viewport,
 modo inspección (el clic selecciona el nodo), panel de Consola (por niveles y
 con fuente página/motor), árbol de Elementos con geometría por caja, panel de

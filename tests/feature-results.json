@@ -1,0 +1,108 @@
+{
+  "fecha": "2026-12-01T03:34:27.537Z",
+  "total": 20,
+  "passed": 20,
+  "casos": [
+    {
+      "name": ":has(> p) coincide con el padre directo",
+      "ok": true,
+      "info": "{\"hasDirect\":1,\"hasAny\":1,\"hasNone\":0,\"hasList\":2,\"hasSibling\":1}"
+    },
+    {
+      "name": ":has(span) encuentra descendientes",
+      "ok": true,
+      "info": "{\"hasDirect\":1,\"hasAny\":1,\"hasNone\":0,\"hasList\":2,\"hasSibling\":1}"
+    },
+    {
+      "name": ":has() no da falsos positivos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": ":has() acepta lista de selectores",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": ":has(+ section) con hermano adyacente",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": ":focus-within responde al campo enfocado",
+      "ok": true,
+      "info": "foco=null"
+    },
+    {
+      "name": "toggleAttribute alterna y respeta force",
+      "ok": true,
+      "info": "{\"toggleOn\":true,\"toggleOff\":false,\"forcedOn\":true,\"forcedAgain\":true,\"kids\":2,\"text\":\"uno<b>dos</b>\",\"firstIsEm\":true,\"rootIsDocument\":true,\"connected\":true,\"detachedConnected\":false,\"afterRemove\":false}"
+    },
+    {
+      "name": "replaceChildren sustituye el contenido",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "insertAdjacentElement inserta en la posición",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "getRootNode devuelve el documento",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "isConnected distingue nodos sueltos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "document.write inserta marcado",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "createEvent devuelve un evento usable",
+      "ok": true,
+      "info": "{\"found\":true,\"ev\":\"custom\",\"ev2\":\"function\"}"
+    },
+    {
+      "name": "FormData append/get/getAll/has",
+      "ok": true,
+      "info": "[\"1\",[\"1\",\"2\"],true,false]"
+    },
+    {
+      "name": "FormData set reemplaza el valor",
+      "ok": true,
+      "info": "[\"9\"]"
+    },
+    {
+      "name": "FormData entries/keys",
+      "ok": true,
+      "info": "[[\"a\",\"9\"],[\"b\",\"3\"]] / [\"a\",\"b\"]"
+    },
+    {
+      "name": "FormData delete",
+      "ok": true,
+      "info": "false"
+    },
+    {
+      "name": "FormData desde <form> respeta checkbox y omite submit",
+      "ok": true,
+      "info": "[\"Ada\",\"si\",false,false]"
+    },
+    {
+      "name": "URLSearchParams codifica y lee",
+      "ok": true,
+      "info": "[\"hola mundo\",\"a=1&b=hola%20mundo\"]"
+    },
+    {
+      "name": "form.reset() restaura valores iniciales",
+      "ok": true,
+      "info": "[\"inicial\",true]"
+    }
+  ],
+  "erroresPagina": []
+}

@@ -40,6 +40,21 @@ interface PaintedRun {
   y: number;   // baseline
 }
 
+interface TextPaintInfo {
+  font: string;
+  fill: string;
+  letterSpacing: number | null;
+  clipText: boolean;
+  bgImages: any[];
+  hasShadow: boolean;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowX: number;
+  shadowY: number;
+  fontSize: number;
+  decoration: string;
+}
+
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private imageResolver: (url: string) => HTMLImageElement | null;
@@ -51,7 +66,16 @@ export class PaintEngine {
   private blurLayerCache = new Map<string, HTMLCanvasElement>();
   /** caché de sombras exteriores (offscreen) — key uid|w|h|shadows|ver */
   private shadowCache = new Map<string, HTMLCanvasElement>();
+  /**
+   * Caché de rasterizado de SVG externos (<img src="x.svg">). Rasterizar un
+   * SVG con el renderizador propio cuesta decenas de ms y el contenido no
+   * cambia entre frames; solo depende del tamaño en px, el dpr y el árbol.
+   * Con animaciones activas esto era el mayor coste de pintado.
+   */
+  private svgRasterCache = new Map<string, { canvas: HTMLCanvasElement; w: number; h: number }>();
   private paintVersion = 0;
+  /** fondos estáticos (color + gradientes) rasterizados una vez */
+  private backgroundCache = new Map<string, HTMLCanvasElement>();
   probeHits: string[] = [];
 
   constructor(ctx: CanvasRenderingContext2D, imageResolver: (url: string) => HTMLImageElement | null) {
@@ -424,10 +448,12 @@ export class PaintEngine {
         // caché de sombras: la silueta no cambia frame a frame para elementos
         // estáticos (las animaciones de transform son paint-only)
         const shKey = shadows.map(sh => `${sh.x},${sh.y},${sh.blur},${sh.spread},${colorToCss(sh.color)}`).join(';');
-        // clave por versión de estilo del PROPIO elemento: otras cascadas (p. ej.
-        // un textContent lejano) no invalidan esta silueta
-        const elVer = (box.element as any)?._styleVersion ?? 0;
-        const cacheKey = `${box.element?.uid ?? 0}|${w}|${h}|${shKey}|${elVer}`;
+        // Clave por CONTENIDO (silueta + sombras), no por versión de estilo:
+        // `_styleVersion` sube en cada recascada aunque el elemento no cambie,
+        // y eso reconstruía estas capas (~570 ms) cada segundo. Los radios
+        // entran en la clave por si se animan.
+        const radiiKey = box.borderRadius.map(r => r[0]).join(',');
+        const cacheKey = `${box.element?.uid ?? 0}|${Math.round(w)}x${Math.round(h)}|${radiiKey}|${shKey}`;
         let off = this.shadowCache.get(cacheKey);
         if (!off) {
         off = document.createElement('canvas');
@@ -501,9 +527,13 @@ export class PaintEngine {
         // versión de estilo del elemento + huella del fondo pintado (color,
         // nº capas, radios) para que cambios de tema/fondo la invaliden.
         const elVer = (box.element as any)?._styleVersion ?? 0;
+        void elVer;
         const imgs = cs.backgroundImages ?? [];
         const bgFp = `${colorToCss(cs.backgroundColor)}|${imgs.length}|${imgs.map(i => (i as any).type ?? (i as any).url ?? '').join('.')}`;
-        const cacheKey = `${box.element?.uid ?? 0}|${ow}|${oh}|${blurPx}|${elVer}|${bgFp}`;
+        // Igual que las sombras: la clave describe el CONTENIDO pintado (tamaño,
+        // radio, blur y huella del fondo), no la versión de estilo global.
+        const radiiFp = box.borderRadius.map(r => r[0]).join(',');
+        const cacheKey = `${box.element?.uid ?? 0}|${ow}x${oh}|${blurPx}|${radiiFp}|${bgFp}`;
         let off = this.blurLayerCache.get(cacheKey);
         if (!off) {
           off = document.createElement('canvas');
@@ -547,29 +577,86 @@ export class PaintEngine {
         ctx.drawImage(off, bgArea.clipX - pad, bgArea.clipY - pad, ow, oh);
       }
     } else if (hasBg) {
-      ctx.save();
-      ctx.beginPath();
-      roundedRectFull(ctx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
-      ctx.clip();
-      if (cs.backgroundColor.a > 0) {
-        ctx.fillStyle = colorToCss(cs.backgroundColor);
-        ctx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
-      }
-      // imágenes de fondo por capa (gradientes/urls) con size/repeat/position propios
       const images = cs.backgroundImages ?? [];
       const sizes = cs.backgroundSizeList;
       const repeats = cs.backgroundRepeatList;
-      for (let i = images.length - 1; i >= 0; i--) {
-        const image = images[i];
-        const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
-        const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
-        this.paintBackgroundLayer(box, image, bgArea, layerSize, layerRepeat, ctx);
+      // Un degradado se reconstruye en canvas en cada frame (y es de lo más
+      // caro del pintado: botones, heros). Si el fondo es estático, se
+      // rasteriza una vez en un canvas propio y se compone con drawImage.
+      const canCache = !box.style.get('transform')?.match(/matrix\((?!1, 0, 0, 1)/) && bgArea.clipW > 0 && bgArea.clipH > 0;
+      const bgKey = canCache ? this.backgroundCacheKey(box, cs, bgArea, rtl, rtr, rbr, rbl, images, sizes, repeats) : '';
+      if (bgKey) {
+        let off = this.backgroundCache.get(bgKey);
+        if (!off) {
+          off = document.createElement('canvas');
+          const dpr = pctx.opts.dpr;
+          off.width = Math.max(1, Math.round(bgArea.clipW * dpr));
+          off.height = Math.max(1, Math.round(bgArea.clipH * dpr));
+          const octx = off.getContext('2d')!;
+          octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          octx.translate(-bgArea.clipX, -bgArea.clipY);
+          octx.beginPath();
+          roundedRectFull(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
+          octx.clip();
+          if (cs.backgroundColor.a > 0) {
+            octx.fillStyle = colorToCss(cs.backgroundColor);
+            octx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+          }
+          for (let i = images.length - 1; i >= 0; i--) {
+            const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
+            const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
+            this.paintBackgroundLayer(box, images[i], bgArea, layerSize, layerRepeat, octx);
+          }
+          this.backgroundCache.set(bgKey, off);
+          if (this.backgroundCache.size > 64) {
+            const first = this.backgroundCache.keys().next().value;
+            if (first !== undefined) this.backgroundCache.delete(first);
+          }
+        }
+        ctx.drawImage(off, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+      } else {
+        ctx.save();
+        ctx.beginPath();
+        roundedRectFull(ctx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
+        ctx.clip();
+        if (cs.backgroundColor.a > 0) {
+          ctx.fillStyle = colorToCss(cs.backgroundColor);
+          ctx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+        }
+        // imágenes de fondo por capa (gradientes/urls) con size/repeat/position propios
+        for (let i = images.length - 1; i >= 0; i--) {
+          const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
+          const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
+          this.paintBackgroundLayer(box, images[i], bgArea, layerSize, layerRepeat, ctx);
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     // borde
     this.paintBorders(box, pctx);
+  }
+
+  /**
+   * Clave de caché del fondo: describe el CONTENIDO pintado (color, capas,
+   * tamaños, repeticiones, geometría y radios). Devuelve '' si hay algo que
+   * puede cambiar cada frame (imágenes url no cargadas, gradientes animados).
+   */
+  private backgroundCacheKey(box: Box, cs: ComputedStyle, area: { clipX: number; clipY: number; clipW: number; clipH: number },
+    rtl: number, rtr: number, rbr: number, rbl: number,
+    images: any[], sizes: string[], repeats: string[]): string {
+    let fp = colorToCss(cs.backgroundColor);
+    for (const img of images) {
+      if (!img || img.type === 'url') {
+        fp += '|url:' + ((img && img.url) || '');
+        continue;
+      }
+      const stops = (img.stops ?? []).map((s: any) => `${colorToCss(s.color)}@${s.pos}`).join(',');
+      if (img.type === 'linear') fp += `|lin:${img.angle}:${stops}`;
+      else if (img.type === 'radial') fp += `|rad:${img.shape}:${img.size}:${img.posX}:${img.posY}:${stops}`;
+      else fp += '|?';
+    }
+    return `${box.element?.uid ?? 0}|${Math.round(area.clipX)},${Math.round(area.clipY)},${Math.round(area.clipW)},${Math.round(area.clipH)}|${rtl},${rtr},${rbr},${rbl}|${sizes.join(',')}|${repeats.join(',')}|${fp}`;
   }
 
   /**
@@ -755,8 +842,22 @@ export class PaintEngine {
   // -----------------------------------------------------------------------
   private paintOwnInlineContent(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
-    // fragmentos de texto del propio box
+    // Culling de texto: el documento objetivo mide ~7600 px y solo ~900 son
+    // visibles; pintar los fragmentos de fuera costaba varios ms por frame.
+    const sx = pctx.opts.scrollX, sy = pctx.opts.scrollY;
+    const vw = pctx.opts.viewportWidth, vh = pctx.opts.viewportHeight;
+    const fixed = box.style.position === 'fixed';
+    const offsetY = fixed ? 0 : sy;
+    const h = box.height || 0;
+    // Un box cuyo rango vertical no toca la ventana no tiene fragmentos visibles
+    const boxVisible = box.y + h + offsetY >= -4 && box.y + offsetY <= vh + 4;
+    void sx; void vw;
     for (const frag of box.fragments) {
+      if (!boxVisible) {
+        const fy = frag.y + offsetY;
+        const fh = (frag.element?._computedStyle?.fontSizePx as number|undefined) || box.style.fontSizePx;
+        if (fy + fh < -4 || fy - fh * 2 > vh + 4) continue;
+      }
       this.paintFragment(frag, pctx);
     }
     // marcador de lista
@@ -882,67 +983,98 @@ export class PaintEngine {
     ctx.restore();
   }
 
+  /**
+   * Estado de pintado de texto por ComputedStyle. Construir la cadena de
+   * fuente, parsear colores y leer `background-clip`/`text-shadow` por cada
+   * fragmento de cada frame costaba ~2 ms de JS por pintado; con 128
+   * fragmentos por frame eso se repetía sin cambios.
+   */
+  private textPaintCache = new WeakMap<ComputedStyle, TextPaintInfo>();
+
+  private textPaintInfo(cs: ComputedStyle, frag: InlineFragment): TextPaintInfo {
+    const cached = this.textPaintCache.get(cs);
+    const ls = frag.letterSpacing;
+    if (cached && cached.letterSpacing === ls) return cached;
+    const shadows = cs.textShadowList;
+    const info: TextPaintInfo = {
+      font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${frag.font}`,
+      fill: colorToCss(cs.color),
+      letterSpacing: ls,
+      clipText: cs.get('background-clip') === 'text' || cs.get('-webkit-background-clip') === 'text',
+      bgImages: cs.backgroundImages ?? [],
+      hasShadow: shadows.length > 0,
+      shadowColor: shadows.length > 0 ? colorToCss(shadows[0].color) : '',
+      shadowBlur: shadows.length > 0 ? shadows[0].blur : 0,
+      shadowX: shadows.length > 0 ? shadows[0].x : 0,
+      shadowY: shadows.length > 0 ? shadows[0].y : 0,
+      fontSize: cs.fontSizePx,
+      decoration: frag.decoration,
+    };
+    this.textPaintCache.set(cs, info);
+    return info;
+  }
+
   private paintFragment(frag: InlineFragment, pctx: PaintCtx) {
     if ((window as any).__noText) return;
     const ctx = pctx.ctx;
     const el = frag.element;
     const cs = el._computedStyle as ComputedStyle;
-    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${frag.font}`;
-    ctx.save();
-    ctx.font = font;
-    // background-clip: text (p.ej. texto con gradiente)
-    const clipText = cs.get('background-clip') === 'text' || cs.get('-webkit-background-clip') === 'text';
-    const bgImages = cs.backgroundImages ?? [];
-    if (clipText && bgImages.length > 0 && (cs.color as any).a === 0) {
-      const first = bgImages[0];
+    const info = this.textPaintInfo(cs, frag);
+    // Sin save/restore por fragmento: solo se tocan font, fillStyle,
+    // letterSpacing y shadow*, y todos se fijan o se restauran explícitamente.
+    ctx.font = info.font;
+    const gradientText = info.clipText && info.bgImages.length > 0 && (cs.color as any).a === 0;
+    if (gradientText) {
+      const first = info.bgImages[0];
       let fill: string | CanvasGradient | null = null;
       if (first.type === 'linear') {
-        fill = this.createLinearGradient(ctx, first as any, frag.x, frag.y - cs.fontSizePx, frag.width, cs.fontSizePx * 1.2) as any;
+        fill = this.createLinearGradient(ctx, first as any, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2) as any;
       } else if (first.type === 'radial') {
-        fill = this.createRadialGradient(ctx, first as any, frag.x, frag.y - cs.fontSizePx, frag.width, cs.fontSizePx * 1.2) as any;
+        fill = this.createRadialGradient(ctx, first as any, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2) as any;
       } else {
         const img = this.imageResolver((first as any).url);
-        if (img && img.complete) fill = colorToCss(cs.color);
+        if (img && img.complete) fill = info.fill;
       }
-      ctx.fillStyle = (fill as any) ?? colorToCss(cs.color);
+      ctx.fillStyle = (fill as any) ?? info.fill;
     } else {
-      ctx.fillStyle = colorToCss(cs.color);
+      ctx.fillStyle = info.fill;
     }
-    if (frag.letterSpacing !== null && 'letterSpacing' in ctx) {
-      (ctx as any).letterSpacing = `${frag.letterSpacing}px`;
+    if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
+      (ctx as any).letterSpacing = `${info.letterSpacing}px`;
     }
     ctx.fillText(frag.text, frag.x, frag.y);
-    if (frag.letterSpacing !== null && 'letterSpacing' in ctx) {
+    if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
       (ctx as any).letterSpacing = '0px';
     }
     // decoraciones
-    if (frag.decoration && frag.decoration !== 'none') {
-      const fm = fontMetrics({ family: frag.font, size: cs.fontSizePx, weight: cs.fontWeight, style: cs.fontStyle, letterSpacing: frag.letterSpacing });
-      const deco = frag.decoration;
+    if (info.decoration && info.decoration !== 'none') {
+      const fm = fontMetrics({ family: frag.font, size: info.fontSize, weight: cs.fontWeight, style: cs.fontStyle, letterSpacing: info.letterSpacing });
+      const deco = info.decoration;
       const startY = frag.y;
       if (deco.includes('underline')) {
-        ctx.fillStyle = colorToCss(cs.color);
-        ctx.fillRect(frag.x, startY + fm.descent - 1, frag.width, Math.max(1, cs.fontSizePx / 16));
+        ctx.fillStyle = info.fill;
+        ctx.fillRect(frag.x, startY + fm.descent - 1, frag.width, Math.max(1, info.fontSize / 16));
       }
       if (deco.includes('line-through')) {
-        ctx.fillStyle = colorToCss(cs.color);
-        ctx.fillRect(frag.x, startY - cs.fontSizePx * 0.28, frag.width, Math.max(1, cs.fontSizePx / 16));
+        ctx.fillStyle = info.fill;
+        ctx.fillRect(frag.x, startY - info.fontSize * 0.28, frag.width, Math.max(1, info.fontSize / 16));
       }
     }
     // text-shadow
-    const shadows = cs.textShadowList;
-    if (shadows.length > 0) {
-      // repintar con sombra: pintar primero la sombra (aprox)
-      ctx.shadowColor = colorToCss(shadows[0].color);
-      ctx.shadowBlur = shadows[0].blur;
-      ctx.shadowOffsetX = shadows[0].x;
-      ctx.shadowOffsetY = shadows[0].y;
-      ctx.fillStyle = colorToCss(cs.color);
+    if (info.hasShadow) {
+      ctx.shadowColor = info.shadowColor;
+      ctx.shadowBlur = info.shadowBlur;
+      ctx.shadowOffsetX = info.shadowX;
+      ctx.shadowOffsetY = info.shadowY;
+      ctx.fillStyle = info.fill;
       ctx.fillText(frag.text, frag.x, frag.y);
+      // el estado de sombra SÍ persiste en el contexto: deshacerlo aquí
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
     }
-    ctx.restore();
     this.stats.runs++;
-    // registrar run para el sistema de eventos (hit testing de texto)
   }
 
   // -----------------------------------------------------------------------
@@ -967,6 +1099,35 @@ export class PaintEngine {
   // -----------------------------------------------------------------------
   // Imágenes (replaced)
   // -----------------------------------------------------------------------
+  /**
+   * Rasteriza un SVG externo a un canvas propio (escala del dpr incluida) y lo
+   * reutiliza mientras no cambien tamaño, dpr ni documento. Se sella con
+   * `_svgVersion` para invalidar al recargar el documento.
+   */
+  private svgRaster(el: any, svgDoc: Element, w: number, h: number, dpr: number): HTMLCanvasElement | null {
+    if (w <= 0 || h <= 0 || w > 6000 || h > 6000) return null;
+    const pw = Math.max(1, Math.round(w * dpr));
+    const ph = Math.max(1, Math.round(h * dpr));
+    const ver = el._svgVersion ?? 0;
+    const key = `${el.uid ?? 0}|${pw}x${ph}|${ver}`;
+    const hit = this.svgRasterCache.get(key);
+    if (hit && hit.w === pw && hit.h === ph) return hit.canvas;
+    const canvas = document.createElement('canvas');
+    canvas.width = pw;
+    canvas.height = ph;
+    const c = canvas.getContext('2d');
+    if (!c) return null;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // viewBox del SVG → caja destino (mismo criterio que renderSvgElement)
+    renderSvgElement(svgDoc, c, 0, 0, w, h);
+    this.svgRasterCache.set(key, { canvas, w: pw, h: ph });
+    if (this.svgRasterCache.size > 24) {
+      const first = this.svgRasterCache.keys().next().value;
+      if (first !== undefined) this.svgRasterCache.delete(first);
+    }
+    return canvas;
+  }
+
   paintImage(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
     const el = box.element;
@@ -980,7 +1141,13 @@ export class PaintEngine {
         roundedRectFull(ctx, box.x, box.y, box.width, box.height, rtl, rtr, rbr, rbl);
         ctx.clip();
       }
-      renderSvgElement(svgDoc, ctx, box.contentX, box.contentY, box.contentW, box.contentH);
+      // rasterizar una vez y componer: el SVG no cambia entre frames
+      const raster = this.svgRaster(el, svgDoc, box.contentW, box.contentH, pctx.opts.dpr);
+      if (raster) {
+        ctx.drawImage(raster, box.contentX, box.contentY, box.contentW, box.contentH);
+      } else {
+        renderSvgElement(svgDoc, ctx, box.contentX, box.contentY, box.contentW, box.contentH);
+      }
       ctx.restore();
       return;
     }

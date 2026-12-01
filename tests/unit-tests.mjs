@@ -1,11 +1,12 @@
 // Pruebas unitarias del motor Aurora ejecutadas en el navegador real
 // (el motor necesita canvas para medir texto y QuickJS para el runtime JS).
-import pw from 'playwright-core';
+import pw from './cdp.mjs';
 import { writeFileSync } from 'fs';
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
-const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-await page.goto('http://localhost:3000/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.goto(`${BASE}/?vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 await page.waitForTimeout(600);
 

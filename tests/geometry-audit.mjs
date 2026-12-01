@@ -2,11 +2,10 @@
 // seleccionados entre la referencia (Chromium) y el motor Aurora.
 // Detecta: tamaños distintos, elementos que desbordan a su contenedor,
 // desbordes horizontales del documento.
-import pw from 'playwright-core';
+import pw from './cdp.mjs';
 import { writeFileSync } from 'fs';
 
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium-1200/chrome-linux64/chrome';
-const BASE = 'http://localhost:3000';
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 const SELECTORS = [
   '.site-header', '.header-inner', '.brand', '.brand-name', '.main-nav', '.nav-list',
@@ -20,7 +19,7 @@ const SELECTORS = [
   '.site-footer', '.footer-grid',
 ];
 
-const browser = await pw.chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 
 // ---------- Referencia ----------
 const refPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -50,9 +49,10 @@ await refPage.close();
 
 // ---------- Motor ----------
 const engPage = await browser.newPage({ viewport: { width: 1860, height: 1020 }, deviceScaleFactor: 1 });
+// el viewport del DOCUMENTO se fija por query (?vw/vh); la ventana solo aloja la UI
 const errors = [];
 engPage.on('pageerror', e => errors.push(e.message.slice(0, 200)));
-await engPage.goto(`${BASE}/?doc=/target/index.html%3Fstatic%3D1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+await engPage.goto(`${BASE}/?doc=/target/index.html%3Fstatic%3D1&vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await engPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 await engPage.evaluate(() => {
   const e = window.__ENGINE__;

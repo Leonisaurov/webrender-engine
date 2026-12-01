@@ -77,6 +77,44 @@ function attrValue(el: Element, name: string): string | null {
   return el.getAttribute(name);
 }
 
+/** Separa una lista de selectores por comas de nivel superior. */
+function splitTopLevel(input: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth--;
+    else if (ch === ',' && depth === 0) {
+      out.push(input.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = input.slice(start).trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+/** Candidatos de un selector relativo para :has(rel). */
+function candidatesFor(el: Element, combinator: '' | '>' | '+' | '~'): Element[] {
+  const out: Element[] = [];
+  if (combinator === '' || combinator === '>') {
+    for (const d of el.querySelectorAll('*')) out.push(d);
+    if (combinator === '>') {
+      return out.filter((c) => c.parentElement === el);
+    }
+    return out;
+  }
+  let sibling = el.nextElementSibling;
+  while (sibling) {
+    out.push(sibling);
+    if (combinator === '+') break;
+    sibling = sibling.nextElementSibling;
+  }
+  return out;
+}
+
 function isFormControl(el: Element): boolean {
   const tag = el.tagName;
   return tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' ||
@@ -111,6 +149,15 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
       switch (name) {
         case 'root': return el === (el.ownerDocument as any)?.documentElement;
         case 'hover': return !!st.hover;
+        case 'focus-within': {
+          const active = (el.ownerDocument as any)?.activeElement ?? null;
+          if (!active) return false;
+          return active === el || el.contains(active);
+        }
+        // <dialog open> cuenta como modal abierto; no hay capa de top-layer real.
+        case 'modal': return el.tagName === 'DIALOG' && el.hasAttribute('open');
+        case 'defined': return true;
+        case 'user-invalid': return isFormControl(el) ? !el.checkValidity() : false;
         case 'active': return !!st.active;
         case 'focus': return !!st.focus;
         case 'focus-visible': return !!st.focusVisible;
@@ -159,7 +206,27 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
           if (!inner) return false;
           return inner.some(c => matchesComplex(el, c));
         }
-        case 'has': return false; // no soportado
+        case 'has': {
+          // :has(rel) — verdadero si existe un descendiente/secuencial que
+          // coincide con el selector relativo a partir de este elemento.
+          if (!s.args) return false;
+          const rel = s.args.trim();
+          if (!rel) return false;
+          // Cada rama de la lista puede llevar su propio combinador.
+          const branches = splitTopLevel(rel);
+          return branches.some((branch) => {
+            let combinator: '' | '>' | '+' | '~' = '';
+            let rest = branch.trim();
+            if (rest.startsWith('>')) { combinator = '>'; rest = rest.slice(1).trim(); }
+            else if (rest.startsWith('+')) { combinator = '+'; rest = rest.slice(1).trim(); }
+            else if (rest.startsWith('~')) { combinator = '~'; rest = rest.slice(1).trim(); }
+            if (!rest) return false;
+            const list = parseSelectorList(rest);
+            if (!list) return false;
+            return candidatesFor(el, combinator).some((candidate) =>
+              list.some((complex) => matchesComplex(candidate, complex)));
+          });
+        }
         case 'link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');
         case 'visited': return false; // privacidad: nunca coincide
         case 'any-link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');

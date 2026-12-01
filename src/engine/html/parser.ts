@@ -538,8 +538,15 @@ function applyPresentationalHints(el: Element, tag: string): void {
   }
   const spacing = a('cellspacing');
   if (spacing && NUM_RE.test(spacing) && tag === 'table') decls.push(`border-spacing:${spacing}px`);
+  // Se guardan como pistas de presentación (prioridad baja, por debajo del CSS
+  // del autor). Antes se escribían en style="" y ganaban a las clases: una
+  // imagen con width="560" ignoraba `img { width: 100%; height: auto }`.
   if (decls.length) {
-    const existing = el.getAttribute('style');
-    el.setAttribute('style', (existing ? existing.replace(/;\s*$/, '') + ';' : '') + decls.join(';'));
+    const hints = ((el as any)._presHints as Map<string, string> | undefined)
+      ?? ((el as any)._presHints = new Map<string, string>());
+    for (const decl of decls) {
+      const idx = decl.indexOf(':');
+      if (idx > 0) hints.set(decl.slice(0, idx).trim(), decl.slice(idx + 1).trim());
+    }
   }
 }

@@ -87,7 +87,7 @@ todas sus interacciones. Lo que sigue es profundización de fidelidad y alcance.
 ### Alcance
 7. **Módulos ES** con imports (variante asyncify de QuickJS o precarga).
 8. **fetch()** con base URL del documento y CORS del anfitrión.
-9. **Selectores :has()** (plan de invalidación por subárbol).
+9. ~~**Selectores :has()**~~ ✅ implementado (recascada completa al mutar el DOM).
 10. **Invalidación de estilos por subárbol** en vez de global (rendimiento).
 11. **Custom properties heredadas reactivas** por nodo (registro estilo Houdini-lite).
 12. **Tabla fija** (table-layout: fixed) y colapso de bordes real.

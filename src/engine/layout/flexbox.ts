@@ -140,6 +140,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       const st = raw.style;
       if (st.position === 'absolute' || st.position === 'fixed') {
         (el as any)._absChildren = (el as any)._absChildren ?? [];
+        engine.registerAbsOwner(el);
         (el as any)._absChildren.push({ element: raw.element, style: st, staticX: 0, staticY: staticY });
         continue;
       }
@@ -429,6 +430,28 @@ export function createFlexLayout(engine: LayoutEngine) {
         if (alignContentRaw === 'stretch' && crossExtra > 0) {
           line.crossSize += perLine;
         }
+      }
+    }
+
+    // Contenedor de una sola línea en fila: la línea ocupa TODO el alto
+    // disponible (height o min-height) y align-items coloca los items dentro.
+    // Sin esto, `min-height` + `align-items: center` dejaba los items arriba
+    // (CSS Flexbox §9.4: align-content no aplica a una sola línea).
+    if (isRow && placedLines.length === 1) {
+      let availCross = 0;
+      if (explicitCross !== null) {
+        availCross = cs.boxSizing === 'border-box'
+          ? Math.max(0, explicitCross - padH - borderH)
+          : explicitCross;
+      } else {
+        const minCross = engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
+        if (minCross !== null) {
+          availCross = cs.boxSizing === 'border-box' ? Math.max(0, minCross - padH - borderH) : minCross;
+        }
+      }
+      if (availCross > placedLines[0].crossSize) {
+        placedLines[0].crossSize = availCross;
+        placedLines[0].offset = 0;
       }
     }
 

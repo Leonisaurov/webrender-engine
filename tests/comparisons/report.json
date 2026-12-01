@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-11-28T21:24:57.515Z",
+  "fecha": "2026-12-01T03:56:02.390Z",
   "motor": "Aurora v1 (parser propio + QuickJS WASM)",
   "referencia": "Chromium (Playwright)",
   "threshold": 0.12,
@@ -7,19 +7,19 @@
     {
       "viewport": "desktop-1440",
       "size": "1440x900",
-      "diffPixels": 130646,
-      "diffPercent": 10.08,
-      "meanAbsError": 18.12,
+      "diffPixels": 66499,
+      "diffPercent": 5.13,
+      "meanAbsError": 10.03,
       "worstRegions": [
         {
-          "region": "f1c1",
+          "region": "f2c4",
           "box": [
-            240,
-            225,
-            480,
-            450
+            960,
+            450,
+            1200,
+            675
           ],
-          "diffRatio": 0.369
+          "diffRatio": 0.192
         },
         {
           "region": "f2c1",
@@ -29,7 +29,17 @@
             480,
             675
           ],
-          "diffRatio": 0.285
+          "diffRatio": 0.117
+        },
+        {
+          "region": "f1c1",
+          "box": [
+            240,
+            225,
+            480,
+            450
+          ],
+          "diffRatio": 0.088
         },
         {
           "region": "f2c0",
@@ -39,27 +49,17 @@
             240,
             675
           ],
-          "diffRatio": 0.266
+          "diffRatio": 0.085
         },
         {
-          "region": "f2c4",
+          "region": "f1c0",
           "box": [
-            960,
-            450,
-            1200,
-            675
-          ],
-          "diffRatio": 0.262
-        },
-        {
-          "region": "f1c2",
-          "box": [
-            480,
+            0,
             225,
-            720,
+            240,
             450
           ],
-          "diffRatio": 0.238
+          "diffRatio": 0.075
         }
       ],
       "engineErrors": [],
@@ -68,20 +68,10 @@
     {
       "viewport": "mobile-375",
       "size": "375x812",
-      "diffPixels": 40567,
-      "diffPercent": 13.32,
-      "meanAbsError": 24.31,
+      "diffPixels": 29679,
+      "diffPercent": 9.75,
+      "meanAbsError": 20.63,
       "worstRegions": [
-        {
-          "region": "f1c1",
-          "box": [
-            62,
-            203,
-            125,
-            406
-          ],
-          "diffRatio": 0.321
-        },
         {
           "region": "f1c3",
           "box": [
@@ -90,7 +80,17 @@
             250,
             406
           ],
-          "diffRatio": 0.307
+          "diffRatio": 0.25
+        },
+        {
+          "region": "f1c1",
+          "box": [
+            62,
+            203,
+            125,
+            406
+          ],
+          "diffRatio": 0.245
         },
         {
           "region": "f1c2",
@@ -100,17 +100,7 @@
             187,
             406
           ],
-          "diffRatio": 0.301
-        },
-        {
-          "region": "f1c4",
-          "box": [
-            250,
-            203,
-            312,
-            406
-          ],
-          "diffRatio": 0.278
+          "diffRatio": 0.229
         },
         {
           "region": "f2c1",
@@ -120,7 +110,17 @@
             125,
             609
           ],
-          "diffRatio": 0.256
+          "diffRatio": 0.21
+        },
+        {
+          "region": "f1c4",
+          "box": [
+            250,
+            203,
+            312,
+            406
+          ],
+          "diffRatio": 0.209
         }
       ],
       "engineErrors": [],

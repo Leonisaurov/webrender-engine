@@ -108,6 +108,7 @@ export function createGridLayout(engine: LayoutEngine) {
     for (const c of childrenForGrid) {
       if (c.style.position === 'absolute' || c.style.position === 'fixed') {
         (el as any)._absChildren = (el as any)._absChildren ?? [];
+        engine.registerAbsOwner(el);
         (el as any)._absChildren.push({ element: c.el, style: c.style, staticX: 0, staticY: 0 });
         continue;
       }

@@ -368,6 +368,9 @@ export class RenderEngine {
     const engine = this.styleEngine;
     const full = this.fullCascade;
     this.fullCascade = false;
+    // Las pistas de pseudoelementos dependen de clases y ancestros; una
+    // recascada completa (carga, cambio de clase) las invalida.
+    if (full) this.pseudoHints = new WeakMap();
 
     // ¿cambiaron las props heredables (o custom props) entre dos computed?
     // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
@@ -450,6 +453,11 @@ export class RenderEngine {
 
   private applyPseudoElements(el: Element, parentCs: ComputedStyle) {
     for (const kind of ['before', 'after'] as const) {
+      if (!this.pseudoPossible(el, kind)) {
+        if (kind === 'before') (el as any)._pseudoBefore = undefined;
+        else (el as any)._pseudoAfter = undefined;
+        continue;
+      }
       const cs = this.styleEngine.computePseudoStyle(el, parentCs, kind);
       let pseudo: Element | null = null;
       if (cs) {
@@ -475,6 +483,32 @@ export class RenderEngine {
       if (kind === 'before') (el as any)._pseudoBefore = pseudo ?? undefined;
       else (el as any)._pseudoAfter = pseudo ?? undefined;
     }
+  }
+
+  /**
+   * Prefiltro de pseudoelementos: ¿alguna regla `::before`/`::after` puede
+   * aplicar a este elemento? Sin él se calculaba el estilo completo de pseudo
+   * para TODOS los elementos (~170 ms de 755 ms de recascada). Se cachea por
+   * combinación de id+clases+tipo, que es lo que decide el prefiltro.
+   */
+  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean }>();
+
+  private pseudoPossible(el: Element, kind: 'before' | 'after'): boolean {
+    // La clave incluye la clase del PADRE: `.check-list li::before` depende del
+    // ancestro, así que dos <li> con la misma clase pueden diferir.
+    const cls = el.tagName + '|' + el.id + '|' + el.className;
+    const parentCls = el.parentElement ? el.parentElement.className : '';
+    const hit = this.pseudoHints.get(el);
+    if (hit && hit.cls === cls && hit.parent === parentCls) {
+      return kind === 'before' ? hit.before : hit.after;
+    }
+    const next = {
+      cls, parent: parentCls,
+      before: this.styleEngine.hasPseudoRules(el, 'before'),
+      after: this.styleEngine.hasPseudoRules(el, 'after'),
+    };
+    this.pseudoHints.set(el, next);
+    return kind === 'before' ? next.before : next.after;
   }
 
   private extractPseudoContent(content: string, el: Element): string {
@@ -539,6 +573,9 @@ export class RenderEngine {
     if (kind === 'dom') {
       this.dirtyStyle = true;
       this.dirtyLayout = true;
+      // Un cambio estructural puede activar/desactivar :has() en ancestros
+      // y hermanos, así que se recascada completo.
+      this.fullCascade = true;
       this.emit('dom-changed', null);
     } else if (kind === 'style') {
       this.dirtyStyle = true;
@@ -834,7 +871,22 @@ export class RenderEngine {
       const focusInEv = new EngineEvent('focusin', { bubbles: true });
       dispatchEvent(el, focusInEv);
     }
-    this.invalidate('style');
+    // Foco/desenfoque solo afecta a `:focus`/`:focus-visible`/`:focus-within`.
+    // Una recascada completa por cada clic costaba ~220 ms; basta con
+    // invalidar los elementos afectados y sus ancestros (:focus-within).
+    const markFocusChain = (target: Element | null) => {
+      let n: Element | null = target;
+      while (n) {
+        (n as any)._cascadeDirty = true;
+        n._computedStyle = undefined;
+        n = n.parentElement;
+      }
+    };
+    if (old) markFocusChain(old);
+    if (el) markFocusChain(el);
+    this.dirtyStyle = true;
+    this.dirtyLayout = true;
+    this.ensureLoop();
     this.requestPaint();
   }
 
