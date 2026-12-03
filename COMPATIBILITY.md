@@ -91,8 +91,9 @@ las unidades de viewport pequeñas, grandes y dinámicas comparten las dimension
 del viewport CSS disponible, ya que el motor no modela barras del navegador · 🟡 `aspect-ratio` positivo
 con ancho/alto automático en bloques, inline-block y SVG; respeta `box-sizing`
 para el par de dimensiones probado y usa el ratio intrínseco con `auto` en
-imágenes/SVG; falta el traspaso completo entre ejes en flex/grid y los casos
-intrínsecos complejos · ✅ Colores hex3/hex6/hex8,
+imágenes/SVG; Grid transfiere una altura definida al ancho automático y evita
+el stretch normal para items con ratio declarado; flex y casos intrínsecos
+complejos siguen parciales · ✅ Colores hex3/hex6/hex8,
 rgb/rgba (clásica y moderna con /), hsl/hsla, named (~130), transparent,
 currentColor, oklab y oklch · 🟡 `color()` (`srgb`, `srgb-linear`, `display-p3`,
 `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65`) convierte

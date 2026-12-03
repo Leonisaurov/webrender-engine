@@ -527,6 +527,35 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-aspect-ratio-transfer';
+    const fromHeight = d.createElement('div'); fromHeight.className = 'grid-aspect-ratio-from-height';
+    const fromWidth = d.createElement('div'); fromWidth.className = 'grid-aspect-ratio-from-width';
+    grid.append(fromHeight, fromWidth); d.body.append(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-aspect-ratio-transfer { display:grid; width:200px; height:50px; margin:0;
+        grid-template-columns:100px 100px; grid-template-rows:50px; justify-content:start; align-content:start; }
+      .grid-aspect-ratio-from-height, .grid-aspect-ratio-from-width { margin:0; aspect-ratio:2 / 1; }
+      .grid-aspect-ratio-from-height { height:20px; }
+      .grid-aspect-ratio-from-width { grid-column:2; width:40px; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+      Math.round(item._primaryBox.width), Math.round(item._primaryBox.height),
+    ];
+    const result = [rect(fromHeight), rect(fromWidth)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid transfiere aspect-ratio desde una altura definida y evita estirar el item',
+    JSON.stringify(result) === '[[0,0,40,20],[100,0,40,20]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';

@@ -33,6 +33,42 @@ interface SubgridTrackContribution {
 interface NamedGridArea { rowStart: number; rowEnd: number; colStart: number; colEnd: number }
 interface GridAreaTemplate { rows: number; columns: number; areas: Map<string, NamedGridArea> }
 
+function parseGridAspectRatio(raw: string): number | null {
+  const parts = splitWhitespaceTopLevel(raw.trim()).filter(part => part.toLowerCase() !== 'auto');
+  if (!parts.length) return null;
+  const number = '[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?';
+  const match = parts.join(' ').match(new RegExp(`^(${number})(?:\\s*\/\\s*(${number}))?$`, 'i'));
+  if (!match) return null;
+  const numerator = Number(match[1]);
+  const denominator = Number(match[2] ?? 1);
+  if (!(numerator > 0) || !(denominator > 0) || !Number.isFinite(numerator / denominator)) return null;
+  return numerator / denominator;
+}
+
+function gridWidthFromDefiniteAspectRatio(
+  item: PlacedItem, engine: LayoutEngine, areaWidth: number, ratio: number,
+): number | null {
+  if (item.style.get('width').trim().toLowerCase() !== 'auto') return null;
+  const explicitHeight = engine.resolveLen(item.style, item.style.get('height'), undefined, undefined, 'y');
+  if (explicitHeight === null) return null;
+  const padding = engine.resolveSideLengths(item.style, 'padding', areaWidth);
+  const borders = engine.readBorders(item.style, areaWidth);
+  const paddingWidth = padding[1] + padding[3];
+  const borderWidth = borders[1].width + borders[3].width;
+  const borderBox = item.style.boxSizing === 'border-box';
+  let ratioHeight = explicitHeight;
+  const minHeight = engine.resolveLen(item.style, item.style.get('min-height'), undefined, undefined, 'y');
+  const maxHeight = engine.resolveLen(item.style, item.style.get('max-height'), undefined, undefined, 'y');
+  if (borderBox) {
+    if (minHeight !== null) ratioHeight = Math.max(ratioHeight, minHeight);
+    if (maxHeight !== null) ratioHeight = Math.min(ratioHeight, maxHeight);
+    return ratioHeight * ratio + item.margins.left + item.margins.right;
+  }
+  if (minHeight !== null) ratioHeight = Math.max(ratioHeight, minHeight);
+  if (maxHeight !== null) ratioHeight = Math.min(ratioHeight, maxHeight);
+  return ratioHeight * ratio + paddingWidth + borderWidth + item.margins.left + item.margins.right;
+}
+
 function validGridAreaName(name: string): boolean {
   return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(name) &&
     !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(name);
@@ -131,7 +167,9 @@ export function createGridLayout(engine: LayoutEngine) {
     const rowGap = engine.resolveLen(cs, cs.get('row-gap'), containerW, undefined, 'x') ?? 0;
     const colGap = engine.resolveLen(cs, cs.get('column-gap'), containerW, undefined, 'x') ?? 0;
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
+    const alignItemsRaw = cs.get('align-items');
     const justifyItemsRaw = cs.get('justify-items');
+    const justifyItemsNormal = justifyItemsRaw === 'normal' || justifyItemsRaw === 'legacy';
     const justifyItems = justifyItemsRaw === 'legacy' || justifyItemsRaw === 'normal' ? 'stretch' : justifyItemsRaw;
 
     // --- Pistas ---
@@ -662,9 +700,15 @@ export function createGridLayout(engine: LayoutEngine) {
       let cellX = cellOffsetsX[c0] ?? 0;
       // Pass the full grid area as the containing-block width. layoutBlock
       // applies item margins itself for auto and percentage sizing.
+      const aspectRatio = parseGridAspectRatio(item.style.get('aspect-ratio'));
+      const justifySelf = item.style.get('justify-self');
+      const ratioTransferredWidth = aspectRatio !== null &&
+        (justifySelf === 'auto' || justifySelf === 'normal') && justifyItemsNormal
+        ? gridWidthFromDefiniteAspectRatio(item, engine, cellW, aspectRatio)
+        : null;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const probe = engine.layoutElement(item.element, item.style, {
-        width: cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
+        width: ratioTransferredWidth ?? cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
         subgridColumns: itemSubgridColumns,
       }, 0, 0, { isFormattingContextRoot: true });
       item.box = probe;
@@ -747,6 +791,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // Posicionar items
     for (const cell of itemCells) {
       const { item } = cell;
+      const itemAspectRatio = parseGridAspectRatio(item.style.get('aspect-ratio'));
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
       const cellH = (() => {
@@ -759,7 +804,9 @@ export function createGridLayout(engine: LayoutEngine) {
       // align stretch: re-layout con la altura final de la fila (los items
       // se estiran para llenar la celda, CSS Grid §6.1)
       const aSelfPre = item.style.get('align-self');
-      const aAlignPre = aSelfPre === 'auto' || aSelfPre === 'normal' ? alignItems : aSelfPre;
+      const aAlignPre = aSelfPre === 'auto' || aSelfPre === 'normal'
+        ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
+        : aSelfPre;
       const needsSubgridRelayout = item.style.get('grid-template-columns').trim().toLowerCase().startsWith('subgrid') ||
         item.style.get('grid-template-rows').trim().toLowerCase().startsWith('subgrid');
       const shouldStretch = (aAlignPre === 'stretch' || aAlignPre === 'normal') && cellH > item.box!.marginBoxH + 1;
@@ -792,11 +839,15 @@ export function createGridLayout(engine: LayoutEngine) {
       const itemOuterH = item.box!.marginBoxH;
       let dx = 0, dy = 0;
       const jSelf = item.style.get('justify-self');
-      const jAlign = jSelf === 'auto' || jSelf === 'normal' ? justifyItems : jSelf;
+      const jAlign = jSelf === 'auto' || jSelf === 'normal'
+        ? itemAspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
+        : jSelf;
       if (jAlign === 'center') dx = (cell.w - itemOuterW) / 2;
       else if (jAlign === 'end') dx = cell.w - itemOuterW - item.margins.right;
       const aSelf = item.style.get('align-self');
-      const aAlign = aSelf === 'auto' || aSelf === 'normal' ? alignItems : aSelf;
+      const aAlign = aSelf === 'auto' || aSelf === 'normal'
+        ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
+        : aSelf;
       if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
       else if (aAlign === 'end') dy = cellH - itemOuterH - item.margins.bottom;
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
