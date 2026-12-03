@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T23:51:04.063Z",
-  "total": 175,
-  "passed": 175,
+  "fecha": "2026-12-03T23:57:29.641Z",
+  "total": 176,
+  "passed": 176,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -22,6 +22,11 @@
       "name": "Grid resuelve span con nombres de línea desde ambos bordes",
       "ok": true,
       "info": "{\"forward\":[0,0,30],\"backward\":[30,20,40],\"support\":[true,true,false,true,true,true,false,true,false]}"
+    },
+    {
+      "name": "Grid min-content spanning item keeps its unbreakable contribution in the first eligible track",
+      "ok": true,
+      "info": "[119.81,120.81]"
     },
     {
       "name": "Grid interpreta líneas negativas desde la última línea explícita en ambos ejes",
@@ -181,7 +186,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[11,44,52,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,45,52,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,39,48,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,41,49,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

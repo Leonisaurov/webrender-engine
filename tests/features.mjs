@@ -223,6 +223,32 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-min-content-span-contribution';
+    const spanning = d.createElement('div'); spanning.className = 'grid-min-content-span-item';
+    spanning.textContent = 'MMMMMMMM WWWWWWWW';
+    const probe = d.createElement('i'); probe.className = 'grid-min-content-span-probe';
+    grid.append(spanning, probe); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-min-content-span-contribution { display:grid; width:300px; height:40px; margin:0;
+        grid-template-columns:min-content min-content; grid-template-rows:20px 20px;
+        justify-content:start; align-content:start; }
+      .grid-min-content-span-item { grid-column:1/3; grid-row:1; margin:0; font:16px/20px Arial; }
+      .grid-min-content-span-probe { grid-column:2; grid-row:2; width:1px; height:1px; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const trackStart = probe._primaryBox.x - grid._primaryBox.contentX;
+    const minContribution = engine.layoutEngine.measureMinContentBorderWidth(spanning);
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return [Math.round(trackStart * 100) / 100, Math.round(minContribution * 100) / 100];
+  });
+  check('Grid min-content spanning item keeps its unbreakable contribution in the first eligible track',
+    result[0] >= result[1] - 1, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'negative-grid-lines';
     const lastTrack = d.createElement('div'); lastTrack.className = 'negative-grid-last';
     const allTracks = d.createElement('div'); allTracks.className = 'negative-grid-all';

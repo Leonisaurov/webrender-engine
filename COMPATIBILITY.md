@@ -144,7 +144,8 @@ al grid por índices negativos fuera de rango, y spans auto-colocados mayores qu
 la plantilla que crean pistas y continúan en la fila siguiente · reparte aportes intrínsecos
 de spans simples descontando tamaños fijos y gaps; las pistas `min-content` usan
 contribuciones min-content independientes de max-content e incluyen márgenes
-exteriores del item · `subgrid` hereda tamaños,
+exteriores del item; los spans formados solo por pistas `min-content` reservan
+el aporte mínimo indivisible en la primera pista elegible · `subgrid` hereda tamaños,
 gaps y nombres de línea, y transmite contribuciones min/max-content por pista
 para descendientes colocados directamente en ambos ejes; las columnas subgrid
 transmiten aportes de texto anónimo incluso junto a elementos. Los spans

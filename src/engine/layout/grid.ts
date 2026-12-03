@@ -544,8 +544,16 @@ export function createGridLayout(engine: LayoutEngine) {
       const contribution = minContentOnly
         ? engine.measureMinContentBorderWidth(item.element) + item.margins.left + item.margins.right
         : engine.measureIntrinsicWidth(item.element);
-      const share = Math.max(0, contribution - usedTracks - usedGaps) / eligible.length;
-      for (const index of eligible) intrinsicColumnSizes[index] += share;
+      const deficit = Math.max(0, contribution - usedTracks - usedGaps);
+      if (minContentOnly) {
+        // A min-content spanning contribution can be satisfied by the first
+        // min-content track; sharing it across every track made two
+        // min-content columns narrower than the item's unbreakable width.
+        intrinsicColumnSizes[eligible[0]] += deficit;
+      } else {
+        const share = deficit / eligible.length;
+        for (const index of eligible) intrinsicColumnSizes[index] += share;
+      }
     }
     for (let i = 0; i < colCount; i++) {
       const t = sizingColTracks[i];
