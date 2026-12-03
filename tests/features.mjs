@@ -396,6 +396,34 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-mixed-content-order';
+    const middle = d.createElement('div'); middle.id = 'grid-mixed-content-middle';
+    grid.appendChild(d.createTextNode('A'));
+    grid.appendChild(middle);
+    grid.appendChild(d.createTextNode('B'));
+    d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-mixed-content-order { display:grid; width:100px; height:60px; margin:0;
+        grid-template-columns:100px; grid-template-rows:20px 20px 20px;
+        justify-content:start; align-content:start; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const actual = grid._primaryBox.children.map(box => {
+      const label = box.element === middle ? 'middle' : box.element.textContent;
+      return [label, Math.round(box.x - grid._primaryBox.contentX),
+        Math.round(box.y - grid._primaryBox.contentY)];
+    });
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid conserva el orden de documento entre items de texto anónimos y elementos',
+    JSON.stringify(result) === '[["A",0,0],["middle",0,20],["B",0,40]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const majorGrid = d.createElement('div'); majorGrid.className = 'grid-column-flow-major';
     const majorAuto = d.createElement('div'); majorAuto.className = 'grid-column-flow-major-auto';
     const rowEnd = d.createElement('div'); rowEnd.className = 'grid-column-flow-major-row-end';

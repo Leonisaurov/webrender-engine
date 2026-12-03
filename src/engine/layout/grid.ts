@@ -242,12 +242,20 @@ export function createGridLayout(engine: LayoutEngine) {
         textBuffer = '';
       } else textBuffer = '';
     };
-    const childrenForGrid: Array<{ el: Element; style: ComputedStyle }> = [];
     for (const child of engine.formattingChildren(el)) {
       if (child.element) {
         flushText();
         // blockificación de hijos inline (CSS Grid §6)
-        childrenForGrid.push({ el: child.element, style: engine.blockifyStyle(child.style, child.element) });
+        const style = engine.blockifyStyle(child.style, child.element);
+        if (style.position === 'absolute' || style.position === 'fixed') {
+          (el as any)._absChildren = (el as any)._absChildren ?? [];
+          engine.registerAbsOwner(el);
+          (el as any)._absChildren.push({ element: child.element, style, staticX: 0, staticY: 0 });
+          continue;
+        }
+        // Preserve the source order between anonymous text items and element
+        // grid items before the order-modified placement phase.
+        items.push(makePlaced(child.element, style, engine, gridW));
       } else if (child.textNode) {
         if (textBuffer && textStyle !== child.style) flushText();
         textStyle = child.style;
@@ -255,16 +263,6 @@ export function createGridLayout(engine: LayoutEngine) {
       }
     }
     flushText();
-
-    for (const c of childrenForGrid) {
-      if (c.style.position === 'absolute' || c.style.position === 'fixed') {
-        (el as any)._absChildren = (el as any)._absChildren ?? [];
-        engine.registerAbsOwner(el);
-        (el as any)._absChildren.push({ element: c.el, style: c.style, staticX: 0, staticY: 0 });
-        continue;
-      }
-      items.push(makePlaced(c.el, c.style, engine, gridW));
-    }
 
     const explicitColumnTrackCount = colTracks.length;
     const explicitRowTrackCount = rowTracks.length;

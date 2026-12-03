@@ -136,6 +136,7 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
+los items de texto anónimos conservan su orden entre elementos hermanos;
 los anchos automáticos y porcentuales usan el área completa de celda, y el
 estiramiento descuenta márgenes, padding y bordes según `box-sizing`;
 índices de línea negativos desde el final explícito, pistas implícitas anteriores
