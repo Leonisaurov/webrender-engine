@@ -1,5 +1,6 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseSelectorList, SimpleSelector, Complex } from './selector';
+import { BUILTIN_COUNTER_STYLES } from './counter-styles';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -34,12 +35,6 @@ const selectorPseudoClasses = new Set([
   'lang', 'dir',
 ]);
 const selectorPseudoElements = new Set(['before', 'after', 'marker', 'placeholder', 'selection', 'backdrop']);
-
-const listStyleTypes = new Set([
-  'none', 'disc', 'circle', 'square', 'decimal', 'decimal-leading-zero',
-  'lower-roman', 'upper-roman', 'lower-alpha', 'upper-alpha',
-  'lower-latin', 'upper-latin', 'lower-greek', 'disclosure-open', 'disclosure-closed',
-]);
 
 function acceptsCssString(value: string): boolean {
   return /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(value);
@@ -392,13 +387,13 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
     }
     case 'list-style-type':
-      return listStyleTypes.has(value) || acceptsCssString(rawValue.trim());
+      return BUILTIN_COUNTER_STYLES.has(value) || acceptsCssString(rawValue.trim());
     case 'list-style-image': return value === 'none' || acceptsUrlImage(rawValue);
     case 'list-style-position': return /^(inside|outside)$/.test(value);
     case 'list-style': {
       const tokens = splitWhitespaceTopLevel(rawValue.trim());
       if (!tokens.length || tokens.length > 3) return false;
-      const types = tokens.filter(token => listStyleTypes.has(token.toLowerCase()) || acceptsCssString(token));
+      const types = tokens.filter(token => BUILTIN_COUNTER_STYLES.has(token.toLowerCase()) || acceptsCssString(token));
       const positions = tokens.filter(token => /^(inside|outside)$/i.test(token));
       const imageTokens = tokens.filter(token => acceptsUrlImage(token));
       return types.length <= 1 && positions.length <= 1 && imageTokens.length <= 1 &&

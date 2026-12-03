@@ -6,6 +6,7 @@
 
 import { Element, Document } from '../dom/nodes';
 import { matchForStyle, matchesComplex } from './matcher';
+import { BUILTIN_COUNTER_STYLES } from './counter-styles';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, parseColor, Color, parseTransform, Matrix2D,
@@ -470,7 +471,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const toks = splitWhitespaceTopLevel(s);
       let type = 'disc', position = 'outside', image = 'none';
       for (const t of toks) {
-        if (/^(none|disc|circle|square|decimal|decimal-leading-zero|lower-roman|upper-roman|lower-alpha|upper-alpha|lower-latin|upper-latin|lower-greek|disclosure-open|disclosure-closed)$/i.test(t)) type = t.toLowerCase();
+        if (BUILTIN_COUNTER_STYLES.has(t.toLowerCase())) type = t.toLowerCase();
         else if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(t)) type = t;
         else if (/^(inside|outside)$/i.test(t)) position = t.toLowerCase();
         else if (/^url\([\s\S]*\)$/i.test(t)) image = t;

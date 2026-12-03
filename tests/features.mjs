@@ -2240,6 +2240,61 @@ const check = (name, ok, info = '') => {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     const d = engine.document;
+    const styles = [
+      ['arabic-indic', '١'], ['bengali', '১'], ['cambodian', '១'], ['devanagari', '१'],
+      ['gujarati', '૧'], ['gurmukhi', '੧'], ['kannada', '೧'], ['khmer', '១'],
+      ['lao', '໑'], ['malayalam', '൧'], ['mongolian', '᠑'], ['myanmar', '၁'],
+      ['oriya', '୧'], ['persian', '۱'], ['telugu', '౧'], ['thai', '๑'],
+      ['tibetan', '༡'], ['cjk-decimal', '一'], ['cjk-earthly-branch', '子'],
+      ['cjk-heavenly-stem', '甲'],
+    ];
+    const list = d.createElement('ol');
+    list.style.cssText = 'position:fixed;left:20px;top:30px;width:240px;font:16px Arial';
+    const items = styles.map(([type]) => {
+      const item = d.createElement('li');
+      item.setAttribute('value', '1');
+      item.style.setProperty('list-style-type', type);
+      item.textContent = type;
+      list.appendChild(item);
+      return item;
+    });
+    const counterList = d.createElement('ol');
+    counterList.setAttribute('start', '12');
+    const counterItem = d.createElement('li');
+    counterItem.className = 'localized-counter-probe';
+    counterItem.textContent = 'localized counter';
+    counterList.appendChild(counterItem);
+    d.body.append(list, counterList);
+    const sheet = window.__auroraParseCSS(
+      '.localized-counter-probe::marker { content: counter(list-item, bengali) ". "; }');
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const actual = items.map(item => item._primaryBox.listMarker?.text ?? null);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      ${styles.map(([type]) => `CSS.supports('list-style-type','${type}')`).join(',')},
+      CSS.supports('list-style','cjk-decimal inside')
+    ])`);
+    const counter = counterItem._primaryBox.listMarker?.text;
+    list.remove(); counterList.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument();
+    return {
+      actual,
+      expected: styles.map(([type, glyph]) => `${glyph}${type === 'cjk-earthly-branch' || type === 'cjk-heavenly-stem' ? '、' : '.'}`),
+      support,
+      counter,
+    };
+  });
+  check('20 estilos CSS de contador nuevos pintan sus sistemas de numeración y counter()',
+    JSON.stringify(result.actual) === JSON.stringify(result.expected) &&
+      JSON.stringify(JSON.parse(result.support)) === JSON.stringify([...Array(20).fill(true), true]) &&
+      result.counter === '১২. ', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
     const list = d.createElement('ul');
     list.style.cssText = 'position:fixed;left:150px;top:30px;width:180px;font:16px Arial;list-style-type:disc';
     const item = d.createElement('li');

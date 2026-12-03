@@ -196,6 +196,7 @@ usan nearest-neighbor, mientras `auto`/`smooth`/`high-quality` comparten el
 suavizado de Canvas ·
 Scrollbars de contenedores · ✅ Marcas
 de lista (viñetas, decimal con cero inicial, romano, alfabético latino/griego,
+20 estilos adicionales de contador arábigo-indio, índico, tibetano y cjk,
 cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
 `list-style-position` inside/outside); `<ol start>`,
 `reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados ·

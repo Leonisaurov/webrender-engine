@@ -5,6 +5,7 @@
 
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
+import { formatExtendedCounterStyle } from '../css/counter-styles';
 import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
@@ -130,6 +131,8 @@ function formatListMarker(type: string, counter: number): string {
     const body = type.slice(1, -1);
     return decodeCssStringEscapes(body);
   }
+  const extended = formatExtendedCounterStyle(type, counter);
+  if (extended !== null) return `${extended}${type === 'cjk-earthly-branch' || type === 'cjk-heavenly-stem' ? '、' : '.'}`;
   switch (type) {
     case 'none': return '';
     case 'circle': return '○';
@@ -156,6 +159,8 @@ function formatListMarker(type: string, counter: number): string {
 }
 
 function formatCounterValue(type: string, counter: number): string {
+  const extended = formatExtendedCounterStyle(type, counter);
+  if (extended !== null) return extended;
   switch (type) {
     case 'decimal': return String(counter);
     case 'decimal-leading-zero': {
