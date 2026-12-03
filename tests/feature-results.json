@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T11:24:45.582Z",
+  "fecha": "2026-12-03T11:28:42.305Z",
   "total": 141,
   "passed": 141,
   "casos": [
@@ -41,7 +41,7 @@
     {
       "name": "Grid dimensiona pistas implícitas con minmax() y valida grid-auto-*",
       "ok": true,
-      "info": "{\"rows\":[[0,30],[30,50]],\"columns\":[[0,70],[70,70]],\"supports\":[true,false,true,false]}"
+      "info": "{\"rows\":[[0,30],[30,50],[80,30],[110,50]],\"columns\":[[0,70],[70,70],[130,70],[200,70]],\"supports\":[true,true,false,false,true,true,false]}"
     },
     {
       "name": "display:contents aplana hijos en bloques, flex, grid y tablas",

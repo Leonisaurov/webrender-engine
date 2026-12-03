@@ -308,18 +308,18 @@ const check = (name, ok, info = '') => {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
     const rowGrid = d.createElement('div'); rowGrid.className = 'implicit-row-grid';
-    const rowItems = [20, 50].map(height => {
+    const rowItems = [20, 50, 10, 10].map(height => {
       const item = d.createElement('div'); item.style.setProperty('height', `${height}px`); rowGrid.appendChild(item); return item;
     });
     const columnGrid = d.createElement('div'); columnGrid.className = 'implicit-column-grid';
-    const columnItems = [0, 1].map(index => {
+    const columnItems = [0, 1, 2, 3].map(index => {
       const item = d.createElement('div'); item.className = `implicit-column-item-${index}`; columnGrid.appendChild(item); return item;
     });
     d.body.appendChild(rowGrid); d.body.appendChild(columnGrid);
     const sheet = window.__auroraParseCSS(`
-      .implicit-row-grid { display:grid; width:50px; grid-template-columns:50px; grid-auto-rows:minmax(30px, auto); }
-      .implicit-column-grid { display:grid; width:100px; height:20px; grid-template-rows:20px; grid-auto-flow:column; grid-auto-columns:minmax(40px, auto); }
-      .implicit-column-item-0, .implicit-column-item-1 { width:70px; }
+      .implicit-row-grid { display:grid; width:50px; grid-template-columns:50px; grid-auto-rows:minmax(30px, auto) 50px; }
+      .implicit-column-grid { display:grid; width:100px; height:20px; grid-template-rows:20px; grid-auto-flow:column; grid-auto-columns:minmax(40px, auto) 60px; }
+      .implicit-column-item-0, .implicit-column-item-1, .implicit-column-item-2, .implicit-column-item-3 { width:70px; }
     `);
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     const actual = {
@@ -333,7 +333,10 @@ const check = (name, ok, info = '') => {
       ]),
       supports: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
         CSS.supports('grid-auto-rows', 'minmax(30px, auto)'),
+        CSS.supports('grid-auto-rows', 'minmax(30px, auto) 50px'),
+        CSS.supports('grid-auto-rows', '30px nope'),
         CSS.supports('grid-auto-columns', 'repeat(2, 20px)'),
+        CSS.supports('grid-auto-columns', 'minmax(40px, auto) 60px'),
         CSS.supports('grid-auto-flow', 'row dense'),
         CSS.supports('grid-auto-flow', 'row column')
       ])`)),
@@ -343,7 +346,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid dimensiona pistas implícitas con minmax() y valida grid-auto-*',
-    JSON.stringify(result) === '{"rows":[[0,30],[30,50]],"columns":[[0,70],[70,70]],"supports":[true,false,true,false]}',
+    JSON.stringify(result) === '{"rows":[[0,30],[30,50],[80,30],[110,50]],"columns":[[0,70],[70,70],[130,70],[200,70]],"supports":[true,true,false,false,true,true,false]}',
     JSON.stringify(result));
 }
 

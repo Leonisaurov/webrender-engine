@@ -169,7 +169,12 @@ function acceptsGridTrackList(source: string): boolean {
 }
 
 function acceptsGridTrackSize(source: string): boolean {
-  const value = source.trim();
+  const values = splitWhitespaceTopLevel(source.trim());
+  if (!values.length) return false;
+  return values.every(value => acceptsGridTrackSizeValue(value));
+}
+
+function acceptsGridTrackSizeValue(value: string): boolean {
   const minmax = value.match(/^minmax\((.*)\)$/i);
   if (minmax) {
     const comma = minmax[1].indexOf(',');

@@ -378,8 +378,10 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // --- Resolver columnas ---
     const colCount = Math.max(numExplicitCols, maxCol);
-    const autoColTrack = trackFromRaw(autoColsRaw, engine, cs, gridW);
-    const sizingColTracks = Array.from({ length: colCount }, (_, index) => colTracks[index] ?? autoColTrack);
+    const autoColTracks = parseTrackList(autoColsRaw, gridW, engine, cs);
+    const autoColTrack = autoColTracks[0] ?? trackFromRaw('auto', engine, cs, gridW);
+    const sizingColTracks = Array.from({ length: colCount }, (_, index) => colTracks[index] ??
+      autoColTracks[(index - colTracks.length) % autoColTracks.length] ?? autoColTrack);
     const autoFitCollapsed = new Set<number>();
     for (let i = 0; i < colCount; i++) {
       if (colTracks[i]?.autoFit && !items.some(item => item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1)) {
@@ -515,8 +517,10 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // --- Resolver filas ---
     const rowCount = Math.max(numExplicitRows, maxRow);
-    const autoRowTrack = trackFromRaw(autoRowsRaw, engine, cs, gridH ?? undefined);
-    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => rowTracks[index] ?? autoRowTrack);
+    const autoRowTracks = parseTrackList(autoRowsRaw, gridH ?? undefined, engine, cs);
+    const autoRowTrack = autoRowTracks[0] ?? trackFromRaw('auto', engine, cs, gridH ?? undefined);
+    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => rowTracks[index] ??
+      autoRowTracks[(index - rowTracks.length) % autoRowTracks.length] ?? autoRowTrack);
     const autoFitCollapsedRows = new Set<number>();
     for (let i = 0; i < rowCount; i++) {
       if (rowTracks[i]?.autoFit && !items.some(item => item.rowStart <= i + 1 && item.rowStart + item.rowSpan - 1 >= i + 1)) {
