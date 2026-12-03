@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T11:20:52.994Z",
-  "total": 140,
-  "passed": 140,
+  "fecha": "2026-12-03T11:24:45.582Z",
+  "total": 141,
+  "passed": 141,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -251,12 +251,17 @@
     {
       "name": "text-wrap:balance redistribuye cortes y reduce la variación de ancho",
       "ok": true,
-      "info": "{\"supports\":\"[true,true,false,true,false]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+      "info": "{\"supports\":\"[true,true,false,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
     },
     {
       "name": "text-wrap:nowrap cambia el modo y evita cortes automáticos",
       "ok": true,
-      "info": "{\"supports\":\"[true,true,false,true,false]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+      "info": "{\"supports\":\"[true,true,false,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+    },
+    {
+      "name": "text-wrap:pretty evita una última línea huérfana en texto simple",
+      "ok": true,
+      "info": "{\"lines\":[\"This is a balanced line\",\"breaking example with\",\"several words and\",\"unequal lengths to make\",\"the final line short.\"],\"style\":\"pretty\",\"supports\":\"[true,true,true,false]\"}"
     },
     {
       "name": "list-style-type pinta estilos romano, alfabético, cero inicial y cadenas CSS",

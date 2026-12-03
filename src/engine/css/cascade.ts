@@ -177,7 +177,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       let mode = 'wrap', style = 'auto';
       for (const token of tokens) {
         if (token === 'wrap' || token === 'nowrap') mode = token;
-        else if (token === 'auto' || token === 'balance') style = token;
+        else if (token === 'auto' || token === 'balance' || token === 'pretty') style = token;
       }
       out.push(['text-wrap-mode', mode], ['text-wrap-style', style]);
       break;

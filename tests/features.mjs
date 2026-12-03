@@ -2014,12 +2014,34 @@ const check = (name, ok, info = '') => {
     return widths.reduce((sum, width) => sum + (width - mean) ** 2, 0);
   };
   check('text-wrap:balance redistribuye cortes y reduce la variación de ancho',
-    result.supports === '[true,true,false,true,false]' && result.balanced.length === result.greedy.length &&
+    result.supports === '[true,true,false,true,true]' && result.balanced.length === result.greedy.length &&
       score(result.balanced) < score(result.greedy) && result.balancedStyle.join('/') === 'wrap/balance',
     JSON.stringify(result));
   check('text-wrap:nowrap cambia el modo y evita cortes automáticos',
     result.nowrap.length === 1 && result.nowrapStyle.join('/') === 'nowrap/auto' &&
       result.anonymousStyle.join('/') === 'nowrap/auto/small-caps/geometricPrecision', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const element = d.createElement('div');
+    element.style.cssText = 'position:fixed;left:8px;top:8px;width:180px;font:16px Arial;line-height:20px;text-wrap:pretty';
+    element.textContent = 'This is a balanced line breaking example with several words and unequal lengths to make the final line short.';
+    d.body.appendChild(element); engine.flushLayout();
+    const lines = element._primaryBox.lines.map(line => line.items.map(item => item.fragment?.text ?? '').join(' '));
+    const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('text-wrap-style','pretty'), CSS.supports('text-wrap','pretty'),
+      CSS.supports('text-wrap','wrap pretty'), CSS.supports('text-wrap-style','stable')
+    ])`);
+    const actual = { lines, style: element._computedStyle.get('text-wrap-style'), supports };
+    element.remove(); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('text-wrap:pretty evita una última línea huérfana en texto simple',
+    result.supports === '[true,true,true,false]' && result.style === 'pretty' &&
+      result.lines.at(-1)?.split(' ').length >= 2,
+    JSON.stringify(result));
 }
 
 {

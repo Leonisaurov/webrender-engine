@@ -737,7 +737,7 @@ export interface LineLayoutOptions {
   textAlignLast?: string;      // auto|start|end|left|right|center|justify
   lineHeightPx: (item: LayoutItemInput) => number;
   wrap?: boolean;              // false para white-space:nowrap/pre
-  wrapStyle?: string;          // auto|balance
+  wrapStyle?: string;          // auto|balance|pretty
   wordBreakLong?: boolean;     // romper palabras largas (overflow-wrap)
   /** Caja strut del bloque para líneas de texto más pequeñas que el padre. */
   strutStyle?: FontStyle;
@@ -754,11 +754,11 @@ interface BalanceGroup {
 }
 
 /**
- * Choose balanced line starts for plain text paragraphs. Inline replaced
- * content, float bands and emergency word breaks retain greedy layout because
- * their line widths depend on geometry that this planner cannot model.
+ * Plan line starts for plain text paragraphs. Inline replaced content, float
+ * bands and emergency word breaks retain greedy layout because their line
+ * widths depend on geometry that this planner cannot model.
  */
-function balancedBreakStarts(items: LayoutItemInput[], maxWidth: number): Set<LayoutItemInput> {
+function plannedBreakStarts(items: LayoutItemInput[], maxWidth: number, style: 'balance' | 'pretty'): Set<LayoutItemInput> {
   const starts = new Set<LayoutItemInput>();
   if (!(maxWidth > 0) || items.some(item => item.kind === 'atomic')) return starts;
   let paragraph: LayoutItemInput[] = [];
@@ -806,6 +806,35 @@ function balancedBreakStarts(items: LayoutItemInput[], maxWidth: number): Set<La
       } else greedyWidth += width;
     }
     if (minLines <= 1 || minLines > count) return;
+
+    if (style === 'pretty') {
+      // Keep a final one-word line from becoming an orphan when moving the
+      // previous line's last word leaves at least two words on that line and
+      // the pair fits. This is the useful, bounded part of `pretty` wrapping;
+      // the browser's broader line-quality heuristics need shaping data that
+      // this text planner does not have.
+      const ranges: Array<{ start: number; end: number; width: number }> = [];
+      let start = 0, lineWidth = 0;
+      for (let i = 0; i < count; i++) {
+        const width = groups[i].width - (lineWidth === 0 ? groups[i].leadingSpace : 0);
+        if (lineWidth > 0 && lineWidth + width > maxWidth + 0.5) {
+          ranges.push({ start, end: i, width: lineWidth });
+          start = i;
+          lineWidth = groups[i].width - groups[i].leadingSpace;
+        } else {
+          lineWidth += width;
+        }
+      }
+      ranges.push({ start, end: count, width: lineWidth });
+      const last = ranges[ranges.length - 1];
+      const previous = ranges[ranges.length - 2];
+      if (last && previous && last.end - last.start === 1 && previous.end - previous.start >= 3) {
+        const moved = groups[previous.end - 1];
+        const finalLineWidth = moved.width - moved.leadingSpace + last.width;
+        if (finalLineWidth <= maxWidth + 0.5) starts.add(moved.first);
+      }
+      return;
+    }
 
     const prefix = new Array<number>(count + 1).fill(0);
     for (let i = 0; i < count; i++) prefix[i + 1] = prefix[i] + groups[i].width;
@@ -864,8 +893,8 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
    * el espacio del siguiente aunque cambien de nodo/elemento). */
   let pendingSpace = 0;
   let lineOffsetY = 0;
-  const balancedStarts = opts.wrap && opts.wrapStyle === 'balance' && !opts.lineRegion
-    ? balancedBreakStarts(items, opts.maxWidth)
+  const plannedStarts = opts.wrap && (opts.wrapStyle === 'balance' || opts.wrapStyle === 'pretty') && !opts.lineRegion
+    ? plannedBreakStarts(items, opts.maxWidth, opts.wrapStyle)
     : new Set<LayoutItemInput>();
   const region = () => opts.lineRegion?.(lines.length, lineOffsetY) ?? { offsetX: 0, maxWidth: opts.maxWidth };
 
@@ -1038,7 +1067,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         continue;
       }
       pendingHardBreak = null;
-      if (balancedStarts.has(item) && lineHasContent) flushLine();
+      if (plannedStarts.has(item) && lineHasContent) flushLine();
       if (word.collapsibleSpace) {
         // Preserve a single pending separator between visible inline text,
         // while trimming leading whitespace and ignoring whitespace-only
