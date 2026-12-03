@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T21:37:39.675Z",
-  "total": 160,
-  "passed": 160,
+  "fecha": "2026-12-03T21:44:40.583Z",
+  "total": 162,
+  "passed": 162,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -37,6 +37,16 @@
       "name": "Grid auto-placement admite spans mayores que la plantilla y continúa en la fila siguiente",
       "ok": true,
       "info": "[75,20]"
+    },
+    {
+      "name": "Grid reserva antes del auto-placement un eje fijado por grid-column-end",
+      "ok": true,
+      "info": "[[50,0],[0,0]]"
+    },
+    {
+      "name": "Grid conserva el orden del documento para filas fijadas y columnas automáticas",
+      "ok": true,
+      "info": "[[0,0],[50,0]]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
@@ -116,7 +126,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[11,44,52,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,45,52,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[11,44,51,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,52,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

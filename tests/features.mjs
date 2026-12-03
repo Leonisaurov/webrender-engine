@@ -308,6 +308,64 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-end-line-order';
+    const automatic = d.createElement('div'); automatic.className = 'grid-end-line-order-auto';
+    const endPositioned = d.createElement('div'); endPositioned.className = 'grid-end-line-order-end';
+    grid.append(automatic, endPositioned); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-end-line-order { display:grid; width:100px; height:40px; margin:0;
+        grid-template-columns:50px 50px; grid-template-rows:20px 20px; grid-auto-flow:row;
+        justify-content:start; align-content:start; }
+      .grid-end-line-order-auto, .grid-end-line-order-end { width:10px; height:10px;
+        margin:0; justify-self:start; align-self:start; }
+      .grid-end-line-order-end { grid-column-end:2; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+    ];
+    const result = [rect(automatic), rect(endPositioned)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid reserva antes del auto-placement un eje fijado por grid-column-end',
+    JSON.stringify(result) === '[[50,0],[0,0]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-row-end-order';
+    const automatic = d.createElement('div'); automatic.className = 'grid-row-end-order-auto';
+    const endPositioned = d.createElement('div'); endPositioned.className = 'grid-row-end-order-end';
+    grid.append(automatic, endPositioned); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-row-end-order { display:grid; width:100px; height:40px; margin:0;
+        grid-template-columns:50px 50px; grid-template-rows:20px 20px; grid-auto-flow:row;
+        justify-content:start; align-content:start; }
+      .grid-row-end-order-auto, .grid-row-end-order-end { width:10px; height:10px;
+        margin:0; justify-self:start; align-self:start; }
+      .grid-row-end-order-end { grid-row-end:2; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+    ];
+    const result = [rect(automatic), rect(endPositioned)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid conserva el orden del documento para filas fijadas y columnas automáticas',
+    JSON.stringify(result) === '[[0,0],[50,0]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';

@@ -232,13 +232,26 @@ export function createGridLayout(engine: LayoutEngine) {
 
     const placementOrder = items.map((item, index) => {
       const area = areaTemplate ? namedGridArea(item.style, areaTemplate.areas) : null;
-      const columnIsDefinite = parseLine(item.style.get('grid-column-start'), explicitColumnTrackCount, 'start', 'col', areaTemplate?.areas, colLineNames) !== null;
-      const rowIsDefinite = parseLine(item.style.get('grid-row-start'), explicitRowTrackCount, 'start', 'row', areaTemplate?.areas, rowLineNames) !== null;
-      return { item, index, definiteAxes: area ? 2 : Number(columnIsDefinite) + Number(rowIsDefinite) };
-    }).sort((a, b) => b.definiteAxes - a.definiteAxes || a.index - b.index).map(entry => entry.item);
+      const columnStartRaw = item.style.get('grid-column-start');
+      const columnEndRaw = item.style.get('grid-column-end');
+      const rowStartRaw = item.style.get('grid-row-start');
+      const rowEndRaw = item.style.get('grid-row-end');
+      const columnIsDefinite = parseLine(columnStartRaw, explicitColumnTrackCount, 'start', 'col', areaTemplate?.areas, colLineNames) !== null ||
+        parseLine(columnEndRaw, explicitColumnTrackCount, 'end', 'col', areaTemplate?.areas, colLineNames) !== null;
+      const rowIsDefinite = parseLine(rowStartRaw, explicitRowTrackCount, 'start', 'row', areaTemplate?.areas, rowLineNames) !== null ||
+        parseLine(rowEndRaw, explicitRowTrackCount, 'end', 'row', areaTemplate?.areas, rowLineNames) !== null;
+      const columnHasSpan = parseGridSpanDetails(columnStartRaw) !== null || parseGridSpanDetails(columnEndRaw) !== null;
+      const rowHasSpan = parseGridSpanDetails(rowStartRaw) !== null || parseGridSpanDetails(rowEndRaw) !== null;
+      const positionedBeforeAuto = (columnIsDefinite && rowIsDefinite) ||
+        (columnIsDefinite && rowHasSpan) || (rowIsDefinite && columnHasSpan);
+      const majorAxisIsDefinite = autoFlow === 'row' ? columnIsDefinite : rowIsDefinite;
+      const phase = area || positionedBeforeAuto ? 3 : majorAxisIsDefinite ? 2 : 1;
+      return { item, index, phase };
+    }).sort((a, b) => b.phase - a.phase || a.index - b.index).map(entry => entry.item);
 
-    // CSS Grid reserva primero los items definidos en ambos ejes, después
-    // los definidos en uno y finalmente ejecuta el auto-placement completo.
+    // CSS Grid coloca primero las áreas determinadas por ambas posiciones o
+    // por una posición y un span; luego reserva el eje mayor definido antes
+    // de colocar el resto en orden del documento.
     for (const item of placementOrder) {
       const area = areaTemplate ? namedGridArea(item.style, areaTemplate.areas) : null;
       if (area) {
@@ -262,23 +275,10 @@ export function createGridLayout(engine: LayoutEngine) {
       const rowEnd = parseLine(rowEndRaw, explicitRowTrackCount, 'end', 'row', areaTemplate?.areas, rowLineNames);
       // span puede contar pistas o buscar una línea con nombre desde el borde
       // opuesto ya fijado (por ejemplo, `1 / span content`).
-      const spanOf = (raw: string | null): { count: number; name: string | null } | null => {
-        const tokens = (raw ?? '').trim().split(/\s+/);
-        if (tokens[0]?.toLowerCase() !== 'span') return null;
-        let count = 1, hasCount = false, name: string | null = null;
-        for (const token of tokens.slice(1)) {
-          if (/^\d+$/.test(token) && !hasCount && Number(token) > 0) {
-            count = Number(token); hasCount = true;
-          } else if (/^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(token) && !name) {
-            name = token;
-          } else return null;
-        }
-        return tokens.length > 1 ? { count, name } : null;
-      };
-      const colSpanStart = spanOf(colStartRaw);
-      const colSpanEnd = spanOf(colEndRaw);
-      const rowSpanStart = spanOf(rowStartRaw);
-      const rowSpanEnd = spanOf(rowEndRaw);
+      const colSpanStart = parseGridSpanDetails(colStartRaw);
+      const colSpanEnd = parseGridSpanDetails(colEndRaw);
+      const rowSpanStart = parseGridSpanDetails(rowStartRaw);
+      const rowSpanEnd = parseGridSpanDetails(rowEndRaw);
 
       if (colStart !== null) {
         item.colStart = colStart;
@@ -1047,9 +1047,7 @@ function measureSubgridRowContributions(
 }
 
 function parseGridSpan(raw: string): number | null {
-  const match = raw.trim().match(/^span(?:\s+(\d+))?(?:\s+[-_a-zA-Z][-_a-zA-Z0-9]*)?$/i);
-  if (!match) return null;
-  return Math.max(1, Number(match[1] ?? 1));
+  return parseGridSpanDetails(raw)?.count ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1286,6 +1284,20 @@ function distributeGridTracks(
 }
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */
+function parseGridSpanDetails(raw: string | null): { count: number; name: string | null } | null {
+  const tokens = (raw ?? '').trim().split(/\s+/);
+  if (tokens[0]?.toLowerCase() !== 'span') return null;
+  let count = 1, hasCount = false, name: string | null = null;
+  for (const token of tokens.slice(1)) {
+    if (/^\d+$/.test(token) && !hasCount && Number(token) > 0) {
+      count = Number(token); hasCount = true;
+    } else if (/^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(token) && !name) {
+      name = token;
+    } else return null;
+  }
+  return tokens.length > 1 ? { count, name } : null;
+}
+
 function parseLine(
   raw: string, count: number, kind: 'start' | 'end', axis: 'row' | 'col',
   areas?: Map<string, NamedGridArea>, lineNames?: Map<string, number[]>,
