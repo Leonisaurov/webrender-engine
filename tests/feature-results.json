@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T10:50:14.506Z",
-  "total": 135,
-  "passed": 135,
+  "fecha": "2026-12-03T10:56:30.654Z",
+  "total": 136,
+  "passed": 136,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -17,6 +17,11 @@
       "name": "Grid resuelve nombres de línea explícitos y sus índices dentro de repeat()",
       "ok": true,
       "info": "[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]"
+    },
+    {
+      "name": "Grid colapsa pistas auto-fit vacías y conserva el mínimo de minmax()",
+      "ok": true,
+      "info": "[[0,145],[155,145],80]"
     },
     {
       "name": "display:contents aplana hijos en bloques, flex, grid y tablas",

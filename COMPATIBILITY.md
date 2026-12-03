@@ -117,7 +117,8 @@ fill, shrink-to-fit, min/max · ✅ Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),
-align-content, gap, order · 🟡 Grid: repeat(N/auto-fill/auto-fit), minmax, fr,
+align-content, gap, order · 🟡 Grid: repeat(N/auto-fill/auto-fit con colapso de
+pistas vacías y límites mínimos), minmax, fr,
 % / px / auto, spans, líneas numeradas y nombres de línea con `repeat()`,
 `grid-template-areas` rectangulares,
 colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand

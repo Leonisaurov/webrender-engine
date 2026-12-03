@@ -179,6 +179,34 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'auto-fit-grid';
+    const items = Array.from({ length: 2 }, () => d.createElement('div'));
+    items.forEach(item => grid.appendChild(item)); d.body.appendChild(grid);
+    const minGrid = d.createElement('div'); minGrid.className = 'minmax-floor-grid';
+    const minItem = d.createElement('div'); minGrid.appendChild(minItem); d.body.appendChild(minGrid);
+    const sheet = window.__auroraParseCSS(`
+      .auto-fit-grid { display:grid; width:300px; height:20px; grid-template-columns:repeat(auto-fit, minmax(80px, 1fr)); grid-template-rows:20px; column-gap:10px; }
+      .minmax-floor-grid { display:grid; width:60px; grid-template-columns:minmax(80px, 1fr); }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const actual = [
+      ...items.map(item => [
+        Math.round((item._primaryBox.x - grid._primaryBox.contentX) * 100) / 100,
+        Math.round(item._primaryBox.width * 100) / 100,
+      ]),
+      Math.round(minItem._primaryBox.width * 100) / 100,
+    ];
+    grid.remove(); minGrid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid colapsa pistas auto-fit vacías y conserva el mínimo de minmax()',
+    JSON.stringify(result) === '[[0,145],[155,145],80]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const block = d.createElement('div'); block.className = 'contents-block';
     const blockContents = d.createElement('div'); blockContents.className = 'contents-wrapper';
     const blockChild = d.createElement('div'); blockChild.className = 'contents-block-child';
