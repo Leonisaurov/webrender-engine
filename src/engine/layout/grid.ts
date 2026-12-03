@@ -465,12 +465,13 @@ export function createGridLayout(engine: LayoutEngine) {
     void fixedCols;
 
     // --- Resolver filas ---
+    const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
     const rowCount = Math.max(numExplicitRows, maxRow);
     const rowSizes: number[] = [];
     for (let r = 0; r < rowCount; r++) {
       const t = rowTracks[r];
       if (t && !t.isFr && t.min !== 'auto' && !t.min.startsWith('minmax(')) {
-        const px = resolveTrackSize(t.min, engine, cs, undefined, undefined);
+        const px = resolveTrackSize(t.min, engine, cs, undefined, gridH ?? undefined, 'y');
         rowSizes.push(px ?? 0);
       } else if (t && t.isFr) {
         rowSizes.push(-1);
@@ -513,25 +514,26 @@ export function createGridLayout(engine: LayoutEngine) {
       itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
     }
 
-    // filas fr: distribuir si hay altura definida
-    const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
-    if (gridH !== null) {
-      const usedRows = rowContentHeights.reduce((a, b) => a + b, 0);
-      const rowGapTotal = rowGap * Math.max(0, rowCount - 1);
-      const availForFr = gridH - usedRows - rowGapTotal;
-      const frRowIdx: number[] = [];
-      rowSizes.forEach((s, i) => { if (s === -1) frRowIdx.push(i); });
-      const frSum = frRowIdx.reduce((s, i) => s + (rowTracks[i]?.frValue ?? 1), 0);
-      if (frSum > 0 && availForFr > 0) {
-        for (const i of frRowIdx) {
-          rowSizes[i] = availForFr * (rowTracks[i]?.frValue ?? 1) / frSum;
-        }
+    const frRowIdx = rowSizes.map((size, index) => size === -1 ? index : -1).filter(index => index >= 0);
+    for (let r = 0; r < rowCount; r++) {
+      if (rowSizes[r] === -1) {
+        const minTrack = resolveTrackSize(rowTracks[r]?.min ?? 'auto', engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
+        rowSizes[r] = Math.max(minTrack, rowContentHeights[r] ?? 0);
+      } else if (rowSizes[r] === 0 && (!rowTracks[r] || rowTracks[r].min === 'auto' ||
+          ['min-content', 'max-content'].includes(rowTracks[r].min))) {
+        const autoTrack = autoRowsRaw === 'auto' ? 0 : resolveTrackSize(autoRowsRaw, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
+        rowSizes[r] = rowContentHeights[r] || autoTrack;
       }
     }
-
-    for (let r = 0; r < rowCount; r++) {
-      if (rowSizes[r] === -1) rowSizes[r] = 0;
-      if (rowSizes[r] === 0) rowSizes[r] = rowContentHeights[r] || (autoRowsRaw !== 'auto' ? (resolveTrackSize(autoRowsRaw, engine, cs, undefined, undefined) ?? 0) : 0);
+    if (gridH !== null && frRowIdx.length > 0) {
+      const rowGapTotal = rowGap * Math.max(0, rowCount - 1);
+      const freeSpace = gridH - rowSizes.reduce((sum, size) => sum + size, 0) - rowGapTotal;
+      const frSum = frRowIdx.reduce((sum, index) => sum + (rowTracks[index]?.frValue ?? 1), 0);
+      if (freeSpace > 0 && frSum > 0) {
+        for (const index of frRowIdx) {
+          rowSizes[index] += freeSpace * (rowTracks[index]?.frValue ?? 1) / frSum;
+        }
+      }
     }
 
     const cellOffsetsY: number[] = [];
@@ -773,11 +775,14 @@ export function trackFromRaw(raw: string, engine: LayoutEngine, cs: ComputedStyl
   return { min: s, max: s, isFr: false, frValue: 0 };
 }
 
-function resolveTrackSize(raw: string, engine: LayoutEngine, cs: ComputedStyle, availW: number | undefined, availH: number | undefined): number | null {
+function resolveTrackSize(
+  raw: string, engine: LayoutEngine, cs: ComputedStyle,
+  availW: number | undefined, availH: number | undefined, axis: 'x' | 'y' = 'x',
+): number | null {
   const s = raw.trim().toLowerCase();
   if (s === 'auto' || s === 'min-content' || s === 'max-content') return null;
   if (s.endsWith('fr')) return null;
-  return engine.resolveLen(cs, raw, availW, availH, 'x');
+  return engine.resolveLen(cs, raw, availW, availH, axis);
 }
 
 /** Resuelve pistas repeat(auto-fill/auto-fit). */

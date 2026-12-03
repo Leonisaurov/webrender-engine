@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T10:59:52.213Z",
+  "fecha": "2026-12-03T11:03:33.747Z",
   "total": 137,
   "passed": 137,
   "casos": [
@@ -19,9 +19,9 @@
       "info": "[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]"
     },
     {
-      "name": "Grid colapsa pistas auto-fit vacías y conserva el mínimo de minmax()",
+      "name": "Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes",
       "ok": true,
-      "info": "[[0,145],[155,145],80]"
+      "info": "[[0,145],[155,145],80,80,50]"
     },
     {
       "name": "Grid reserva colocaciones explícitas antes del auto-placement",

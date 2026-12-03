@@ -184,9 +184,15 @@ const check = (name, ok, info = '') => {
     items.forEach(item => grid.appendChild(item)); d.body.appendChild(grid);
     const minGrid = d.createElement('div'); minGrid.className = 'minmax-floor-grid';
     const minItem = d.createElement('div'); minGrid.appendChild(minItem); d.body.appendChild(minGrid);
+    const minRowGrid = d.createElement('div'); minRowGrid.className = 'minmax-floor-row-grid';
+    const minRowItem = d.createElement('div'); minRowGrid.appendChild(minRowItem); d.body.appendChild(minRowGrid);
+    const percentRowGrid = d.createElement('div'); percentRowGrid.className = 'percent-row-grid';
+    const percentRowItem = d.createElement('div'); percentRowGrid.appendChild(percentRowItem); d.body.appendChild(percentRowGrid);
     const sheet = window.__auroraParseCSS(`
       .auto-fit-grid { display:grid; width:300px; height:20px; grid-template-columns:repeat(auto-fit, minmax(80px, 1fr)); grid-template-rows:20px; column-gap:10px; }
       .minmax-floor-grid { display:grid; width:60px; grid-template-columns:minmax(80px, 1fr); }
+      .minmax-floor-row-grid { display:grid; width:20px; height:60px; grid-template-columns:20px; grid-template-rows:minmax(80px, 1fr); }
+      .percent-row-grid { display:grid; width:20px; height:100px; grid-template-columns:20px; grid-template-rows:50%; }
     `);
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     const actual = [
@@ -195,13 +201,16 @@ const check = (name, ok, info = '') => {
         Math.round(item._primaryBox.width * 100) / 100,
       ]),
       Math.round(minItem._primaryBox.width * 100) / 100,
+      Math.round(minRowItem._primaryBox.height * 100) / 100,
+      Math.round(percentRowItem._primaryBox.height * 100) / 100,
     ];
-    grid.remove(); minGrid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    for (const el of [grid, minGrid, minRowGrid, percentRowGrid]) el.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     return actual;
   });
-  check('Grid colapsa pistas auto-fit vacías y conserva el mínimo de minmax()',
-    JSON.stringify(result) === '[[0,145],[155,145],80]', JSON.stringify(result));
+  check('Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes',
+    JSON.stringify(result) === '[[0,145],[155,145],80,80,50]', JSON.stringify(result));
 }
 
 {
