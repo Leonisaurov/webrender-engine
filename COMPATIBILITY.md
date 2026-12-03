@@ -134,7 +134,8 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 índices de línea negativos desde el final explícito · reparte aportes intrínsecos
-de spans simples descontando tamaños fijos y gaps · `subgrid` hereda tamaños,
+de spans simples descontando tamaños fijos y gaps; las pistas `min-content` usan
+contribuciones min-content independientes de max-content · `subgrid` hereda tamaños,
 gaps y nombres de línea, y transmite contribuciones min/max-content por pista
 para descendientes colocados directamente; las contribuciones por filas, spans
 complejos, pistas implícitas y el algoritmo completo siguen parciales · ✅

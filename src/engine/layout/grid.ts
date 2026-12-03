@@ -436,12 +436,16 @@ export function createGridLayout(engine: LayoutEngine) {
       return !track.isFr && !autoFitCollapsed.has(index) &&
         (['auto', 'min-content', 'max-content'].includes(track.min) || track.max !== track.min);
     };
+    const usesMinContentContribution = (index: number) =>
+      sizingColTracks[index].min === 'min-content' && sizingColTracks[index].max === 'min-content';
     for (const [item, contributions] of subgridColumnContributions) {
       const start = item.colStart - 1;
       for (let local = 0; local < contributions.length; local++) {
         const index = start + local;
         if (index >= 0 && index < colCount && hasIntrinsicMax(index)) {
-          intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contributions[local].maxContent);
+          const contribution = usesMinContentContribution(index)
+            ? contributions[local].minContent : contributions[local].maxContent;
+          intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contribution);
         }
       }
     }
@@ -456,7 +460,10 @@ export function createGridLayout(engine: LayoutEngine) {
       if (eligible.length === 0) continue;
       const usedTracks = intrinsicColumnSizes.slice(start, end).reduce((sum, size) => sum + Math.max(0, size), 0);
       const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
-      const contribution = engine.measureIntrinsicWidth(item.element);
+      const minContentOnly = eligible.every(usesMinContentContribution);
+      const contribution = minContentOnly
+        ? engine.measureMinContentBorderWidth(item.element)
+        : engine.measureIntrinsicWidth(item.element);
       const share = Math.max(0, contribution - usedTracks - usedGaps) / eligible.length;
       for (const index of eligible) intrinsicColumnSizes[index] += share;
     }

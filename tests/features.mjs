@@ -275,6 +275,34 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const makeGrid = name => {
+      const grid = d.createElement('div'); grid.className = name;
+      const item = d.createElement('div'); item.className = `${name}-item`; item.textContent = 'alpha beta';
+      grid.appendChild(item); d.body.appendChild(grid);
+      return { grid, item };
+    };
+    const min = makeGrid('grid-min-content-track');
+    const max = makeGrid('grid-max-content-track');
+    const sheet = window.__auroraParseCSS(`
+      .grid-min-content-track, .grid-max-content-track { display:grid; position:fixed; top:500px;
+        width:200px; height:20px; grid-template-rows:20px; justify-content:start; font:16px/20px Arial; }
+      .grid-min-content-track { left:500px; grid-template-columns:min-content; }
+      .grid-max-content-track { left:800px; grid-template-columns:max-content; }
+      .grid-min-content-track-item, .grid-max-content-track-item { grid-row:1; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const result = [Math.round(min.item._primaryBox.width), Math.round(max.item._primaryBox.width)];
+    min.grid.remove(); max.grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid separa el aporte min-content del ancho max-content en pistas intrínsecas',
+    result[0] > 0 && result[0] < result[1], JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const outer = d.createElement('div'); outer.className = 'subgrid-parent';
     const nested = d.createElement('div'); nested.className = 'subgrid-child';
     const probe = d.createElement('div'); probe.className = 'subgrid-probe';
