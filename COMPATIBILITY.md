@@ -77,7 +77,7 @@ con gradientes anidados (rgba/calc dentro del gradiente, paréntesis balanceados
 padding, inset, border*, radius, overflow, gap, flex, flex-flow, place-*,
 text-decoration, font, background, transition, animation, outline, list-style
 (type/image/position),
-grid-area/row/column, margin/padding/inset-block/inline, border-block/inline
+grid-area/row/column/template, margin/padding/inset-block/inline, border-block/inline
 (incl. start/end, width/style/color) · ✅ Los lados lógicos se resuelven a
 los físicos en escritura horizontal y respetan `direction`; escritura vertical
 sigue fuera de soporte · ✅

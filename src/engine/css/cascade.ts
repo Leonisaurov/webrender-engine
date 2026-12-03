@@ -525,6 +525,36 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       out.push(['grid-column-end', parts[3] ?? parts[1] ?? 'auto']);
       break;
     }
+    case 'grid-template': {
+      if (s.toLowerCase() === 'none') {
+        out.push(['grid-template-rows', 'none'], ['grid-template-columns', 'none'], ['grid-template-areas', 'none']);
+        break;
+      }
+      const parts = splitTopLevel(s, '/').map(part => part.trim());
+      const rowTokens = splitCssWhitespaceTopLevel(parts[0] ?? '');
+      const areaRows: string[] = [];
+      const rowSizes: string[] = [];
+      for (let i = 0; i < rowTokens.length; i++) {
+        const token = rowTokens[i];
+        if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(token)) {
+          areaRows.push(token);
+          const next = rowTokens[i + 1];
+          if (next && !/^(?:"|')/.test(next)) rowSizes.push(rowTokens[++i]);
+          else rowSizes.push('auto');
+        } else if (areaRows.length === 0) {
+          rowSizes.push(token);
+        }
+      }
+      if (areaRows.length && rowSizes.length < areaRows.length) {
+        while (rowSizes.length < areaRows.length) rowSizes.push('auto');
+      }
+      out.push(
+        ['grid-template-rows', rowSizes.join(' ') || 'none'],
+        ['grid-template-columns', parts[1] || 'none'],
+        ['grid-template-areas', areaRows.length ? areaRows.join(' ') : 'none'],
+      );
+      break;
+    }
     case 'grid-row': {
       const parts = s.split('/').map(p => p.trim());
       out.push(['grid-row-start', parts[0] ?? 'auto']);
@@ -638,6 +668,7 @@ function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): 
     'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
     overflow: ['overflow-x', 'overflow-y'],
     'overscroll-behavior': ['overscroll-behavior-x', 'overscroll-behavior-y'],
+    'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
     gap: ['row-gap', 'column-gap'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
@@ -2004,7 +2035,7 @@ export const SHORTHANDS = new Set([
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
-  'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column',
+  'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template',
   'border-block', 'border-inline',
   'border-block-width', 'border-block-style', 'border-block-color',
   'border-inline-width', 'border-inline-style', 'border-inline-color',

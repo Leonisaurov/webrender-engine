@@ -66,6 +66,7 @@ const check = (name, ok, info = '') => {
     CSS.supports('grid-template-areas', '"nav nav" "main main"'),
     CSS.supports('grid-template-areas', '"nav main" "nav"'),
     CSS.supports('grid-template-areas', '"auto ."'),
+    CSS.supports('grid-template', '"head head head" 30px "nav main main" 50px / 100px 2fr 1fr'),
     CSS.supports('grid-area', 'main')
   ])`));
   const result = await page.evaluate(() => {
@@ -81,8 +82,8 @@ const check = (name, ok, info = '') => {
     const sheet = window.__auroraParseCSS(`
       .named-grid-probe {
         display: grid; margin-top: 100px; width: 400px; height: 80px;
-        grid-template-columns: 100px 2fr 1fr; grid-template-rows: 30px 50px;
-        grid-template-areas: "head head head" "nav main main"; gap: 0;
+        grid-template: "head head head" 30px "nav main main" 50px / 100px 2fr 1fr;
+        gap: 0;
       }
       .named-grid-header { grid-area: head; }
       .named-grid-nav { grid-row-start: nav-start; grid-column-start: nav-start; grid-row-end: nav-end; grid-column-end: nav-end; }
@@ -104,7 +105,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid ubica áreas nombradas y resuelve líneas name-start/name-end',
-    support === '[true,true,false,false,true]' && JSON.stringify(result.areas) ===
+    support === '[true,true,false,false,true,true]' && JSON.stringify(result.areas) ===
       '[{"x":0,"y":0,"width":400,"height":30},{"x":0,"y":30,"width":100,"height":50},{"x":100,"y":30,"width":300,"height":50}]',
     JSON.stringify({ support, ...result }));
 }
