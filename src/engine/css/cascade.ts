@@ -465,11 +465,12 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'list-style': {
-      const toks = s.split(/\s+/);
+      const toks = splitWhitespaceTopLevel(s);
       let type = 'disc', position = 'outside';
       for (const t of toks) {
-        if (/^(disc|circle|square|decimal|decimal-leading-zero|lower-roman|upper-roman|lower-alpha|upper-alpha|none)$/.test(t)) type = t;
-        else if (/^(inside|outside)$/.test(t)) position = t;
+        if (/^(none|disc|circle|square|decimal|decimal-leading-zero|lower-roman|upper-roman|lower-alpha|upper-alpha|lower-latin|upper-latin|lower-greek|disclosure-open|disclosure-closed)$/i.test(t)) type = t.toLowerCase();
+        else if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(t)) type = t;
+        else if (/^(inside|outside)$/i.test(t)) position = t.toLowerCase();
       }
       out.push(['list-style-type', type], ['list-style-position', position]);
       break;

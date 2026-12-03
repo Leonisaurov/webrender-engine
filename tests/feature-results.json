@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T09:28:14.441Z",
-  "total": 126,
-  "passed": 126,
+  "fecha": "2026-12-03T09:35:19.232Z",
+  "total": 128,
+  "passed": 128,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -217,6 +217,16 @@
       "name": "text-wrap:nowrap cambia el modo y evita cortes automáticos",
       "ok": true,
       "info": "{\"supports\":\"[true,true,false,true,false]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+    },
+    {
+      "name": "list-style-type pinta estilos romano, alfabético, cero inicial y cadenas CSS",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,false,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
+    },
+    {
+      "name": "list-style-position:inside reserva el ancho del marcador en el primer renglón",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,false,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
     },
     {
       "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",

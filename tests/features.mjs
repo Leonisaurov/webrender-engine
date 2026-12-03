@@ -1673,6 +1673,65 @@ const check = (name, ok, info = '') => {
       result.anonymousStyle.join('/') === 'nowrap/auto/small-caps/geometricPrecision', JSON.stringify(result));
 }
 
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const make = (tag, top, style) => {
+      const list = d.createElement(tag);
+      list.style.cssText = `position:fixed;left:14px;top:${top}px;width:180px;font:16px Arial;${style}`;
+      d.body.appendChild(list);
+      return list;
+    };
+    const add = (list, value, text = 'item') => {
+      const li = d.createElement('li');
+      if (value !== null) li.setAttribute('value', String(value));
+      li.textContent = text;
+      list.appendChild(li);
+      return li;
+    };
+    const roman = make('ol', 20, 'list-style-type:upper-roman');
+    add(roman, null); add(roman, 12); add(roman, null);
+    roman.setAttribute('start', '4');
+    const reversed = make('ol', 100, 'list-style:decimal outside');
+    reversed.setAttribute('reversed', '');
+    add(reversed, null); add(reversed, 8); add(reversed, null);
+    const alphabetic = make('ol', 180, 'list-style-type:lower-alpha');
+    alphabetic.setAttribute('start', '27');
+    add(alphabetic, null); add(alphabetic, null);
+    const leadingZero = make('ol', 260, 'list-style-type:decimal-leading-zero');
+    leadingZero.setAttribute('start', '3'); add(leadingZero, null);
+    const custom = make('ul', 340, 'list-style:"※ " inside');
+    const customItem = add(custom, null, 'custom marker text that wraps after the marker');
+    engine.flushLayout();
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('list-style-type','upper-roman'), CSS.supports('list-style-type','lower-greek'),
+      CSS.supports('list-style-type','"※ "'), CSS.supports('list-style-type','armenian'),
+      CSS.supports('list-style','lower-alpha inside'), CSS.supports('list-style','lower-alpha disc')
+    ])`);
+    const markerText = list => list.children.map(li => li._primaryBox.listMarker?.text ?? null);
+    const customBox = customItem._primaryBox;
+    const actual = {
+      support,
+      roman: markerText(roman), reversed: markerText(reversed),
+      alphabetic: markerText(alphabetic), leadingZero: markerText(leadingZero),
+      custom: customBox.listMarker?.text,
+      insideGap: customBox.fragments[0]?.x - (customBox.listMarker?.x ?? 0) - (customBox.listMarker?.width ?? 0),
+      shorthand: [reversed._computedStyle.get('list-style-type'), reversed._computedStyle.get('list-style-position')],
+    };
+    roman.remove(); reversed.remove(); alphabetic.remove(); leadingZero.remove(); custom.remove();
+    return actual;
+  });
+  check('list-style-type pinta estilos romano, alfabético, cero inicial y cadenas CSS',
+    result.support === '[true,true,true,false,true,false]' &&
+      JSON.stringify(result.roman) === '["IV.","XII.","XIII."]' &&
+      JSON.stringify(result.reversed) === '["3.","8.","7."]' &&
+      JSON.stringify(result.alphabetic) === '["aa.","ab."]' &&
+      JSON.stringify(result.leadingZero) === '["03."]' && result.custom === '※ ', JSON.stringify(result));
+  check('list-style-position:inside reserva el ancho del marcador en el primer renglón',
+    result.shorthand.join('/') === 'decimal/outside' && result.insideGap >= 3, JSON.stringify(result));
+}
+
 // --- Selectores -----------------------------------------------------------
 {
   const r = await page.evaluate(() => {

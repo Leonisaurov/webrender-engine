@@ -40,6 +40,80 @@ function physicalInlineSide(style: ComputedStyle, side: string): string {
   return rtl ? 'left' : 'right';
 }
 
+function parseHtmlInteger(value: string | null): number | null {
+  if (value === null || !/^[+-]?\d+$/.test(value.trim())) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function listItemCounter(el: Element, parent: Element | null): number {
+  const items = parent?.children.filter(child => child.tagName === 'li' && child._computedStyle?.display !== 'none') ?? [];
+  if (parent?.tagName !== 'ol') return Math.max(1, items.indexOf(el) + 1);
+  const reversed = parent.hasAttribute('reversed');
+  const step = reversed ? -1 : 1;
+  let value = parseHtmlInteger(parent.getAttribute('start')) ?? (reversed ? items.length : 1);
+  for (const item of items) {
+    value = parseHtmlInteger(item.getAttribute('value')) ?? value;
+    if (item === el) return value;
+    value += step;
+  }
+  return 1;
+}
+
+function alphabeticCounter(value: number, alphabet: string): string | null {
+  if (!Number.isSafeInteger(value) || value < 1) return null;
+  let result = '';
+  while (value > 0) {
+    value--;
+    result = alphabet[value % alphabet.length] + result;
+    value = Math.floor(value / alphabet.length);
+  }
+  return result;
+}
+
+function romanCounter(value: number): string | null {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 3999) return null;
+  const symbols: Array<[number, string]> = [
+    [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+    [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+  ];
+  let remaining = value, result = '';
+  for (const [amount, symbol] of symbols) {
+    while (remaining >= amount) { result += symbol; remaining -= amount; }
+  }
+  return result;
+}
+
+function formatListMarker(type: string, counter: number): string {
+  if (type.startsWith('"') || type.startsWith("'")) {
+    const body = type.slice(1, -1);
+    return decodeCssStringEscapes(body);
+  }
+  switch (type) {
+    case 'none': return '';
+    case 'circle': return '○';
+    case 'square': return '▪';
+    case 'disclosure-open': return '▾';
+    case 'disclosure-closed': return '▸';
+    case 'decimal-leading-zero': {
+      const abs = Math.abs(counter).toString().padStart(2, '0');
+      return `${counter < 0 ? '-' : ''}${abs}.`;
+    }
+    case 'lower-alpha': case 'lower-latin':
+      return `${alphabeticCounter(counter, 'abcdefghijklmnopqrstuvwxyz') ?? counter}.`;
+    case 'upper-alpha': case 'upper-latin':
+      return `${alphabeticCounter(counter, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') ?? counter}.`;
+    case 'lower-greek':
+      return `${alphabeticCounter(counter, 'αβγδεζηθικλμνξοπρστυφχψω') ?? counter}.`;
+    case 'lower-roman':
+      return `${romanCounter(counter)?.toLowerCase() ?? counter}.`;
+    case 'upper-roman':
+      return `${romanCounter(counter) ?? counter}.`;
+    case 'decimal': return `${counter}.`;
+    default: return '•';
+  }
+}
+
 function parseAspectRatio(raw: string): number | null {
   const parts = splitWhitespaceTopLevel(raw.trim());
   if (!parts.length || parts.some(part => part.toLowerCase() === 'auto') &&
@@ -1303,6 +1377,20 @@ export class LayoutEngine {
     const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
     const strutStyle = this.fontStyleOf(cs);
     const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
+    const insideMarker = cs.display === 'list-item' && cs.get('list-style-position') === 'inside' && cs.get('list-style-type') !== 'none'
+      ? formatListMarker(cs.get('list-style-type'), listItemCounter(containerEl, containerEl.parentElement))
+      : '';
+    const insideMarkerAdvance = insideMarker ? measureText(insideMarker, strutStyle) + 4 : 0;
+    const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
+    const lineRegion = insideMarkerAdvance > 0
+      ? (index: number, yOffset: number) => {
+          const region = baseLineRegion?.(index, yOffset) ?? { offsetX: 0, maxWidth: geom.width };
+          return index === 0
+            ? { offsetX: region.offsetX + (cs.get('direction') === 'rtl' ? 0 : insideMarkerAdvance),
+                maxWidth: Math.max(0, region.maxWidth - insideMarkerAdvance) }
+            : region;
+        }
+      : baseLineRegion;
     const needsStrutMetrics = lineItems.some(item => item.useMeasuredStrut);
     const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight) : null;
 
@@ -1327,7 +1415,7 @@ export class LayoutEngine {
 
     const lines = layoutLines(lineItems as any, {
       maxWidth: geom.width,
-      lineRegion: geom.lineRegion ? (index, yOffset) => geom.lineRegion!(yOffset) : undefined,
+      lineRegion,
       textAlign: align,
       direction: cs.get('direction'),
       textAlignLast: cs.get('text-align-last'),
@@ -1655,18 +1743,13 @@ export class LayoutEngine {
     const listType = cs.get('list-style-type');
     if (listType === 'none') return box;
     const parent = el.parentElement;
-    let markerText = '•';
-    if (listType === 'decimal' || (parent && parent.tagName === 'ol')) {
-      // número: posición en la lista
-      const siblings = parent ? parent.children.filter(c => c.tagName === 'li') : [];
-      const idx = siblings.indexOf(el) + 1;
-      markerText = `${idx}.`;
-    } else if (listType === 'circle') markerText = '○';
-    else if (listType === 'square') markerText = '▪';
+    const markerText = formatListMarker(listType, listItemCounter(el, parent));
     const font = this.fontStyleOf(cs);
     const markerWidth = measureText(markerText, font);
     const firstLine = box.lineInfos[0];
-    const markerX = box.contentX - markerWidth - Math.max(8, (box.paddingLeft > 0 ? 0 : 8));
+    const markerX = cs.get('list-style-position') === 'inside'
+      ? cs.get('direction') === 'rtl' ? box.contentX + box.contentW - markerWidth : box.contentX
+      : box.contentX - markerWidth - Math.max(8, (box.paddingLeft > 0 ? 0 : 8));
     const markerY = firstLine ? firstLine.baseline : box.contentY + cs.fontSizePx * 0.8;
     box.listMarker = { type: listType, text: markerText, x: markerX, y: markerY, width: markerWidth };
     return box;

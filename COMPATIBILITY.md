@@ -173,7 +173,9 @@ renderer propio para conservar `preserveAspectRatio` en los demás casos) · ✅
 usan nearest-neighbor, mientras `auto`/`smooth`/`high-quality` comparten el
 suavizado de Canvas ·
 Scrollbars de contenedores · ✅ Marcas
-de lista (disc/circle/square/decimal) · ✅ Controles de formulario pintados ·
+de lista (viñetas, decimal con cero inicial, romano, alfabético latino/griego,
+cadenas personalizadas y `list-style-position` inside/outside); `<ol start>`,
+`reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados ·
 🟡 box-shadow inset · 🟡 mix-blend-mode · ✅ mask-image con gradientes linear,
 radial y conic · ❌ máscaras URL/SVG · 🟡 clip-path (inset, circle, ellipse y
 polygon; el hit-test no contempla aún todas las transformaciones)

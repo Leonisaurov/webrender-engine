@@ -35,6 +35,16 @@ const selectorPseudoClasses = new Set([
 ]);
 const selectorPseudoElements = new Set(['before', 'after']);
 
+const listStyleTypes = new Set([
+  'none', 'disc', 'circle', 'square', 'decimal', 'decimal-leading-zero',
+  'lower-roman', 'upper-roman', 'lower-alpha', 'upper-alpha',
+  'lower-latin', 'upper-latin', 'lower-greek', 'disclosure-open', 'disclosure-closed',
+]);
+
+function acceptsCssString(value: string): boolean {
+  return /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(value);
+}
+
 function hostAcceptsDeclaration(property: string, value: string): boolean {
   try {
     return typeof globalThis.CSS?.supports === 'function' && globalThis.CSS.supports(property, value);
@@ -234,6 +244,16 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       const styles = tokens.filter(token => /^(auto|balance)$/.test(token));
       return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
     }
+    case 'list-style-type':
+      return listStyleTypes.has(value) || acceptsCssString(rawValue.trim());
+    case 'list-style-position': return /^(inside|outside)$/.test(value);
+    case 'list-style': {
+      const tokens = splitWhitespaceTopLevel(rawValue.trim());
+      if (!tokens.length || tokens.length > 2) return false;
+      const types = tokens.filter(token => listStyleTypes.has(token.toLowerCase()) || acceptsCssString(token));
+      const positions = tokens.filter(token => /^(inside|outside)$/i.test(token));
+      return types.length <= 1 && positions.length <= 1 && types.length + positions.length === tokens.length;
+    }
     case 'display': return displayValues.has(value);
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
@@ -303,6 +323,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
+      name !== 'list-style-type' && name !== 'list-style' && name !== 'list-style-position' &&
       !hostAcceptsDeclaration(name, value) &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
   return engineAcceptsValue(name, value);
