@@ -716,6 +716,10 @@ export class RenderEngine {
       if (kind === 'before') (el as any)._pseudoBefore = pseudo ?? undefined;
       else (el as any)._pseudoAfter = pseudo ?? undefined;
     }
+    const markerStyle = this.pseudoPossible(el, 'marker')
+      ? this.styleEngine.computePseudoStyle(el, parentCs, 'marker')
+      : null;
+    (el as any)._pseudoMarkerStyle = markerStyle ?? undefined;
     const firstLetterStyle = this.pseudoPossible(el, 'first-letter')
       ? this.styleEngine.computePseudoStyle(el, parentCs, 'first-letter')
       : null;
@@ -728,25 +732,28 @@ export class RenderEngine {
    * para TODOS los elementos (~170 ms de 755 ms de recascada). Se cachea por
    * combinación de id+clases+tipo, que es lo que decide el prefiltro.
    */
-  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean }>();
+  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean }>();
 
-  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter'): boolean {
+  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker'): boolean {
     // La clave incluye la clase del PADRE: `.check-list li::before` depende del
     // ancestro, así que dos <li> con la misma clase pueden diferir.
     const cls = el.tagName + '|' + el.id + '|' + el.className;
     const parentCls = el.parentElement ? el.parentElement.className : '';
     const hit = this.pseudoHints.get(el);
     if (hit && hit.cls === cls && hit.parent === parentCls) {
-      return kind === 'before' ? hit.before : kind === 'after' ? hit.after : hit.firstLetter;
+      return kind === 'before' ? hit.before : kind === 'after' ? hit.after
+        : kind === 'marker' ? hit.marker : hit.firstLetter;
     }
     const next = {
       cls, parent: parentCls,
       before: this.styleEngine.hasPseudoRules(el, 'before'),
       after: this.styleEngine.hasPseudoRules(el, 'after'),
       firstLetter: this.styleEngine.hasPseudoRules(el, 'first-letter'),
+      marker: this.styleEngine.hasPseudoRules(el, 'marker'),
     };
     this.pseudoHints.set(el, next);
-    return kind === 'before' ? next.before : kind === 'after' ? next.after : next.firstLetter;
+    return kind === 'before' ? next.before : kind === 'after' ? next.after
+      : kind === 'marker' ? next.marker : next.firstLetter;
   }
 
   private extractPseudoContent(content: string, el: Element): string {

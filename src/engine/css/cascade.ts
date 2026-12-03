@@ -1507,7 +1507,7 @@ export class StyleEngine {
    * resolvía herencia, shorthands y valores iniciales) en los elementos que no
    * pueden tenerlos, que en la práctica son casi todos.
    */
-  hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter'): boolean {
+  hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker'): boolean {
     for (const { rule, sel } of this.candidatesFor(el)) {
       const complex = rule.selectors[sel];
       const last = complex.compounds[complex.compounds.length - 1];
@@ -1516,7 +1516,7 @@ export class StyleEngine {
       if (pe.name !== kind) continue;
       // before/after requieren content para generar caja. first-letter aplica
       // directamente sobre el primer glifo y no admite content.
-      if (kind !== 'first-letter') {
+      if (kind === 'before' || kind === 'after') {
         let hasContent = false;
         for (const d of rule.declarations) {
           if (d.prop !== 'content') continue;
@@ -1644,7 +1644,7 @@ export class StyleEngine {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
       return;
     }
-    if (pe !== null && pe !== 'before' && pe !== 'after' && pe !== 'first-letter') {
+    if (pe !== null && pe !== 'before' && pe !== 'after' && pe !== 'first-letter' && pe !== 'marker') {
       return;
     }
     const spec = rule.specificities[selIndex] ?? [0, 0, 0];
@@ -1667,7 +1667,7 @@ export class StyleEngine {
   }
 
   /** Calcula el estilo computado de un pseudoelemento (::before / ::after). */
-  computePseudoStyle(el: Element, parentCs: ComputedStyle | null, kind: 'before' | 'after' | 'first-letter'): ComputedStyle | null {
+  computePseudoStyle(el: Element, parentCs: ComputedStyle | null, kind: 'before' | 'after' | 'first-letter' | 'marker'): ComputedStyle | null {
     const decls = this.collectDeclarations(el, kind);
     if (decls.length === 0) return null;
     // cascada igual que computeStyle

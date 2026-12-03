@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T09:35:19.232Z",
-  "total": 128,
-  "passed": 128,
+  "fecha": "2026-12-03T09:48:03.842Z",
+  "total": 130,
+  "passed": 130,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -227,6 +227,16 @@
       "name": "list-style-position:inside reserva el ancho del marcador en el primer renglón",
       "ok": true,
       "info": "{\"support\":\"[true,true,true,false,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
+    },
+    {
+      "name": "::marker aplica contenido, color y tipografía al marcador dibujado",
+      "ok": true,
+      "info": "{\"selectorSupport\":true,\"markerText\":\"◆\",\"markerWidth\":17.380859375,\"style\":[\"rgb(255, 0, 0)\",\"20px\",\"700\",\"2px\"],\"redPixels\":129}"
+    },
+    {
+      "name": "::marker resuelve counter(list-item) integrado y content:none",
+      "ok": true,
+      "info": "{\"counter\":\"III. \",\"hidden\":true}"
     },
     {
       "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",

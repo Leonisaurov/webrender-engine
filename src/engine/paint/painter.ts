@@ -1726,11 +1726,12 @@ export class PaintEngine {
     }
     // marcador de lista
     if (box.listMarker) {
-      const cs = box.style;
+      const cs = ((box.element as any)._pseudoMarkerStyle as ComputedStyle | undefined) ?? box.style;
       const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${cs.fontFamilyList.join(', ')}`;
       ctx.save();
       ctx.font = font;
       applyTextFontProperties(ctx, cs);
+      if ('letterSpacing' in ctx) (ctx as any).letterSpacing = cs.letterSpacingPx == null ? '0px' : `${cs.letterSpacingPx}px`;
       ctx.fillStyle = colorToCss(cs.color);
       ctx.fillText(box.listMarker.text, box.listMarker.x, box.listMarker.y);
       ctx.restore();

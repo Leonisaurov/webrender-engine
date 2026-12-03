@@ -114,6 +114,76 @@ function formatListMarker(type: string, counter: number): string {
   }
 }
 
+function formatCounterValue(type: string, counter: number): string {
+  switch (type) {
+    case 'decimal': return String(counter);
+    case 'decimal-leading-zero': {
+      const abs = Math.abs(counter).toString().padStart(2, '0');
+      return `${counter < 0 ? '-' : ''}${abs}`;
+    }
+    case 'lower-alpha': case 'lower-latin': return alphabeticCounter(counter, 'abcdefghijklmnopqrstuvwxyz') ?? String(counter);
+    case 'upper-alpha': case 'upper-latin': return alphabeticCounter(counter, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') ?? String(counter);
+    case 'lower-greek': return alphabeticCounter(counter, 'αβγδεζηθικλμνξοπρστυφχψω') ?? String(counter);
+    case 'lower-roman': return romanCounter(counter)?.toLowerCase() ?? String(counter);
+    case 'upper-roman': return romanCounter(counter) ?? String(counter);
+    case 'disc': return '•';
+    case 'circle': return '◦';
+    case 'square': return '▪';
+    case 'none': return '';
+    default: return String(counter);
+  }
+}
+
+function splitCssContentItems(value: string): string[] {
+  const items: string[] = [];
+  let start = -1, depth = 0, quote = '';
+  for (let i = 0; i <= value.length; i++) {
+    const ch = value[i] ?? ' ';
+    if (start < 0) {
+      if (/\s/.test(ch)) continue;
+      start = i;
+    }
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (/\s/.test(ch) && depth === 0) {
+      items.push(value.slice(start, i));
+      start = -1;
+    }
+  }
+  return items;
+}
+
+function markerContentText(content: string, el: Element): string {
+  const counter = listItemCounter(el, el.parentElement);
+  return splitCssContentItems(content).map(item => {
+    if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(item)) return extractContent(item, el);
+    const attr = item.match(/^attr\(\s*([\w-]+)\s*\)$/i);
+    if (attr) return el.getAttribute(attr[1]) ?? '';
+    const count = item.match(/^counter\(\s*([\w-]+)\s*(?:,\s*([\w-]+)\s*)?\)$/i);
+    if (count?.[1].toLowerCase() === 'list-item') {
+      const type = count[2]?.toLowerCase() ?? 'decimal';
+      return formatCounterValue(type, counter);
+    }
+    return '';
+  }).join('');
+}
+
+function markerTextForElement(el: Element, style: ComputedStyle): string {
+  const listType = style.get('list-style-type');
+  const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;
+  const content = markerStyle?.get('content')?.trim() ?? 'normal';
+  if (content === 'none') return '';
+  if (content !== 'normal' && content !== '') return markerContentText(content, el);
+  if (listType === 'none') return '';
+  return formatListMarker(listType, listItemCounter(el, el.parentElement));
+}
+
 function parseAspectRatio(raw: string): number | null {
   const parts = splitWhitespaceTopLevel(raw.trim());
   if (!parts.length || parts.some(part => part.toLowerCase() === 'auto') &&
@@ -1377,10 +1447,12 @@ export class LayoutEngine {
     const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
     const strutStyle = this.fontStyleOf(cs);
     const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
-    const insideMarker = cs.display === 'list-item' && cs.get('list-style-position') === 'inside' && cs.get('list-style-type') !== 'none'
-      ? formatListMarker(cs.get('list-style-type'), listItemCounter(containerEl, containerEl.parentElement))
+    const insideMarker = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
+      ? markerTextForElement(containerEl, cs)
       : '';
-    const insideMarkerAdvance = insideMarker ? measureText(insideMarker, strutStyle) + 4 : 0;
+    const markerStyle = (containerEl as any)._pseudoMarkerStyle as ComputedStyle | undefined;
+    const markerFontStyle = markerStyle ? this.fontStyleOf(markerStyle) : strutStyle;
+    const insideMarkerAdvance = insideMarker ? measureText(insideMarker, markerFontStyle) + 4 : 0;
     const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
     const lineRegion = insideMarkerAdvance > 0
       ? (index: number, yOffset: number) => {
@@ -1740,18 +1812,17 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   private layoutListItem(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = this.layoutBlock(el, cs, cb, absX, absY);
-    const listType = cs.get('list-style-type');
-    if (listType === 'none') return box;
-    const parent = el.parentElement;
-    const markerText = formatListMarker(listType, listItemCounter(el, parent));
-    const font = this.fontStyleOf(cs);
+    const markerText = markerTextForElement(el, cs);
+    if (!markerText) return box;
+    const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;
+    const font = this.fontStyleOf(markerStyle ?? cs);
     const markerWidth = measureText(markerText, font);
     const firstLine = box.lineInfos[0];
     const markerX = cs.get('list-style-position') === 'inside'
       ? cs.get('direction') === 'rtl' ? box.contentX + box.contentW - markerWidth : box.contentX
       : box.contentX - markerWidth - Math.max(8, (box.paddingLeft > 0 ? 0 : 8));
     const markerY = firstLine ? firstLine.baseline : box.contentY + cs.fontSizePx * 0.8;
-    box.listMarker = { type: listType, text: markerText, x: markerX, y: markerY, width: markerWidth };
+    box.listMarker = { type: cs.get('list-style-type'), text: markerText, x: markerX, y: markerY, width: markerWidth };
     return box;
   }
 
@@ -2599,6 +2670,8 @@ export function extractContent(content: string, el: Element): string {
   const s = content.trim();
   const strMatch = s.match(/^"((?:[^"\\]|\\.)*)"\s*$/);
   if (strMatch) return decodeCssStringEscapes(strMatch[1]);
+  const singleStringMatch = s.match(/^'((?:[^'\\]|\\.)*)'\s*$/);
+  if (singleStringMatch) return decodeCssStringEscapes(singleStringMatch[1]);
   const attrMatch = s.match(/^attr\(([^)]+)\)$/);
   if (attrMatch) return el.getAttribute(attrMatch[1].trim()) ?? '';
   return s.replace(/^['"]|['"]$/g, '');

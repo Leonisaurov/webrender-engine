@@ -1732,6 +1732,88 @@ const check = (name, ok, info = '') => {
     result.shorthand.join('/') === 'decimal/outside' && result.insideGap >= 3, JSON.stringify(result));
 }
 
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const list = d.createElement('ul');
+    list.style.cssText = 'position:fixed;left:150px;top:30px;width:180px;font:16px Arial;list-style-type:disc';
+    const item = d.createElement('li');
+    item.className = 'marker-pseudo-probe';
+    item.textContent = 'styled marker';
+    list.appendChild(item); d.body.appendChild(list);
+    const sheet = window.__auroraParseCSS(`
+      .marker-pseudo-probe::marker {
+        content: "◆"; color: rgb(255, 0, 0); font-size: 20px;
+        font-weight: 700; letter-spacing: 2px;
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const marker = item._primaryBox.listMarker;
+    const style = item._pseudoMarkerStyle;
+    const dpr = engine.dpr ?? 1;
+    const left = Math.max(0, Math.floor(marker.x * dpr));
+    const top = Math.max(0, Math.floor((marker.y - 24) * dpr));
+    const width = Math.max(1, Math.ceil((marker.width + 5) * dpr));
+    const height = Math.max(1, Math.ceil(26 * dpr));
+    const pixels = engine.ctx2d.getImageData(left, top, width, height).data;
+    let redPixels = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 160 && pixels[i + 1] < 90 && pixels[i + 2] < 90 && pixels[i + 3] > 0) redPixels++;
+    }
+    const selectorSupport = engine.scriptRuntime.evalScript("CSS.supports('selector(::marker)')");
+    const actual = {
+      selectorSupport,
+      markerText: marker.text,
+      markerWidth: marker.width,
+      style: style && [style.get('color'), style.get('font-size'), style.get('font-weight'), style.get('letter-spacing')],
+      redPixels,
+    };
+    item.remove(); list.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('::marker aplica contenido, color y tipografía al marcador dibujado',
+    (result.selectorSupport === true || result.selectorSupport === 'true') && result.markerText === '◆' && result.markerWidth > 0 &&
+      JSON.stringify(result.style) === '["rgb(255, 0, 0)","20px","700","2px"]' && result.redPixels > 0,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const list = d.createElement('ol');
+    list.setAttribute('start', '3');
+    const item = d.createElement('li');
+    item.className = 'marker-counter-probe';
+    item.textContent = 'counter marker';
+    list.appendChild(item); d.body.appendChild(list);
+    const hidden = d.createElement('li');
+    hidden.className = 'marker-hidden-probe';
+    hidden.textContent = 'hidden marker';
+    list.appendChild(hidden);
+    const sheet = window.__auroraParseCSS(`
+      .marker-counter-probe::marker { content: counter(list-item, upper-roman) ". "; }
+      .marker-hidden-probe::marker { content: none; }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const actual = {
+      counter: item._primaryBox.listMarker?.text,
+      hidden: !hidden._primaryBox.listMarker,
+    };
+    list.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('::marker resuelve counter(list-item) integrado y content:none',
+    result.counter === 'III. ' && result.hidden, JSON.stringify(result));
+}
+
 // --- Selectores -----------------------------------------------------------
 {
   const r = await page.evaluate(() => {

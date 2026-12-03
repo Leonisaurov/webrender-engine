@@ -63,7 +63,9 @@ Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
 (lista) · ✅ :is()/:where() · ✅ :has() (descendiente, >, +, ~ y listas, con
 recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr y
 escapes CSS hexadecimales) ·
-🟡 ::first-letter (solo en cascada simple) · ❌ ::selection ::marker ::backdrop ·
+🟡 ::first-letter (solo en cascada simple) · 🟡 `::marker` aplica cadenas,
+`attr()` y `counter(list-item)` con estilos integrados, color y tipografía a las
+marcas de lista · ❌ ::selection ::backdrop ·
 🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte) · ❌ namespaces
 
 ## Cascada y valores

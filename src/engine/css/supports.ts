@@ -33,7 +33,7 @@ const selectorPseudoClasses = new Set([
   'where', 'has', 'link', 'any-link', 'target', 'scope',
   'lang', 'dir',
 ]);
-const selectorPseudoElements = new Set(['before', 'after']);
+const selectorPseudoElements = new Set(['before', 'after', 'marker']);
 
 const listStyleTypes = new Set([
   'none', 'disc', 'circle', 'square', 'decimal', 'decimal-leading-zero',
