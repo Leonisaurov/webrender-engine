@@ -94,7 +94,10 @@ para el par de dimensiones probado y usa el ratio intrínseco con `auto` en
 imágenes/SVG; falta el traspaso completo entre ejes en flex/grid y los casos
 intrínsecos complejos · ✅ Colores hex3/hex6/hex8,
 rgb/rgba (clásica y moderna con /), hsl/hsla, named (~130), transparent,
-currentColor, oklab y oklch · 🟡 color-mix() (`srgb`, `srgb-linear`, `oklab`,
+currentColor, oklab y oklch · 🟡 `color()` (`srgb`, `srgb-linear`, `display-p3`,
+`a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65`) convierte
+al canvas sRGB y recorta colores fuera de gama · 🟡 color-mix() (`srgb`,
+`srgb-linear`, `oklab`,
 `hsl`; colores anidados, pesos y alfa) · ✅ Gradientes
 linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
 Transforms 2D (translate/scale/rotate/skew/matrix + variantes, 3D aplanado) ·

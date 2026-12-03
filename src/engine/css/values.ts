@@ -325,6 +325,7 @@ const NAMED_COLORS: Record<string, string> = {
 };
 
 const colorParseCache = new Map<string, Color | null>();
+const CSS_COLOR_SPACES = new Set(['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'xyz', 'xyz-d50', 'xyz-d65']);
 
 export function parseColor(raw: string): Color | null {
   // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
@@ -383,6 +384,8 @@ function parseColorUncached(raw: string): Color | null {
     const rgb = hslToRgb(h, sn, ln);
     return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
   }
+  const colorFunction = s.match(/^color\((.*)\)$/);
+  if (colorFunction) return parseColorFunction(colorFunction[1]);
   const modern = s.match(/^(lab|lch|oklab|oklch)\((.*)\)$/);
   if (modern) {
     const kind = modern[1];
@@ -436,6 +439,118 @@ function parseColorUncached(raw: string): Color | null {
     return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
   }
   return null;
+}
+
+/** Converts CSS Color 4's predefined RGB and XYZ spaces to the renderer's
+ * sRGB canvas. Values stay unclamped until after the conversion so wide-gamut
+ * colors are clipped only at the final sRGB boundary. */
+function parseColorFunction(body: string): Color | null {
+  const slash = body.indexOf('/');
+  if (slash >= 0 && body.indexOf('/', slash + 1) >= 0) return null;
+  const channels = (slash < 0 ? body : body.slice(0, slash)).trim().split(/\s+/);
+  if (channels.length !== 4) return null;
+  const space = channels[0].toLowerCase();
+  if (!CSS_COLOR_SPACES.has(space)) return null;
+  const numberToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i;
+  const component = (raw: string): number | null => {
+    if (raw === 'none') return 0;
+    if (!numberToken.test(raw)) return null;
+    const value = parseFloat(raw);
+    return Number.isFinite(value) ? (raw.endsWith('%') ? value / 100 : value) : null;
+  };
+  const rgb = channels.slice(1).map(component);
+  if (rgb.some(value => value === null)) return null;
+  let alpha = 1;
+  if (slash >= 0) {
+    const rawAlpha = body.slice(slash + 1).trim();
+    if (rawAlpha !== 'none' && !numberToken.test(rawAlpha)) return null;
+    const parsed = rawAlpha === 'none' ? 0 : parseFloat(rawAlpha);
+    if (!Number.isFinite(parsed)) return null;
+    alpha = rawAlpha.endsWith('%') ? parsed / 100 : parsed;
+  }
+
+  const [c1, c2, c3] = rgb as [number, number, number];
+  if (space.startsWith('xyz')) {
+    let xyz: [number, number, number] = [c1, c2, c3];
+    if (space === 'xyz-d50') xyz = xyzD50ToD65(...xyz);
+    return xyzD65ToColor(...xyz, alpha);
+  }
+
+  const decode = space === 'srgb-linear' ? (v: number) => v
+    : space === 'a98-rgb' ? (v: number) => Math.sign(v) * Math.pow(Math.abs(v), 563 / 256)
+      : space === 'prophoto-rgb' ? (v: number) => Math.abs(v) < 1 / 32 ? v / 16 : Math.sign(v) * Math.pow(Math.abs(v), 1.8)
+        : space === 'rec2020' ? decodeRec2020
+          : decodeSrgb;
+  const [r, g, b] = [decode(c1), decode(c2), decode(c3)];
+  let xyz: [number, number, number];
+  switch (space) {
+    case 'display-p3':
+      xyz = [
+        0.4865709486 * r + 0.2656676932 * g + 0.1982172852 * b,
+        0.2289745641 * r + 0.6917385218 * g + 0.0792869141 * b,
+        0.0000000000 * r + 0.0451133819 * g + 1.0439443689 * b,
+      ];
+      break;
+    case 'a98-rgb':
+      xyz = [
+        0.5767309 * r + 0.1855540 * g + 0.1881852 * b,
+        0.2973769 * r + 0.6273491 * g + 0.0752741 * b,
+        0.0270343 * r + 0.0706872 * g + 0.9911085 * b,
+      ];
+      break;
+    case 'prophoto-rgb': {
+      const d50: [number, number, number] = [
+        0.7977666449 * r + 0.1351812974 * g + 0.0313477341 * b,
+        0.2880748288 * r + 0.7118352342 * g + 0.0000899369 * b,
+        0.0000000000 * r + 0.0000000000 * g + 0.8251046025 * b,
+      ];
+      xyz = xyzD50ToD65(...d50);
+      break;
+    }
+    case 'rec2020':
+      xyz = [
+        0.6369580483 * r + 0.1446169036 * g + 0.1688809752 * b,
+        0.2627002120 * r + 0.6779980715 * g + 0.0593017165 * b,
+        0.0000000000 * r + 0.0280726930 * g + 1.0609850577 * b,
+      ];
+      break;
+    default: // srgb and srgb-linear
+      xyz = [
+        0.4123907993 * r + 0.3575843394 * g + 0.1804807884 * b,
+        0.2126390059 * r + 0.7151686788 * g + 0.0721923154 * b,
+        0.0193308187 * r + 0.1191947798 * g + 0.9505321522 * b,
+      ];
+  }
+  return xyzD65ToColor(...xyz, alpha);
+}
+
+function decodeSrgb(v: number): number {
+  const a = Math.abs(v);
+  return Math.sign(v) * (a <= 0.04045 ? a / 12.92 : Math.pow((a + 0.055) / 1.055, 2.4));
+}
+
+function decodeRec2020(v: number): number {
+  const a = Math.abs(v);
+  const beta = 0.018053968510807;
+  const alpha = 1.09929682680944;
+  return Math.sign(v) * (a < beta * 4.5 ? a / 4.5 : Math.pow((a + alpha - 1) / alpha, 1 / 0.45));
+}
+
+function xyzD50ToD65(x: number, y: number, z: number): [number, number, number] {
+  return [
+    0.9555766 * x - 0.0230393 * y + 0.0631636 * z,
+    -0.0282895 * x + 1.0099416 * y + 0.0210077 * z,
+    0.0122982 * x - 0.0204830 * y + 1.3299098 * z,
+  ];
+}
+
+function xyzD65ToColor(x: number, y: number, z: number, alpha: number): Color {
+  const [r, g, b] = linearRgbToSrgb(
+    3.2409699419 * x - 1.5373831776 * y - 0.4986107603 * z,
+    -0.9692436363 * x + 1.8759675015 * y + 0.0415550574 * z,
+    0.0556300797 * x - 0.2039769589 * y + 1.0569715142 * z,
+  );
+  return { r, g, b, a: clamp01(alpha) };
 }
 
 /** Implementa color-mix() para los espacios de interpolación más comunes. */

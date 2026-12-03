@@ -213,6 +213,43 @@ const results = await page.evaluate(async () => {
     const valid = colors.every(([r, g, b, a]) => r >= 250 && g <= 5 && b <= 5 && a === 1);
     return valid ? true : { ok: false, info: JSON.stringify(colors) };
   });
+  test('css: color() convierte perfiles RGB/XYZ CSS Color 4 y anuncia solo espacios válidos', () => {
+    const values = [
+      'color(srgb 0.1 0.2 0.3)',
+      'color(srgb-linear 0.02 0.1 0.4)',
+      'color(display-p3 1 0.5 0)',
+      'color(a98-rgb 0.8 0.4 0.2)',
+      'color(prophoto-rgb 0.8 0.4 0.2)',
+      'color(rec2020 0.8 0.4 0.2)',
+      'color(xyz 0.5 0.4 0.3)',
+      'color(xyz-d50 0.5 0.4 0.3)',
+      'color(xyz-d65 0.5 0.4 0.3)',
+      'color(display-p3 100% 50% 0% / 50%)',
+      'color(srgb none 0 0)',
+    ];
+    const hostCanvas = document.createElement('canvas');
+    const host = hostCanvas.getContext('2d');
+    if (!host) return { ok: false, info: 'host canvas unavailable' };
+    const colors = values.map(value => {
+      host.clearRect(0, 0, 1, 1);
+      host.fillStyle = 'rgb(1, 2, 3)';
+      host.fillStyle = value;
+      const accepted = host.fillStyle !== 'rgb(1, 2, 3)';
+      host.fillRect(0, 0, 1, 1);
+      const expected = Array.from(host.getImageData(0, 0, 1, 1).data);
+      const probe = E.document.createElement('div');
+      probe.setAttribute('style', `background-color:${value}`);
+      E.document.body.appendChild(probe); E.invalidate('style'); E.flushLayout();
+      const c = probe._computedStyle.backgroundColor;
+      const actual = [c.r, c.g, c.b, c.a * 255];
+      probe.remove(); E.invalidate('dom'); E.flushLayout();
+      return { value, accepted, expected, actual };
+    });
+    const supports = JSON.parse(E.scriptRuntime.evalScript(`JSON.stringify([${values.map(v => `CSS.supports('color', '${v}')`).join(',')}, CSS.supports('color', 'color(unknown 1 0 0)')])`));
+    const valid = colors.every(c => c.accepted && c.expected.every((v, i) => approx(v, c.actual[i], 2))) &&
+      supports.slice(0, values.length).every(Boolean) && supports.at(-1) === false;
+    return valid ? true : { ok: false, info: JSON.stringify({ colors, supports }) };
+  });
   test('css: color-mix mezcla srgb, oklab, hsl, alfa y pesos', () => {
     const values = [
       'color-mix(in srgb, red 25%, blue 75%)',
