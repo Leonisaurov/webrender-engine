@@ -556,10 +556,7 @@ export class PaintEngine {
     this.paintDialogBackdrop(dialogBox, pctx);
     const ctx = pctx.ctx;
     ctx.save();
-    if (dialogBox.style.position === 'static') {
-      ctx.translate((pctx.opts.viewportWidth - dialogBox.width) / 2 - dialogBox.x,
-        (pctx.opts.viewportHeight - dialogBox.height) / 2 - dialogBox.y);
-    } else if (dialogBox.style.position !== 'fixed') {
+    if (dialogBox.positioned !== 'fixed') {
       ctx.translate(-pctx.opts.scrollX, -pctx.opts.scrollY);
     }
     this.paintingTopLayerDialog = true;

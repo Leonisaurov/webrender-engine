@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T13:23:27.561Z",
+  "fecha": "2026-12-03T13:34:23.828Z",
   "total": 145,
   "passed": 145,
   "casos": [
@@ -661,7 +661,7 @@
     {
       "name": "::backdrop aplica reglas de autor y pinta el viewport detrás del diálogo",
       "ok": true,
-      "info": "{\"pixel\":[0,128,0,255],\"dialogPixel\":[255,0,0,255],\"style\":\"rgb(0, 128, 0)\",\"modal\":true,\"hasRule\":true}"
+      "info": "{\"pixel\":[0,128,0,255],\"dialogPixel\":[255,0,0,255],\"centered\":true,\"backdropHit\":true,\"style\":\"rgb(0, 128, 0)\",\"modal\":true,\"hasRule\":true}"
     },
     {
       "name": "Escape dispara cancel y respeta preventDefault",

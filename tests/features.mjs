@@ -3326,7 +3326,7 @@ const check = (name, ok, info = '') => {
     globalThis.__dialogProbe = {};
     var probeDialog = document.createElement('dialog');
     probeDialog.id = 'css-backdrop-probe';
-    probeDialog.style.cssText = 'position:fixed;left:100px;top:100px;width:80px;height:40px;background-color:rgb(255,0,0)';
+    probeDialog.style.cssText = 'position:static;margin:0;width:80px;height:40px;background-color:rgb(255,0,0)';
     var dialogEvents = [];
     var vetoDialogCancel = true;
     probeDialog.addEventListener('cancel', event => {
@@ -3349,13 +3349,19 @@ const check = (name, ok, info = '') => {
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     const dpr = engine.dpr ?? 1;
     const pixel = Array.from(engine.ctx2d.getImageData(Math.floor(20 * dpr), Math.floor(20 * dpr), 1, 1).data);
-    const dialogPixel = Array.from(engine.ctx2d.getImageData(Math.floor(110 * dpr), Math.floor(110 * dpr), 1, 1).data);
+    const rect = dialog._primaryBox;
+    const centerX = engine.viewport.width / 2, centerY = engine.viewport.height / 2;
+    const dialogPixel = Array.from(engine.ctx2d.getImageData(Math.floor(centerX * dpr), Math.floor(centerY * dpr), 1, 1).data);
+    const backdropHit = engine.input.hit({ clientX: 20, clientY: 20,
+      docX: 20 + engine.rootScroll.x, docY: 20 + engine.rootScroll.y })?.element === dialog;
     const style = dialog._pseudoBackdropStyle;
     const modal = dialog._state.modal;
     const hasRule = engine.styleEngine.hasPseudoRules(dialog, 'backdrop');
     engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
-    return { pixel, dialogPixel, style: style?.get('background-color'), modal, hasRule };
+    return { pixel, dialogPixel, centered: Math.abs(rect.x - (centerX - rect.width / 2)) < 0.01 &&
+      Math.abs(rect.y - (centerY - rect.height / 2)) < 0.01,
+      backdropHit, style: style?.get('background-color'), modal, hasRule };
   });
 
   const sendEscape = () => page.evaluate(() => {
@@ -3379,7 +3385,8 @@ const check = (name, ok, info = '') => {
     JSON.stringify(showModes) === JSON.stringify([true, false, 'block', true, true, 'block']), JSON.stringify(showModes));
   check('::backdrop aplica reglas de autor y pinta el viewport detrás del diálogo',
     backdrop.modal && backdrop.hasRule && backdrop.style === 'rgb(0, 128, 0)' &&
-      JSON.stringify(backdrop.pixel) === '[0,128,0,255]' && JSON.stringify(backdrop.dialogPixel) === '[255,0,0,255]', JSON.stringify(backdrop));
+      JSON.stringify(backdrop.pixel) === '[0,128,0,255]' && JSON.stringify(backdrop.dialogPixel) === '[255,0,0,255]' &&
+      backdrop.centered && backdrop.backdropHit, JSON.stringify(backdrop));
   check('Escape dispara cancel y respeta preventDefault',
     vetoed[0] === true && vetoed[1] === true && vetoed[2].join(',') === 'cancel', JSON.stringify(vetoed));
   check('Escape cierra con close cuando cancel no se cancela',

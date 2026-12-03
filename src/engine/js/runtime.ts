@@ -1133,12 +1133,15 @@ export class ScriptRuntime {
     const scroll = this.engine.rootScroll;
     const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
       sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
+    const isFixed = box?.positioned === 'fixed';
+    const scrollX = isFixed ? 0 : scroll.x;
+    const scrollY = isFixed ? 0 : scroll.y;
     const rect = {
-      top: source.top - scroll.y, left: source.left - scroll.x,
-      right: (source.right ?? source.left + source.width) - scroll.x,
-      bottom: (source.bottom ?? source.top + source.height) - scroll.y,
+      top: source.top - scrollY, left: source.left - scrollX,
+      right: (source.right ?? source.left + source.width) - scrollX,
+      bottom: (source.bottom ?? source.top + source.height) - scrollY,
       width: source.width, height: source.height,
-      x: source.left - scroll.x, y: source.top - scroll.y,
+      x: source.left - scrollX, y: source.top - scrollY,
     };
     for (const [k, v] of Object.entries(rect)) ctx.setProp(r, k, ctx.newNumber(v));
     ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {

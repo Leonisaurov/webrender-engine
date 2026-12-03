@@ -834,6 +834,27 @@ export class RenderEngine {
     const result = this.layoutEngine.layoutDocument(this.document);
     this.rootBox = result.root;
     (this.rootBox as any)._rootAbsoluteBoxes = this.layoutEngine.rootAbsoluteBoxes;
+    const modalBoxes: Box[] = [];
+    const seen = new Set<Box>();
+    const collectModalBoxes = (box: Box) => {
+      if (seen.has(box)) return;
+      seen.add(box);
+      if (box.element.tagName === 'dialog' && box.element._state.modal && box.element.hasAttribute('open')) {
+        (box as any)._topLayerModal = true;
+        if (box.style.position === 'static') {
+          const x = (this.viewport.width - box.width) / 2;
+          const y = (this.viewport.height - box.height) / 2;
+          this.layoutEngine.shiftBox(box, x - box.x, y - box.y);
+          box.positioned = 'fixed';
+        }
+        modalBoxes.push(box);
+      }
+      for (const child of box.children) collectModalBoxes(child);
+    };
+    collectModalBoxes(this.rootBox);
+    for (const box of this.layoutEngine.rootAbsoluteBoxes) collectModalBoxes(box);
+    modalBoxes.sort((a, b) => (a.element._state.modalOrder ?? 0) - (b.element._state.modalOrder ?? 0));
+    (this.rootBox as any)._rootModalBoxes = modalBoxes;
     this.documentHeight = result.documentHeight;
     this.documentWidth = result.documentWidth;
     this.dirtyLayout = false;

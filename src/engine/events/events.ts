@@ -205,6 +205,15 @@ interface HitCtx {
  */
 export function hitTest(root: any, docX: number, docY: number, clientX: number, clientY: number, rootScrollX: number, rootScrollY: number): HitResult | null {
   const ctx: HitCtx = { rootScrollX, rootScrollY, scrollStack: [] };
+  // Modal dialogs leave their DOM parent for painting and hit-testing while
+  // retaining their DOM ancestry for event propagation. The top modal also
+  // consumes hits on its backdrop so underlying page content stays inert.
+  const modals: any[] = root?._rootModalBoxes ?? [];
+  if (modals.length) {
+    const top = modals[modals.length - 1];
+    const hit = hitWalk(top, docX, docY, clientX, clientY, ctx);
+    return hit ?? { element: top.element, docX, docY, clientX, clientY, box: top };
+  }
   // El pintor compone los fixed del containing block inicial después de toda
   // la página; deben recibir primero el hit-test, en orden de pintura inverso.
   const fixed: any[] = root?._rootAbsoluteBoxes ?? [];
@@ -215,7 +224,7 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
   return hitWalk(root, docX, docY, clientX, clientY, ctx);
 }
 
-function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx): HitResult | null {
+function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx, fixedContext = false): HitResult | null {
   // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
   // con visibility visible SÍ, pero este motor no los separa aún)
   if (box.style && box.style.get('visibility') === 'hidden') return null;
@@ -229,6 +238,9 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   if (isFixed) {
     bx = box.x; by = box.y;
     px = clientX; py = clientY;
+  } else if (fixedContext) {
+    bx = box.x + offX; by = box.y + offY;
+    px = clientX + offX; py = clientY + offY;
   } else {
     bx = box.x + offX; by = box.y + offY;
     px = docX + offX; py = docY + offY;
@@ -257,6 +269,7 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
     else ctx.scrollStack.push({ x: 0, y: 0 });
   };
   const exitScroll = () => ctx.scrollStack.pop();
+  const childFixedContext = fixedContext || isFixed;
 
   const mkResult = (el: any): HitResult => {
     // los items anónimos de texto (flex/grid) apuntan a su contenedor real
@@ -273,7 +286,7 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   // 1) positivos por z (encima)
   for (const child of positives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
     exitScroll();
     if (r) return r;
   }
@@ -281,14 +294,14 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   const atomics = flow.filter(c => c.isAtomicInline).reverse();
   for (const child of atomics) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
     exitScroll();
     if (r) return r;
   }
   // 3) fragmentos de texto del propio box
   for (const frag of (box.fragments ?? []).slice().reverse()) {
     let fx = frag.x + offX, fyTop = frag.y - box.style.fontSizePx * 1.0 + offY;
-    if (isFixed) { fx += ctx.rootScrollX; fyTop += ctx.rootScrollY; }
+    if (isFixed && !box._topLayerModal) { fx += ctx.rootScrollX; fyTop += ctx.rootScrollY; }
     const fyBottom = fyTop + box.style.fontSizePx * 1.4;
     if (px >= fx && px <= fx + frag.width && py >= fyTop && py <= fyBottom) {
       return mkResult(frag.element);
@@ -298,14 +311,14 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   const rest = flow.filter(c => !c.isAtomicInline).reverse();
   for (const child of rest) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
     exitScroll();
     if (r) return r;
   }
   // 5) negativos
   for (const child of negatives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
     exitScroll();
     if (r) return r;
   }
