@@ -134,7 +134,7 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
-según `grid-auto-flow` y conserva el orden del documento en el eje automático;
+según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 índices de línea negativos desde el final explícito, pistas implícitas anteriores
 al grid por índices negativos fuera de rango, y spans auto-colocados mayores que
 la plantilla que crean pistas y continúan en la fila siguiente · reparte aportes intrínsecos

@@ -366,6 +366,36 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-order-placement';
+    const later = d.createElement('div'); later.className = 'grid-order-placement-later';
+    const earlier = d.createElement('div'); earlier.className = 'grid-order-placement-earlier';
+    grid.append(later, earlier); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-order-placement { display:grid; width:100px; height:20px; margin:0;
+        grid-template-columns:50px 50px; grid-template-rows:20px; grid-auto-flow:row;
+        justify-content:start; align-content:start; }
+      .grid-order-placement-later, .grid-order-placement-earlier { width:10px; height:10px;
+        margin:0; justify-self:start; align-self:start; }
+      .grid-order-placement-later { order:1; }
+      .grid-order-placement-earlier { order:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+    ];
+    const result = [rect(later), rect(earlier)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid auto-placement usa el orden CSS de order antes de asignar celdas',
+    JSON.stringify(result) === '[[50,0],[0,0]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';

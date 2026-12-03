@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T21:44:40.583Z",
-  "total": 162,
-  "passed": 162,
+  "fecha": "2026-12-03T21:47:09.259Z",
+  "total": 163,
+  "passed": 163,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -47,6 +47,11 @@
       "name": "Grid conserva el orden del documento para filas fijadas y columnas automáticas",
       "ok": true,
       "info": "[[0,0],[50,0]]"
+    },
+    {
+      "name": "Grid auto-placement usa el orden CSS de order antes de asignar celdas",
+      "ok": true,
+      "info": "[[50,0],[0,0]]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",

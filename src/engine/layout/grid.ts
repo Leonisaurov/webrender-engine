@@ -246,8 +246,9 @@ export function createGridLayout(engine: LayoutEngine) {
         (columnIsDefinite && rowHasSpan) || (rowIsDefinite && columnHasSpan);
       const majorAxisIsDefinite = autoFlow === 'row' ? columnIsDefinite : rowIsDefinite;
       const phase = area || positionedBeforeAuto ? 3 : majorAxisIsDefinite ? 2 : 1;
-      return { item, index, phase };
-    }).sort((a, b) => b.phase - a.phase || a.index - b.index).map(entry => entry.item);
+      const parsedOrder = Number.parseInt(item.style.get('order') ?? '0', 10);
+      return { item, index, phase, order: Number.isFinite(parsedOrder) ? parsedOrder : 0 };
+    }).sort((a, b) => b.phase - a.phase || a.order - b.order || a.index - b.index).map(entry => entry.item);
 
     // CSS Grid coloca primero las áreas determinadas por ambas posiciones o
     // por una posición y un span; luego reserva el eje mayor definido antes
