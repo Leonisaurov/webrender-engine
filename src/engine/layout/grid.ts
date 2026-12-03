@@ -544,7 +544,7 @@ export function createGridLayout(engine: LayoutEngine) {
       const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
       const minContentOnly = eligible.every(usesMinContentContribution);
       const contribution = minContentOnly
-        ? engine.measureMinContentBorderWidth(item.element)
+        ? engine.measureMinContentBorderWidth(item.element) + item.margins.left + item.margins.right
         : engine.measureIntrinsicWidth(item.element);
       const share = Math.max(0, contribution - usedTracks - usedGaps) / eligible.length;
       for (const index of eligible) intrinsicColumnSizes[index] += share;

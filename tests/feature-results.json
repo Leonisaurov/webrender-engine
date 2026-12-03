@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T22:07:16.042Z",
-  "total": 168,
-  "passed": 168,
+  "fecha": "2026-12-03T23:06:27.934Z",
+  "total": 169,
+  "passed": 169,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -89,6 +89,11 @@
       "info": "[39,75]"
     },
     {
+      "name": "Grid incluye los márgenes del item en el aporte min-content de la pista",
+      "ok": true,
+      "info": "[141,121]"
+    },
+    {
       "name": "Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes",
       "ok": true,
       "info": "{\"nested\":[70,0,190,90],\"first\":[70,0,80,30],\"named\":[160,40,100,50],\"probe\":[0,0,60,30],\"support\":[true,true,false,false]}"
@@ -156,7 +161,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[11,43,50,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,51,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,40,48,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,42,49,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

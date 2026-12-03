@@ -611,6 +611,40 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const makeGrid = name => {
+      const grid = d.createElement('div'); grid.className = name;
+      const item = d.createElement('div'); item.className = `${name}-item`; item.textContent = 'WWWWWWWW';
+      const probe = d.createElement('div'); probe.className = `${name}-probe`;
+      grid.append(item, probe); d.body.append(grid);
+      return { grid, probe };
+    };
+    const withMargins = makeGrid('grid-min-content-margins');
+    const withoutMargins = makeGrid('grid-min-content-baseline');
+    const sheet = window.__auroraParseCSS(`
+      .grid-min-content-margins, .grid-min-content-baseline { display:grid; width:300px; height:20px; margin:0;
+        grid-template-columns:min-content min-content; grid-template-rows:20px;
+        justify-content:start; align-content:start; font:16px/20px Arial; }
+      .grid-min-content-margins-item, .grid-min-content-baseline-item { grid-column:1; grid-row:1;
+        justify-self:start; align-self:start; }
+      .grid-min-content-margins-item { margin:0 10px; }
+      .grid-min-content-baseline-item { margin:0; }
+      .grid-min-content-margins-probe, .grid-min-content-baseline-probe { grid-column:2; grid-row:1;
+        width:1px; height:1px; margin:0; justify-self:start; align-self:start; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const position = (probe, grid) => Math.round(probe._primaryBox.x - grid._primaryBox.contentX);
+    const result = [position(withMargins.probe, withMargins.grid), position(withoutMargins.probe, withoutMargins.grid)];
+    withMargins.grid.remove(); withoutMargins.grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid incluye los márgenes del item en el aporte min-content de la pista',
+    result[0] - result[1] === 20, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const outer = d.createElement('div'); outer.className = 'subgrid-parent';
     const nested = d.createElement('div'); nested.className = 'subgrid-child';
     const probe = d.createElement('div'); probe.className = 'subgrid-probe';
