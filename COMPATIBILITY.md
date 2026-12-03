@@ -133,9 +133,11 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
 `grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
-`subgrid` hereda tamaños, gaps y nombres de línea en los ejes enlazados, pero
-las contribuciones intrínsecas, pistas implícitas y el algoritmo completo de
-colocación/subgrid siguen parciales · ✅ Tablas: filas/celdas/secciones, colspan,
+índices de línea negativos desde el final explícito · `subgrid` hereda tamaños,
+gaps y nombres de línea, y transmite contribuciones min/max-content por pista
+para descendientes colocados directamente; las contribuciones por filas, spans
+complejos, pistas implícitas y el algoritmo completo siguen parciales · ✅
+Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
 static/relative/absolute/fixed/sticky (top/bottom) con containing block
 correcto · ✅ Overflow: visible/hidden/clip/auto/scroll; `clip` recorta sin crear

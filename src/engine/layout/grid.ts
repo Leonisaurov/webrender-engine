@@ -25,6 +25,11 @@ interface PlacedItem {
   margins: { top: number; right: number; bottom: number; left: number };
 }
 
+interface SubgridTrackContribution {
+  minContent: number;
+  maxContent: number;
+}
+
 interface NamedGridArea { rowStart: number; rowEnd: number; colStart: number; colEnd: number }
 interface GridAreaTemplate { rows: number; columns: number; areas: Map<string, NamedGridArea> }
 
@@ -394,6 +399,11 @@ export function createGridLayout(engine: LayoutEngine) {
     const autoColTrack = autoColTracks[0] ?? trackFromRaw('auto', engine, cs, gridW);
     const sizingColTracks = Array.from({ length: colCount }, (_, index) => colTracks[index] ??
       autoColTracks[(index - colTracks.length) % autoColTracks.length] ?? autoColTrack);
+    const subgridColumnContributions = new Map<PlacedItem, SubgridTrackContribution[]>();
+    for (const item of items) {
+      const contributions = measureSubgridColumnContributions(engine, item, colLineNames);
+      if (contributions) subgridColumnContributions.set(item, contributions);
+    }
     const autoFitCollapsed = new Set<number>();
     for (let i = 0; i < colCount; i++) {
       if (colTracks[i]?.autoFit && !items.some(item => item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1)) {
@@ -427,8 +437,9 @@ export function createGridLayout(engine: LayoutEngine) {
         let maxContent = 0;
         for (const item of items) {
           if (item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1 && item.rowStart !== null) {
-            const iw = engine.measureIntrinsicWidth(item.element);
-            maxContent = Math.max(maxContent, iw / (item.colSpan || 1));
+            const trackContribution = subgridColumnContributions.get(item)?.[i - item.colStart + 1];
+            const iw = trackContribution?.maxContent ?? engine.measureIntrinsicWidth(item.element) / (item.colSpan || 1);
+            maxContent = Math.max(maxContent, iw);
           }
         }
         const minPart = resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0;
@@ -481,6 +492,15 @@ export function createGridLayout(engine: LayoutEngine) {
         const flexible = Array.from({ length: Math.max(0, end - start) }, (_, n) => start + n)
           .filter(i => sizingColTracks[i].isFr && !autoFitCollapsed.has(i));
         if (flexible.length === 0) continue;
+
+        const subgridContributions = subgridColumnContributions.get(item);
+        if (subgridContributions) {
+          for (const trackIndex of flexible) {
+            const contribution = subgridContributions[trackIndex - start];
+            if (contribution) frMin[trackIndex] = Math.max(frMin[trackIndex], contribution.minContent);
+          }
+          continue;
+        }
 
         let minContent = engine.measureMinContentBorderWidth(item.element);
         const style = item.style;
@@ -794,6 +814,82 @@ function addSubgridLineNames(source: string, names: Map<string, number[]>): void
   }
 }
 
+/**
+ * Returns per-parent-track intrinsic contributions for a column subgrid.
+ * The normal intrinsic-width path treats the subgrid as one box and loses
+ * which descendant occupies which inherited track. That is especially wrong
+ * when adjacent tracks have very different min/max-content sizes.
+ */
+function measureSubgridColumnContributions(
+  engine: LayoutEngine, item: PlacedItem, parentLineNames: Map<string, number[]>,
+): SubgridTrackContribution[] | null {
+  const template = item.style.get('grid-template-columns').trim();
+  if (!/^subgrid(?:\s|$)/i.test(template) || item.colSpan < 1) return null;
+  const trackCount = item.colSpan;
+  const names = subgridAxisForSpan(
+    Array(trackCount).fill(0), Array(Math.max(0, trackCount - 1)).fill(0),
+    parentLineNames, item.colStart, item.colSpan,
+  ).lineNames;
+  addSubgridLineNames(template, names);
+  const areas = parseGridAreaTemplate(item.style.get('grid-template-areas'));
+  if (areas) for (const [name, area] of areas.areas) {
+    addNamedLine(names, `${name}-start`, area.colStart);
+    addNamedLine(names, `${name}-end`, area.colEnd);
+  }
+
+  const children = engine.formattingChildren(item.element);
+  // Anonymous text items need inline formatting and may span several tracks;
+  // leave those cases on the existing whole-item measurement path.
+  if (children.some(child => !!child.textNode && !!child.textNode.data.trim())) return null;
+  const contributions = Array.from({ length: trackCount }, () => ({ minContent: 0, maxContent: 0 }));
+  let autoCursor = 0;
+  for (const child of children) {
+    const element = child.element;
+    if (!element || child.style.display === 'none' || child.style.position === 'absolute' || child.style.position === 'fixed') continue;
+    const area = areas ? namedGridArea(child.style, areas.areas) : null;
+    const startRaw = child.style.get('grid-column-start');
+    const endRaw = child.style.get('grid-column-end');
+    const startLine = area?.colStart ?? parseLine(startRaw, trackCount, 'start', 'col', areas?.areas, names);
+    const endLine = area?.colEnd ?? parseLine(endRaw, trackCount, 'end', 'col', areas?.areas, names);
+    const startSpan = parseGridSpan(startRaw);
+    const endSpan = parseGridSpan(endRaw);
+    const span = area ? area.colEnd - area.colStart : Math.max(1,
+      startLine !== null && endLine !== null ? endLine - startLine : startSpan ?? endSpan ?? 1);
+    let firstTrack = startLine !== null ? startLine - 1
+      : endLine !== null ? endLine - span - 1
+        : autoCursor;
+    firstTrack = Math.max(0, Math.min(trackCount - 1, firstTrack));
+    const covered = Math.max(1, Math.min(span, trackCount - firstTrack));
+    const minContent = engine.measureMinContentBorderWidth(element) / covered;
+    const maxContent = engine.measureIntrinsicWidth(element) / covered;
+    for (let offset = 0; offset < covered; offset++) {
+      const track = contributions[firstTrack + offset];
+      track.minContent = Math.max(track.minContent, minContent);
+      track.maxContent = Math.max(track.maxContent, maxContent);
+    }
+    if (startLine === null && endLine === null) autoCursor = (firstTrack + covered) % trackCount;
+  }
+
+  const margins = engine.readMargins(item.style, undefined);
+  const padding = engine.resolveSideLengths(item.style, 'padding', undefined);
+  const borders = engine.readBorders(item.style, undefined);
+  const left = margins.left + padding[3] + borders[3].width;
+  const right = margins.right + padding[1] + borders[1].width;
+  if (contributions.length) {
+    contributions[0].minContent += left;
+    contributions[0].maxContent += left;
+    contributions[contributions.length - 1].minContent += right;
+    contributions[contributions.length - 1].maxContent += right;
+  }
+  return contributions;
+}
+
+function parseGridSpan(raw: string): number | null {
+  const match = raw.trim().match(/^span(?:\s+(\d+))?(?:\s+[-_a-zA-Z][-_a-zA-Z0-9]*)?$/i);
+  if (!match) return null;
+  return Math.max(1, Number(match[1] ?? 1));
+}
+
 // ---------------------------------------------------------------------------
 // Parsing de listas de pistas
 // ---------------------------------------------------------------------------
@@ -1061,8 +1157,8 @@ function parseLine(
   const n = parseInt(s, 10);
   if (isNaN(n)) return null;
   if (n < 0) {
-    // desde el final
-    return Math.max(1, count + n + 1);
+    // -1 names the final explicit grid line (one after the last track).
+    return Math.max(1, count + n + 2);
   }
   return n;
 }

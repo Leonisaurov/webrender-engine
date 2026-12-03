@@ -223,6 +223,34 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'negative-grid-lines';
+    const lastTrack = d.createElement('div'); lastTrack.className = 'negative-grid-last';
+    const allTracks = d.createElement('div'); allTracks.className = 'negative-grid-all';
+    grid.append(lastTrack, allTracks); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .negative-grid-lines { display:grid; width:120px; height:30px; margin:0;
+        grid-template-columns:30px 40px 50px; grid-template-rows:10px 20px; }
+      .negative-grid-last { grid-column:-2 / -1; grid-row:-2 / -1; }
+      .negative-grid-all { grid-column:1 / -1; grid-row:1 / -1; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = element => [
+      Math.round(element._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(element._primaryBox.y - grid._primaryBox.contentY),
+      Math.round(element._primaryBox.width), Math.round(element._primaryBox.height),
+    ];
+    const result = [rect(lastTrack), rect(allTracks)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid interpreta líneas negativas desde la última línea explícita en ambos ejes',
+    JSON.stringify(result) === '[[70,10,50,20],[0,0,120,30]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const outer = d.createElement('div'); outer.className = 'subgrid-parent';
     const nested = d.createElement('div'); nested.className = 'subgrid-child';
     const probe = d.createElement('div'); probe.className = 'subgrid-probe';
@@ -256,6 +284,50 @@ const check = (name, ok, info = '') => {
   check('Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes',
     JSON.stringify(result) === '{"nested":[70,0,190,90],"first":[70,0,80,30],"named":[160,40,100,50],"probe":[0,0,60,30],"support":[true,true,false,false]}',
     JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const parent = d.createElement('div'); parent.className = 'subgrid-intrinsic-parent';
+    const nested = d.createElement('div'); nested.className = 'subgrid-intrinsic-child';
+    const narrow = d.createElement('div'); narrow.className = 'subgrid-intrinsic-narrow';
+    const wide = d.createElement('div'); wide.className = 'subgrid-intrinsic-wide';
+    nested.append(narrow, wide); parent.appendChild(nested); d.body.appendChild(parent);
+    const frParent = d.createElement('div'); frParent.className = 'subgrid-fr-parent';
+    const frNested = d.createElement('div'); frNested.className = 'subgrid-fr-child';
+    const frNarrow = d.createElement('div'); frNarrow.className = 'subgrid-fr-narrow';
+    const frWide = d.createElement('div'); frWide.className = 'subgrid-fr-wide';
+    frNested.append(frNarrow, frWide); frParent.appendChild(frNested); d.body.appendChild(frParent);
+    const sheet = window.__auroraParseCSS(`
+      .subgrid-intrinsic-parent { display:grid; position:fixed; left:900px; top:400px; width:100px;
+        height:30px; grid-template-columns:auto auto; grid-template-rows:30px; justify-content:start; }
+      .subgrid-intrinsic-child { display:grid; margin:0; grid-column:1 / 3; grid-row:1; grid-template-columns:subgrid; }
+      .subgrid-intrinsic-narrow { grid-column:1; width:50px; height:10px; margin:0; }
+      .subgrid-intrinsic-wide { grid-column:2; width:120px; height:10px; margin:0; }
+      .subgrid-fr-parent { display:grid; position:fixed; left:900px; top:450px; width:100px;
+        height:30px; grid-template-columns:1fr 1fr; grid-template-rows:30px; }
+      .subgrid-fr-child { display:grid; margin:0; grid-column:1 / 3; grid-row:1; grid-template-columns:subgrid; }
+      .subgrid-fr-narrow { grid-column:1; width:80px; height:10px; margin:0; }
+      .subgrid-fr-wide { grid-column:2; width:20px; height:10px; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const actual = [
+      Math.round(nested._primaryBox.width),
+      Math.round(narrow._primaryBox.x - nested._primaryBox.contentX),
+      Math.round(narrow._primaryBox.width),
+      Math.round(wide._primaryBox.x - nested._primaryBox.contentX),
+      Math.round(wide._primaryBox.width),
+      Math.round(frNarrow._primaryBox.width),
+      Math.round(frWide._primaryBox.x - frNested._primaryBox.contentX),
+      Math.round(frWide._primaryBox.width),
+    ];
+    parent.remove(); frParent.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid subgrid aporta tamaños intrínsecos distintos a cada pista del padre',
+    JSON.stringify(result) === '[170,0,50,50,120,80,80,20]', JSON.stringify(result));
 }
 
 {
