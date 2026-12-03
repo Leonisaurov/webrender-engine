@@ -190,7 +190,7 @@ export class ResourceLoader {
         else (video as any)._posterFailed = true;
       }));
     }
-    // imágenes de fondo (background-image: url(...))
+    // imágenes de fondo y máscaras (background-image/mask-image: url(...))
     const bgUrls = new Set<string>();
     for (const el of [...doc.descendants()]) {
       if (el.nodeType !== 1) continue;
@@ -198,6 +198,11 @@ export class ResourceLoader {
       if (cs) {
         for (const image of cs.backgroundImages ?? []) {
           if (image.type === 'url') bgUrls.add(image.url);
+        }
+        const maskValue = cs.get('mask-image') ?? 'none';
+        for (const match of maskValue.matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi)) {
+          const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+          if (raw && !raw.startsWith('#')) bgUrls.add(raw);
         }
       }
     }

@@ -482,6 +482,44 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">' +
+      '<rect width="50" height="40" fill="white"/><rect x="50" width="50" height="40" fill="black"/></svg>';
+    const image = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
+    engine.paint();
+    const baseline = pixel(100, 160);
+    const luminance = engine.document.createElement('div');
+    luminance.style.cssText = `position:fixed;left:20px;top:140px;width:100px;height:40px;z-index:2147483647;` +
+      `background:red;mask-image:url("${image}");mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat`;
+    const alpha = engine.document.createElement('div');
+    alpha.style.cssText = `position:fixed;left:140px;top:140px;width:100px;height:40px;z-index:2147483647;` +
+      `background:red;mask-image:url("${image}");mask-mode:alpha;mask-size:100% 100%;mask-repeat:no-repeat`;
+    engine.document.body.append(luminance, alpha);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
+    engine.invalidate('paint'); engine.paint();
+    const samples = [pixel(40, 160), pixel(100, 160), pixel(160, 160), pixel(220, 160)];
+    const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('mask-image', 'url(mask.svg)'), CSS.supports('mask-mode', 'luminance'),
+      CSS.supports('mask-size', 'cover'), CSS.supports('mask-repeat', 'no-repeat'),
+      CSS.supports('mask-mode', 'lightness'), CSS.supports('mask-mode', 'alpha, luminance'),
+      CSS.supports('mask-image', 'url(one.svg), url(two.svg)')
+    ])`));
+    luminance.remove(); alpha.remove();
+    engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return { samples, baseline, supports };
+  });
+  const [whiteVisible, blackHidden, blackAlphaVisible, whiteAlphaVisible] = result.samples;
+  check('mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente',
+    whiteVisible[0] > 240 && whiteVisible[1] < 10 && blackHidden.every((channel, i) => Math.abs(channel - result.baseline[i]) <= 4) &&
+      blackAlphaVisible[0] > 240 && blackAlphaVisible[1] < 10 && whiteAlphaVisible[0] > 240 && whiteAlphaVisible[1] < 10 &&
+      JSON.stringify(result.supports) === '[true,true,true,true,false,false,false]', JSON.stringify(result));
+}
+
+{
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     const host = engine.document.createElement('div');

@@ -453,6 +453,25 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return value.split(/,(?![^()]*\))/).every(part =>
         /^\s*url\(/.test(part) || parseGradient(part.trim()) !== null);
     }
+    case 'mask-image':
+      return value === 'none' || acceptsUrlImage(rawValue) || parseGradient(rawValue) !== null;
+    case 'mask-mode':
+      return /^(alpha|luminance|match-source)$/.test(value);
+    case 'mask-repeat': {
+      const tokens = splitWhitespaceTopLevel(value);
+      return tokens.length >= 1 && tokens.length <= 2 &&
+        tokens.every(token => /^(repeat|no-repeat|space|round)$/.test(token));
+    }
+    case 'mask-size': {
+      const tokens = splitWhitespaceTopLevel(value);
+      return tokens.length >= 1 && tokens.length <= 2 && tokens.every(token =>
+        /^(auto|cover|contain)$/.test(token) || isLengthOrPercentage(token));
+    }
+    case 'mask-position': {
+      const tokens = splitWhitespaceTopLevel(value);
+      return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
+        /^(left|right|top|bottom|center)$/.test(token) || isLengthOrPercentage(token));
+    }
     case 'background-attachment':
       return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));
     case 'background-blend-mode':

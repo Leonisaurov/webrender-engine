@@ -13,6 +13,29 @@ import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 
+function cssImageUrl(value: string): string | null {
+  const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
+function applyLuminanceToMask(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  try {
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    const linear = (v: number) => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    for (let i = 0; i < data.length; i += 4) {
+      const luminance = 0.2126 * linear(data[i] / 255) + 0.7152 * linear(data[i + 1] / 255) + 0.0722 * linear(data[i + 2] / 255);
+      data[i + 3] = Math.round(data[i + 3] * luminance);
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return true;
+  } catch {
+    // Cross-origin sources without CORS still work as alpha masks, but Canvas
+    // cannot read their colors to apply luminance mode.
+    return false;
+  }
+}
+
 function applyTextFontProperties(ctx: CanvasRenderingContext2D, style: ComputedStyle): void {
   applyCanvasFontProperties(ctx, {
     fontStretch: style.get('font-stretch'),
@@ -340,17 +363,23 @@ export class PaintEngine {
     const maskRaw = box.style.get('mask-image') ?? box.style.get('-webkit-mask-image') ?? 'none';
     if (!maskAlreadyApplied && maskRaw && maskRaw !== 'none') {
       const mask = parseGradient(maskRaw);
+      const maskUrl = cssImageUrl(maskRaw);
+      const maskImage = maskUrl ? this.imageResolver(maskUrl) : null;
       const bounds = (box as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
       const dpr = pctx.opts.dpr;
       const x = bounds?.x ?? box.x, y = bounds?.y ?? box.y;
       const w = bounds?.w ?? box.width, h = bounds?.h ?? box.height;
       const pw = Math.ceil(w * dpr), ph = Math.ceil(h * dpr);
+      const maskMode = box.style.get('mask-mode') || 'match-source';
+      const maskSize = box.style.get('mask-size') || 'auto';
+      const maskRepeat = box.style.get('mask-repeat') || 'repeat';
+      const maskPosition = box.style.get('mask-position') || '0% 0%';
       // Los grupos muy grandes pueden exceder el límite práctico de un canvas.
       // En ese caso se conserva la pintura normal en vez de fallar toda la página.
-      if (mask && mask.type !== 'linear' && mask.type !== 'radial' && mask.type !== 'conic') {
-      } else if (mask && pw > 0 && ph > 0 && pw <= 8192 && ph <= 8192 && pw * ph <= 32_000_000) {
+      if ((mask || (maskUrl && maskImage?.complete && maskImage.naturalWidth > 0)) &&
+          pw > 0 && ph > 0 && pw <= 8192 && ph <= 8192 && pw * ph <= 32_000_000) {
         const original = pctx.ctx;
-        const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${(box.element as any)?._styleVersion ?? 0}`;
+        const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${maskMode}|${maskSize}|${maskRepeat}|${maskPosition}|${(box.element as any)?._styleVersion ?? 0}`;
         const cacheable = box.children.length === 0 && ((box as any).fragments?.length ?? 0) === 0 &&
           box.style.get('animation-name') === 'none' && box.element.tagName !== 'img' && box.element.tagName !== 'svg';
         let layer = cacheable ? this.maskCache.get(cacheKey) : undefined;
@@ -366,22 +395,25 @@ export class PaintEngine {
             } finally {
               pctx.ctx = original;
             }
-            const maskCtx = layer.getContext('2d')!;
-            maskCtx.save();
-            maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            maskCtx.globalCompositeOperation = 'destination-in';
-            const gradient = mask.type === 'linear'
-              ? this.createLinearGradient(maskCtx, mask, 0, 0, w, h, box.style)
-              : mask.type === 'conic'
-                ? this.createConicGradient(maskCtx, mask, 0, 0, w, h)
-                : null;
-            if (mask.type === 'radial') {
-              this.paintRadialGradient(maskCtx, mask, 0, 0, w, h, box.style);
-            } else if (gradient) {
-              maskCtx.fillStyle = gradient;
-              maskCtx.fillRect(0, 0, w, h);
+            const maskCanvas = document.createElement('canvas');
+            maskCanvas.width = pw; maskCanvas.height = ph;
+            const maskCtx = maskCanvas.getContext('2d');
+            if (maskCtx) {
+              maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              const area = { clipX: 0, clipY: 0, clipW: w, clipH: h, originX: 0, originY: 0, originW: w, originH: h };
+              if (mask) {
+                this.paintBackgroundLayer(box, mask, area, maskSize, maskRepeat, maskPosition, maskCtx);
+              } else {
+                this.paintBackgroundLayer(box, { type: 'url', url: maskUrl! }, area, maskSize, maskRepeat, maskPosition, maskCtx);
+              }
+              if (maskMode === 'luminance') applyLuminanceToMask(maskCtx, pw, ph);
+              const layerCtx = layer.getContext('2d')!;
+              layerCtx.save();
+              layerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              layerCtx.globalCompositeOperation = 'destination-in';
+              layerCtx.drawImage(maskCanvas, 0, 0, w, h);
+              layerCtx.restore();
             }
-            maskCtx.restore();
             if (cacheable) {
               this.maskCache.set(cacheKey, layer);
               if (this.maskCache.size > 40) {

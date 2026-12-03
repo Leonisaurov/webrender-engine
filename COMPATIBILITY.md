@@ -199,8 +199,11 @@ de lista (viñetas, decimal con cero inicial, romano, alfabético latino/griego,
 cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
 `list-style-position` inside/outside); `<ol start>`,
 `reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados ·
-🟡 box-shadow inset · 🟡 mix-blend-mode · ✅ mask-image con gradientes linear,
-radial y conic · ❌ máscaras URL/SVG · 🟡 clip-path (inset, circle, ellipse y
+🟡 box-shadow inset · 🟡 mix-blend-mode · 🟡 `mask-image` con gradientes y
+`url()` a imágenes raster/SVG; `mask-mode: alpha/luminance`, repeat, size y
+position de una capa; en recursos cross-origin sin CORS, luminance cae a alpha;
+faltan referencias `url(#mask)` a `<mask>` SVG y capas compuestas · 🟡
+clip-path (inset, circle, ellipse y
 polygon; el hit-test no contempla aún todas las transformaciones)
 
 ## Interacción
