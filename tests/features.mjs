@@ -786,6 +786,43 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const nestedParent = d.createElement('div'); nestedParent.className = 'subgrid-mixed-parent';
+    const nested = d.createElement('div'); nested.className = 'subgrid-mixed-child';
+    nested.appendChild(d.createTextNode('WWWWWWWW'));
+    const nestedCell = d.createElement('div'); nestedCell.className = 'subgrid-mixed-cell'; nested.appendChild(nestedCell);
+    const nestedProbe = d.createElement('div'); nestedProbe.className = 'subgrid-mixed-probe';
+    nestedParent.append(nested, nestedProbe); d.body.append(nestedParent);
+
+    const baselineParent = d.createElement('div'); baselineParent.className = 'subgrid-mixed-parent';
+    const baselineText = d.createElement('div'); baselineText.className = 'subgrid-mixed-text';
+    baselineText.textContent = 'WWWWWWWW';
+    const baselineCell = d.createElement('div'); baselineCell.className = 'subgrid-mixed-cell';
+    const baselineProbe = d.createElement('div'); baselineProbe.className = 'subgrid-mixed-probe';
+    baselineParent.append(baselineText, baselineCell, baselineProbe); d.body.append(baselineParent);
+
+    const sheet = window.__auroraParseCSS(`
+      .subgrid-mixed-parent { display:grid; width:400px; height:30px; margin:0;
+        grid-template-columns:auto auto auto; grid-template-rows:30px; justify-content:start; align-content:start; }
+      .subgrid-mixed-child { display:grid; margin:0; grid-column:1/3; grid-row:1;
+        grid-template-columns:subgrid; font:16px/20px Arial; }
+      .subgrid-mixed-text { grid-column:1; grid-row:1; margin:0; font:16px/20px Arial; }
+      .subgrid-mixed-cell { grid-column:2; grid-row:1; width:60px; height:10px; margin:0; }
+      .subgrid-mixed-probe { grid-column:3; grid-row:1; width:1px; height:1px; margin:0; justify-self:start; align-self:start; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const offset = (probe, parent) => Math.round(probe._primaryBox.x - parent._primaryBox.contentX);
+    const actual = [offset(nestedProbe, nestedParent), offset(baselineProbe, baselineParent)];
+    nestedParent.remove(); baselineParent.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid subgrid mezcla texto anónimo y elementos sin perder aportes por pista',
+    result[0] > 0 && result[0] === result[1], JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const parent = d.createElement('div'); parent.className = 'row-subgrid-parent';
     const nested = d.createElement('div'); nested.className = 'row-subgrid-child';
     const first = d.createElement('div'); first.className = 'row-subgrid-first';

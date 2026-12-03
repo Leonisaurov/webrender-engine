@@ -1008,27 +1008,12 @@ function measureSubgridColumnContributions(
 
   const children = engine.formattingChildren(item.element);
   const contributions = Array.from({ length: trackCount }, () => ({ minContent: 0, maxContent: 0 }));
-  const textChildren = children.filter(child => !!child.textNode && !!child.textNode.data.trim());
-  const elementChildren = children.filter(child => !!child.element);
-  // A text-only subgrid creates one anonymous auto-placed item in its first
-  // available column. Measure it as that track's contribution instead of
-  // spreading the subgrid's whole width evenly across inherited tracks.
-  if (textChildren.length > 0) {
-    if (elementChildren.length > 0 || textChildren.some(child => child.style !== textChildren[0].style)) return null;
-    const text = anonymousItemText(textChildren.map(child => child.textNode!.data).join(''), textChildren[0].style);
-    if (text !== null) {
-      const anonymous = engine.makeAnonymousTextElement(text, textChildren[0].style);
-      contributions[0].minContent = engine.measureMinContentBorderWidth(anonymous);
-      contributions[0].maxContent = engine.measureIntrinsicWidth(anonymous);
-    }
-  }
   let autoCursor = 0;
-  for (const child of children) {
-    const element = child.element;
-    if (!element || child.style.display === 'none' || child.style.position === 'absolute' || child.style.position === 'fixed') continue;
-    const area = areas ? namedGridArea(child.style, areas.areas) : null;
-    const startRaw = child.style.get('grid-column-start');
-    const endRaw = child.style.get('grid-column-end');
+  const contributeItem = (element: Element, style: ComputedStyle, isAnonymousText = false) => {
+    if (!isAnonymousText && (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed')) return;
+    const area = isAnonymousText || !areas ? null : namedGridArea(style, areas.areas);
+    const startRaw = isAnonymousText ? 'auto' : style.get('grid-column-start');
+    const endRaw = isAnonymousText ? 'auto' : style.get('grid-column-end');
     const startLine = area?.colStart ?? parseLine(startRaw, trackCount, 'start', 'col', areas?.areas, names);
     const endLine = area?.colEnd ?? parseLine(endRaw, trackCount, 'end', 'col', areas?.areas, names);
     const startSpan = parseGridSpan(startRaw);
@@ -1048,6 +1033,23 @@ function measureSubgridColumnContributions(
       track.maxContent = Math.max(track.maxContent, maxContent);
     }
     if (startLine === null && endLine === null) autoCursor = (firstTrack + covered) % trackCount;
+  };
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    if (child.textNode) {
+      const style = child.style;
+      let text = child.textNode.data;
+      while (index + 1 < children.length && children[index + 1].textNode && children[index + 1].style === style) {
+        text += children[++index].textNode!.data;
+      }
+      const normalized = anonymousItemText(text, style);
+      if (normalized !== null) {
+        const anonymous = engine.makeAnonymousTextElement(normalized, style);
+        contributeItem(anonymous, anonymous._computedStyle as ComputedStyle, true);
+      }
+    } else if (child.element) {
+      contributeItem(child.element, child.style);
+    }
   }
 
   const margins = engine.readMargins(item.style, undefined);
