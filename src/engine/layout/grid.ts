@@ -117,7 +117,9 @@ export function createGridLayout(engine: LayoutEngine) {
     const rowsTemplate = cs.get('grid-template-rows');
     const autoRowsRaw = cs.get('grid-auto-rows');
     const autoColsRaw = cs.get('grid-auto-columns');
-    const autoFlow = cs.get('grid-auto-flow').startsWith('column') ? 'column' : 'row';
+    const autoFlowValue = cs.get('grid-auto-flow').toLowerCase();
+    const autoFlow = autoFlowValue.startsWith('column') ? 'column' : 'row';
+    const denseAutoFlow = /\bdense\b/.test(autoFlowValue);
 
     let colTracks = parseTrackList(colsTemplate, gridW, engine, cs);
     let rowTracks = parseTrackList(rowsTemplate, undefined, engine, cs);
@@ -240,6 +242,9 @@ export function createGridLayout(engine: LayoutEngine) {
         item.rowSpan = rowSpanStart ?? rowSpanEnd ?? 1;
       }
 
+      if (denseAutoFlow && !(item.colStart !== null && item.rowStart !== null)) {
+        cursorRow = 1; cursorCol = 1;
+      }
       if (item.colStart !== null && item.rowStart !== null) {
         // totalmente explícito
       } else if (autoFlow === 'row') {
@@ -272,6 +277,44 @@ export function createGridLayout(engine: LayoutEngine) {
             }
           }
           if (!placed) { item.rowStart = cursorRow; item.colStart = 1; }
+        }
+      } else {
+        // El flujo por columnas llena las filas explícitas antes de crear
+        // una nueva columna implícita. Las filas adicionales siguen siendo
+        // posibles cuando un elemento tiene un span mayor que la plantilla.
+        const rowLimit = Math.max(1, numExplicitRows, item.rowSpan);
+        if (item.colStart !== null) {
+          let r = denseAutoFlow ? 1 : Math.max(cursorRow, 1);
+          while (!isFree(r, item.colStart, item.rowSpan, item.colSpan)) r++;
+          item.rowStart = r;
+          if (!denseAutoFlow && item.colStart === cursorCol) {
+            cursorRow = r + item.rowSpan;
+            if (cursorRow > rowLimit) { cursorRow = 1; cursorCol++; }
+          }
+        } else if (item.rowStart !== null) {
+          let c = 1;
+          while (!isFree(item.rowStart, c, item.rowSpan, item.colSpan)) c++;
+          item.colStart = c;
+        } else {
+          let placed = false;
+          let r = denseAutoFlow ? 1 : cursorRow;
+          let c = denseAutoFlow ? 1 : cursorCol;
+          let guard = 0;
+          while (!placed && guard++ < 1000) {
+            if (r + item.rowSpan - 1 > rowLimit) { c++; r = 1; continue; }
+            if (isFree(r, c, item.rowSpan, item.colSpan)) {
+              item.rowStart = r; item.colStart = c;
+              placed = true;
+              if (!denseAutoFlow) {
+                cursorRow = r + item.rowSpan;
+                cursorCol = c;
+                if (cursorRow > rowLimit) { cursorRow = 1; cursorCol++; }
+              }
+            } else {
+              r++;
+            }
+          }
+          if (!placed) { item.rowStart = 1; item.colStart = Math.max(cursorCol, 1); }
         }
       }
       occupy(item.rowStart, item.colStart, item.rowSpan, item.colSpan);

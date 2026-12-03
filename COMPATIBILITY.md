@@ -116,10 +116,12 @@ fill, shrink-to-fit, min/max · ✅ Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),
-align-content, gap, order · ✅ Grid: repeat(N/auto-fill/auto-fit), minmax, fr,
+align-content, gap, order · 🟡 Grid: repeat(N/auto-fill/auto-fit), minmax, fr,
 % / px / auto, spans y líneas explícitas, `grid-template-areas` rectangulares,
-colocación por `grid-area` y sus líneas `name-start`/`name-end`, auto-flow row,
-gap, align/justify items/self, content básico · ✅ Tablas: filas/celdas/secciones, colspan,
+colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
+`grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
+align/justify items/self y content básico; la colocación aún tiene casos del
+algoritmo CSS Grid sin cubrir · ✅ Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
 static/relative/absolute/fixed/sticky (top/bottom) con containing block
 correcto · ✅ Overflow: visible/hidden/clip/auto/scroll; `clip` recorta sin crear

@@ -555,6 +555,40 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       );
       break;
     }
+    case 'grid': {
+      if (s.toLowerCase() === 'none') {
+        out.push(
+          ['grid-template-rows', 'none'], ['grid-template-columns', 'none'], ['grid-template-areas', 'none'],
+          ['grid-auto-flow', 'row'], ['grid-auto-rows', 'auto'], ['grid-auto-columns', 'auto'],
+        );
+        break;
+      }
+      const parts = splitTopLevel(s, '/').map(part => part.trim());
+      if (parts.length !== 2 || !parts[0] || !parts[1]) break;
+      const leftTokens = splitCssWhitespaceTopLevel(parts[0]);
+      const rightTokens = splitCssWhitespaceTopLevel(parts[1]);
+      const leftFlow = leftTokens.some(token => token.toLowerCase() === 'auto-flow');
+      const rightFlow = rightTokens.some(token => token.toLowerCase() === 'auto-flow');
+      if (leftFlow && rightFlow) break;
+      if (!leftFlow && !rightFlow) {
+        out.push(...expandShorthand('grid-template', s));
+        out.push(['grid-auto-flow', 'row'], ['grid-auto-rows', 'auto'], ['grid-auto-columns', 'auto']);
+        break;
+      }
+      const flowTokens = leftFlow ? leftTokens : rightTokens;
+      const explicitTokens = leftFlow ? rightTokens : leftTokens;
+      const dense = flowTokens.some(token => token.toLowerCase() === 'dense');
+      const autoTrack = flowTokens.filter(token => !['auto-flow', 'dense'].includes(token.toLowerCase())).join(' ') || 'auto';
+      const explicitTracks = explicitTokens.join(' ');
+      if (leftFlow) {
+        out.push(['grid-template-rows', 'none'], ['grid-template-columns', explicitTracks], ['grid-template-areas', 'none']);
+        out.push(['grid-auto-flow', `row${dense ? ' dense' : ''}`], ['grid-auto-rows', autoTrack], ['grid-auto-columns', 'auto']);
+      } else {
+        out.push(['grid-template-rows', explicitTracks], ['grid-template-columns', 'none'], ['grid-template-areas', 'none']);
+        out.push(['grid-auto-flow', `column${dense ? ' dense' : ''}`], ['grid-auto-rows', 'auto'], ['grid-auto-columns', autoTrack]);
+      }
+      break;
+    }
     case 'grid-row': {
       const parts = s.split('/').map(p => p.trim());
       out.push(['grid-row-start', parts[0] ?? 'auto']);
@@ -669,6 +703,7 @@ function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): 
     overflow: ['overflow-x', 'overflow-y'],
     'overscroll-behavior': ['overscroll-behavior-x', 'overscroll-behavior-y'],
     'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
+    grid: ['grid-template-rows', 'grid-template-columns', 'grid-template-areas', 'grid-auto-flow', 'grid-auto-rows', 'grid-auto-columns'],
     gap: ['row-gap', 'column-gap'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
@@ -2035,7 +2070,7 @@ export const SHORTHANDS = new Set([
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
-  'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template',
+  'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template', 'grid',
   'border-block', 'border-inline',
   'border-block-width', 'border-block-style', 'border-block-color',
   'border-inline-width', 'border-inline-style', 'border-inline-color',

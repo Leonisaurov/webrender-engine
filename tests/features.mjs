@@ -67,6 +67,8 @@ const check = (name, ok, info = '') => {
     CSS.supports('grid-template-areas', '"nav main" "nav"'),
     CSS.supports('grid-template-areas', '"auto ."'),
     CSS.supports('grid-template', '"head head head" 30px "nav main main" 50px / 100px 2fr 1fr'),
+    CSS.supports('grid', '"head head" 30px "nav main" 50px / 100px 1fr'),
+    CSS.supports('grid', 'auto-flow dense 24px / 1fr'),
     CSS.supports('grid-area', 'main')
   ])`));
   const result = await page.evaluate(() => {
@@ -74,20 +76,29 @@ const check = (name, ok, info = '') => {
     const d = engine.document;
     const grid = d.createElement('div');
     grid.className = 'named-grid-probe';
+    const autoGrid = d.createElement('div'); autoGrid.className = 'auto-grid-probe';
+    const columnGrid = d.createElement('div'); columnGrid.className = 'column-flow-probe';
+    const columnItems = Array.from({ length: 4 }, (_, index) => {
+      const item = d.createElement('div'); item.className = `column-flow-item-${index}`; return item;
+    });
+    columnItems.forEach(item => columnGrid.appendChild(item));
     const header = d.createElement('div'); header.className = 'named-grid-header';
     const nav = d.createElement('div'); nav.className = 'named-grid-nav';
     const main = d.createElement('div'); main.className = 'named-grid-main';
     header.textContent = 'header'; nav.textContent = 'nav'; main.textContent = 'main';
-    grid.appendChild(header); grid.appendChild(nav); grid.appendChild(main); d.body.appendChild(grid);
+    grid.appendChild(header); grid.appendChild(nav); grid.appendChild(main);
+    d.body.appendChild(grid); d.body.appendChild(autoGrid); d.body.appendChild(columnGrid);
     const sheet = window.__auroraParseCSS(`
       .named-grid-probe {
         display: grid; margin-top: 100px; width: 400px; height: 80px;
-        grid-template: "head head head" 30px "nav main main" 50px / 100px 2fr 1fr;
+        grid: "head head head" 30px "nav main main" 50px / 100px 2fr 1fr;
         gap: 0;
       }
       .named-grid-header { grid-area: head; }
       .named-grid-nav { grid-row-start: nav-start; grid-column-start: nav-start; grid-row-end: nav-end; grid-column-end: nav-end; }
       .named-grid-main { grid-area: main; }
+      .auto-grid-probe { display:none; grid:auto-flow dense 24px / 1fr; }
+      .column-flow-probe { display:grid; width:60px; height:40px; grid:20px 20px / AUTO-FLOW DENSE 30px; gap:0; }
     `);
     engine.styleSheets.push(sheet);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
@@ -98,15 +109,26 @@ const check = (name, ok, info = '') => {
       width: Math.round(el._primaryBox.width * 100) / 100,
       height: Math.round(el._primaryBox.height * 100) / 100,
     });
-    const actual = { areas: [rect(header), rect(nav), rect(main)], template: grid._computedStyle.get('grid-template-areas') };
-    grid.remove();
+    const actual = {
+      areas: [rect(header), rect(nav), rect(main)],
+      template: grid._computedStyle.get('grid-template-areas'),
+      autoFlow: [autoGrid._computedStyle.get('grid-auto-flow'), autoGrid._computedStyle.get('grid-auto-rows'), autoGrid._computedStyle.get('grid-template-columns')],
+      columnFlow: [columnGrid._computedStyle.get('grid-auto-flow'), columnGrid._computedStyle.get('grid-auto-columns'),
+        ...columnItems.map(item => [
+          Math.round((item._primaryBox.x - columnGrid._primaryBox.contentX) * 100) / 100,
+          Math.round((item._primaryBox.y - columnGrid._primaryBox.contentY) * 100) / 100,
+        ])],
+    };
+    grid.remove(); autoGrid.remove(); columnGrid.remove();
     engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     return actual;
   });
   check('Grid ubica áreas nombradas y resuelve líneas name-start/name-end',
-    support === '[true,true,false,false,true,true]' && JSON.stringify(result.areas) ===
-      '[{"x":0,"y":0,"width":400,"height":30},{"x":0,"y":30,"width":100,"height":50},{"x":100,"y":30,"width":300,"height":50}]',
+    support === '[true,true,false,false,true,true,true,true]' && JSON.stringify(result.areas) ===
+      '[{"x":0,"y":0,"width":400,"height":30},{"x":0,"y":30,"width":100,"height":50},{"x":100,"y":30,"width":300,"height":50}]' &&
+      JSON.stringify(result.autoFlow) === '["row dense","24px","1fr"]' &&
+      JSON.stringify(result.columnFlow) === '["column dense","30px",[0,0],[0,20],[30,0],[30,20]]',
     JSON.stringify({ support, ...result }));
 }
 

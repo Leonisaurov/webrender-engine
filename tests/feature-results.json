@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T10:24:05.902Z",
+  "fecha": "2026-12-03T10:30:53.532Z",
   "total": 133,
   "passed": 133,
   "casos": [
@@ -11,12 +11,12 @@
     {
       "name": "Grid ubica áreas nombradas y resuelve líneas name-start/name-end",
       "ok": true,
-      "info": "{\"support\":\"[true,true,false,false,true,true]\",\"areas\":[{\"x\":0,\"y\":0,\"width\":400,\"height\":30},{\"x\":0,\"y\":30,\"width\":100,\"height\":50},{\"x\":100,\"y\":30,\"width\":300,\"height\":50}],\"template\":\"\\\"head head head\\\" \\\"nav main main\\\"\"}"
+      "info": "{\"support\":\"[true,true,false,false,true,true,true,true]\",\"areas\":[{\"x\":0,\"y\":0,\"width\":400,\"height\":30},{\"x\":0,\"y\":30,\"width\":100,\"height\":50},{\"x\":100,\"y\":30,\"width\":300,\"height\":50}],\"template\":\"\\\"head head head\\\" \\\"nav main main\\\"\",\"autoFlow\":[\"row dense\",\"24px\",\"1fr\"],\"columnFlow\":[\"column dense\",\"30px\",[0,0],[0,20],[30,0],[30,20]]}"
     },
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":240,\"unsupported\":[]}"
+      "info": "{\"count\":241,\"unsupported\":[]}"
     },
     {
       "name": "outline se pinta fuera de overflow con ancho, offset y valores CSS válidos",
@@ -376,17 +376,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[240,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[241,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[240,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[241,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[240,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[241,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",
