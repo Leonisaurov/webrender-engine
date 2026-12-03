@@ -1,3 +1,8 @@
+import { supportsCondition, supportsDeclaration } from '../css/supports';
+import {
+  INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue,
+  isSupportedPropertySyntax, propertySyntaxMatches,
+} from '../css/cascade';
 // Runtime JavaScript — QuickJS compilado a WebAssembly (quickjs-emscripten).
 // El JS de la página objetivo corre en un contexto aislado con límites de
 // memoria y tiempo. Los bindings exponen el DOM del motor (no el del host).
@@ -8,9 +13,17 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
+import { fontMetrics } from '../text/metrics';
+import {
+  createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
+  observeMutations, MutationRecordSnapshot, takeMutationRecords,
+} from '../dom/mutation';
+import { SELECTION_API_SOURCE } from './selection';
+import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 let modulePromise: Promise<any> | null = null;
+let dialogModalSequence = 0;
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
 export function getQuickJSModule(): Promise<any> {
@@ -35,8 +48,13 @@ export class ScriptRuntime {
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
-  private windowListeners = new Map<string, QuickJSHandle[]>();
-  private listenerHandles = new Map<number, { handle: QuickJSHandle }>();
+  private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
+  private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
+  private listenerEquals: QuickJSHandle | null = null;
+  private legacyEventFactory: QuickJSHandle | null = null;
+  private mutationRecordFactory: QuickJSHandle | null = null;
+  private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
+  private domProxyFactories: QuickJSHandle | null = null;
   private timerSeq = 1;
   private listenerSeq = 1;
   private taskStartTime = 0;
@@ -60,6 +78,9 @@ export class ScriptRuntime {
     });
     rt.ctx = vm.newContext();
     console.log('[aurora-js] contexto creado');
+    // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
+    // el reloj sigue en cero, una página lenta interrumpe el primer eval.
+    rt.taskStartTime = performance.now();
     try {
       rt.installGlobals();
       console.log('[aurora-js] globals instalados');
@@ -71,12 +92,30 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
+    for (const [id, handles] of this.mutationObserverHandles) {
+      destroyMutationObserver(id);
+      handles.callback.dispose();
+      handles.observer.dispose();
+    }
+    this.mutationObserverHandles.clear();
+    for (const list of this.windowListeners.values()) for (const listener of list) listener.handle.dispose();
+    this.windowListeners.clear();
+    this.listenerEquals?.dispose();
+    this.listenerEquals = null;
+    this.legacyEventFactory?.dispose();
+    this.legacyEventFactory = null;
+    this.mutationRecordFactory?.dispose();
+    this.mutationRecordFactory = null;
     try {
       this.vm?.dispose();
     } catch { /* noop */ }
     this.vm = null;
     this.ctx = null;
     this.nodeWrappers.clear();
+    this.nodeByUid.clear();
+    this.domProxyFactories?.dispose();
+    this.domProxyFactories = null;
   }
 
   // -----------------------------------------------------------------------
@@ -142,6 +181,64 @@ export class ScriptRuntime {
     value.dispose();
   }
 
+  /** Static NodeList/HTMLCollection snapshots retain Array behavior and item(). */
+  private wrapNodeList(nodes: any[]): QuickJSHandle {
+    const ctx = this.ctx!;
+    const arr = ctx.newArray();
+    for (const node of nodes) this.arrayPush(arr, this.wrapNode(node));
+    const item = ctx.newFunction('item', (...args) => {
+      const arg = args[0];
+      const type = arg ? ctx.typeof(arg) : 'undefined';
+      const raw = type === 'number' ? ctx.getNumber(arg)
+        : type === 'boolean' ? (this.dumpBool(arg) ? 1 : 0)
+        : type === 'string' ? Number(ctx.getString(arg))
+        : type === 'undefined' || type === 'null' ? 0
+        : Number(this.dumpValue(arg));
+      const index = Number.isFinite(raw) ? Math.trunc(raw) : -1;
+      if (index < 0 || index >= nodes.length) return ctx.null;
+      return this.wrapNode(nodes[index]);
+    });
+    ctx.setProp(arr, 'item', item);
+    item.dispose();
+    return arr;
+  }
+
+  private mutationRecordToJs(record: MutationRecordSnapshot): QuickJSHandle {
+    const ctx = this.ctx!;
+    const data = ctx.newObject();
+    ctx.setProp(data, 'type', ctx.newString(record.type));
+    this.setPropD(data, 'target', this.wrapNode(record.target));
+    this.setPropD(data, 'addedNodes', this.wrapNodeList(record.addedNodes));
+    this.setPropD(data, 'removedNodes', this.wrapNodeList(record.removedNodes));
+    this.setPropD(data, 'previousSibling', record.previousSibling ? this.wrapNode(record.previousSibling) : ctx.null.dup());
+    this.setPropD(data, 'nextSibling', record.nextSibling ? this.wrapNode(record.nextSibling) : ctx.null.dup());
+    this.setPropD(data, 'attributeName', record.attributeName === null ? ctx.null : ctx.newString(record.attributeName));
+    this.setPropD(data, 'attributeNamespace', record.attributeNamespace === null ? ctx.null : ctx.newString(record.attributeNamespace));
+    this.setPropD(data, 'oldValue', record.oldValue === null ? ctx.null : ctx.newString(record.oldValue));
+    if (!this.mutationRecordFactory) return data;
+    const result = ctx.callFunction(this.mutationRecordFactory, ctx.undefined, [data]);
+    data.dispose();
+    return ctx.unwrapResult(result);
+  }
+
+  private mutationRecordsToJs(records: MutationRecordSnapshot[]): QuickJSHandle {
+    const ctx = this.ctx!;
+    const out = ctx.newArray();
+    for (const record of records) this.arrayPush(out, this.mutationRecordToJs(record));
+    return out;
+  }
+
+  private deliverMutationRecords(id: number, records: MutationRecordSnapshot[]): void {
+    const ctx = this.ctx;
+    const handles = this.mutationObserverHandles.get(id);
+    if (!ctx || !handles || records.length === 0) return;
+    const recordList = this.mutationRecordsToJs(records);
+    const observer = handles.observer.dup();
+    this.callFunction(handles.callback, null, [recordList, observer]);
+    recordList.dispose();
+    observer.dispose();
+  }
+
   dumpValue(handle: QuickJSHandle): any {
     if (!this.ctx) return undefined;
     try {
@@ -160,6 +257,44 @@ export class ScriptRuntime {
 
   dumpBool(handle: QuickJSHandle): boolean {
     return this.ctx!.dump(handle) === true;
+  }
+
+  /** JavaScript ToBoolean for values received by host-backed DOM setters. */
+  private toBoolean(handle: QuickJSHandle): boolean {
+    const ctx = this.ctx!;
+    switch (ctx.typeof(handle)) {
+      case 'undefined': case 'null': return false;
+      case 'boolean': return this.dumpBool(handle);
+      case 'number': {
+        const value = ctx.getNumber(handle);
+        return value !== 0 && !Number.isNaN(value);
+      }
+      case 'string': return ctx.getString(handle).length > 0;
+      default: return true;
+    }
+  }
+
+  /** Compare guest callback identity with JavaScript === inside QuickJS. */
+  private sameListener(a: QuickJSHandle, b: QuickJSHandle): boolean {
+    const ctx = this.ctx;
+    if (!ctx || !this.listenerEquals) return false;
+    try {
+      const result = ctx.callFunction(this.listenerEquals, ctx.undefined, [a, b]);
+      const value = ctx.unwrapResult(result);
+      const same = ctx.typeof(value) === 'boolean' && this.dumpBool(value);
+      value.dispose();
+      return same;
+    } catch {
+      return false;
+    }
+  }
+
+  private releaseListener(id: number): void {
+    const registration = this.listenerHandles.get(id);
+    if (!registration) return;
+    this.listenerHandles.delete(id);
+    registration.node.removeEventListener(registration.type, registration.wrapper, registration.capture);
+    registration.handle.dispose();
   }
 
   // -----------------------------------------------------------------------
@@ -223,7 +358,7 @@ export class ScriptRuntime {
       });
       ctx.defineProp(obj, 'textContent', {
         get: () => ctx.newString(node.data),
-        set: (v) => { node.data = ctx.getString(v); this.engine.invalidate('layout'); return undefined; },
+        set: (v) => { node.data = ctx.getString(v); return undefined; },
         enumerable: true, configurable: true,
       });
     }
@@ -235,11 +370,7 @@ export class ScriptRuntime {
           const v = get();
           if (v === null || v === undefined) return ctx.null;
           if (Array.isArray(v)) {
-            const arr = ctx.newArray();
-            for (const item of v) {
-              this.arrayPush(arr, this.wrapNode(item));
-            }
-            return arr;
+            return this.wrapNodeList(v);
           }
           return this.wrapNode(v);
         },
@@ -252,25 +383,29 @@ export class ScriptRuntime {
     refProp('lastChild', () => node.lastChild);
     refProp('nextSibling', () => node.nextSibling);
     refProp('previousSibling', () => node.previousSibling);
+    refProp('childNodes', () => node.childNodes);
     refProp('isConnected', () => (typeof node.isConnected === 'boolean' ? node.isConnected : undefined));
+    if (!isDocument) refProp('ownerDocument', () => node.ownerDocument);
     if (isElement) {
       refProp('firstElementChild', () => node.firstElementChild);
       refProp('lastElementChild', () => node.lastElementChild);
       refProp('nextElementSibling', () => node.nextElementSibling);
       refProp('previousElementSibling', () => node.previousElementSibling);
       refProp('children', () => node.children);
-      refProp('childNodes', () => node.childNodes);
-      refProp('ownerDocument', () => node.ownerDocument);
     }
     if (isDocument) {
       refProp('documentElement', () => node.documentElement);
       refProp('head', () => node.head);
       refProp('body', () => node.body);
+      refProp('doctype', () => node.doctype);
       refProp('activeElement', () => node.activeElement ?? null);
       refProp('forms', () => node.querySelectorAll('form'));
       refProp('images', () => node.querySelectorAll('img'));
       refProp('scripts', () => node.querySelectorAll('script'));
-      ctx.setProp(obj, 'compatMode', ctx.newString('CSS1Compat'));
+      ctx.defineProp(obj, 'compatMode', {
+        get: () => ctx.newString(node.compatMode),
+        set: undefined, enumerable: true, configurable: true,
+      });
       ctx.setProp(obj, 'documentURI', ctx.newString((node as any)._location?.href ?? ''));
       ctx.defineProp(obj, 'title', {
         get: () => ctx.newString(node.title ?? ''),
@@ -291,16 +426,11 @@ export class ScriptRuntime {
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('querySelectorAll', (...args) => {
-        const arr = ctx.newArray();
         const list = node.querySelectorAll(ctx.getString(args[0]));
-        for (const el of list) this.arrayPush(arr, this.wrapNode(el));
-        return arr;
+        return this.wrapNodeList(list);
       });
       method('getElementsByTagName', (...args) => {
-        const arr = ctx.newArray();
-        const list = node.getElementsByTagName(ctx.getString(args[0]));
-        for (const el of list) this.arrayPush(arr, this.wrapNode(el));
-        return arr;
+        return this.wrapNodeList(node.getElementsByTagName(ctx.getString(args[0])));
       });
       method('createElement', (...args) => {
         const tag = ctx.getString(args[0]);
@@ -322,9 +452,7 @@ export class ScriptRuntime {
         return this.wrapNode(node.createDocumentFragment());
       });
       method('getElementsByClassName', (...args) => {
-        const arr = ctx.newArray();
-        for (const el of node.getElementsByClassName(ctx.getString(args[0]))) this.arrayPush(arr, this.wrapNode(el));
-        return arr;
+        return this.wrapNodeList(node.getElementsByClassName(ctx.getString(args[0])));
       });
       // document.write / writeln — usados por scripts antiguos para inyectar
       // marcado durante la carga; se inserta dentro de <body>.
@@ -413,7 +541,7 @@ export class ScriptRuntime {
       method('toggleAttribute', (...args) => {
         const name = ctx.getString(args[0]);
         const hasForce = args.length > 1 && ctx.typeof(args[1]) !== 'undefined';
-        const force = hasForce ? !!this.dumpBool(args[1]) : undefined;
+        const force = hasForce ? this.toBoolean(args[1]) : undefined;
         const present = typeof node.toggleAttribute === 'function'
           ? node.toggleAttribute(name, force)
           : (force === undefined ? !node.hasAttribute(name) : force);
@@ -434,9 +562,7 @@ export class ScriptRuntime {
       });
       method('querySelectorAll', (...args) => {
         const sel = ctx.getString(args[0]);
-        const arr = ctx.newArray();
-        for (const el of node.querySelectorAll(sel)) this.arrayPush(arr, this.wrapNode(el));
-        return arr;
+        return this.wrapNodeList(node.querySelectorAll(sel));
       });
       method('matches', (...args) => {
         return node.matches(ctx.getString(args[0])) ? ctx.true : ctx.false;
@@ -446,11 +572,20 @@ export class ScriptRuntime {
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('getBoundingClientRect', () => {
-        return this.rectToJs(node);
+        const rects = this.clientRectsFor(node);
+        if (rects.length === 0) return this.rectToJs(node);
+        const union = rects.reduce<{ left: number; top: number; right: number; bottom: number; width: number; height: number }>((u, r) => ({
+          left: Math.min(u.left, r.left), top: Math.min(u.top, r.top),
+          right: Math.max(u.right, r.left + r.width), bottom: Math.max(u.bottom, r.top + r.height),
+          width: Math.max(u.right, r.left + r.width) - Math.min(u.left, r.left),
+          height: Math.max(u.bottom, r.top + r.height) - Math.min(u.top, r.top),
+        }), { left: rects[0].left, top: rects[0].top, right: rects[0].left + rects[0].width,
+          bottom: rects[0].top + rects[0].height, width: rects[0].width, height: rects[0].height });
+        return this.rectToJs(node, union);
       });
       method('getClientRects', () => {
         const arr = ctx.newArray();
-        this.arrayPush(arr, this.rectToJs(node));
+        for (const rect of this.clientRectsFor(node)) this.arrayPush(arr, this.rectToJs(node, rect));
         return arr;
       });
       method('scrollIntoView', (...args) => {
@@ -462,7 +597,7 @@ export class ScriptRuntime {
 
       // Manipulación de contenido
       method('cloneNode', (...args) => {
-        const deep = args[0] && ctx.typeof(args[0]) !== 'undefined' ? !!ctx.getNumber(args[0]) : false;
+        const deep = args[0] ? this.toBoolean(args[0]) : false;
         return this.wrapNode(node.cloneNode(deep));
       });
       method('append', (...args) => {
@@ -526,18 +661,33 @@ export class ScriptRuntime {
         this.engine.invalidate('style');
         return ctx.undefined;
       });
-      // showModal() / close() para <dialog> nativo del documento objetivo.
+      // Comportamiento básico de HTMLDialogElement. El top layer y el bloqueo
+      // de foco de navegador aún no están implementados por el motor.
+      method('show', () => {
+        if (node.tagName === 'dialog' && !node.hasAttribute('open')) {
+          node.setAttribute('open', '');
+          node._state.modal = false;
+          this.engine.invalidate('style');
+        }
+        return ctx.undefined;
+      });
       method('showModal', () => {
-        node.setAttribute('open', '');
-        this.engine.invalidate('style');
+        if (node.tagName === 'dialog' && !node.hasAttribute('open')) {
+          node.setAttribute('open', '');
+          node._state.modal = true;
+          node._state.modalOrder = ++dialogModalSequence;
+          this.engine.invalidate('style');
+        }
         return ctx.undefined;
       });
       method('close', (...args) => {
-        node.removeAttribute('open');
-        if (args[0] !== undefined) {
-          try { (node as any).returnValue = ctx.getString(args[0]); } catch { /* opcional */ }
+        if (node.tagName === 'dialog' && node.hasAttribute('open')) {
+          if (args[0] !== undefined) node._state.returnValue = ctx.getString(args[0]);
+          node.removeAttribute('open');
+          node._state.modal = false;
+          this.engine.invalidate('style');
+          dispatchEvent(node, new EngineEvent('close', { bubbles: false, cancelable: false }));
         }
-        this.engine.invalidate('style');
         return ctx.undefined;
       });
       method('focus', () => {
@@ -557,32 +707,28 @@ export class ScriptRuntime {
       // Eventos
       this.defineEventMethods(node, obj, method, ctx);
 
-      // classList
-      const classListObj = ctx.newObject();
-      const syncClassList = () => {
-        const tokens = [...(node.classList as any)._set] as string[];
-        ctx.setProp(classListObj, 'value', ctx.newString(node.classList.value));
-        ctx.setProp(classListObj, 'length', ctx.newNumber(tokens.length));
-        let i = 0;
-        for (const t of tokens) {
-          ctx.setProp(classListObj, String(i), ctx.newString(t));
-          i++;
-        }
-      };
-      syncClassList();
+      // DOMTokenList is live: class/id mutations made through another route
+      // must be immediately visible through this already-held object.
+      const classListTarget = ctx.newObject();
+      ctx.defineProp(classListTarget, 'value', {
+        get: () => ctx.newString(node.classList.value),
+        set: (v) => { node.classList.value = ctx.getString(v); return undefined; },
+        enumerable: true, configurable: true,
+      });
+      ctx.defineProp(classListTarget, 'length', {
+        get: () => ctx.newNumber(node.classList.length),
+        set: undefined, enumerable: true, configurable: true,
+      });
       const clMethod = (name: string, fn: (...args: QuickJSHandle[]) => any) => {
         const h = ctx.newFunction(name, (...args) => {
           try {
-            const r = fn(...args);
-            syncClassList();
-            this.engine.invalidate('style');
-            return r;
+            return fn(...args);
           } catch (err: any) {
             this.onError(err, name);
             return ctx.undefined;
           }
         });
-        ctx.setProp(classListObj, name, h);
+        ctx.setProp(classListTarget, name, h);
         h.dispose();
       };
       clMethod('add', (...args) => {
@@ -596,7 +742,7 @@ export class ScriptRuntime {
       clMethod('toggle', (...args) => {
         const token = ctx.getString(args[0]);
         const force = args.length > 1 && args[1] !== undefined && ctx.typeof(args[1]) !== 'undefined'
-          ? !!ctx.getNumber(args[1]) : undefined;
+          ? this.toBoolean(args[1]) : undefined;
         return node.classList.toggle(token, force as any) ? ctx.true : ctx.false;
       });
       clMethod('contains', (...args) => node.classList.contains(ctx.getString(args[0])) ? ctx.true : ctx.false);
@@ -605,11 +751,46 @@ export class ScriptRuntime {
         const t = node.classList.item(ctx.getNumber(args[0]));
         return t === null ? ctx.null : ctx.newString(t);
       });
-      ctx.setProp(obj, 'classList', classListObj);
+      clMethod('forEach', (...args) => {
+        const callback = args[0];
+        const thisArg = args[1] ?? ctx.undefined;
+        if (ctx.typeof(callback) !== 'function') return ctx.undefined;
+        const owner = this.wrapNode(node);
+        const target = ctx.getProp(owner, 'classList');
+        owner.dispose();
+        const length = node.classList.length;
+        for (let i = 0; i < length; i++) {
+          const value = ctx.newString(node.classList.item(i) ?? '');
+          const index = ctx.newNumber(i);
+          this.callFunction(callback, thisArg, [value, index, target]);
+          value.dispose(); index.dispose();
+        }
+        target.dispose();
+        return ctx.undefined;
+      });
+      clMethod('toString', () => ctx.newString(node.classList.value));
+      if (this.domProxyFactories) {
+        const factory = ctx.getProp(this.domProxyFactories, 'classList');
+        const proxy = ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [classListTarget]));
+        factory.dispose();
+        classListTarget.dispose();
+        this.setPropD(obj, 'classList', proxy);
+      } else {
+        this.setPropD(obj, 'classList', classListTarget);
+      }
 
       // style
       const styleObj = ctx.newObject();
       const { CAMEL_PROPS } = cssPropsForBindings();
+      ctx.defineProp(styleObj, 'cssText', {
+        get: () => ctx.newString(node.style?.cssText ?? ''),
+        set: (v) => { if (node.style) node.style.cssText = ctx.getString(v); this.engine.invalidate('style'); return undefined; },
+        enumerable: true, configurable: true,
+      });
+      ctx.defineProp(styleObj, 'length', {
+        get: () => ctx.newNumber(node.style?.length ?? 0),
+        set: undefined, enumerable: true, configurable: true,
+      });
       for (const camel of CAMEL_PROPS) {
         ctx.defineProp(styleObj, camel, {
           get: () => {
@@ -641,28 +822,30 @@ export class ScriptRuntime {
         h.dispose();
       };
       styleMethod('setProperty', (...args) => {
-        node.style.setProperty(ctx.getString(args[0]), ctx.getString(args[1]));
+        const priority = args[2] && ctx.typeof(args[2]) !== 'undefined' ? ctx.getString(args[2]) : '';
+        node.style.setProperty(ctx.getString(args[0]), ctx.getString(args[1]), priority);
         this.engine.invalidate('style');
         return ctx.undefined;
       });
+      styleMethod('item', (...args) => ctx.newString(node.style.item(ctx.getNumber(args[0]))));
       styleMethod('getPropertyValue', (...args) => ctx.newString(node.style.getPropertyValue(ctx.getString(args[0]))));
       styleMethod('removeProperty', (...args) => {
         node.style.removeProperty(ctx.getString(args[0]));
         this.engine.invalidate('style');
         return ctx.undefined;
       });
-      styleMethod('getPropertyPriority', () => ctx.newString(''));
+      styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(ctx.getString(args[0]))));
       ctx.setProp(obj, 'style', styleObj);
 
-      // dataset
-      const datasetObj = ctx.newObject();
-      for (const [k, v] of node._attrs) {
-        if (k.startsWith('data-')) {
-          const camel = k.slice(5).replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
-          ctx.setProp(datasetObj, camel, ctx.newString(v));
-        }
+      // DOMStringMap is also live and writes through to data-* attributes.
+      if (this.domProxyFactories) {
+        const factory = ctx.getProp(this.domProxyFactories, 'dataset');
+        const dataset = ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [obj]));
+        factory.dispose();
+        this.setPropD(obj, 'dataset', dataset);
+      } else {
+        this.setPropD(obj, 'dataset', ctx.newObject());
       }
-      ctx.setProp(obj, 'dataset', datasetObj);
     }
 
     // --- Propiedades con get/set (contenido y formularios) ---
@@ -674,16 +857,13 @@ export class ScriptRuntime {
     if (node.nodeType === 1 || node.nodeType === 9 || node.nodeType === 11) {
       def('innerHTML', () => ctx.newString(node.innerHTML), (v) => {
         node.innerHTML = ctx.getString(v);
-        this.engine.invalidate('layout');
       });
       def('outerHTML', () => ctx.newString(node.outerHTML));
       def('textContent', () => ctx.newString(node.textContent ?? ''), (v) => {
         node.textContent = ctx.getString(v);
-        this.engine.invalidate('layout');
       });
-      def('innerText', () => ctx.newString(node.textContent ?? ''), (v) => {
+      def('innerText', () => ctx.newString(this.innerTextOf(node)), (v) => {
         node.textContent = ctx.getString(v);
-        this.engine.invalidate('layout');
       });
     }
     if (node.nodeType === 1 && ['input', 'textarea', 'select', 'option', 'button'].includes(node.tagName)) {
@@ -695,11 +875,11 @@ export class ScriptRuntime {
       def('name', () => ctx.newString(node.name ?? ''), (v) => { node.name = ctx.getString(v); });
       def('placeholder', () => ctx.newString(node.placeholder ?? ''), (v) => { node.placeholder = ctx.getString(v); });
       def('disabled', () => node.disabled ? ctx.true : ctx.false, (v) => {
-        node.disabled = !!ctx.getNumber(v);
+        node.disabled = this.toBoolean(v);
         this.engine.invalidate('style');
       });
-      def('readOnly', () => node.readOnly ? ctx.true : ctx.false, (v) => { node.readOnly = this.dumpBool(v); });
-      def('required', () => node.required ? ctx.true : ctx.false, (v) => { node.required = this.dumpBool(v); });
+      def('readOnly', () => node.readOnly ? ctx.true : ctx.false, (v) => { node.readOnly = this.toBoolean(v); });
+      def('required', () => node.required ? ctx.true : ctx.false, (v) => { node.required = this.toBoolean(v); });
       def('maxLength', () => ctx.newNumber(node.maxLength));
       def('form', () => node.form ? this.wrapNode(node.form) : ctx.null);
       def('validity', () => {
@@ -711,7 +891,7 @@ export class ScriptRuntime {
     }
     if (node.nodeType === 1 && ['input', 'option'].includes(node.tagName)) {
       def('checked', () => node.checked ? ctx.true : ctx.false, (v) => {
-        node.checked = !!ctx.getNumber(v);
+        node.checked = this.toBoolean(v);
         this.engine.invalidate('layout');
       });
     }
@@ -722,9 +902,24 @@ export class ScriptRuntime {
         node.className = ctx.getString(v);
         this.engine.invalidate('style');
       });
+      if (node.tagName === 'dialog') {
+        def('open', () => node.hasAttribute('open') ? ctx.true : ctx.false, (v) => {
+          if (this.toBoolean(v)) node.setAttribute('open', '');
+          else node.removeAttribute('open');
+          this.engine.invalidate('style');
+        });
+        def('returnValue', () => ctx.newString(node._state.returnValue ?? ''), (v) => {
+          node._state.returnValue = ctx.getString(v);
+        });
+      }
       // Geometría
       def('scrollTop', () => ctx.newNumber((node as any)._scrollY ?? 0), (v) => {
         const box = (node as any)._primaryBox;
+        if ((node as any)._computedStyle?.overflowY === 'clip') {
+          (node as any)._scrollY = 0;
+          if (box?.scroll) box.scroll.y = 0;
+          return;
+        }
         if (box?.scroll) {
           box.scroll.y = Math.max(0, Math.min(v ? ctx.getNumber(v) : 0, box.scroll.contentH - box.contentH));
           (node as any)._scrollY = box.scroll.y;
@@ -736,6 +931,11 @@ export class ScriptRuntime {
       });
       def('scrollLeft', () => ctx.newNumber((node as any)._scrollX ?? 0), (v) => {
         const box = (node as any)._primaryBox;
+        if ((node as any)._computedStyle?.overflowX === 'clip') {
+          (node as any)._scrollX = 0;
+          if (box?.scroll) box.scroll.x = 0;
+          return;
+        }
         if (box?.scroll) {
           box.scroll.x = Math.max(0, Math.min(v ? ctx.getNumber(v) : 0, box.scroll.contentW - box.contentW));
           (node as any)._scrollX = box.scroll.x;
@@ -771,35 +971,174 @@ export class ScriptRuntime {
         return ctx.newNumber(box ? box.height : 0);
       });
       def('offsetParent', () => {
+        this.engine.flushLayout?.();
         const box = (node as any)._primaryBox;
-        void box;
-        return ctx.null;
+        if (!box || box.display === 'none' || node.tagName === 'body' || node.tagName === 'html' || box.positioned === 'fixed') return ctx.null;
+        // offsetParent es el ancestro posicionado más cercano; tablas también
+        // establecen el bloque de referencia para sus celdas y descendientes.
+        let ancestor = node.parentElement;
+        while (ancestor && ancestor.tagName !== 'body' && ancestor.tagName !== 'html') {
+          const ancestorBox = (ancestor as any)._primaryBox;
+          const position = ancestor._computedStyle?.get('position') ?? ancestorBox?.positioned ?? 'static';
+          const display = ancestor._computedStyle?.get('display') ?? ancestorBox?.display ?? '';
+          if (position !== 'static' || display === 'table-cell' || display === 'table') return this.wrapNode(ancestor);
+          ancestor = ancestor.parentElement;
+        }
+        const body = node.ownerDocument?.body;
+        return body ? this.wrapNode(body) : ctx.null;
       });
       def('hidden', () => node.hidden ? ctx.true : ctx.false, (v) => {
-        node.hidden = !!ctx.getNumber(v);
+        node.hidden = this.toBoolean(v);
         this.engine.invalidate('layout');
       });
     }
   }
 
-  private rectToJs(node: any): QuickJSHandle {
+  /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
+  private clientRectsFor(node: any): Array<{ left: number; top: number; width: number; height: number }> {
+    this.engine.flushLayout?.();
+    let box = (node as any)._primaryBox;
+    if (!box || box.display === 'inline') {
+      let ancestor = node;
+      const matches: Array<{ owner: any; line: any; fragment: any; ascent: number; descent: number }> = [];
+      while (ancestor) {
+        const candidate = (ancestor as any)._primaryBox;
+        if (candidate) {
+          const visit = (current: any) => {
+            for (const fragment of current.fragments ?? []) {
+              if (fragment.element === node) {
+                const style = fragment.style;
+                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style)) : null;
+                matches.push({
+                  owner: current,
+                  line: current.lineInfos?.[fragment.lineIndex],
+                  fragment,
+                  ascent: metrics?.ascent ?? 0,
+                  descent: metrics?.descent ?? 0,
+                });
+              }
+            }
+            for (const child of current.children ?? []) visit(child);
+          };
+          visit(candidate);
+          if (matches.length) break;
+        }
+        ancestor = ancestor.parentElement;
+      }
+      if (matches.length) {
+        const byLine = new Map<any, Map<number, { left: number; top: number; right: number; bottom: number }>>();
+        for (const { owner, line, fragment, ascent, descent } of matches) {
+          if (!line) continue;
+          let lines = byLine.get(owner);
+          if (!lines) { lines = new Map(); byLine.set(owner, lines); }
+          const current = lines.get(fragment.lineIndex);
+          // Inline element client rects bound the text run's font box. The
+          // containing line's leading belongs to the line box, not to the
+          // inline fragment returned by Range/getBoundingClientRect.
+          const decorated = fragment.inlineDecoration;
+          const top = decorated?.y ?? fragment.y - ascent;
+          const bottom = decorated ? decorated.y + decorated.height : fragment.y + descent;
+          const left = decorated?.x ?? fragment.x;
+          const right = decorated ? decorated.x + decorated.width : fragment.x + fragment.width;
+          const rect = { left, top, right, bottom };
+          if (!current) lines.set(fragment.lineIndex, rect);
+          else {
+            current.left = Math.min(current.left, rect.left); current.top = Math.min(current.top, rect.top);
+            current.right = Math.max(current.right, rect.right); current.bottom = Math.max(current.bottom, rect.bottom);
+          }
+        }
+        const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
+        for (const lines of byLine.values()) for (const rect of lines.values()) {
+          rects.push({ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
+        }
+        rects.sort((a, b) => a.top - b.top || a.left - b.left);
+        if (rects.length) return this.transformClientRects(node, rects);
+      }
+    }
+    if (!box || box.display === 'none') return [];
+    return this.transformClientRects(node, [{ left: box.x, top: box.y, width: box.width, height: box.height }]);
+  }
+
+  /** Aplica transforms de la caja y de sus ancestros, además del scroll interno. */
+  private transformClientRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>): Array<{ left: number; top: number; width: number; height: number }> {
+    const chain: any[] = [];
+    let current = node;
+    while (current) {
+      const box = current._primaryBox;
+      if (box) chain.push({ box, isTarget: current === node });
+      current = current.parentElement;
+    }
+    if (!chain.some(item => item.box.transform || (!item.isTarget && item.box.scroll))) return rects;
+
+    const transformPoint = (x: number, y: number) => {
+      // Canvas compone primero la transformación local y luego la de cada
+      // ancestro; por eso se recorren las cajas desde el elemento hacia raíz.
+      for (const { box, isTarget } of chain) {
+        if (!isTarget && box.scroll) {
+          x -= box.scroll.x;
+          y -= box.scroll.y;
+        }
+        const m = box.transform;
+        if (!m) continue;
+        const origin = this.transformOrigin(box);
+        const dx = x - box.x - origin.x;
+        const dy = y - box.y - origin.y;
+        x = box.x + origin.x + m.a * dx + m.c * dy + m.e;
+        y = box.y + origin.y + m.b * dx + m.d * dy + m.f;
+      }
+      return { x, y };
+    };
+
+    return rects.map(rect => {
+      const corners = [
+        transformPoint(rect.left, rect.top),
+        transformPoint(rect.left + rect.width, rect.top),
+        transformPoint(rect.left, rect.top + rect.height),
+        transformPoint(rect.left + rect.width, rect.top + rect.height),
+      ];
+      const left = Math.min(...corners.map(point => point.x));
+      const top = Math.min(...corners.map(point => point.y));
+      const right = Math.max(...corners.map(point => point.x));
+      const bottom = Math.max(...corners.map(point => point.y));
+      return { left, top, width: right - left, height: bottom - top };
+    });
+  }
+
+  private transformOrigin(box: any): { x: number; y: number } {
+    const raw = box.style?.get('transform-origin') ?? '50% 50%';
+    const parts = raw.split(/\s+/);
+    const px = (value: string | undefined, size: number, axis: 'x' | 'y') => {
+      if (!value) return size / 2;
+      if (value === 'center') return size / 2;
+      if (value === (axis === 'x' ? 'left' : 'top')) return 0;
+      if (value === (axis === 'x' ? 'right' : 'bottom')) return size;
+      if (value.endsWith('%')) return size * parseFloat(value) / 100;
+      return parseFloat(value) || 0;
+    };
+    return { x: px(parts[0], box.width, 'x'), y: px(parts[1], box.height, 'y') };
+  }
+
+  private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
     const ctx = this.ctx!;
     // asegurar layout fresco
     this.engine.flushLayout?.();
     const box = (node as any)._primaryBox;
     const r = ctx.newObject();
-    if (!box) {
+    if (!box && !sourceRect) {
       for (const k of ['top', 'left', 'right', 'bottom', 'width', 'height', 'x', 'y']) {
         ctx.setProp(r, k, ctx.newNumber(0));
       }
       return r;
     }
     const scroll = this.engine.rootScroll;
+    const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
+      sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
     const rect = {
-      top: box.y - scroll.y, left: box.x - scroll.x,
-      right: box.x + box.width - scroll.x, bottom: box.y + box.height - scroll.y,
-      width: box.width, height: box.height,
-      x: box.x - scroll.x, y: box.y - scroll.y,
+      top: source.top - scroll.y, left: source.left - scroll.x,
+      right: (source.right ?? source.left + source.width) - scroll.x,
+      bottom: (source.bottom ?? source.top + source.height) - scroll.y,
+      width: source.width, height: source.height,
+      x: source.left - scroll.x, y: source.top - scroll.y,
     };
     for (const [k, v] of Object.entries(rect)) ctx.setProp(r, k, ctx.newNumber(v));
     ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {
@@ -810,30 +1149,84 @@ export class ScriptRuntime {
     return r;
   }
 
+  /** Texto legible por el usuario, siguiendo el flujo visible del árbol. */
+  private innerTextOf(root: any): string {
+    this.engine.flushLayout?.();
+    if (!root || root.nodeType === 3) return root?.textContent ?? '';
+    let text = '';
+    const newline = () => {
+      if (text && !text.endsWith('\n')) text += '\n';
+    };
+    const transform = (value: string, mode: string) => {
+      if (mode === 'uppercase') return value.toUpperCase();
+      if (mode === 'lowercase') return value.toLowerCase();
+      if (mode === 'capitalize') return value.replace(/(^|\s)([\p{L}])/gu, (_m, prefix, letter) => prefix + letter.toUpperCase());
+      return value;
+    };
+    const visit = (node: any, isRoot = false) => {
+      if (node.nodeType === 3) {
+        let parent = node.parentNode;
+        while (parent && parent.nodeType !== 1) parent = parent.parentNode;
+        const parentStyle = parent?._computedStyle;
+        const whiteSpace = parentStyle?.get('white-space') ?? 'normal';
+        let value = transform(node.data ?? '', parentStyle?.get('text-transform') ?? 'none');
+        if (whiteSpace === 'pre' || whiteSpace === 'pre-wrap') value = value.replace(/\r\n?/g, '\n');
+        else if (whiteSpace === 'pre-line') value = value.replace(/[\t\r\f ]+/g, ' ').replace(/\r\n?/g, '\n');
+        else value = value.replace(/[\t\n\r\f ]+/g, ' ');
+        text += value;
+        return;
+      }
+      if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
+      const style = node._computedStyle;
+      if (node.nodeType === 1 && (node.hidden || style?.get('display') === 'none' ||
+          style?.get('visibility') === 'hidden' || style?.get('visibility') === 'collapse')) return;
+      if (node.nodeType === 1 && node.tagName === 'br') { text += '\n'; return; }
+      const display = style?.get('display') ?? '';
+      const block = ['block', 'flow-root', 'list-item', 'flex', 'grid', 'table', 'table-row', 'table-caption'].includes(display);
+      if (!isRoot && block && text) newline();
+      for (const child of node.childNodes ?? []) visit(child);
+      if (!isRoot && block && text) newline();
+    };
+    visit(root, true);
+    return text.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n+$/g, '');
+  }
+
   private defineEventMethods(node: any, obj: QuickJSHandle, _method: any, ctx: QuickJSContext) {
     const addH = ctx.newFunction('addEventListener', (...args) => {
       try {
-      const type = ctx.getString(args[0]);
-      const fnHandle = args[1];
-      const optsArg = args[2];
-      let capture = false;
-      let once = false;
-      if (optsArg && ctx.typeof(optsArg) === 'object') {
-        const cap = ctx.getProp(optsArg, 'capture');
-        if (ctx.typeof(cap) === 'boolean') capture = this.dumpBool(cap);
-        const onceH = ctx.getProp(optsArg, 'once');
-        if (ctx.typeof(onceH) === 'boolean') once = this.dumpBool(onceH);
-        cap.dispose(); onceH.dispose();
-      } else if (optsArg && ctx.typeof(optsArg) === 'boolean') {
-        capture = this.dumpBool(optsArg);
-      }
-      const id = this.listenerSeq++;
-      const stored = fnHandle.dup();
-      this.listenerHandles.set(id, { handle: stored });
-        node.addEventListener(type, (ev: any) => {
-        this.dispatchToListener(stored, node, ev);
-      }, { capture, once });
-      return ctx.undefined;
+        const type = ctx.getString(args[0]);
+        const fnHandle = args[1];
+        if (!fnHandle || ctx.typeof(fnHandle) !== 'function') return ctx.undefined;
+        const optsArg = args[2];
+        let capture = false;
+        let once = false;
+        if (optsArg && ctx.typeof(optsArg) === 'object') {
+          const cap = ctx.getProp(optsArg, 'capture');
+          const onceH = ctx.getProp(optsArg, 'once');
+          capture = this.toBoolean(cap);
+          once = this.toBoolean(onceH);
+          cap.dispose(); onceH.dispose();
+        } else if (optsArg && ctx.typeof(optsArg) === 'boolean') {
+          capture = this.dumpBool(optsArg);
+        }
+        // EventTarget ignores a second registration with the same callback and
+        // capture flag. Compare values inside QuickJS so function identity is
+        // preserved across separate host bindings.
+        for (const registration of this.listenerHandles.values()) {
+          if (registration.node === node && registration.type === type && registration.capture === capture &&
+              this.sameListener(registration.handle, fnHandle)) return ctx.undefined;
+        }
+        const id = this.listenerSeq++;
+        const stored = fnHandle.dup();
+        const wrapper = (ev: any) => {
+          const active = this.listenerHandles.get(id);
+          if (!active) return;
+          this.dispatchToListener(active.handle, node, ev);
+          if (once) this.releaseListener(id);
+        };
+        this.listenerHandles.set(id, { handle: stored, node, type, capture, wrapper });
+        node.addEventListener(type, wrapper, { capture, once });
+        return ctx.undefined;
       } catch (err: any) {
         console.error('[aurora-js] addEventListener:', err?.message ?? err);
         return ctx.undefined;
@@ -844,19 +1237,24 @@ export class ScriptRuntime {
 
     const removeH = ctx.newFunction('removeEventListener', (...args) => {
       const type = ctx.getString(args[0]);
-      // no podemos comparar handles fácilmente; remover por tipo (simplificación)
-      if (node._listeners) {
-        const list = node._listeners.get(type);
-        if (list) {
-          // quitar los listeners registrados desde JS (todos)
-          const toRemove = list.filter(r => (r as any)._fromJs);
-          for (const r of toRemove) {
-            const idx = list.indexOf(r);
-            if (idx >= 0) list.splice(idx, 1);
-          }
+      const fnHandle = args[1];
+      if (!fnHandle || ctx.typeof(fnHandle) !== 'function') return ctx.undefined;
+      const optsArg = args[2];
+      let capture = false;
+      if (optsArg && ctx.typeof(optsArg) === 'object') {
+        const cap = ctx.getProp(optsArg, 'capture');
+        capture = this.toBoolean(cap);
+        cap.dispose();
+      } else if (optsArg && ctx.typeof(optsArg) === 'boolean') {
+        capture = this.dumpBool(optsArg);
+      }
+      for (const [id, registration] of this.listenerHandles) {
+        if (registration.node === node && registration.type === type && registration.capture === capture &&
+            this.sameListener(registration.handle, fnHandle)) {
+          this.releaseListener(id);
+          break;
         }
       }
-      void args;
       return ctx.undefined;
     });
     ctx.setProp(obj, 'removeEventListener', removeH);
@@ -864,10 +1262,23 @@ export class ScriptRuntime {
 
     const dispatchH = ctx.newFunction('dispatchEvent', (...args) => {
       const evWrapper = args[0];
-      const type = ctx.getString(ctx.getProp(evWrapper, 'type'));
+      if (!evWrapper || ctx.typeof(evWrapper) !== 'object') return ctx.false;
+      const typeHandle = ctx.getProp(evWrapper, 'type');
+      const type = ctx.getString(typeHandle);
+      typeHandle.dispose();
+      ctx.setProp(evWrapper, '__auroraDispatching', ctx.true);
       const ev = this.jsEventToEngineEvent(evWrapper, type);
-      const prevented = !dispatchEvent(node, ev);
-      return ctx.newNumber(prevented ? 0 : 1);
+      const allowed = dispatchEvent(node, ev);
+      ctx.setProp(evWrapper, '__auroraDispatching', ctx.false);
+      ctx.setProp(evWrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);
+      if (ev.target) {
+        const target = this.wrapNode(ev.target);
+        ctx.setProp(evWrapper, 'target', target);
+        target.dispose();
+      }
+      ctx.setProp(evWrapper, 'currentTarget', ctx.null);
+      ctx.setProp(evWrapper, 'eventPhase', ctx.newNumber(0));
+      return allowed ? ctx.true : ctx.false;
     });
     ctx.setProp(obj, 'dispatchEvent', dispatchH);
     dispatchH.dispose();
@@ -895,6 +1306,16 @@ export class ScriptRuntime {
     }
     if (ev.data !== null && ev.data !== undefined) ctx.setProp(obj, 'data', ctx.newString(ev.data));
     ctx.setProp(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
+    ctx.setProp(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
+    ctx.setProp(obj, 'isTrusted', ctx.false);
+    if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
+    const composedPath = ctx.newFunction('composedPath', () => {
+      const path = ctx.newArray();
+      for (const target of ev.composedPath?.() ?? []) this.arrayPush(path, this.wrapNode(target));
+      return path;
+    });
+    ctx.setProp(obj, 'composedPath', composedPath);
+    composedPath.dispose();
     // métodos
     const pd = ctx.newFunction('preventDefault', () => {
       ev.preventDefault();
@@ -925,7 +1346,9 @@ export class ScriptRuntime {
     const ctx = this.ctx!;
     try {
       const evObj = this.engineEventToJs(ev, node);
-      this.callFunction(fnHandle, ctx.undefined, [evObj]);
+      const thisHandle = node ? this.wrapNode(node) : ctx.global.dup();
+      this.callFunction(fnHandle, thisHandle, [evObj]);
+      thisHandle.dispose();
       evObj.dispose();
     } catch (err: any) {
       console.error('[aurora-js] dispatch ' + ev.type + ' →', err?.message ?? err);
@@ -934,7 +1357,12 @@ export class ScriptRuntime {
 
   private jsEventToEngineEvent(wrapper: QuickJSHandle, type: string): any {
     const ctx = this.ctx!;
-    const ev = new EngineEvent(type, {});
+    const readBool = (name: string) => {
+      const h = ctx.getProp(wrapper, name);
+      const v = this.toBoolean(h);
+      h.dispose();
+      return v;
+    };
     const readNum = (name: string) => {
       const h = ctx.getProp(wrapper, name);
       const v = ctx.typeof(h) === 'number' ? ctx.getNumber(h) : 0;
@@ -947,15 +1375,29 @@ export class ScriptRuntime {
       h.dispose();
       return v;
     };
+    const ev = new EngineEvent(type, { bubbles: readBool('bubbles'), cancelable: readBool('cancelable') });
+    ev.defaultPrevented = readBool('defaultPrevented');
+    ev.propagationStopped = readBool('__auroraStopped');
+    ev.immediateStopped = readBool('__auroraImmediateStopped');
     ev.clientX = readNum('clientX');
     ev.clientY = readNum('clientY');
     ev.pageX = readNum('pageX') || ev.clientX;
     ev.pageY = readNum('pageY') || ev.clientY;
     ev.key = readStr('key');
     ev.code = readStr('code');
+    ev.inputType = readStr('inputType');
     ev.detail = readNum('detail');
-    const targetNode = this.nodeFromWrapperSafe(wrapper, 'target');
-    void targetNode;
+    ev.button = readNum('button');
+    ev.buttons = readNum('buttons');
+    ev.deltaX = readNum('deltaX');
+    ev.deltaY = readNum('deltaY');
+    ev.deltaMode = readNum('deltaMode');
+    ev.repeat = readBool('repeat');
+    ev.altKey = readBool('altKey');
+    ev.ctrlKey = readBool('ctrlKey');
+    ev.shiftKey = readBool('shiftKey');
+    ev.metaKey = readBool('metaKey');
+    ev.relatedTarget = this.nodeFromWrapperSafe(wrapper, 'relatedTarget');
     return ev;
   }
 
@@ -991,6 +1433,8 @@ export class ScriptRuntime {
   private installGlobals() {
     const ctx = this.ctx!;
     const global = ctx.global;
+    this.taskStartTime = performance.now();
+    this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
       ctx.setProp(obj, name, value);
@@ -1004,6 +1448,146 @@ export class ScriptRuntime {
         throw err;
       }
     };
+
+    // Guest-side Proxy traps keep DOMStringMap and DOMTokenList properties
+    // live while delegating reads and writes to the engine's node wrappers.
+    this.taskStartTime = performance.now();
+    const factories = ctx.evalCode(`({
+      dataset(el) {
+        const toAttr = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+        const toKey = attr => attr.slice(5).replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
+        return new Proxy(Object.create(null), {
+          get(_target, key) {
+            if (key === Symbol.toStringTag) return 'DOMStringMap';
+            if (typeof key !== 'string') return undefined;
+            return el.getAttribute(toAttr(key)) ?? undefined;
+          },
+          set(_target, key, value) {
+            if (typeof key !== 'string') return false;
+            el.setAttribute(toAttr(key), String(value));
+            return true;
+          },
+          deleteProperty(_target, key) {
+            if (typeof key !== 'string') return false;
+            el.removeAttribute(toAttr(key));
+            return true;
+          },
+          has(_target, key) {
+            return typeof key === 'string' && el.hasAttribute(toAttr(key));
+          },
+          ownKeys() {
+            return el.getAttributeNames().filter(name => name.startsWith('data-')).map(toKey);
+          },
+          getOwnPropertyDescriptor(_target, key) {
+            if (typeof key !== 'string') return undefined;
+            const attr = toAttr(key);
+            if (!el.hasAttribute(attr)) return undefined;
+            return { configurable: true, enumerable: true, writable: true, value: el.getAttribute(attr) };
+          }
+        });
+      },
+      classList(list) {
+        let proxy;
+        proxy = new Proxy(list, {
+          get(target, key) {
+            if (key === Symbol.toStringTag) return 'DOMTokenList';
+            if (key === Symbol.iterator) return function* () {
+              for (let i = 0; i < target.length; i++) yield target.item(i);
+            };
+            if (key === 'entries') return function* () {
+              for (let i = 0; i < target.length; i++) yield [i, target.item(i)];
+            };
+            if (key === 'keys') return function* () {
+              for (let i = 0; i < target.length; i++) yield i;
+            };
+            if (key === 'values') return function* () {
+              for (let i = 0; i < target.length; i++) yield target.item(i);
+            };
+            if (key === 'forEach') return (callback, thisArg) => {
+              for (let i = 0; i < target.length; i++) callback.call(thisArg, target.item(i), i, proxy);
+            };
+            if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) {
+              const index = Number(key);
+              return index < target.length ? target.item(index) : undefined;
+            }
+            return Reflect.get(target, key, target);
+          },
+          has(target, key) {
+            if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < target.length;
+            return Reflect.has(target, key);
+          },
+          ownKeys(target) {
+            return [...Array.from({ length: target.length }, (_v, i) => String(i)), ...Reflect.ownKeys(target)];
+          },
+          getOwnPropertyDescriptor(target, key) {
+            if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) {
+              const index = Number(key);
+              if (index < target.length) return { configurable: true, enumerable: true, value: target.item(index), writable: false };
+            }
+            return Reflect.getOwnPropertyDescriptor(target, key);
+          }
+        });
+        return proxy;
+      }
+    })`, '<aurora-live-dom-collections>');
+    this.domProxyFactories = ctx.unwrapResult(factories);
+
+    const css = ctx.newObject();
+    setProp(css, 'supports', ctx.newFunction('supports', (...args) => {
+      const property = args[0];
+      if (!property) return ctx.false;
+      const first = this.formatValue(property);
+      const hasValue = args.length > 1;
+      const supported = hasValue
+        ? supportsDeclaration(first, this.formatValue(args[1]))
+        : supportsCondition(first);
+      return supported ? ctx.true : ctx.false;
+    }));
+    setProp(css, 'escape', ctx.newFunction('escape', (value) =>
+      ctx.newString(globalThis.CSS.escape(ctx.getString(value)))));
+    setProp(css, 'registerProperty', ctx.newFunction('registerProperty', (...args) => {
+      const fail = (name: string, message: string) => {
+        const error = ctx.newError(message);
+        this.setPropD(error, 'name', ctx.newString(name));
+        return { error };
+      };
+      const options = args[0];
+      if (!options || ctx.typeof(options) !== 'object') return fail('TypeError', 'CSS.registerProperty requires an options object');
+      const read = (key: string) => {
+        const value = ctx.getProp(options, key);
+        const type = ctx.typeof(value);
+        const formatted = this.formatValue(value);
+        const boolean = this.toBoolean(value);
+        value.dispose();
+        return { type, value: formatted, boolean };
+      };
+      const name = read('name');
+      const syntax = read('syntax');
+      const inherits = read('inherits');
+      const initial = read('initialValue');
+      if (name.type === 'undefined' || syntax.type === 'undefined' || inherits.type === 'undefined') {
+        return fail('TypeError', 'CSS.registerProperty requires name, syntax, and inherits');
+      }
+      if (!/^--[-\w]+$/.test(name.value)) return fail('SyntaxError', 'Invalid custom property name');
+      if (!isSupportedPropertySyntax(syntax.value)) return fail('SyntaxError', 'Unsupported custom property syntax');
+      const initialValue = initial.type === 'undefined' ? null : initial.value;
+      if (initialValue === null && syntax.value.trim() !== '*') {
+        return fail('SyntaxError', 'An initialValue is required for this syntax');
+      }
+      if (initialValue !== null && (
+        /^(inherit|initial|unset|revert|revert-layer)$/i.test(initialValue.trim()) ||
+        !propertySyntaxMatches(syntax.value, initialValue) ||
+        syntax.value.trim() !== '*' && !isComputationallyIndependentInitialValue(initialValue)
+      )) return fail('SyntaxError', 'Invalid or dependent custom property initialValue');
+      const registered = this.engine.registerCustomProperty({
+        type: 'property', name: name.value, syntax: syntax.value.trim(),
+        inherits: inherits.boolean,
+        initialValue,
+      });
+      if (!registered) return fail('InvalidModificationError', `The property ${name.value} is already registered`);
+      return ctx.undefined;
+    }));
+    setProp(global, 'CSS', css);
 
     // document
     step('document', () => {
@@ -1021,6 +1605,14 @@ export class ScriptRuntime {
       setProp(global, 'parent', global.dup());
     });
 
+    step('range-selection', () => {
+      this.evalScript(SELECTION_API_SOURCE, '<aurora-range-selection>');
+    });
+
+    step('node-traversal', () => {
+      this.evalScript(NODE_TRAVERSAL_API_SOURCE, '<aurora-node-traversal>');
+    });
+
     // location
     let loc: QuickJSHandle | null = null;
     step('location', () => {
@@ -1031,7 +1623,10 @@ export class ScriptRuntime {
         set: undefined, enumerable: true, configurable: true,
       });
     };
-    const href = this.engine.currentUrl ?? 'about:blank';
+    const currentHref = this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
+      ? this.engine.currentUrl : window.location.href;
+    let href = currentHref;
+    try { href = new URL(currentHref, window.location.href).href; } catch { /* conserva el valor virtual */ }
     let urlObj: URL | null = null;
     try { urlObj = new URL(href, 'http://localhost/'); } catch { urlObj = null; }
     locGet('href', href);
@@ -1086,7 +1681,7 @@ export class ScriptRuntime {
       return ctx.undefined;
     }));
     ctx.setProp(consoleObj, 'assert', ctx.newFunction('assert', (...args) => {
-      const cond = args[0] && ctx.typeof(args[0]) === 'boolean' ? this.dumpBool(args[0]) : true;
+      const cond = args[0] ? this.toBoolean(args[0]) : false;
       if (!cond) {
         const parts = args.slice(1).map(a => this.formatValue(a));
         this.consoleSink('error', ['Assertion failed:', ...parts]);
@@ -1095,6 +1690,86 @@ export class ScriptRuntime {
     }));
     setProp(global, 'console', consoleObj);
 
+    });
+    step('mutation-observer', () => {
+      const hostCreate = ctx.newFunction('__auroraCreateMutationObserver', (...args) => {
+        if (!args[0] || !args[1] || ctx.typeof(args[1]) !== 'function') return ctx.newNumber(0);
+        const observerHandle = args[0].dup();
+        const callbackHandle = args[1].dup();
+        const id = createMutationObserver(records => this.deliverMutationRecords(id, records));
+        this.mutationObserverHandles.set(id, { callback: callbackHandle, observer: observerHandle });
+        return ctx.newNumber(id);
+      });
+      setProp(global, '__auroraCreateMutationObserver', hostCreate);
+
+      const hostObserve = ctx.newFunction('__auroraObserveMutations', (...args) => {
+        const id = Number(ctx.getNumber(args[0]));
+        const target = this.nodeFromWrapper(args[1]);
+        if (!target) return ctx.false;
+        let options: any;
+        try { options = JSON.parse(ctx.getString(args[2])); } catch { return ctx.false; }
+        return observeMutations(id, target, options) ? ctx.true : ctx.false;
+      });
+      setProp(global, '__auroraObserveMutations', hostObserve);
+
+      const hostDisconnect = ctx.newFunction('__auroraDisconnectMutations', (...args) => {
+        disconnectMutationObserver(Number(ctx.getNumber(args[0])));
+        return ctx.undefined;
+      });
+      setProp(global, '__auroraDisconnectMutations', hostDisconnect);
+
+      const hostTakeRecords = ctx.newFunction('__auroraTakeMutationRecords', (...args) => {
+        const id = Number(ctx.getNumber(args[0]));
+        return this.mutationRecordsToJs(takeMutationRecords(id));
+      });
+      setProp(global, '__auroraTakeMutationRecords', hostTakeRecords);
+
+      this.evalScript(`(() => {
+        const createObserver = globalThis.__auroraCreateMutationObserver;
+        const observeChanges = globalThis.__auroraObserveMutations;
+        const disconnectChanges = globalThis.__auroraDisconnectMutations;
+        const takeChanges = globalThis.__auroraTakeMutationRecords;
+        class MutationRecord {
+          constructor() { throw new TypeError('Illegal constructor'); }
+        }
+        class MutationObserver {
+          constructor(callback) {
+            if (typeof callback !== 'function') throw new TypeError('MutationObserver callback must be a function');
+            Object.defineProperty(this, '_auroraId', { value: createObserver(this, callback) });
+          }
+          observe(target, options = {}) {
+            if (!target || typeof target.nodeType !== 'number') throw new TypeError('MutationObserver.observe target must be a Node');
+            const hasFilter = options.attributeFilter !== undefined;
+            const attributeOldValue = Boolean(options.attributeOldValue);
+            const characterDataOldValue = Boolean(options.characterDataOldValue);
+            const attributes = options.attributes === undefined ? attributeOldValue || hasFilter : Boolean(options.attributes);
+            const childList = Boolean(options.childList);
+            const characterData = options.characterData === undefined ? characterDataOldValue : Boolean(options.characterData);
+            if (!childList && !attributes && !characterData) throw new TypeError('At least one MutationObserver option must be true');
+            if ((attributeOldValue || hasFilter) && !attributes) throw new TypeError('attributeOldValue and attributeFilter require attributes');
+            if (characterDataOldValue && !characterData) throw new TypeError('characterDataOldValue requires characterData');
+            const normalized = {
+              childList, attributes, characterData, subtree: Boolean(options.subtree),
+              attributeOldValue, characterDataOldValue,
+              attributeFilter: hasFilter ? Array.from(options.attributeFilter, name => String(name).toLowerCase()) : undefined
+            };
+            if (!observeChanges(this._auroraId, target, JSON.stringify(normalized))) {
+              throw new TypeError('MutationObserver.observe target must be a Node');
+            }
+          }
+          disconnect() { disconnectChanges(this._auroraId); }
+          takeRecords() { return takeChanges(this._auroraId); }
+        }
+        globalThis.MutationRecord = MutationRecord;
+        globalThis.MutationObserver = MutationObserver;
+        globalThis.__auroraMakeMutationRecord = record => Object.assign(Object.create(MutationRecord.prototype), record);
+      })()`, '<aurora-mutation-observer>');
+      this.mutationRecordFactory = ctx.getProp(global, '__auroraMakeMutationRecord');
+      this.evalScript(`delete globalThis.__auroraCreateMutationObserver;
+        delete globalThis.__auroraObserveMutations;
+        delete globalThis.__auroraDisconnectMutations;
+        delete globalThis.__auroraTakeMutationRecords;
+        delete globalThis.__auroraMakeMutationRecord;`, '<aurora-mutation-observer-cleanup>');
     });
     step('timers', () => {
     // Timers
@@ -1275,79 +1950,94 @@ export class ScriptRuntime {
 
     });
     step('eventos-clases-event-mouseeven', () => {
-    // Eventos: clases Event/MouseEvent/KeyboardEvent/CustomEvent
-    const makeEventClass = (name: string, defaults: Record<string, any>) => {
-      const ctor = ctx.newFunction(name, (...args) => {
-        const type = ctx.getString(args[0]);
-        const result = ctx.newObject();
-        ctx.setProp(result, 'type', ctx.newString(type));
-        const init = args[1];
-        if (init && ctx.typeof(init) === 'object') {
-          for (const [k, v] of Object.entries(defaults)) {
-            const h = ctx.getProp(init, k);
-            const tv = ctx.typeof(h);
-            if (tv === 'number') ctx.setProp(result, k, ctx.newNumber(ctx.getNumber(h)));
-            else if (tv === 'string') ctx.setProp(result, k, ctx.newString(ctx.getString(h)));
-            else if (tv === 'boolean') ctx.setProp(result, k, this.dumpBool(h) ? ctx.true : ctx.false);
-            h.dispose();
-          }
-          const bubblesH = ctx.getProp(init, 'bubbles');
-          if (ctx.typeof(bubblesH) === 'boolean') ctx.setProp(result, 'bubbles', this.dumpBool(bubblesH) ? ctx.true : ctx.false);
-          bubblesH.dispose();
+    // Las clases deben vivir en QuickJS: las funciones host de QuickJS no son
+    // constructibles con `new` y tampoco producen instancias de Event.
+    this.evalScript(`(() => {
+      class Event {
+        constructor(type, init = {}) {
+          this.type = String(type);
+          this.bubbles = Boolean(init.bubbles);
+          this.cancelable = Boolean(init.cancelable);
+          this.composed = Boolean(init.composed);
+          this.defaultPrevented = false;
+          this.target = null;
+          this.currentTarget = null;
+          this.eventPhase = 0;
+          this.isTrusted = false;
+          this.timeStamp = performance.now();
+          this.__auroraStopped = false;
+          this.__auroraImmediateStopped = false;
         }
-        for (const [k, v] of Object.entries(defaults)) {
-          const has = ctx.getProp(result, k);
-          if (ctx.typeof(has) === 'undefined') {
-            ctx.setProp(result, k, ctx.newNumber(v));
-          }
-          has.dispose();
+        preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
+        stopPropagation() { this.__auroraStopped = true; }
+        stopImmediatePropagation() { this.__auroraStopped = true; this.__auroraImmediateStopped = true; }
+        initEvent(type, bubbles = false, cancelable = false) {
+          if (this.__auroraDispatching) return;
+          this.type = String(type); this.bubbles = Boolean(bubbles); this.cancelable = Boolean(cancelable);
+          this.defaultPrevented = false;
         }
-        ctx.setProp(result, 'defaultPrevented', ctx.false);
-        ctx.setProp(result, 'preventDefault', ctx.newFunction('preventDefault', (...a2) => {
-          ctx.setProp(a2[0], 'defaultPrevented', ctx.true);
-          return ctx.undefined;
-        }));
-        ctx.setProp(result, 'stopPropagation', ctx.newFunction('stopPropagation', () => ctx.undefined));
-        ctx.setProp(result, 'stopImmediatePropagation', ctx.newFunction('stopImmediatePropagation', () => ctx.undefined));
-        return result;
-      });
-      setProp(global, name, ctor);
-    };
-    makeEventClass('Event', {});
-    makeEventClass('MouseEvent', { clientX: 0, clientY: 0, pageX: 0, pageY: 0, button: 0, buttons: 0, detail: 0 });
-    makeEventClass('PointerEvent', { clientX: 0, clientY: 0, button: 0, pointerId: 1 });
-    makeEventClass('KeyboardEvent', { keyCode: 0, which: 0 });
-    makeEventClass('WheelEvent', { deltaX: 0, deltaY: 0 });
-    makeEventClass('CustomEvent', { detail: 0 });
-    makeEventClass('InputEvent', { data: 0 });
-    makeEventClass('FocusEvent', {});
-    makeEventClass('SubmitEvent', {});
-    makeEventClass('ResizeEvent', {});
+        composedPath() {
+          const path = []; let node = this.target;
+          while (node) { path.push(node); node = node.parentNode; }
+          return path;
+        }
+      }
+      class UIEvent extends Event { constructor(type, init = {}) { super(type, init); this.detail = init.detail ?? 0; this.view = init.view ?? null; } }
+      class MouseEvent extends UIEvent {
+        constructor(type, init = {}) {
+          super(type, init);
+          for (const key of ['clientX','clientY','pageX','pageY','screenX','screenY','button','buttons','movementX','movementY']) this[key] = Number(init[key] ?? 0);
+          for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) this[key] = Boolean(init[key]);
+          this.relatedTarget = init.relatedTarget ?? null;
+        }
+      }
+      class PointerEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.pointerId = Number(init.pointerId ?? 0); this.pointerType = init.pointerType ?? ''; this.isPrimary = Boolean(init.isPrimary); } }
+      class KeyboardEvent extends UIEvent {
+        constructor(type, init = {}) {
+          super(type, init); this.key = init.key ?? ''; this.code = init.code ?? '';
+          this.location = Number(init.location ?? 0); this.repeat = Boolean(init.repeat);
+          for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) this[key] = Boolean(init[key]);
+          this.keyCode = Number(init.keyCode ?? 0); this.which = Number(init.which ?? this.keyCode);
+        }
+      }
+      class WheelEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.deltaX = Number(init.deltaX ?? 0); this.deltaY = Number(init.deltaY ?? 0); this.deltaZ = Number(init.deltaZ ?? 0); this.deltaMode = Number(init.deltaMode ?? 0); } }
+      class CustomEvent extends Event {
+        constructor(type, init = {}) { super(type, init); this.detail = init.detail ?? null; }
+        initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
+          this.initEvent(type, bubbles, cancelable); this.detail = detail;
+        }
+      }
+      class InputEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.inputType = init.inputType ?? ''; this.isComposing = Boolean(init.isComposing); } }
+      class FocusEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.relatedTarget = init.relatedTarget ?? null; } }
+      class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }
+      class ResizeEvent extends Event {}
+      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent });
+      globalThis.__auroraCreateLegacyEvent = function(kind) {
+        const name = String(kind).toLowerCase();
+        const event = name.includes('mouse') ? new MouseEvent('')
+          : name.includes('keyboard') ? new KeyboardEvent('')
+          : name.includes('custom') ? new CustomEvent('')
+          : name.includes('ui') ? new UIEvent('') : new Event('');
+        event.initEvent('', false, false);
+        if (event instanceof MouseEvent) event.initMouseEvent = function(type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget) {
+          this.initEvent(type, bubbles, cancelable); this.view = view ?? null; this.detail = detail ?? 0;
+          Object.assign(this, { screenX: screenX ?? 0, screenY: screenY ?? 0, clientX: clientX ?? 0, clientY: clientY ?? 0,
+            ctrlKey: Boolean(ctrlKey), altKey: Boolean(altKey), shiftKey: Boolean(shiftKey), metaKey: Boolean(metaKey), button: button ?? 0, relatedTarget: relatedTarget ?? null });
+        };
+        return event;
+      };
+    })()`, '<aurora-event-api>');
+    this.legacyEventFactory = ctx.getProp(global, '__auroraCreateLegacyEvent');
+    this.evalScript('delete globalThis.__auroraCreateLegacyEvent', '<aurora-event-api-cleanup>');
     // Eventos sintéticos creados desde el documento (createEvent).
     step('createEvent', () => {
-      const makeEvent = (type: string): QuickJSHandle => {
-        const result = ctx.newObject();
-        ctx.setProp(result, 'type', ctx.newString(type));
-        ctx.setProp(result, 'bubbles', ctx.false);
-        ctx.setProp(result, 'cancelable', ctx.false);
-        ctx.setProp(result, 'defaultPrevented', ctx.false);
-        ctx.setProp(result, 'target', ctx.null);
-        ctx.setProp(result, 'currentTarget', ctx.null);
-        ctx.setProp(result, 'detail', ctx.null);
-        ctx.setProp(result, 'preventDefault', ctx.newFunction('preventDefault', () => {
-          ctx.setProp(result, 'defaultPrevented', ctx.true);
-          return ctx.undefined;
-        }));
-        ctx.setProp(result, 'stopPropagation', ctx.newFunction('stopPropagation', () => ctx.undefined));
-        ctx.setProp(result, 'stopImmediatePropagation', ctx.newFunction('stopImmediatePropagation', () => ctx.undefined));
-        return result;
-      };
       const factory = ctx.newFunction('createEvent', (...args) => {
-        const kind = args[0] ? ctx.getString(args[0]).toLowerCase() : '';
-        const type = kind === 'mouseevent' || kind === 'mouseevents' ? 'click'
-          : kind === 'keyboardevent' || kind === 'keyboardevents' ? 'keydown'
-            : kind === 'customevent' ? 'custom' : 'event';
-        return makeEvent(type);
+        const kind = args[0] ? ctx.getString(args[0]) : 'Event';
+        if (!this.legacyEventFactory) return ctx.newObject();
+        const kindHandle = ctx.newString(kind);
+        const created = ctx.callFunction(this.legacyEventFactory, ctx.undefined, [kindHandle]);
+        kindHandle.dispose();
+        return ctx.unwrapResult(created);
       });
       ctx.setProp(this.wrapNode(this.engine.document), 'createEvent', factory);
     });
@@ -1379,6 +2069,21 @@ export class ScriptRuntime {
         return ctx.newString(JSON.stringify(pairs));
       });
       setProp(global, '__hostFormDataEntries', hostEntries);
+      const hostUrlData = ctx.newFunction('__auroraURLData', (...args) => {
+        try {
+          const href = ctx.getString(args[0]);
+          const base = args[1] && ctx.typeof(args[1]) === 'string' ? ctx.getString(args[1]) : undefined;
+          const url = base ? new URL(href, base) : new URL(href);
+          return ctx.newString(JSON.stringify({
+            href: url.href, protocol: url.protocol, username: url.username, password: url.password,
+            host: url.host, hostname: url.hostname, port: url.port, pathname: url.pathname,
+            search: url.search, hash: url.hash, origin: url.origin,
+          }));
+        } catch (error: any) {
+          return ctx.newString(JSON.stringify({ error: error?.message || 'URL inválida' }));
+        }
+      });
+      setProp(global, '__auroraURLData', hostUrlData);
 
       const guestSource = String.raw`
 (function () {
@@ -1426,23 +2131,25 @@ export class ScriptRuntime {
   class URLSearchParams {
     constructor(init) {
       this._entries = [];
+      this._onUpdate = null;
       if (typeof init === 'string') {
         const src = init.replace(/^\?/, '');
         if (src) {
           for (const part of src.split('&')) {
             if (!part) continue;
             const at = part.indexOf('=');
-            const k = decodeURIComponent(at < 0 ? part : part.slice(0, at));
-            const v = at < 0 ? '' : decodeURIComponent(part.slice(at + 1));
+            const k = decodeURIComponent((at < 0 ? part : part.slice(0, at)).replace(/\+/g, ' '));
+            const v = at < 0 ? '' : decodeURIComponent(part.slice(at + 1).replace(/\+/g, ' '));
             this._entries.push([k, v]);
           }
         }
       } else if (init && typeof init === 'object') {
-        const source = init instanceof FormData ? init._entries : [];
+        const source = init instanceof FormData ? init._entries : (typeof init[Symbol.iterator] === 'function' ? init : Object.entries(init));
         for (const [k, v] of source) this._entries.push([String(k), String(v)]);
       }
     }
-    append(name, value) { this._entries.push([String(name), String(value)]); }
+    _changed() { if (this._onUpdate) this._onUpdate(); }
+    append(name, value) { this._entries.push([String(name), String(value)]); this._changed(); }
     set(name, value) {
       const key = String(name);
       const at = this._entries.findIndex((e) => e[0] === key);
@@ -1450,6 +2157,7 @@ export class ScriptRuntime {
       const entry = [key, String(value)];
       if (at === -1) this._entries.push(entry);
       else this._entries.splice(at, 0, entry);
+      this._changed();
     }
     get(name) {
       const key = String(name);
@@ -1464,10 +2172,12 @@ export class ScriptRuntime {
     delete(name) {
       const key = String(name);
       this._entries = this._entries.filter((e) => e[0] !== key);
+      this._changed();
     }
+    sort() { this._entries.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); this._changed(); }
     toString() {
       return this._entries
-        .map((e) => encodeURIComponent(e[0]) + '=' + encodeURIComponent(e[1]))
+        .map((e) => encodeURIComponent(e[0]).replace(/%20/g, '+') + '=' + encodeURIComponent(e[1]).replace(/%20/g, '+'))
         .join('&');
     }
     entries() { return this._entries[Symbol.iterator](); }
@@ -1475,8 +2185,56 @@ export class ScriptRuntime {
     values() { return this._entries.map((e) => e[1])[Symbol.iterator](); }
     [Symbol.iterator]() { return this.entries(); }
   }
+  class URL {
+    constructor(input, base) {
+      this._base = base == null ? null : String(base);
+      this._set(String(input), this._base);
+      this.searchParams = new URLSearchParams(this.search);
+      this.searchParams._onUpdate = () => {
+        const next = this._href.split('#')[0].split('?')[0] + (this.searchParams.toString() ? '?' + this.searchParams.toString() : '') + this.hash;
+        this._set(next, this._base);
+      };
+    }
+    _set(input, base) {
+      const raw = __auroraURLData(input, base == null ? '' : String(base));
+      const data = JSON.parse(raw);
+      if (data.error) throw new TypeError('URL inválida: ' + data.error);
+      this._protocol = data.protocol; this._username = data.username; this._password = data.password;
+      this._host = data.host; this._hostname = data.hostname; this._port = data.port;
+      this._pathname = data.pathname; this._search = data.search; this._hash = data.hash;
+      this._origin = data.origin;
+      this._href = data.href;
+    }
+    _change(next) { this._set(next, this._base); }
+    get href() { return this._href; }
+    set href(value) { this._change(String(value)); }
+    get protocol() { return this._protocol; }
+    set protocol(value) { this._change(this._href.replace(/^[a-z][a-z0-9+.-]*:/i, String(value).endsWith(':') ? String(value) : String(value) + ':')); }
+    get username() { return this._username; }
+    set username(value) { this._change(this._href.replace(/^(\w+:\/\/)[^/@]*@/, '$1') ); const auth = String(value) + (this.password ? ':' + this.password : '') + '@'; this._change(this._href.replace(/^(\w+:\/\/)/, '$1' + auth)); }
+    get password() { return this._password; }
+    set password(value) { const auth = (this.username ? this.username : '') + ':' + String(value) + '@'; this._change(this._href.replace(/^(\w+:\/\/)(?:[^/@]*@)?/, '$1' + auth)); }
+    get host() { return this._host; }
+    set host(value) { this._change(this._href.replace(/^(\w+:\/\/)[^/?#]*/, '$1' + String(value))); }
+    get hostname() { return this._hostname; }
+    set hostname(value) { const port = this.port ? ':' + this.port : ''; this.host = String(value) + port; }
+    get port() { return this._port; }
+    set port(value) { this.host = this.hostname + (String(value) ? ':' + String(value) : ''); }
+    get pathname() { return this._pathname; }
+    set pathname(value) { const path = String(value).startsWith('/') ? String(value) : '/' + String(value); this._change(this._href.replace(/^(\w+:\/\/[^/?#]*)([^?#]*)/, '$1' + path)); }
+    get search() { return this._search; }
+    set search(value) { const search = String(value); const clean = search && search !== '?' ? (search.startsWith('?') ? search : '?' + search) : ''; this._change(this._href.split('#')[0].split('?')[0] + clean + this.hash); this.searchParams = new URLSearchParams(this.search); this.searchParams._onUpdate = () => { const next = this._href.split('#')[0].split('?')[0] + (this.searchParams.toString() ? '?' + this.searchParams.toString() : '') + this.hash; this._set(next, this._base); }; }
+    get hash() { return this._hash; }
+    set hash(value) { const hash = String(value); const clean = hash && hash !== '#' ? (hash.startsWith('#') ? hash : '#' + hash) : ''; this._change(this._href.split('#')[0] + clean); }
+    get origin() { return this._origin; }
+    toString() { return this._href; }
+    toJSON() { return this._href; }
+    static canParse(input, base) { try { new URL(input, base); return true; } catch { return false; } }
+    static parse(input, base) { try { return new URL(input, base); } catch { return null; } }
+  }
   globalThis.FormData = FormData;
   globalThis.URLSearchParams = URLSearchParams;
+  globalThis.URL = URL;
 })();
 `;
       this.evalScript(guestSource, '<aurora-formdata>');
@@ -1501,10 +2259,299 @@ export class ScriptRuntime {
 
     });
     step('fetch-no-soportado-error-expl-', () => {
-    // fetch no soportado → error explícito
-    setProp(global, 'fetch', ctx.newFunction('fetch', () => {
-      throw new Error('fetch() no está disponible en el motor Aurora (solo recursos locales)');
+    // Puente asíncrono con el fetch del host. El contexto del motor recibe una
+    // respuesta de texto y construye sus propios Request/Response/Headers; el
+    // navegador host sigue aplicando CORS y las reglas de red.
+    setProp(global, '__auroraFetchRaw', ctx.newFunction('__auroraFetchRaw', (urlHandle, initHandle) => {
+      const deferred = ctx.newPromise();
+      const rawUrl = ctx.getString(urlHandle);
+      let init: any = {};
+      try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }
+      let url = '';
+      try {
+        const rawBase = this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
+          ? this.engine.currentUrl : window.location.href;
+        const base = /^[a-z][a-z\d+.-]*:/i.test(rawBase)
+          ? rawBase : new URL(rawBase, window.location.origin + '/').href;
+        url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl) ? new URL(rawUrl).href : new URL(rawUrl, base).href;
+      } catch {
+        deferred.reject(ctx.newError('URL inválida en fetch(): ' + rawUrl));
+        deferred.settled.then(() => this.pumpJobs());
+        return deferred.handle;
+      }
+      if (!/^(https?:|data:)/i.test(url)) {
+        deferred.reject(ctx.newError('Esquema no permitido en fetch(): ' + url.split(':')[0]));
+        deferred.settled.then(() => this.pumpJobs());
+        return deferred.handle;
+      }
+      const requestInit: RequestInit = {
+        method: String(init.method || 'GET').toUpperCase(),
+        headers: Array.isArray(init.headers) ? init.headers : undefined,
+        body: init.body == null ? undefined : String(init.body),
+        mode: 'cors',
+        // El origen del canvas no es el origen de la página emulada; no filtrar
+        // las cookies de la aplicación dentro del documento ejecutado.
+        credentials: 'omit',
+        redirect: init.redirect === 'manual' ? 'manual' : 'follow',
+        cache: init.cache === 'no-store' ? 'no-store' : 'default',
+      };
+      fetch(url, requestInit).then(async response => {
+        const body = await response.text();
+        if (body.length > 16 * 1024 * 1024) throw new Error('La respuesta supera el límite de texto de 16 MiB');
+        return JSON.stringify({
+          body, status: response.status, statusText: response.statusText,
+          ok: response.ok, url: response.url || url, redirected: response.redirected,
+          type: response.type, headers: Array.from(response.headers.entries()),
+        });
+      }).then(serialized => {
+        deferred.resolve(ctx.newString(serialized));
+      }).catch((error: any) => {
+        deferred.reject(ctx.newError(error?.message || 'Error de red en fetch()'));
+      }).finally(() => {
+        deferred.settled.then(() => this.pumpJobs());
+      });
+      return deferred.handle;
     }));
+    this.evalScript(`
+      (function () {
+        class Headers {
+          constructor(init) {
+            this._map = new Map();
+            if (init instanceof Headers) init.forEach((v, k) => this.append(k, v));
+            else if (Array.isArray(init)) { for (const pair of init) if (pair && pair.length >= 2) this.append(pair[0], pair[1]); }
+            else if (init && typeof init === 'object') { for (const key of Object.keys(init)) this.append(key, init[key]); }
+          }
+          append(name, value) { const k = String(name).toLowerCase(); const v = String(value).trim(); this._map.set(k, this._map.has(k) ? this._map.get(k) + ', ' + v : v); }
+          set(name, value) { this._map.set(String(name).toLowerCase(), String(value).trim()); }
+          get(name) { return this._map.get(String(name).toLowerCase()) ?? null; }
+          has(name) { return this._map.has(String(name).toLowerCase()); }
+          delete(name) { this._map.delete(String(name).toLowerCase()); }
+          forEach(callback, thisArg) { for (const [k, v] of this._map) callback.call(thisArg, v, k, this); }
+          *entries() { yield* this._map.entries(); }
+          *keys() { yield* this._map.keys(); }
+          *values() { yield* this._map.values(); }
+          [Symbol.iterator]() { return this.entries(); }
+        }
+        class Request {
+          constructor(input, init) {
+            init = init || {};
+            const source = input instanceof Request ? input : null;
+            const inputUrl = String(input);
+            this.url = source ? source.url : (/^[a-z][a-z\d+.-]*:/i.test(inputUrl) ? new URL(inputUrl).href : new URL(inputUrl, location.href).href);
+            this.method = String(init.method ?? source?.method ?? 'GET').toUpperCase();
+            this.headers = new Headers(init.headers ?? source?.headers);
+            this.body = init.body !== undefined ? init.body : (source ? source.body : null);
+            this.mode = init.mode ?? source?.mode ?? 'cors';
+            this.credentials = init.credentials ?? source?.credentials ?? 'same-origin';
+            this.redirect = init.redirect ?? source?.redirect ?? 'follow';
+            this.cache = init.cache ?? source?.cache ?? 'default';
+            if ((this.method === 'GET' || this.method === 'HEAD') && this.body != null) throw new TypeError('GET y HEAD no aceptan body');
+          }
+          clone() { return new Request(this); }
+        }
+        class Response {
+          constructor(body, init) {
+            init = init || {};
+            this._body = body == null ? '' : String(body);
+            this.bodyUsed = false;
+            this.status = init.status ?? 200;
+            this.statusText = init.statusText ?? '';
+            this.headers = new Headers(init.headers);
+            this.url = init.url ?? '';
+            this.redirected = !!init.redirected;
+            this.type = init.type ?? 'default';
+            this.ok = this.status >= 200 && this.status < 300;
+          }
+          text() { if (this.bodyUsed) return Promise.reject(new TypeError('El cuerpo ya fue leído')); this.bodyUsed = true; return Promise.resolve(this._body); }
+          json() { return this.text().then(text => JSON.parse(text)); }
+          arrayBuffer() { return this.text().then(text => { const bytes = unescape(encodeURIComponent(text)); const out = new Uint8Array(bytes.length); for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i); return out.buffer; }); }
+          clone() { if (this.bodyUsed) throw new TypeError('El cuerpo ya fue leído'); return new Response(this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, redirected: this.redirected, type: this.type }); }
+          static error() { return new Response('', { status: 0, type: 'error' }); }
+          static redirect(url, status) { return new Response('', { status: status ?? 302, headers: { location: new URL(url, location.href).href }, type: 'default' }); }
+          static json(data, init) { init = init || {}; const headers = new Headers(init.headers); if (!headers.has('content-type')) headers.set('content-type', 'application/json'); return new Response(JSON.stringify(data), { ...init, headers }); }
+        }
+        Object.defineProperty(globalThis, 'Headers', { value: Headers, configurable: true, writable: true });
+        Object.defineProperty(globalThis, 'Request', { value: Request, configurable: true, writable: true });
+        Object.defineProperty(globalThis, 'Response', { value: Response, configurable: true, writable: true });
+        globalThis.fetch = function (input, init) {
+          let request;
+          try { request = new Request(input, init); } catch (error) { return Promise.reject(error); }
+          const payload = JSON.stringify({ method: request.method, headers: Array.from(request.headers.entries()), body: request.body == null ? null : String(request.body), redirect: request.redirect, cache: request.cache });
+          return __auroraFetchRaw(request.url, payload).then(raw => {
+            const data = JSON.parse(raw);
+            return new Response(data.body, { status: data.status, statusText: data.statusText, headers: data.headers, url: data.url, redirected: data.redirected, type: data.type });
+          });
+        };
+
+        class XMLHttpRequest {
+          constructor() {
+            this.readyState = 0;
+            this.status = 0;
+            this.statusText = '';
+            this.responseURL = '';
+            this.responseType = '';
+            this.response = null;
+            this.responseText = '';
+            this.timeout = 0;
+            this.withCredentials = false;
+            this.onreadystatechange = null;
+            this.onloadstart = null;
+            this.onprogress = null;
+            this.onload = null;
+            this.onerror = null;
+            this.onabort = null;
+            this.ontimeout = null;
+            this.onloadend = null;
+            this._method = 'GET';
+            this._url = '';
+            this._async = true;
+            this._sendFlag = false;
+            this._generation = 0;
+            this._requestHeaders = new Map();
+            this._responseHeaders = new Map();
+            this._listeners = new Map();
+            this._timeoutTimer = 0;
+            this._overrideMime = '';
+            this.upload = { addEventListener() {}, removeEventListener() {} };
+          }
+          addEventListener(type, callback) {
+            if (typeof callback !== 'function') return;
+            const key = String(type).toLowerCase();
+            const list = this._listeners.get(key) || [];
+            if (!list.includes(callback)) list.push(callback);
+            this._listeners.set(key, list);
+          }
+          removeEventListener(type, callback) {
+            const key = String(type).toLowerCase();
+            const list = this._listeners.get(key);
+            if (list) this._listeners.set(key, list.filter(fn => fn !== callback));
+          }
+          _fire(type, extra) {
+            const event = Object.assign({ type, target: this, currentTarget: this, loaded: 0, total: 0, lengthComputable: false,
+              preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} }, extra || {});
+            const handler = this['on' + type];
+            if (typeof handler === 'function') handler.call(this, event);
+            for (const callback of [...(this._listeners.get(type) || [])]) callback.call(this, event);
+          }
+          _setState(state) {
+            this.readyState = state;
+            this._fire('readystatechange');
+          }
+          open(method, url, async) {
+            if (this._sendFlag) throw new Error('No se puede llamar open() durante una solicitud activa');
+            this._method = String(method || 'GET').toUpperCase();
+            const rawUrl = String(url);
+            this._url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl)
+              ? new URL(rawUrl).href : new URL(rawUrl, location.href).href;
+            this._async = async !== false;
+            if (!this._async) throw new Error('XMLHttpRequest síncrono no está soportado');
+            this.status = 0;
+            this.statusText = '';
+            this.responseURL = '';
+            this.response = null;
+            this.responseText = '';
+            this._requestHeaders.clear();
+            this._responseHeaders.clear();
+            this._setState(1);
+          }
+          setRequestHeader(name, value) {
+            if (this.readyState !== 1 || this._sendFlag) throw new Error('setRequestHeader() requiere una solicitud abierta');
+            const key = String(name).toLowerCase();
+            const text = String(value).trim();
+            this._requestHeaders.set(key, this._requestHeaders.has(key) ? this._requestHeaders.get(key) + ', ' + text : text);
+          }
+          overrideMimeType(mime) {
+            if (this.readyState === 3 || this.readyState === 4) throw new Error('No se puede cambiar el tipo MIME después de recibir la respuesta');
+            this._overrideMime = String(mime);
+          }
+          getResponseHeader(name) {
+            if (this.readyState < 2) return null;
+            return this._responseHeaders.get(String(name).toLowerCase()) ?? null;
+          }
+          getAllResponseHeaders() {
+            if (this.readyState < 2) return '';
+            return [...this._responseHeaders].map(([name, value]) => name + ': ' + value + '\\r\\n').join('');
+          }
+          send(body) {
+            if (this.readyState !== 1 || this._sendFlag) throw new Error('send() requiere una solicitud abierta y sin enviar');
+            this._sendFlag = true;
+            const generation = ++this._generation;
+            this._fire('loadstart');
+            if (this.timeout > 0) {
+              this._timeoutTimer = setTimeout(() => {
+                if (!this._sendFlag || generation !== this._generation) return;
+                this._generation++;
+                this._sendFlag = false;
+                this.status = 0;
+                this.response = null;
+                this.responseText = '';
+                this._setState(4);
+                this._fire('timeout');
+                this._fire('loadend');
+              }, Number(this.timeout));
+            }
+            const init = { method: this._method, headers: Object.fromEntries(this._requestHeaders),
+              body: body == null ? null : String(body) };
+            fetch(this._url, init).then(async response => {
+              if (generation !== this._generation) return;
+              this.status = response.status;
+              this.statusText = response.statusText;
+              this.responseURL = response.url;
+              this._responseHeaders = new Map(response.headers.entries());
+              this._setState(2);
+              const text = this._method === 'HEAD' ? '' : await response.text();
+              if (generation !== this._generation) return;
+              this.responseText = text;
+              if (this.responseType === 'json') {
+                try { this.response = text === '' ? null : JSON.parse(text); } catch { this.response = null; }
+              } else this.response = text;
+              this._setState(3);
+              this._fire('progress', { loaded: text.length, total: text.length, lengthComputable: true });
+              this._sendFlag = false;
+              if (this._timeoutTimer) clearTimeout(this._timeoutTimer);
+              this._setState(4);
+              this._fire('load', { loaded: text.length, total: text.length, lengthComputable: true });
+              this._fire('loadend', { loaded: text.length, total: text.length, lengthComputable: true });
+            }).catch(() => {
+              if (generation !== this._generation) return;
+              this._sendFlag = false;
+              if (this._timeoutTimer) clearTimeout(this._timeoutTimer);
+              this.status = 0;
+              this.statusText = '';
+              this.responseURL = '';
+              this.response = null;
+              this.responseText = '';
+              this._setState(4);
+              this._fire('error');
+              this._fire('loadend');
+            });
+          }
+          abort() {
+            if (this._timeoutTimer) clearTimeout(this._timeoutTimer);
+            const active = this._sendFlag;
+            this._generation++;
+            this._sendFlag = false;
+            this.status = 0;
+            this.statusText = '';
+            this.response = null;
+            this.responseText = '';
+            this.responseURL = '';
+            if (active) {
+              this._setState(4);
+              this._fire('abort');
+              this._fire('loadend');
+            }
+            this.readyState = 0;
+          }
+        }
+        XMLHttpRequest.UNSENT = 0;
+        XMLHttpRequest.OPENED = 1;
+        XMLHttpRequest.HEADERS_RECEIVED = 2;
+        XMLHttpRequest.LOADING = 3;
+        XMLHttpRequest.DONE = 4;
+        globalThis.XMLHttpRequest = XMLHttpRequest;
+      })();
+    `, '<aurora-fetch-api>');
     });
     step('window-listeners', () => {
       ctx.setProp(global, 'addEventListener', ctx.newFunction('addEventListener', (...args) => {
@@ -1513,17 +2560,34 @@ export class ScriptRuntime {
         if (fn && ctx.typeof(fn) === 'function') {
           let list = this.windowListeners.get(type);
           if (!list) { list = []; this.windowListeners.set(type, list); }
-          list.push(fn.dup());
+          const opts = args[2];
+          let capture = false, once = false;
+          if (opts && ctx.typeof(opts) === 'object') {
+            const cap = ctx.getProp(opts, 'capture');
+            const onceH = ctx.getProp(opts, 'once');
+            capture = this.toBoolean(cap); once = this.toBoolean(onceH);
+            cap.dispose(); onceH.dispose();
+          } else if (opts && ctx.typeof(opts) === 'boolean') capture = this.dumpBool(opts);
+          if (list.some(entry => entry.capture === capture && this.sameListener(entry.handle, fn))) return ctx.undefined;
+          list.push({ handle: fn.dup(), capture, once });
         }
         return ctx.undefined;
       }));
       ctx.setProp(global, 'removeEventListener', ctx.newFunction('removeEventListener', (...args) => {
         const type = ctx.getString(args[0]);
+        const fn = args[1];
+        if (!fn || ctx.typeof(fn) !== 'function') return ctx.undefined;
         const list = this.windowListeners.get(type);
         if (list) {
-          // sin comparación de funciones fiable, se limpian todas las del tipo (simplificación)
-          for (const h of list) h.dispose();
-          this.windowListeners.delete(type);
+          const opts = args[2];
+          let capture = false;
+          if (opts && ctx.typeof(opts) === 'object') {
+            const cap = ctx.getProp(opts, 'capture');
+            capture = this.toBoolean(cap); cap.dispose();
+          } else if (opts && ctx.typeof(opts) === 'boolean') capture = this.dumpBool(opts);
+          const index = list.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, fn));
+          if (index >= 0) list.splice(index, 1)[0].handle.dispose();
+          if (list.length === 0) this.windowListeners.delete(type);
         }
         return ctx.undefined;
       }));
@@ -1532,39 +2596,79 @@ export class ScriptRuntime {
     step('custom-event-dispatch', () => {
       // CustomEvent helper: new CustomEvent + dispatchEvent global
       setProp(global, 'dispatchEvent', ctx.newFunction('dispatchEvent', (...args) => {
-        const target = this.engine.document;
-        if (target) {
-          const evType = ctx.getString(ctx.getProp(args[0], 'type'));
-          const ev = this.jsEventToEngineEvent(args[0], evType);
-          dispatchEvent(target, ev);
-        }
-        return ctx.newNumber(1);
+        const wrapper = args[0];
+        if (!wrapper || ctx.typeof(wrapper) !== 'object') return ctx.false;
+        const typeHandle = ctx.getProp(wrapper, 'type');
+        const type = ctx.getString(typeHandle);
+        typeHandle.dispose();
+        ctx.setProp(wrapper, '__auroraDispatching', ctx.true);
+        const ev = this.jsEventToEngineEvent(wrapper, type);
+        const allowed = this.dispatchWindowEvent(ev);
+        ctx.setProp(wrapper, '__auroraDispatching', ctx.false);
+        ctx.setProp(wrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);
+        this.setPropD(wrapper, 'target', ctx.global.dup());
+        ctx.setProp(wrapper, 'currentTarget', ctx.null);
+        ctx.setProp(wrapper, 'eventPhase', ctx.newNumber(0));
+        return allowed ? ctx.true : ctx.false;
       }));
     });
   }
 
   /** Dispara un evento a los listeners de window registrados por la página. */
   fireWindowEvent(ev: any) {
+    this.dispatchWindowEvent(ev);
+  }
+
+  private dispatchWindowEvent(ev: any): boolean {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx) return !ev.defaultPrevented;
     const list = this.windowListeners.get(ev.type);
-    if (!list) return;
+    if (!list) return !ev.defaultPrevented;
     const evObj = this.engineEventToJs(ev, null);
-    for (const handle of [...list]) {
+    this.setPropD(evObj, 'target', ctx.global.dup());
+    this.setPropD(evObj, 'currentTarget', ctx.global.dup());
+    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(2));
+    const thisArg = ctx.global.dup();
+    for (const entry of [...list]) {
+      if (!list.includes(entry)) continue;
       try {
-        this.callFunction(handle, ctx.undefined, [evObj]);
+        this.callFunction(entry.handle, thisArg, [evObj]);
       } catch (err: any) {
         this.onError(err, 'window:' + ev.type);
       }
+      if (entry.once) {
+        const index = list.indexOf(entry);
+        if (index >= 0) list.splice(index, 1);
+        entry.handle.dispose();
+      }
+      if (ev.immediateStopped) break;
     }
+    ctx.setProp(evObj, 'currentTarget', ctx.null);
+    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(0));
+    thisArg.dispose();
     evObj.dispose();
+    if (list.length === 0) this.windowListeners.delete(ev.type);
+    return !ev.defaultPrevented;
   }
 
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
+  private computedStyleValue(style: any, property: string): string {
+    const side = /^border-(top|right|bottom|left)-width$/.exec(property);
+    if (side) return `${style.borderWidthPx(side[1])}px`;
+    if (property === 'border-width') {
+      return (['top', 'right', 'bottom', 'left'] as const).map(name => `${style.borderWidthPx(name)}px`).join(' ');
+    }
+    return style.get(property);
+  }
+
   wrapComputedStyle(el: any): QuickJSHandle {
     const ctx = this.ctx!;
     const obj = ctx.newObject();
-    const { KEBAB_PROPS, CAMEL_PROPS } = cssPropsForBindings();
+    const { KEBAB_PROPS, CAMEL_PROPS } = cssComputedPropsForBindings();
+    ctx.defineProp(obj, 'length', {
+      get: () => ctx.newNumber(KEBAB_PROPS.length),
+      set: undefined, enumerable: true, configurable: true,
+    });
     for (let i = 0; i < KEBAB_PROPS.length; i++) {
       const kebab = KEBAB_PROPS[i];
       const camel = CAMEL_PROPS[i];
@@ -1572,21 +2676,30 @@ export class ScriptRuntime {
         get: () => {
           this.engine.flushLayout?.();
           const cs = el._computedStyle;
-          return ctx.newString(cs ? cs.get(kebab) : '');
+          return ctx.newString(cs ? this.computedStyleValue(cs, kebab) : '');
         },
         set: undefined, enumerable: true, configurable: true,
       });
-      ctx.defineProp(obj, kebab, {
-        get: () => {
-          const cs = el._computedStyle;
-          return ctx.newString(cs ? cs.get(kebab) : '');
-        },
-        set: undefined, enumerable: false, configurable: true,
-      });
+      if (kebab !== camel) {
+        ctx.defineProp(obj, kebab, {
+          get: () => {
+            this.engine.flushLayout?.();
+            const cs = el._computedStyle;
+            return ctx.newString(cs ? this.computedStyleValue(cs, kebab) : '');
+          },
+          set: undefined, enumerable: false, configurable: true,
+        });
+      }
     }
     ctx.setProp(obj, 'getPropertyValue', ctx.newFunction('getPropertyValue', (...args) => {
+      this.engine.flushLayout?.();
       const cs = el._computedStyle;
-      return ctx.newString(cs ? cs.get(ctx.getString(args[0])) : '');
+      return ctx.newString(cs ? this.computedStyleValue(cs, ctx.getString(args[0])) : '');
+    }));
+    ctx.setProp(obj, 'getPropertyPriority', ctx.newFunction('getPropertyPriority', () => ctx.newString('')));
+    ctx.setProp(obj, 'item', ctx.newFunction('item', (...args) => {
+      const i = args[0] && ctx.typeof(args[0]) === 'number' ? Math.trunc(ctx.getNumber(args[0])) : Number(ctx.getString(args[0]));
+      return i >= 0 && i < KEBAB_PROPS.length ? ctx.newString(KEBAB_PROPS[i]) : ctx.newString('');
     }));
     return obj;
   }
@@ -1618,29 +2731,19 @@ function camelToKebab(name: string): string {
 
 /** Lista de propiedades CSS expuestas a los bindings (camelCase + kebab). */
 export function cssPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: string[] } {
-  const kebab = [
-    'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'opacity',
-    'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
-    'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-    'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-    'border', 'border-width', 'border-style', 'border-color',
-    'border-top', 'border-right', 'border-bottom', 'border-left',
-    'border-radius', 'background', 'background-color', 'background-image',
-    'background-size', 'background-position', 'background-repeat',
-    'color', 'font', 'font-family', 'font-size', 'font-weight', 'font-style',
-    'line-height', 'letter-spacing', 'word-spacing', 'text-align', 'text-transform',
-    'text-decoration', 'text-shadow', 'white-space', 'vertical-align', 'text-indent',
-    'box-shadow', 'box-sizing', 'overflow', 'overflow-x', 'overflow-y',
-    'flex', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis',
-    'justify-content', 'align-items', 'align-self', 'align-content', 'gap', 'row-gap', 'column-gap', 'order',
-    'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
-    'transform', 'transform-origin', 'transition', 'transition-property', 'transition-duration',
-    'transition-timing-function', 'transition-delay',
-    'animation', 'animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-fill-mode',
-    'visibility', 'cursor', 'pointer-events', 'object-fit', 'object-position',
-    'border-collapse', 'border-spacing', 'table-layout', 'list-style', 'list-style-type', 'list-style-position',
-    'outline', 'outline-width', 'outline-style', 'outline-color', 'resize', 'user-select', 'direction', 'content',
-  ];
+  const kebab = [...new Set([
+    ...Object.keys(INITIAL_VALUES), ...SHORTHANDS,
+    'top', 'right', 'bottom', 'left', 'word-wrap', 'font-variant-numeric',
+    'backdrop-filter', 'clip-path',
+  ])];
+  return { KEBAB_PROPS: kebab, CAMEL_PROPS: kebab.map(camelToKebabInverse) };
+}
+
+function cssComputedPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: string[] } {
+  const kebab = [...new Set([
+    ...Object.keys(INITIAL_VALUES), ...SHORTHANDS, 'font-variant-numeric', 'word-wrap',
+    'backdrop-filter', 'clip-path',
+  ])];
   return { KEBAB_PROPS: kebab, CAMEL_PROPS: kebab.map(camelToKebabInverse) };
 }
 

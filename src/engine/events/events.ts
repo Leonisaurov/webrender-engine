@@ -3,6 +3,7 @@
 // cajas (respeta transforms, scroll y clips aproximados).
 
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
+import { pointInsideBasicClip } from '../css/clip-path';
 
 export class EngineEvent {
   type: string;
@@ -42,10 +43,10 @@ export class EngineEvent {
 
   static bubbling = new Set([
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
-    'mouseenter', 'mouseleave', 'wheel', 'keydown', 'keyup', 'scroll', 'resize',
-    'input', 'change', 'submit', 'reset', 'focus', 'blur', 'focusin', 'focusout',
-    'invalid', 'load', 'error', 'pointerdown', 'pointerup', 'pointermove',
-    'pointerenter', 'pointerleave', 'contextmenu',
+    'wheel', 'keydown', 'keyup',
+    'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
+    'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove',
+    'contextmenu',
   ]);
 
   constructor(type: string, init: any = {}) {
@@ -72,7 +73,6 @@ export class EngineEvent {
   }
   stopPropagation(): void {
     this.propagationStopped = true;
-    this.immediateStopped = true;
   }
   stopImmediatePropagation(): void {
     this.propagationStopped = true;
@@ -109,35 +109,47 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
   if (!target) return true;
   const path = eventPath(target);
   event.target = target;
+  // A completed Event may be dispatched again. Propagation flags belong to
+  // one dispatch; canceled/defaultPrevented state is intentionally retained.
+  event.propagationStopped = false;
+  event.immediateStopped = false;
 
-  // captura
-  event.eventPhase = 1;
-  for (let i = path.length - 1; i >= 0; i--) {
-    const node = path[i];
-    if (node === target) break;
-    event.currentTarget = node;
-    invokeListeners(node, event, true);
-    if (event.propagationStopped) return !event.defaultPrevented;
-  }
-
-  // target
-  event.eventPhase = 2;
-  event.currentTarget = target;
-  invokeListeners(target, event, true);
-  invokeListeners(target, event, false);
-  if (event.propagationStopped) return !event.defaultPrevented;
-
-  // bubbling
-  if (event.bubbles) {
-    event.eventPhase = 3;
-    for (let i = 1; i < path.length; i++) {
+  try {
+    // Captura: una detención aquí evita llegar al objetivo, pero no interrumpe
+    // los listeners restantes del mismo nodo (invokeListeners los termina).
+    event.eventPhase = 1;
+    let stoppedBeforeTarget = false;
+    for (let i = path.length - 1; i > 0; i--) {
       const node = path[i];
       event.currentTarget = node;
-      invokeListeners(node, event, false);
-      if (event.propagationStopped) break;
+      invokeListeners(node, event, true);
+      if (event.propagationStopped) { stoppedBeforeTarget = true; break; }
     }
+    if (stoppedBeforeTarget) return !event.defaultPrevented;
+
+    // En target corren ambos grupos de listeners. stopPropagation solo evita
+    // avanzar a sus ancestros; stopImmediatePropagation también cancela el
+    // segundo grupo y el resto de listeners del objetivo.
+    event.eventPhase = 2;
+    event.currentTarget = target;
+    invokeListeners(target, event, true);
+    if (!event.immediateStopped) invokeListeners(target, event, false);
+
+    // Bubbling
+    if (event.bubbles && !event.propagationStopped) {
+      event.eventPhase = 3;
+      for (let i = 1; i < path.length; i++) {
+        const node = path[i];
+        event.currentTarget = node;
+        invokeListeners(node, event, false);
+        if (event.propagationStopped) break;
+      }
+    }
+    return !event.defaultPrevented;
+  } finally {
+    event.currentTarget = null;
+    event.eventPhase = 0;
   }
-  return !event.defaultPrevented;
 }
 
 function invokeListeners(node: DomNode, event: EngineEvent, capture: boolean) {
@@ -193,6 +205,13 @@ interface HitCtx {
  */
 export function hitTest(root: any, docX: number, docY: number, clientX: number, clientY: number, rootScrollX: number, rootScrollY: number): HitResult | null {
   const ctx: HitCtx = { rootScrollX, rootScrollY, scrollStack: [] };
+  // El pintor compone los fixed del containing block inicial después de toda
+  // la página; deben recibir primero el hit-test, en orden de pintura inverso.
+  const fixed: any[] = root?._rootAbsoluteBoxes ?? [];
+  for (let i = fixed.length - 1; i >= 0; i--) {
+    const hit = hitWalk(fixed[i], docX, docY, clientX, clientY, ctx);
+    if (hit) return hit;
+  }
   return hitWalk(root, docX, docY, clientX, clientY, ctx);
 }
 
@@ -213,6 +232,11 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   } else {
     bx = box.x + offX; by = box.y + offY;
     px = docX + offX; py = docY + offY;
+  }
+
+  const clipPath = box.style?.get('clip-path');
+  if (clipPath && clipPath !== 'none') {
+    if (pointInsideBasicClip(box, clipPath, px, py, bx, by) === false) return null;
   }
 
   const inSelf = px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;
@@ -286,7 +310,7 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
     if (r) return r;
   }
   // 6) el propio box
-  if (inSelf && box.element && box.element.nodeType === ELEMENT_NODE && !box.isAnonymous) {
+  if (inSelf && box.element && box.element.nodeType === ELEMENT_NODE && !box.isAnonymous && box.style?.get('pointer-events') !== 'none') {
     return mkResult(box.element);
   }
   return null;

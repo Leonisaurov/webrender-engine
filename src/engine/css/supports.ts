@@ -1,0 +1,465 @@
+import { INITIAL_VALUES, isShorthand } from './cascade';
+import { parseSelectorList, SimpleSelector, Complex } from './selector';
+import { parseColor, parseGradient, parseLengthValue, parseTransform, splitWhitespaceTopLevel } from './values';
+
+// CSS.supports() describes what Aurora can parse and render. The host browser
+// is used only as a CSS grammar validator; its broader feature set is never
+// treated as an Aurora capability.
+const additionalProperties = new Set([
+  'top', 'right', 'bottom', 'left', 'word-wrap', 'font-variant-numeric',
+  'backdrop-filter', '-webkit-backdrop-filter', 'clip-path',
+]);
+
+const supportedProperties = new Set([
+  ...Object.keys(INITIAL_VALUES),
+  ...additionalProperties,
+]);
+
+const displayValues = new Set([
+  'none', 'block', 'inline', 'inline-block', 'flow-root',
+  'flex', 'inline-flex', 'grid', 'inline-grid',
+  'table', 'inline-table', 'table-row', 'table-cell', 'table-caption',
+  'table-row-group', 'table-header-group', 'table-footer-group',
+  'list-item',
+]);
+
+const selectorPseudoClasses = new Set([
+  'root', 'hover', 'focus-within', 'modal', 'user-invalid', 'active',
+  'focus', 'focus-visible', 'checked', 'disabled', 'enabled', 'valid',
+  'invalid', 'required', 'optional', 'read-only', 'read-write',
+  'placeholder-shown', 'empty', 'first-child', 'last-child', 'only-child',
+  'first-of-type', 'last-of-type', 'only-of-type', 'nth-child',
+  'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'not', 'is',
+  'where', 'has', 'link', 'any-link', 'target', 'scope',
+  'lang', 'dir',
+]);
+const selectorPseudoElements = new Set(['before', 'after']);
+
+function hostAcceptsDeclaration(property: string, value: string): boolean {
+  try {
+    return typeof globalThis.CSS?.supports === 'function' && globalThis.CSS.supports(property, value);
+  } catch {
+    return false;
+  }
+}
+
+function balancedValue(value: string): boolean {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      if (--depth < 0) return false;
+    }
+  }
+  return !quote && depth === 0;
+}
+
+function isIntrinsicSizeComponent(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim());
+  if (tokens[0]?.toLowerCase() === 'auto') {
+    if (tokens.length !== 2) return false;
+    tokens.shift();
+  }
+  if (tokens.length !== 1) return false;
+  if (tokens[0].toLowerCase() === 'none') return true;
+  const length = parseLengthValue(tokens[0]);
+  return !!length && (length.type === 'length' || length.type === 'percent' ||
+    length.type === 'calc' || length.type === 'number' && length.num === 0);
+}
+
+function isIntrinsicSizeShorthand(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim());
+  const components: string[] = [];
+  for (let i = 0; i < tokens.length;) {
+    if (tokens[i].toLowerCase() === 'auto') {
+      if (!tokens[i + 1]) return false;
+      components.push(`${tokens[i]} ${tokens[i + 1]}`);
+      i += 2;
+    } else {
+      components.push(tokens[i++]);
+    }
+  }
+  return components.length >= 1 && components.length <= 2 && components.every(isIntrinsicSizeComponent);
+}
+
+function isFilterLength(source: string, allowNegative = false): boolean {
+  const value = parseLengthValue(source);
+  if (!value) return false;
+  if (value.type === 'number') return value.num === 0;
+  if (value.type === 'length') return allowNegative || value.num >= 0;
+  return value.type === 'calc';
+}
+
+function isLengthOrPercentage(source: string): boolean {
+  const parsed = parseLengthValue(source);
+  return !!parsed && (parsed.type === 'length' || parsed.type === 'percent' || parsed.type === 'calc' ||
+    parsed.type === 'number' && parsed.num === 0);
+}
+
+function isNonNegativeLengthOrPercentage(source: string): boolean {
+  const parsed = parseLengthValue(source);
+  if (!parsed) return false;
+  if (parsed.type === 'length' || parsed.type === 'percent') return parsed.num >= 0;
+  return parsed.type === 'calc' || parsed.type === 'number' && parsed.num === 0;
+}
+
+function acceptsFilter(value: string): boolean {
+  if (value === 'none') return true;
+  const functions = splitWhitespaceTopLevel(value);
+  if (!functions.length) return false;
+  for (const source of functions) {
+    const fn = source.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
+    if (!fn) return false;
+    const name = fn[1].toLowerCase();
+    const args = fn[2].trim();
+    if (name === 'blur') {
+      if (!isFilterLength(args)) return false;
+    } else if (/^(brightness|contrast|grayscale|invert|opacity|saturate|sepia)$/.test(name)) {
+      if (!args) continue;
+      const number = args.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(%)?$/);
+      if (!number || Number(number[1]) < 0) return false;
+    } else if (name === 'hue-rotate') {
+      if (!/^(?:0|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:deg|grad|rad|turn))$/i.test(args)) return false;
+    } else if (name === 'drop-shadow') {
+      const tokens = splitWhitespaceTopLevel(args);
+      const colors = tokens.filter(token => token.toLowerCase() === 'currentcolor' || parseColor(token) !== null);
+      const lengths = tokens.filter(token => !colors.includes(token));
+      if (colors.length > 1 || lengths.length < 2 || lengths.length > 3 ||
+          !lengths.every((token, index) => isFilterLength(token, index < 2))) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+function acceptsAspectRatio(value: string): boolean {
+  const parts = splitWhitespaceTopLevel(value);
+  const autoCount = parts.filter(part => part.toLowerCase() === 'auto').length;
+  if (autoCount > 1) return false;
+  const ratio = parts.filter(part => part.toLowerCase() !== 'auto').join(' ');
+  if (!ratio) return autoCount === 1;
+  const number = '[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?';
+  const match = ratio.match(new RegExp(`^(${number})(?:\\s*\\/\\s*(${number}))?$`, 'i'));
+  return !!match && Number(match[1]) > 0 && Number(match[2] ?? 1) > 0 &&
+    Number.isFinite(Number(match[1]) / Number(match[2] ?? 1));
+}
+
+function acceptsTextOverflow(value: string): boolean {
+  const tokens = splitWhitespaceTopLevel(value);
+  if (tokens.length < 1 || tokens.length > 2) return false;
+  return tokens.every(token => /^(?:clip|ellipsis)$/i.test(token) ||
+    /^(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')$/.test(token));
+}
+
+function acceptsOverflowClipMargin(value: string): boolean {
+  const tokens = splitWhitespaceTopLevel(value.trim());
+  if (tokens.length < 1 || tokens.length > 2) return false;
+  let visualBox = false;
+  let length = false;
+  for (const token of tokens) {
+    if (/^(border-box|padding-box|content-box)$/i.test(token)) {
+      if (visualBox) return false;
+      visualBox = true;
+      continue;
+    }
+    if (length) return false;
+    const parsed = parseLengthValue(token);
+    if (!parsed || parsed.type === 'percent' || parsed.type === 'keyword') return false;
+    if (parsed.type === 'length' && parsed.num < 0) return false;
+    if (parsed.type === 'number' && parsed.num !== 0) return false;
+    length = true;
+  }
+  return true;
+}
+
+function engineAcceptsValue(property: string, rawValue: string): boolean {
+  const value = rawValue.trim().toLowerCase();
+  if (!value || !balancedValue(value)) return false;
+  if (/^(inherit|initial|unset)$/.test(value)) return true;
+  if (/^(revert|revert-layer)$/.test(value)) return true;
+
+  switch (property) {
+    case 'aspect-ratio': return acceptsAspectRatio(value);
+    case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
+    case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);
+    case 'text-decoration-line': {
+      const lines = splitWhitespaceTopLevel(value);
+      return lines.length === 1 && lines[0] === 'none' ||
+        lines.length > 0 && new Set(lines).size === lines.length &&
+        lines.every(line => /^(underline|overline|line-through)$/.test(line));
+    }
+    case 'text-decoration-color':
+      return value === 'currentcolor' || value === 'transparent' || parseColor(value) !== null;
+    case 'text-decoration-thickness':
+      return /^(auto|from-font)$/.test(value) || isNonNegativeLengthOrPercentage(value);
+    case 'text-underline-offset':
+      return value === 'auto' || isLengthOrPercentage(value);
+    case 'overflow-clip-margin': return acceptsOverflowClipMargin(value);
+    case 'overscroll-behavior-x':
+    case 'overscroll-behavior-y': return /^(auto|contain|none)$/.test(value);
+    case 'scrollbar-width': return /^(auto|thin|none)$/.test(value);
+    case 'scrollbar-color': {
+      if (value === 'auto') return true;
+      const colors = splitWhitespaceTopLevel(rawValue.trim());
+      return colors.length === 2 && colors.every(color =>
+        color.toLowerCase() === 'currentcolor' || parseColor(color) !== null);
+    }
+    case 'image-rendering':
+      return /^(auto|smooth|high-quality|crisp-edges|pixelated)$/.test(value);
+    case 'display': return displayValues.has(value);
+    case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
+    case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
+    case 'word-break': return /^(normal|break-all|keep-all|break-word)$/.test(value);
+    case 'overflow-wrap':
+    case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);
+    case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
+    case 'visibility': return /^(visible|hidden|collapse)$/.test(value);
+    case 'float': return /^(none|left|right|inline-start|inline-end)$/.test(value);
+    case 'clear': return /^(none|left|right|both|inline-start|inline-end)$/.test(value);
+    case 'backdrop-filter':
+    case '-webkit-backdrop-filter':
+      return acceptsFilter(value);
+    case 'filter':
+      return acceptsFilter(value);
+    case 'transform':
+      return value === 'none' || (!/\b(?:matrix3d|translate3d|translatez|scale3d|scalez|rotate3d|rotatex|rotatey|rotatez|perspective)\s*\(/.test(value) && parseTransform(value) !== null);
+    case 'color':
+    case 'background-color':
+    case 'border-top-color': case 'border-right-color':
+    case 'border-bottom-color': case 'border-left-color':
+    case 'outline-color':
+      return value === 'currentcolor' || value === 'transparent' ||
+        property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
+    case 'background-image': {
+      if (value === 'none') return true;
+      return value.split(/,(?![^()]*\))/).every(part =>
+        /^\s*url\(/.test(part) || parseGradient(part.trim()) !== null);
+    }
+    case 'background-attachment':
+      return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));
+    case 'background-blend-mode':
+      return value.split(',').every(layer => /^(?:normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity)$/.test(layer.trim()));
+    case 'font-variant-numeric':
+      return /^(normal|tabular-nums)$/.test(value);
+    case 'container-type':
+      return /^(normal|size|inline-size)$/.test(value);
+    case 'container-name':
+      return value === 'none' || value.split(',').every(name =>
+        /^[_a-zA-Z][\w-]*$/.test(name.trim()) &&
+        !/^(none|initial|inherit|unset|revert|revert-layer|default)$/.test(name.trim()));
+    case 'container': {
+      const parts = value.split('/').map(part => part.trim());
+      if (parts.length > 2 || !parts[0]) return false;
+      const nameOk = parts[0] === 'none' || /^[_a-zA-Z][\w-]*$/.test(parts[0]);
+      const typeOk = parts.length === 1 || /^(normal|size|inline-size)$/.test(parts[1]);
+      return nameOk && typeOk && !(parts[0] === 'none' && parts[1] && parts[1] !== 'normal');
+    }
+    case 'contain-intrinsic-size':
+      return isIntrinsicSizeShorthand(value);
+    case 'contain-intrinsic-width': case 'contain-intrinsic-height':
+    case 'contain-intrinsic-inline-size': case 'contain-intrinsic-block-size':
+      return isIntrinsicSizeComponent(value);
+    default:
+      return true;
+  }
+}
+
+export function supportsDeclaration(property: string, rawValue: string): boolean {
+  const name = property.trim().toLowerCase();
+  const value = rawValue.trim();
+  if (!name || !value) return false;
+  if (name.startsWith('--')) return balancedValue(value);
+  if (!supportedProperties.has(name) && !isShorthand(name)) return false;
+  // Keep engine-implemented grammars independent of the host browser's feature
+  // version; these values are validated and rendered by this engine.
+  if (name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
+      name !== 'image-rendering' &&
+      !hostAcceptsDeclaration(name, value) &&
+      !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
+  return engineAcceptsValue(name, value);
+}
+
+function stripOuterParens(source: string): string | null {
+  const value = source.trim();
+  if (value[0] !== '(' || value[value.length - 1] !== ')') return null;
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')' && --depth === 0 && i !== value.length - 1) {
+      return null;
+    }
+  }
+  return depth === 0 && !quote ? value.slice(1, -1).trim() : null;
+}
+
+function splitTopLevelOperator(source: string, operator: 'and' | 'or'): string[] | null {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')') { if (--depth < 0) return null; continue; }
+    if (depth === 0 && source.slice(i, i + operator.length).toLowerCase() === operator &&
+        (i === 0 || /\s/.test(source[i - 1])) &&
+        (i + operator.length === source.length || /\s/.test(source[i + operator.length]))) {
+      out.push(source.slice(start, i).trim());
+      i += operator.length - 1;
+      start = i + 1;
+    }
+  }
+  if (depth !== 0 || quote) return null;
+  if (start > 0) {
+    out.push(source.slice(start).trim());
+    return out.every(Boolean) ? out : null;
+  }
+  return null;
+}
+
+function topLevelColon(source: string): number {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      if (--depth < 0) return -1;
+    } else if (ch === ':' && depth === 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function supportedSelectorList(source: string): boolean {
+  const selectors = parseSelectorList(source);
+  if (!selectors) return false;
+  return selectors.every(supportedComplex);
+}
+
+function supportedComplex(selector: Complex): boolean {
+  for (const compound of selector.compounds) {
+    for (const simple of compound.simples) {
+      if (simple.kind === 'pseudoElement') {
+        if (!selectorPseudoElements.has(simple.name) || simple.args !== null) return false;
+      } else if (simple.kind === 'pseudoClass') {
+        if (!selectorPseudoClasses.has(simple.name)) return false;
+        const needsArgument = simple.name.startsWith('nth-') || ['not', 'is', 'where', 'has', 'lang', 'dir'].includes(simple.name);
+        if (needsArgument !== (simple.args !== null)) return false;
+        if (simple.args !== null) {
+          if (simple.name.startsWith('nth-')) {
+            if (!/^(?:odd|even|[+-]?\d*n(?:\s*[+-]\s*\d+)?|[+-]?\d+)$/i.test(simple.args)) return false;
+          } else if (simple.name === 'dir') {
+            if (!/^(?:ltr|rtl)$/i.test(simple.args.trim())) return false;
+          } else if (simple.name === 'lang') {
+            const ranges = splitSelectorList(simple.args);
+            if (!ranges?.length || !ranges.every(raw => {
+              const range = raw.replace(/^(?:"([^"]*)"|'([^']*)')$/, '$1$2');
+              return /^(?:\*|[a-z]{1,8}(?:-[a-z0-9]{1,8}|-\*)*)$/i.test(range);
+            })) return false;
+          } else if (simple.name === 'has') {
+            const branches = splitSelectorList(simple.args);
+            if (!branches?.length || !branches.every(branch =>
+              supportedSelectorList(/^[>+~]/.test(branch) ? ':scope' + branch : ':scope ' + branch))) return false;
+          } else if (!supportedSelectorList(simple.args)) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function splitSelectorList(source: string): string[] | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(' || ch === '[') {
+      depth++;
+    } else if (ch === ')' || ch === ']') {
+      if (--depth < 0) return null;
+    } else if (ch === ',' && depth === 0) {
+      parts.push(source.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  if (depth !== 0 || quote) return null;
+  parts.push(source.slice(start).trim());
+  return parts.every(Boolean) ? parts : null;
+}
+
+function supportsInParens(source: string): boolean {
+  const query = source.trim();
+  const directFunction = query.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
+  if (directFunction) {
+    return directFunction[1].toLowerCase() === 'selector' &&
+      supportedSelectorList(directFunction[2].trim());
+  }
+  const inner = stripOuterParens(query);
+  if (inner === null) return false;
+  const colon = topLevelColon(inner);
+  if (colon > 0) {
+    const property = inner.slice(0, colon).trim();
+    const value = inner.slice(colon + 1).trim();
+    return /^--[-\w]+$|^-?[a-z][\w-]*$/i.test(property) && supportsDeclaration(property, value);
+  }
+  const functionMatch = inner.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
+  if (functionMatch && functionMatch[1].toLowerCase() === 'selector') {
+    return supportedSelectorList(functionMatch[2].trim());
+  }
+  if (functionMatch) return false;
+  return supportsCondition(inner);
+}
+
+/** Implements the CSS Supports boolean grammar without delegating its logic to
+ * the host. Declaration and selector atoms are checked against Aurora's own
+ * implemented capability set. */
+export function supportsCondition(source: string): boolean {
+  const value = source.trim();
+  if (!value || !balancedValue(value)) return false;
+  const notMatch = value.match(/^not\s+([\s\S]+)$/i);
+  if (notMatch) return !supportsInParens(notMatch[1]);
+  const andParts = splitTopLevelOperator(value, 'and');
+  const orParts = splitTopLevelOperator(value, 'or');
+  if (andParts && orParts) return false;
+  if (andParts) return andParts.every(supportsInParens);
+  if (orParts) return orParts.some(supportsInParens);
+  return supportsInParens(value);
+}

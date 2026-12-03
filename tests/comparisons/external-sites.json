@@ -5,20 +5,35 @@
    "ready": true,
    "docH": 900,
    "boxes": 8,
-   "texts": 0,
+   "visibleBoxes": 3,
+   "texts": 4,
    "links": 0,
    "imgs": 0,
    "tables": 0,
    "h1": 0,
    "rootW": 1440,
    "docW": 1440,
+   "maxScrollY": 0,
    "consoleErrors": 0,
    "errorSample": []
   },
   "ref": {
-   "url": "http://localhost:3000/target-sites/example.html"
+   "url": "http://127.0.0.1:3000/target-sites/example.html",
+   "docH": 900,
+   "docW": 1440,
+   "checkpoints": 1,
+   "maxScrollY": 0
   },
-  "diffPct": 0.87
+  "viewportDiffPct": 0.1,
+  "diffPct": 0.1,
+  "comparedViewports": 1,
+  "scrollDiffs": [
+   {
+    "refY": 0,
+    "engineY": 0,
+    "diffPct": 0.1
+   }
+  ]
  },
  {
   "site": "cern",
@@ -26,69 +41,156 @@
    "ready": true,
    "docH": 900,
    "boxes": 51,
-   "texts": 0,
+   "visibleBoxes": 24,
+   "texts": 69,
    "links": 25,
    "imgs": 0,
    "tables": 0,
    "h1": 1,
    "rootW": 1440,
    "docW": 1440,
+   "maxScrollY": 0,
    "consoleErrors": 0,
    "errorSample": []
   },
   "ref": {
-   "url": "http://localhost:3000/target-sites/cern.html"
+   "url": "http://127.0.0.1:3000/target-sites/cern.html",
+   "docH": 900,
+   "docW": 1440,
+   "checkpoints": 1,
+   "maxScrollY": 0
   },
-  "diffPct": 4.63
+  "viewportDiffPct": 1.52,
+  "diffPct": 1.52,
+  "comparedViewports": 1,
+  "scrollDiffs": [
+   {
+    "refY": 0,
+    "engineY": 0,
+    "diffPct": 1.52
+   }
+  ]
  },
  {
   "site": "hn",
   "engine": {
    "ready": true,
-   "docH": 1145.03,
+   "docH": 1186.33,
    "boxes": 781,
-   "texts": 0,
+   "visibleBoxes": 329,
+   "texts": 425,
    "links": 199,
    "imgs": 2,
    "tables": 4,
    "h1": 0,
    "rootW": 1440,
    "docW": 1440,
-   "consoleErrors": 2,
-   "errorSample": [
-    "Failed to load resource: the server responded with a status of 404 (Not Found)",
-    "Failed to load resource: the server responded with a status of 404 (Not Found)"
-   ]
+   "maxScrollY": 286.3299999999999,
+   "consoleErrors": 0,
+   "errorSample": []
   },
   "ref": {
-   "url": "http://localhost:3000/target-sites/hn.html"
+   "url": "http://127.0.0.1:3000/target-sites/hn.html",
+   "docH": 1183,
+   "docW": 1440,
+   "checkpoints": 2,
+   "maxScrollY": 283
   },
-  "diffPct": 8.54
+  "viewportDiffPct": 0.59,
+  "diffPct": 2.26,
+  "comparedViewports": 2,
+  "scrollDiffs": [
+   {
+    "refY": 0,
+    "engineY": 0,
+    "diffPct": 0.59
+   },
+   {
+    "refY": 283,
+    "engineY": 286.3299999999999,
+    "diffPct": 3.93
+   }
+  ]
  },
  {
   "site": "wiki",
   "engine": {
    "ready": true,
-   "docH": 8209.251999999999,
+   "docH": 6749.071250000002,
    "boxes": 3070,
-   "texts": 0,
+   "visibleBoxes": 655,
+   "texts": 2705,
    "links": 980,
    "imgs": 6,
    "tables": 21,
    "h1": 0,
    "rootW": 1440,
    "docW": 1440,
-   "consoleErrors": 4,
-   "errorSample": [
-    "Access to image at 'http://upload.wikimedia.org/wikipedia/commons/d/d6/Lock-gray-alt-2.svg' from origin 'http://localhost:3000' has been blocked by CORS policy:",
-    "Failed to load resource: net::ERR_FAILED",
-    "Access to image at 'http://upload.wikimedia.org/wikipedia/commons/6/65/Lock-green.svg' from origin 'http://localhost:3000' has been blocked by CORS policy: No '",
-    "Failed to load resource: net::ERR_FAILED"
-   ]
+   "maxScrollY": 5849.071250000002,
+   "consoleErrors": 0,
+   "errorSample": []
   },
   "ref": {
-   "url": "http://localhost:3000/target-sites/wiki.html"
+   "url": "http://127.0.0.1:3000/target-sites/wiki.html",
+   "docH": 6749,
+   "docW": 1440,
+   "checkpoints": 10,
+   "maxScrollY": 5849
   },
-  "diffPct": 13.73
+  "viewportDiffPct": 6.37,
+  "diffPct": 6.67,
+  "comparedViewports": 10,
+  "scrollDiffs": [
+   {
+    "refY": 0,
+    "engineY": 0,
+    "diffPct": 6.37
+   },
+   {
+    "refY": 720,
+    "engineY": 720,
+    "diffPct": 7.1
+   },
+   {
+    "refY": 1440,
+    "engineY": 1440,
+    "diffPct": 3.03
+   },
+   {
+    "refY": 2160,
+    "engineY": 2160,
+    "diffPct": 2.04
+   },
+   {
+    "refY": 2880,
+    "engineY": 2880,
+    "diffPct": 6.28
+   },
+   {
+    "refY": 3600,
+    "engineY": 3600,
+    "diffPct": 10.23
+   },
+   {
+    "refY": 4320,
+    "engineY": 4320,
+    "diffPct": 6.66
+   },
+   {
+    "refY": 5040,
+    "engineY": 5040,
+    "diffPct": 5.99
+   },
+   {
+    "refY": 5760,
+    "engineY": 5760,
+    "diffPct": 9.28
+   },
+   {
+    "refY": 5849,
+    "engineY": 5849.071250000002,
+    "diffPct": 9.72
+   }
+  ]
  }
 ]

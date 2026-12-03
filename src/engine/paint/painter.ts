@@ -7,10 +7,11 @@
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, Matrix2D, Color, colorToCss, mixColors, parseLengthValue, resolveLength } from '../css/values';
-import { renderSvgElement } from '../svg/svgrender';
+import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { renderSvgElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
-import { measureText, fontMetrics, FontStyle } from '../text/metrics';
+import { measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
+import { applyBasicClipPath } from '../css/clip-path';
 
 export interface PaintOptions {
   /** scroll del documento (root scroller) */
@@ -27,6 +28,8 @@ export interface PaintOptions {
   inspectMode?: boolean;
   /** versión de estilos para las cachés de capas (blur/sombras) */
   styleVersion?: number;
+  /** Cambia cuando puede cambiar el contenido bajo un backdrop estático. */
+  backdropRevision?: number;
 }
 
 interface PaintedRun {
@@ -46,13 +49,107 @@ interface TextPaintInfo {
   letterSpacing: number | null;
   clipText: boolean;
   bgImages: any[];
-  hasShadow: boolean;
-  shadowColor: string;
-  shadowBlur: number;
-  shadowX: number;
-  shadowY: number;
+  shadows: Array<{ color: string; blur: number; x: number; y: number }>;
   fontSize: number;
   decoration: string;
+}
+
+/** Resolve CSS gradient stops after the gradient's actual line length is known. */
+function normalizedGradientStops(stops: GradientStop[], lineLength: number, style?: ComputedStyle, repeating = false): Array<{ color: Color; pos: number }> {
+  const positions: Array<number | null> = stops.map(stop => {
+    if (stop.pos !== null) return stop.pos;
+    if (stop.length === undefined) return null;
+    const node = parseLengthValue(`${stop.length}${stop.lengthUnit ?? 'px'}`);
+    const length = node ? resolveLength(node, {
+      fontSize: style?.fontSizePx ?? 16,
+      rootFontSize: style?.rootFontSizeRef ?? 16,
+      viewportW: style?.viewportRef?.width ?? 1280,
+      viewportH: style?.viewportRef?.height ?? 800,
+      queryContainerW: style?.queryContainerSizes?.width,
+      queryContainerH: style?.queryContainerSizes?.height,
+      queryContainerI: style?.queryContainerSizes?.inline,
+      queryContainerB: style?.queryContainerSizes?.block,
+    }, 'x') : null;
+    return length === null ? null : length / Math.max(lineLength, 0.001);
+  });
+  if (positions.length === 0) return [];
+  if (positions[0] === null) positions[0] = 0;
+  if (positions[positions.length - 1] === null) positions[positions.length - 1] = 1;
+
+  // CSS clamps later stops that precede an earlier explicit stop.
+  let previous = -Infinity;
+  for (let i = 0; i < positions.length; i++) {
+    if (positions[i] !== null) {
+      positions[i] = Math.max(previous, positions[i]!);
+      previous = positions[i]!;
+    }
+  }
+  // Evenly place omitted stops between their nearest explicit neighbors.
+  for (let i = 0; i < positions.length; i++) {
+    if (positions[i] !== null) continue;
+    let end = i + 1;
+    while (end < positions.length && positions[end] === null) end++;
+    const startPos = positions[i - 1] ?? 0;
+    const endPos = positions[end] ?? 1;
+    const count = end - i + 1;
+    for (let j = i; j < end; j++) positions[j] = startPos + (endPos - startPos) * (j - i + 1) / count;
+    i = end - 1;
+  }
+  const base = stops.map((stop, i) => ({ color: stop.color, pos: positions[i] ?? 0 }));
+  if (!repeating) {
+    for (const stop of base) stop.pos = Math.max(0, Math.min(1, stop.pos));
+    return base;
+  }
+
+  const first = base[0].pos;
+  const last = base[base.length - 1].pos;
+  const period = last - first;
+  if (period <= 1e-12) {
+    const color = base[base.length - 1].color;
+    return [{ color, pos: 0 }, { color, pos: 1 }];
+  }
+
+  const firstCycle = Math.floor(-first / period) - 1;
+  const lastCycle = Math.ceil((1 - first) / period) + 1;
+  const cycleCount = lastCycle - firstCycle + 1;
+  if (cycleCount * base.length > 4096) {
+    // Repetitions below pixel resolution collapse to their area-weighted color.
+    let r = 0, g = 0, b = 0, a = 0, total = 0;
+    for (let i = 0; i + 1 < base.length; i++) {
+      const width = Math.max(0, base[i + 1].pos - base[i].pos);
+      if (!width) continue;
+      const color = mixColors(base[i].color, base[i + 1].color, 0.5);
+      r += color.r * width; g += color.g * width; b += color.b * width; a += color.a * width; total += width;
+    }
+    const color = total > 0 ? { r: r / total, g: g / total, b: b / total, a: a / total } : base.at(-1)!.color;
+    return [{ color, pos: 0 }, { color, pos: 1 }];
+  }
+
+  const repeated: Array<{ color: Color; pos: number }> = [];
+  for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
+    for (const stop of base) repeated.push({ color: stop.color, pos: stop.pos + cycle * period });
+  }
+  const sampleAt = (position: number): Color => {
+    let before: { color: Color; pos: number } | null = null;
+    let after: { color: Color; pos: number } | null = null;
+    for (const stop of repeated) {
+      if (stop.pos <= position) before = stop;
+      else { after = stop; break; }
+    }
+    if (!before) return repeated[0]?.color ?? base[0].color;
+    if (!after || after.pos <= before.pos) return before.color;
+    return mixColors(before.color, after.color, (position - before.pos) / (after.pos - before.pos));
+  };
+  const atPosition = (position: number) => repeated.filter(stop => Math.abs(stop.pos - position) <= 1e-12);
+  const output: Array<{ color: Color; pos: number }> = [];
+  const atZero = atPosition(0);
+  if (atZero.length) output.push(...atZero);
+  else output.push({ color: sampleAt(0), pos: 0 });
+  for (const stop of repeated) if (stop.pos > 0 && stop.pos < 1) output.push(stop);
+  const atOne = atPosition(1);
+  if (atOne.length) output.push(...atOne);
+  else output.push({ color: sampleAt(1), pos: 1 });
+  return output;
 }
 
 export class PaintEngine {
@@ -64,6 +161,9 @@ export class PaintEngine {
   probePoint: { x: number; y: number } | null = null;
   /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
   private blurLayerCache = new Map<string, HTMLCanvasElement>();
+  /** Scratch surface de captura reutilizada para `backdrop-filter: blur()`. */
+  private backdropSource: HTMLCanvasElement | null = null;
+  private backdropLayerCache = new WeakMap<Box, { key: string; canvas: HTMLCanvasElement }>();
   /** caché de sombras exteriores (offscreen) — key uid|w|h|shadows|ver */
   private shadowCache = new Map<string, HTMLCanvasElement>();
   /**
@@ -76,6 +176,13 @@ export class PaintEngine {
   private paintVersion = 0;
   /** fondos estáticos (color + gradientes) rasterizados una vez */
   private backgroundCache = new Map<string, HTMLCanvasElement>();
+  /** Capas enmascaradas: conservamos el árbol completo ya rasterizado para aplicar mask-image. */
+  private maskCache = new Map<string, HTMLCanvasElement>();
+  /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
+  private overflowClipCache = new WeakMap<Box, {
+    x: number; y: number; width: number; height: number;
+    clipX: boolean; clipY: boolean; radii: [[number, number], [number, number], [number, number], [number, number]];
+  }>();
   probeHits: string[] = [];
 
   constructor(ctx: CanvasRenderingContext2D, imageResolver: (url: string) => HTMLImageElement | null) {
@@ -132,11 +239,13 @@ export class PaintEngine {
       scrollX: -opts.scrollX,
       scrollY: -opts.scrollY,
       transformStack: [],
+      filterFrames: [],
       skipHtmlBodyBg: htmlBgPainted,
       runCollector: this.paintedRunsWithStyle,
     };
     // límites de pintura (visual overflow) + marcas de fixed: una pasada O(n)
     // antes de pintar permite culling por viewport sin perder hijos escapados
+    this.overflowClipCache = new WeakMap();
     this.rebuildPaintBounds(root);
 
     // Contenido con scroll (los fixed se pintan aparte, sin scroll)
@@ -201,6 +310,7 @@ export class PaintEngine {
       const thumbY = (scrollY / maxScroll) * (trackH - thumbH);
       ctx.save();
       ctx.fillStyle = 'rgba(121, 121, 121, 0.4)';
+      ctx.beginPath();
       roundRectPath(ctx, x + 2, thumbY + 2, barW - 4, thumbH - 4, 3);
       ctx.fill();
       ctx.restore();
@@ -208,10 +318,79 @@ export class PaintEngine {
   }
 
   /** Pinta un stacking context completo (fases CSS simplificadas). */
-  paintStackingContext(box: Box, pctx: PaintCtx, isRoot: boolean) {
+  paintStackingContext(box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied = false) {
+    const maskRaw = box.style.get('mask-image') ?? box.style.get('-webkit-mask-image') ?? 'none';
+    if (!maskAlreadyApplied && maskRaw && maskRaw !== 'none') {
+      const mask = parseGradient(maskRaw);
+      const bounds = (box as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
+      const dpr = pctx.opts.dpr;
+      const x = bounds?.x ?? box.x, y = bounds?.y ?? box.y;
+      const w = bounds?.w ?? box.width, h = bounds?.h ?? box.height;
+      const pw = Math.ceil(w * dpr), ph = Math.ceil(h * dpr);
+      // Los grupos muy grandes pueden exceder el límite práctico de un canvas.
+      // En ese caso se conserva la pintura normal en vez de fallar toda la página.
+      if (mask && mask.type !== 'linear' && mask.type !== 'radial' && mask.type !== 'conic') {
+      } else if (mask && pw > 0 && ph > 0 && pw <= 8192 && ph <= 8192 && pw * ph <= 32_000_000) {
+        const original = pctx.ctx;
+        const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${(box.element as any)?._styleVersion ?? 0}`;
+        const cacheable = box.children.length === 0 && ((box as any).fragments?.length ?? 0) === 0 &&
+          box.style.get('animation-name') === 'none' && box.element.tagName !== 'img' && box.element.tagName !== 'svg';
+        let layer = cacheable ? this.maskCache.get(cacheKey) : undefined;
+        if (!layer) {
+          layer = document.createElement('canvas');
+          layer.width = pw; layer.height = ph;
+          const layerCtx = layer.getContext('2d');
+          if (layerCtx) {
+            layerCtx.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr);
+            pctx.ctx = layerCtx;
+            try {
+              this.paintStackingContext(box, pctx, isRoot, true);
+            } finally {
+              pctx.ctx = original;
+            }
+            const maskCtx = layer.getContext('2d')!;
+            maskCtx.save();
+            maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            maskCtx.globalCompositeOperation = 'destination-in';
+            const gradient = mask.type === 'linear'
+              ? this.createLinearGradient(maskCtx, mask, 0, 0, w, h, box.style)
+              : mask.type === 'conic'
+                ? this.createConicGradient(maskCtx, mask, 0, 0, w, h)
+                : null;
+            if (mask.type === 'radial') {
+              this.paintRadialGradient(maskCtx, mask, 0, 0, w, h, box.style);
+            } else if (gradient) {
+              maskCtx.fillStyle = gradient;
+              maskCtx.fillRect(0, 0, w, h);
+            }
+            maskCtx.restore();
+            if (cacheable) {
+              this.maskCache.set(cacheKey, layer);
+              if (this.maskCache.size > 40) {
+                const first = this.maskCache.keys().next().value;
+                if (first !== undefined) this.maskCache.delete(first);
+              }
+            }
+          }
+        }
+        if (layer) {
+          original.drawImage(layer, x, y, w, h);
+          return;
+        }
+      }
+    }
     const ctx = pctx.ctx;
     this.stats.boxes++;
     ctx.save();
+    const ownFilter = box.style.get('filter') || 'none';
+    let filterFrame: { inherited: string; own: string; composed: string } | null = null;
+    if (ownFilter !== 'none') {
+      const inheritedFilter = pctx.filterFrames[pctx.filterFrames.length - 1]?.composed ?? 'none';
+      const composedFilter = [inheritedFilter, ownFilter].filter(value => value && value !== 'none').join(' ');
+      filterFrame = { inherited: inheritedFilter, own: ownFilter, composed: composedFilter };
+      pctx.filterFrames.push(filterFrame);
+      try { ctx.filter = composedFilter; } catch { /* CanvasFilter no disponible */ }
+    }
 
     // transform propio (afecta a descendientes)
     if (box.transform) {
@@ -220,6 +399,9 @@ export class PaintEngine {
       ctx.transform(box.transform.a, box.transform.b, box.transform.c, box.transform.d, box.transform.e, box.transform.f);
       ctx.translate(-(box.x + origin.x), -(box.y + origin.y));
     }
+
+    const clipPath = box.style.get('clip-path');
+    if (clipPath && clipPath !== 'none') applyBasicClipPath(ctx, box, clipPath);
 
     if (box.opacity < 1) {
       ctx.globalAlpha *= box.opacity;
@@ -241,7 +423,28 @@ export class PaintEngine {
       this.paintImage(box, pctx);
     } else if (box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
+    } else if (box.element.tagName === 'video') {
+      this.paintVideo(box, pctx);
     }
+
+    // Overflow clips the contents, not the element's own border and
+    // background. Establish the clip in the unscrolled padding/clip box, then
+    // move descendants and inline fragments through the scroll offset.
+    const overflowClip = this.overflowClipGeometry(box);
+    if (overflowClip) {
+      ctx.save();
+      ctx.beginPath();
+      if (overflowClip.clipX && overflowClip.clipY) {
+        roundedRectElliptical(ctx, overflowClip.x, overflowClip.y, overflowClip.width, overflowClip.height,
+          overflowClip.radii);
+      } else if (overflowClip.clipX) {
+        ctx.rect(overflowClip.x, -1_000_000, overflowClip.width, 2_000_000);
+      } else {
+        ctx.rect(-1_000_000, overflowClip.y, 2_000_000, overflowClip.height);
+      }
+      ctx.clip();
+    }
+    if (box.scroll) ctx.translate(-box.scroll.x, -box.scroll.y);
 
     // 2. clasificar hijos
     const negative: Box[] = [];
@@ -276,10 +479,103 @@ export class PaintEngine {
     }
 
     // scrollbars propios
-    if (box.scroll && pctx.opts.showScrollbars) {
-      this.paintScrollbarFor(box, pctx);
+    if (box.scroll) {
+      ctx.translate(box.scroll.x, box.scroll.y);
+      if (pctx.opts.showScrollbars) this.paintScrollbarFor(box, pctx);
+      ctx.translate(-box.scroll.x, -box.scroll.y);
     }
 
+    // The element's outline sits outside its own overflow clip and paints over
+    // its descendants. Ancestor clips remain active in the parent context.
+    if (overflowClip) ctx.restore();
+    this.paintOutline(box, pctx);
+
+    ctx.restore();
+    if (filterFrame) pctx.filterFrames.pop();
+  }
+
+  private paintOutline(box: Box, pctx: PaintCtx) {
+    const cs = box.style;
+    const outlineStyle = cs.get('outline-style') || 'none';
+    if (outlineStyle === 'none') return;
+    const width = outlineWidthPixels(cs.get('outline-width'), cs);
+    if (width <= 0) return;
+    const offset = parseLengthSafe(cs.get('outline-offset') || '0px', cs);
+    const rawColor = (cs.get('outline-color') || 'invert').toLowerCase();
+    const ctx = pctx.ctx;
+    ctx.save();
+    const previousLineCap = ctx.lineCap;
+    const baseColor = rawColor === 'invert' ? parseColor('#ffffff')! :
+      rawColor === 'currentcolor' ? cs.color : parseColor(rawColor) ?? cs.color;
+    const shade = (light: boolean) => {
+      const mix = 0.55;
+      const channel = (value: number) => Math.round(light ? value + (255 - value) * mix : value * (1 - mix));
+      return colorToCss({ r: channel(baseColor.r), g: channel(baseColor.g), b: channel(baseColor.b), a: baseColor.a });
+    };
+    if (rawColor === 'invert') {
+      ctx.globalCompositeOperation = 'difference';
+      ctx.strokeStyle = '#fff';
+    } else {
+      ctx.strokeStyle = colorToCss(rawColor === 'currentcolor' ? cs.color : parseColor(rawColor) ?? cs.color);
+    }
+    if (outlineStyle === 'dashed') ctx.setLineDash([width * 3, width * 3]);
+    else if (outlineStyle === 'dotted') { ctx.lineCap = 'round'; ctx.setLineDash([width, width]); }
+
+    const strokeAt = (distance: number, strokeWidth: number) => {
+      const x = box.x - distance;
+      const y = box.y - distance;
+      const w = box.width + distance * 2;
+      const h = box.height + distance * 2;
+      if (w <= 0 || h <= 0) return;
+      ctx.lineWidth = strokeWidth;
+      ctx.beginPath();
+      roundedRectElliptical(ctx, x, y, w, h, offsetCornerRadii(box.borderRadius, distance));
+      ctx.stroke();
+    };
+    const bevelStroke = (distance: number, strokeWidth: number, topLeftColor: string, bottomRightColor: string) => {
+      const reach = distance + strokeWidth / 2;
+      const outerX = box.x - reach, outerY = box.y - reach;
+      const outerW = box.width + 2 * reach, outerH = box.height + 2 * reach;
+      const midX = box.x + box.width / 2, midY = box.y + box.height / 2;
+      const drawClipped = (topLeft: boolean, color: string) => {
+        ctx.save();
+        ctx.beginPath();
+        if (topLeft) {
+          ctx.rect(outerX, outerY, outerW, Math.max(0, midY - outerY));
+          ctx.rect(outerX, outerY, Math.max(0, midX - outerX), outerH);
+        } else {
+          ctx.rect(outerX, midY, outerW, Math.max(0, outerY + outerH - midY));
+          ctx.rect(midX, outerY, Math.max(0, outerX + outerW - midX), outerH);
+        }
+        ctx.clip();
+        ctx.strokeStyle = color;
+        strokeAt(distance, strokeWidth);
+        ctx.restore();
+      };
+      drawClipped(true, topLeftColor);
+      drawClipped(false, bottomRightColor);
+    };
+    const isBevel = /^(groove|ridge|inset|outset)$/.test(outlineStyle);
+    if (isBevel) {
+      const topLight = outlineStyle === 'ridge' || outlineStyle === 'outset';
+      const light = shade(true), dark = shade(false);
+      if ((outlineStyle === 'ridge' || outlineStyle === 'groove') && width >= 2) {
+        const half = width / 2;
+        const outerTop = outlineStyle === 'ridge' ? light : dark;
+        bevelStroke(offset + width * 0.75, half, outerTop, outerTop === light ? dark : light);
+        bevelStroke(offset + width * 0.25, half, outerTop === light ? dark : light, outerTop);
+      } else {
+        bevelStroke(offset + width / 2, width, topLight ? light : dark, topLight ? dark : light);
+      }
+    } else if (outlineStyle === 'double' && width >= 3) {
+      const stripe = width / 3;
+      strokeAt(offset + width * 5 / 6, stripe);
+      strokeAt(offset + width / 6, stripe);
+    } else {
+      strokeAt(offset + width / 2, width);
+    }
+    ctx.setLineDash([]);
+    ctx.lineCap = previousLineCap;
     ctx.restore();
   }
 
@@ -315,8 +611,14 @@ export class PaintEngine {
         }
         hx = minX; hy = minY; hw = maxX - minX; hh = maxY - minY;
       }
+      const outlineOutset = outlinePaintOutset(box.style);
+      if (outlineOutset > 0) {
+        const scale = t ? Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) : 1;
+        const outset = outlineOutset * scale;
+        hx -= outset; hy -= outset; hw += outset * 2; hh += outset * 2;
+      }
       const bounds = { x: hx, y: hy, w: hw, h: hh };
-      const clips = box.style.overflowX !== 'visible' || box.style.overflowY !== 'visible';
+      const overflowClip = this.overflowClipGeometry(box);
       let hasFixed = box.positioned === 'fixed';
       for (const child of box.children) {
         if (child.style.display === 'none' || child.style.visibility === 'hidden') continue;
@@ -327,13 +629,12 @@ export class PaintEngine {
           hasFixed = true;
           continue;
         }
-        if (clips) {
-          // recortar la contribución del hijo al padding box del padre
-          const bx = box.x + box.borders[3].width, by = box.y + box.borders[0].width;
-          const bw = Math.max(0, box.width - box.borders[3].width - box.borders[1].width);
-          const bh = Math.max(0, box.height - box.borders[0].width - box.borders[2].width);
-          union(bounds, Math.max(cp.x, bx), Math.max(cp.y, by),
-            Math.min(cp.w, bx + bw - Math.max(cp.x, bx)), Math.min(cp.h, by + bh - Math.max(cp.y, by)));
+        if (overflowClip) {
+          const x1 = overflowClip.clipX ? Math.max(cp.x, overflowClip.x) : cp.x;
+          const y1 = overflowClip.clipY ? Math.max(cp.y, overflowClip.y) : cp.y;
+          const x2 = overflowClip.clipX ? Math.min(cp.x + cp.w, overflowClip.x + overflowClip.width) : cp.x + cp.w;
+          const y2 = overflowClip.clipY ? Math.min(cp.y + cp.h, overflowClip.y + overflowClip.height) : cp.y + cp.h;
+          if (x2 > x1 && y2 > y1) union(bounds, x1, y1, x2 - x1, y2 - y1);
         } else {
           union(bounds, cp.x, cp.y, cp.w, cp.h);
         }
@@ -351,6 +652,92 @@ export class PaintEngine {
       (box as any)._subtreeHasFixed = hasFixed;
     };
     walk(root);
+  }
+
+  private overflowClipGeometry(box: Box): {
+    x: number; y: number; width: number; height: number;
+    clipX: boolean; clipY: boolean; radii: [[number, number], [number, number], [number, number], [number, number]];
+  } | null {
+    const overflowX = box.style.overflowX;
+    const overflowY = box.style.overflowY;
+    const clipX = overflowX !== 'visible';
+    const clipY = overflowY !== 'visible';
+    if (!clipX && !clipY) return null;
+    const cached = this.overflowClipCache.get(box);
+    if (cached) return cached;
+
+    const isClipX = overflowX === 'clip';
+    const isClipY = overflowY === 'clip';
+    let visualBox = 'padding-box';
+    let clipMargin = 0;
+    if (isClipX || isClipY) {
+      for (const token of splitWhitespaceTopLevel(box.style.get('overflow-clip-margin'))) {
+        const lower = token.toLowerCase();
+        if (lower === 'border-box' || lower === 'padding-box' || lower === 'content-box') {
+          visualBox = lower;
+          continue;
+        }
+        const node = parseLengthValue(token);
+        if (!node || node.type === 'percent' || node.type === 'keyword') continue;
+        const sizes = box.style.queryContainerSizes;
+        const value = resolveLength(node, {
+          fontSize: box.style.fontSizePx,
+          rootFontSize: Number(box.style.rootFontSizeRef) || 16,
+          viewportW: Number(box.style.viewportRef?.width) || 1280,
+          viewportH: Number(box.style.viewportRef?.height) || 800,
+          queryContainerW: sizes?.width,
+          queryContainerH: sizes?.height,
+          queryContainerI: sizes?.inline,
+          queryContainerB: sizes?.block,
+        });
+        if (value !== null && Number.isFinite(value) && value >= 0) clipMargin = value;
+      }
+    }
+
+    const [borderTop, borderRight, borderBottom, borderLeft] = box.borders.map(edge => edge.width);
+    const { paddingTop, paddingRight, paddingBottom, paddingLeft } = box;
+    const axisEdge = (axis: 'x' | 'y', clipsWithClip: boolean) => {
+      const useBox = clipsWithClip ? visualBox : 'padding-box';
+      const margin = clipsWithClip ? clipMargin : 0;
+      const startBorder = axis === 'x' ? borderLeft : borderTop;
+      const endBorder = axis === 'x' ? borderRight : borderBottom;
+      const startPadding = axis === 'x' ? paddingLeft : paddingTop;
+      const endPadding = axis === 'x' ? paddingRight : paddingBottom;
+      const origin = axis === 'x' ? box.x : box.y;
+      const size = axis === 'x' ? box.width : box.height;
+      const startInset = useBox === 'border-box' ? 0
+        : startBorder + (useBox === 'content-box' ? startPadding : 0);
+      const endInset = useBox === 'border-box' ? 0
+        : endBorder + (useBox === 'content-box' ? endPadding : 0);
+      return {
+        origin: origin + startInset - margin,
+        size: Math.max(0, size - startInset - endInset + margin * 2),
+        insetStart: startInset,
+        insetEnd: endInset,
+        margin,
+      };
+    };
+    const xEdge = axisEdge('x', isClipX);
+    const yEdge = axisEdge('y', isClipY);
+    const radii: [[number, number], [number, number], [number, number], [number, number]] = [[0, 0], [0, 0], [0, 0], [0, 0]];
+    if (clipX && clipY) {
+      for (let corner = 0; corner < 4; corner++) {
+        const [rx, ry] = box.borderRadius[corner] ?? [0, 0];
+        const left = corner === 0 || corner === 3;
+        const top = corner === 0 || corner === 1;
+        radii[corner] = [
+          Math.max(0, rx - (left ? xEdge.insetStart : xEdge.insetEnd) + xEdge.margin),
+          Math.max(0, ry - (top ? yEdge.insetStart : yEdge.insetEnd) + yEdge.margin),
+        ];
+      }
+    }
+    const geometry = {
+      x: xEdge.origin, y: yEdge.origin,
+      width: xEdge.size, height: yEdge.size,
+      clipX, clipY, radii,
+    };
+    this.overflowClipCache.set(box, geometry);
+    return geometry;
   }
 
   private paintChild(child: Box, pctx: PaintCtx) {
@@ -378,18 +765,6 @@ export class PaintEngine {
     if (isFixed) {
       // cancelar el scroll (coordenadas de viewport)
       ctx.translate(-pctx.scrollX, -pctx.scrollY);
-    }
-    if (child.style.overflowY !== 'visible' || child.style.overflowX !== 'visible') {
-      // clip por overflow (con radios)
-      const radii = child.borderRadius;
-      const [rtl, rtr, rbr, rbl] = radii.map(c => c[0]);
-      ctx.beginPath();
-      roundedRectFull(ctx, child.x, child.y, child.width, child.height, rtl, rtr, rbr, rbl);
-      ctx.clip();
-    }
-    if (child.scroll) {
-      // aplicar scroll interno
-      ctx.translate(-child.scroll.x, -child.scroll.y);
     }
     this.paintStackingContext(child, pctx, false);
     ctx.restore();
@@ -424,6 +799,95 @@ export class PaintEngine {
     return { x: ox, y: oy };
   }
 
+  /** Aplica la lista de backdrop-filter al contenido ya pintado bajo la caja. */
+  private paintBackdropFilter(box: Box, pctx: PaintCtx) {
+    const raw = (box.style.get('backdrop-filter') || box.style.get('-webkit-backdrop-filter') || 'none').trim();
+    if (!raw || raw === 'none') return;
+    const blur = Math.max(0, ...[...raw.matchAll(/blur\(\s*([-\d.]+)px\s*\)/gi)].map(match => parseFloat(match[1]) || 0));
+    const dropShadowOutset = Math.max(0, ...[...raw.matchAll(/drop-shadow\(([^)]*)\)/gi)].map(match => {
+      const lengths = splitWhitespaceTopLevel(match[1]).filter(token => /^[-+]?(?:\d*\.)?\d+px$/i.test(token)).map(parseFloat);
+      const x = Math.abs(lengths[0] ?? 0), y = Math.abs(lengths[1] ?? 0), shadowBlur = Math.max(0, lengths[2] ?? 0);
+      return Math.max(x, y) + shadowBlur * 3;
+    }));
+
+    const ctx = pctx.ctx;
+    const canvas = ctx.canvas;
+    const matrix = ctx.getTransform();
+    const corners = [
+      [box.x, box.y], [box.x + box.width, box.y],
+      [box.x, box.y + box.height], [box.x + box.width, box.y + box.height],
+    ];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of corners) {
+      const px = matrix.a * x + matrix.c * y + matrix.e;
+      const py = matrix.b * x + matrix.d * y + matrix.f;
+      minX = Math.min(minX, px); minY = Math.min(minY, py);
+      maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
+    }
+    const dpr = pctx.opts.dpr || 1;
+    const pad = Math.ceil(Math.max(blur * 3, dropShadowOutset) * dpr);
+    const left = Math.max(0, Math.floor(minX) - pad);
+    const top = Math.max(0, Math.floor(minY) - pad);
+    const right = Math.min(canvas.width, Math.ceil(maxX) + pad);
+    const bottom = Math.min(canvas.height, Math.ceil(maxY) + pad);
+    const width = right - left, height = bottom - top;
+    if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || width * height > 16_000_000) return;
+
+    try {
+      // Los radios amplios ya eliminan el detalle fino; muestrear a un octavo
+      // reduce el trabajo de la capa sin cambiar el radio CSS al recomponer.
+      // Para radios cortos se conserva media resolución y más detalle.
+      const layerScale = blur >= 6 ? 0.125 : blur > 0 ? 0.5 : 1;
+      const layerWidth = Math.max(1, Math.ceil(width * layerScale));
+      const layerHeight = Math.max(1, Math.ceil(height * layerScale));
+      const radiiKey = box.borderRadius.map(radius => radius.join('/')).join(',');
+      const revision = pctx.opts.backdropRevision ?? pctx.opts.styleVersion ?? 0;
+      const cacheKey = [revision, pctx.opts.styleVersion ?? 0, pctx.opts.scrollX, pctx.opts.scrollY,
+        raw, dpr, left, top, width, height, layerWidth, layerHeight, radiiKey,
+        matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].join('|');
+      const cached = this.backdropLayerCache.get(box);
+      let blurred = cached?.key === cacheKey ? cached.canvas : null;
+      if (!blurred) {
+        this.backdropSource ??= document.createElement('canvas');
+        const source = this.backdropSource;
+        if (source.width !== layerWidth || source.height !== layerHeight) {
+          source.width = layerWidth; source.height = layerHeight;
+        }
+        const sourceCtx = source.getContext('2d');
+        if (!sourceCtx) return;
+        blurred = document.createElement('canvas');
+        blurred.width = layerWidth; blurred.height = layerHeight;
+        const blurCtx = blurred.getContext('2d');
+        if (!blurCtx) return;
+        // Copiar canvas → canvas evita getImageData/putImageData: la lectura
+        // síncrona del buffer forzaba un readback de GPU por cada repintado.
+        sourceCtx.setTransform(1, 0, 0, 1, 0, 0);
+        sourceCtx.clearRect(0, 0, layerWidth, layerHeight);
+        sourceCtx.drawImage(canvas, left, top, width, height, 0, 0, layerWidth, layerHeight);
+        blurCtx.clearRect(0, 0, layerWidth, layerHeight);
+        const filterScale = dpr * layerScale;
+        const scaledFilter = raw.replace(/(blur|drop-shadow)\(([^)]*)\)/gi, (_source, name: string, args: string) =>
+          `${name}(${args.replace(/([-+]?(?:\d*\.)?\d+)px/gi, (_length, number: string) => `${parseFloat(number) * filterScale}px`)})`);
+        try { blurCtx.filter = scaledFilter; } catch { blurCtx.filter = 'none'; }
+        blurCtx.drawImage(source, 0, 0);
+        blurCtx.filter = 'none';
+        this.backdropLayerCache.set(box, { key: cacheKey, canvas: blurred });
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+      ctx.clip();
+      // La captura está en píxeles físicos; dibujar con identidad conserva sus
+      // coordenadas aunque el contexto principal tenga scroll, DPR o transforms.
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(blurred, 0, 0, layerWidth, layerHeight, left, top, width, height);
+      ctx.restore();
+    } catch {
+      // Canvas no legible: dejar que el color translúcido de la caja pinte.
+    }
+  }
+
   // -----------------------------------------------------------------------
   // Fondo, borde, sombra
   // -----------------------------------------------------------------------
@@ -431,20 +895,25 @@ export class PaintEngine {
     const ctx = pctx.ctx;
     const cs = box.style;
     const x = box.x, y = box.y, w = box.width, h = box.height;
-    const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);
-
     if (w <= 0 || h <= 0) return;
+    this.paintBackdropFilter(box, pctx);
 
     // sombra exterior: se renderiza en un canvas fuera de pantalla para no
     // contaminar el contenido (blur + destination-out solo en el offscreen)
-    const shadows = (window as any).__noShadows ? [] : cs.boxShadowList.filter(s => !s.inset);
+    const boxShadowList = (window as any).__noShadows ? [] : cs.boxShadowList;
+    const shadows = boxShadowList.filter(s => !s.inset);
     if (shadows.length > 0) {
-      const margin = 80;
+      const margin = Math.max(4, ...shadows.map(sh => Math.ceil(
+        sh.blur * 2 + Math.max(Math.abs(sh.x), Math.abs(sh.y)) + Math.abs(sh.spread) + 4,
+      )));
       const ox = Math.floor(x - margin);
       const oy = Math.floor(y - margin);
       const ow = Math.ceil(w + margin * 2);
       const oh = Math.ceil(h + margin * 2);
-      if (ow > 0 && oh > 0 && ow < 4000 && oh < 4000) {
+      const dpr = pctx.opts.dpr || 1;
+      const owPx = Math.ceil(ow * dpr);
+      const ohPx = Math.ceil(oh * dpr);
+      if (ow > 0 && oh > 0 && owPx < 8192 && ohPx < 8192 && owPx * ohPx <= 32_000_000) {
         // caché de sombras: la silueta no cambia frame a frame para elementos
         // estáticos (las animaciones de transform son paint-only)
         const shKey = shadows.map(sh => `${sh.x},${sh.y},${sh.blur},${sh.spread},${colorToCss(sh.color)}`).join(';');
@@ -452,14 +921,17 @@ export class PaintEngine {
         // `_styleVersion` sube en cada recascada aunque el elemento no cambie,
         // y eso reconstruía estas capas (~570 ms) cada segundo. Los radios
         // entran en la clave por si se animan.
-        const radiiKey = box.borderRadius.map(r => r[0]).join(',');
-        const cacheKey = `${box.element?.uid ?? 0}|${Math.round(w)}x${Math.round(h)}|${radiiKey}|${shKey}`;
+        const radiiKey = box.borderRadius.map(r => r.join('/')).join(',');
+        const cacheKey = `${box.element?.uid ?? 0}|${w.toFixed(3)}x${h.toFixed(3)}@${dpr}|${radiiKey}|${shKey}`;
         let off = this.shadowCache.get(cacheKey);
         if (!off) {
         off = document.createElement('canvas');
-        off.width = ow;
-        off.height = oh;
+        off.width = owPx;
+        off.height = ohPx;
         const octx = off.getContext('2d')!;
+        octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const padX = x - ox;
+        const padY = y - oy;
         for (const sh of shadows) {
           octx.save();
           octx.shadowColor = colorToCss(sh.color);
@@ -468,9 +940,10 @@ export class PaintEngine {
           octx.shadowOffsetY = sh.y;
           octx.fillStyle = '#000';
           octx.beginPath();
-          roundedRectFull(octx, ox === 0 ? x - ox + sh.spread : sh.spread, sh.spread,
-            Math.max(0, w - sh.spread * 2), Math.max(0, h - sh.spread * 2),
-            rtl, rtr, rbr, rbl);
+          const outerRadii = offsetCornerRadii(box.borderRadius, sh.spread);
+          roundedRectElliptical(octx, padX - sh.spread, padY - sh.spread,
+            Math.max(0, w + sh.spread * 2), Math.max(0, h + sh.spread * 2),
+            outerRadii);
           octx.fill();
           octx.restore();
           // recortar el interior (la sombra solo queda fuera del box)
@@ -478,7 +951,7 @@ export class PaintEngine {
           octx.globalCompositeOperation = 'destination-out';
           octx.fillStyle = '#000';
           octx.beginPath();
-          roundedRectFull(octx, sh.spread, sh.spread, Math.max(0, w - sh.spread * 2), Math.max(0, h - sh.spread * 2), rtl, rtr, rbr, rbl);
+          roundedRectElliptical(octx, padX, padY, w, h, box.borderRadius);
           octx.fill();
           octx.restore();
         }
@@ -488,7 +961,7 @@ export class PaintEngine {
           if (first !== undefined) this.shadowCache.delete(first);
         }
         }
-        ctx.drawImage(off, ox, oy);
+        ctx.drawImage(off, ox, oy, ow, oh);
       }
     }
 
@@ -496,19 +969,57 @@ export class PaintEngine {
     const bgArea = {
       x: x, y: y, w: w, h: h,
       clipX: x, clipY: y, clipW: w, clipH: h,
+      originX: x, originY: y, originW: w, originH: h,
     };
-    const clipRaw = cs.get('background-clip');
-    if (clipRaw === 'padding-box') {
-      bgArea.clipX = x + box.borders[3].width;
-      bgArea.clipY = y + box.borders[0].width;
-      bgArea.clipW = w - box.borders[3].width - box.borders[1].width;
-      bgArea.clipH = h - box.borders[0].width - box.borders[2].width;
-    } else if (clipRaw === 'content-box') {
-      bgArea.clipX = box.contentX;
-      bgArea.clipY = box.contentY;
-      bgArea.clipW = box.contentW;
-      bgArea.clipH = box.contentH;
-    }
+    const clipValues = (cs.get('background-clip') || 'border-box').split(',').map(value => value.trim());
+    const imagesForAreas = cs.backgroundImages ?? [];
+    const clipFor = (index: number) => clipValues[index % Math.max(1, clipValues.length)] || 'border-box';
+    const rectFor = (raw: string) => raw === 'padding-box'
+      ? { x: x + box.borders[3].width, y: y + box.borders[0].width,
+          w: w - box.borders[3].width - box.borders[1].width, h: h - box.borders[0].width - box.borders[2].width }
+      : raw === 'content-box'
+        ? { x: box.contentX, y: box.contentY, w: box.contentW, h: box.contentH }
+        : { x, y, w, h };
+    const colorClipIndex = imagesForAreas.length ? imagesForAreas.length - 1 : 0;
+    const colorClipRaw = clipFor(colorClipIndex);
+    const colorClipRect = rectFor(colorClipRaw);
+    bgArea.clipX = colorClipRect.x; bgArea.clipY = colorClipRect.y;
+    bgArea.clipW = colorClipRect.w; bgArea.clipH = colorClipRect.h;
+    const originRaw = (cs.get('background-origin') || 'padding-box').split(',').map(value => value.trim());
+    const origins = originRaw.length ? originRaw : ['padding-box'];
+    const attachments = cs.backgroundAttachmentList.length ? cs.backgroundAttachmentList : ['scroll'];
+    const blendModes = (cs.get('background-blend-mode') || 'normal').split(',').map(mode => mode.trim());
+    const blendFor = (index: number) => blendModes[index % Math.max(1, blendModes.length)] || 'normal';
+    const canvasBlendFor = (index: number) => blendFor(index) === 'normal' ? 'source-over' : blendFor(index);
+    const originBox = (raw: string) => {
+      if (raw === 'border-box') return { x, y, w, h };
+      if (raw === 'content-box') return { x: box.contentX, y: box.contentY, w: box.contentW, h: box.contentH };
+      return {
+        x: x + box.borders[3].width, y: y + box.borders[0].width,
+        w: w - box.borders[3].width - box.borders[1].width,
+        h: h - box.borders[0].width - box.borders[2].width,
+      };
+    };
+    const layerArea = (index: number) => {
+      const attachment = attachments[index % attachments.length] || 'scroll';
+      const origin = originBox(origins[index % origins.length]);
+      if (attachment === 'fixed') {
+        origin.x = box.positioned === 'fixed' ? 0 : pctx.opts.scrollX;
+        origin.y = box.positioned === 'fixed' ? 0 : pctx.opts.scrollY;
+        origin.w = pctx.opts.viewportWidth;
+        origin.h = pctx.opts.viewportHeight;
+      } else if (attachment === 'local' && box.scroll) {
+        origin.x -= box.scroll.x;
+        origin.y -= box.scroll.y;
+      }
+      const clip = rectFor(clipFor(index));
+      return { ...bgArea, clipX: clip.x, clipY: clip.y, clipW: clip.w, clipH: clip.h,
+        originX: origin.x, originY: origin.y, originW: origin.w, originH: origin.h };
+    };
+    const layerClipsDiffer = imagesForAreas.some((_, index) => {
+      const layer = rectFor(clipFor(index));
+      return layer.x !== colorClipRect.x || layer.y !== colorClipRect.y || layer.w !== colorClipRect.w || layer.h !== colorClipRect.h;
+    });
 
     const hasBg = !(window as any).__noBg && (cs.backgroundColor.a > 0 || (cs.backgroundImages?.length ?? 0) > 0);
     // filter: blur(Npx) — como un navegador: el elemento se pinta en una capa
@@ -517,7 +1028,8 @@ export class PaintEngine {
     const filterRaw = cs.get('filter');
     const blurMatch = hasBg ? filterRaw?.match(/blur\(([-\d.]+)px\)/) : null;
     const blurPx = blurMatch ? Math.max(0, parseFloat(blurMatch[1])) : 0;
-    if (hasBg && blurPx > 0) {
+    const attachmentsStatic = attachments.every(attachment => attachment === 'scroll');
+    if (hasBg && blurPx > 0 && !layerClipsDiffer && attachmentsStatic) {
       const pad = Math.ceil(blurPx * 2 + 8);
       const ow = Math.ceil(bgArea.clipW + pad * 2);
       const oh = Math.ceil(bgArea.clipH + pad * 2);
@@ -529,10 +1041,20 @@ export class PaintEngine {
         const elVer = (box.element as any)?._styleVersion ?? 0;
         void elVer;
         const imgs = cs.backgroundImages ?? [];
-        const bgFp = `${colorToCss(cs.backgroundColor)}|${imgs.length}|${imgs.map(i => (i as any).type ?? (i as any).url ?? '').join('.')}`;
+        const originGeometry = origins.map(raw => {
+          const origin = originBox(raw);
+          return `${origin.x},${origin.y},${origin.w},${origin.h}`;
+        }).join(';');
+        const attachmentGeometry = attachments.map((attachment, index) => {
+          const layer = layerArea(index);
+          return `${attachment}:${layer.originX},${layer.originY},${layer.originW},${layer.originH}`;
+        }).join(';');
+        const bgFp = `${colorToCss(cs.backgroundColor)}|${blendModes.join(',')}|image-rendering:${cs.get('image-rendering')}|${imgs.map(i => (i as any).type ?? (i as any).url ?? '').join('.')}|` +
+          `${cs.get('background-origin')}|${originGeometry}|${attachmentGeometry}|${cs.get('background-attachment')}|` +
+          `${cs.get('background-clip')}|${cs.get('background-size')}|${cs.get('background-repeat')}|${cs.get('background-position')}`;
         // Igual que las sombras: la clave describe el CONTENIDO pintado (tamaño,
         // radio, blur y huella del fondo), no la versión de estilo global.
-        const radiiFp = box.borderRadius.map(r => r[0]).join(',');
+        const radiiFp = box.borderRadius.map(r => r.join('/')).join(',');
         const cacheKey = `${box.element?.uid ?? 0}|${ow}x${oh}|${blurPx}|${radiiFp}|${bgFp}`;
         let off = this.blurLayerCache.get(cacheKey);
         if (!off) {
@@ -543,7 +1065,9 @@ export class PaintEngine {
           octx.save();
           octx.translate(pad - bgArea.clipX, pad - bgArea.clipY);
           octx.beginPath();
-          roundedRectFull(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
+          const bgRadii = insetCornerRadii(box.borderRadius,
+            bgArea.clipX - x, bgArea.clipY - y, x + w - bgArea.clipX - bgArea.clipW, y + h - bgArea.clipY - bgArea.clipH);
+          roundedRectElliptical(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, bgRadii);
           octx.clip();
           if (cs.backgroundColor.a > 0) {
             octx.fillStyle = colorToCss(cs.backgroundColor);
@@ -552,10 +1076,14 @@ export class PaintEngine {
           const imagesB = cs.backgroundImages ?? [];
           const sizesB = cs.backgroundSizeList;
           const repeatsB = cs.backgroundRepeatList;
+        const positionsB = cs.backgroundPositionList;
           for (let i = imagesB.length - 1; i >= 0; i--) {
             const layerSize = sizesB.length > 0 ? sizesB[i % sizesB.length] : 'auto';
             const layerRepeat = repeatsB.length > 0 ? repeatsB[i % repeatsB.length] : 'repeat';
-            this.paintBackgroundLayer(box, imagesB[i], bgArea, layerSize, layerRepeat, octx);
+          const layerPosition = positionsB.length > 0 ? positionsB[i % positionsB.length] : '0% 0%';
+          octx.save(); octx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
+          this.paintBackgroundLayer(box, imagesB[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx);
+          octx.restore();
           }
           octx.restore();
           // pre-difuminar DENTRO de la caché (el blur por frame es carísimo):
@@ -574,17 +1102,30 @@ export class PaintEngine {
             if (first !== undefined) this.blurLayerCache.delete(first);
           }
         }
+        const filterFrame = pctx.filterFrames[pctx.filterFrames.length - 1];
+        if (filterFrame) {
+          const ownWithoutBlur = filterFrame.own.replace(/(?:^|\s)blur\([^)]*\)/gi, ' ').trim();
+          try { ctx.filter = [filterFrame.inherited, ownWithoutBlur].filter(value => value && value !== 'none').join(' ') || 'none'; }
+          catch { /* CanvasFilter no disponible */ }
+        }
         ctx.drawImage(off, bgArea.clipX - pad, bgArea.clipY - pad, ow, oh);
+        if (filterFrame) {
+          try { ctx.filter = filterFrame.composed; } catch { /* CanvasFilter no disponible */ }
+        }
       }
     } else if (hasBg) {
       const images = cs.backgroundImages ?? [];
       const sizes = cs.backgroundSizeList;
       const repeats = cs.backgroundRepeatList;
+      const positions = cs.backgroundPositionList;
+      const layerAttachments = attachments;
       // Un degradado se reconstruye en canvas en cada frame (y es de lo más
       // caro del pintado: botones, heros). Si el fondo es estático, se
       // rasteriza una vez en un canvas propio y se compone con drawImage.
-      const canCache = !box.style.get('transform')?.match(/matrix\((?!1, 0, 0, 1)/) && bgArea.clipW > 0 && bgArea.clipH > 0;
-      const bgKey = canCache ? this.backgroundCacheKey(box, cs, bgArea, rtl, rtr, rbr, rbl, images, sizes, repeats) : '';
+      const canCache = attachmentsStatic && !layerClipsDiffer && !box.style.get('transform')?.match(/matrix\((?!1, 0, 0, 1)/) && bgArea.clipW > 0 && bgArea.clipH > 0;
+      const bgRadii = insetCornerRadii(box.borderRadius,
+        bgArea.clipX - x, bgArea.clipY - y, x + w - bgArea.clipX - bgArea.clipW, y + h - bgArea.clipY - bgArea.clipH);
+      const bgKey = canCache ? this.backgroundCacheKey(box, cs, bgArea, bgRadii, images, sizes, repeats, positions, origins, layerAttachments, pctx.opts) : '';
       if (bgKey) {
         let off = this.backgroundCache.get(bgKey);
         if (!off) {
@@ -596,7 +1137,7 @@ export class PaintEngine {
           octx.setTransform(dpr, 0, 0, dpr, 0, 0);
           octx.translate(-bgArea.clipX, -bgArea.clipY);
           octx.beginPath();
-          roundedRectFull(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
+          roundedRectElliptical(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, bgRadii);
           octx.clip();
           if (cs.backgroundColor.a > 0) {
             octx.fillStyle = colorToCss(cs.backgroundColor);
@@ -605,7 +1146,10 @@ export class PaintEngine {
           for (let i = images.length - 1; i >= 0; i--) {
             const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
             const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
-            this.paintBackgroundLayer(box, images[i], bgArea, layerSize, layerRepeat, octx);
+            const layerPosition = positions.length > 0 ? positions[i % positions.length] : '0% 0%';
+            octx.save(); octx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
+            this.paintBackgroundLayer(box, images[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx);
+            octx.restore();
           }
           this.backgroundCache.set(bgKey, off);
           if (this.backgroundCache.size > 64) {
@@ -615,26 +1159,111 @@ export class PaintEngine {
         }
         ctx.drawImage(off, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
       } else {
-        ctx.save();
-        ctx.beginPath();
-        roundedRectFull(ctx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, rtl, rtr, rbr, rbl);
-        ctx.clip();
         if (cs.backgroundColor.a > 0) {
+          ctx.save();
+          ctx.beginPath();
+          roundedRectElliptical(ctx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, bgRadii);
+          ctx.clip();
           ctx.fillStyle = colorToCss(cs.backgroundColor);
           ctx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+          ctx.restore();
         }
         // imágenes de fondo por capa (gradientes/urls) con size/repeat/position propios
         for (let i = images.length - 1; i >= 0; i--) {
           const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
           const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
-          this.paintBackgroundLayer(box, images[i], bgArea, layerSize, layerRepeat, ctx);
+          const layerPosition = positions.length > 0 ? positions[i % positions.length] : '0% 0%';
+          const currentArea = layerArea(i);
+          const currentRadii = insetCornerRadii(box.borderRadius,
+            currentArea.clipX - x, currentArea.clipY - y,
+            x + w - currentArea.clipX - currentArea.clipW, y + h - currentArea.clipY - currentArea.clipH);
+          ctx.save();
+          ctx.beginPath();
+          roundedRectElliptical(ctx, currentArea.clipX, currentArea.clipY, currentArea.clipW, currentArea.clipH, currentRadii);
+          ctx.clip();
+          ctx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
+          this.paintBackgroundLayer(box, images[i], currentArea, layerSize, layerRepeat, layerPosition, ctx);
+          ctx.restore();
         }
-        ctx.restore();
       }
     }
 
+    this.paintInsetShadows(box, pctx, boxShadowList);
+
     // borde
     this.paintBorders(box, pctx);
+  }
+
+  /** Inner shadows are the blurred shadow of the area outside the box, clipped
+   * to the padding edge. Keep the temporary surfaces local to inset shadows. */
+  private paintInsetShadows(box: Box, pctx: PaintCtx, shadows: ComputedStyle['boxShadowList']) {
+    if ((window as any).__noShadows) return;
+    if (!shadows.length || box.width <= 0 || box.height <= 0) return;
+    const ctx = pctx.ctx;
+    const dpr = pctx.opts.dpr || 1;
+    const x = box.x, y = box.y, w = box.width, h = box.height;
+    const [top, right, bottom, left] = box.borders;
+
+    // CSS paints the first listed shadow above later ones.
+    for (let i = shadows.length - 1; i >= 0; i--) {
+      const shadow = shadows[i];
+      if (!shadow.inset) continue;
+      const pad = Math.max(2, Math.ceil(shadow.blur * 3 + Math.abs(shadow.x) +
+        Math.abs(shadow.y) + Math.abs(shadow.spread) + 2));
+      const ow = Math.ceil(w + pad * 2), oh = Math.ceil(h + pad * 2);
+      const owPx = Math.ceil(ow * dpr), ohPx = Math.ceil(oh * dpr);
+      if (ow <= 0 || oh <= 0 || owPx >= 8192 || ohPx >= 8192 || owPx * ohPx > 32_000_000) continue;
+
+      const radiiKey = box.borderRadius.map(radius => radius.join(',')).join(';');
+      const borderKey = box.borders.map(edge => edge.width).join(',');
+      const cacheKey = `inset|${box.element?.uid ?? 0}|${w.toFixed(3)}x${h.toFixed(3)}@${dpr}|${radiiKey}|${borderKey}|` +
+        `${shadow.x},${shadow.y},${shadow.blur},${shadow.spread},${colorToCss(shadow.color)}`;
+      let layer = this.shadowCache.get(cacheKey);
+      if (!layer) {
+        const mask = document.createElement('canvas');
+        mask.width = owPx; mask.height = ohPx;
+        const mctx = mask.getContext('2d');
+        if (!mctx) continue;
+        mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        mctx.fillStyle = '#fff';
+        mctx.fillRect(0, 0, ow, oh);
+        mctx.globalCompositeOperation = 'destination-out';
+        const spread = shadow.spread;
+        const innerW = Math.max(0, w - spread * 2), innerH = Math.max(0, h - spread * 2);
+        const insetRadii = offsetCornerRadii(box.borderRadius, -spread);
+        mctx.beginPath();
+        roundedRectElliptical(mctx, pad + spread, pad + spread, innerW, innerH, insetRadii);
+        mctx.fill();
+
+        layer = document.createElement('canvas');
+        layer.width = owPx; layer.height = ohPx;
+        const lctx = layer.getContext('2d');
+        if (!lctx) continue;
+        lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (shadow.blur > 0) lctx.filter = `blur(${shadow.blur}px)`;
+        lctx.drawImage(mask, 0, 0, mask.width, mask.height, shadow.x, shadow.y, ow, oh);
+        lctx.filter = 'none';
+        lctx.globalCompositeOperation = 'source-in';
+        lctx.fillStyle = colorToCss(shadow.color);
+        lctx.fillRect(0, 0, ow, oh);
+        this.shadowCache.set(cacheKey, layer);
+        if (this.shadowCache.size > 64) {
+          const first = this.shadowCache.keys().next().value;
+          if (first !== undefined) this.shadowCache.delete(first);
+        }
+      }
+
+      const clipX = x + left.width, clipY = y + top.width;
+      const clipW = Math.max(0, w - left.width - right.width);
+      const clipH = Math.max(0, h - top.width - bottom.width);
+      const clipRadii = insetCornerRadii(box.borderRadius, left.width, top.width, right.width, bottom.width);
+      ctx.save();
+      ctx.beginPath();
+      roundedRectElliptical(ctx, clipX, clipY, clipW, clipH, clipRadii);
+      ctx.clip();
+      ctx.drawImage(layer, x - pad, y - pad, ow, oh);
+      ctx.restore();
+    }
   }
 
   /**
@@ -643,89 +1272,215 @@ export class PaintEngine {
    * puede cambiar cada frame (imágenes url no cargadas, gradientes animados).
    */
   private backgroundCacheKey(box: Box, cs: ComputedStyle, area: { clipX: number; clipY: number; clipW: number; clipH: number },
-    rtl: number, rtr: number, rbr: number, rbl: number,
-    images: any[], sizes: string[], repeats: string[]): string {
-    let fp = colorToCss(cs.backgroundColor);
+    radii: Array<[number, number]>,
+    images: any[], sizes: string[], repeats: string[], positions: string[], origins: string[], attachments: string[], opts: PaintOptions): string {
+    let fp = `${colorToCss(cs.backgroundColor)}|blend:${cs.get('background-blend-mode')}|image-rendering:${cs.get('image-rendering')}|cq:${cs.queryContainerSizes?.width ?? ''},${cs.queryContainerSizes?.height ?? ''},${cs.queryContainerSizes?.inline ?? ''},${cs.queryContainerSizes?.block ?? ''}`;
     for (const img of images) {
       if (!img || img.type === 'url') {
         fp += '|url:' + ((img && img.url) || '');
         continue;
       }
-      const stops = (img.stops ?? []).map((s: any) => `${colorToCss(s.color)}@${s.pos}`).join(',');
-      if (img.type === 'linear') fp += `|lin:${img.angle}:${stops}`;
-      else if (img.type === 'radial') fp += `|rad:${img.shape}:${img.size}:${img.posX}:${img.posY}:${stops}`;
+      const stops = (img.stops ?? []).map((s: any) => `${colorToCss(s.color)}@${s.pos ?? ''}:${s.length ?? ''}${s.lengthUnit ?? ''}`).join(',');
+      const repeating = img.repeating ? 'repeat:' : '';
+      if (img.type === 'linear') fp += `|lin:${repeating}${img.angle}:${stops}`;
+      else if (img.type === 'radial') fp += `|rad:${repeating}${img.shape}:${img.size}:${img.posX}:${img.posY}:${stops}`;
+      else if (img.type === 'conic') fp += `|con:${repeating}${img.from}:${img.posX}:${img.posY}:${stops}`;
       else fp += '|?';
     }
-    return `${box.element?.uid ?? 0}|${Math.round(area.clipX)},${Math.round(area.clipY)},${Math.round(area.clipW)},${Math.round(area.clipH)}|${rtl},${rtr},${rbr},${rbl}|${sizes.join(',')}|${repeats.join(',')}|${fp}`;
+    const radiusFp = radii.map(radius => radius.join('/')).join(',');
+    const originFp = origins.map(raw => {
+      if (raw === 'border-box') return `${box.x},${box.y},${box.width},${box.height}`;
+      if (raw === 'content-box') return `${box.contentX},${box.contentY},${box.contentW},${box.contentH}`;
+      return `${box.x + box.borders[3].width},${box.y + box.borders[0].width},${box.width - box.borders[3].width - box.borders[1].width},${box.height - box.borders[0].width - box.borders[2].width}`;
+    }).join(';');
+    const attachmentFp = attachments.map(attachment => attachment === 'fixed'
+      ? `fixed:${box.positioned === 'fixed' ? 0 : opts.scrollX},${box.positioned === 'fixed' ? 0 : opts.scrollY},${opts.viewportWidth},${opts.viewportHeight}`
+      : attachment === 'local' ? `local:${box.scroll?.x ?? 0},${box.scroll?.y ?? 0}` : 'scroll').join(';');
+    return `${box.element?.uid ?? 0}|${Math.round(area.clipX)},${Math.round(area.clipY)},${Math.round(area.clipW)},${Math.round(area.clipH)}|${radiusFp}|` +
+      `${sizes.join(',')}|${repeats.join(',')}|${positions.join(',')}|${origins.join(',')}|${attachments.join(',')}|${originFp}|${attachmentFp}|${fp}`;
   }
 
   /**
-   * Pinta una capa de background con su propio size/repeat.
-   * size: 'auto' | 'cover' | 'contain' | '<w> <h>' (longitudes/%)
-   * repeat: 'repeat' | 'no-repeat' | 'repeat-x' | 'repeat-y'
+   * Pinta una capa con tamaño, repetición y posición propios. La caja de
+   * posicionamiento (background-origin) es independiente del recorte.
    */
-  private paintBackgroundLayer(box: Box, image: GradientImage | { type: 'url'; url: string }, area: { clipX: number; clipY: number; clipW: number; clipH: number }, sizeRaw: string, repeat: string, ctx: CanvasRenderingContext2D) {
-    // tamaño del "tile" (región en la que se dibuja la imagen una vez)
-    let tileW = area.clipW;
-    let tileH = area.clipH;
-    const s = (sizeRaw || 'auto').trim().toLowerCase();
-    if (s === 'cover' || s === 'contain') {
-      // para gradientes cover/contain equivalen al área completa
-      tileW = area.clipW;
-      tileH = area.clipH;
-    } else if (s !== 'auto' && /^([\d.]+(px|%|em|rem|vw|vh)?\s*){1,2}$/.test(s)) {
-      const parts = s.split(/\s+/);
-      const one = (v: string, basis: number, def: number) => {
-        if (v === 'auto' || v === undefined) return def;
-        if (v.endsWith('%')) return basis * parseFloat(v) / 100;
-        const len = parseLengthSafe(v, box.style);
-        return len > 0 ? len : def;
+  private paintBackgroundLayer(box: Box, image: GradientImage | { type: 'url'; url: string },
+    area: { clipX: number; clipY: number; clipW: number; clipH: number; originX: number; originY: number; originW: number; originH: number },
+    sizeRaw: string, repeatRaw: string, positionRaw: string, ctx: CanvasRenderingContext2D) {
+    const originW = Math.max(0, area.originW), originH = Math.max(0, area.originH);
+    if (originW <= 0 || originH <= 0 || area.clipW <= 0 || area.clipH <= 0) return;
+    const imageElement = image.type === 'url' ? this.imageResolver(image.url) : null;
+    const intrinsicW = imageElement?.naturalWidth || originW;
+    const intrinsicH = imageElement?.naturalHeight || originH;
+    const ratio = intrinsicW / Math.max(0.001, intrinsicH);
+    const size = splitWhitespaceTopLevel((sizeRaw || 'auto').trim().toLowerCase());
+    const sizeMode = size[0] === 'cover' || size[0] === 'contain' ? size[0] : '';
+    let tileW = intrinsicW, tileH = intrinsicH;
+    if (image.type !== 'url') { tileW = originW; tileH = originH; }
+    if (sizeMode) {
+      if (image.type === 'url') {
+        const scale = sizeMode === 'cover' ? Math.max(originW / intrinsicW, originH / intrinsicH) : Math.min(originW / intrinsicW, originH / intrinsicH);
+        tileW = intrinsicW * scale; tileH = intrinsicH * scale;
+      } else { tileW = originW; tileH = originH; }
+    } else {
+      const resolveSize = (raw: string | undefined, axis: 'x' | 'y', basis: number, fallback: number) => {
+        if (!raw || raw === 'auto') return fallback;
+        const node = parseLengthValue(raw);
+        if (!node) return fallback;
+        if (node.type === 'percent') return basis * node.num / 100;
+        const px = resolveLength(node, {
+          fontSize: box.style.fontSizePx, rootFontSize: box.style.rootFontSizeRef ?? 16,
+          viewportW: box.style.viewportRef?.width ?? 1440, viewportH: box.style.viewportRef?.height ?? 900,
+          containerW: originW, containerH: originH,
+          queryContainerW: box.style.queryContainerSizes?.width,
+          queryContainerH: box.style.queryContainerSizes?.height,
+          queryContainerI: box.style.queryContainerSizes?.inline,
+          queryContainerB: box.style.queryContainerSizes?.block,
+        }, axis);
+        return px === null ? fallback : Math.max(0, px);
       };
-      tileW = Math.max(1, one(parts[0], area.clipW, area.clipW));
-      tileH = Math.max(1, parts[1] ? one(parts[1], area.clipH, tileW) : tileW);
+      const autoW = size[0] === 'auto' || !size[0];
+      const autoH = size[1] === 'auto' || !size[1];
+      if (size.length > 0 && size[0] !== 'auto') tileW = resolveSize(size[0], 'x', originW, intrinsicW);
+      if (size.length > 1 && size[1] !== 'auto') tileH = resolveSize(size[1], 'y', originH, intrinsicH);
+      if (autoW && !autoH) tileW = image.type === 'url' ? tileH * ratio : originW;
+      if (autoH && !autoW) tileH = image.type === 'url' ? tileW / ratio : originH;
+      if (!size.length || (autoW && autoH)) { tileW = intrinsicW; tileH = intrinsicH; }
     }
+    if (!(tileW > 0 && tileH > 0 && Number.isFinite(tileW) && Number.isFinite(tileH))) return;
+
+    const repeatTokens = splitWhitespaceTopLevel((repeatRaw || 'repeat').toLowerCase());
+    let repeatX = repeatTokens[0] || 'repeat';
+    let repeatY = repeatTokens[1] || repeatX;
+    if (repeatX === 'repeat-x') { repeatX = 'repeat'; repeatY = 'no-repeat'; }
+    if (repeatX === 'repeat-y') { repeatX = 'no-repeat'; repeatY = 'repeat'; }
+    if (repeatY === 'repeat-x') { repeatY = 'no-repeat'; }
+    if (repeatY === 'repeat-y') { repeatX = 'no-repeat'; repeatY = 'repeat'; }
+
+    const positionTokens = splitWhitespaceTopLevel((positionRaw || '0% 0%').trim().toLowerCase());
+    type PositionAxis = { edge: 'left' | 'right' | 'top' | 'bottom' | 'center'; offset?: string };
+    const posX: PositionAxis = { edge: 'center' };
+    const posY: PositionAxis = { edge: 'center' };
+    let setX = false, setY = false;
+    const put = (raw: string, offset?: string) => {
+      if (raw === 'left' || raw === 'right') { Object.assign(posX, { edge: raw, offset }); setX = true; return; }
+      if (raw === 'top' || raw === 'bottom') { Object.assign(posY, { edge: raw, offset }); setY = true; return; }
+      if (raw === 'center') {
+        if (!setX) { posX.edge = 'center'; posX.offset = undefined; setX = true; }
+        else if (!setY) { posY.edge = 'center'; posY.offset = undefined; setY = true; }
+        return;
+      }
+      if (!setX) { Object.assign(posX, { edge: 'left', offset: raw }); setX = true; }
+      else if (!setY) { Object.assign(posY, { edge: 'top', offset: raw }); setY = true; }
+    };
+    for (let i = 0; i < positionTokens.length; i++) {
+      const token = positionTokens[i];
+      const isEdge = /^(left|right|top|bottom)$/.test(token);
+      const nextIsPosition = positionTokens[i + 1] && !/^(left|right|top|bottom|center)$/.test(positionTokens[i + 1]);
+      if (isEdge && nextIsPosition) { put(token, positionTokens[++i]); continue; }
+      put(token);
+    }
+    const positionOffset = (axis: 'x' | 'y', spec: PositionAxis, freeSpace: number) => {
+      if (spec.edge === 'center') return freeSpace / 2;
+      const raw = spec.offset ?? '0px';
+      const node = parseLengthValue(raw);
+      let offset = 0;
+      if (node) {
+        if (node.type === 'percent') offset = freeSpace * node.num / 100;
+        else offset = resolveLength(node, {
+          fontSize: box.style.fontSizePx, rootFontSize: box.style.rootFontSizeRef ?? 16,
+          viewportW: box.style.viewportRef?.width ?? 1440, viewportH: box.style.viewportRef?.height ?? 900,
+          containerW: axis === 'x' ? freeSpace : originW,
+          containerH: axis === 'y' ? freeSpace : originH,
+          queryContainerW: box.style.queryContainerSizes?.width,
+          queryContainerH: box.style.queryContainerSizes?.height,
+          queryContainerI: box.style.queryContainerSizes?.inline,
+          queryContainerB: box.style.queryContainerSizes?.block,
+        }, axis) ?? 0;
+      }
+      return spec.edge === 'right' || spec.edge === 'bottom' ? freeSpace - offset : offset;
+    };
+    let tileX = area.originX + positionOffset('x', posX, originW - tileW);
+    let tileY = area.originY + positionOffset('y', posY, originH - tileH);
+
+    // `round` ajusta el tile para que quepa un número entero de veces.
+    if (repeatX === 'round') { const count = Math.max(1, Math.round(originW / tileW)); tileW = originW / count; tileX = area.originX; repeatX = 'repeat'; }
+    if (repeatY === 'round') { const count = Math.max(1, Math.round(originH / tileH)); tileH = originH / count; tileY = area.originY; repeatY = 'repeat'; }
+    const countX = repeatX === 'space' ? Math.floor(originW / tileW) : 0;
+    const countY = repeatY === 'space' ? Math.floor(originH / tileH) : 0;
+    const spaceX = repeatX === 'space' && countX >= 2 ? (originW - countX * tileW) / (countX - 1) : 0;
+    const spaceY = repeatY === 'space' && countY >= 2 ? (originH - countY * tileH) / (countY - 1) : 0;
+    if (repeatX === 'space') { if (countX >= 2) { tileX = area.originX; repeatX = 'space-tiles'; } else repeatX = 'no-repeat'; }
+    if (repeatY === 'space') { if (countY >= 2) { tileY = area.originY; repeatY = 'space-tiles'; } else repeatY = 'no-repeat'; }
 
     const paintTile = (ox: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number) => {
       if (image.type === 'linear') {
-        const g = this.createLinearGradient(ox, image as any, x0, y0, w, h) as CanvasGradient | null;
+        const g = this.createLinearGradient(ox, image as any, x0, y0, w, h, box.style) as CanvasGradient | null;
         if (g) { ox.fillStyle = g; ox.fillRect(x0, y0, w, h); }
       } else if (image.type === 'radial') {
-        const g = this.createRadialGradient(ox, image as any, x0, y0, w, h) as CanvasGradient | null;
+        this.paintRadialGradient(ox, image as any, x0, y0, w, h, box.style);
+      } else if (image.type === 'conic') {
+        const g = this.createConicGradient(ox, image, x0, y0, w, h);
         if (g) { ox.fillStyle = g; ox.fillRect(x0, y0, w, h); }
       } else {
-        const img = this.imageResolver(image.url);
-        if (img && img.complete && img.naturalWidth > 0) {
-          // ratio natural: cubrir el tile sin deformar (approx cover)
-          const ir = img.naturalWidth / img.naturalHeight;
-          const tr = w / h;
-          let dw = w, dh = h, dx = 0, dy = 0;
-          if (ir > tr) { dh = h; dw = h * ir; dx = (w - dw) / 2; }
-          else { dw = w; dh = w / ir; dy = (h - dh) / 2; }
-          ox.drawImage(img, x0 + dx, y0 + dy, dw, dh);
+        if (imageElement?.complete && imageElement.naturalWidth > 0) {
+          const previousSmoothing = ox.imageSmoothingEnabled;
+          ox.imageSmoothingEnabled = !/^(?:pixelated|crisp-edges)$/.test(box.style.get('image-rendering'));
+          ox.drawImage(imageElement, x0, y0, w, h);
+          ox.imageSmoothingEnabled = previousSmoothing;
         }
       }
     };
 
-    const wholeTile = tileW >= area.clipW - 0.5 && tileH >= area.clipH - 0.5;
-    if (wholeTile) {
-      paintTile(ctx, area.clipX, area.clipY, area.clipW, area.clipH);
+    const repeatMode = repeatX === 'space-tiles' || repeatY === 'space-tiles' ? '' :
+      repeatX === 'repeat' && repeatY === 'repeat' ? 'repeat' :
+      repeatX === 'repeat' && repeatY === 'no-repeat' ? 'repeat-x' :
+      repeatX === 'no-repeat' && repeatY === 'repeat' ? 'repeat-y' : 'no-repeat';
+    if (repeatMode === 'no-repeat') { paintTile(ctx, tileX, tileY, tileW, tileH); return; }
+
+    if (repeatX === 'space-tiles' || repeatY === 'space-tiles') {
+      const startX = repeatX === 'space-tiles' ? area.originX : tileX;
+      const startY = repeatY === 'space-tiles' ? area.originY : tileY;
+      const gapX = repeatX === 'space-tiles' ? spaceX : 0;
+      const gapY = repeatY === 'space-tiles' ? spaceY : 0;
+      const xs = repeatX === 'space-tiles' ? Array.from({ length: countX }, (_, i) => startX + i * (tileW + gapX)) : [startX];
+      const ys = repeatY === 'space-tiles' ? Array.from({ length: countY }, (_, i) => startY + i * (tileH + gapY)) : [startY];
+      for (const py of ys) for (const px of xs) paintTile(ctx, px, py, tileW, tileH);
       return;
     }
-    // tiling con pattern
+
+    // Una imagen de patrón mantiene la fase exacta respecto al origen y evita
+    // volver a rasterizar gradientes para cada repetición.
     const off = document.createElement('canvas');
     off.width = Math.max(1, Math.ceil(tileW));
     off.height = Math.max(1, Math.ceil(tileH));
     const octx = off.getContext('2d')!;
-    paintTile(octx, 0, 0, off.width, off.height);
-    const mode = repeat === 'repeat-x' ? 'repeat-x' : repeat === 'repeat-y' ? 'repeat-y' : repeat === 'no-repeat' ? 'no-repeat' : 'repeat';
-    const pattern = ctx.createPattern(off, mode);
+    paintTile(octx, 0, 0, tileW, tileH);
+    const pattern = ctx.createPattern(off, repeatMode);
     if (pattern) {
+      if (typeof pattern.setTransform === 'function' && typeof DOMMatrix !== 'undefined') {
+        const transform = new DOMMatrix();
+        transform.a = tileW / off.width; transform.d = tileH / off.height;
+        transform.e = tileX; transform.f = tileY;
+        pattern.setTransform(transform);
+      } else {
+        // Fallback para canvas sin CanvasPattern.setTransform.
+        const stepX = repeatX === 'repeat' ? tileW : Number.POSITIVE_INFINITY;
+        const stepY = repeatY === 'repeat' ? tileH : Number.POSITIVE_INFINITY;
+        let firstX = tileX, firstY = tileY;
+        if (Number.isFinite(stepX)) firstX -= Math.ceil((firstX - area.clipX) / stepX) * stepX;
+        if (Number.isFinite(stepY)) firstY -= Math.ceil((firstY - area.clipY) / stepY) * stepY;
+        const maxX = Number.isFinite(stepX) ? area.clipX + area.clipW : firstX + tileW;
+        const maxY = Number.isFinite(stepY) ? area.clipY + area.clipH : firstY + tileH;
+        for (let py = firstY; py < maxY; py += stepY) for (let px = firstX; px < maxX; px += stepX) paintTile(ctx, px, py, tileW, tileH);
+        return;
+      }
       ctx.fillStyle = pattern;
       ctx.fillRect(area.clipX, area.clipY, area.clipW, area.clipH);
     }
   }
 
-  private createLinearGradient(ctx: CanvasRenderingContext2D, grad: { angle: number; stops: Array<{ color: Color; pos: number }> }, x: number, y: number, w: number, h: number): CanvasGradient | null {
+  private createLinearGradient(ctx: CanvasRenderingContext2D, grad: { angle: number; stops: GradientStop[] }, x: number, y: number, w: number, h: number, style?: ComputedStyle): CanvasGradient | null {
     const angle = grad.angle * Math.PI / 180;
     // línea de gradiente que cubre el área
     const cx = x + w / 2;
@@ -734,8 +1489,8 @@ export class PaintEngine {
     const dx = Math.sin(angle) * len / 2;
     const dy = -Math.cos(angle) * len / 2;
     const g = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
-    for (const stop of grad.stops) {
-      g.addColorStop(Math.max(0, Math.min(1, stop.pos ?? 0)), colorToCss(stop.color));
+    for (const stop of normalizedGradientStops(grad.stops, len, style, !!(grad as any).repeating)) {
+      g.addColorStop(stop.pos, colorToCss(stop.color));
     }
     if (grad.stops.length === 1) {
       g.addColorStop(1, colorToCss(grad.stops[0].color));
@@ -743,19 +1498,102 @@ export class PaintEngine {
     return g;
   }
 
-  private createRadialGradient(ctx: CanvasRenderingContext2D, grad: { shape: string; size: string; posX: number; posY: number; stops: Array<{ color: Color; pos: number }> }, x: number, y: number, w: number, h: number): CanvasGradient | null {
+  private radialGradientRadii(grad: { shape: string; size: string; posX: number; posY: number }, x: number, y: number, w: number, h: number, style?: ComputedStyle): [number, number, number, number, number] {
     const cx = x + w * grad.posX / 100;
     const cy = y + h * grad.posY / 100;
-    let r: number;
-    switch (grad.size) {
-      case 'closest-side': r = Math.min(cx - x, y + h - cy, cx - x, x + w - cx); break;
-      case 'farthest-side': r = Math.max(cx - x, y + h - cy, cx - x, x + w - cx); break;
-      case 'closest-corner': r = Math.sqrt(Math.pow(Math.min(cx - x, x + w - cx), 2) + Math.pow(Math.min(cy - y, y + h - cy), 2)); break;
-      case 'farthest-corner': default: r = Math.sqrt(Math.pow(Math.max(cx - x, x + w - cx), 2) + Math.pow(Math.max(cy - y, y + h - cy), 2)); break;
+    const left = Math.max(0, cx - x), right = Math.max(0, x + w - cx);
+    const top = Math.max(0, cy - y), bottom = Math.max(0, y + h - cy);
+    let rx: number, ry: number;
+    const explicitRadii = grad.size.match(/^(.+?)(?:\s+(.+))?$/);
+    const explicitLength = explicitRadii && !/^(closest-side|closest-corner|farthest-side|farthest-corner)$/.test(grad.size)
+      ? explicitRadii : null;
+    if (explicitLength && style) {
+      const resolveRadius = (raw: string, axis: 'x' | 'y') => {
+        const node = parseLengthValue(raw);
+        if (!node) return 0;
+        return resolveLength(node, {
+          fontSize: style.fontSizePx,
+          rootFontSize: style.rootFontSizeRef ?? 16,
+          viewportW: style.viewportRef?.width ?? 1440,
+          viewportH: style.viewportRef?.height ?? 900,
+          containerW: axis === 'x' ? w : h,
+          containerH: axis === 'y' ? h : w,
+          queryContainerW: style.queryContainerSizes?.width,
+          queryContainerH: style.queryContainerSizes?.height,
+          queryContainerI: style.queryContainerSizes?.inline,
+          queryContainerB: style.queryContainerSizes?.block,
+        }, axis) ?? 0;
+      };
+      rx = resolveRadius(explicitLength[1], 'x');
+      ry = explicitLength[2] ? resolveRadius(explicitLength[2], 'y') : rx;
+    } else {
+      switch (grad.size) {
+        case 'closest-side':
+          rx = Math.min(left, right); ry = Math.min(top, bottom); break;
+        case 'farthest-side':
+          rx = Math.max(left, right); ry = Math.max(top, bottom); break;
+        case 'closest-corner':
+          rx = Math.min(left, right); ry = Math.min(top, bottom); break;
+        case 'farthest-corner': default:
+          rx = Math.max(left, right); ry = Math.max(top, bottom); break;
+      }
+      if (grad.shape === 'circle') {
+        let radius: number;
+        switch (grad.size) {
+          case 'closest-side': radius = Math.min(left, right, top, bottom); break;
+          case 'farthest-side': radius = Math.max(left, right, top, bottom); break;
+          case 'closest-corner':
+            radius = Math.min(...[left, right].flatMap(dx => [top, bottom].map(dy => Math.hypot(dx, dy)))); break;
+          case 'farthest-corner': default:
+            radius = Math.max(...[left, right].flatMap(dx => [top, bottom].map(dy => Math.hypot(dx, dy)))); break;
+        }
+        rx = ry = radius;
+      }
     }
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(0.01, r));
-    for (const stop of grad.stops) {
-      g.addColorStop(Math.max(0, Math.min(1, stop.pos ?? 0)), colorToCss(stop.color));
+    return [cx, cy, Math.max(0.01, rx), Math.max(0.01, ry), Math.max(rx, ry)];
+  }
+
+  private paintRadialGradient(ctx: CanvasRenderingContext2D, grad: { shape: string; size: string; posX: number; posY: number; stops: GradientStop[] }, x: number, y: number, w: number, h: number, style?: ComputedStyle): void {
+    const [cx, cy, rx, ry, stopLength] = this.radialGradientRadii(grad, x, y, w, h, style);
+    // El gradiente y el rectángulo se dibujan bajo la misma matriz elíptica:
+    // crear el CanvasGradient bajo scale() y pintarlo después de restore() lo
+    // deja en coordenadas incorrectas en Canvas 2D.
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const stop of normalizedGradientStops(grad.stops, stopLength, style, !!(grad as any).repeating)) {
+      g.addColorStop(stop.pos, colorToCss(stop.color));
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect((x - cx) / rx, (y - cy) / ry, w / rx, h / ry);
+    ctx.restore();
+  }
+
+  private createRadialGradient(ctx: CanvasRenderingContext2D, grad: { shape: string; size: string; posX: number; posY: number; stops: GradientStop[] }, x: number, y: number, w: number, h: number, style?: ComputedStyle): CanvasPattern | null {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(w));
+    canvas.height = Math.max(1, Math.ceil(h));
+    const offscreen = canvas.getContext('2d');
+    if (!offscreen) return null;
+    this.paintRadialGradient(offscreen, grad, 0, 0, w, h, style);
+    const pattern = ctx.createPattern(canvas, 'no-repeat');
+    if (!pattern || typeof pattern.setTransform !== 'function') return null;
+    const transform = new DOMMatrix();
+    transform.e = x;
+    transform.f = y;
+    pattern.setTransform(transform);
+    return pattern;
+  }
+
+  private createConicGradient(ctx: CanvasRenderingContext2D, grad: { from: number; posX: number; posY: number; stops: GradientStop[] }, x: number, y: number, w: number, h: number): CanvasGradient | null {
+    if (typeof ctx.createConicGradient !== 'function') return null;
+    const cx = x + w * grad.posX / 100;
+    const cy = y + h * grad.posY / 100;
+    // Canvas 0 rad starts at +X; CSS 0deg starts at 12 o'clock.
+    const g = ctx.createConicGradient((grad.from - 90) * Math.PI / 180, cx, cy);
+    for (const stop of normalizedGradientStops(grad.stops, 1, undefined, !!(grad as any).repeating)) {
+      g.addColorStop(stop.pos, colorToCss(stop.color));
     }
     return g;
   }
@@ -765,8 +1603,9 @@ export class PaintEngine {
     const { x, y, width: w, height: h } = box;
     const [top, right, bottom, left] = box.borders;
     if ((window as any).__noBorders || top.width <= 0 && right.width <= 0 && bottom.width <= 0 && left.width <= 0) return;
-    const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);
-    const hasRadius = rtl > 0 || rtr > 0 || rbr > 0 || rbl > 0;
+    const radii = normalizedCornerRadii(box.borderRadius, w, h);
+    const [tl, tr, br, bl] = radii;
+    const hasRadius = radii.some(([rx, ry]) => rx > 0 && ry > 0);
 
     if (!hasRadius) {
       // 4 trapecios
@@ -790,21 +1629,11 @@ export class PaintEngine {
       return;
     }
 
-    // con radios: trazo 4 arcos como path único (aprox: stroke de cada lado)
-    const sides: Array<{ e: typeof top; x1: number; y1: number; x2: number; y2: number }> = [
-      { e: top, x1: x + rtl, y1: y, x2: x + w - rtr, y2: y },
-      { e: right, x1: x + w, y1: y + rtr, x2: x + w, y2: y + h - rbr },
-      { e: bottom, x1: x + w - rbr, y1: y + h, x2: x + rbl, y2: y + h },
-      { e: left, x1: x, y1: y + h - rbl, x2: x, y2: y + rtl },
-    ];
-    // regla CSS: los radios se reducen si exceden la mitad del tamaño del box
-    const clampR = (r: number) => Math.max(0, Math.min(r, w / 2, h / 2));
-    const crtl = clampR(rtl), crtr = clampR(rtr), crbr = clampR(rbr), crbl = clampR(rbl);
     const sides2: Array<{ e: typeof top; x1: number; y1: number; x2: number; y2: number }> = [
-      { e: top, x1: x + crtl, y1: y, x2: x + w - crtr, y2: y },
-      { e: right, x1: x + w, y1: y + crtr, x2: x + w, y2: y + h - crbr },
-      { e: bottom, x1: x + w - crbr, y1: y + h, x2: x + crbl, y2: y + h },
-      { e: left, x1: x, y1: y + h - crbl, x2: x, y2: y + crtl },
+      { e: top, x1: x + tl[0], y1: y, x2: x + w - tr[0], y2: y },
+      { e: right, x1: x + w, y1: y + tr[1], x2: x + w, y2: y + h - br[1] },
+      { e: bottom, x1: x + w - br[0], y1: y + h, x2: x + bl[0], y2: y + h },
+      { e: left, x1: x, y1: y + h - bl[1], x2: x, y2: y + tl[1] },
     ];
     ctx.save();
     for (const s of sides2) {
@@ -820,18 +1649,18 @@ export class PaintEngine {
     }
     ctx.setLineDash([]);
     // esquinas con radio
-    const corners: Array<{ cx: number; cy: number; r: number; e: typeof top; a0: number; a1: number }> = [
-      { cx: x + crtl, cy: y + crtl, r: crtl, e: top, a0: Math.PI, a1: Math.PI * 1.5 },
-      { cx: x + w - crtr, cy: y + crtr, r: crtr, e: right, a0: Math.PI * 1.5, a1: 0 },
-      { cx: x + w - crbr, cy: y + h - crbr, r: crbr, e: bottom, a0: 0, a1: Math.PI * 0.5 },
-      { cx: x + crbl, cy: y + h - crbl, r: crbl, e: left, a0: Math.PI * 0.5, a1: Math.PI },
+    const corners: Array<{ cx: number; cy: number; rx: number; ry: number; e: typeof top; a0: number; a1: number }> = [
+      { cx: x + tl[0], cy: y + tl[1], rx: tl[0], ry: tl[1], e: top, a0: Math.PI, a1: Math.PI * 1.5 },
+      { cx: x + w - tr[0], cy: y + tr[1], rx: tr[0], ry: tr[1], e: right, a0: Math.PI * 1.5, a1: 0 },
+      { cx: x + w - br[0], cy: y + h - br[1], rx: br[0], ry: br[1], e: bottom, a0: 0, a1: Math.PI * 0.5 },
+      { cx: x + bl[0], cy: y + h - bl[1], rx: bl[0], ry: bl[1], e: left, a0: Math.PI * 0.5, a1: Math.PI },
     ];
     for (const c of corners) {
-      if (c.r <= 0 || c.e.width <= 0 || c.e.style === 'none') continue;
+      if (c.rx <= 0 || c.ry <= 0 || c.e.width <= 0 || c.e.style === 'none') continue;
       ctx.strokeStyle = colorToCss(c.e.color);
       ctx.lineWidth = c.e.width;
       ctx.beginPath();
-      ctx.arc(c.cx, c.cy, c.r, c.a0, c.a1);
+      ctx.ellipse(c.cx, c.cy, c.rx, c.ry, 0, c.a0, c.a1);
       ctx.stroke();
     }
     ctx.restore();
@@ -847,18 +1676,44 @@ export class PaintEngine {
     const sx = pctx.opts.scrollX, sy = pctx.opts.scrollY;
     const vw = pctx.opts.viewportWidth, vh = pctx.opts.viewportHeight;
     const fixed = box.style.position === 'fixed';
-    const offsetY = fixed ? 0 : sy;
+    // `frag.y` y `box.y` están en coordenadas del documento; la cámara del
+    // canvas se desplaza hacia arriba al hacer scroll, así que la coordenada
+    // visible es y - scrollY (los fixed permanecen en el viewport).
+    const offsetY = fixed ? 0 : -sy;
     const h = box.height || 0;
     // Un box cuyo rango vertical no toca la ventana no tiene fragmentos visibles
     const boxVisible = box.y + h + offsetY >= -4 && box.y + offsetY <= vh + 4;
     void sx; void vw;
+    const overflowPlans = this.textOverflowPlans(box);
     for (const frag of box.fragments) {
       if (!boxVisible) {
         const fy = frag.y + offsetY;
         const fh = (frag.element?._computedStyle?.fontSizePx as number|undefined) || box.style.fontSizePx;
         if (fy + fh < -4 || fy - fh * 2 > vh + 4) continue;
       }
-      this.paintFragment(frag, pctx);
+      const plan = overflowPlans.get(frag.lineIndex);
+      if (plan) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(plan.clipStart, -1_000_000, Math.max(0, plan.clipEnd - plan.clipStart), 2_000_000);
+        ctx.clip();
+        this.paintFragment(frag, pctx);
+        ctx.restore();
+      } else {
+        this.paintFragment(frag, pctx);
+      }
+    }
+    for (const plan of overflowPlans.values()) {
+      for (const marker of plan.markers) {
+        if (!boxVisible && (marker.source.y + offsetY < -4 || marker.source.y + offsetY > vh + 4)) continue;
+        this.paintFragment({
+          ...marker.source,
+          text: marker.text,
+          x: marker.x,
+          width: marker.width,
+          inlineDecoration: undefined,
+        }, pctx);
+      }
     }
     // marcador de lista
     if (box.listMarker) {
@@ -872,7 +1727,9 @@ export class PaintEngine {
       this.stats.runs++;
     }
     // valores de inputs / placeholders
-    if (box.element.tagName === 'input' || box.element.tagName === 'textarea') {
+    const inputType = box.element.tagName === 'input' ? box.element.type : '';
+    if (box.element.tagName === 'textarea' ||
+        (box.element.tagName === 'input' && inputType !== 'checkbox' && inputType !== 'radio')) {
       this.paintFormControl(box, pctx);
     }
     // checkbox / radio
@@ -890,6 +1747,100 @@ export class PaintEngine {
       ctx.strokeRect(box.x, box.y, box.width, box.height);
       ctx.restore();
     }
+  }
+
+  /**
+   * Decide which inline line edges overflow and replace their clipped text
+   * with the CSS text-overflow marker. `overflow` already establishes the
+   * actual clip; this only reserves marker space and paints the marker.
+   */
+  private textOverflowPlans(box: Box): Map<number, {
+    clipStart: number;
+    clipEnd: number;
+    markers: Array<{ source: InlineFragment; text: string; x: number; width: number }>;
+  }> {
+    const result = new Map<number, {
+      clipStart: number;
+      clipEnd: number;
+      markers: Array<{ source: InlineFragment; text: string; x: number; width: number }>;
+    }>();
+    if (box.style.overflowX === 'visible' || box.fragments.length === 0 || box.contentW <= 0) return result;
+    const raw = box.style.get('text-overflow') || 'clip';
+    const tokens = splitWhitespaceTopLevel(raw);
+    if (!tokens.length) return result;
+    const decodeMarker = (token: string): string | null => {
+      if (/^clip$/i.test(token)) return null;
+      if (/^ellipsis$/i.test(token)) return '…';
+      if ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"))) {
+        return token.slice(1, -1).replace(/\\([0-9a-fA-F]{1,6})\s?|\\(.)/g, (_match, hex: string | undefined, escaped: string | undefined) => {
+          if (hex) {
+            const codePoint = Number.parseInt(hex, 16);
+            return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '\uFFFD';
+          }
+          return escaped ?? '';
+        });
+      }
+      return null;
+    };
+    const startToken = tokens.length === 2 ? tokens[0] : 'clip';
+    const endToken = tokens[tokens.length - 1];
+    const startText = decodeMarker(startToken);
+    const endText = decodeMarker(endToken);
+    if (startText === null && endText === null) return result;
+
+    const rtl = box.style.get('direction') === 'rtl';
+    const leftText = rtl ? endText : startText;
+    const rightText = rtl ? startText : endText;
+    const left = box.contentX;
+    const right = left + box.contentW;
+    const scrollX = box.scroll?.x ?? 0;
+    const measure = (text: string, source: InlineFragment) => measureText(text, {
+      family: source.font,
+      size: source.style.fontSizePx,
+      weight: source.style.fontWeight,
+      style: source.style.fontStyle,
+      letterSpacing: source.letterSpacing,
+      fontVariantNumeric: source.style.get('font-variant-numeric'),
+    });
+    const fragmentsByLine = new Map<number, InlineFragment[]>();
+    for (const fragment of box.fragments) {
+      const fragments = fragmentsByLine.get(fragment.lineIndex);
+      if (fragments) fragments.push(fragment);
+      else fragmentsByLine.set(fragment.lineIndex, [fragment]);
+    }
+
+    for (let lineIndex = 0; lineIndex < box.lines.length; lineIndex++) {
+      const line = box.lines[lineIndex];
+      const lineFragments = fragmentsByLine.get(lineIndex);
+      if (!lineFragments?.length) continue;
+      const overflowsLeft = line.items.some(item => item.x - scrollX < left - 0.5);
+      const overflowsRight = line.items.some(item => item.x + item.width - scrollX > right + 0.5);
+      if ((!overflowsLeft || leftText === null) && (!overflowsRight || rightText === null)) continue;
+
+      let leftSource = lineFragments[0];
+      let rightSource = lineFragments[0];
+      for (let i = 1; i < lineFragments.length; i++) {
+        const fragment = lineFragments[i];
+        if (fragment.x < leftSource.x) leftSource = fragment;
+        if (fragment.x + fragment.width > rightSource.x + rightSource.width) rightSource = fragment;
+      }
+      let clipStart = left + scrollX;
+      let clipEnd = right + scrollX;
+      const markers: Array<{ source: InlineFragment; text: string; x: number; width: number }> = [];
+      if (overflowsLeft && leftText !== null) {
+        const width = Math.min(box.contentW, measure(leftText, leftSource));
+        clipStart += width;
+        if (leftText) markers.push({ source: leftSource, text: leftText, x: left + scrollX, width });
+      }
+      if (overflowsRight && rightText !== null) {
+        const width = Math.min(box.contentW, measure(rightText, rightSource));
+        clipEnd -= width;
+        if (rightText) markers.push({ source: rightSource, text: rightText, x: right - width + scrollX, width });
+      }
+      if (clipStart > clipEnd) clipStart = clipEnd = (left + right) / 2;
+      result.set(lineIndex, { clipStart, clipEnd, markers });
+    }
+    return result;
   }
 
   private paintFormControl(box: Box, pctx: PaintCtx) {
@@ -950,9 +1901,10 @@ export class PaintEngine {
     if (!(size > 3)) return; // control sin tamaño aún
     const cx = box.x + size / 2;
     const cy = box.y + size / 2;
+    const accent = colorToCss(parseColor(box.style.get('accent-color')) ?? { r: 0, g: 95, b: 204, a: 1 });
     ctx.save();
-    ctx.strokeStyle = 'rgb(118, 118, 118)';
-    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = el.checked ? accent : 'rgb(118, 118, 118)';
+    ctx.fillStyle = !isRadio && el.checked ? accent : '#fff';
     ctx.lineWidth = 1;
     if (isRadio) {
       ctx.beginPath();
@@ -960,7 +1912,7 @@ export class PaintEngine {
       ctx.fill();
       ctx.stroke();
       if (el.checked) {
-        ctx.fillStyle = 'rgb(0, 95, 204)';
+        ctx.fillStyle = accent;
         ctx.beginPath();
         ctx.arc(cx, cy, Math.max(0.5, size / 2 - 4), 0, Math.PI * 2);
         ctx.fill();
@@ -971,7 +1923,7 @@ export class PaintEngine {
       ctx.fill();
       ctx.stroke();
       if (el.checked) {
-        ctx.strokeStyle = 'rgb(0, 95, 204)';
+        ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx - size * 0.22, cy);
@@ -994,19 +1946,18 @@ export class PaintEngine {
   private textPaintInfo(cs: ComputedStyle, frag: InlineFragment): TextPaintInfo {
     const cached = this.textPaintCache.get(cs);
     const ls = frag.letterSpacing;
-    if (cached && cached.letterSpacing === ls) return cached;
+    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${frag.font}`;
+    if (cached && cached.letterSpacing === ls && cached.font === font && cached.decoration === frag.decoration) return cached;
     const shadows = cs.textShadowList;
     const info: TextPaintInfo = {
-      font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${frag.font}`,
+      font,
       fill: colorToCss(cs.color),
       letterSpacing: ls,
       clipText: cs.get('background-clip') === 'text' || cs.get('-webkit-background-clip') === 'text',
       bgImages: cs.backgroundImages ?? [],
-      hasShadow: shadows.length > 0,
-      shadowColor: shadows.length > 0 ? colorToCss(shadows[0].color) : '',
-      shadowBlur: shadows.length > 0 ? shadows[0].blur : 0,
-      shadowX: shadows.length > 0 ? shadows[0].x : 0,
-      shadowY: shadows.length > 0 ? shadows[0].y : 0,
+      shadows: shadows.map(shadow => ({
+        color: colorToCss(shadow.color), blur: shadow.blur, x: shadow.x, y: shadow.y,
+      })),
       fontSize: cs.fontSizePx,
       decoration: frag.decoration,
     };
@@ -1018,8 +1969,47 @@ export class PaintEngine {
     if ((window as any).__noText) return;
     const ctx = pctx.ctx;
     const el = frag.element;
-    const cs = el._computedStyle as ComputedStyle;
+    const cs = frag.style ?? el._computedStyle as ComputedStyle;
+    const inlineBox = frag.inlineDecoration;
+    if (inlineBox) {
+      const { x, y, width, height, radius, background, borders } = inlineBox;
+      if (width > 0 && height > 0) {
+        const hasBorder = borders.some(edge => edge.width > 0 && edge.style !== 'none');
+        ctx.save();
+        if (radius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+          ctx.beginPath();
+          roundedRectElliptical(ctx, x, y, width, height, radius);
+          ctx.clip();
+        }
+        if (!(window as any).__noBg && background.a > 0) {
+          ctx.fillStyle = colorToCss(background);
+          ctx.fillRect(x, y, width, height);
+        }
+        if (!(window as any).__noBorders && hasBorder) {
+          const [top, right, bottom, left] = borders;
+          for (const [edge, ex, ey, ew, eh] of [
+            [top, x, y, width, top.width],
+            [right, x + width - right.width, y, right.width, height],
+            [bottom, x, y + height - bottom.width, width, bottom.width],
+            [left, x, y, left.width, height],
+          ] as Array<[typeof top, number, number, number, number]>) {
+            if (edge.width <= 0 || edge.style === 'none') continue;
+            ctx.fillStyle = colorToCss(edge.color);
+            ctx.fillRect(ex, ey, ew, eh);
+          }
+        }
+        ctx.restore();
+      }
+    }
     const info = this.textPaintInfo(cs, frag);
+    const tabularDigits = cs.get('font-variant-numeric')?.includes('tabular-nums') && /\d/.test(frag.text);
+    const drawText = () => {
+      if (tabularDigits) this.fillTextWithTabularDigits(ctx, frag.text, frag.x, frag.y, {
+        family: frag.font, size: info.fontSize, weight: cs.fontWeight, style: cs.fontStyle,
+        letterSpacing: info.letterSpacing, fontVariantNumeric: cs.get('font-variant-numeric'),
+      });
+      else ctx.fillText(frag.text, frag.x, frag.y);
+    };
     // Sin save/restore por fragmento: solo se tocan font, fillStyle,
     // letterSpacing y shadow*, y todos se fijan o se restauran explícitamente.
     ctx.font = info.font;
@@ -1028,9 +2018,11 @@ export class PaintEngine {
       const first = info.bgImages[0];
       let fill: string | CanvasGradient | null = null;
       if (first.type === 'linear') {
-        fill = this.createLinearGradient(ctx, first as any, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2) as any;
+        fill = this.createLinearGradient(ctx, first as any, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2, cs) as any;
       } else if (first.type === 'radial') {
-        fill = this.createRadialGradient(ctx, first as any, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2) as any;
+        fill = this.createRadialGradient(ctx, first as any, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2, cs) as any;
+      } else if (first.type === 'conic') {
+        fill = this.createConicGradient(ctx, first, frag.x, frag.y - info.fontSize, frag.width, info.fontSize * 1.2) as any;
       } else {
         const img = this.imageResolver((first as any).url);
         if (img && img.complete) fill = info.fill;
@@ -1039,42 +2031,120 @@ export class PaintEngine {
     } else {
       ctx.fillStyle = info.fill;
     }
-    if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
+    if (!tabularDigits && info.letterSpacing !== null && 'letterSpacing' in ctx) {
       (ctx as any).letterSpacing = `${info.letterSpacing}px`;
     }
-    ctx.fillText(frag.text, frag.x, frag.y);
-    if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
-      (ctx as any).letterSpacing = '0px';
-    }
-    // decoraciones
-    if (info.decoration && info.decoration !== 'none') {
-      const fm = fontMetrics({ family: frag.font, size: info.fontSize, weight: cs.fontWeight, style: cs.fontStyle, letterSpacing: info.letterSpacing });
-      const deco = info.decoration;
-      const startY = frag.y;
-      if (deco.includes('underline')) {
-        ctx.fillStyle = info.fill;
-        ctx.fillRect(frag.x, startY + fm.descent - 1, frag.width, Math.max(1, info.fontSize / 16));
-      }
-      if (deco.includes('line-through')) {
-        ctx.fillStyle = info.fill;
-        ctx.fillRect(frag.x, startY - info.fontSize * 0.28, frag.width, Math.max(1, info.fontSize / 16));
-      }
-    }
-    // text-shadow
-    if (info.hasShadow) {
-      ctx.shadowColor = info.shadowColor;
-      ctx.shadowBlur = info.shadowBlur;
-      ctx.shadowOffsetX = info.shadowX;
-      ctx.shadowOffsetY = info.shadowY;
-      ctx.fillStyle = info.fill;
-      ctx.fillText(frag.text, frag.x, frag.y);
-      // el estado de sombra SÍ persiste en el contexto: deshacerlo aquí
+    if (tabularDigits && 'letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
+    // CSS paints shadows behind the glyphs. The first listed shadow is on top
+    // of later shadows, so paint the list back-to-front, then the text itself.
+    for (let i = info.shadows.length - 1; i >= 0; i--) {
+      const shadow = info.shadows[i];
+      ctx.shadowColor = shadow.color;
+      ctx.shadowBlur = shadow.blur;
+      ctx.shadowOffsetX = shadow.x;
+      ctx.shadowOffsetY = shadow.y;
+      drawText();
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
     }
+    drawText();
+    if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
+      (ctx as any).letterSpacing = '0px';
+    }
+    // Cada decoración conserva el estilo del elemento que la originó; un
+    // descendiente puede cambiar el color del texto sin recolorear la línea
+    // propagada desde su ancestro.
+    const decorationSources = frag.decorationSources ?? (info.decoration !== 'none' ? [cs] : []);
+    for (const source of decorationSources) {
+      const lines = source.textDecorationLine.split(/\s+/).filter(line => line && line !== 'none');
+      if (!lines.length) continue;
+      const size = source.fontSizePx;
+      const metrics = fontMetrics({
+        family: source.fontFamilyList.join(', ') || frag.font,
+        size,
+        weight: source.fontWeight,
+        style: source.fontStyle,
+        letterSpacing: source.letterSpacingPx,
+      });
+      const colorValue = source.get('text-decoration-color');
+      const color = colorValue === 'currentColor' ? source.color : parseColor(colorValue) ?? source.color;
+      const thicknessValue = source.get('text-decoration-thickness');
+      const decorationThickness = this.decorationLength(thicknessValue, source, size, true) ?? Math.max(1, size / 16);
+      const offsetValue = source.get('text-underline-offset');
+      const underlineOffset = offsetValue === 'auto' ? 0 : this.decorationLength(offsetValue, source, size, false) ?? 0;
+      const stroke = (y: number, style: string) => {
+        if (style === 'double' && decorationThickness >= 3) {
+          const width = Math.max(1, decorationThickness / 3);
+          ctx.save(); ctx.strokeStyle = colorToCss(color); ctx.lineWidth = width; ctx.lineCap = 'butt';
+          ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(frag.x, y - decorationThickness / 3); ctx.lineTo(frag.x + frag.width, y - decorationThickness / 3); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(frag.x, y + decorationThickness / 3); ctx.lineTo(frag.x + frag.width, y + decorationThickness / 3); ctx.stroke();
+          ctx.restore();
+          return;
+        }
+        ctx.save(); ctx.strokeStyle = colorToCss(color); ctx.lineWidth = decorationThickness; ctx.lineCap = 'butt';
+        if (style === 'dotted') { ctx.lineCap = 'round'; ctx.setLineDash([0, Math.max(2, decorationThickness * 2)]); }
+        else if (style === 'dashed') ctx.setLineDash([decorationThickness * 3, decorationThickness * 2]);
+        else ctx.setLineDash([]);
+        ctx.beginPath();
+        if (style === 'wavy') {
+          const amplitude = Math.max(1, decorationThickness);
+          const wavelength = Math.max(4, decorationThickness * 4);
+          ctx.moveTo(frag.x, y);
+          for (let x = frag.x + 1; x < frag.x + frag.width; x += 2) {
+            ctx.lineTo(x, y + Math.sin((x - frag.x) * Math.PI * 2 / wavelength) * amplitude);
+          }
+        } else {
+          ctx.moveTo(frag.x, y); ctx.lineTo(frag.x + frag.width, y);
+        }
+        ctx.stroke(); ctx.restore();
+      };
+      const style = source.get('text-decoration-style');
+      for (const line of lines) {
+        if (line === 'underline') stroke(frag.y + Math.max(1, metrics.descent - 1) + underlineOffset, style);
+        else if (line === 'overline') stroke(frag.y - metrics.ascent + decorationThickness / 2, style);
+        else if (line === 'line-through') stroke(frag.y - size * 0.28, style);
+      }
+    }
     this.stats.runs++;
+  }
+
+  private decorationLength(value: string, style: ComputedStyle, fontSize: number, nonNegative: boolean): number | null {
+    const node = parseLengthValue(value);
+    if (!node || !['length', 'percent', 'calc', 'number'].includes(node.type)) return null;
+    const resolved = resolveLength(node, {
+      fontSize,
+      rootFontSize: style.rootFontSizeRef ?? 16,
+      viewportW: style.viewportRef?.width ?? 1280,
+      viewportH: style.viewportRef?.height ?? 800,
+      containerW: fontSize,
+      containerH: fontSize,
+      queryContainerW: style.queryContainerSizes?.width,
+      queryContainerH: style.queryContainerSizes?.height,
+      queryContainerI: style.queryContainerSizes?.inline,
+      queryContainerB: style.queryContainerSizes?.block,
+    });
+    return resolved === null || nonNegative && resolved < 0 ? null : resolved;
+  }
+
+  /** Canvas no expone font-variant-numeric; emula tnum igualando los avances de dígitos. */
+  private fillTextWithTabularDigits(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, style: FontStyle) {
+    if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
+    const digitWidth = tabularDigitAdvance(style);
+    const letterSpacing = style.letterSpacing ?? 0;
+    let cursor = x;
+    const chars = Array.from(text);
+    for (let index = 0; index < chars.length; index++) {
+      const char = chars[index];
+      const naturalWidth = ctx.measureText(char).width;
+      const isDigit = /^[0-9]$/.test(char);
+      const advance = isDigit ? digitWidth : naturalWidth;
+      ctx.fillText(char, cursor + (isDigit ? (advance - naturalWidth) / 2 : 0), y);
+      cursor += advance + letterSpacing;
+    }
+    if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
   }
 
   // -----------------------------------------------------------------------
@@ -1086,10 +2156,9 @@ export class PaintEngine {
     if (!el._svgTree && el.children.length === 0) return;
     ctx.save();
     // clip con radios
-    const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);
-    if (rtl > 0 || rtr > 0 || rbr > 0 || rbl > 0) {
+    if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
       ctx.beginPath();
-      roundedRectFull(ctx, box.x, box.y, box.width, box.height, rtl, rtr, rbr, rbl);
+      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
       ctx.clip();
     }
     renderSvgElement(el, ctx, box.contentX, box.contentY, box.contentW, box.contentH);
@@ -1104,12 +2173,19 @@ export class PaintEngine {
    * reutiliza mientras no cambien tamaño, dpr ni documento. Se sella con
    * `_svgVersion` para invalidar al recargar el documento.
    */
-  private svgRaster(el: any, svgDoc: Element, w: number, h: number, dpr: number): HTMLCanvasElement | null {
+  private svgRaster(
+    el: any,
+    svgDoc: Element,
+    w: number,
+    h: number,
+    dpr: number,
+    nativeImage?: HTMLImageElement,
+  ): HTMLCanvasElement | null {
     if (w <= 0 || h <= 0 || w > 6000 || h > 6000) return null;
     const pw = Math.max(1, Math.round(w * dpr));
     const ph = Math.max(1, Math.round(h * dpr));
     const ver = el._svgVersion ?? 0;
-    const key = `${el.uid ?? 0}|${pw}x${ph}|${ver}`;
+    const key = `${el.uid ?? 0}|${pw}x${ph}|${ver}|${nativeImage ? 'native' : 'engine'}`;
     const hit = this.svgRasterCache.get(key);
     if (hit && hit.w === pw && hit.h === ph) return hit.canvas;
     const canvas = document.createElement('canvas');
@@ -1118,8 +2194,11 @@ export class PaintEngine {
     const c = canvas.getContext('2d');
     if (!c) return null;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // viewBox del SVG → caja destino (mismo criterio que renderSvgElement)
-    renderSvgElement(svgDoc, c, 0, 0, w, h);
+    if (nativeImage) c.drawImage(nativeImage, 0, 0, w, h);
+    else {
+      // viewBox del SVG → caja destino (mismo criterio que renderSvgElement)
+      renderSvgElement(svgDoc, c, 0, 0, w, h);
+    }
     this.svgRasterCache.set(key, { canvas, w: pw, h: ph });
     if (this.svgRasterCache.size > 24) {
       const first = this.svgRasterCache.keys().next().value;
@@ -1130,58 +2209,203 @@ export class PaintEngine {
 
   paintImage(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
+    ctx.imageSmoothingEnabled = !/^(?:pixelated|crisp-edges)$/.test(box.style.get('image-rendering'));
     const el = box.element;
     // SVG externo
     const svgDoc = (el as any)._svgDocument as Element | null;
     if (svgDoc) {
-      ctx.save();
-      const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);
-      if (rtl > 0 || rtr > 0 || rbr > 0 || rbl > 0) {
+      const nativeImage = el._loadedImage as HTMLImageElement | null;
+      const nativeSize = svgNaturalSize(svgDoc);
+      const nativeTarget = objectFitRect(box, nativeSize.width, nativeSize.height, pctx.opts);
+      const fit = box.style.get('object-fit') || 'fill';
+      const preserveAspectRatio = (svgDoc.getAttribute('preserveAspectRatio') || 'xMidYMid meet').toLowerCase();
+      const targetRatio = nativeTarget.width > 0 && nativeTarget.height > 0
+        ? nativeTarget.width / nativeTarget.height
+        : nativeSize.width / nativeSize.height;
+      const nativeDrawPreservesSvgRatio = fit !== 'fill' || preserveAspectRatio.includes('none') ||
+        Math.abs(targetRatio - nativeSize.width / nativeSize.height) < 0.001;
+      if (nativeImage?.complete && nativeImage.naturalWidth > 0 && nativeDrawPreservesSvgRatio) {
+        // El navegador ya rasterizó este recurso SVG como imagen. Reutilizarlo
+        // conserva el pintado SVG nativo (texto, gradientes, dash y clipping)
+        // cuando la caja destino no contradice preserveAspectRatio.
+        ctx.save();
+        if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+          ctx.beginPath();
+          roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+          ctx.clip();
+        }
         ctx.beginPath();
-        roundedRectFull(ctx, box.x, box.y, box.width, box.height, rtl, rtr, rbr, rbl);
+        ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH);
+        ctx.clip();
+        const raster = this.svgRaster(
+          el, svgDoc, nativeTarget.width, nativeTarget.height, pctx.opts.dpr, nativeImage,
+        );
+        if (raster) ctx.drawImage(raster, nativeTarget.x, nativeTarget.y, nativeTarget.width, nativeTarget.height);
+        else ctx.drawImage(nativeImage, nativeTarget.x, nativeTarget.y, nativeTarget.width, nativeTarget.height);
+        ctx.restore();
+        return;
+      }
+      ctx.save();
+      if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+        ctx.beginPath();
+        roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
         ctx.clip();
       }
-      // rasterizar una vez y componer: el SVG no cambia entre frames
-      const raster = this.svgRaster(el, svgDoc, box.contentW, box.contentH, pctx.opts.dpr);
+      // El contenido reemplazado se limita a la caja de contenido. Esto es
+      // necesario cuando `cover` dibuja la imagen más grande que su elemento.
+      ctx.beginPath();
+      ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH);
+      ctx.clip();
+      const natural = svgNaturalSize(svgDoc);
+      const target = objectFitRect(box, natural.width, natural.height, pctx.opts);
+      // Rasterizar una vez y componer; las dimensiones incluyen el ajuste
+      // cover/contain para conservar la proporción intrínseca del SVG.
+      const raster = this.svgRaster(el, svgDoc, target.width, target.height, pctx.opts.dpr);
       if (raster) {
-        ctx.drawImage(raster, box.contentX, box.contentY, box.contentW, box.contentH);
+        ctx.drawImage(raster, target.x, target.y, target.width, target.height);
       } else {
-        renderSvgElement(svgDoc, ctx, box.contentX, box.contentY, box.contentW, box.contentH);
+        renderSvgElement(svgDoc, ctx, target.x, target.y, target.width, target.height);
       }
       ctx.restore();
       return;
     }
     const img = el._loadedImage as HTMLImageElement | null;
     if (!img || !img.complete || img.naturalWidth === 0) return;
-    const fit = box.style.get('object-fit') || 'fill';
     const iw = img.naturalWidth, ih = img.naturalHeight;
-    const cw = box.contentW, ch = box.contentH;
-    let dx = box.contentX, dy = box.contentY, dw = cw, dh = ch;
-    if (fit === 'cover' || fit === 'contain' || fit === 'scale-down') {
-      const scaleCover = Math.max(cw / iw, ch / ih);
-      const scaleContain = Math.min(cw / iw, ch / ih);
-      let scale = fit === 'cover' ? scaleCover : scaleContain;
-      if (fit === 'scale-down') scale = Math.min(1, scaleContain);
-      dw = iw * scale;
-      dh = ih * scale;
-      dx += (cw - dw) / 2;
-      dy += (ch - dh) / 2;
-    }
+    const target = objectFitRect(box, iw, ih, pctx.opts);
     ctx.save();
-    const [rtl, rtr, rbr, rbl] = box.borderRadius.map(c => c[0]);
-    if (rtl > 0 || rtr > 0 || rbr > 0 || rbl > 0) {
+    if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
       ctx.beginPath();
-      roundedRectFull(ctx, box.x, box.y, box.width, box.height, rtl, rtr, rbr, rbl);
+      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
       ctx.clip();
     }
-    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.beginPath();
+    ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH);
+    ctx.clip();
+    ctx.drawImage(img, target.x, target.y, target.width, target.height);
+    ctx.restore();
+  }
+
+  /** Pinta el póster y los controles visibles de un <video controls>. */
+  private paintVideo(box: Box, pctx: PaintCtx) {
+    const ctx = pctx.ctx;
+    const el = box.element as any;
+    const x = box.contentX, y = box.contentY;
+    const w = box.contentW, h = box.contentH;
+    if (w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    const poster = el._posterImage as HTMLImageElement | null;
+    if (poster?.complete && poster.naturalWidth > 0) {
+      const target = objectFitRect(box, poster.naturalWidth, poster.naturalHeight, pctx.opts);
+      ctx.drawImage(poster, target.x, target.y, target.width, target.height);
+    } else if (el.hasAttribute('poster') && el._posterFailed) {
+      // Chromium's unloaded poster state uses a pale player surface and a
+      // rotating buffer indicator. Keep the captured frame legible when the
+      // poster request itself fails or the media remains in preload="none".
+      const bg = ctx.createLinearGradient(0, y, 0, y + h);
+      bg.addColorStop(0, '#fff');
+      bg.addColorStop(0.72, '#f0f0f0');
+      bg.addColorStop(1, '#d5d5d5');
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(25,25,25,0.9)';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(x + w * 0.52, y + h * 0.48, Math.min(w, h) * 0.22, -1.5, 3.55);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x, y, w, h);
+    }
+    if (el.hasAttribute('controls')) {
+      const scale = Math.min(1, Math.max(0.7, w / 260));
+      const gradient = ctx.createLinearGradient(0, y + h * 0.58, 0, y + h);
+      gradient.addColorStop(0, 'rgba(0,0,0,0)');
+      gradient.addColorStop(0.38, 'rgba(0,0,0,0.28)');
+      gradient.addColorStop(1, 'rgba(0,0,0,0.82)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x, y + h * 0.58, w, h * 0.42);
+
+      // Chromium's unstarted player exposes play, timestamp, volume,
+      // fullscreen, overflow and the scrubber even with preload="none".
+      const rowY = y + h - 41 * scale;
+      const playX = x + 20 * scale;
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.beginPath();
+      ctx.moveTo(playX - 4 * scale, rowY - 8 * scale);
+      ctx.lineTo(playX + 8 * scale, rowY);
+      ctx.lineTo(playX - 4 * scale, rowY + 8 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = `${12 * scale}px Arial, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.fillText('0:00', x + 47 * scale, rowY);
+
+      const speakerX = x + w * 0.52;
+      ctx.beginPath();
+      ctx.moveTo(speakerX - 8 * scale, rowY - 4 * scale);
+      ctx.lineTo(speakerX - 3 * scale, rowY - 4 * scale);
+      ctx.lineTo(speakerX + 3 * scale, rowY - 9 * scale);
+      ctx.lineTo(speakerX + 3 * scale, rowY + 9 * scale);
+      ctx.lineTo(speakerX - 3 * scale, rowY + 4 * scale);
+      ctx.lineTo(speakerX - 8 * scale, rowY + 4 * scale);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath();
+      ctx.arc(speakerX + 3 * scale, rowY, 7 * scale, -0.85, 0.85);
+      ctx.stroke();
+
+      const fullX = x + w - 49 * scale;
+      ctx.lineWidth = 2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(fullX - 6 * scale, rowY - 7 * scale); ctx.lineTo(fullX - 1 * scale, rowY - 7 * scale);
+      ctx.moveTo(fullX - 6 * scale, rowY - 7 * scale); ctx.lineTo(fullX - 6 * scale, rowY - 2 * scale);
+      ctx.moveTo(fullX + 6 * scale, rowY - 7 * scale); ctx.lineTo(fullX + 1 * scale, rowY - 7 * scale);
+      ctx.moveTo(fullX + 6 * scale, rowY - 7 * scale); ctx.lineTo(fullX + 6 * scale, rowY - 2 * scale);
+      ctx.moveTo(fullX - 6 * scale, rowY + 7 * scale); ctx.lineTo(fullX - 1 * scale, rowY + 7 * scale);
+      ctx.moveTo(fullX - 6 * scale, rowY + 7 * scale); ctx.lineTo(fullX - 6 * scale, rowY + 2 * scale);
+      ctx.moveTo(fullX + 6 * scale, rowY + 7 * scale); ctx.lineTo(fullX + 1 * scale, rowY + 7 * scale);
+      ctx.moveTo(fullX + 6 * scale, rowY + 7 * scale); ctx.lineTo(fullX + 6 * scale, rowY + 2 * scale);
+      ctx.stroke();
+
+      const menuX = x + w - 20 * scale;
+      for (const dy of [-5, 0, 5]) {
+        ctx.beginPath();
+        ctx.arc(menuX, rowY + dy * scale, 1.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const trackX = x + 16 * scale;
+      const trackY = y + h - 17 * scale;
+      ctx.fillStyle = 'rgba(255,255,255,0.56)';
+      ctx.fillRect(trackX, trackY, Math.max(0, w - 32 * scale), 3 * scale);
+    }
     ctx.restore();
   }
 
   private paintScrollbarFor(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
     const scroll = box.scroll!;
-    const barW = 10;
+    const widthMode = box.style.get('scrollbar-width') || 'auto';
+    if (widthMode === 'none') return;
+    const customColors = splitWhitespaceTopLevel(box.style.get('scrollbar-color') || 'auto');
+    const hasCustomColors = customColors.length === 2;
+    const resolveScrollbarColor = (raw: string): Color | null =>
+      raw.toLowerCase() === 'currentcolor' ? box.style.color : parseColor(raw);
+    const thumbColor = hasCustomColors ? resolveScrollbarColor(customColors[0]) : null;
+    const trackColor = hasCustomColors ? resolveScrollbarColor(customColors[1]) : null;
+    // The normal track remains overlay and transparent. `thin` narrows the
+    // painted thumb; a custom color also paints the track per CSS Scrollbars.
+    const inset = widthMode === 'thin' ? 7 : 10;
+    const thumbSize = widthMode === 'thin' ? 4 : 7;
     // vertical
     if (scroll.enabledY && scroll.contentH > box.contentH + 1) {
       const maxScroll = scroll.contentH - box.contentH;
@@ -1191,8 +2415,16 @@ export class PaintEngine {
       const thumbH = Math.max(30, trackH * box.contentH / scroll.contentH);
       const thumbY = trackTop + (scrollY / maxScroll) * (trackH - thumbH);
       ctx.save();
-      ctx.fillStyle = 'rgba(121, 121, 121, 0.4)';
-      roundRectPath(ctx, box.x + box.width - barW - 1, thumbY, barW - 3, thumbH, 3);
+      const trackX = box.x + box.width - inset - 1;
+      if (trackColor) {
+        ctx.fillStyle = colorToCss(trackColor);
+        ctx.beginPath();
+        roundRectPath(ctx, trackX, trackTop, thumbSize, trackH, thumbSize / 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = thumbColor ? colorToCss(thumbColor) : 'rgba(121, 121, 121, 0.4)';
+      ctx.beginPath();
+      roundRectPath(ctx, trackX, thumbY, thumbSize, thumbH, thumbSize / 2);
       ctx.fill();
       ctx.restore();
     }
@@ -1205,8 +2437,16 @@ export class PaintEngine {
       const thumbW = Math.max(30, trackW * box.contentW / scroll.contentW);
       const thumbX = trackLeft + (scrollX / maxScroll) * (trackW - thumbW);
       ctx.save();
-      ctx.fillStyle = 'rgba(121, 121, 121, 0.4)';
-      roundRectPath(ctx, thumbX, box.y + box.height - barW - 1, thumbW, barW - 3, 3);
+      const trackY = box.y + box.height - inset - 1;
+      if (trackColor) {
+        ctx.fillStyle = colorToCss(trackColor);
+        ctx.beginPath();
+        roundRectPath(ctx, trackLeft, trackY, trackW, thumbSize, thumbSize / 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = thumbColor ? colorToCss(thumbColor) : 'rgba(121, 121, 121, 0.4)';
+      ctx.beginPath();
+      roundRectPath(ctx, thumbX, trackY, thumbW, thumbSize, thumbSize / 2);
       ctx.fill();
       ctx.restore();
     }
@@ -1220,8 +2460,116 @@ interface PaintCtx {
   scrollX: number;
   scrollY: number;
   transformStack: Matrix2D[];
+  filterFrames: Array<{ inherited: string; own: string; composed: string }>;
   skipHtmlBodyBg: boolean;
   runCollector: PaintedRun[];
+}
+
+function objectFitRect(
+  box: Box,
+  naturalWidth: number,
+  naturalHeight: number,
+  opts: PaintOptions,
+): { x: number; y: number; width: number; height: number } {
+  const cw = Math.max(0, box.contentW), ch = Math.max(0, box.contentH);
+  const fit = box.style.get('object-fit') || 'fill';
+  let width = cw, height = ch;
+  if (naturalWidth > 0 && naturalHeight > 0) {
+    if (fit === 'none') {
+      width = naturalWidth; height = naturalHeight;
+    } else if (fit === 'cover' || fit === 'contain' || fit === 'scale-down') {
+      const cover = Math.max(cw / naturalWidth, ch / naturalHeight);
+      const contain = Math.min(cw / naturalWidth, ch / naturalHeight);
+      const scale = fit === 'cover' ? cover : fit === 'scale-down' ? Math.min(1, contain) : contain;
+      width = naturalWidth * scale;
+      height = naturalHeight * scale;
+    }
+  }
+  const freeX = cw - width, freeY = ch - height;
+  const [posX, posY] = objectPosition(box.style.get('object-position') || '50% 50%');
+  return {
+    x: box.contentX + objectPositionOffset(posX, freeX, 'x', box.style, opts),
+    y: box.contentY + objectPositionOffset(posY, freeY, 'y', box.style, opts),
+    width, height,
+  };
+}
+
+function objectPosition(value: string): [string, string] {
+  const tokens = value.match(/(?:calc|clamp|min|max)\([^)]*\)|[^\s]+/gi) ?? [];
+  if (tokens.length === 0) return ['50%', '50%'];
+  const axisOfEdge = (token: string): 'x' | 'y' | null => {
+    const keyword = token.toLowerCase();
+    return keyword === 'left' || keyword === 'right' ? 'x'
+      : keyword === 'top' || keyword === 'bottom' ? 'y' : null;
+  };
+  const isOffset = (token: string) => parseLengthValue(token) !== null;
+  const edgePair = (edgeIndex: number, offsetIndex: number) => {
+    const axis = axisOfEdge(tokens[edgeIndex]);
+    return axis && isOffset(tokens[offsetIndex])
+      ? { axis, value: `${tokens[edgeIndex].toLowerCase()} ${tokens[offsetIndex]}` }
+      : null;
+  };
+  if (tokens.length === 3) {
+    // Unlike background-position, Chromium's object-position grammar rejects
+    // three-value edge-offset syntax. Ignore invalid declarations at paint time.
+    return ['50%', '50%'];
+  }
+  if (tokens.length === 4) {
+    const firstPair = edgePair(0, 1);
+    const secondPair = edgePair(2, 3);
+    if (firstPair && secondPair && firstPair.axis !== secondPair.axis) {
+      return firstPair.axis === 'x'
+        ? [firstPair.value, secondPair.value]
+        : [secondPair.value, firstPair.value];
+    }
+    return [tokens[0].toLowerCase(), tokens[1].toLowerCase()];
+  }
+  if (tokens.length === 1) {
+    const token = tokens[0].toLowerCase();
+    return ['top', 'bottom'].includes(token) ? ['50%', token] : [token, '50%'];
+  }
+  let x = tokens[0] ?? '50%';
+  let y = tokens[1] ?? '50%';
+  if (['top', 'bottom'].includes(x.toLowerCase()) && !['top', 'bottom'].includes(y.toLowerCase())) {
+    [x, y] = [y, x];
+  }
+  return [x.toLowerCase(), y.toLowerCase()];
+}
+
+function objectPositionOffset(
+  value: string,
+  freeSpace: number,
+  axis: 'x' | 'y',
+  style: ComputedStyle,
+  opts: PaintOptions,
+): number {
+  if (value === 'center') return freeSpace / 2;
+  if (value === 'left' || value === 'top') return 0;
+  if (value === 'right' || value === 'bottom') return freeSpace;
+  const edgeOffset = value.match(/^(left|right|top|bottom)\s+(.+)$/);
+  try {
+    const node = parseLengthValue(edgeOffset?.[2] ?? value);
+    if (!node) return freeSpace / 2;
+    // Object-position percentages are relative to the free space between the
+    // object and its content box, including negative space for `cover`.
+    const offset = node.type === 'percent'
+      ? freeSpace * node.num / 100
+      : resolveLength(node, {
+        fontSize: style.fontSizePx,
+        rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportW: opts.viewportWidth,
+        viewportH: opts.viewportHeight,
+        containerW: freeSpace,
+        containerH: freeSpace,
+        queryContainerW: style.queryContainerSizes?.width,
+        queryContainerH: style.queryContainerSizes?.height,
+        queryContainerI: style.queryContainerSizes?.inline,
+        queryContainerB: style.queryContainerSizes?.block,
+      }, axis) ?? 0;
+    return edgeOffset && /^(right|bottom)$/.test(edgeOffset[1]) ? freeSpace - offset : offset;
+  } catch {
+    return freeSpace / 2;
+  }
 }
 
 function parseLengthSafe(v: string, cs: ComputedStyle): number {
@@ -1230,7 +2578,11 @@ function parseLengthSafe(v: string, cs: ComputedStyle): number {
     if (!node) return 0;
     const px = resolveLength(node, {
       fontSize: cs.fontSizePx, rootFontSize: cs.rootFontSizeRef ?? 16,
-      viewportW: 1440, viewportH: 900, containerW: 0, containerH: 0,
+      viewportW: cs.viewportRef?.width ?? 1440, viewportH: cs.viewportRef?.height ?? 900, containerW: 0, containerH: 0,
+      queryContainerW: cs.queryContainerSizes?.width,
+      queryContainerH: cs.queryContainerSizes?.height,
+      queryContainerI: cs.queryContainerSizes?.inline,
+      queryContainerB: cs.queryContainerSizes?.block,
     }, 'x');
     return px ?? 0;
   } catch {
@@ -1238,25 +2590,72 @@ function parseLengthSafe(v: string, cs: ComputedStyle): number {
   }
 }
 
-function roundedRectFull(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, rtl: number, rtr: number, rbr: number, rbl: number) {
-  // clamp de radios (regla CSS)
-  const total = rtl + rtr;
-  if (total > w) { const f = w / total; rtl *= f; rtr *= f; }
-  const total2 = rbr + rbl;
-  if (total2 > w) { const f = w / total2; rbr *= f; rbl *= f; }
-  const total3 = rtl + rbl;
-  if (total3 > h) { const f = h / total3; rtl *= f; rbl *= f; }
-  const total4 = rtr + rbr;
-  if (total4 > h) { const f = h / total4; rtr *= f; rbr *= f; }
-  ctx.moveTo(x + rtl, y);
-  ctx.lineTo(x + w - rtr, y);
-  if (rtr > 0) ctx.arcTo(x + w, y, x + w, y + rtr, rtr);
-  ctx.lineTo(x + w, y + h - rbr);
-  if (rbr > 0) ctx.arcTo(x + w, y + h, x + w - rbr, y + h, rbr);
-  ctx.lineTo(x + rbl, y + h);
-  if (rbl > 0) ctx.arcTo(x, y + h, x, y + h - rbl, rbl);
-  ctx.lineTo(x, y + rtl);
-  if (rtl > 0) ctx.arcTo(x, y, x + rtl, y, rtl);
+function outlineWidthPixels(raw: string, cs: ComputedStyle): number {
+  const value = raw.trim().toLowerCase();
+  const width = value === 'thin' ? 1 : value === 'medium' ? 3 : value === 'thick' ? 5 : parseLengthSafe(value, cs);
+  return Number.isFinite(width) ? Math.max(0, width) : 0;
+}
+
+function outlinePaintOutset(cs: ComputedStyle): number {
+  const style = cs.get('outline-style') || 'none';
+  if (style === 'none') return 0;
+  const width = outlineWidthPixels(cs.get('outline-width') || 'medium', cs);
+  const offset = parseLengthSafe(cs.get('outline-offset') || '0px', cs);
+  return Math.max(0, offset + width / 2);
+}
+
+function normalizedCornerRadii(sourceRadii: Array<[number, number]>, w: number, h: number):
+  [[number, number], [number, number], [number, number], [number, number]] {
+  const radii = [0, 1, 2, 3].map(index => {
+    const [rx = 0, ry = 0] = sourceRadii[index] ?? [0, 0];
+    return Math.max(0, rx) && Math.max(0, ry)
+      ? [Math.max(0, rx), Math.max(0, ry)] as [number, number]
+      : [0, 0] as [number, number];
+  }) as [[number, number], [number, number], [number, number], [number, number]];
+  const factor = Math.min(1,
+    w / Math.max(0.001, radii[0][0] + radii[1][0]),
+    w / Math.max(0.001, radii[3][0] + radii[2][0]),
+    h / Math.max(0.001, radii[0][1] + radii[3][1]),
+    h / Math.max(0.001, radii[1][1] + radii[2][1]));
+  if (factor < 1) {
+    for (const radius of radii) { radius[0] *= factor; radius[1] *= factor; }
+  }
+  return radii;
+}
+
+function insetCornerRadii(sourceRadii: Array<[number, number]>, left: number, top: number, right: number, bottom: number):
+  [[number, number], [number, number], [number, number], [number, number]] {
+  return sourceRadii.slice(0, 4).map(([rx, ry], corner) => {
+    const insetX = corner === 0 || corner === 3 ? left : right;
+    const insetY = corner === 0 || corner === 1 ? top : bottom;
+    return [Math.max(0, rx - insetX), Math.max(0, ry - insetY)] as [number, number];
+  }) as [[number, number], [number, number], [number, number], [number, number]];
+}
+
+function offsetCornerRadii(sourceRadii: Array<[number, number]>, amount: number):
+  [[number, number], [number, number], [number, number], [number, number]] {
+  return sourceRadii.slice(0, 4).map(([rx, ry]) => [Math.max(0, rx + amount), Math.max(0, ry + amount)] as [number, number]) as
+    [[number, number], [number, number], [number, number], [number, number]];
+}
+
+function roundedRectElliptical(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number,
+  sourceRadii: Array<[number, number]>) {
+  const radii = normalizedCornerRadii(sourceRadii, w, h);
+  const [tl, tr, br, bl] = radii;
+  const k = 0.5522847498307936;
+  ctx.moveTo(x + tl[0], y);
+  ctx.lineTo(x + w - tr[0], y);
+  if (tr[0] && tr[1]) ctx.bezierCurveTo(x + w - tr[0] + tr[0] * k, y, x + w, y + tr[1] - tr[1] * k, x + w, y + tr[1]);
+  else ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h - br[1]);
+  if (br[0] && br[1]) ctx.bezierCurveTo(x + w, y + h - br[1] + br[1] * k, x + w - br[0] + br[0] * k, y + h, x + w - br[0], y + h);
+  else ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + bl[0], y + h);
+  if (bl[0] && bl[1]) ctx.bezierCurveTo(x + bl[0] - bl[0] * k, y + h, x, y + h - bl[1] + bl[1] * k, x, y + h - bl[1]);
+  else ctx.lineTo(x, y + h);
+  ctx.lineTo(x, y + tl[1]);
+  if (tl[0] && tl[1]) ctx.bezierCurveTo(x, y + tl[1] - tl[1] * k, x + tl[0] - tl[0] * k, y, x + tl[0], y);
+  else ctx.lineTo(x, y);
   ctx.closePath();
 }
 

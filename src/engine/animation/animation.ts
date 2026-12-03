@@ -317,8 +317,12 @@ export class AnimationEngine {
     }
     // transform
     if (prop === 'transform') {
-      const m1 = parseTransform(from) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-      const m2 = parseTransform(to) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      const resolveTransformLength = (raw: string) => {
+        const node = parseLengthValue(raw);
+        return node?.type === 'length' ? this.resolveLen(node, el, 'transform') : null;
+      };
+      const m1 = parseTransform(from, 0, 0, resolveTransformLength) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      const m2 = parseTransform(to, 0, 0, resolveTransformLength) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
       const m = interpolateMatrix(m1, m2, t);
       return `matrix(${round(m.a)}, ${round(m.b)}, ${round(m.c)}, ${round(m.d)}, ${round(m.e)}, ${round(m.f)})`;
     }
@@ -364,6 +368,10 @@ export class AnimationEngine {
       viewportW: viewport.width, viewportH: viewport.height,
       containerW: prop === 'width' || prop === 'left' || prop === 'right' || prop.startsWith('margin') || prop.startsWith('padding') ? (cs ? viewport.width : 0) : 0,
       containerH: 0,
+      queryContainerW: cs?.queryContainerSizes?.width,
+      queryContainerH: cs?.queryContainerSizes?.height,
+      queryContainerI: cs?.queryContainerSizes?.inline,
+      queryContainerB: cs?.queryContainerSizes?.block,
     };
     return resolveLength(node, ctx);
   }

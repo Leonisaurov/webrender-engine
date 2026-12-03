@@ -30,6 +30,12 @@ const results = await page.evaluate(async () => {
     const p = window.__auroraParse('<div class="a"><p>Hola</p></div>');
     return p.body.children[0].tagName === 'div' && p.body.children[0].children[0].tagName === 'p';
   });
+  test('parser: distingue modo estándar y quirks según DOCTYPE', () => {
+    const standards = window.__auroraParse('<!doctype html><p>moderno</p>');
+    const quirks = window.__auroraParse('<p>heredado</p>');
+    return standards.compatMode === 'CSS1Compat' && standards.doctype?.name === 'html'
+      && quirks.compatMode === 'BackCompat' && quirks.doctype === null;
+  });
   test('parser: elementos vacíos', () => {
     const p = window.__auroraParse('<div><img src="x"><br><hr></div>');
     const div = p.body.children[0];
@@ -101,6 +107,33 @@ const results = await page.evaluate(async () => {
     el.appendChild(E.document.createTextNode('ABC'));
     return el.textContent === 'ABC';
   });
+  test('dom: parentElement funciona en nodos de texto y comentario', () => {
+    const el = E.document.createElement('div');
+    const text = E.document.createTextNode('x');
+    const comment = E.document.createComment('y');
+    el.append(text, comment);
+    return text.parentElement === el && comment.parentElement === el && el.parentElement === null;
+  });
+  test('dom: cambiar datos de texto invalida layout sin recascada', () => {
+    const text = E.document.getElementById('serverClock')?.firstChild;
+    if (!text) return false;
+    E.flushLayout(); E.dirtyStyle = false; E.dirtyLayout = false;
+    const original = text.data;
+    text.data = original + '!';
+    const textFlags = [E.dirtyStyle, E.dirtyLayout];
+    text.data = original;
+    E.flushLayout();
+    return textFlags[0] === false && textFlags[1] === true;
+  });
+  test('dom: mutar el contenido de un comentario no invalida render', () => {
+    const comment = E.document.createComment('antes');
+    E.document.body.appendChild(comment); E.flushLayout();
+    E.dirtyStyle = false; E.dirtyLayout = false;
+    comment.data = 'después';
+    const flags = [E.dirtyStyle, E.dirtyLayout];
+    comment.remove(); E.flushLayout();
+    return flags[0] === false && flags[1] === false;
+  });
 
   // ------------------------------------------------------------------
   // CSS
@@ -108,6 +141,13 @@ const results = await page.evaluate(async () => {
   test('css: parseo de selectores complejos', () => {
     const el = E.document.querySelector('.nav-item.has-dropdown .dropdown-trigger');
     return !!el;
+  });
+  test('css: @media acepta paréntesis sin espacio', () => {
+    const sheet = window.__auroraParseCSS('@media(min-width:640px){.probe{float:right;width:238px}}');
+    const rule = sheet.rules.find((item) => item.selectorText === '.probe');
+    return rule?.media?.kind === 'feature' &&
+      rule.media.feature.name === 'min-width' && rule.media.feature.value === '640px' &&
+      rule.declarations.some((decl) => decl.prop === 'float' && decl.value === 'right');
   });
   test('css: especificidad (id > clase)', () => {
     const el = E.document.querySelector('.brand-name');
@@ -117,6 +157,506 @@ const results = await page.evaluate(async () => {
     const hero = E.document.querySelector('.hero-title');
     const color = hero._computedStyle.get('color');
     return color.startsWith('rgb');
+  });
+  test('css: orden de declaraciones y border shorthand', () => {
+    const button = E.document.querySelector('.tab-btn');
+    const style = button?._computedStyle;
+    const border = button?._primaryBox?.borders?.[2]?.width;
+    return style?.get('border-bottom-width') === '2px' &&
+      style?.get('border-bottom-style') === 'solid' && approx(border ?? 0, 2, 0.1)
+      ? true
+      : { ok: false, info: `computed=${style?.get('border-bottom-width')} ${style?.get('border-bottom-style')}; caja=${border}` };
+  });
+  test('css: background shorthand conserva rgba() con espacios', () => {
+    const probe = E.document.createElement('div');
+    probe.setAttribute('style', 'background: rgba(255, 255, 255, 0.92)');
+    E.document.body.appendChild(probe);
+    E.invalidate('style'); E.flushLayout();
+    const color = probe._computedStyle.backgroundColor;
+    E.document.body.removeChild(probe);
+    E.invalidate('dom'); E.flushLayout();
+    return approx(color.r, 255, 1) && approx(color.g, 255, 1) && approx(color.b, 255, 1) && approx(color.a, 0.92, 0.01)
+      ? true
+      : { ok: false, info: `rgba recibido ${JSON.stringify(color)}` };
+  });
+  test('css: border shorthand conserva rgba() con espacios', () => {
+    const probe = E.document.createElement('div');
+    probe.setAttribute('style', 'width:10px;height:10px;border:1px solid rgba(94, 234, 212, 0.4)');
+    E.document.body.appendChild(probe);
+    E.invalidate('style'); E.flushLayout();
+    const edge = probe._primaryBox?.borders?.[0];
+    const color = edge?.color;
+    E.document.body.removeChild(probe);
+    E.invalidate('dom'); E.flushLayout();
+    return edge?.width === 1 && edge?.style === 'solid' && color &&
+      approx(color.r, 94, 0.1) && approx(color.g, 234, 0.1) &&
+      approx(color.b, 212, 0.1) && approx(color.a, 0.4, 0.01)
+      ? true
+      : { ok: false, info: `borde recibido ${JSON.stringify(edge)}` };
+  });
+  test('css: HSL y espacios Lab convierten al color esperado', () => {
+    const values = [
+      'hsl(0 100% 50%)',
+      'oklab(0.627955 0.224863 0.125846)',
+      'oklch(0.627955 0.257683 29.2339deg)',
+      'lab(54.2917 80.8125 69.8851)',
+    ];
+    const colors = values.map(value => {
+      const probe = E.document.createElement('div');
+      probe.setAttribute('style', `background-color:${value}`);
+      E.document.body.appendChild(probe);
+      E.invalidate('style'); E.flushLayout();
+      const c = probe._computedStyle.backgroundColor;
+      probe.remove(); E.invalidate('dom'); E.flushLayout();
+      return [c.r, c.g, c.b, c.a];
+    });
+    const valid = colors.every(([r, g, b, a]) => r >= 250 && g <= 5 && b <= 5 && a === 1);
+    return valid ? true : { ok: false, info: JSON.stringify(colors) };
+  });
+  test('css: color-mix mezcla srgb, oklab, hsl, alfa y pesos', () => {
+    const values = [
+      'color-mix(in srgb, red 25%, blue 75%)',
+      'color-mix(in oklab, red, blue)',
+      'color-mix(in hsl, red, blue)',
+      'color-mix(in srgb, transparent, red)',
+      'color-mix(in srgb, color-mix(in srgb, red, blue), white)',
+    ];
+    const colors = values.map(value => {
+      const probe = E.document.createElement('div');
+      probe.setAttribute('style', `background-color:${value}`);
+      E.document.body.appendChild(probe);
+      E.invalidate('style'); E.flushLayout();
+      const c = probe._computedStyle.backgroundColor;
+      probe.remove(); E.invalidate('dom'); E.flushLayout();
+      return [c.r, c.g, c.b, c.a];
+    });
+    const valid = approx(colors[0][0], 64, 1) && approx(colors[0][2], 191, 1) &&
+      approx(colors[1][0], 140, 3) && approx(colors[1][1], 83, 3) && approx(colors[1][2], 162, 3) &&
+      colors[2][0] >= 250 && colors[2][1] <= 2 && colors[2][2] >= 250 &&
+      colors[3][0] >= 250 && colors[3][1] <= 2 && colors[3][2] <= 2 && approx(colors[3][3], 0.5, 0.01) &&
+      colors[4].every(Number.isFinite);
+    return valid ? true : { ok: false, info: JSON.stringify(colors) };
+  });
+  test('css/API: getComputedStyle refleja el ancho usado del borde fraccionario', () => {
+    const values = JSON.parse(E.scriptRuntime.evalScript(`JSON.stringify((() => {
+      const style = getComputedStyle(document.querySelector('.price-card .btn'));
+      return [style.borderTopWidth, style.getPropertyValue('border-top-width'), style.borderWidth, style.getPropertyValue('border-width')];
+    })())`));
+    return values[0] === '1px' && values[1] === '1px' && values[2] === '1px 1px 1px 1px' && values[3] === values[2]
+      ? true
+      : { ok: false, info: JSON.stringify(values) };
+  });
+  test('layout: abspos auto se estira entre top y bottom', () => {
+    const host = E.document.createElement('div');
+    const child = E.document.createElement('div');
+    host.style.cssText = 'position:relative;width:220px;height:300px';
+    child.style.cssText = 'position:absolute;top:10px;right:0;bottom:20px;left:0;padding:10px;border:2px solid';
+    host.appendChild(child);
+    E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const box = child._primaryBox;
+    const correct = box && approx(box.height, 270) && approx(box.contentH, 246);
+    host.remove();
+    E.invalidate('dom'); E.flushLayout();
+    return correct ? true : { ok: false, info: `border/content=${box?.height}/${box?.contentH}` };
+  });
+  test('layout/API: display:none borra cajas obsoletas y getBoundingClientRect devuelve cero', () => {
+    const panel = E.document.getElementById('tab-tools');
+    if (!panel) return { ok: false, info: 'no se encontró el panel oculto' };
+    panel.style.setProperty('display', 'block');
+    E.invalidate('style'); E.flushLayout();
+    const hadVisibleBox = !!panel._primaryBox && panel._primaryBox.width > 0 && panel._primaryBox.height > 0;
+    panel.style.setProperty('display', 'none');
+    E.invalidate('style'); E.flushLayout();
+    const rect = JSON.parse(E.scriptRuntime.evalScript('JSON.stringify(document.getElementById("tab-tools").getBoundingClientRect())'));
+    const cleared = !panel._primaryBox;
+    panel.style.removeProperty('display');
+    E.invalidate('style'); E.flushLayout();
+    return hadVisibleBox && cleared && rect.width === 0 && rect.height === 0
+      ? true
+      : { ok: false, info: `visible=${hadVisibleBox}, boxCleared=${cleared}, rect=${rect.width}x${rect.height}` };
+  });
+  test('layout: span absoluto con inset 0 se estira en ambos ejes', () => {
+    const host = E.document.createElement('div');
+    const overlay = E.document.createElement('span');
+    host.style.cssText = 'position:relative;width:220px;height:140px';
+    overlay.style.cssText = 'position:absolute;inset:0;background:#f00;mask-image:linear-gradient(90deg,transparent,black)';
+    host.appendChild(overlay);
+    E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const box = overlay._primaryBox;
+    const correct = box && approx(box.width, 220, 0.1) && approx(box.height, 140, 0.1);
+    host.remove();
+    E.invalidate('dom'); E.flushLayout();
+    return correct ? true : { ok: false, info: `caja ${box?.width}x${box?.height}; display=${box?.display}` };
+  });
+  test('layout: la cuadrícula del hero ocupa su contenedor', () => {
+    const grid = E.document.querySelector('.hero-grid');
+    const backdrop = grid?.parentElement?._primaryBox;
+    const box = grid?._primaryBox;
+    return box && backdrop && approx(box.width, backdrop.paddingBoxW, 0.1)
+      ? true
+      : { ok: false, info: `ancho cuadrícula=${box?.width}; ancho contenedor=${backdrop?.paddingBoxW}` };
+  });
+  test('layout: insets horizontales porcentuales usan el ancho del containing block', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:relative;width:200px;height:100px;padding:10px');
+    const left = E.document.createElement('div');
+    left.setAttribute('style', 'position:absolute;left:50%;top:0;width:20px;height:10px');
+    const right = E.document.createElement('div');
+    right.setAttribute('style', 'position:absolute;right:25%;top:0;width:20px;height:10px');
+    host.appendChild(left); host.appendChild(right); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const cb = host._primaryBox;
+    const leftExpected = cb.paddingBoxX + cb.paddingBoxW * 0.5;
+    const rightExpected = cb.paddingBoxX + cb.paddingBoxW * 0.75 - right._primaryBox.width;
+    const valid = approx(left._primaryBox.x, leftExpected, 0.5) && approx(right._primaryBox.x, rightExpected, 0.5);
+    const info = `left=${left._primaryBox.x.toFixed(1)}/${leftExpected.toFixed(1)}, right=${right._primaryBox.x.toFixed(1)}/${rightExpected.toFixed(1)}`;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return valid ? true : { ok: false, info };
+  });
+  test('layout: inset right ancla al border-box de un absoluto auto con padding', () => {
+    const host = E.document.createElement('div');
+    const badge = E.document.createElement('span');
+    host.setAttribute('style', 'position:relative;width:200px;height:80px;padding:12px;border:4px solid');
+    badge.setAttribute('style', 'position:absolute;right:10px;top:0;padding:8px 12px;border:1px solid;white-space:nowrap;font:14px/1 Arial');
+    badge.textContent = 'Badge de prueba';
+    host.appendChild(badge); E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout();
+    const parent = host._primaryBox, child = badge._primaryBox;
+    const expectedRight = parent.paddingBoxX + parent.paddingBoxW - 10;
+    const actualRight = (child?.x ?? 0) + (child?.width ?? 0);
+    const error = Math.abs(actualRight - expectedRight);
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return error <= 0.5
+      ? true
+      : { ok: false, info: `borde derecho=${actualRight.toFixed(1)}px, esperado=${expectedRight.toFixed(1)}px, error=${error.toFixed(1)}px` };
+  });
+  test('layout: pseudo-elementos absolutos usan el containing block de su dueño', () => {
+    const contactRows = E.document.querySelectorAll('.contact-points li').map(owner => {
+      const box = owner._primaryBox;
+      const pseudo = owner._pseudoBefore?._primaryBox;
+      return !!box && !!pseudo &&
+        approx(pseudo.x, box.paddingBoxX, 0.5) &&
+        approx(pseudo.y, box.paddingBoxY + 8.8, 0.5) &&
+        pseudo.y > 1000;
+    });
+    const priceRows = E.document.querySelectorAll('.price-features li').map(owner => {
+      const box = owner._primaryBox;
+      const pseudo = owner._pseudoBefore?._primaryBox;
+      return !!box && !!pseudo &&
+        approx(pseudo.x, box.paddingBoxX + 3.2, 0.5) &&
+        approx(pseudo.y, box.contentY, 0.5) &&
+        pseudo.y > 1000;
+    });
+    return contactRows.length === 3 && contactRows.every(Boolean) &&
+      priceRows.length > 3 && priceRows.every(Boolean)
+      ? true
+      : { ok: false, info: `contacto=${contactRows.filter(Boolean).length}/${contactRows.length}; precios=${priceRows.filter(Boolean).length}/${priceRows.length}` };
+  });
+  test('layout: ribbon centrado resuelve translateX(-50%) con su propio ancho', () => {
+    const card = E.document.querySelector('.price-featured')?._primaryBox;
+    const ribbon = E.document.querySelector('.price-ribbon')?._primaryBox;
+    if (!card || !ribbon?.transform) return { ok: false, info: 'falta caja o transform de price-ribbon' };
+    const expected = card.paddingBoxX + card.paddingBoxW / 2 - ribbon.width / 2;
+    const expectedY = card.paddingBoxY - 13;
+    const paintedLeft = ribbon.x + ribbon.transform.e;
+    return approx(paintedLeft, expected, 1) && approx(ribbon.y, expectedY, 1)
+      ? true
+      : { ok: false, info: `borde pintado=${paintedLeft.toFixed(1)}px/${expected.toFixed(1)}px; y=${ribbon.y.toFixed(1)}px/${expectedY.toFixed(1)}px; translateX=${ribbon.transform.e.toFixed(1)}px` };
+  });
+  test('layout: inline-block auto se ajusta al contenido y evita un salto extra', () => {
+    const toggle = E.document.querySelector('.billing-toggle')?._primaryBox;
+    const button = E.document.querySelectorAll('.billing-btn')[1]?._primaryBox;
+    const badge = E.document.querySelector('.save-badge')?._primaryBox;
+    return toggle && button && badge && badge.width < 60 && button.lineInfos.length === 1 && toggle.height < 50
+      ? true
+      : { ok: false, info: `badge=${badge?.width?.toFixed(1)}px, botón=${button?.width?.toFixed(1)}x${button?.height?.toFixed(1)}px/${button?.lineInfos?.length} líneas, toggle=${toggle?.height?.toFixed(1)}px` };
+  });
+  test('layout: el margen inferior final cuenta dentro de un padre con padding', () => {
+    const host = E.document.createElement('div');
+    const child = E.document.createElement('div');
+    host.style.cssText = 'width:200px;padding:10px';
+    child.style.cssText = 'height:20px;margin-bottom:15px';
+    host.appendChild(child); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const height = host._primaryBox?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(height, 55, 1) ? true : { ok: false, info: `altura=${height.toFixed(1)}px (esperado 55px)` };
+  });
+  test('layout: margen inferior se propaga por wrappers sin barrera', () => {
+    const host = E.document.createElement('section');
+    const wrapper = E.document.createElement('div');
+    const child = E.document.createElement('div');
+    host.setAttribute('style', 'padding-bottom:10px;width:200px');
+    child.setAttribute('style', 'height:20px;margin-bottom:15px');
+    wrapper.appendChild(child); host.appendChild(wrapper); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const height = host._primaryBox?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(height, 45, 1) ? true : { ok: false, info: `altura=${height.toFixed(1)}px (esperado 45px)` };
+  });
+  test('layout: inline vacío no interrumpe el colapso entre bloques', () => {
+    const host = E.document.createElement('div');
+    const first = E.document.createElement('div');
+    const empty = E.document.createElement('span');
+    const last = E.document.createElement('div');
+    host.style.cssText = 'width:200px;margin:0;padding:0;border:0';
+    first.style.cssText = 'height:20px;margin:0 0 20px';
+    last.style.cssText = 'height:20px;margin:16px 0 0';
+    host.append(first, empty, last); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const gap = (last._primaryBox?.y ?? 0) - ((first._primaryBox?.y ?? 0) + (first._primaryBox?.height ?? 0));
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(gap, 20, 0.5)
+      ? true
+      : { ok: false, info: `espacio entre bloques=${gap.toFixed(2)}px; esperado 20px por colapso de márgenes` };
+  });
+  test('layout: clear mueve el bloque bajo el margen inferior del float', () => {
+    const host = E.document.createElement('div');
+    const floated = E.document.createElement('div');
+    const cleared = E.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-2000px;top:0;width:200px;margin:0;padding:0;border:0';
+    floated.style.cssText = 'float:left;width:50px;height:40px;margin:0';
+    cleared.style.cssText = 'clear:both;height:10px;margin:0';
+    host.append(floated, cleared); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const gap = (cleared._primaryBox?.y ?? 0) - ((floated._primaryBox?.y ?? 0) + (floated._primaryBox?.height ?? 0));
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(gap, 0, 0.5)
+      ? true
+      : { ok: false, info: `distancia float→clear=${gap.toFixed(2)}px; esperado 0px` };
+  });
+  test('layout: cajas de bloque incluyen márgenes en x sin desplazar dos veces el contenido', () => {
+    const host = E.document.createElement('section');
+    host.setAttribute('style', 'width:300px;padding:0;border:0');
+    const fixed = E.document.createElement('div');
+    fixed.setAttribute('style', 'width:100px;height:10px;margin-left:20px');
+    const fill = E.document.createElement('div');
+    fill.setAttribute('style', 'height:10px;margin-left:20px;margin-right:30px');
+    const centered = E.document.createElement('div');
+    centered.setAttribute('style', 'width:100px;height:10px;margin-left:auto;margin-right:auto');
+    host.append(fixed, fill, centered); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const origin = host._primaryBox?.contentX ?? 0;
+    const fixedBox = fixed._primaryBox, fillBox = fill._primaryBox, centeredBox = centered._primaryBox;
+    const ok = fixedBox && fillBox && centeredBox &&
+      approx(fixedBox.x, origin + 20, 0.5) && approx(fixedBox.contentX, fixedBox.x, 0.5) &&
+      approx(fillBox.x, origin + 20, 0.5) && approx(fillBox.width, 250, 0.5) &&
+      approx(centeredBox.x, origin + 100, 0.5);
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return ok ? true : { ok: false, info: `x fijo=${fixedBox?.x}, fill=${fillBox?.x}/${fillBox?.width}, centrado=${centeredBox?.x}, origen=${origin}` };
+  });
+  test('layout: espacio antes de un hijo absoluto no crea una línea vacía', () => {
+    const item = E.document.createElement('li');
+    const button = E.document.createElement('button');
+    const overlay = E.document.createElement('div');
+    item.setAttribute('style', 'list-style:none');
+    button.setAttribute('style', 'display:inline-flex;align-items:center;padding:8px;font-size:15px');
+    button.textContent = 'Menú';
+    overlay.setAttribute('style', 'position:absolute;width:10px;height:10px');
+    item.append(button, E.document.createTextNode(' '), overlay);
+    E.document.body.appendChild(item); E.invalidate('style'); E.flushLayout();
+    const lines = item._primaryBox?.lineInfos?.length ?? 0;
+    const height = item._primaryBox?.height ?? 0;
+    item.remove(); E.invalidate('dom'); E.flushLayout();
+    return lines === 1 && height < 40
+      ? true
+      : { ok: false, info: `líneas=${lines}, altura=${height.toFixed(1)}px` };
+  });
+  test('layout: el margen ya aplicado no desplaza dos veces el contenido', () => {
+    const probe = E.document.createElement('div');
+    probe.setAttribute('style', 'width:240px;margin-top:15px;padding-top:10px;line-height:20px');
+    probe.textContent = 'Texto después del margen';
+    E.document.body.appendChild(probe);
+    E.invalidate('style'); E.flushLayout();
+    const box = probe._primaryBox;
+    const lineY = box?.lineInfos?.[0]?.y ?? NaN;
+    const expectedY = (box?.y ?? 0) + (box?.paddingTop ?? 0);
+    probe.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(lineY, expectedY, 0.2)
+      ? true
+      : { ok: false, info: `línea=${lineY}, borde+padding=${expectedY}` };
+  });
+  test('layout: los items flex y grid contienen el margen final de sus hijos', () => {
+    const heights = [];
+    const nestedHeights = [];
+    for (const display of ['flex', 'grid']) {
+      const outer = E.document.createElement('div');
+      const item = E.document.createElement('div');
+      const paragraph = E.document.createElement('p');
+      outer.setAttribute('style', `display:${display};width:220px;${display === 'grid' ? 'grid-template-columns:1fr;' : ''}`);
+      item.setAttribute('style', 'font-size:16px;line-height:20px');
+      paragraph.setAttribute('style', 'margin:0 0 16px;line-height:20px');
+      paragraph.textContent = 'contenido';
+      item.appendChild(paragraph); outer.appendChild(item); E.document.body.appendChild(outer);
+      E.invalidate('style'); E.flushLayout();
+      heights.push(item._primaryBox?.height ?? 0);
+      outer.remove(); E.invalidate('dom'); E.flushLayout();
+
+      const nestedOuter = E.document.createElement('div');
+      const nestedItem = E.document.createElement('div');
+      const list = E.document.createElement('ul');
+      nestedOuter.setAttribute('style', `display:${display};width:220px;${display === 'grid' ? 'grid-template-columns:1fr;' : ''}`);
+      nestedItem.setAttribute('style', 'line-height:20px');
+      list.setAttribute('style', 'margin:0;padding:0;list-style:none');
+      for (let i = 0; i < 4; i++) {
+        const li = E.document.createElement('li');
+        li.setAttribute('style', 'line-height:20px;margin-bottom:8px');
+        li.textContent = `línea ${i}`; list.appendChild(li);
+      }
+      nestedItem.appendChild(list); nestedOuter.appendChild(nestedItem); E.document.body.appendChild(nestedOuter);
+      E.invalidate('style'); E.flushLayout();
+      nestedHeights.push(nestedItem._primaryBox?.height ?? 0);
+      nestedOuter.remove(); E.invalidate('dom'); E.flushLayout();
+    }
+    return heights.every(height => approx(height, 36, 0.5)) && nestedHeights.every(height => approx(height, 112, 0.5))
+      ? true
+      : { ok: false, info: `alturas flex/grid=${heights.map(h => h.toFixed(1)).join('/')}; con ul anidada=${nestedHeights.map(h => h.toFixed(1)).join('/')}` };
+  });
+  test('layout: enlace de footer respeta el strut de su li', () => {
+    const item = E.document.querySelector('.footer-col li');
+    const height = item?._primaryBox?.height ?? 0;
+    return approx(height, 25.6, 1)
+      ? true
+      : { ok: false, info: `alto del li=${height.toFixed(1)}px (esperado 25.6px)` };
+  });
+  test('layout: el fondo del héroe llena su bloque posicionado', () => {
+    const hero = E.document.querySelector('.hero')?._primaryBox;
+    const bg = E.document.querySelector('.hero-bg')?._primaryBox;
+    return hero && bg && approx(bg.height, hero.contentH, 1);
+  });
+  test('layout: línea de textarea inline conserva el descendente del strut', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const field = E.document.querySelector('.contact-form .form-field:nth-of-type(4)');
+    const textarea = E.document.getElementById('fMessage')?._primaryBox;
+    const error = field?.querySelector('.form-error')?._primaryBox;
+    const gap = textarea && error ? error.y - (textarea.y + textarea.height) : NaN;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return Number.isFinite(gap) && approx(gap, 12.4, 1)
+      ? true
+      : { ok: false, info: `espacio textarea→error=${Number.isFinite(gap) ? gap.toFixed(2) : 'n/a'}px; esperado≈12.4px` };
+  });
+  test('layout: superíndices mantienen el strut y expanden la línea como Chromium', () => {
+    const probe = E.document.createElement('div');
+    probe.setAttribute('style', 'font-size:16px;line-height:normal;width:200px');
+    probe.innerHTML = '<sup>citation</sup>';
+    E.document.body.appendChild(probe);
+    E.invalidate('style'); E.flushLayout();
+    const supSize = probe.querySelector('sup')?._computedStyle?.fontSizePx ?? 0;
+    const lineHeight = probe._primaryBox?.lineInfos[0]?.height ?? 0;
+    probe.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(supSize, 13.333, 0.05) && approx(lineHeight, 22.33, 1)
+      ? true
+      : { ok: false, info: `sup=${supSize.toFixed(2)}px; línea=${lineHeight.toFixed(2)}px; esperado 13.33px/22.33px` };
+  });
+  test('layout: un bloque con solo espacios colapsables no crea una línea', () => {
+    const probe = E.document.createElement('p');
+    probe.appendChild(E.document.createTextNode('\n  \n'));
+    E.document.body.appendChild(probe);
+    E.invalidate('style'); E.flushLayout();
+    const height = probe._primaryBox?.height ?? -1;
+    const lines = probe._primaryBox?.lineInfos?.length ?? -1;
+    probe.remove(); E.invalidate('dom'); E.flushLayout();
+    return height === 0 && lines === 0
+      ? true
+      : { ok: false, info: `altura=${height.toFixed(1)}px, líneas=${lines}; esperado 0/0` };
+  });
+  test('layout: word-spacing cambia solo el espacio entre palabras', () => {
+    const plain = E.document.createElement('div');
+    const spaced = E.document.createElement('div');
+    plain.setAttribute('style', 'font-size:16px;line-height:normal;white-space:nowrap');
+    spaced.setAttribute('style', 'font-size:16px;line-height:normal;white-space:nowrap;word-spacing:8px');
+    plain.textContent = 'a b'; spaced.textContent = 'a b';
+    E.document.body.appendChild(plain); E.document.body.appendChild(spaced);
+    E.invalidate('style'); E.flushLayout();
+    const difference = (spaced._primaryBox?.lineInfos[0]?.width ?? 0) - (plain._primaryBox?.lineInfos[0]?.width ?? 0);
+    plain.remove(); spaced.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(difference, 8, 0.2)
+      ? true
+      : { ok: false, info: `aumento=${difference.toFixed(2)}px; esperado 8px` };
+  });
+  test('layout: los floats se colocan al borde y estrechan el texto que sigue', () => {
+    const parent = E.document.createElement('div');
+    parent.setAttribute('style', 'width:200px;overflow:hidden;margin:0;padding:0;font:16px/20px serif');
+    const floated = E.document.createElement('div');
+    floated.setAttribute('style', 'float:right;width:60px;height:40px;margin:0;padding:0');
+    const text = E.document.createElement('div');
+    text.textContent = 'texto largo que debe envolver alrededor de la caja flotante y seguir debajo del float';
+    parent.appendChild(floated); parent.appendChild(text); E.document.body.appendChild(parent);
+    E.invalidate('style'); E.flushLayout();
+    const pb = parent._primaryBox, fb = floated._primaryBox, tb = text._primaryBox;
+    const right = pb && fb ? pb.contentX + pb.contentW - (fb.x + fb.width) : Infinity;
+    const sameTop = !!fb && !!tb && Math.abs(fb.y - tb.y) < 0.5;
+    const narrowed = !!tb?.lineInfos[0] && tb.lineInfos[0].width <= 140.5;
+    const wraps = (tb?.lineInfos.length ?? 0) > 1;
+    parent.remove(); E.invalidate('dom'); E.flushLayout();
+    return sameTop && right <= 0.5 && narrowed && wraps
+      ? true
+      : { ok: false, info: `float↔bloque=${sameTop}; borde=${right.toFixed(1)}px; primera línea=${tb?.lineInfos[0]?.width.toFixed(1)}px; líneas=${tb?.lineInfos.length}` };
+  });
+  test('layout: textarea respeta rows y line-height normal', () => {
+    const textarea = E.document.getElementById('fMessage');
+    const height = textarea?._primaryBox?.height ?? 0;
+    const lineHeight = textarea?._computedStyle?.get('line-height');
+    return approx(height, 100.4, 2) && lineHeight === 'normal'
+      ? true
+      : { ok: false, info: `altura=${height.toFixed(1)}px line-height=${lineHeight}` };
+  });
+  test('layout: campos no añaden una línea por espacios finales', () => {
+    const fields = E.document.querySelectorAll('.form-row .form-field');
+    const heights = fields.map(field => field._primaryBox?.height ?? 0);
+    return heights.length === 2 && heights.every(height => approx(height, 87.2, 2))
+      ? true
+      : { ok: false, info: `alturas=${heights.map(height => height.toFixed(1)).join('/')}` };
+  });
+  test('layout: línea con solo imagen incluye el strut y su descendente', () => {
+    const host = E.document.createElement('div');
+    const image = E.document.createElement('img');
+    host.style.cssText = 'width:100px;font-size:16px;line-height:1.6';
+    image.style.cssText = 'display:inline-block;width:20px;height:20px';
+    host.appendChild(image); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const height = host._primaryBox?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return height > 25 && height < 30 ? true : { ok: false, info: `línea=${height.toFixed(1)}px` };
+  });
+  test('layout: imagen inline conserva el descendente antes del siguiente bloque', () => {
+    const host = E.document.createElement('div');
+    const image = E.document.createElement('img');
+    const paragraph = E.document.createElement('p');
+    host.style.cssText = 'position:fixed;left:-2000px;top:0;width:100px;font-size:16px;line-height:normal';
+    image.style.cssText = 'display:inline;width:20px;height:20px';
+    paragraph.style.cssText = 'height:10px;margin:0';
+    host.append(image, paragraph); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const lineHeight = host._primaryBox?.children?.[0]?.lineInfos?.[0]?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(lineHeight, 25, 1)
+      ? true
+      : { ok: false, info: `línea de imagen=${lineHeight.toFixed(1)}px; Chromium usa ≈25px` };
+  });
+  test('layout: celda tabular no añade descendente a una imagen antes de otra tabla', () => {
+    const outer = E.document.createElement('table');
+    const row = E.document.createElement('tr');
+    const cell = E.document.createElement('td');
+    const image = E.document.createElement('img');
+    const inner = E.document.createElement('table');
+    const innerRow = E.document.createElement('tr');
+    const innerCell = E.document.createElement('td');
+    outer.style.cssText = 'position:fixed;left:-2000px;top:0;border-spacing:0';
+    image.src = '/target-sites/assets/hn-s.gif';
+    image.style.cssText = 'display:inline;width:0;height:10px';
+    inner.style.cssText = 'width:100%;border-spacing:0';
+    innerCell.style.cssText = 'height:2px';
+    innerRow.appendChild(innerCell); inner.appendChild(innerRow);
+    cell.append(image, inner); row.appendChild(cell); outer.appendChild(row);
+    E.document.body.appendChild(outer); E.invalidate('style'); E.flushLayout();
+    const gap = (inner._primaryBox?.y ?? 0) - ((image._primaryBox?.y ?? 0) + (image._primaryBox?.height ?? 0));
+    outer.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(gap, 0, 1)
+      ? true
+      : { ok: false, info: `hueco imagen→tabla=${gap.toFixed(2)}px; esperado 0px en la celda` };
   });
   test('css: calc() y clamp()', () => {
     const title = E.document.querySelector('.hero-title');
@@ -138,9 +678,30 @@ const results = await page.evaluate(async () => {
     E.flushLayout();
     return burger !== 'none' && search === 'none';
   });
+  test('cache: media query invalida el ancho por contenido descendiente', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const toggle = E.document.querySelector('#themeToggle');
+    const label = E.document.querySelector('#themeLabel');
+    const width = toggle?._primaryBox?.width ?? 0;
+    const actions = E.document.querySelector('.header-actions')?._primaryBox;
+    const actionsWidth = actions?.width ?? 0;
+    const hidden = label?._computedStyle.get('display') === 'none';
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return hidden && approx(width, 37.6, 2) && approx(actionsWidth, 85.6, 3)
+      ? true
+      : { ok: false, info: `toggle ${width.toFixed(1)}px, acciones ${actionsWidth.toFixed(1)}px, etiqueta oculta=${hidden}` };
+  });
   test('css: pseudoelementos ::before/::after', () => {
     const feat = E.document.querySelector('.check-list li');
     return !!(feat?._pseudoBefore) || !!(E.document.querySelector('.price-features li')?._pseudoAfter);
+  });
+  test('css: escapes de cadenas en content', () => {
+    const el = E.document.createElement('span');
+    const decode = E.extractPseudoContent.bind(E);
+    return decode('"\\a0 · "', el) === '\u00a0· ' &&
+      decode('"\\41 B"', el) === 'AB' &&
+      decode('"\\110000"', el) === '\uFFFD';
   });
   test('css: box-sizing border-box', () => {
     const form = E.document.querySelector('.contact-form');
@@ -163,13 +724,524 @@ const results = await page.evaluate(async () => {
     const kids = grid.children;
     return kids.length >= 5 && Math.abs(kids[0].width - kids[1].width) < 3;
   });
+  test('layout: bordes fraccionarios usan el grosor entero de Chromium', () => {
+    const probe = E.document.createElement('input');
+    probe.style.cssText = 'position:fixed;left:-2000px;top:0;width:100px;height:10px;padding:0;border:1.5px solid;box-sizing:content-box';
+    E.document.body.appendChild(probe); E.invalidate('style'); E.flushLayout();
+    const box = probe._primaryBox;
+    const width = box?.width ?? 0, height = box?.height ?? 0, edge = box?.borders?.[0]?.width ?? 0;
+    probe.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(width, 102, 0.1) && approx(height, 12, 0.1) && approx(edge, 1, 0.1)
+      ? true
+      : { ok: false, info: `caja=${width.toFixed(1)}×${height.toFixed(1)}px; borde=${edge.toFixed(1)}px` };
+  });
+  test('layout: campos width porcentual no fuerzan el mínimo de columnas grid', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(1024, 768); E.flushLayout();
+    const row = E.document.querySelector('.contact-form .form-row');
+    const fields = row?.children ?? [];
+    const first = fields[0]?._primaryBox;
+    const second = fields[1]?._primaryBox;
+    const firstInput = fields[0]?.querySelector('input')?._primaryBox;
+    const secondInput = fields[1]?.querySelector('input')?._primaryBox;
+    const result = fields.length === 2 && first && second && firstInput && secondInput &&
+      approx(first.width, 220, 4) && approx(second.width, 220, 4) &&
+      approx(second.x - first.x, 236, 4) &&
+      approx(firstInput.width, first.width, 1) && approx(secondInput.width, second.width, 1);
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return result
+      ? true
+      : { ok: false, info: `campos=${first?.width?.toFixed(1)}/${second?.width?.toFixed(1)}px; Δx=${first && second ? (second.x - first.x).toFixed(1) : 'n/a'}px; inputs=${firstInput?.width?.toFixed(1)}/${secondInput?.width?.toFixed(1)}px` };
+  });
+  test('layout: max-content de grid fr incluye inputs de ancho porcentual', () => {
+    const grid = E.document.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;column-gap:16px';
+    for (let i = 0; i < 2; i++) {
+      const field = E.document.createElement('div');
+      const input = E.document.createElement('input');
+      input.style.cssText = 'width:100%;font-family:Arial;font-size:15.2px;padding:11.2px 14.4px;border:1.5px solid;box-sizing:border-box';
+      field.appendChild(input);
+      grid.appendChild(field);
+    }
+    E.document.body.appendChild(grid);
+    E.invalidate('style'); E.flushLayout();
+    const inputIntrinsic = E.layoutEngine.measureIntrinsicWidth(grid.children[0].firstChild);
+    const gridIntrinsic = E.layoutEngine.measureIntrinsicWidth(grid);
+    grid.remove(); E.invalidate('dom'); E.flushLayout();
+    return inputIntrinsic > 200 && gridIntrinsic > 450 && gridIntrinsic < 560
+      ? true
+      : { ok: false, info: `input=${inputIntrinsic.toFixed(1)}px, grid=${gridIntrinsic.toFixed(1)}px` };
+  });
+  test('layout: pistas grid fr respetan el mínimo automático y redistribuyen', () => {
+    const grid = E.document.createElement('div');
+    grid.style.cssText = 'display:grid;width:580px;grid-template-columns:2fr 1fr 1fr 1.6fr;gap:20px';
+    const cells = [0, 1, 2, 3].map(() => {
+      const cell = E.document.createElement('div');
+      cell.style.cssText = 'min-width:0;height:10px';
+      grid.appendChild(cell); return cell;
+    });
+    cells[3].setAttribute('style', 'min-width:300px;height:10px');
+    E.document.body.appendChild(grid); E.invalidate('style'); E.flushLayout();
+    const widths = cells.map(cell => cell._primaryBox?.width ?? 0);
+    grid.remove(); E.invalidate('dom'); E.flushLayout();
+    const expected = [110, 55, 55, 300];
+    return widths.every((width, i) => approx(width, expected[i], 1))
+      ? true
+      : { ok: false, info: `pistas=${widths.map(width => width.toFixed(1)).join('/')}; esperadas=110/55/55/300` };
+  });
   test('layout: flexbox reparte anchos (hero-cta)', () => {
     const box = E.document.querySelector('.hero-inner')._primaryBox;
     return box && box.width > 1000 && box.width < 1300;
   });
+  test('layout: flex:1 reparte el espacio por igual', () => {
+    const host = E.document.createElement('div');
+    host.style.cssText = 'display:flex;width:300px;height:30px';
+    const items = [0, 1, 2].map(() => {
+      const item = E.document.createElement('div');
+      item.style.cssText = 'flex:1;height:10px';
+      host.appendChild(item);
+      return item;
+    });
+    E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const widths = items.map(item => item._primaryBox?.width ?? 0);
+    host.remove();
+    E.invalidate('dom'); E.flushLayout();
+    return widths.every(width => approx(width, 100, 1))
+      ? true
+      : { ok: false, info: `anchos=${widths.map(width => width.toFixed(1)).join('/')}` };
+  });
+  test('layout: flex-grow aplica la altura principal resuelta', () => {
+    const host = E.document.createElement('div');
+    const first = E.document.createElement('div');
+    const grow = E.document.createElement('div');
+    const last = E.document.createElement('div');
+    host.style.cssText = 'display:flex;flex-direction:column;width:120px;height:200px';
+    first.style.cssText = 'height:30px';
+    grow.style.cssText = 'flex:1;min-height:0';
+    last.style.cssText = 'height:40px';
+    host.append(first, grow, last); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const actual = grow._primaryBox?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(actual, 130, 0.5)
+      ? true
+      : { ok: false, info: `altura flex-grow=${actual.toFixed(1)}px; esperada=130px` };
+  });
+  test('layout: inline-flex como hijo flex se blockifica y estira', () => {
+    const host = E.document.createElement('div');
+    const button = E.document.createElement('button');
+    host.style.cssText = 'display:flex;flex-direction:column;align-items:stretch;width:300px';
+    button.style.cssText = 'display:inline-flex;padding:8px';
+    button.textContent = 'Acción';
+    host.appendChild(button); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const hostWidth = host._primaryBox?.contentW ?? 0;
+    const buttonWidth = button._primaryBox?.width ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(buttonWidth, hostWidth, 0.5)
+      ? true
+      : { ok: false, info: `ancho botón=${buttonWidth.toFixed(1)}px; ancho disponible=${hostWidth.toFixed(1)}px` };
+  });
+  test('layout: un inline-flex con ancho explícito conserva su contribución intrínseca', () => {
+    const host = E.document.createElement('ul');
+    host.style.cssText = 'display:flex;width:140px;gap:8px;list-style:none;padding:0;margin:0';
+    const anchors = [0, 1].map(() => {
+      const li = E.document.createElement('li');
+      li.style.cssText = 'list-style:none';
+      const anchor = E.document.createElement('a');
+      anchor.style.cssText = 'display:inline-flex;width:34px;height:34px';
+      anchor.textContent = '◇';
+      li.appendChild(anchor); host.appendChild(li); return anchor;
+    });
+    E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout();
+    const boxes = anchors.map(anchor => anchor._primaryBox);
+    const widthOk = boxes.every(box => approx(box?.width ?? 0, 34, 0.5));
+    const gap = (boxes[1]?.x ?? 0) - ((boxes[0]?.x ?? 0) + (boxes[0]?.width ?? 0));
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return widthOk && approx(gap, 8, 0.5)
+      ? true
+      : { ok: false, info: `anchos=${boxes.map(box => box?.width?.toFixed(1)).join('/')}; gap=${gap.toFixed(1)}px` };
+  });
+  test('layout: input email usa sizing intrínseco cuando width es auto', () => {
+    const input = E.document.createElement('input');
+    input.type = 'email';
+    input.style.cssText = 'font:14.08px Arial;padding:8.8px 12.8px;border:1px solid;box-sizing:border-box';
+    E.document.body.appendChild(input); E.invalidate('style'); E.flushLayout();
+    const width = E.layoutEngine.measureIntrinsicWidth(input);
+    input.remove(); E.invalidate('dom'); E.flushLayout();
+    return width >= 190 && width <= 240
+      ? true
+      : { ok: false, info: `ancho intrínseco=${width.toFixed(1)}px; esperado entre 200 y 240px` };
+  });
+  test('layout: min-content de controles de cabecera no duplica padding ni pierde el icono', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(1024, 768); E.flushLayout();
+    const box = selector => E.document.querySelector(selector)?._primaryBox;
+    const search = box('.header-search'), toggle = box('.theme-toggle');
+    const cta = box('.header-cta'), actions = box('.header-actions');
+    const values = [search?.width ?? 0, toggle?.width ?? 0, cta?.width ?? 0, actions?.width ?? 0];
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return approx(values[0], 170, 1) && approx(values[1], 77.5, 2) &&
+      values[2] >= 87 && values[2] <= 100 && values[3] >= 350
+      ? true
+      : { ok: false, info: `búsqueda=${values[0].toFixed(1)}px, tema=${values[1].toFixed(1)}px, CTA=${values[2].toFixed(1)}px, acciones=${values[3].toFixed(1)}px` };
+  });
+  test('layout: align-items stretch iguala la altura de items con texto envuelto', () => {
+    const host = E.document.createElement('div');
+    const wrapped = E.document.createElement('div');
+    const short = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;display:flex;align-items:stretch;width:180px;gap:4px');
+    wrapped.setAttribute('style', 'width:60px;padding:4px;border:1px solid;box-sizing:border-box;font:14px/1.2 Arial');
+    short.setAttribute('style', 'width:90px;padding:4px;border:1px solid;box-sizing:border-box;font:14px/1.2 Arial');
+    wrapped.textContent = 'uno dos tres cuatro';
+    short.textContent = 'corto';
+    host.append(wrapped, short); E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout();
+    const wrappedBox = wrapped._primaryBox, shortBox = short._primaryBox;
+    const wrappedLines = wrappedBox?.lineInfos.length ?? 0;
+    const shortLines = shortBox?.lineInfos.length ?? 0;
+    const heightDelta = Math.abs((wrappedBox?.height ?? 0) - (shortBox?.height ?? 0));
+    const wrappedHeight = wrappedBox?.height ?? 0;
+    const shortHeight = shortBox?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return wrappedLines >= 2 && shortLines === 1 && heightDelta <= 0.5 && wrappedHeight > 30
+      ? true
+      : { ok: false, info: `líneas=${wrappedLines}/${shortLines}, altos=${wrappedHeight.toFixed(1)}/${shortHeight.toFixed(1)}, delta=${heightDelta.toFixed(1)}px` };
+  });
+  test('layout: input flex:1 ocupa el espacio restante junto al botón', () => {
+    const host = E.document.createElement('form');
+    const input = E.document.createElement('input');
+    const button = E.document.createElement('button');
+    host.style.cssText = 'display:flex;width:400px;gap:8px';
+    input.type = 'email'; input.style.cssText = 'flex:1;padding:8px;border:1px solid;box-sizing:border-box';
+    button.style.cssText = 'display:inline-flex;padding:8px'; button.textContent = 'Enviar';
+    host.append(input, button); E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout();
+    const available = (host._primaryBox?.contentW ?? 0) - (button._primaryBox?.width ?? 0) - 8;
+    const actual = input._primaryBox?.width ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(actual, available, 0.5)
+      ? true
+      : { ok: false, info: `campo=${actual.toFixed(1)}px; espacio restante=${available.toFixed(1)}px` };
+  });
+  test('flex: espacios colapsables en los bordes no ensanchan items de texto', () => {
+    const eyebrow = E.document.querySelector('.eyebrow');
+    const dropdown = E.document.querySelector('#productsDropdown .nav-link');
+    const eyebrowWidth = eyebrow?._primaryBox?.width ?? 0;
+    const dropdownWidth = dropdown?._primaryBox?.width ?? 0;
+    return approx(eyebrowWidth, 276.33, 0.5) && approx(dropdownWidth, 124, 0.5)
+      ? true
+      : { ok: false, info: `eyebrow=${eyebrowWidth.toFixed(2)}px, dropdown=${dropdownWidth.toFixed(2)}px` };
+  });
+  test('flex: el margen no se resta dos veces al tamaño automático del item', () => {
+    const host = E.document.createElement('div');
+    const item = E.document.createElement('div');
+    const child = E.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-2000px;top:0;display:flex;width:300px';
+    item.style.cssText = 'margin-left:8px';
+    child.style.cssText = 'width:100px;height:10px';
+    item.appendChild(child); host.appendChild(item); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const width = item._primaryBox?.width ?? 0;
+    const margin = item._primaryBox?.marginLeft ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(width, 100, 0.5) && approx(margin, 8, 0.1)
+      ? true
+      : { ok: false, info: `caja=${width.toFixed(1)}px, margen=${margin.toFixed(1)}px` };
+  });
+  test('layout: bordes fraccionarios usan el ancho CSS que calcula Chromium', () => {
+    const probe = E.document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:-2000px;top:0;box-sizing:content-box;width:20px;height:20px;border:1.5px solid';
+    E.document.body.appendChild(probe); E.invalidate('style'); E.flushLayout();
+    const box = probe._primaryBox;
+    const border = box?.borders[0].width ?? 0;
+    const width = box?.width ?? 0, height = box?.height ?? 0;
+    probe.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(border, 1, 0.01) && approx(width, 22, 0.1) && approx(height, 22, 0.1)
+      ? true
+      : { ok: false, info: `borde=${border}px, caja=${width}x${height}px` };
+  });
+  test('layout: tamaños flex incluyen padding y bordes en ambos box-sizing', () => {
+    const host = E.document.createElement('div');
+    const borderBox = E.document.createElement('div');
+    const contentBox = E.document.createElement('div');
+    const tail = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;display:flex;width:400px;gap:10px');
+    borderBox.setAttribute('style', 'flex:0 0 auto;width:100px;height:10px;padding:8px;border:2px solid;box-sizing:border-box');
+    contentBox.setAttribute('style', 'flex:0 0 auto;width:100px;height:10px;padding:10px;border:1px solid;box-sizing:content-box');
+    tail.setAttribute('style', 'flex:0 0 auto;width:50px;height:10px;box-sizing:border-box');
+    host.append(borderBox, contentBox, tail); E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout();
+    const first = borderBox._primaryBox, second = contentBox._primaryBox, third = tail._primaryBox;
+    const widthsOk = approx(first?.width ?? 0, 100, 0.5) && approx(second?.width ?? 0, 122, 0.5) && approx(third?.width ?? 0, 50, 0.5);
+    const gapsOk = approx((second?.x ?? 0) - ((first?.x ?? 0) + (first?.width ?? 0)), 10, 0.5) &&
+      approx((third?.x ?? 0) - ((second?.x ?? 0) + (second?.width ?? 0)), 10, 0.5);
+    const info = `anchos=${first?.width?.toFixed(1)}/${second?.width?.toFixed(1)}/${third?.width?.toFixed(1)}, gaps=${((second?.x ?? 0) - ((first?.x ?? 0) + (first?.width ?? 0))).toFixed(1)}/${((third?.x ?? 0) - ((second?.x ?? 0) + (second?.width ?? 0))).toFixed(1)}`;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return widthsOk && gapsOk ? true : { ok: false, info };
+  });
+  test('layout: tarjetas de radio comparten el ancho flex', () => {
+    const cards = E.document.querySelectorAll('.radio-card');
+    const widths = cards.map(card => card._primaryBox?.width ?? 0);
+    return widths.length === 3 && Math.max(...widths) - Math.min(...widths) < 2
+      ? true
+      : { ok: false, info: `anchos=${widths.map(width => width.toFixed(1)).join('/')}` };
+  });
+  test('layout: radio conserva su tamaño intrínseco', () => {
+    const radio = E.document.querySelector('.radio-card input[type="radio"]')?._primaryBox;
+    return radio && approx(radio.width, 13, 1) && approx(radio.height, 13, 1)
+      ? true
+      : { ok: false, info: `radio=${radio?.width?.toFixed(1)}×${radio?.height?.toFixed(1)}` };
+  });
+  test('eventos: pointer-events none deja pasar al descendiente que lo reactiva', () => {
+    const button = E.document.querySelector('#openModal');
+    const box = button?._primaryBox;
+    if (!button || !box) return { ok: false, info: 'no se encontró el botón de demo' };
+    const scroll = E.rootScroll;
+    const clientX = box.x + box.width / 2 - scroll.x;
+    const clientY = box.y + Math.min(box.height / 2, 20) - scroll.y;
+    const hit = E.input.hit({ clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y });
+    const correct = !!hit && (hit.element === button || button.contains(hit.element));
+    return correct ? true : { ok: false, info: `hit=${hit?.element?.tagName ?? 'none'}` };
+  });
+  test('layout: flex item permite encoger imagen con width porcentual', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(1024, 768); E.flushLayout();
+    const copy = E.document.querySelector('.hero-copy')?._primaryBox;
+    const visual = E.document.querySelector('.hero-visual')?._primaryBox;
+    const widths = [copy?.width ?? 0, visual?.width ?? 0];
+    const showcaseRow = E.document.querySelector('.showcase-row');
+    const showcaseCopy = showcaseRow?.querySelector('.showcase-copy')?._primaryBox;
+    const showcaseMedia = showcaseRow?.querySelector('.showcase-media')?._primaryBox;
+    const showcaseWidths = [showcaseCopy?.width ?? 0, showcaseMedia?.width ?? 0];
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return approx(widths[0], 464.9, 18) && approx(widths[1], 429.2, 18) &&
+      approx(showcaseWidths[0], 408.3, 6) && approx(showcaseWidths[1], 479.4, 6)
+      ? true
+      : { ok: false, info: `hero ${widths.map(w => w.toFixed(1)).join('/')}; showcase ${showcaseWidths.map(w => w.toFixed(1)).join('/')}` };
+  });
+  test('layout: fit-content en columnas y min-content de flex-wrap', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(768, 1024); E.flushLayout();
+    const media = E.document.querySelector('.showcase-media')?._primaryBox;
+    const mediaWidth = media?.width ?? 0;
+    E.setViewport(375, 812); E.flushLayout();
+    const heroCopyWidth = E.document.querySelector('.hero-copy')?._primaryBox?.width ?? 0;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return approx(mediaWidth, 519.25, 7) && approx(heroCopyWidth, 345, 2)
+      ? true
+      : { ok: false, info: `media=${mediaWidth.toFixed(1)}, hero móvil=${heroCopyWidth.toFixed(1)}` };
+  });
+  test('layout: min-content automático preserva flex item con white-space nowrap', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(768, 1024); E.flushLayout();
+    const label = E.document.querySelector('.logo-strip-label')?._primaryBox;
+    const logos = E.document.querySelector('.logo-list')?._primaryBox;
+    const labelWidth = label?.width ?? 0, logosWidth = logos?.width ?? 0;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return labelWidth >= 345 && logosWidth <= 337
+      ? true
+      : { ok: false, info: `label nowrap=${labelWidth.toFixed(1)}px; lista de logos=${logosWidth.toFixed(1)}px` };
+  });
+  test('layout: row-reverse y column-reverse invierten el eje principal', () => {
+    const row = E.document.createElement('div');
+    row.setAttribute('style', 'display:flex; flex-direction:row-reverse; width:200px; height:40px; gap:10px');
+    const rowA = E.document.createElement('div'); rowA.setAttribute('style', 'width:40px; height:20px');
+    const rowB = E.document.createElement('div'); rowB.setAttribute('style', 'width:40px; height:20px');
+    row.appendChild(rowA); row.appendChild(rowB);
+    const column = E.document.createElement('div');
+    column.setAttribute('style', 'display:flex; flex-direction:column-reverse; width:100px; height:100px');
+    const colA = E.document.createElement('div'); colA.setAttribute('style', 'width:50px; height:20px');
+    const colB = E.document.createElement('div'); colB.setAttribute('style', 'width:50px; height:20px');
+    column.appendChild(colA); column.appendChild(colB);
+    E.document.body.appendChild(row);
+    E.document.body.appendChild(column);
+    E.invalidate('dom'); E.flushLayout();
+    const rowReversed = rowA._primaryBox.x > rowB._primaryBox.x;
+    const columnReversed = colA._primaryBox.y > colB._primaryBox.y;
+    E.document.body.removeChild(row); E.document.body.removeChild(column);
+    E.invalidate('dom'); E.flushLayout();
+    return rowReversed && columnReversed
+      ? true
+      : { ok: false, info: `row x=${rowA._primaryBox?.x}/${rowB._primaryBox?.x}, column y=${colA._primaryBox?.y}/${colB._primaryBox?.y}` };
+  });
+  test('layout: flex columna respeta márgenes verticales y row-gap', () => {
+    const column = E.document.createElement('div');
+    column.setAttribute('style', 'display:flex; flex-direction:column; width:100px; row-gap:5px');
+    const first = E.document.createElement('div');
+    first.setAttribute('style', 'height:20px; margin-top:3px; margin-bottom:7px');
+    const second = E.document.createElement('div');
+    second.setAttribute('style', 'height:20px; margin-top:11px; margin-bottom:13px');
+    column.appendChild(first); column.appendChild(second);
+    E.document.body.appendChild(column);
+    E.invalidate('dom'); E.flushLayout();
+    const gap = second._primaryBox.y - (first._primaryBox.y + first._primaryBox.height);
+    E.document.body.removeChild(column);
+    E.invalidate('dom'); E.flushLayout();
+    return approx(gap, 23, 1)
+      ? true
+      : { ok: false, info: `márgenes verticales + row-gap esperado 23px, recibido ${gap.toFixed(1)}px` };
+  });
+  test('layout: párrafo + inline-flex conserva separación y baseline en móvil', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const card = E.document.querySelector('.feature-card');
+    const paragraph = card?.querySelector('p')?._primaryBox;
+    const link = card?.querySelector('.text-link')?._primaryBox;
+    const cardBox = card?._primaryBox;
+    const gap = paragraph && link ? link.y - (paragraph.y + paragraph.height) : NaN;
+    const height = cardBox?.height ?? 0;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return approx(gap, 15, 2) && approx(height, 295.2, 3)
+      ? true
+      : { ok: false, info: `separación ${Number.isFinite(gap) ? gap.toFixed(1) : 'n/a'}px, tarjeta ${height.toFixed(1)}px, enlace ${link?.height?.toFixed(1)}px baseline ${link?.baseline?.toFixed(1)} líneas ${link?.lineInfos?.map(line => line.height.toFixed(1)).join('/')}, hijos ${link?.children?.map(child => `${child.display}:${child.height.toFixed(1)}:${child.baseline.toFixed(1)}:${child.lineInfos.length}`).join(',')}` };
+  });
+  test('layout: white-space nowrap no parte una línea larga', () => {
+    const probe = E.document.createElement('div');
+    probe.setAttribute('style', 'width:30px; white-space:nowrap; line-height:20px');
+    probe.textContent = 'una frase larga';
+    E.document.body.appendChild(probe);
+    E.invalidate('dom'); E.flushLayout();
+    const lines = probe._primaryBox?.lineInfos.length ?? 0;
+    E.document.body.removeChild(probe);
+    E.invalidate('dom'); E.flushLayout();
+    return lines === 1 ? true : { ok: false, info: `líneas esperadas 1, recibidas ${lines}` };
+  });
+  test('layout: el espacio final tras un control no crea una línea vacía', () => {
+    const host = E.document.createElement('div');
+    const input = E.document.createElement('input');
+    const tail = E.document.createElement('small');
+    host.style.cssText = 'width:120px;line-height:1.6';
+    input.style.cssText = 'display:inline-block;width:120px;height:40px';
+    tail.style.cssText = 'display:block;height:10px;margin-top:4px';
+    host.appendChild(input);
+    host.appendChild(E.document.createTextNode('   '));
+    host.appendChild(tail);
+    E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const gap = tail._primaryBox.y - (input._primaryBox.y + input._primaryBox.height);
+    const lineCount = host._primaryBox.children.find(box => box.isAnonymous)?.lineInfos.length ?? 0;
+    host.remove();
+    E.invalidate('dom'); E.flushLayout();
+    return approx(gap, 4, 1) && lineCount === 1
+      ? true
+      : { ok: false, info: `separación ${gap.toFixed(1)}px; líneas ${lineCount}` };
+  });
+  test('layout: min-content encoge las pestañas del tab-list móvil', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const list = E.document.querySelector('.tab-list')?._primaryBox;
+    const button = E.document.querySelectorAll('.tab-btn').at(-1)?._primaryBox;
+    const listWidth = list?.width ?? 0;
+    const buttonWidth = button?.width ?? 0;
+    const buttonHeight = button?.height ?? 0;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return listWidth <= 345 && approx(buttonWidth, 68.9, 4) && approx(buttonHeight, 78.4, 4)
+      ? true
+      : { ok: false, info: `lista ${listWidth.toFixed(1)}px, botón ${buttonWidth.toFixed(1)}×${buttonHeight.toFixed(1)}px` };
+  });
+  test('layout: celdas de cada fila de tabla comparten la altura máxima', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const rows = E.document.querySelectorAll('.compare-table tbody tr');
+    const deltas = rows.map(row => {
+      const heights = row.children.map(cell => cell._primaryBox?.height ?? 0);
+      return heights.length ? Math.max(...heights) - Math.min(...heights) : 0;
+    });
+    E.setViewport(old.width, old.height); E.flushLayout();
+    const worst = Math.max(...deltas);
+    return rows.length >= 5 && worst <= 0.5
+      ? true
+      : { ok: false, info: `diferencia máxima entre celdas=${worst.toFixed(1)}px; filas=${deltas.map(v => v.toFixed(1)).join('/')}` };
+  });
+  test('layout: el rótulo de marcas no añade una línea en móvil', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const label = E.document.querySelector('.logo-strip-label')?._primaryBox;
+    const height = label?.height ?? 0;
+    const lines = label?.lineInfos.length ?? 0;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return lines === 1 && approx(height, 20, 2)
+      ? true
+      : { ok: false, info: `alto ${height.toFixed(1)}px, líneas ${lines}` };
+  });
+  test('layout: el menú móvil conserva la altura de las barras del icono', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const burger = E.document.querySelector('#navBurger');
+    const height = burger?._primaryBox?.height ?? 0;
+    const bars = burger?.children.map(child => child._primaryBox?.height ?? 0) ?? [];
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return approx(height, 33.6, 2) && bars.length === 3 && bars.every(h => approx(h, 2, 1)
+      ? true
+      : false)
+      ? true
+      : { ok: false, info: `icono ${height.toFixed(1)}px, barras ${bars.join('/')}` };
+  });
   test('layout: tabla comparativa con filas', () => {
-    const table = E.document.querySelector('.compare-table')._primaryBox;
-    return table && table.children.length >= 6;
+    const tableEl = E.document.querySelector('.compare-table');
+    const table = tableEl?._primaryBox;
+    const row = E.document.querySelector('.compare-table tbody tr');
+    const group = E.document.querySelector('.compare-table tbody');
+    const rowBox = row?._primaryBox;
+    const groupBox = group?._primaryBox;
+    return !!table && !!rowBox && !!groupBox && rowBox.height > 0 && groupBox.height > rowBox.height &&
+      rowBox.children.length === row.children.length && groupBox.children.includes(rowBox) &&
+      approx(rowBox.y, row.children[0]?._primaryBox?.y ?? -1, 0.5);
+  });
+  test('layout: tabla móvil ajusta columnas a min-content', () => {
+    const old = { width: E.viewport.width, height: E.viewport.height };
+    E.setViewport(375, 812); E.flushLayout();
+    const box = E.document.querySelector('.compare-table')._primaryBox;
+    const width = box?.width ?? 0;
+    const height = box?.height ?? 0;
+    E.setViewport(old.width, old.height); E.flushLayout();
+    return Math.abs(width - 392.8) < 8 && Math.abs(height - 516.7) < 12
+      ? true
+      : { ok: false, info: `tabla ${width.toFixed(1)}×${height.toFixed(1)}px` };
+  });
+  test('layout: tabla auto usa max-content y conserva width explícito', () => {
+    const host = E.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:100px';
+    const table = E.document.createElement('table');
+    table.style.cssText = 'border-spacing:0';
+    table.innerHTML = '<tbody><tr><td>short</td></tr></tbody>';
+    host.appendChild(table); E.document.body.appendChild(host); E.flushLayout();
+    const naturalWidth = table._primaryBox?.width ?? 0;
+    table.style.setProperty('width', '100%'); E.invalidate('style'); E.flushLayout();
+    const explicitWidth = table._primaryBox?.width ?? 0;
+    host.remove(); E.flushLayout();
+    return naturalWidth > 20 && naturalWidth < 100 && explicitWidth > 790
+      ? true
+      : { ok: false, info: `auto=${naturalWidth.toFixed(1)}px, explícita=${explicitWidth.toFixed(1)}px` };
+  });
+  test('layout: width porcentual queda indefinido al medir min-content', () => {
+    const host = E.document.createElement('div');
+    const cell = E.document.createElement('th');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px');
+    cell.setAttribute('style', 'width:1%;white-space:nowrap');
+    cell.textContent = 'Blink-based';
+    host.appendChild(cell); E.document.body.appendChild(host); E.flushLayout();
+    const minWidth = E.layoutEngine.measureMinContentWidth(cell);
+    const intrinsicWidth = E.layoutEngine.measureIntrinsicWidth(cell);
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return minWidth < 200 && intrinsicWidth < 200
+      ? true
+      : { ok: false, info: `min-content=${minWidth.toFixed(1)}px, max-content=${intrinsicWidth.toFixed(1)}px` };
+  });
+  test('layout: cellpadding respeta padding CSS por lado y conserva alto de imagen block', () => {
+    const host = E.document.createElement('div');
+    const table = E.document.createElement('table');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px');
+    table.setAttribute('cellpadding', '0');
+    table.style.cssText = 'border-spacing:0';
+    table.innerHTML = '<tbody><tr><td style="width:18px;padding-right:4px"><a><img width="18" height="18" style="display:block;border:1px solid white"></a></td></tr></tbody>';
+    host.appendChild(table); E.document.body.appendChild(host); E.flushLayout();
+    const cell = table.querySelector('td')?._primaryBox;
+    const pads = cell && [cell.paddingTop, cell.paddingRight, cell.paddingBottom, cell.paddingLeft];
+    const cellHeight = cell?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return JSON.stringify(pads) === JSON.stringify([0, 4, 0, 0]) && approx(cellHeight, 18, 0.5)
+      ? true
+      : { ok: false, info: `padding=${JSON.stringify(pads)}, alto celda=${cellHeight}px (imagen de 18px)` };
   });
   test('layout: imágenes con tamaño natural', () => {
     const img = E.document.querySelector('.hero-mock img')._primaryBox;
@@ -200,7 +1272,558 @@ const results = await page.evaluate(async () => {
     const frag = eb._primaryBox?.fragments?.[0];
     return frag ? frag.text === frag.text.toUpperCase() : true;
   });
+  test('texto: line-height propio en fragmentos con estilo inline', () => {
+    const block = E.document.createElement('div');
+    block.setAttribute('style', 'width: 240px; font-size: 16px; line-height: 10px');
+    const span = E.document.createElement('span');
+    span.setAttribute('style', 'font-size: 40px; line-height: 80px');
+    span.textContent = 'Texto grande';
+    block.appendChild(span);
+    E.document.body.appendChild(block);
+    E.invalidate('style');
+    E.flushLayout();
+    const lineHeight = block._primaryBox?.lineInfos?.[0]?.height;
+    E.document.body.removeChild(block);
+    E.flushLayout();
+    return Number.isFinite(lineHeight) && Math.abs(lineHeight - 80) < 1
+      ? true
+      : { ok: false, info: `altura de línea obtenida: ${lineHeight}` };
+  });
+  test('texto: line-height de longitud heredado conserva el tamaño del padre', () => {
+    const host = E.document.createElement('div');
+    const lengthParent = E.document.createElement('div');
+    const lengthChild = E.document.createElement('span');
+    const numberParent = E.document.createElement('div');
+    const numberChild = E.document.createElement('span');
+    lengthParent.style.cssText = 'font-size:14px;line-height:1.5em';
+    lengthChild.style.cssText = 'font-size:16px';
+    numberParent.style.cssText = 'font-size:14px;line-height:1.5';
+    numberChild.style.cssText = 'font-size:16px';
+    lengthParent.appendChild(lengthChild); numberParent.appendChild(numberChild);
+    host.append(lengthParent, numberParent); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const inheritedLength = lengthChild._computedStyle?.lineHeight;
+    const inheritedNumber = numberChild._computedStyle?.lineHeight;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(inheritedLength ?? NaN, 21, 0.2) && approx(inheritedNumber ?? NaN, 24, 0.2)
+      ? true
+      : { ok: false, info: `line-height heredado: longitud=${inheritedLength}, número=${inheritedNumber}` };
+  });
+  test('texto: un fragmento de fuente pequeña comparte la baseline de la línea', () => {
+    const target = E.document.querySelector('.testimonial-author small');
+    let found = null;
+    for (let ancestor = target; ancestor && !found; ancestor = ancestor.parentElement) {
+      const visit = box => {
+        for (const fragment of box.fragments ?? []) {
+          if (fragment.element === target) {
+            const line = box.lineInfos?.[fragment.lineIndex];
+            if (line) found = { fragment, line };
+          }
+        }
+        for (const child of box.children ?? []) if (!found) visit(child);
+      };
+      if (ancestor._primaryBox) visit(ancestor._primaryBox);
+    }
+    const delta = found ? found.fragment.y - found.line.baseline : NaN;
+    return approx(delta, 0, 0.5)
+      ? true
+      : { ok: false, info: `baseline del texto=${delta.toFixed(2)}px; el fragmento debe seguir el renglón` };
+  });
+  test('texto: tabular-nums conserva el mismo avance para todos los dígitos', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;white-space:nowrap;font-size:13.6px;font-weight:700;font-family:Inter,Arial,sans-serif;font-variant-numeric:tabular-nums');
+    for (const [id, text] of [['tabularOne', '11111111'], ['tabularEight', '88888888']]) {
+      const span = E.document.createElement('span'); span.setAttribute('id', id); span.textContent = text; host.appendChild(span);
+    }
+    E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout();
+    const raw = E.scriptRuntime.evalScript(`
+      var one = document.getElementById('tabularOne').getBoundingClientRect();
+      var eight = document.getElementById('tabularEight').getBoundingClientRect();
+      JSON.stringify([one.width, eight.width]);
+    `);
+    const [one, eight] = JSON.parse(raw || '[0,0]');
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return one > 0 && Math.abs(one - eight) < 0.05
+      ? true
+      : { ok: false, info: `avances 11111111=${one.toFixed(2)}px y 88888888=${eight.toFixed(2)}px` };
+  });
+  test('texto: textContent numérico tabular repinta sin recalcular layout', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;white-space:nowrap;font-size:14px;font-family:Arial,sans-serif');
+    const clock = E.document.createElement('strong');
+    clock.id = 'stable-clock-fast-path';
+    clock.setAttribute('style', 'font-variant-numeric:tabular-nums');
+    clock.textContent = '12:34:56';
+    host.appendChild(clock);
+    E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout(); E.paint();
 
+    const textNode = clock.firstChild;
+    const findFragment = () => {
+      let found = null;
+      const visit = box => {
+        for (const fragment of box.fragments ?? []) if (fragment.textNode === textNode) found = fragment;
+        for (const child of box.children ?? []) visit(child);
+      };
+      if (E.rootBox) visit(E.rootBox);
+      for (const box of E.rootBox?._rootAbsoluteBoxes ?? []) visit(box);
+      return found;
+    };
+    const before = findFragment();
+    const geometry = before && { x: before.x, y: before.y, width: before.width, text: before.text };
+    const layoutDocument = E.layoutEngine.layoutDocument;
+    let layoutCalls = 0;
+    E.layoutEngine.layoutDocument = function (doc) {
+      layoutCalls++;
+      return layoutDocument.call(this, doc);
+    };
+    let after, dirtyLayout, dirtyPaint;
+    try {
+      E.scriptRuntime.evalScript("document.getElementById('stable-clock-fast-path').textContent = '19:58:03';");
+      E.flushLayout();
+      after = findFragment();
+      dirtyLayout = E.dirtyLayout;
+      dirtyPaint = E.dirtyPaint;
+    } finally {
+      E.layoutEngine.layoutDocument = layoutDocument;
+      host.remove(); E.flushLayout(); E.paint();
+    }
+    const passed = layoutCalls === 0 && dirtyLayout === false && dirtyPaint === true &&
+      after?.text === '19:58:03' && geometry?.text === '12:34:56' &&
+      geometry.x === after.x && geometry.y === after.y && geometry.width === after.width;
+    return passed ? true : { ok: false, info: JSON.stringify({ layoutCalls, geometry, after: after && { x: after.x, y: after.y, width: after.width, text: after.text }, dirtyLayout: E.dirtyLayout, dirtyPaint: E.dirtyPaint }) };
+  });
+  test('texto: ::first-letter aplica tipografía, color y altura de línea', () => {
+    const quote = E.document.querySelector('.testimonial:first-child blockquote');
+    const box = quote?._primaryBox;
+    const style = quote?._pseudoFirstLetterStyle;
+    const first = box?.fragments?.[0];
+    const line = box?.lineInfos?.[0];
+    return first?.text === 'M' && style?.fontSizePx > quote._computedStyle.fontSizePx &&
+      style?.get('color') === 'rgb(15, 118, 110)' && approx(line?.height ?? 0, 33.87, 0.2) &&
+      approx(box.height, 84.06, 0.3)
+      ? true
+      : { ok: false, info: `glifo=${first?.text}, tamaño=${style?.fontSizePx}, color=${style?.get('color')}, línea=${line?.height}, bloque=${box?.height}` };
+  });
+  test('texto: inline-flex alinea su baseline con el strut del bloque', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px;font-size:16px;line-height:1.6');
+    const label = E.document.createElement('span');
+    label.setAttribute('style', 'display:inline-flex;font-size:12.8px;line-height:1.6');
+    label.textContent = 'Integraciones';
+    host.appendChild(label);
+    E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const line = host._primaryBox?.lineInfos?.[0];
+    const offset = label._primaryBox?.y - host._primaryBox?.contentY;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(line?.height ?? 0, 25.6, 0.2) && offset > 2
+      ? true
+      : { ok: false, info: `línea=${line?.height}, desplazamiento del inline-flex=${offset}` };
+  });
+  test('texto: inline-flex con SVG inicial sintetiza baseline en el borde inferior', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:400px;font-family:Inter,Arial,sans-serif;font-size:16px;line-height:1.6');
+    const brand = E.document.createElement('a');
+    brand.className = 'brand';
+    brand.innerHTML = '<svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle></svg><span class="brand-name">Nebula<em>Labs</em></span>';
+    const tag = E.document.createElement('p');
+    tag.className = 'footer-tag';
+    tag.textContent = 'Datos que piensan contigo.';
+    host.append(brand, tag); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const brandBox = brand._primaryBox;
+    const tagBox = tag._primaryBox;
+    const offset = tagBox && brandBox ? tagBox.y - brandBox.y : NaN;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(offset, 47.11, 0.75)
+      ? true
+      : { ok: false, info: `espacio entre marca y texto=${offset.toFixed(2)}px; Chromium≈47.11px` };
+  });
+  test('flex: align-items baseline alinea texto de tamaños distintos', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px;display:flex;align-items:baseline;gap:8px');
+    const large = E.document.createElement('span');
+    large.setAttribute('style', 'font-size:48px;line-height:1');
+    large.textContent = '49';
+    const small = E.document.createElement('span');
+    small.setAttribute('style', 'font-size:14px;line-height:1');
+    small.textContent = '/mes';
+    host.appendChild(large); host.appendChild(small); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const bigLine = large._primaryBox?.lineInfos?.[0];
+    const smallLine = small._primaryBox?.lineInfos?.[0];
+    const baselineError = bigLine && smallLine ? smallLine.baseline - bigLine.baseline : NaN;
+    const topDifference = large._primaryBox && small._primaryBox ? small._primaryBox.y - large._primaryBox.y : NaN;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(baselineError, 0, 0.5) && topDifference > 20
+      ? true
+      : { ok: false, info: `error de baseline=${baselineError.toFixed(1)}px, diferencia superior=${topDifference.toFixed(1)}px` };
+  });
+  test('texto: margin-top de inline-flex afecta su posición y conserva baseline', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px;font-size:16px;line-height:1.6');
+    const label = E.document.createElement('span');
+    label.setAttribute('style', 'display:inline-flex;margin-top:12px');
+    label.textContent = 'Baseline con margen';
+    host.appendChild(label);
+    E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const line = host._primaryBox?.lineInfos?.[0];
+    const box = label._primaryBox;
+    const topOffset = box && line ? box.y - line.y : NaN;
+    const baselineError = box && line ? box.y + box.baseline - line.baseline : NaN;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(topOffset, 12, 1) && approx(baselineError, 0, 0.5)
+      ? true
+      : { ok: false, info: `offset=${topOffset.toFixed(1)}px (12px), error de baseline=${baselineError.toFixed(1)}px` };
+  });
+  test('texto: margin-left de inline-block desplaza la caja visible', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px;font-size:16px;line-height:1.6');
+    const item = E.document.createElement('span');
+    item.setAttribute('style', 'display:inline-block;width:20px;height:10px;margin-left:8px');
+    host.appendChild(item); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout();
+    const offset = (item._primaryBox?.x ?? 0) - (host._primaryBox?.contentX ?? 0);
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(offset, 8, 0.5)
+      ? true
+      : { ok: false, info: `offset de la caja visible=${offset.toFixed(2)}px; CSS pide 8px` };
+  });
+  test('js: getBoundingClientRect de un inline usa el fragmento de texto', () => {
+    const raw = E.scriptRuntime.evalScript(`
+      var textSpan = document.querySelector('.radio-card span');
+      var textRect = textSpan.getBoundingClientRect();
+      JSON.stringify([textRect.width, textRect.height]);
+    `);
+    const [width, height] = JSON.parse(raw || '[0,0]');
+    return width > 0 && approx(height, 16, 1)
+      ? true
+      : { ok: false, info: `rect inline=${width.toFixed(2)}×${height.toFixed(2)}px; Chromium≈22×16px` };
+  });
+  test('texto/js/pintado: inline aplica padding y borde a su caja completa', () => {
+    const host = E.document.createElement('div');
+    const code = E.document.createElement('code');
+    host.setAttribute('style', 'position:fixed;left:36px;top:350px;font-size:16px;line-height:1.5');
+    code.setAttribute('id', 'inlineDecorProbe');
+    code.setAttribute('style', 'padding:2px 6px;border:1px solid #ff0000;border-radius:4px;background:#ffff00;font:12px monospace');
+    code.textContent = 'trace';
+    host.appendChild(code); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout(); E.paint();
+    const raw = E.scriptRuntime.evalScript(`
+      var inlineCode = document.getElementById('inlineDecorProbe');
+      var inlineRect = inlineCode.getBoundingClientRect();
+      JSON.stringify([inlineRect.x, inlineRect.y, inlineRect.width, inlineRect.height]);
+    `);
+    const [x, y, width, height] = JSON.parse(raw || '[0,0,0,0]');
+    const dpr = E.dpr ?? 1;
+    const pixel = Array.from(E.ctx2d.getImageData(
+      Math.floor((x + 3) * dpr), Math.floor((y + height / 2) * dpr), 1, 1,
+    ).data);
+    const frag = (() => {
+      let found;
+      const visit = box => {
+        for (const item of box.fragments ?? []) if (item.element === code) found = item;
+        for (const child of box.children ?? []) if (!found) visit(child);
+      };
+      for (const node of [code, host, E.document.body]) if (!found && node._primaryBox) visit(node._primaryBox);
+      return found;
+    })();
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return width > 35 && height > 17 && frag?.inlineDecoration && pixel[0] > 220 && pixel[1] > 220
+      ? true
+      : { ok: false, info: `rect=${width.toFixed(1)}×${height.toFixed(1)}px, fondo RGB(${pixel.slice(0, 3).join(',')}), decoración=${!!frag?.inlineDecoration}` };
+  });
+  test('texto: input de texto alinea con su baseline interior', () => {
+    const host = E.document.createElement('div');
+    const input = E.document.createElement('input');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:400px;font-family:Arial;font-size:13.33px;line-height:normal');
+    input.setAttribute('type', 'text');
+    host.appendChild(E.document.createTextNode('Search: ')); host.appendChild(input);
+    E.document.body.appendChild(host); E.invalidate('dom'); E.flushLayout();
+    const lineHeight = host._primaryBox?.lineInfos?.[0]?.height ?? 0;
+    const inputHeight = input._primaryBox?.height ?? 0;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(lineHeight, inputHeight, 0.5)
+      ? true
+      : { ok: false, info: `línea=${lineHeight.toFixed(1)}px, input=${inputHeight.toFixed(1)}px` };
+  });
+  test('texto: caja de bloque dentro de inline no duplica margin-top en su baseline', () => {
+    const host = E.document.createElement('div');
+    const center = E.document.createElement('center');
+    const link = E.document.createElement('a');
+    const block = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:100px');
+    block.setAttribute('style', 'width:10px;height:10px;margin-top:3px;margin-bottom:6px');
+    link.appendChild(block); center.appendChild(link); host.appendChild(center);
+    E.document.body.appendChild(host); E.invalidate('dom'); E.flushLayout();
+    const lineHeight = center._primaryBox?.lineInfos?.[0]?.height ?? NaN;
+    host.remove(); E.invalidate('dom'); E.flushLayout();
+    return approx(lineHeight, 19, 0.5)
+      ? true
+      : { ok: false, info: `línea=${lineHeight}px, esperado 19px (3 + 10 + 6)` };
+  });
+  test('texto: pre conserva sus saltos de línea', () => {
+    const pre = E.document.querySelector('#tab-warehouse pre');
+    const lines = pre?._primaryBox?.lineInfos?.length ?? 0;
+    const height = pre?._primaryBox?.height ?? 0;
+    return lines === 5 && approx(height, 145.5, 0.5)
+      ? true
+      : { ok: false, info: `líneas=${lines}, altura=${height}; esperado 5 líneas / 145.5px` };
+  });
+  test('texto: CJK puede envolver entre grafemas y respeta puntuación', () => {
+    const probe = E.document.createElement('div');
+    probe.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:40px;font:16px/20px sans-serif;word-break:normal');
+    probe.textContent = '日本語（文章）です。';
+    E.document.body.appendChild(probe); E.invalidate('style'); E.flushLayout();
+    const lines = probe._primaryBox?.lines?.map(line =>
+      line.items.map(item => item.word?.text ?? '').join('')) ?? [];
+    const wrapped = lines.length > 1;
+    const punctuationSafe = lines.every(line =>
+      !/^[）］｝、。，．？！：；》」』】〕]/u.test(line) && !/[（［｛〔〈《「『【]$/u.test(line));
+    probe.remove(); E.invalidate('dom'); E.flushLayout();
+    return wrapped && punctuationSafe
+      ? true
+      : { ok: false, info: `líneas=${JSON.stringify(lines)}; puntuación=${punctuationSafe}` };
+  });
+  test('texto: word-break: keep-all y overflow-wrap: anywhere', () => {
+    const keep = E.document.createElement('div');
+    keep.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:40px;font:16px/20px sans-serif;word-break:keep-all');
+    keep.textContent = '日本語のページ';
+    const emergency = E.document.createElement('div');
+    emergency.setAttribute('style', 'position:fixed;left:-2000px;top:30px;width:30px;font:16px/20px Arial;overflow-wrap:anywhere');
+    emergency.textContent = 'unbreakabletoken';
+    const thai = E.document.createElement('div');
+    thai.setAttribute('style', 'position:fixed;left:-2000px;top:60px;width:48px;font:16px/20px sans-serif');
+    thai.textContent = 'ภาษาไทยไม่มีเว้นวรรค';
+    E.document.body.appendChild(keep); E.document.body.appendChild(emergency); E.document.body.appendChild(thai);
+    E.invalidate('style'); E.flushLayout();
+    const keepLines = keep._primaryBox?.lineInfos?.length ?? 0;
+    const emergencyLines = emergency._primaryBox?.lineInfos?.length ?? 0;
+    const thaiLines = thai._primaryBox?.lineInfos?.length ?? 0;
+    keep.remove(); emergency.remove(); thai.remove(); E.invalidate('dom'); E.flushLayout();
+    return keepLines === 1 && emergencyLines > 1 && thaiLines > 1
+      ? true
+      : { ok: false, info: `keep-all=${keepLines} líneas; anywhere=${emergencyLines} líneas; tailandés=${thaiLines} líneas` };
+  });
+  test('texto: un span con color propio pinta sus glifos', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:28px;top:360px;width:300px;height:44px;background:#fff;color:#000;font:700 24px Arial');
+    const span = E.document.createElement('span');
+    span.setAttribute('style', 'color:rgb(255,0,0)');
+    span.textContent = 'TEXTO INLINE VISIBLE';
+    host.appendChild(span); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout(); E.paint();
+    const fragments = [];
+    const visitBoxes = box => {
+      if (!box) return;
+      fragments.push(...(box.fragments ?? []));
+      for (const child of box.children ?? []) visitBoxes(child);
+    };
+    visitBoxes(E.rootBox);
+    for (const box of E.rootBox?._rootAbsoluteBoxes ?? []) visitBoxes(box);
+    const textFrags = fragments.filter(item => item.element === span && item.text.trim() !== '');
+    let redPixels = 0;
+    for (const frag of textFrags) {
+      const dpr = E.dpr ?? 1;
+      const x0 = Math.max(0, Math.floor(frag.x * dpr));
+      const y0 = Math.max(0, Math.floor((frag.y - 30) * dpr));
+      const x1 = Math.min(E.canvas.width, Math.ceil((frag.x + frag.width) * dpr));
+      const y1 = Math.min(E.canvas.height, Math.ceil((frag.y + 3) * dpr));
+      const pixels = E.ctx2d.getImageData(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)).data;
+      for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 150 && pixels[i + 1] < 120 && pixels[i + 2] < 120) redPixels++;
+    }
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return redPixels > 10 ? true : { ok: false, info: `fragmentos=${textFrags.map(f => f.text).join('|')}, color=${JSON.stringify(textFrags[0]?.style?.color)}, píxeles rojos=${redPixels}` };
+  });
+  test('pintado: mask-image aplica el alfa del gradiente', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:40px;top:300px;width:100px;height:44px;background:#0000ff');
+    const layer = E.document.createElement('div');
+    layer.setAttribute('style', 'position:absolute;inset:0;background:#ff0000;mask-image:linear-gradient(90deg,transparent 0%,black 100%)');
+    host.appendChild(layer); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const read = (x) => Array.from(E.ctx2d.getImageData(Math.round(x * dpr), Math.round(322 * dpr), 1, 1).data);
+    const left = read(42), right = read(137);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return left[2] > 180 && left[0] < 100 && right[0] > 180 && right[2] < 100
+      ? true
+      : { ok: false, info: `izquierda=${left.slice(0, 3)} derecha=${right.slice(0, 3)}` };
+  });
+  test('pintado: las paradas de gradiente en px conservan líneas finas', () => {
+    const host = E.document.createElement('div');
+    const layer = E.document.createElement('span');
+    host.setAttribute('style', 'position:fixed;left:40px;top:280px;width:40px;height:40px;background:#0000ff');
+    layer.setAttribute('style', 'position:absolute;inset:0;background-image:linear-gradient(rgba(255,0,0,1) 1px,transparent 1px);background-size:10px 10px');
+    host.appendChild(layer); E.document.body.appendChild(host);
+    E.invalidate('style'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const sample = (y) => Array.from(E.ctx2d.getImageData(Math.floor(42 * dpr), Math.floor(y * dpr), 1, 1).data);
+    const line = sample(280.5), gap = sample(285.5);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return line[0] > 180 && line[2] < 100 && gap[2] > 180 && gap[0] < 100
+      ? true
+      : { ok: false, info: `línea=${line.slice(0, 3)} espacio=${gap.slice(0, 3)}` };
+  });
+  test('pintado: conic-gradient respeta origen y stops angulares', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:230px;top:260px;width:60px;height:60px;background-image:conic-gradient(from 0deg,red 0deg,red 90deg,blue 90deg,blue 360deg)');
+    E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const sample = (x, y) => Array.from(E.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
+    const top = sample(260, 263), bottom = sample(260, 317);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return top[0] > 180 && top[2] < 100 && bottom[2] > 180 && bottom[0] < 100
+      ? true
+      : { ok: false, info: `arriba=${top.slice(0, 3)} abajo=${bottom.slice(0, 3)}` };
+  });
+  test('svg: <use href="#id"> dibuja el elemento de defs', () => {
+    const parsed = window.__auroraParse('<svg width="30" height="30" viewBox="0 0 20 20"><defs><g id="mark"><path d="M2 2 H18 V18 H2 Z" fill="#ff0000"/></g></defs><use href="#mark"/></svg>');
+    const svg = parsed.body.querySelector('svg');
+    if (!svg) return { ok: false, info: 'el parser no creó el SVG de prueba' };
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:190px;top:300px;width:30px;height:30px;background:#00ff00');
+    svg.setAttribute('style', 'position:absolute;inset:0;width:30px;height:30px');
+    host.appendChild(svg); E.document.body.appendChild(host);
+    E.invalidate('dom'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const pixel = Array.from(E.ctx2d.getImageData(Math.round(205 * dpr), Math.round(315 * dpr), 1, 1).data);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return pixel[0] > 180 && pixel[1] < 100 && pixel[2] < 100
+      ? true
+      : { ok: false, info: `píxel central=${pixel.slice(0, 3)}` };
+  });
+  test('svg: stop-opacity de atributo conserva la transparencia del gradiente', () => {
+    const parsed = window.__auroraParse('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20" viewBox="0 0 60 20"><defs><linearGradient id="alpha" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity="1"/></linearGradient></defs><rect width="60" height="20" fill="url(#alpha)"/></svg>');
+    const svg = parsed.body.querySelector('svg');
+    if (!svg) return { ok: false, info: 'el parser no creó el SVG con gradiente' };
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:300px;top:300px;width:60px;height:20px;z-index:9999;background:rgb(10,80,200)');
+    svg.setAttribute('style', 'position:absolute;inset:0;width:60px;height:20px');
+    host.appendChild(svg); E.document.body.appendChild(host);
+    E.invalidate('dom'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const sample = x => Array.from(E.ctx2d.getImageData(Math.round(x * dpr), Math.round(310 * dpr), 1, 1).data);
+    const transparent = sample(301), opaque = sample(358);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return transparent[1] > opaque[1] + 50 && transparent[2] > opaque[2] + 100
+      ? true
+      : { ok: false, info: `extremos=${transparent.slice(0, 3)}→${opaque.slice(0, 3)}` };
+  });
+  test('svg: stroke-dasharray pinta los intervalos y deja huecos', () => {
+    const parsed = window.__auroraParse('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20" viewBox="0 0 100 20"><rect width="100" height="20" fill="#fff"/><path d="M0 10H100" fill="none" stroke="#000" stroke-width="2" stroke-dasharray="10 10"/></svg>');
+    const svg = parsed.body.querySelector('svg');
+    if (!svg) return { ok: false, info: 'el parser no creó el SVG discontinuo' };
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:400px;top:300px;width:100px;height:20px;z-index:9999');
+    svg.setAttribute('style', 'position:absolute;inset:0;width:100px;height:20px');
+    host.appendChild(svg); E.document.body.appendChild(host);
+    E.invalidate('dom'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const sample = x => Array.from(E.ctx2d.getImageData(Math.round(x * dpr), Math.round(310 * dpr), 1, 1).data);
+    const dash = sample(405), gap = sample(415);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return dash[0] < 60 && gap[0] > 220
+      ? true
+      : { ok: false, info: `tramo=${dash.slice(0, 3)} hueco=${gap.slice(0, 3)}` };
+  });
+  test('img SVG: object-fit cover y object-position recortan sin deformar', () => {
+    const source = E.document.querySelector('.media-crop img');
+    if (!source?._svgDocument) return { ok: false, info: 'no se cargó el SVG de analítica' };
+    const probe = E.document.createElement('img');
+    probe._svgDocument = source._svgDocument;
+    probe._svgVersion = source._svgVersion;
+    probe.setAttribute('style', 'position:fixed;left:10px;top:10px;width:200px;height:100px;object-fit:cover;object-position:left top');
+    E.document.body.appendChild(probe); E.invalidate('dom'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const pixel = Array.from(E.ctx2d.getImageData(Math.round(54 * dpr), Math.round(40 * dpr), 1, 1).data);
+    probe.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return pixel[0] > 180 && pixel[1] > 200
+      ? true
+      : { ok: false, info: `píxel fuera del recorte esperado=${pixel.slice(0, 3)}` };
+  });
+  test('img SVG cargado usa el raster nativo del navegador', () => {
+    const source = E.document.querySelector('.media-crop img');
+    if (!source?._loadedImage?.complete) return { ok: false, info: 'no se cargó la imagen nativa del SVG' };
+    const probe = E.document.createElement('img');
+    probe._svgDocument = source._svgDocument;
+    probe._loadedImage = source._loadedImage;
+    probe.setAttribute('style', 'position:fixed;left:10px;top:10px;width:200px;height:100px;object-fit:cover;object-position:left top');
+    E.document.body.appendChild(probe); E.invalidate('dom'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const pixel = Array.from(E.ctx2d.getImageData(Math.round(54 * dpr), Math.round(40 * dpr), 1, 1).data);
+    probe.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    return pixel[0] > 180 && pixel[1] > 200
+      ? true
+      : { ok: false, info: `píxel de SVG nativo fuera del recorte=${pixel.slice(0, 3)}` };
+  });
+  test('img SVG conserva preserveAspectRatio en cajas con otra proporción', () => {
+    const viewport = { width: E.viewport.width, height: E.viewport.height };
+    const oldScroll = E.rootScroll.y;
+    E.setViewport(375, 812); E.flushLayout();
+    const img = E.document.querySelector('.showcase-media img');
+    const box = img?._primaryBox;
+    if (!box) {
+      E.setViewport(viewport.width, viewport.height); E.flushLayout();
+      return { ok: false, info: 'no se generó la caja SVG del showcase' };
+    }
+    const localY = box.contentY + 12;
+    E.setRootScroll(0, Math.max(0, localY - 100)); E.paint();
+    const dpr = E.dpr ?? 1;
+    const pixel = Array.from(E.ctx2d.getImageData(
+      Math.round((box.contentX + box.contentW / 2) * dpr),
+      Math.round((localY - E.rootScroll.y) * dpr), 1, 1,
+    ).data);
+    E.setRootScroll(0, oldScroll);
+    E.setViewport(viewport.width, viewport.height); E.flushLayout(); E.paint();
+    return pixel[0] > 150 && pixel[1] > 150
+      ? true
+      : { ok: false, info: `el borde superior transparente se deformó: RGB(${pixel.slice(0, 3).join(',')})` };
+  });
+  test('pintado: box-shadow se compone alrededor de su caja sin desplazarse', () => {
+    const dpr = E.dpr ?? 1;
+    const sample = (x, y) => Array.from(E.ctx2d.getImageData(
+      Math.round(x * dpr), Math.round(y * dpr), 1, 1,
+    ).data);
+    E.paint();
+    const farBefore = sample(320, 230);
+    const nearBefore = sample(395, 230);
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:fixed;left:400px;top:180px;width:100px;height:100px;background:#fff;box-shadow:0 0 24px rgba(0,0,0,.35)');
+    E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout(); E.paint();
+    const farAfter = sample(320, 230);
+    const nearAfter = sample(395, 230);
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    const delta = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    const farDelta = delta(farBefore, farAfter), nearDelta = delta(nearBefore, nearAfter);
+    return farDelta < 4 && nearDelta > 8
+      ? true
+      : { ok: false, info: `cambio lejano=${farDelta}, cambio junto a la caja=${nearDelta}` };
+  });
+  test('pintado/eventos: clip-path circle recorta los píxeles y el hit-test', () => {
+    const host = E.document.createElement('div');
+    host.setAttribute('id', 'clipPathProbe');
+    host.setAttribute('style', 'position:fixed;left:620px;top:180px;width:80px;height:80px;background:#ff0000;clip-path:circle(50%)');
+    E.document.body.appendChild(host); E.invalidate('style'); E.flushLayout(); E.paint();
+    const dpr = E.dpr ?? 1;
+    const sample = (x, y) => Array.from(E.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const center = sample(660, 220), corner = sample(622, 182);
+    const hitCenter = E.input.hit({ clientX: 660, clientY: 220, docX: 660, docY: 220 });
+    const hitCorner = E.input.hit({ clientX: 622, clientY: 182, docX: 622, docY: 182 });
+    host.remove(); E.invalidate('dom'); E.flushLayout(); E.paint();
+    const painted = center[0] > 220 && center[1] < 40 && center[2] < 40 && !(corner[0] > 220 && corner[1] < 40 && corner[2] < 40);
+    const interactive = hitCenter?.element === host && hitCorner?.element !== host;
+    return painted && interactive ? true : { ok: false, info: `centro=${center.slice(0, 3)}, esquina=${corner.slice(0, 3)}, hit=${hitCenter?.element?.id || hitCenter?.element?.className || hitCenter?.element?.tagName}/${hitCorner?.element?.id || hitCorner?.element?.className || hitCorner?.element?.tagName}, same=${hitCenter?.element === host}/${hitCorner?.element === host}` };
+  });
+  test('layout: botón FAQ conserva line-height normal del navegador', () => {
+    const question = E.document.querySelector('.faq-question');
+    const lineHeight = question?._computedStyle?.get('line-height');
+    const height = question?._primaryBox?.height ?? 0;
+    return lineHeight === 'normal' && Math.abs(height - 60.2) < 2
+      ? true
+      : { ok: false, info: `line-height=${lineHeight}, altura=${height}` };
+  });
   // ------------------------------------------------------------------
   // Eventos
   // ------------------------------------------------------------------
@@ -233,6 +1856,36 @@ const results = await page.evaluate(async () => {
   });
   test('js: el script de la página registró listeners (scroll)', () => {
     return E.scriptRuntime.windowListeners.has('scroll') && E.scriptRuntime.windowListeners.has('resize');
+  });
+  test('pintado: el texto permanece visible en scroll profundo', () => {
+    const maxScroll = Math.max(0, E.documentHeight - E.viewport.height);
+    const original = E.rootScroll.y;
+    E.setRootScroll(0, Math.min(2880, maxScroll));
+    E.paint();
+    const runs = E.paintEngine.stats.runs;
+    E.setRootScroll(0, original);
+    E.paint();
+    return runs >= 20 ? true : { ok: false, info: `fragmentos pintados en scroll: ${runs}` };
+  });
+  test('pintado: la barra interna de scroll no tiñe el fondo del bloque de código', () => {
+    const viewport = { width: E.viewport.width, height: E.viewport.height };
+    const original = E.rootScroll.y;
+    E.setViewport(375, 812); E.flushLayout();
+    const box = E.document.querySelector('.code-block')?._primaryBox;
+    if (!box) {
+      E.setViewport(viewport.width, viewport.height); E.flushLayout();
+      return { ok: false, info: 'no se generó la caja del bloque de código' };
+    }
+    E.setRootScroll(0, Math.max(0, box.y + box.height / 2 - E.viewport.height / 2));
+    E.paint();
+    const x = Math.floor(box.x + 5);
+    const y = Math.floor(box.y + box.height / 2 - E.rootScroll.y);
+    const pixel = Array.from(E.ctx2d.getImageData(x, y, 1, 1).data);
+    E.setRootScroll(0, original); E.paint();
+    E.setViewport(viewport.width, viewport.height); E.flushLayout();
+    return pixel[0] === 11 && pixel[1] === 18 && pixel[2] === 32
+      ? true
+      : { ok: false, info: `color del fondo RGB(${pixel.slice(0, 3).join(', ')})` };
   });
   test('js: timers activos (reloj del servidor)', () => {
     const clock = E.document.getElementById('serverClock');

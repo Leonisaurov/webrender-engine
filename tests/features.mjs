@@ -1,7 +1,7 @@
 // Pruebas de las funciones portadas (paridad con el motor anterior).
 // Cubre :has(), FormData, URLSearchParams, toggleAttribute, replaceChildren,
 // getRootNode/isConnected, insertAdjacentElement, document.write, createEvent,
-// reset() de formularios y las pseudoclases nuevas.
+// reset() de formularios, diálogos y las pseudoclases nuevas.
 import pw from './cdp.mjs';
 import { writeFileSync } from 'node:fs';
 
@@ -21,7 +21,1688 @@ const check = (name, ok, info = '') => {
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (info ? ' — ' + info : ''));
 };
 
+// CSS feature queries share the same capability checks as stylesheet rules.
+{
+  const actual = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    return engine.scriptRuntime.evalScript(`
+      JSON.stringify([
+        CSS.supports('display', 'grid'),
+        CSS.supports('display', 'bogus'),
+        CSS.supports('(display: grid) and (not (display: masonry))'),
+        CSS.supports('selector(:has(> p))'),
+        CSS.supports('selector(::selection)'),
+        CSS.supports('selector(:future-aurora)'),
+        CSS.supports('width', 'calc(100% - 2rem)'),
+        CSS.supports('grid-template-columns', 'repeat(2, minmax(0, 1fr))'),
+        CSS.supports('display', 'masonry'),
+        CSS.supports('(--custom-color: rebeccapurple)'),
+        CSS.supports('margin', '1px 2px 3px 4px'),
+        CSS.supports('border', '1px solid red'),
+        CSS.supports('position', 'sticky'),
+        CSS.supports('word-wrap', 'break-word'),
+        CSS.supports('backdrop-filter', 'blur(2px)'),
+        CSS.supports('filter', 'blur(2px)'),
+        CSS.supports('clip-path', 'circle(50%)'),
+        CSS.supports('(display: grid) and ((width: 1px) or (display: masonry))'),
+        CSS.supports('(display: grid) and (width: 1px) or (display: block)'),
+        CSS.supports('display', ''),
+        CSS.supports('(display: grid)', undefined),
+        CSS.escape('a b') === 'a' + String.fromCharCode(92) + ' b',
+        CSS.supports('color', 'revert-layer'),
+        CSS.supports('--custom-color', 'revert-layer'),
+        CSS.supports('all', 'revert-layer')
+      ]);
+    `);
+  });
+  check('CSS.supports y CSS.escape están disponibles en el runtime',
+    actual === '[true,false,true,true,false,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]',
+    actual);
+}
+
+{
+  const result = JSON.parse(await page.evaluate(() =>
+    window.__ENGINE__.scriptRuntime.evalScript(`
+      (() => {
+        const style = getComputedStyle(document.body);
+        const unsupported = [];
+        for (let i = 0; i < style.length; i++) {
+          const property = style.item(i);
+          const value = style.getPropertyValue(property);
+          if (value && !CSS.supports(property, value)) unsupported.push([property, value]);
+        }
+        return JSON.stringify({ count: style.length, unsupported });
+      })()
+    `)));
+  check('CSS.supports cubre todas las propiedades CSS expuestas por computed style',
+    result.count >= 119 && result.unsupported.length === 0,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:580px;top:300px;width:100px;height:80px;background:blue;z-index:2147483646';
+    const box = engine.document.createElement('div');
+    box.style.cssText = 'width:32px;height:32px;background:white;overflow:hidden;outline:4px solid red;outline-offset:3px';
+    host.appendChild(box); engine.document.body.appendChild(host);
+    const invertHost = engine.document.createElement('div');
+    invertHost.style.cssText = 'position:fixed;left:640px;top:300px;width:80px;height:60px;background:white;z-index:2147483646';
+    const invertBox = engine.document.createElement('div');
+    invertBox.style.cssText = 'width:32px;height:32px;background:white;outline:4px solid invert';
+    invertHost.appendChild(invertBox); engine.document.body.appendChild(invertHost);
+    const bevelHost = engine.document.createElement('div');
+    bevelHost.style.cssText = 'position:fixed;left:740px;top:300px;width:80px;height:80px;background:#808080;z-index:2147483646';
+    const bevelBox = engine.document.createElement('div');
+    bevelBox.style.cssText = 'width:32px;height:32px;background:white;outline:8px ridge blue';
+    bevelHost.appendChild(bevelBox); engine.document.body.appendChild(bevelHost);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const outside = sample(576, 316), inside = sample(590, 316), inverted = sample(638, 316);
+    const bevelTop = sample(750, 293), bevelBottom = sample(764, 337);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('outline-color','invert'),
+      CSS.supports('outline-offset','-3px'),
+      CSS.supports('outline-offset','5%'),
+      CSS.supports('outline-style','ridge')
+    ])`);
+    const computedOffset = box._computedStyle.get('outline-offset');
+    host.remove(); invertHost.remove(); bevelHost.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { outside, inside, inverted, bevelTop, bevelBottom, support, computedOffset };
+  });
+  check('outline se pinta fuera de overflow con ancho, offset y valores CSS válidos',
+    result.support === '[true,true,false,true]' && result.computedOffset === '3px' &&
+      result.outside[0] > 220 && result.outside[1] < 40 && result.outside[2] < 40 &&
+      result.inside[0] > 240 && result.inside[1] > 240 && result.inside[2] > 240 &&
+      result.inverted[0] > 220 && result.inverted[1] > 220 && result.inverted[2] < 40 &&
+      result.bevelTop[0] > result.bevelBottom[0] && result.bevelTop[2] > result.bevelBottom[2],
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('filter', 'blur(2px) brightness(120%) grayscale(100%)'),
+      CSS.supports('filter', 'drop-shadow(2px 4px 2px red)'),
+      CSS.supports('filter', 'url(#svg-filter)'),
+      CSS.supports('filter', 'blur(-2px)')
+    ])`);
+    const element = engine.document.createElement('div');
+    element.className = 'css-filter-probe';
+    engine.document.body.appendChild(element);
+    const sheet = window.__auroraParseCSS(`
+      .css-filter-probe {
+        position: fixed; z-index: 2147483647; left: 12px; top: 12px;
+        width: 32px; height: 32px; pointer-events: none;
+        background: red; filter: grayscale(100%);
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    engine.paint();
+    const box = element._primaryBox;
+    const canvas = engine.canvas;
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / engine.viewport.width;
+    const scaleY = canvas.height / engine.viewport.height;
+    const pixel = ctx.getImageData(Math.floor((box.x + 16) * scaleX), Math.floor((box.y + 16) * scaleY), 1, 1).data;
+    const actual = {
+      support,
+      computed: element._computedStyle.get('filter'),
+      pixel: [pixel[0], pixel[1], pixel[2], pixel[3]],
+      stackingContext: element._computedStyle.createsStackingContext,
+    };
+    engine.styleSheets.pop();
+    element.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('filter acepta funciones CSS, crea contexto de apilado y altera la pintura',
+    result.support === '[true,true,false,false]' && result.computed === 'grayscale(100%)' &&
+      result.pixel[0] >= 45 && result.pixel[0] <= 65 && result.pixel[1] === result.pixel[0] &&
+      result.pixel[2] === result.pixel[0] && result.stackingContext, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:700px;top:190px;width:100px;height:60px;z-index:2147483646';
+    const underlay = engine.document.createElement('div');
+    underlay.style.cssText = 'width:100px;height:60px;background:red';
+    const glass = engine.document.createElement('div');
+    glass.style.cssText = 'position:absolute;left:0;top:0;width:100px;height:60px;backdrop-filter:blur(4px)';
+    host.append(underlay, glass); engine.document.body.appendChild(host);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = () => Array.from(engine.ctx2d.getImageData(Math.round(730 * dpr), Math.round(220 * dpr), 1, 1).data);
+    const before = sample();
+    underlay.setAttribute('style', 'width:100px;height:60px;background:blue');
+    engine.invalidate('style'); engine.flushLayout(); engine.paint();
+    const after = sample();
+    const computed = underlay._computedStyle && underlay._computedStyle.get('background-color');
+    host.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { before, after, computed };
+  });
+  check('backdrop-filter reutiliza el blur estático e invalida la caché al cambiar el contenido',
+    result.before[0] > 200 && result.before[2] < 50 && result.after[2] > 200 && result.after[0] < 50,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:820px;top:190px;width:100px;height:60px;z-index:2147483646';
+    const underlay = engine.document.createElement('div');
+    underlay.style.cssText = 'width:100px;height:60px;background:red';
+    const glass = engine.document.createElement('div');
+    glass.style.cssText = 'position:absolute;inset:0;backdrop-filter:brightness(50%) grayscale(100%)';
+    host.append(underlay, glass); engine.document.body.appendChild(host);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = Array.from(engine.ctx2d.getImageData(Math.round(850 * dpr), Math.round(220 * dpr), 1, 1).data);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('backdrop-filter','brightness(50%) grayscale(100%)'),
+      CSS.supports('backdrop-filter','drop-shadow(2px 3px 4px blue)'),
+      CSS.supports('backdrop-filter','url(#filter)')
+    ])`);
+    const computed = glass._computedStyle.get('backdrop-filter');
+    host.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { pixel, support, computed };
+  });
+  check('backdrop-filter compone filtros de color y valida la lista completa',
+    result.support === '[true,true,false]' && result.computed === 'brightness(50%) grayscale(100%)' &&
+      result.pixel[0] > 15 && result.pixel[0] < 70 && result.pixel[0] === result.pixel[1] &&
+      result.pixel[1] === result.pixel[2], JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const doc = engine.document;
+    const host = doc.createElement('div');
+    host.id = 'overflow-clip-probe';
+    host.style.cssText = 'position:fixed;left:200px;top:200px;width:80px;height:80px;background:#0000ff;z-index:2147483646';
+    const clipper = doc.createElement('div');
+    clipper.style.cssText = 'width:40px;height:40px;overflow:clip;background:#00ff00';
+    const child = doc.createElement('div');
+    child.style.cssText = 'width:80px;height:80px;background:#ff0000';
+    clipper.appendChild(child); host.appendChild(clipper); doc.body.appendChild(host);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const inside = sample(210, 210), outside = sample(250, 210);
+    const api = engine.scriptRuntime.evalScript(`(() => {
+      const el = document.getElementById('overflow-clip-probe').firstChild;
+      const supported = CSS.supports('overflow', 'clip');
+      const before = el.scrollTop;
+      el.scrollTop = 20;
+      return JSON.stringify([supported, before, el.scrollTop, el.scrollHeight, el.clientHeight]);
+    })()`);
+    host.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { inside, outside, api };
+  });
+  const api = JSON.parse(result.api);
+  check('overflow:clip recorta pintura, no crea scroll programático y se anuncia en CSS.supports',
+    api[0] && api[1] === 0 && api[2] === 0 && api[3] > api[4] &&
+      result.inside[0] > 220 && result.inside[1] < 40 && result.outside[2] > 220,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:300px;top:190px;width:100px;height:80px;background:blue;z-index:2147483646';
+    const clipper = engine.document.createElement('div');
+    clipper.style.cssText = 'width:40px;height:40px;padding:2px;border:4px solid yellow;overflow:clip;overflow-clip-margin:padding-box 10px;background:green';
+    const child = engine.document.createElement('div');
+    child.style.cssText = 'width:80px;height:80px;background:red';
+    clipper.appendChild(child); host.appendChild(clipper); engine.document.body.appendChild(host);
+    const contentClipper = engine.document.createElement('div');
+    contentClipper.style.cssText = 'width:40px;height:40px;padding:2px;border:4px solid yellow;overflow:clip;overflow-clip-margin:5px content-box;background:green';
+    const contentChild = engine.document.createElement('div');
+    contentChild.style.cssText = 'width:80px;height:80px;background:red';
+    contentClipper.appendChild(contentChild); host.appendChild(contentClipper);
+    const ellipseHost = engine.document.createElement('div');
+    ellipseHost.style.cssText = 'position:fixed;left:450px;top:190px;width:100px;height:80px;background:blue;z-index:2147483646';
+    const ellipseClipper = engine.document.createElement('div');
+    ellipseClipper.style.cssText = 'width:40px;height:40px;padding:2px;border:4px solid transparent;border-radius:20px 10px 15px 5px / 10px 20px 5px 12px;overflow:clip;overflow-clip-margin:padding-box 5px;background:transparent';
+    const ellipseChild = engine.document.createElement('div');
+    ellipseChild.style.cssText = 'position:relative;left:-6px;top:-6px;width:80px;height:80px;background:red';
+    ellipseClipper.appendChild(ellipseChild); ellipseHost.appendChild(ellipseClipper); engine.document.body.appendChild(ellipseHost);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const insideMargin = sample(344, 220), outsideMargin = sample(350, 220);
+    const contentInside = sample(337, 250), contentOutside = sample(340, 250);
+    const ellipseCornerOutside = sample(452, 192), ellipseInside = sample(454, 194);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('overflow-clip-margin','10px'),
+      CSS.supports('overflow-clip-margin','border-box 10px'),
+      CSS.supports('overflow-clip-margin','10px content-box'),
+      CSS.supports('overflow-clip-margin','-1px'),
+      CSS.supports('overflow-clip-margin','10%'),
+      CSS.supports('overflow-clip-margin','padding-box content-box')
+    ])`);
+    const computed = clipper._computedStyle.get('overflow-clip-margin');
+    host.remove(); ellipseHost.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { insideMargin, outsideMargin, contentInside, contentOutside, ellipseCornerOutside, ellipseInside, support, computed };
+  });
+  check('overflow-clip-margin expande el clip desde padding-box y valida los valores CSS',
+    result.support === '[true,true,true,false,false,false]' && result.computed === 'padding-box 10px' &&
+      result.insideMargin[0] > 220 && result.insideMargin[1] < 40 && result.outsideMargin[2] > 220 &&
+      result.contentInside[0] > 220 && result.contentInside[1] < 40 && result.contentOutside[2] > 220 &&
+      result.ellipseCornerOutside[2] > 220 && result.ellipseInside[0] > 220,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:600px;top:190px;width:80px;height:80px;background:blue;z-index:2147483646';
+    const box = engine.document.createElement('div');
+    box.style.cssText = 'width:40px;height:40px;border:4px solid yellow;border-radius:20px 10px 15px 5px / 10px 20px 5px 12px;background:red';
+    host.appendChild(box); engine.document.body.appendChild(host);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const cornerOutside = sample(600, 190), ellipseBorder = sample(605, 195), ellipseInside = sample(612, 202);
+    host.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { cornerOutside, ellipseBorder, ellipseInside };
+  });
+  check('border-radius dibuja radios elípticos independientes en el fondo y los bordes',
+    result.cornerOutside[2] > 220 && result.ellipseBorder[0] > 220 && result.ellipseBorder[1] > 50 &&
+      result.ellipseBorder[1] < 200 && result.ellipseBorder[2] < 40 && result.ellipseInside[0] > 220 && result.ellipseInside[2] < 40,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:300px;top:190px;width:80px;height:80px;z-index:2147483646';
+    const box = engine.document.createElement('div');
+    box.style.cssText = 'width:40px;height:40px;background:white;box-shadow:inset 0 0 0 6px red';
+    const blurred = engine.document.createElement('div');
+    blurred.style.cssText = 'width:40px;height:40px;background:white;box-shadow:inset 0 0 8px blue';
+    host.append(box, blurred); engine.document.body.appendChild(host);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const edge = sample(302, 210), center = sample(320, 210);
+    const blurEdge = sample(302, 250), blurCenter = sample(320, 250);
+    const parsed = [box, blurred].flatMap(el => el._computedStyle.boxShadowList.map(shadow => shadow.inset));
+    engine.paint();
+    const cachedEdge = sample(302, 250);
+    host.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { edge, center, blurEdge, blurCenter, cachedEdge, parsed };
+  });
+  check('box-shadow inset pinta la sombra dentro del padding edge y conserva el centro',
+    result.parsed.every(Boolean) && result.edge[0] > 230 && result.edge[1] < 40 &&
+      result.center[0] > 240 && result.center[1] > 240 && result.center[2] > 240 &&
+      result.blurEdge[2] > result.blurEdge[0] + 20 && result.blurCenter.every(channel => channel > 240) &&
+      result.cachedEdge.join(',') === result.blurEdge.join(','),
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.style.cssText = 'position:fixed;left:220px;top:180px;width:320px;height:260px;z-index:2147483646';
+    const borderBox = engine.document.createElement('div');
+    borderBox.style.cssText = 'width:180px;aspect-ratio:3 / 2;box-sizing:border-box;padding:10px;border:4px solid red';
+    const autoRatio = engine.document.createElement('div');
+    autoRatio.style.cssText = 'width:120px;aspect-ratio:auto 4 / 3';
+    const inlineRatio = engine.document.createElement('span');
+    inlineRatio.style.cssText = 'display:inline-block;width:80px;aspect-ratio:2/1';
+    const svg = engine.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 50');
+    svg.style.cssText = 'width:100px;aspect-ratio:1 / 1';
+    host.append(borderBox, autoRatio, inlineRatio, svg); engine.document.body.appendChild(host);
+    engine.flushLayout();
+    const dimensions = [
+      borderBox._primaryBox && [borderBox._primaryBox.width, borderBox._primaryBox.height,
+        borderBox._primaryBox.contentW, borderBox._primaryBox.contentH],
+      autoRatio._primaryBox && [autoRatio._primaryBox.width, autoRatio._primaryBox.height],
+      inlineRatio._primaryBox && [inlineRatio._primaryBox.width, inlineRatio._primaryBox.height],
+      svg._primaryBox && [svg._primaryBox.width, svg._primaryBox.height],
+    ];
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('aspect-ratio','3 / 2'),
+      CSS.supports('aspect-ratio','auto 4 / 3'),
+      CSS.supports('aspect-ratio','0 / 3'),
+      CSS.supports('aspect-ratio','2 / 0')
+    ])`);
+    host.remove(); engine.invalidate('dom'); engine.flushLayout();
+    return { dimensions, support };
+  });
+  const [borderBox, autoRatio, inlineRatio, svg] = result.dimensions;
+  check('aspect-ratio calcula dimensiones automáticas y conserva la proporción de border-box',
+    result.support === '[true,true,false,false]' &&
+      borderBox && Math.abs(borderBox[0] - 180) < 0.01 && Math.abs(borderBox[1] - 120) < 0.01 &&
+      Math.abs(borderBox[0] / borderBox[1] - 3 / 2) < 0.01 &&
+      autoRatio && Math.abs(autoRatio[0] / autoRatio[1] - 4 / 3) < 0.01 &&
+      inlineRatio && Math.abs(inlineRatio[0] / inlineRatio[1] - 2) < 0.01 &&
+      svg && Math.abs(svg[0] - 100) < 0.01 && Math.abs(svg[1] - 100) < 0.01,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('background-image', 'repeating-linear-gradient(90deg, red 0px, blue 20px)'),
+      CSS.supports('background-image', 'repeating-radial-gradient(circle, red, blue)'),
+      CSS.supports('background-image', 'repeating-conic-gradient(red, blue)')
+    ])`);
+    const linear = engine.document.createElement('div');
+    const radial = engine.document.createElement('div');
+    const conic = engine.document.createElement('div');
+    linear.className = 'repeating-gradient-linear';
+    radial.className = 'repeating-gradient-radial';
+    conic.className = 'repeating-gradient-conic';
+    engine.document.body.append(linear, radial, conic);
+    const sheet = window.__auroraParseCSS(`
+      .repeating-gradient-linear {
+        position: fixed; z-index: 2147483647; left: 12px; top: 12px;
+        width: 80px; height: 12px;
+        background-image: repeating-linear-gradient(90deg, red 0px, red 10px, blue 10px, blue 20px);
+      }
+      .repeating-gradient-radial {
+        position: fixed; z-index: 2147483647; left: 12px; top: 40px;
+        width: 80px; height: 80px;
+        background-image: repeating-radial-gradient(circle, red 0px, red 10px, blue 10px, blue 20px);
+      }
+      .repeating-gradient-conic {
+        position: fixed; z-index: 2147483647; left: 120px; top: 40px;
+        width: 80px; height: 80px;
+        background-image: repeating-conic-gradient(red 0deg, red 30deg, blue 30deg, blue 60deg);
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    engine.paint();
+    const canvas = engine.canvas;
+    const ctx = canvas.getContext('2d');
+    const sx = canvas.width / engine.viewport.width;
+    const sy = canvas.height / engine.viewport.height;
+    const sample = (box, dx, dy) => {
+      const pixel = ctx.getImageData(Math.floor((box.x + dx) * sx), Math.floor((box.y + dy) * sy), 1, 1).data;
+      return [pixel[0], pixel[1], pixel[2]];
+    };
+    const actual = {
+      support,
+      parsed: [linear, radial, conic].map(el => el._computedStyle.backgroundImages[0]?.repeating),
+      linear: [sample(linear._primaryBox, 4, 5), sample(linear._primaryBox, 14, 5), sample(linear._primaryBox, 24, 5)],
+      radial: [sample(radial._primaryBox, 40, 40), sample(radial._primaryBox, 55, 40), sample(radial._primaryBox, 65, 40)],
+      conic: [sample(conic._primaryBox, 40, 20), sample(conic._primaryBox, 54, 26), sample(conic._primaryBox, 60, 35)],
+    };
+    engine.styleSheets.pop();
+    linear.remove(); radial.remove(); conic.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  const isRed = c => c[0] > 230 && c[1] < 30 && c[2] < 30;
+  const isBlue = c => c[2] > 230 && c[0] < 30 && c[1] < 30;
+  check('repeating gradients linear, radial y cónico repiten los color stops al pintar',
+    result.support === '[true,true,true]' && JSON.stringify(result.parsed) === '[true,true,true]' &&
+      isRed(result.linear[0]) && isBlue(result.linear[1]) && isRed(result.linear[2]) &&
+      isRed(result.radial[0]) && isBlue(result.radial[1]) && isRed(result.radial[2]) &&
+      isRed(result.conic[0]) && isBlue(result.conic[1]) && isRed(result.conic[2]), JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const box = engine.document.createElement('div');
+    const layered = engine.document.createElement('div');
+    const calcPosition = engine.document.createElement('div');
+    box.setAttribute('style', `position:fixed;left:24px;top:430px;width:100px;height:80px;border:4px solid black;padding:6px;z-index:2147483647;
+      background:linear-gradient(90deg,red,blue) right 5px bottom 3px / 20px 20px no-repeat padding-box content-box;
+      background-color:lime`);
+    layered.setAttribute('style', `position:fixed;left:220px;top:430px;width:70px;height:60px;border:4px solid black;padding:6px;z-index:2147483647;
+      background-image:linear-gradient(red,red),linear-gradient(blue,blue);background-size:30px 30px,30px 30px;
+      background-repeat:no-repeat,no-repeat;background-position:left top,left top;
+      background-origin:border-box,border-box;background-clip:content-box,border-box`);
+    calcPosition.setAttribute('style', `position:fixed;left:320px;top:430px;width:100px;height:80px;border:4px solid black;padding:6px;z-index:2147483647;
+      background-image:linear-gradient(90deg,red,blue);background-size:20px 20px;background-repeat:no-repeat;
+      background-position:calc(100% - 5px) 50%;background-origin:content-box`);
+    engine.document.body.append(box, layered, calcPosition);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('background-origin','padding-box'),
+      CSS.supports('background-clip','content-box'),
+      CSS.supports('background-position','right 5px bottom 3px'),
+      CSS.supports('background-position','calc(100% - 5px) 50%'),
+      CSS.supports('background-size','20px 20px')
+    ])`);
+    const computed = [
+      box._computedStyle.get('background-origin'), box._computedStyle.get('background-clip'),
+      box._computedStyle.get('background-position'), box._computedStyle.get('background-size'),
+    ];
+    const samples = {
+      tileStart: pixel(96, 490),
+      tileEnd: pixel(111, 490),
+      beforeTile: pixel(92, 490),
+      clippedPadding: pixel(117, 490),
+      firstLayerClipped: pixel(225, 445),
+      firstLayerVisible: pixel(232, 445),
+      calcPositionStart: pixel(386, 470),
+      calcPositionEnd: pixel(401, 470),
+    };
+    box.remove(); layered.remove(); calcPosition.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { support, computed, samples };
+  });
+  const red = c => c[0] > 200 && c[1] < 80 && c[2] < 80;
+  const blue = c => c[2] > 200 && c[0] < 80 && c[1] < 80;
+  const green = c => c[1] > 180 && c[0] < 80 && c[2] < 80;
+  check('background-position usa offsets de ambos bordes y background-origin/clip separan las cajas',
+    result.support === '[true,true,true,true,true]' &&
+      JSON.stringify(result.computed) === '["padding-box","content-box","right 5px bottom 3px","20px 20px"]' &&
+      red(result.samples.tileStart) && blue(result.samples.tileEnd) && green(result.samples.beforeTile) &&
+      !green(result.samples.clippedPadding) && blue(result.samples.firstLayerClipped) &&
+      red(result.samples.firstLayerVisible) && red(result.samples.calcPositionStart) &&
+      blue(result.samples.calcPositionEnd), JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const round = engine.document.createElement('div');
+    const space = engine.document.createElement('div');
+    round.setAttribute('style', `position:fixed;left:420px;top:430px;width:100px;height:60px;z-index:2147483647;
+      background-image:linear-gradient(90deg,red 50%,blue 50%);background-size:30px 20px;
+      background-repeat:round no-repeat;background-position:left top`);
+    space.setAttribute('style', `position:fixed;left:540px;top:430px;width:100px;height:60px;z-index:2147483647;
+      background-image:linear-gradient(90deg,red 50%,blue 50%);background-size:30px 20px;
+      background-repeat:space no-repeat;background-position:right bottom`);
+    engine.document.body.append(round, space);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('background-repeat','round no-repeat'),
+      CSS.supports('background-repeat','space no-repeat'),
+      CSS.supports('background-size','30px 20px')
+    ])`);
+    const result = {
+      support,
+      round: [pixel(422, 440), pixel(440, 440), pixel(455, 440), pixel(480, 440), pixel(492, 440)],
+      space: [pixel(542, 480), pixel(562, 480), pixel(577, 480), pixel(597, 480), pixel(612, 480)],
+    };
+    round.remove(); space.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return result;
+  });
+  const red = c => c[0] > 220 && c[1] < 40 && c[2] < 40;
+  const blue = c => c[2] > 220 && c[0] < 40 && c[1] < 40;
+  check('background-repeat round reajusta los mosaicos y space distribuye los huecos',
+    result.support === '[true,true,true]' &&
+      red(result.round[0]) && blue(result.round[1]) && red(result.round[2]) &&
+      blue(result.round[3]) && red(result.round[4]) &&
+      red(result.space[0]) && blue(result.space[1]) && red(result.space[2]) &&
+      blue(result.space[3]) && red(result.space[4]), JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const cached = engine.document.createElement('div');
+    const direct = engine.document.createElement('div');
+    cached.setAttribute('id', 'background-blend-cssom-probe');
+    const base = 'position:fixed;top:430px;width:80px;height:60px;z-index:2147483647;background-color:blue;background-image:linear-gradient(red,red);background-blend-mode:multiply';
+    cached.setAttribute('style', `left:660px;${base}`);
+    direct.setAttribute('style', `left:760px;${base};background-attachment:local`);
+    engine.document.body.append(cached, direct); engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = x => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(460 * dpr), 1, 1).data);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('background-blend-mode','multiply'),
+      CSS.supports('background-blend-mode','multiply, screen'),
+      CSS.supports('background-blend-mode','multiply, unknown')
+    ])`);
+    const blended = pixel(700), directPixel = pixel(800);
+    const cssom = JSON.parse(engine.scriptRuntime.evalScript(`(() => {
+      const element = document.getElementById('background-blend-cssom-probe');
+      const before = element.style.backgroundBlendMode;
+      const computed = getComputedStyle(element).backgroundBlendMode;
+      element.style.backgroundBlendMode = 'normal';
+      return JSON.stringify([before, computed, element.style.backgroundBlendMode]);
+    })()`));
+    engine.flushLayout(); engine.paint();
+    const cachedAfterChange = pixel(700);
+    const result = { support, cssom, cached: blended, direct: directPixel, cachedAfterChange,
+      computed: cached._computedStyle.get('background-blend-mode') };
+    cached.remove(); direct.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return result;
+  });
+  check('background-blend-mode compone capas y actualiza la caché al cambiar el modo',
+    result.support === '[true,true,false]' && JSON.stringify(result.cssom) === '["multiply","multiply","normal"]' && result.computed === 'normal' &&
+      result.cached[0] < 15 && result.cached[1] < 15 && result.cached[2] < 15 &&
+      result.direct[0] < 15 && result.direct[1] < 15 && result.direct[2] < 15 &&
+      result.cachedAfterChange[0] > 220 && result.cachedAfterChange[1] < 40 && result.cachedAfterChange[2] < 40, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.setRootScroll(0, 0);
+    const host = engine.document.createElement('div');
+    host.setAttribute('style', 'position:relative;margin:0;padding:0;width:0;height:0;z-index:2147483646');
+    const fixed = engine.document.createElement('div');
+    fixed.setAttribute('style', `position:absolute;left:500px;top:0;width:100px;height:600px;z-index:2147483647;
+      background-image:linear-gradient(180deg,red,blue);background-size:100% 900px;background-repeat:no-repeat;background-attachment:fixed`);
+    const scrolling = engine.document.createElement('div');
+    scrolling.setAttribute('style', `position:absolute;left:700px;top:0;width:100px;height:600px;z-index:2147483647;
+      background-image:linear-gradient(180deg,red,blue);background-size:100% 600px;background-repeat:no-repeat;background-attachment:scroll`);
+    const local = engine.document.createElement('div');
+    local.id = 'background-local-probe';
+    local.setAttribute('style', `position:fixed;left:900px;top:200px;width:100px;height:80px;overflow:auto;z-index:2147483647;
+      background:linear-gradient(180deg,red,blue) local 0% 0% / 100% 80px no-repeat padding-box content-box`);
+    const content = engine.document.createElement('div');
+    content.style.cssText = 'width:1px;height:160px';
+    local.appendChild(content);
+    host.append(fixed, scrolling);
+    engine.document.body.insertBefore(host, engine.document.body.firstChild);
+    engine.document.body.appendChild(local);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const fixedBefore = pixel(550, 100), scrollBefore = pixel(750, 100), localBefore = pixel(950, 230);
+    engine.setRootScroll(0, 100); engine.paint();
+    const rootScrollY = engine.rootScroll.y;
+    const fixedAfter = pixel(550, 100), scrollAfter = pixel(750, 100);
+    engine.scriptRuntime.evalScript(`document.getElementById('background-local-probe').scrollTop = 20`);
+    engine.paint();
+    const localAfter = pixel(950, 230);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('background-attachment','scroll'), CSS.supports('background-attachment','fixed, local'),
+      CSS.supports('background-attachment','bogus'),
+      CSS.supports('background','linear-gradient(red,blue) local')
+    ])`);
+    const computed = local._computedStyle?.get('background-attachment');
+    const attachments = [fixed, scrolling].map(box => box._computedStyle?.get('background-attachment'));
+    const boxes = [fixed, scrolling].map(box => [box._primaryBox?.y, box._primaryBox?.height]);
+    engine.setRootScroll(0, 0);
+    host.remove(); local.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { fixedBefore, fixedAfter, scrollBefore, scrollAfter, localBefore, localAfter, support, computed,
+      rootScrollY, attachments, boxes };
+  });
+  const delta = (a, b) => a.slice(0, 3).reduce((sum, channel, i) => sum + Math.abs(channel - b[i]), 0);
+  check('background-attachment fixed queda anclado al viewport y local acompaña el scroll del contenedor',
+    result.support === '[true,true,false,true]' && result.computed === 'local' &&
+      delta(result.fixedBefore, result.fixedAfter) < 4 && delta(result.scrollBefore, result.scrollAfter) > 25 &&
+      delta(result.localBefore, result.localAfter) > 25, JSON.stringify(result));
+}
+
+{
+  const rules = await page.evaluate(() => window.__auroraParseCSS(`
+    @supports (display: masonry) { .excluded { display: block } }
+    @supports selector(:has(> p)) { .selector-supported { color: red } }
+    @supports selector(::selection) { .selector-excluded { color: red } }
+    @media (min-width: 600px) {
+      @supports (display: grid) {
+        @media (max-width: 1200px) { .included { display: grid } }
+      }
+    }
+    .later { display: block }
+  `).rules);
+  check('@supports respeta orden y condiciones @media anidadas',
+    rules.length === 3 && rules[0].selectorText === '.selector-supported' &&
+    rules[1].selectorText === '.included' &&
+    rules[1].media?.kind === 'and' && rules[1].media.of.length === 2 &&
+    rules[0].order < rules[1].order && rules[1].order < rules[2].order,
+    JSON.stringify(rules.map(rule => rule.selectorText)));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const sheet = window.__auroraParseCSS(`
+      @container card (min-width: 300px) {
+        .cq-child { color: green }
+        @media (min-width: 600px) { .cq-media-child { display: block } }
+      }
+      @container (width > 300px) { .cq-range-child { color: blue } }
+      @container not (width > 500px) { .cq-negated-child { padding-right: 5px } }
+    `);
+    const checks = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('container-type', 'inline-size'),
+      CSS.supports('container-name', 'card'),
+      CSS.supports('container', 'card / inline-size'),
+      CSS.supports('container-type', 'scroll-state')
+    ])`);
+    return {
+      checks,
+      count: sheet.rules.length,
+      names: sheet.rules.map(rule => rule.container?.name ?? null),
+      queries: sheet.rules.map(rule => rule.container?.query ?? null),
+      media: sheet.rules[1]?.media?.kind ?? null,
+      order: sheet.rules.map(rule => rule.order),
+    };
+  });
+  check('@container parsea reglas nombradas, range queries y anidación @media',
+    result.count === 4 && result.names.join(',') === 'card,card,,' &&
+      result.queries[0] === '(min-width: 300px)' && result.queries[2] === '(width > 300px)' &&
+      result.queries[3] === 'not (width > 500px)' && result.media === 'feature' &&
+      result.order[0] < result.order[1] && result.order[1] < result.order[2] && result.order[2] < result.order[3] &&
+      result.checks === '[true,true,true,false]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.className = 'cq-parent';
+    const child = engine.document.createElement('div');
+    child.className = 'cq-child cq-range-child cq-height-child cq-logical-child cq-negated-child';
+    parent.appendChild(child);
+    engine.document.body.appendChild(parent);
+    const sheet = window.__auroraParseCSS(`
+      .cq-parent { width: 30vw; height: 100px; container: card / inline-size }
+      .cq-child { color: red }
+      .cq-range-child { background-color: red }
+      .cq-height-child { border-top-width: 1px }
+      .cq-negated-child { padding-right: 1px }
+      @container card (min-width: 300px) { .cq-child { color: green } }
+      @container (width > 300px) { .cq-range-child { background-color: blue } }
+      @container (height > 20px) { .cq-height-child { border-top-width: 5px } }
+      @container not (width > 500px) { .cq-negated-child { padding-right: 5px } }
+      .cq-logical-child { border-left-width: 1px }
+      @container (width >= 300px) and not (width > 500px) { .cq-logical-child { border-left-width: 5px } }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const style = element => element._computedStyle;
+    const actual = {
+      containerType: style(parent).get('container-type'),
+      containerName: style(parent).get('container-name'),
+      parentWidth: parent._primaryBox?.contentW,
+      namedColor: style(child).get('color'),
+      rangeBackground: style(child).get('background-color'),
+      heightBorder: style(child).get('border-top-width'),
+      negatedPadding: style(child).get('padding-right'),
+      logicalBorderBeforeResize: style(child).get('border-left-width'),
+    };
+    engine.setViewport(800, 900);
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    actual.namedColorAfterResize = style(child).get('color');
+    actual.rangeBackgroundAfterResize = style(child).get('background-color');
+    actual.logicalBorderAfterResize = style(child).get('border-left-width');
+    actual.parentWidthAfterResize = parent._primaryBox?.contentW;
+    engine.setViewport(1440, 900);
+    engine.styleSheets.pop();
+    parent.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('@container evalúa nombre, tamaño tras layout y eje disponible',
+    result.containerType === 'inline-size' && result.containerName === 'card' && result.parentWidth === 432 &&
+      /0,\s*128,\s*0/.test(result.namedColor) && /0,\s*0,\s*255/.test(result.rangeBackground) &&
+      result.heightBorder === '1px' && result.negatedPadding === '5px' && result.logicalBorderBeforeResize === '5px' &&
+      result.namedColorAfterResize === 'rgb(255, 0, 0)' &&
+      result.rangeBackgroundAfterResize === 'rgb(255, 0, 0)' &&
+      result.logicalBorderAfterResize === '1px', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const auto = engine.document.createElement('div');
+    auto.className = 'cq-size-auto';
+    const autoChild = engine.document.createElement('div');
+    autoChild.className = 'cq-auto-query-child cq-size-content';
+    auto.appendChild(autoChild);
+    const fixed = engine.document.createElement('div');
+    fixed.className = 'cq-size-fixed';
+    const fixedChild = engine.document.createElement('div');
+    fixedChild.className = 'cq-fixed-query-child';
+    fixed.appendChild(fixedChild);
+    engine.document.body.append(auto, fixed);
+    const sheet = window.__auroraParseCSS(`
+      .cq-size-auto, .cq-size-fixed { width: 200px; container-type: size }
+      .cq-size-fixed { height: 100px }
+      .cq-size-content { height: 50px }
+      .cq-auto-query-child, .cq-fixed-query-child { color: red }
+      @container (height > 20px) {
+        .cq-auto-query-child, .cq-fixed-query-child { color: green }
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const actual = {
+      autoContainerHeight: auto._primaryBox?.contentH,
+      overflowingChildHeight: autoChild._primaryBox?.height,
+      fixedContainerHeight: fixed._primaryBox?.contentH,
+      fixedContainerType: fixed._computedStyle.get('container-type'),
+      autoChildColor: autoChild._computedStyle.get('color'),
+      fixedChildColor: fixedChild._computedStyle.get('color'),
+    };
+    engine.styleSheets.pop();
+    auto.remove();
+    fixed.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('container-type:size contiene altura intrínseca y conserva dimensiones explícitas',
+    result.autoContainerHeight === 0 && result.overflowingChildHeight === 50 &&
+      result.fixedContainerHeight === 100 && result.autoChildColor === 'rgb(255, 0, 0)' &&
+      result.fixedContainerType === 'size' && result.fixedChildColor === 'rgb(0, 128, 0)', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('contain-intrinsic-size', 'auto 120px 60px'),
+      CSS.supports('contain-intrinsic-width', 'auto 120px'),
+      CSS.supports('contain-intrinsic-block-size', '45px'),
+      CSS.supports('contain-intrinsic-size', 'auto')
+    ])`);
+    const inline = engine.document.createElement('div');
+    inline.className = 'contain-intrinsic-inline';
+    const child = engine.document.createElement('div');
+    child.className = 'contain-intrinsic-content';
+    inline.appendChild(child);
+    const vertical = engine.document.createElement('div');
+    vertical.className = 'contain-intrinsic-vertical';
+    vertical.appendChild(engine.document.createTextNode('content exceeding the fallback size'));
+    engine.document.body.append(inline, vertical);
+    const sheet = window.__auroraParseCSS(`
+      .contain-intrinsic-inline {
+        display: inline-block; container-type: size;
+        contain-intrinsic-size: auto 120px 60px;
+      }
+      .contain-intrinsic-content { height: 100px }
+      .contain-intrinsic-vertical {
+        display: inline-block; container-type: size; writing-mode: vertical-rl;
+        contain-intrinsic-block-size: 45px;
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const actual = {
+      support,
+      physical: [inline._primaryBox?.contentW, inline._primaryBox?.contentH],
+      expanded: [inline._computedStyle.get('contain-intrinsic-width'), inline._computedStyle.get('contain-intrinsic-height')],
+      verticalInline: vertical._primaryBox?.contentW,
+      verticalLogical: vertical._computedStyle.get('contain-intrinsic-block-size'),
+    };
+    engine.styleSheets.pop();
+    inline.remove();
+    vertical.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('contain-intrinsic-size expande shorthand y aporta tamaños en contención física y lógica',
+    result.support === '[true,true,true,false]' && JSON.stringify(result.physical) === '[120,60]' &&
+      JSON.stringify(result.expanded) === '["auto 120px","60px"]' && result.verticalInline === 45 &&
+      result.verticalLogical === '45px', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.className = 'cq-sheet-parent';
+    const child = engine.document.createElement('div');
+    child.className = 'cq-sheet-child';
+    parent.appendChild(child);
+    engine.document.body.appendChild(parent);
+    const base = window.__auroraParseCSS(`
+      .cq-sheet-parent { width: 400px; container: cross / inline-size }
+      .cq-sheet-child { height: 10px }
+    `);
+    const later = window.__auroraParseCSS(`
+      @container cross (min-width: 300px) { .cq-sheet-child { height: 20px } }
+    `);
+    engine.styleSheets.push(base, later);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const actual = {
+      height: child._computedStyle.get('height'),
+      sourceOrders: [base.rules[0].cascadeOrder, later.rules[0].cascadeOrder],
+    };
+    engine.styleSheets.pop();
+    engine.styleSheets.pop();
+    parent.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('@container conserva el orden de cascada entre hojas de estilo',
+    result.height === '20px' && result.sourceOrders[0] < result.sourceOrders[1], JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const css = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('width', '10cqw'), CSS.supports('height', 'calc(10cqh + 2px)'),
+      CSS.supports('padding', '2cqi'), CSS.supports('font-size', '5cqmin')
+    ])`);
+    const root = engine.document.createElement('div');
+    root.className = 'cq-unit-root';
+    const child = engine.document.createElement('div');
+    child.className = 'cq-unit-child cq-unit-query';
+    const inner = engine.document.createElement('div');
+    inner.className = 'cq-unit-inner';
+    const near = engine.document.createElement('div');
+    near.className = 'cq-unit-near';
+    inner.appendChild(near);
+    const fallback = engine.document.createElement('div');
+    fallback.className = 'cq-unit-fallback';
+    const inline = engine.document.createElement('div');
+    inline.className = 'cq-unit-inline';
+    const inlineChild = engine.document.createElement('div');
+    inlineChild.className = 'cq-unit-inline-child';
+    inline.appendChild(inlineChild);
+    root.append(child, inner, inline);
+    engine.document.body.appendChild(root);
+    engine.document.body.appendChild(fallback);
+    const sheet = window.__auroraParseCSS(`
+      .cq-unit-root { width: 50vw; height: 200px; container-type: size }
+      .cq-unit-child {
+        width: 50cqw; height: 50cqh; padding-left: 5cqi; margin-top: 10cqb;
+        font-size: 5cqmin; --cq-gap: 5cqi; padding-right: var(--cq-gap);
+        outline-width: 2cqmax;
+        transform: translateX(10cqi); box-shadow: 2cqi 0 1cqi 0 red;
+        background-image: linear-gradient(90deg, red 0cqi, blue 100cqi)
+      }
+      .cq-unit-inner { width: 100px; height: 50px; container-type: size }
+      .cq-unit-near { width: 100cqi; height: 100cqb }
+      .cq-unit-fallback { width: 10cqw; height: 10cqh }
+      .cq-unit-inline { width: 200px; height: 100px; container-type: inline-size }
+      .cq-unit-inline-child { width: 10cqw; height: 10cqh; padding-left: 5cqi; margin-top: 10cqb }
+      .cq-unit-query { border-top-width: 0 }
+      @container (width > 50cqw) { .cq-unit-query { border-top-width: 3px } }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.setViewport(800, 900);
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const shadow = child._computedStyle.boxShadowList[0];
+    const gradientStopUnit = child._computedStyle.backgroundImages[0]?.stops?.[1]?.lengthUnit;
+    const initial = {
+      supports: css,
+      rootWidth: root._primaryBox?.contentW,
+      childWidth: child._primaryBox?.contentW,
+      childHeight: child._primaryBox?.contentH,
+      childPadding: child._computedStyle.get('padding-left'),
+      childMarginTop: child._computedStyle.get('margin-top'),
+      childFontSize: child._computedStyle.get('font-size'),
+      childOutline: child._computedStyle.get('outline-width'),
+      variablePadding: child._computedStyle.get('padding-right'),
+      transformX: child._computedStyle.transformMatrix.e,
+      shadow: shadow ? [shadow.x, shadow.blur] : null,
+      gradientStopUnit,
+      nearContainer: [near._primaryBox?.contentW, near._primaryBox?.contentH],
+      fallback: [fallback._primaryBox?.contentW, fallback._primaryBox?.contentH],
+      inlineContainer: [inlineChild._primaryBox?.contentW, inlineChild._primaryBox?.contentH],
+      inlinePadding: inlineChild._computedStyle.get('padding-left'),
+      inlineBlockMargin: inlineChild._computedStyle.get('margin-top'),
+      queryBorder: child._computedStyle.get('border-top-width'),
+    };
+    engine.setViewport(600, 900);
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const resized = {
+      rootWidth: root._primaryBox?.contentW,
+      childWidth: child._primaryBox?.contentW,
+      queryBorder: child._computedStyle.get('border-top-width'),
+    };
+    engine.styleSheets.pop();
+    root.remove();
+    fallback.remove();
+    engine.setViewport(1440, 900);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return { initial, resized };
+  });
+  const initial = result.initial;
+  check('@container resuelve cq* en layout, herencia, efectos, fallback y resize',
+    initial.supports === '[true,true,true,true]' && initial.rootWidth === 400 &&
+      initial.childWidth === 160 && initial.childHeight === 100 && initial.childPadding === '20px' &&
+      initial.childMarginTop === '20px' && initial.childFontSize === '10px' &&
+      initial.childOutline === '8px' &&
+      initial.variablePadding === '20px' && initial.transformX === 40 &&
+      JSON.stringify(initial.shadow) === '[8,4]' && initial.gradientStopUnit === 'cqi' &&
+      JSON.stringify(initial.nearContainer) === '[100,50]' && JSON.stringify(initial.fallback) === '[80,90]' &&
+      JSON.stringify(initial.inlineContainer) === '[10,20]' && initial.inlinePadding === '10px' &&
+      initial.inlineBlockMargin === '20px' && initial.queryBorder === '3px' &&
+      result.resized.rootWidth === 300 && result.resized.childWidth === 120 && result.resized.queryBorder === '3px',
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.className = 'cq-style-parent';
+    const target = engine.document.createElement('div');
+    target.className = 'cq-style-target';
+    parent.appendChild(target);
+    const outside = engine.document.createElement('div');
+    outside.className = 'cq-style-target';
+    engine.document.body.append(parent, outside);
+    const sheet = window.__auroraParseCSS(`
+      .cq-style-parent { --mode: dark; container-name: theme }
+      .cq-style-target { color: red; padding-bottom: 0 }
+      @container theme style(--mode: dark) { .cq-style-target { color: green } }
+      @container style(--mode: dark) and not style(--mode: light) {
+        .cq-style-target { padding-bottom: 6px }
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const actual = {
+      namedColor: target._computedStyle.get('color'),
+      booleanPadding: target._computedStyle.get('padding-bottom'),
+      outsideColor: outside._computedStyle.get('color'),
+      selectedAncestorName: parent._computedStyle.get('container-name'),
+    };
+    parent.style.setProperty('--mode', 'light');
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    actual.afterMutation = [target._computedStyle.get('color'), target._computedStyle.get('padding-bottom')];
+    engine.styleSheets.pop();
+    parent.remove();
+    outside.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('@container style() evalúa propiedades custom, nombre y lógica anidada',
+    /0,\s*128,\s*0/.test(result.namedColor) && result.booleanPadding === '6px' &&
+      result.outsideColor === 'rgb(255, 0, 0)' && result.selectedAncestorName === 'theme' &&
+      result.afterMutation[0] === 'rgb(255, 0, 0)' && parseFloat(result.afterMutation[1]) === 0, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const outside = engine.document.createElement('div');
+    outside.className = 'scope-parent';
+    const root = engine.document.createElement('section');
+    root.className = 'scope-root';
+    const direct = engine.document.createElement('div');
+    direct.className = 'scope-direct scope-child scope-proximity';
+    const nestedRoot = engine.document.createElement('section');
+    nestedRoot.className = 'scope-inner';
+    const nestedTarget = engine.document.createElement('div');
+    nestedTarget.className = 'scope-child scope-proximity';
+    nestedRoot.appendChild(nestedTarget);
+    const stop = engine.document.createElement('div');
+    stop.className = 'scope-stop';
+    const stoppedTarget = engine.document.createElement('div');
+    stoppedTarget.className = 'scope-child';
+    stop.appendChild(stoppedTarget);
+    const boundaryTarget = engine.document.createElement('div');
+    boundaryTarget.className = 'scope-boundary-child';
+    root.append(direct, nestedRoot, stop, boundaryTarget);
+    outside.appendChild(root);
+    engine.document.body.appendChild(outside);
+    const sheet = window.__auroraParseCSS(`
+      @scope (.scope-inner) { .scope-proximity { color: green } }
+      @scope (.scope-root) to (.scope-stop) {
+        :scope > .scope-direct { border-top-width: 3px }
+        .scope-child { padding-left: 4px }
+        .scope-proximity { color: blue }
+        .scope-parent .scope-boundary-child { background-color: red }
+      }
+      .scope-proximity { color: red }
+      @scope { .scope-global { letter-spacing: 2px } }
+      @media (min-width: 600px) {
+        @scope to (.scope-stop) { .scope-child { word-spacing: 7px } }
+      }
+    `);
+    const global = engine.document.createElement('div');
+    global.className = 'scope-global';
+    engine.document.body.appendChild(global);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    const style = element => element._computedStyle;
+    const actual = {
+      parsedRuleCount: sheet.rules.length,
+      scopedRules: sheet.rules.filter(rule => rule.scopes?.length).length,
+      directBorder: style(direct).get('border-top-width'),
+      directPadding: style(direct).get('padding-left'),
+      nestedPadding: style(nestedTarget).get('padding-left'),
+      stoppedPadding: style(stoppedTarget).get('padding-left'),
+      stoppedTargetUnmatched: style(stoppedTarget).get('padding-left') !== '4px',
+      boundaryBackground: style(boundaryTarget).get('background-color'),
+      outerProximity: style(direct).get('color'),
+      innerProximity: style(nestedTarget).get('color'),
+      globalRule: style(global).get('letter-spacing'),
+      implicitRootMediaRule: sheet.rules.find(rule => rule.declarations.some(d => d.prop === 'word-spacing'))?.scopes?.[0]?.start === null &&
+        sheet.rules.find(rule => rule.declarations.some(d => d.prop === 'word-spacing'))?.media?.kind === 'feature',
+      implicitRootWordSpacing: style(direct).get('word-spacing'),
+      implicitRootLimitStops: style(stoppedTarget).get('word-spacing') !== '7px',
+    };
+    engine.styleSheets.pop();
+    outside.remove();
+    global.remove();
+    engine.invalidate('style');
+    engine.computeAllStyles();
+    engine.layoutDocument();
+    return actual;
+  });
+  check('@scope aplica raíz, :scope, límite, frontera y proximidad de cascada',
+    result.parsedRuleCount === 8 && result.scopedRules === 7 &&
+      result.directBorder === '3px' && result.directPadding === '4px' &&
+      result.nestedPadding === '4px' && result.stoppedTargetUnmatched &&
+      result.boundaryBackground !== 'rgb(255, 0, 0)' &&
+      /0,\s*0,\s*255/.test(result.outerProximity) && /0,\s*128,\s*0/.test(result.innerProximity) &&
+      result.globalRule === '2px' && result.implicitRootMediaRule &&
+      result.implicitRootWordSpacing === '7px' && result.implicitRootLimitStops, JSON.stringify(result));
+}
+
+{
+  const supported = await page.evaluate(() => window.__auroraParseCSS(`
+    @layer properties {
+      @supports (((-webkit-hyphens: none)) and (not (margin-trim: inline))) or
+                ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
+        * { --tw-translate-x: 0 }
+      }
+    }
+  `).rules.map(rule => rule.selectorText));
+  check('Tailwind 4 @supports excluye su fallback cuando Chromium lo excluye',
+    supported.length === 0, JSON.stringify(supported));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const element = engine.document.createElement('div');
+    element.className = 'layer-probe';
+    engine.document.body.appendChild(element);
+    const sheet = window.__auroraParseCSS(`
+      @layer early, late;
+      @layer early { div.layer-probe { color: red; border-top-width: 1px; padding-left: 1px !important } }
+      .layer-probe { color: green; padding-left: 3px !important }
+    `);
+    const laterSheet = window.__auroraParseCSS(`
+      @layer late { .layer-probe { color: blue; border-top-width: 2px; padding-left: 2px !important } }
+    `);
+    engine.styleSheets.push(sheet, laterSheet);
+    const style = engine.styleEngine.computeStyle(element, engine.document.body._computedStyle);
+    const firstAnonymous = window.__auroraParseCSS('@layer { .anonymous-probe { color: red } }');
+    const secondAnonymous = window.__auroraParseCSS('@layer { .anonymous-probe { color: blue } }');
+    const actual = {
+      layers: sheet.layerOrder,
+      ruleLayers: [...sheet.rules, ...laterSheet.rules].map(rule => rule.layerName ?? 'unlayered'),
+      anonymousLayersAreDistinct: firstAnonymous.rules[0].layerName !== secondAnonymous.rules[0].layerName,
+      normal: style.get('color'),
+      layeredNormal: style.get('border-top-width'),
+      important: style.get('padding-left'),
+    };
+    engine.styleSheets.pop();
+    engine.styleSheets.pop();
+    element.remove();
+    return actual;
+  });
+  check('@layer ordena reglas normales e invierte el orden de !important',
+    result.layers.join(',') === 'early,late' &&
+      result.ruleLayers.join(',') === 'early,unlayered,late' &&
+      result.anonymousLayersAreDistinct &&
+      /0,\s*128,\s*0/.test(result.normal) && result.layeredNormal === '2px' && result.important === '1px',
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.style.cssText = 'color:rgb(0,128,0);--inherited-token:parent';
+    const child = engine.document.createElement('div');
+    child.className = 'cascade-rollback';
+    parent.appendChild(child);
+    const allReset = engine.document.createElement('div');
+    allReset.className = 'cascade-all-reset';
+    const uaProbe = engine.document.createElement('div');
+    uaProbe.className = 'cascade-ua-probe';
+    engine.document.body.append(parent, allReset, uaProbe);
+    const sheet = window.__auroraParseCSS(`
+      @layer base, rollback;
+      @layer base {
+        .cascade-rollback { color: red; margin-top: 8px; --token: base; --inherited-token: local; background-color: red }
+        .cascade-all-reset { display: block; color: red; margin-top: 7px }
+      }
+      @layer rollback {
+        .cascade-rollback { color: blue; color: revert-layer; margin: 20px; margin: revert-layer; --token: later; --token: revert-layer }
+      }
+      .cascade-rollback { color: black; color: revert-layer; background-color: blue; background-color: revert; --inherited-token: revert }
+      .cascade-all-reset { all: initial }
+    `);
+    engine.styleSheets.push(sheet);
+    const parentStyle = engine.styleEngine.computeStyle(parent, engine.document.body._computedStyle);
+    const childStyle = engine.styleEngine.computeStyle(child, parentStyle);
+    const resetStyle = engine.styleEngine.computeStyle(allReset, engine.document.body._computedStyle);
+    const styleEngine = engine.styleEngine;
+    const originalUaSheet = styleEngine.uaSheet;
+    styleEngine.uaSheet = window.__auroraParseCSS('.cascade-ua-probe { color: rgb(0,128,0); background-color: rgb(0,128,0) !important }');
+    const authorSheet = window.__auroraParseCSS('.cascade-ua-probe { color: red !important; color: revert !important; background-color: red !important }');
+    engine.styleSheets.push(authorSheet);
+    const uaStyle = styleEngine.computeStyle(uaProbe, engine.document.body._computedStyle);
+    engine.styleSheets.pop();
+    styleEngine.uaSheet = originalUaSheet;
+    const actual = {
+      layeredColor: childStyle.get('color'),
+      layeredMargin: childStyle.get('margin-top'),
+      customProperty: childStyle.customProps.get('--token'),
+      revertedInheritedCustom: childStyle.customProps.get('--inherited-token'),
+      revertToInitialBackground: childStyle.get('background-color'),
+      allDisplay: resetStyle.get('display'),
+      allColor: resetStyle.get('color'),
+      allMargin: resetStyle.get('margin-top'),
+      allPreservesDirection: resetStyle.get('direction'),
+      revertOriginColor: uaStyle.get('color'),
+      importantOriginBackground: uaStyle.get('background-color'),
+    };
+    engine.styleSheets.pop();
+    parent.remove();
+    allReset.remove();
+    uaProbe.remove();
+    return actual;
+  });
+  check('revert y revert-layer restauran origen, capa, shorthand y custom properties',
+    /255, 0, 0/.test(result.layeredColor) && result.layeredMargin === '8px' &&
+      result.customProperty === 'base' && result.revertedInheritedCustom === 'parent' &&
+      /0, 0, 0, 0/.test(result.revertToInitialBackground), JSON.stringify(result));
+  check('all: initial reinicia propiedades incluidas y conserva direction',
+    result.allDisplay === 'inline' && (result.allColor === '#000000' || /0, 0, 0/.test(result.allColor)) &&
+      result.allMargin === '0px' && result.allPreservesDirection === 'ltr', JSON.stringify(result));
+  check('!important invierte precedencia de origen y revert vuelve al origen UA',
+    /0, 128, 0/.test(result.revertOriginColor) && /0, 128, 0/.test(result.importantOriginBackground), JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.style.cssText = 'font-size:20px;color:rgb(0,128,0)';
+    const child = engine.document.createElement('span');
+    child.style.setProperty('text-shadow', '1em 2px 3px red, -2px 4px blue, 0 5px currentColor');
+    child.textContent = 'sombra';
+    parent.appendChild(child);
+    engine.document.body.appendChild(parent);
+    const parentStyle = engine.styleEngine.computeStyle(parent, engine.document.body._computedStyle);
+    const childStyle = engine.styleEngine.computeStyle(child, parentStyle);
+    const actual = childStyle.textShadowList.map(shadow => ({
+      x: shadow.x, y: shadow.y, blur: shadow.blur,
+      color: [shadow.color.r, shadow.color.g, shadow.color.b, shadow.color.a],
+    }));
+    parent.remove();
+    return actual;
+  });
+  check('text-shadow conserva la lista, resuelve em y acepta colores con nombre',
+    result.length === 3 && result[0].x === 20 && result[0].y === 2 && result[0].blur === 3 &&
+      result[0].color[0] === 255 && result[0].color[1] === 0 &&
+      result[1].x === -2 && result[1].y === 4 && result[1].color[2] === 255 &&
+      result[2].y === 5 && result[2].color[1] === 128,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const probe = engine.document.createElement('div');
+    probe.textContent = 'M';
+    probe.style.cssText = 'position:fixed;left:160px;top:160px;display:inline-block;font:48px Arial;color:rgb(10,10,10);text-shadow:none';
+    engine.document.body.appendChild(probe);
+    const paint = () => { engine.flushLayout(); engine.paint(); };
+    paint();
+    const context = engine.canvas.getContext('2d');
+    const before = context.getImageData(0, 0, engine.canvas.width, engine.canvas.height).data;
+    probe.style.setProperty('text-shadow', '16px 0 0 red, -16px 0 0 blue');
+    engine.invalidate('style');
+    paint();
+    const after = context.getImageData(0, 0, engine.canvas.width, engine.canvas.height).data;
+    const box = probe._primaryBox;
+    const rect = engine.canvas.getBoundingClientRect();
+    const sx = engine.canvas.width / Math.max(1, rect.width);
+    const sy = engine.canvas.height / Math.max(1, rect.height);
+    const left = Math.max(0, Math.floor((box.x - 24) * sx));
+    const right = Math.min(engine.canvas.width, Math.ceil((box.x + box.width + 24) * sx));
+    const top = Math.max(0, Math.floor((box.y - 12) * sy));
+    const bottom = Math.min(engine.canvas.height, Math.ceil((box.y + box.height + 12) * sy));
+    let red = 0, blue = 0;
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const i = (y * engine.canvas.width + x) * 4;
+        const dr = after[i] - before[i], dg = after[i + 1] - before[i + 1], db = after[i + 2] - before[i + 2];
+        if (dr > 30 && dr > dg + 20 && dr > db + 20) red++;
+        if (db > 30 && db > dr + 20 && db > dg + 20) blue++;
+      }
+    }
+    probe.remove();
+    return { red, blue, box: box ? [box.x, box.y, box.width, box.height] : null };
+  });
+  check('text-shadow pinta todos los colores de la lista en el canvas',
+    result.red > 0 && result.blue > 0, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const doc = engine.document;
+    const parent = doc.createElement('div');
+    parent.className = 'decoration-parent-probe';
+    parent.innerHTML = 'PARENT <span>CHILD</span>';
+    const wave = doc.createElement('div');
+    wave.className = 'decoration-wave-probe'; wave.textContent = 'WAVE';
+    const double = doc.createElement('div');
+    double.className = 'decoration-double-probe'; double.textContent = 'DOUBLE';
+    doc.body.append(parent, wave, double);
+    const sheet = window.__auroraParseCSS(`
+      .decoration-parent-probe { position:fixed; left:160px; top:300px; width:400px; height:50px; font-family:Arial; font-size:32px; color:red; text-decoration:underline solid red 3px }
+      .decoration-parent-probe span { color:blue }
+      .decoration-wave-probe { position:fixed; left:160px; top:390px; width:300px; height:50px; font-family:Arial; font-size:32px; color:black; text-decoration:overline wavy blue 2px }
+      .decoration-double-probe { position:fixed; left:160px; top:470px; width:300px; height:50px; font-family:Arial; font-size:32px; color:black; text-decoration:underline double green 4px; text-underline-offset:6px }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * engine.dpr), Math.round(y * engine.dpr), 1, 1).data);
+    const parentStyle = parent._computedStyle;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('text-decoration','underline overline dotted rebeccapurple 3px'),
+      CSS.supports('text-decoration-line','underline overline'),
+      CSS.supports('text-decoration-style','wavy'),
+      CSS.supports('text-decoration-thickness','-2px'),
+      CSS.supports('text-underline-offset','-2px')
+    ])`);
+    const childFrag = parent._primaryBox.fragments.find(fragment => fragment.text.includes('CHILD'));
+    const waveFrag = wave._primaryBox.fragments[0];
+    const doubleFrag = double._primaryBox.fragments[0];
+    let inheritedRedRows = 0, waveBluePixels = 0, doubleGreenRows = 0;
+    if (childFrag) {
+      const x = childFrag.x + childFrag.width * 0.55;
+      for (let dy = 1; dy <= 13; dy++) { const p = pixel(x, childFrag.y + dy); if (p[0] > 150 && p[1] < 100 && p[2] < 100) inheritedRedRows++; }
+    }
+    if (waveFrag) {
+      for (let dy = -30; dy <= -12; dy++) {
+        for (let dx = 2; dx < waveFrag.width - 2; dx += 2) {
+          const p = pixel(waveFrag.x + dx, waveFrag.y + dy);
+          if (p[2] > 140 && p[0] < 100 && p[1] < 130) waveBluePixels++;
+        }
+      }
+    }
+    if (doubleFrag) {
+      const x = doubleFrag.x + doubleFrag.width * 0.6;
+      for (let dy = 1; dy <= 18; dy++) { const p = pixel(x, doubleFrag.y + dy); if (p[1] > 90 && p[0] < 100 && p[2] < 100) doubleGreenRows++; }
+    }
+    const computed = [parentStyle.get('text-decoration-line'), parentStyle.get('text-decoration-color'),
+      parentStyle.get('text-decoration-style'), parentStyle.get('text-decoration-thickness')];
+    const computedOffset = double._computedStyle.get('text-underline-offset');
+    engine.styleSheets.pop(); parent.remove(); wave.remove(); double.remove();
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return { support, computed, computedOffset, inheritedRedRows, waveBluePixels, doubleGreenRows, childTextColor: childFrag?.style.color };
+  });
+  check('text-decoration propaga color de origen y pinta overline wavy y underline double',
+    result.support === '[true,true,true,false,true]' && JSON.stringify(result.computed) ===
+      JSON.stringify(['underline', 'rgb(255, 0, 0)', 'solid', '3px']) && result.computedOffset === '6px' &&
+      result.inheritedRedRows > 0 && result.waveBluePixels > 0 && result.doubleGreenRows >= 2,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.style.cssText = '--local-size:5px;--inherited-token:parent;--typed-size:6px;--dependent-size:red';
+    const child = engine.document.createElement('div');
+    child.className = 'registered-custom-probe';
+    child.style.setProperty('--typed-size', 'not-a-length');
+    parent.appendChild(child);
+    engine.document.body.appendChild(parent);
+    const sheet = window.__auroraParseCSS(`
+      @property --local-size { syntax: "<length>"; inherits: false; initial-value: 2px }
+      @property --inherited-token { syntax: "*"; inherits: true; initial-value: seed }
+      @property --typed-size { syntax: "<length>"; inherits: false; initial-value: 3px }
+      @property --rank { syntax: "*"; inherits: false }
+      @property --dependent-size { syntax: "<length>"; inherits: false; initial-value: 1em }
+      .registered-custom-probe { --rank: low }
+      div.registered-custom-probe { --rank: high }
+    `);
+    engine.styleSheets.push(sheet);
+    const parentStyle = engine.styleEngine.computeStyle(parent, engine.document.body._computedStyle);
+    const childStyle = engine.styleEngine.computeStyle(child, parentStyle);
+    const actual = {
+      registrations: sheet.rules.filter(rule => rule.type === 'property').length,
+      local: childStyle.customProps.get('--local-size'),
+      inherited: childStyle.customProps.get('--inherited-token'),
+      invalidTyped: childStyle.customProps.get('--typed-size'),
+      dependentInitialIgnored: childStyle.customProps.get('--dependent-size'),
+      cascade: childStyle.customProps.get('--rank'),
+    };
+    engine.styleSheets.pop();
+    parent.remove();
+    return actual;
+  });
+  check('@property aplica tipo, valor inicial, herencia y cascada de custom properties',
+    result.registrations === 5 && result.local === '2px' && result.inherited === 'parent' &&
+      result.invalidTyped === '3px' && result.dependentInitialIgnored === 'red' && result.cascade === 'high', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const registration = JSON.parse(engine.scriptRuntime.evalScript(`(() => {
+      const available = typeof CSS.registerProperty === 'function';
+      if (!available) return JSON.stringify({ available });
+      let returnType = '', listReturnType = '', percentReturnType = '', transformReturnType = '';
+      let duplicateError = '', syntaxError = '', dependentInitialError = '';
+      try {
+        returnType = typeof CSS.registerProperty({ name: '--api-registered-length', syntax: '<length>', inherits: false, initialValue: '2px' });
+      } catch (error) { returnType = 'threw:' + error.name; }
+      try {
+        listReturnType = typeof CSS.registerProperty({ name: '--api-color-list', syntax: '<color>#', inherits: true, initialValue: 'red, blue' });
+      } catch (error) { listReturnType = 'threw:' + error.name; }
+      try {
+        percentReturnType = typeof CSS.registerProperty({ name: '--api-progress', syntax: '<percentage>', inherits: false, initialValue: '25%' });
+      } catch (error) { percentReturnType = 'threw:' + error.name; }
+      try {
+        transformReturnType = typeof CSS.registerProperty({ name: '--api-transform-function', syntax: '<transform-function>', inherits: false, initialValue: 'translateX(1px)' });
+      } catch (error) { transformReturnType = 'threw:' + error.name; }
+      try { CSS.registerProperty({ name: '--api-registered-length', syntax: '<length>', inherits: false, initialValue: '1px' }); }
+      catch (error) { duplicateError = error.name; }
+      try { CSS.registerProperty({ name: '--api-invalid-syntax', syntax: '<future-type>', inherits: false, initialValue: '1px' }); }
+      catch (error) { syntaxError = error.name; }
+      try { CSS.registerProperty({ name: '--api-dependent-initial', syntax: '<length>', inherits: false, initialValue: '1em' }); }
+      catch (error) { dependentInitialError = error.name; }
+      return JSON.stringify({ available, returnType, listReturnType, percentReturnType, transformReturnType,
+        duplicateError, syntaxError, dependentInitialError });
+    })()`));
+    const parent = engine.document.createElement('div');
+    parent.style.setProperty('--api-registered-length', '8px');
+    parent.style.setProperty('--api-color-list', 'green, blue');
+    parent.style.setProperty('--api-progress', '40%');
+    const child = engine.document.createElement('span');
+    child.style.setProperty('--api-registered-length', 'invalid');
+    child.style.setProperty('--api-transform-function', 'translateX(2px) rotate(5deg)');
+    parent.appendChild(child);
+    const parentStyle = engine.styleEngine.computeStyle(parent, engine.document.body._computedStyle);
+    const childStyle = engine.styleEngine.computeStyle(child, parentStyle);
+    return { ...registration, parentValue: parentStyle.customProps.get('--api-registered-length'),
+      childValue: childStyle.customProps.get('--api-registered-length'),
+      inheritedList: childStyle.customProps.get('--api-color-list'),
+      progressFallback: childStyle.customProps.get('--api-progress'),
+      transformFallback: childStyle.customProps.get('--api-transform-function') };
+  });
+  check('CSS.registerProperty registra sintaxis tipada, rechaza duplicados y aplica el fallback inicial',
+    result.available && result.returnType === 'undefined' && result.listReturnType === 'undefined' &&
+      result.percentReturnType === 'undefined' && result.duplicateError === 'InvalidModificationError' &&
+      result.transformReturnType === 'undefined' &&
+      result.syntaxError === 'SyntaxError' && result.dependentInitialError === 'SyntaxError' &&
+      result.parentValue === '8px' && result.childValue === '2px' && result.inheritedList === 'green, blue' &&
+      result.progressFallback === '25%' && result.transformFallback === 'translateX(1px)', JSON.stringify(result));
+}
+
+{
+  await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const normal = d.createElement('div');
+    normal.style.cssText = 'width:90px;font:16px "Times New Roman";word-wrap:break-word';
+    normal.textContent = 'Prefix Technologies';
+    const emergency = d.createElement('div');
+    emergency.style.cssText = 'width:50px;font:16px "Times New Roman";overflow-wrap:break-word';
+    emergency.textContent = 'Supercalifragilistic';
+    d.body.appendChild(normal);
+    d.body.appendChild(emergency);
+  });
+  await page.waitForTimeout(100);
+  const wrap = await page.evaluate(() => {
+    const d = window.__ENGINE__.document;
+    const normal = Array.from(d.querySelectorAll('div')).find(el => el.textContent === 'Prefix Technologies');
+    const emergency = Array.from(d.querySelectorAll('div')).find(el => el.textContent === 'Supercalifragilistic');
+    const result = {
+      normal: normal._primaryBox.lines.map(line => line.items.map(item => item.fragment?.text ?? '').join('')),
+      emergency: emergency._primaryBox.lines.map(line => line.items.map(item => item.fragment?.text ?? '').join('')),
+    };
+    normal.remove();
+    emergency.remove();
+    return result;
+  });
+  check('word-wrap:break-word conserva palabras que caben en la línea nueva',
+    wrap.normal.join('|') === 'Prefix|Technologies', JSON.stringify(wrap.normal));
+  check('overflow-wrap:break-word aún parte palabras más anchas que el renglón',
+    wrap.emergency.length > 1 && wrap.emergency.join('') === 'Supercalifragilistic',
+    JSON.stringify(wrap.emergency));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const make = (id, align, last) => {
+      const el = d.createElement('div');
+      el.id = id;
+      el.style.cssText = `width:190px;font:16px Arial;line-height:22px;text-align:${align};text-align-last:${last};`;
+      el.textContent = 'A quick brown fox jumps over the lazy dog and then rests now.';
+      d.body.appendChild(el);
+      return el;
+    };
+    const left = make('justify-left-control', 'left', 'auto');
+    const right = make('justify-last-right', 'justify', 'right');
+    const justifyLast = make('justify-last-justify', 'justify', 'justify');
+    engine.flushLayout();
+    const read = el => {
+      const lines = el._primaryBox.lines;
+      return lines.map(line => ({
+        left: line.items[0]?.x ?? 0,
+        right: line.items.length ? line.items.at(-1).x + line.items.at(-1).width : 0,
+        text: line.items.map(item => item.fragment?.text ?? '').join(''),
+        gaps: line.items.slice(1).map((item, i) => item.x - (line.items[i].x + line.items[i].width)),
+      }));
+    };
+    const actual = {
+      left: read(left), right: read(right), justifyLast: read(justifyLast),
+      box: { x: right._primaryBox.x, width: right._primaryBox.width },
+    };
+    left.remove(); right.remove(); justifyLast.remove();
+    return actual;
+  });
+  const controlLines = result.left;
+  const rightLines = result.right;
+  const justifyLines = result.justifyLast;
+  const maxRightEdge = result.box.x + result.box.width;
+  check('text-align:justify expande los espacios de líneas intermedias',
+    rightLines.length > 1 && rightLines.slice(0, -1).every(line => Math.abs(line.right - maxRightEdge) < 0.01) &&
+      rightLines[0].gaps.some((gap, index) => gap > controlLines[0].gaps[index] + 0.1),
+    JSON.stringify({ control: controlLines, justified: rightLines, maxRightEdge }));
+  check('text-align-last controla la última línea con right y justify',
+    rightLines.at(-1).left > controlLines.at(-1).left &&
+      justifyLines.at(-1).gaps.length > 0 && Math.abs(justifyLines.at(-1).right - maxRightEdge) < 0.01,
+    JSON.stringify({ right: rightLines.at(-1), justify: justifyLines.at(-1) }));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parsed = window.__auroraParse('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><rect width="100" height="50" fill="red"/><rect x="100" width="100" height="50" fill="lime"/><rect y="50" width="100" height="50" fill="yellow"/><rect x="100" y="50" width="100" height="50" fill="blue"/></svg>');
+    const svg = parsed.body.querySelector('svg');
+    if (!svg) return { ok: false, reason: 'no se creó el SVG de control' };
+    const image = engine.document.createElement('img');
+    image._svgDocument = svg;
+    image.setAttribute('style', 'position:fixed;left:24px;top:24px;width:100px;height:100px;object-fit:cover;object-position:right 20px bottom 10px');
+    engine.document.body.appendChild(image);
+    const reversed = engine.document.createElement('img');
+    reversed._svgDocument = svg;
+    reversed.setAttribute('style', 'position:fixed;left:24px;top:140px;width:100px;height:100px;object-fit:cover;object-position:bottom 10px right 20px');
+    engine.document.body.appendChild(reversed);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = Array.from(engine.ctx2d.getImageData(Math.round(34 * dpr), Math.round(34 * dpr), 1, 1).data);
+    const reversedPixel = Array.from(engine.ctx2d.getImageData(Math.round(34 * dpr), Math.round(150 * dpr), 1, 1).data);
+    const box = image._primaryBox;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('object-position','right 20px bottom 10px'),
+      CSS.supports('object-position','bottom 10px right 20px'),
+      CSS.supports('object-position','right 20px bottom'),
+      CSS.supports('object-position','right nope bottom 10px')
+    ])`);
+    image.remove(); reversed.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { pixel, reversedPixel, support, box: box && [box.contentX, box.contentY, box.contentW, box.contentH] };
+  });
+  check('object-position acepta offsets desde ambos bordes y cambia el recorte',
+    result.support === '[true,true,false,false]' && [result.pixel, result.reversedPixel].every(pixel =>
+      pixel[1] > 180 && pixel[0] < 80 && pixel[2] < 80 && pixel[3] > 240),
+    JSON.stringify(result));
+}
+
+{
+  await page.evaluate(() => {
+    const d = window.__ENGINE__.document;
+    const breakWord = d.createElement('div');
+    breakWord.style.cssText = 'font:16px Arial;word-wrap:break-word';
+    breakWord.textContent = 'Supercalifragilistic';
+    breakWord.id = 'min-content-break-word';
+    const anywhere = d.createElement('div');
+    anywhere.style.cssText = 'font:16px Arial;overflow-wrap:anywhere';
+    anywhere.textContent = 'Supercalifragilistic';
+    anywhere.id = 'min-content-anywhere';
+    d.body.appendChild(breakWord);
+    d.body.appendChild(anywhere);
+  });
+  await page.waitForTimeout(100);
+  const widths = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const breakWord = d.querySelector('#min-content-break-word');
+    const anywhere = d.querySelector('#min-content-anywhere');
+    const result = {
+      breakWord: engine.layoutEngine.measureMinContentWidth(breakWord),
+      anywhere: engine.layoutEngine.measureMinContentWidth(anywhere),
+    };
+    breakWord.remove();
+    anywhere.remove();
+    return result;
+  });
+  check('overflow-wrap:anywhere cambia min-content y break-word conserva la palabra',
+    widths.breakWord > widths.anywhere * 3, JSON.stringify(widths));
+}
+
 // --- Selectores -----------------------------------------------------------
+{
+  const r = await page.evaluate(() => {
+    const d = window.__ENGINE__.document;
+    const host = d.createElement('section');
+    host.innerHTML = '<p id="scope-empty"><!--comment--></p><p id="scope-space"> </p>';
+    d.body.appendChild(host);
+    const scoped = host.querySelectorAll(':scope > p').map(el => el.id);
+    const rootScope = d.querySelector(':scope') === d.documentElement;
+    const empty = host.querySelector('#scope-empty').matches(':empty');
+    const spaces = host.querySelector('#scope-space').matches(':empty');
+    host.remove();
+    return { scoped, rootScope, empty, spaces };
+  });
+  check(':scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios',
+    r.scoped.length === 2 && r.rootScope && r.empty && !r.spaces, JSON.stringify(r));
+
+  const supports = await page.evaluate(() =>
+    window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify([CSS.supports('selector(:scope)'), CSS.supports('selector(:empty)')])"));
+  check('selector() solo anuncia pseudoclases con semántica implementada',
+    supports === '[true,true]', String(supports));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const host = engine.document.createElement('div');
+    host.innerHTML = `<section lang="en-US"><p id="lang-inherited"></p><p id="lang-reset" lang=""></p></section>
+      <p id="lang-list" lang="fr-CA"></p><div dir="rtl"><span id="dir-inherited"></span><span id="dir-override" dir="ltr"></span></div>
+      <div dir="auto" id="dir-auto">שלום hello <span id="dir-auto-child"></span></div>`;
+    engine.document.body.appendChild(host);
+    const matches = id => host.querySelector(`#${id}`);
+    const actual = {
+      language: [matches('lang-inherited').matches(':lang(en)'), matches('lang-inherited').matches(':lang(en-US)'),
+        matches('lang-reset').matches(':lang(en)'), matches('lang-list').matches(':lang(en, fr)')],
+      direction: [matches('dir-inherited').matches(':dir(rtl)'), matches('dir-override').matches(':dir(rtl)'),
+        matches('dir-override').matches(':dir(ltr)'), matches('dir-auto-child').matches(':dir(rtl)')],
+      support: engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('selector(:lang(en))'), CSS.supports('selector(:lang(en, fr))'),
+        CSS.supports('selector(:dir(rtl))'), CSS.supports('selector(:dir(auto))'),
+        CSS.supports('selector(:lang(en,,fr))')
+      ])`),
+    };
+    host.remove();
+    return actual;
+  });
+  check(':lang hereda idioma, respeta lang vacío y acepta listas; :dir hereda, sobreescribe y resuelve auto',
+    JSON.stringify(result.language) === '[true,true,false,true]' &&
+    JSON.stringify(result.direction) === '[true,false,true,true]' && result.support === '[true,true,true,false,false]',
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const doc = engine.document;
+    const host = doc.createElement('div');
+    host.innerHTML = '<div id="target here" class="class:here" data-key="a,b"></div><div id="preferred"></div><a name="preferred"></a><a name="legacy"></a>';
+    doc.body.appendChild(host);
+    const originalUrl = engine.currentUrl;
+    const baseUrl = originalUrl.split('#')[0];
+    engine.currentUrl = baseUrl + '#target%20here';
+    const encodedId = host.querySelector('#target\\ here').matches(':target');
+    const selectedId = doc.querySelector(':target') === host.querySelector('#target\\ here');
+    const escapedClass = host.querySelector('.class\\:here') === host.querySelector('#target\\ here');
+    const hexEscapedType = host.querySelector('d\\69 v') === host.querySelector('#target\\ here');
+    const escapedAttributeName = host.querySelector('[data\\2d key="a,b"]') === host.querySelector('#target\\ here');
+    engine.currentUrl = baseUrl + '#preferred';
+    const idWins = host.querySelector('#preferred').matches(':target') && !host.querySelectorAll('a')[0].matches(':target');
+    engine.currentUrl = baseUrl + '#legacy';
+    const namedAnchor = host.querySelectorAll('a')[1].matches(':target');
+    engine.currentUrl = baseUrl;
+    const noFragment = !host.querySelector('#target\\ here').matches(':target');
+    const support = engine.scriptRuntime.evalScript("JSON.stringify(CSS.supports('selector(:target)'))");
+    engine.currentUrl = originalUrl;
+    host.remove();
+    return { encodedId, selectedId, escapedClass, hexEscapedType, escapedAttributeName, idWins, namedAnchor, noFragment, support };
+  });
+  check(':target resuelve fragmentos codificados, prioriza id y conserva el destino <a name>',
+    result.encodedId && result.selectedId && result.escapedClass && result.hexEscapedType && result.escapedAttributeName &&
+      result.idWins && result.namedAnchor && result.noFragment && result.support === 'true',
+    JSON.stringify(result));
+}
+
 {
   const r = await page.evaluate(() => {
     const d = window.__ENGINE__.document;
@@ -45,15 +1726,163 @@ const check = (name, ok, info = '') => {
 
 {
   const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const d = e.document;
+    const input = d.createElement('input');
+    input.id = 'attribute-flag-probe';
+    input.setAttribute('type', 'RADIO');
+    d.body.appendChild(input);
+    const insensitive = d.querySelectorAll('#attribute-flag-probe[type="radio" i]').length;
+    const sensitive = d.querySelectorAll('#attribute-flag-probe[type="radio" s]').length;
+    input.remove();
+
+    const radio = d.createElement('input');
+    radio.type = 'radio';
+    d.body.appendChild(radio);
+    e.invalidate('style'); e.flushLayout();
+    const computed = radio._computedStyle;
+    const dimensions = {
+      width: computed?.get('width'),
+      padding: computed?.get('padding-left'),
+      margins: ['top', 'right', 'bottom', 'left'].map(side => computed?.get('margin-' + side)),
+    };
+    radio.remove();
+    const checkbox = d.createElement('input');
+    checkbox.type = 'checkbox';
+    d.body.appendChild(checkbox);
+    e.invalidate('style'); e.flushLayout();
+    const checkboxMargins = ['top', 'right', 'bottom', 'left'].map(side => checkbox._computedStyle?.get('margin-' + side));
+    checkbox.remove();
+    e.invalidate('dom'); e.flushLayout();
+    return { insensitive, sensitive, checkboxMargins, ...dimensions };
+  });
+  check('selectores de atributo respetan los modificadores i y s', r.insensitive === 1 && r.sensitive === 0, JSON.stringify(r));
+  check('reglas UA dan tamaño y márgenes nativos al radio',
+    r.width === '13px' && r.padding === '0px' && JSON.stringify(r.margins) === JSON.stringify(['3px', '3px', '0', '5px']), JSON.stringify(r));
+  check('reglas UA dan márgenes nativos al checkbox',
+    JSON.stringify(r.checkboxMargins) === JSON.stringify(['4px', '3px', '3px', '4px']), JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const form = e.document.createElement('form');
+    e.document.body.appendChild(form);
+    e.invalidate('style'); e.flushLayout();
+    const margins = ['top', 'right', 'bottom', 'left']
+      .map(side => form._computedStyle?.get('margin-' + side));
+    form.remove();
+    e.invalidate('dom'); e.flushLayout();
+    return margins;
+  });
+  check('regla UA de form no añade margen inferior en modo estándar',
+    JSON.stringify(r) === JSON.stringify(['0px', '0px', '0px', '0px']), JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const nodes = ['img', 'canvas', 'video', 'iframe', 'svg'].map(tag => e.document.createElement(tag));
+    nodes.forEach(node => e.document.body.appendChild(node));
+    e.invalidate('style'); e.flushLayout();
+    const displays = nodes.map(node => node._computedStyle?.get('display'));
+    nodes.forEach(node => node.remove());
+    e.invalidate('dom'); e.flushLayout();
+    return displays;
+  });
+  check('elementos reemplazados conservan el display inline nativo',
+    JSON.stringify(r) === JSON.stringify(['inline-block', 'inline', 'inline', 'inline', 'inline']), JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const host = e.document.createElement('div');
+    host.setAttribute('style', 'accent-color: #14b8a6');
+    const radio = e.document.createElement('input');
+    radio.type = 'radio';
+    host.appendChild(radio);
+    e.document.body.appendChild(host);
+    e.invalidate('style'); e.flushLayout();
+    const accent = radio._computedStyle?.get('accent-color');
+    host.remove();
+    e.invalidate('dom'); e.flushLayout();
+    return accent;
+  });
+  check('accent-color se hereda y queda disponible para pintar controles',
+    /^rgb\(20,\s*184,\s*166\)$/.test(r), String(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const link = e.document.querySelector('.nav-link[href="#contact"]');
+    if (!link) return null;
+    const before = link._pseudoAfter?._computedStyle?.get('transform');
+    link.classList.add('is-active');
+    e.flushLayout();
+    const active = link._pseudoAfter?._computedStyle?.get('transform');
+    link.classList.remove('is-active');
+    e.flushLayout();
+    const restored = link._pseudoAfter?._computedStyle?.get('transform');
+    return { before, active, restored };
+  });
+  check('classList recascada pseudoelementos y restaura su estilo al quitar la clase',
+    r?.before === 'scaleX(0)' && r.active === 'scaleX(1)' && r.restored === 'scaleX(0)', JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const d = e.document;
+    const row = d.createElement('div');
+    row.style.cssText = 'display:flex;width:60px;align-items:flex-start;gap:10px';
+    const checkbox = d.createElement('input');
+    checkbox.type = 'checkbox';
+    const label = d.createElement('span');
+    label.textContent = 'texto largo de prueba que envuelve';
+    row.append(checkbox, label);
+    d.body.appendChild(row);
+    e.invalidate('style'); e.flushLayout();
+    const width = checkbox._primaryBox?.width;
+    row.remove();
+    e.invalidate('dom'); e.flushLayout();
+    return { width };
+  });
+  check('min-content de checkbox flex respeta su ancho nativo de 13px', r.width === 13, JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
     const d = window.__ENGINE__.document;
     const wrap = d.createElement('div');
     wrap.innerHTML = '<label><input id="fz"><span>t</span></label>';
     d.body.appendChild(wrap);
+    const input = d.querySelector('#fz');
+    const label = wrap.querySelector('label');
+    window.__ENGINE__.requestFocus(input);
     const focused = d.querySelector('label:focus-within');
+    window.__ENGINE__.requestFocus(null);
     wrap.remove();
     return { focused: focused ? focused.tagName : null };
   });
-  check(':focus-within responde al campo enfocado', r.focused === 'LABEL' || r.focused === null, 'foco=' + r.focused);
+  check(':focus-within responde al campo enfocado', r.focused?.toLowerCase() === 'label', 'foco=' + r.focused);
+}
+
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    return rt.evalScript(`
+      var parent = document.createElement('div');
+      var text = document.createTextNode('x');
+      var comment = document.createComment('y');
+      document.body.appendChild(parent);
+      parent.appendChild(text); parent.appendChild(comment);
+      var result = JSON.stringify([text.parentElement === parent, comment.parentElement === parent]);
+      parent.remove(); result;
+    `);
+  });
+  check('parentElement devuelve el padre de nodos de texto y comentario', r === '[true,true]', String(r));
 }
 
 // --- Atributos y estructura ----------------------------------------------
@@ -95,6 +1924,363 @@ const check = (name, ok, info = '') => {
   check('isConnected distingue nodos sueltos', r.connected && !r.detachedConnected && !r.afterRemove);
 }
 
+{
+  const r = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    var el = document.createElement('div');
+    el.className = 'primero segundo';
+    var classes = el.classList;
+    el.setAttribute('class', 'tercero cuarto');
+    var classRead = [classes.value, classes[0], classes.item(1), Array.from(classes).join(',')];
+    el.setAttribute('data-antes', '1');
+    var data = el.dataset;
+    el.setAttribute('data-nuevo-valor', '2');
+    data.tercero = 3;
+    var dataRead = [data.antes, data.nuevoValor, el.getAttribute('data-tercero'), Object.keys(data).sort().join(',')];
+    delete data.antes;
+    var removed = !el.hasAttribute('data-antes');
+    var check = document.createElement('input');
+    check.checked = false;
+    check.disabled = 'yes';
+    var styled = document.createElement('div');
+    styled.style.cssText = 'color: red; width: 20px';
+    document.body.appendChild(styled);
+    var styleShape = [styled.style.length, styled.style.item(0), styled.style.getPropertyValue('color')];
+    styled.style.setProperty('display', 'none', 'important');
+    var computed = getComputedStyle(styled);
+    var stylePriority = [styled.style.getPropertyPriority('display'), computed.display];
+    var computedCollection = [computed.length, computed.item(0), computed.getPropertyPriority('display')];
+    var out = JSON.stringify([classRead, dataRead, removed, check.checked, check.disabled, styleShape, stylePriority, computedCollection]);
+    el.remove(); check.remove(); styled.remove(); out;
+  `));
+  let parsed;
+  try { parsed = JSON.parse(r); } catch { parsed = null; }
+  check('classList y dataset reflejan mutaciones externas y escriben atributos',
+    JSON.stringify(parsed?.slice(0, 5)) === JSON.stringify([['tercero cuarto', 'tercero', 'cuarto', 'tercero,cuarto'], ['1', '2', '3', 'antes,nuevoValor,tercero'], true, false, true]), String(r));
+  check('CSSStyleDeclaration expone cssText, longitud, item y prioridad',
+    JSON.stringify(parsed?.slice(5, 7)) === JSON.stringify([[2, 'color', 'red'], ['important', 'none']]), String(r));
+  check('getComputedStyle actualiza propiedades y enumera las soportadas',
+    Array.isArray(parsed?.[7]) && parsed[7][0] > 0 && parsed[7][1] === 'display' && parsed[7][2] === '', String(r));
+}
+
+// --- MutationObserver ----------------------------------------------------
+{
+  await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    globalThis.__mutationProbe = { batches: [], callbackThis: false };
+    var mutationRoot = document.createElement('div');
+    var mutationChild = document.createElement('span');
+    var mutationText = document.createTextNode('antes');
+    mutationChild.appendChild(mutationText);
+    document.body.appendChild(mutationRoot);
+    var mutationObserver = new MutationObserver((records, self) => {
+      __mutationProbe.callbackThis = self === mutationObserver;
+      __mutationProbe.batches.push(records.map(record => ({
+        type: record.type, oldValue: record.oldValue,
+        attributeName: record.attributeName, instance: record instanceof MutationRecord,
+        targetIsRoot: record.target === mutationRoot,
+        addedChild: record.addedNodes[0] === mutationChild,
+        removedChild: record.removedNodes[0] === mutationChild,
+        siblingNull: record.previousSibling === null && record.nextSibling === null
+      })));
+    });
+    mutationObserver.observe(mutationRoot, {
+      childList: true, attributes: true, characterData: true, subtree: true,
+      attributeOldValue: true, characterDataOldValue: true,
+      attributeFilter: ['data-state']
+    });
+    mutationRoot.setAttribute('data-state', 'uno');
+    mutationRoot.setAttribute('data-state', 'dos');
+    mutationRoot.className = 'filtrado';
+    mutationRoot.appendChild(mutationChild);
+    mutationText.data = 'después';
+    mutationRoot.removeChild(mutationChild);
+  `));
+  await page.waitForTimeout(20);
+  const first = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(__mutationProbe)')));
+  const styleResult = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    try {
+    globalThis.__styleMutation = [];
+    var styled = document.createElement('div'); document.body.appendChild(styled);
+    var styleObserver = new MutationObserver(records => __styleMutation.push(records.map(r => [r.type, r.attributeName, r.oldValue, r instanceof MutationRecord])));
+    styleObserver.observe(styled, { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+    styled.style.setProperty('color', 'red');
+    JSON.stringify([styled.getAttribute('style')]);
+    } catch (error) { JSON.stringify({ error: error.message }); }
+  `));
+  let style;
+  try { style = JSON.parse(styleResult); } catch { style = { error: String(styleResult) }; }
+  await page.waitForTimeout(20);
+  const styleRecords = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(__styleMutation)')));
+  const records = first.batches[0] ?? [];
+  check('MutationObserver y MutationRecord están disponibles', !!first.callbackThis && records.length === 5 && records.every(x => x.instance), JSON.stringify(first));
+  check('MutationObserver agrupa atributos, hijos y texto con oldValue',
+    records[0]?.type === 'attributes' && records[0]?.oldValue === null &&
+    records[1]?.type === 'attributes' && records[1]?.oldValue === 'uno' &&
+    records[2]?.type === 'childList' && records[2]?.addedChild && records[2]?.siblingNull &&
+    records[3]?.type === 'characterData' && records[3]?.oldValue === 'antes' &&
+    records[4]?.type === 'childList' && records[4]?.removedChild && records[4]?.siblingNull, JSON.stringify(records));
+  check('attributeFilter excluye class; el lote conserva mutaciones de hijo',
+    records.every(x => x.attributeName !== 'class') && first.batches.length === 1, JSON.stringify(first));
+  check('element.style refleja el atributo y notifica cambios CSSOM',
+    style[0] === 'color: red;' && styleRecords[0]?.[0]?.join('|') === 'attributes|style||true',
+    JSON.stringify({ style, styleRecords }));
+
+  const recordControl = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    globalThis.__mutationControl = { calls: 0 };
+    var control = document.createElement('div'); document.body.appendChild(control);
+    var controlObserver = new MutationObserver(() => __mutationControl.calls++);
+    controlObserver.observe(control, { attributes: true });
+    control.setAttribute('data-a', '1');
+    var taken = controlObserver.takeRecords();
+    control.setAttribute('data-a', '2');
+    controlObserver.disconnect();
+    JSON.stringify([taken.length, taken[0]?.type, controlObserver.takeRecords().length]);
+  `));
+  await page.waitForTimeout(20);
+  const controlCalls = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(__mutationControl.calls)')));
+  check('takeRecords vacía la cola y disconnect cancela entregas pendientes',
+    JSON.parse(recordControl).join('|') === '1|attributes|0' && controlCalls === 0,
+    JSON.stringify({ recordControl, controlCalls }));
+}
+
+{
+  const r = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    var list = document.querySelectorAll('.nav-item');
+    var children = document.querySelector('.site-header').children;
+    JSON.stringify([list.length, list.item(0) === list[0], list.item(999) === null,
+      children.item(0) === children[0], children.item(999) === null]);
+  `));
+  let parsed;
+  try { parsed = JSON.parse(r); } catch { parsed = null; }
+  check('NodeList y HTMLCollection exponen item() con null fuera de rango',
+    Array.isArray(parsed) && parsed[0] >= 3 && parsed.slice(1).every(Boolean), String(r));
+}
+
+// --- TreeWalker y NodeIterator -------------------------------------------
+{
+  const raw = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    (() => {
+      const root = document.createElement('div');
+      root.innerHTML = '<section class="skip"><span id="nested">SKIP_TEXT</span></section>' +
+        '<section id="branch"><em id="leaf">VISIBLE_TEXT</em></section>';
+      document.body.appendChild(root);
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode(node) {
+          return node.classList.contains('skip') ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const forward = [];
+      let node;
+      while ((node = walker.nextNode())) forward.push(node.id || node.tagName.toLowerCase());
+      const backward = [];
+      while ((node = walker.previousNode())) backward.push(node.id || node.tagName.toLowerCase());
+
+      const rejector = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode(node) {
+          return node.classList.contains('skip') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const rejected = [];
+      while ((node = rejector.nextNode())) rejected.push(node.id || node.tagName.toLowerCase());
+
+      const iterator = document.createNodeIterator(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(text) {
+          return text.data.startsWith('SKIP') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const firstText = iterator.nextNode();
+      const secondNext = iterator.nextNode();
+      const previousText = iterator.previousNode();
+      const elementIterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT);
+      const elementOrder = [];
+      while ((node = elementIterator.nextNode())) elementOrder.push(node.id || node.tagName.toLowerCase());
+      const elementPrevious = elementIterator.previousNode();
+      const elementNextAfterReverse = elementIterator.nextNode();
+      const rootRejectingIterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode(candidate) {
+          return candidate === root ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const afterRejectedRoot = rootRejectingIterator.nextNode();
+      const output = {
+        constants: [NodeFilter.SHOW_TEXT, NodeFilter.FILTER_ACCEPT, NodeFilter.FILTER_REJECT, NodeFilter.FILTER_SKIP],
+        forward, backward, rejected,
+        iteratorText: firstText?.data ?? null,
+        iteratorAtEnd: secondNext === null,
+        iteratorPrevious: previousText?.data ?? null,
+        elementOrder,
+        rootIncluded: elementOrder[0] === 'div',
+        traversesWhenRootRejected: afterRejectedRoot?.tagName.toLowerCase() === 'section',
+        elementRoundTrip: elementPrevious === elementNextAfterReverse && elementNextAfterReverse?.id === 'leaf',
+        instances: walker instanceof TreeWalker && iterator instanceof NodeIterator
+      };
+      root.remove();
+      return JSON.stringify(output);
+    })()
+  `));
+  let r;
+  try { r = JSON.parse(raw); } catch { r = null; }
+  check('TreeWalker implementa FILTER_SKIP y recorrido en ambos sentidos',
+    JSON.stringify(r?.forward) === JSON.stringify(['nested', 'branch', 'leaf']) &&
+    JSON.stringify(r?.backward) === JSON.stringify(['branch', 'nested']), JSON.stringify(r));
+  check('TreeWalker FILTER_REJECT omite también los descendientes',
+    JSON.stringify(r?.rejected) === JSON.stringify(['branch', 'leaf']), JSON.stringify(r?.rejected));
+  check('NodeIterator aplica whatToShow, filtros y dirección del puntero',
+    r?.iteratorText === 'VISIBLE_TEXT' && r.iteratorAtEnd && r.iteratorPrevious === 'VISIBLE_TEXT' &&
+    JSON.stringify(r.elementOrder) === JSON.stringify(['div', 'section', 'nested', 'branch', 'leaf']) &&
+    r.rootIncluded && r.traversesWhenRootRejected &&
+    r.elementRoundTrip, JSON.stringify(r));
+  check('NodeFilter expone máscaras y resultados estándar',
+    JSON.stringify(r?.constants) === JSON.stringify([4, 1, 2, 3]) && r.instances, JSON.stringify(r));
+}
+
+// --- Texto renderizado y relaciones geométricas -------------------------
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    return JSON.parse(rt.evalScript(`
+      var root = document.createElement('div');
+      root.innerHTML = '<p>uno <span>dos</span></p><p style="display:none">oculto</p><div>tres<br>cuatro</div><p style="text-transform:uppercase">minúscula</p>';
+      document.body.appendChild(root);
+      var positioned = document.createElement('section'); positioned.setAttribute('style', 'position:relative');
+      var child = document.createElement('div'); child.setAttribute('style', 'width:1px;height:1px');
+      var fixed = document.createElement('i'); fixed.setAttribute('style', 'position:fixed');
+      positioned.append(child, fixed); document.body.appendChild(positioned);
+      var hidden = document.createElement('div'); hidden.setAttribute('style', 'display:none'); document.body.appendChild(hidden);
+      var narrow = document.createElement('div'); narrow.setAttribute('style', 'width:28px');
+      narrow.innerHTML = '<span>a a a a a a a</span>'; document.body.appendChild(narrow);
+      var inline = narrow.querySelector('span');
+      var out = { text: root.innerText, offsetFindsPositioned: child.offsetParent === positioned,
+        fixedOffsetNull: fixed.offsetParent === null, bodyOffsetNull: document.body.offsetParent === null,
+        hiddenRects: hidden.getClientRects().length, visibleRects: root.getClientRects().length,
+        inlineRectCount: inline.getClientRects().length, inlineBoundsHeight: inline.getBoundingClientRect().height };
+      root.remove(); positioned.remove(); hidden.remove(); narrow.remove(); JSON.stringify(out);
+    `));
+  });
+  check('innerText conserva bloques y saltos y excluye display:none', r.text === 'uno dos\ntres\ncuatro\nMINÚSCULA', JSON.stringify(r));
+  check('offsetParent resuelve ancestro posicionado, fixed y body', r.offsetFindsPositioned && r.fixedOffsetNull && r.bodyOffsetNull, JSON.stringify(r));
+  check('getClientRects excluye elementos sin caja', r.hiddenRects === 0 && r.visibleRects === 1, JSON.stringify(r));
+  check('getClientRects conserva líneas de un inline envuelto', r.inlineRectCount > 1 && r.inlineBoundsHeight >= r.inlineRectCount * 10, JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    return JSON.parse(rt.evalScript(`
+      var outer = document.createElement('div');
+      outer.style.cssText = 'position:fixed;left:100px;top:120px;width:100px;height:80px;transform:scale(2);transform-origin:top left';
+      var inner = document.createElement('div');
+      inner.style.cssText = 'position:absolute;left:10px;top:12px;width:20px;height:10px;transform:translateX(-50%)';
+      outer.appendChild(inner); document.body.appendChild(outer);
+      var rect = inner.getBoundingClientRect();
+      var values = [rect.left, rect.top, rect.width, rect.height];
+      outer.remove();
+      JSON.stringify(values);
+    `));
+  });
+  const expected = [100, 144, 40, 20];
+  const ok = Array.isArray(r) && r.every((value, index) => Math.abs(value - expected[index]) < 1);
+  check('getBoundingClientRect aplica transform local y de ancestros', ok, JSON.stringify({ actual: r, expected }));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    return JSON.parse(rt.evalScript(`
+      var root = document.createElement('div'); root.textContent = 'abcdef'; document.body.appendChild(root);
+      var text = root.firstChild, range = document.createRange();
+      range.setStart(text, 1); range.setEnd(text, 4);
+      var clone = range.cloneRange(), before = range.toString(), cloneText = clone.toString();
+      var selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      var selected = [selection.rangeCount, selection.toString(), selection.getRangeAt(0) === range];
+      range.deleteContents();
+      var afterDelete = [text.data, range.collapsed];
+      range.insertNode(document.createTextNode('X'));
+      var afterInsert = root.textContent;
+      var whole = document.createRange(); whole.selectNodeContents(root);
+      selection.removeAllRanges(); selection.addRange(whole);
+      var all = [whole.toString(), selection.containsNode(root.firstChild), whole.commonAncestorContainer === root];
+      root.remove();
+      JSON.stringify({ before, clone: cloneText, selected, afterDelete, afterInsert, all });
+    `));
+  });
+  check('Range expone límites y clona el rango de texto', r.before === 'bcd' && r.clone === 'bcd', JSON.stringify(r));
+  check('Selection agrega y recupera el rango activo', JSON.stringify(r.selected) === JSON.stringify([1, 'bcd', true]), JSON.stringify(r.selected));
+  check('Range elimina texto e inserta un nodo en el punto', JSON.stringify(r.afterDelete) === JSON.stringify(['aef', true]) && r.afterInsert === 'aXef', JSON.stringify({ delete: r.afterDelete, insert: r.afterInsert }));
+  check('Selection serializa el contenido completo del contenedor', JSON.stringify(r.all) === JSON.stringify(['aXef', true, true]), JSON.stringify(r.all));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    const raw = rt.evalScript(`
+      var root = document.createElement('div'); root.innerHTML = '<b>abcd</b><i>efgh</i>'; document.body.appendChild(root);
+      var start = root.firstChild.firstChild, end = root.lastChild.firstChild;
+      var range = document.createRange(); range.setStart(start, 2); range.setEnd(end, 2);
+      var clone = range.cloneContents();
+      var cloned = [clone.childNodes.length, clone.firstChild.tagName, clone.firstChild.textContent,
+        clone.lastChild.tagName, clone.lastChild.textContent, range.toString()];
+      var extracted = range.extractContents();
+      var afterExtract = [extracted.childNodes.length, root.innerHTML, range.collapsed];
+      root.remove(); JSON.stringify({ cloned, afterExtract });
+    `);
+    return raw === undefined ? null : JSON.parse(raw);
+  });
+  check('Range cloneContents y extractContents conservan wrappers y límites parciales',
+    JSON.stringify(r?.cloned) === JSON.stringify([2, 'B', 'cd', 'I', 'ef', 'cdef']) &&
+    JSON.stringify(r?.afterExtract) === JSON.stringify([2, '<b>ab</b><i>gh</i>', true]), JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    const raw = rt.evalScript(`
+      var root = document.createElement('div'); root.innerHTML = '<p>remove</p><b>keep</b>'; document.body.appendChild(root);
+      var range = document.createRange(); range.setStart(root, 0); range.setEnd(root, 1); range.deleteContents();
+      var deleted = root.innerHTML;
+      var text = root.querySelector('b').firstChild;
+      range.setStart(text, 1); range.setEnd(text, 3); range.setStart(text, 4);
+      var reset = [range.collapsed, range.startOffset, range.endOffset, range.comparePoint(text, 4)];
+      var failedBounds = false; try { range.setEnd(text, 99); } catch { failedBounds = true; }
+      var fragment = range.createContextualFragment('<em>part</em>');
+      var markup = [fragment.firstChild.tagName, fragment.textContent];
+      var sel = getSelection(); sel.setBaseAndExtent(text, 4, text, 1);
+      var direction = sel.direction;
+      root.remove(); JSON.stringify({ deleted, reset, failedBounds, markup, direction, rangeConstant: range.START_TO_START });
+    `);
+    return raw === undefined ? null : JSON.parse(raw);
+  });
+  check('Range borra nodos completos, reajusta límites y valida offsets', r?.deleted === '<b>keep</b>' &&
+    JSON.stringify(r?.reset) === JSON.stringify([true, 4, 4, 0]) && r?.failedBounds === true, JSON.stringify(r));
+  check('Range crea fragmentos con markup y Selection informa dirección',
+    JSON.stringify(r?.markup) === JSON.stringify(['EM', 'part']) && r?.direction === 'backward' && r?.rangeConstant === 0,
+    JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    const raw = rt.evalScript(`
+      var root = document.createElement('div'); root.textContent = 'hello world'; document.body.appendChild(root);
+      var text = root.firstChild, sel = getSelection(), range = document.createRange();
+      range.setStart(text, 0); range.collapse(true); sel.removeAllRanges(); sel.addRange(range);
+      sel.modify('move', 'forward', 'character'); var character = sel.focusOffset;
+      sel.modify('move', 'forward', 'word'); var wordEnd = sel.focusOffset;
+      sel.modify('move', 'forward', 'word'); var nextWordEnd = sel.focusOffset;
+      sel.modify('move', 'backward', 'word'); var previousWordStart = sel.focusOffset;
+      sel.setBaseAndExtent(text, 0, text, 0); sel.modify('extend', 'forward', 'word');
+      var extended = [sel.toString(), sel.direction, sel.anchorOffset, sel.focusOffset];
+      root.textContent = 'a😀b'; text = root.firstChild; sel.collapse(text, 1);
+      sel.modify('move', 'forward', 'character'); var emojiEnd = sel.focusOffset;
+      root.remove(); JSON.stringify({ character, wordEnd, nextWordEnd, previousWordStart, extended, emojiEnd });
+    `);
+    return raw === undefined ? null : JSON.parse(raw);
+  });
+  check('Selection.modify mueve por carácter/palabra y extiende el ancla',
+    r?.character === 1 && r?.wordEnd === 5 && r?.nextWordEnd === 11 &&
+    r?.previousWordStart === 6 && JSON.stringify(r?.extended) === JSON.stringify(['hello', 'forward', 0, 5]), JSON.stringify(r));
+  check('Selection.modify trata un par sustituto como un carácter', r?.emojiEnd === 3, JSON.stringify(r));
+}
+
 // --- document.write / createEvent ----------------------------------------
 {
   const r = await page.evaluate(() => {
@@ -103,13 +2289,105 @@ const check = (name, ok, info = '') => {
     e.scriptRuntime.evalScript(`document.write('<div id="${marker}">x</div>')`);
     e.flushLayout?.();
     const found = !!e.document.getElementById(marker);
-    const ev = e.scriptRuntime.evalScript('var ev = document.createEvent("CustomEvent"); ev.type');
-    const ev2 = e.scriptRuntime.evalScript('typeof ev.preventDefault');
+    const ev = e.scriptRuntime.evalScript('var ev = document.createEvent("Event"); ev.initEvent("custom-probe", true, false); JSON.stringify([ev.type, ev.bubbles, ev.cancelable])');
+    const eventData = JSON.parse(ev ?? '[]');
+    const ev2 = e.scriptRuntime.evalScript('typeof ev.initEvent');
     e.document.getElementById(marker)?.remove();
-    return { found, ev, ev2 };
+    return { found, eventData, ev2 };
   });
   check('document.write inserta marcado', r.found);
-  check('createEvent devuelve un evento usable', !!r.ev && r.ev2 === 'function', JSON.stringify(r));
+  check('createEvent y initEvent configuran tipo y flags', r.eventData.join(',') === 'custom-probe,true,false' && r.ev2 === 'function', JSON.stringify(r));
+}
+
+// --- Identidad y fases básicas de EventTarget (runtime QuickJS) ----------
+{
+  const r = await page.evaluate(() => {
+    const e = window.__ENGINE__;
+    const raw = e.scriptRuntime.evalScript(`(function () {
+      const parent = document.createElement('div');
+      const child = document.createElement('span');
+      parent.appendChild(child); document.body.appendChild(parent);
+      const toggleProbe = document.createElement('div');
+      const truthyString = toggleProbe.toggleAttribute('truthy', 'false');
+      const falseNumber = toggleProbe.toggleAttribute('truthy', 0);
+      let calls = 0, thisOk = false, onceCalls = 0;
+      function listener(ev) {
+        calls++;
+        thisOk = this === child && ev.target === child && ev.currentTarget === child;
+        ev.preventDefault();
+      }
+      child.addEventListener('probe', listener);
+      child.addEventListener('probe', listener);
+      const event = new Event('probe', { bubbles: true, cancelable: true });
+      const firstResult = child.dispatchEvent(event);
+      child.removeEventListener('probe', function () {});
+      child.removeEventListener('probe', listener, true);
+      child.dispatchEvent(new Event('probe', { bubbles: true, cancelable: true }));
+      const callsAfterWrongRemoval = calls;
+      child.removeEventListener('probe', listener);
+      const afterRemovalResult = child.dispatchEvent(new Event('probe', { bubbles: true }));
+      function onceListener() { onceCalls++; }
+      child.addEventListener('once-probe', onceListener, { once: true });
+      child.dispatchEvent(new Event('once-probe'));
+      child.dispatchEvent(new Event('once-probe'));
+      const order = [];
+      parent.addEventListener('stop-probe', ev => { order.push('first'); ev.stopPropagation(); });
+      parent.addEventListener('stop-probe', () => order.push('second'));
+      document.body.addEventListener('stop-probe', () => order.push('body'));
+      parent.dispatchEvent(new Event('stop-probe', { bubbles: true }));
+      const immediateOrder = [];
+      parent.addEventListener('immediate-probe', ev => { immediateOrder.push('first'); ev.stopImmediatePropagation(); });
+      parent.addEventListener('immediate-probe', () => immediateOrder.push('second'));
+      parent.dispatchEvent(new Event('immediate-probe'));
+      const phases = [];
+      parent.addEventListener('phase-probe', ev => phases.push(['parent-capture', ev.eventPhase, ev.currentTarget === parent]), true);
+      child.addEventListener('phase-probe', ev => phases.push(['target-capture', ev.eventPhase, ev.currentTarget === child, ev.composedPath()[0] === child]), true);
+      child.addEventListener('phase-probe', ev => phases.push(['target-bubble', ev.eventPhase, ev.currentTarget === child]));
+      parent.addEventListener('phase-probe', ev => phases.push(['parent-bubble', ev.eventPhase, ev.currentTarget === parent]));
+      const reusable = new Event('phase-probe', { bubbles: true });
+      child.dispatchEvent(reusable); child.dispatchEvent(reusable);
+      const phaseReset = reusable.eventPhase === 0 && reusable.currentTarget === null && reusable.target === child;
+      const targetStopOrder = [];
+      child.addEventListener('target-stop-probe', ev => { targetStopOrder.push('capture'); ev.stopPropagation(); }, true);
+      child.addEventListener('target-stop-probe', () => targetStopOrder.push('target-bubble'));
+      parent.addEventListener('target-stop-probe', () => targetStopOrder.push('parent'));
+      child.dispatchEvent(new Event('target-stop-probe', { bubbles: true }));
+      parent.remove();
+      return JSON.stringify({ calls, callsAfterWrongRemoval, firstResult, firstPrevented: event.defaultPrevented,
+        afterRemovalResult, onceCalls, thisOk, order, immediateOrder, truthyString, falseNumber,
+        phases, phaseReset, targetStopOrder });
+    })()`);
+    return JSON.parse(raw ?? '{}');
+  });
+  check('EventTarget conserva identidad, capture, once, this y retorno de dispatchEvent',
+    r.calls === 2 && r.callsAfterWrongRemoval === 2 && r.firstResult === false && r.firstPrevented &&
+    r.afterRemovalResult === true && r.onceCalls === 1 && r.thisOk && r.truthyString && !r.falseNumber, JSON.stringify(r));
+  check('stopPropagation mantiene los otros listeners del mismo nodo', r.order?.join(',') === 'first,second', JSON.stringify(r.order));
+  check('stopImmediatePropagation interrumpe listeners del mismo nodo', r.immediateOrder?.join(',') === 'first', JSON.stringify(r.immediateOrder));
+  const expectedPhases = ['parent-capture:1:true','target-capture:2:true','target-bubble:2:true','parent-bubble:3:true',
+    'parent-capture:1:true','target-capture:2:true','target-bubble:2:true','parent-bubble:3:true'];
+  check('EventTarget respeta captura, eventPhase, composedPath y redispatch',
+    r.phases?.map(p => `${p[0]}:${p[1]}:${p[2]}`).join(',') === expectedPhases.join(',') &&
+    r.phases?.[1]?.[3] === true && r.phaseReset, JSON.stringify({ phases: r.phases, reset: r.phaseReset }));
+  check('stopPropagation en target conserva listeners del objetivo y detiene ancestros',
+    r.targetStopOrder?.join(',') === 'capture,target-bubble', JSON.stringify(r.targetStopOrder));
+  const w = await page.evaluate(() => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    const raw = rt.evalScript(`(() => {
+      let calls = 0, thisOk = false;
+      function listener(ev) { calls++; thisOk = this === window && ev.target === window && ev.currentTarget === window; ev.preventDefault(); }
+      window.addEventListener('window-probe', listener);
+      window.addEventListener('window-probe', listener);
+      const event = new Event('window-probe', { cancelable: true });
+      const result = window.dispatchEvent(event);
+      const prevented = event.defaultPrevented, cleared = event.currentTarget === null;
+      window.removeEventListener('window-probe', listener);
+      window.dispatchEvent(new Event('window-probe'));
+      return JSON.stringify({ calls, result, prevented, cleared, thisOk });
+    })()`);
+    return JSON.parse(raw ?? '{}');
+  });
+  check('window.dispatchEvent retorna booleano y limpia currentTarget', w.calls === 1 && w.result === false && w.prevented && w.cleared && w.thisOk, JSON.stringify(w));
 }
 
 // --- FormData / URLSearchParams (runtime QuickJS) ------------------------
@@ -142,6 +2420,7 @@ const check = (name, ok, info = '') => {
       res;
     `);
     out.usp = rt.evalScript(`var q = new URLSearchParams('a=1&b=hola%20mundo'); JSON.stringify([q.get('b'), q.toString()])`);
+    out.url = rt.evalScript(`var u = new URL('../api?x=1#part', 'https://example.com/app/index.html'); u.searchParams.append('q', 'hola world'); var p = new URLSearchParams('a=hello+world'); JSON.stringify([u.href, u.origin, u.pathname, u.searchParams.get('x'), p.get('a')])`);
     return out;
   });
   check('FormData append/get/getAll/has', r.appendGet === '["1",["1","2"],true,false]', r.appendGet);
@@ -149,7 +2428,8 @@ const check = (name, ok, info = '') => {
   check('FormData entries/keys', r.entries === '[["a","9"],["b","3"]]' && r.keys === '["a","b"]', r.entries + ' / ' + r.keys);
   check('FormData delete', r.del === 'false', r.del);
   check('FormData desde <form> respeta checkbox y omite submit', r.fromForm === '["Ada","si",false,false]', r.fromForm);
-  check('URLSearchParams codifica y lee', r.usp === '["hola mundo","a=1&b=hola%20mundo"]', r.usp);
+  check('URLSearchParams codifica espacios como + y lee', r.usp === '["hola mundo","a=1&b=hola+mundo"]', r.usp);
+  check('URL resuelve rutas, origen y searchParams', r.url === '["https://example.com/api?x=1&q=hola+world#part","https://example.com","/api","1","hello world"]', r.url);
 }
 
 // --- reset() de formulario ------------------------------------------------
@@ -171,6 +2451,428 @@ const check = (name, ok, info = '') => {
     `);
   });
   check('form.reset() restaura valores iniciales', r === '["inicial",true]', r);
+}
+
+// --- Fetch / Headers / Response ------------------------------------------
+{
+  const r = await page.evaluate(async (url) => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    rt.evalScript(`
+      globalThis.__fetchApiProbe = 'pending';
+      const requestHeaders = new Headers({ 'X-Aurora-Probe': 'one' });
+      requestHeaders.set('x-aurora-probe', 'two');
+      fetch(${JSON.stringify(url)}, { headers: requestHeaders })
+        .then(async response => {
+          const body = await response.text();
+          const clone = new Response('copy').clone();
+          return JSON.stringify([response.ok, response.status, !!response.headers.get('content-type'), body.length > 0, await clone.text(), new Headers([['X-Test', 'yes']]).get('x-test')]);
+        })
+        .then(value => { globalThis.__fetchApiProbe = value; })
+        .catch(error => { globalThis.__fetchApiProbe = 'ERROR:' + error.message; });
+    `);
+    const deadline = Date.now() + 5000;
+    let result = 'pending';
+    while (Date.now() < deadline && result === 'pending') {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      result = rt.evalScript('globalThis.__fetchApiProbe');
+    }
+    return result;
+  }, '/target/index.html?static=1');
+  let parsed;
+  try { parsed = JSON.parse(r); } catch { parsed = null; }
+  check('fetch devuelve Response y procesa texto y headers', Array.isArray(parsed) && parsed[0] === true && parsed[1] === 200 && parsed[2] === true && parsed[3] === true && parsed[4] === 'copy' && parsed[5] === 'yes', String(r));
+}
+
+// --- XMLHttpRequest -------------------------------------------------------
+{
+  const r = await page.evaluate(async (url) => {
+    const rt = window.__ENGINE__.scriptRuntime;
+    rt.evalScript(`
+      globalThis.__xhrApiProbe = 'pending';
+      const xhr = new XMLHttpRequest();
+      const states = [];
+      xhr.onreadystatechange = () => states.push(xhr.readyState);
+      xhr.onload = () => {
+        globalThis.__xhrApiProbe = JSON.stringify([
+          xhr.status, xhr.readyState, xhr.responseText.length > 0,
+          xhr.getResponseHeader('content-type') || '',
+          xhr.getAllResponseHeaders().includes('content-type:'), states
+        ]);
+      };
+      xhr.onerror = () => { globalThis.__xhrApiProbe = 'ERROR:network'; };
+      xhr.open('GET', ${JSON.stringify(url)}, true);
+      xhr.setRequestHeader('X-Aurora-Probe', 'xhr');
+      xhr.send();
+    `);
+    const deadline = Date.now() + 5000;
+    let result = 'pending';
+    while (Date.now() < deadline && result === 'pending') {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      result = rt.evalScript('globalThis.__xhrApiProbe');
+    }
+    return result;
+  }, `${BASE}/`);
+  let parsed;
+  try { parsed = JSON.parse(r); } catch { parsed = null; }
+  check('XMLHttpRequest recorre estados y expone headers y respuesta',
+    Array.isArray(parsed) && parsed[0] === 200 && parsed[1] === 4 && parsed[2] === true &&
+    parsed[3].includes('text/html') && parsed[4] && parsed[5].join(',') === '1,2,3,4', String(r));
+}
+
+// --- HTMLDialogElement ---------------------------------------------------
+{
+  await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    globalThis.__dialogProbe = {};
+    var probeDialog = document.createElement('dialog');
+    var dialogEvents = [];
+    var vetoDialogCancel = true;
+    probeDialog.addEventListener('cancel', event => {
+      dialogEvents.push('cancel');
+      if (vetoDialogCancel) event.preventDefault();
+    });
+    probeDialog.addEventListener('close', () => dialogEvents.push('close'));
+    document.body.appendChild(probeDialog);
+    probeDialog.show();
+    __dialogProbe.nonModal = [probeDialog.open, probeDialog.matches(':modal'), getComputedStyle(probeDialog).display];
+    probeDialog.close();
+    dialogEvents.length = 0;
+    probeDialog.showModal();
+    __dialogProbe.modal = [probeDialog.open, probeDialog.matches(':modal'), getComputedStyle(probeDialog).display];
+  `));
+
+  const sendEscape = () => page.evaluate(() => {
+    document.querySelector('canvas')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return window.__ENGINE__.scriptRuntime.evalScript(`
+      JSON.stringify([probeDialog.open, probeDialog.matches(':modal'), dialogEvents.slice()])
+    `);
+  });
+  const vetoed = JSON.parse(await sendEscape());
+  await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('vetoDialogCancel = false'));
+  const closed = JSON.parse(await sendEscape());
+  const returned = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+    probeDialog.showModal();
+    probeDialog.close('accepted');
+    JSON.stringify([probeDialog.returnValue, probeDialog.open, probeDialog.matches(':modal'), dialogEvents.slice()])
+  `)));
+  const showModes = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(
+    `JSON.stringify([...__dialogProbe.nonModal, ...__dialogProbe.modal])`
+  )));
+  check('dialog show() abre sin activar :modal y showModal() sí lo activa',
+    JSON.stringify(showModes) === JSON.stringify([true, false, 'block', true, true, 'block']), JSON.stringify(showModes));
+  check('Escape dispara cancel y respeta preventDefault',
+    vetoed[0] === true && vetoed[1] === true && vetoed[2].join(',') === 'cancel', JSON.stringify(vetoed));
+  check('Escape cierra con close cuando cancel no se cancela',
+    closed[0] === false && closed[1] === false && closed[2].join(',') === 'cancel,cancel,close', JSON.stringify(closed));
+  check('close(value) refleja returnValue y limpia estado modal',
+    returned[0] === 'accepted' && returned[1] === false && returned[2] === false && returned[3].at(-1) === 'close', JSON.stringify(returned));
+}
+
+// --- text-overflow --------------------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const probes = ['clip', 'ellipsis', 'clip "!"', '"<" clip', 'ellipsis'];
+    const elements = probes.map((overflow, index) => {
+      const element = engine.document.createElement('div');
+      element.setAttribute('style', `position:fixed;left:40px;top:${610 + index * 46}px;width:190px;height:36px;` +
+        `z-index:2147483647;overflow:hidden;white-space:nowrap;font:24px Arial;color:#111;background:#fff;` +
+        `text-overflow:${overflow};${index === 4 ? 'direction:rtl;text-align:right' : ''}`);
+      if (index === 3) element.id = 'text-overflow-start-probe';
+      element.textContent = 'OVERFLOW TEST — abcdefghijklmnopqrstuvwxyz';
+      engine.document.body.appendChild(element);
+      return element;
+    });
+    engine.flushLayout();
+    engine.scriptRuntime.evalScript('document.getElementById("text-overflow-start-probe").scrollLeft = 100');
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const sample = index => {
+      const y = Math.round((610 + index * 46) * dpr);
+      const x = Math.round(40 * dpr);
+      const w = Math.round(190 * dpr), h = Math.round(36 * dpr);
+      return Array.from(engine.ctx2d.getImageData(x, y, w, h).data);
+    };
+    const diff = (a, b) => {
+      let count = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) count++;
+      }
+      return count;
+    };
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('text-overflow', 'ellipsis'),
+      CSS.supports('text-overflow', 'clip "x y"'),
+      CSS.supports('text-overflow', 'clip ellipsis clip')
+    ])`);
+    const computed = elements.map(element => element._computedStyle.get('text-overflow'));
+    const pixels = elements.map((_, index) => sample(index));
+    elements.forEach(element => element.remove());
+    engine.flushLayout(); engine.paint();
+    return { support, computed, ellipsisDiff: diff(pixels[0], pixels[1]), customDiff: diff(pixels[0], pixels[2]),
+      startDiff: diff(pixels[0], pixels[3]), rtlDiff: diff(pixels[0], pixels[4]) };
+  });
+  check('text-overflow recorta el texto y pinta indicadores estándar, custom, start y RTL',
+    result.support === '[true,true,false]' && result.computed[1] === 'ellipsis' &&
+      result.ellipsisDiff > 12 && result.customDiff > 6 && result.startDiff > 6 && result.rtlDiff > 12,
+    JSON.stringify(result));
+}
+
+// --- viewport-relative length units --------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const element = engine.document.createElement('div');
+    element.setAttribute('style', 'position:fixed;left:0;top:840px;width:calc(10svw + 10lvw + 10dvw);height:10dvh;' +
+      'padding:0;border:0;z-index:2147483647;background:red');
+    engine.document.body.appendChild(element);
+    engine.flushLayout(); engine.paint();
+    const box = element._primaryBox;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('width', '100svw'), CSS.supports('width', '100lvw'),
+      CSS.supports('width', '100dvw'), CSS.supports('height', '100dvh'),
+      CSS.supports('width', '100dvmin'), CSS.supports('width', '100svmax')
+    ])`);
+    const actual = [box.contentW, box.contentH];
+    const viewport = [engine.viewport.width, engine.viewport.height];
+    element.remove(); engine.flushLayout(); engine.paint();
+    return { support, actual, viewport };
+  });
+  check('unidades sv*, lv* y dv* resuelven contra el viewport en longitudes y calc()',
+    result.support === '[true,true,true,true,true,true]' &&
+      Math.abs(result.actual[0] - result.viewport[0] * 0.3) < 1 &&
+      Math.abs(result.actual[1] - result.viewport[1] * 0.1) < 1,
+    JSON.stringify(result));
+}
+
+// --- white-space:break-spaces ---------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const element = engine.document.createElement('div');
+    element.setAttribute('style', 'position:fixed;left:700px;top:840px;width:34px;font:16px monospace;' +
+      'white-space:break-spaces;line-height:20px;z-index:2147483647;background:#eee');
+    element.textContent = 'A     B';
+    engine.document.body.appendChild(element);
+    engine.flushLayout(); engine.paint();
+    const box = element._primaryBox;
+    const spaces = box.fragments.filter(fragment => fragment.text === ' ').length;
+    const result = { lineCount: box.lines.length, spaces, text: box.fragments.map(fragment => fragment.text).join(''),
+      support: engine.scriptRuntime.evalScript(`JSON.stringify([CSS.supports('white-space','break-spaces'),CSS.supports('white-space','future')])`),
+      computed: element._computedStyle.get('white-space') };
+    element.remove(); engine.flushLayout(); engine.paint();
+    return result;
+  });
+  check('white-space:break-spaces conserva espacios consecutivos y permite cortar en ellos',
+    result.support === '[true,false]' && result.computed === 'break-spaces' && result.spaces === 5 &&
+      result.lineCount >= 2 && result.text === 'A     B', JSON.stringify(result));
+}
+
+// --- logical box properties ----------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const ltr = engine.document.createElement('div');
+    ltr.setAttribute('style', 'position:fixed;left:40px;top:790px;width:100px;height:28px;' +
+      'margin-inline:10px 20px;padding-inline-start:3px;border-block:2px solid red;' +
+      'border-inline-start:1px dashed blue');
+    const rtl = engine.document.createElement('div');
+    rtl.setAttribute('style', 'position:fixed;left:220px;top:790px;width:100px;height:28px;' +
+      'direction:rtl;margin-inline:10px 20px;margin-inline-start:12px;' +
+      'border-inline-start:3px dashed blue;inset-inline-start:4px');
+    engine.document.body.append(ltr, rtl);
+    engine.flushLayout(); engine.paint();
+    const value = (element, property) => element._computedStyle.get(property);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('margin-inline-start','4px'), CSS.supports('border-block','2px solid red'),
+      CSS.supports('border-inline-start','1px dashed blue'), CSS.supports('border-block-width','2px 3px')
+    ])`);
+    const result = {
+      support,
+      ltr: ['margin-inline-start','margin-inline-end','margin-left','margin-right','padding-left',
+        'border-top-width','border-bottom-width','border-left-width','border-left-style','border-left-color']
+        .map(property => value(ltr, property)),
+      rtl: ['margin-inline-start','margin-inline-end','margin-left','margin-right','border-inline-start-width',
+        'border-right-width','border-right-style','border-right-color','right']
+        .map(property => value(rtl, property)),
+    };
+    ltr.remove(); rtl.remove(); engine.flushLayout(); engine.paint();
+    return result;
+  });
+  check('logical margin, padding, inset y border mapean a los lados físicos en LTR y RTL',
+    result.support === '[true,true,true,true]' &&
+      JSON.stringify(result.ltr) === JSON.stringify(['10px','20px','10px','20px','3px','2px','2px','1px','dashed','rgb(0, 0, 255)']) &&
+      JSON.stringify(result.rtl) === JSON.stringify(['12px','20px','20px','12px','3px','3px','dashed','rgb(0, 0, 255)','4px']),
+    JSON.stringify(result));
+}
+
+// --- logical float and clear ----------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const parent = engine.document.createElement('div');
+    parent.setAttribute('style', 'position:fixed;left:400px;top:650px;width:200px;height:100px;direction:rtl;' +
+      'padding:0;border:0;z-index:2147483647');
+    const float = engine.document.createElement('div');
+    float.setAttribute('style', 'float:inline-start;width:40px;height:30px;background:red');
+    const clear = engine.document.createElement('div');
+    clear.setAttribute('style', 'clear:inline-start;width:30px;height:10px;background:blue');
+    parent.append(float, clear); engine.document.body.appendChild(parent);
+    engine.flushLayout(); engine.paint();
+    const parentBox = parent._primaryBox, floatBox = float._primaryBox, clearBox = clear._primaryBox;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('float','inline-start'), CSS.supports('clear','inline-end')
+    ])`);
+    const actual = { support, float: [floatBox.x, floatBox.width, float._computedStyle.get('float')],
+      clear: [clearBox.y, clearBox.height, clear._computedStyle.get('clear')], parent: [parentBox.contentX, parentBox.contentW] };
+    parent.remove(); engine.flushLayout(); engine.paint();
+    return actual;
+  });
+  check('float/clear inline-start y inline-end operan sobre el lado físico según direction',
+    result.support === '[true,true]' && result.float[0] > result.parent[0] + result.parent[1] - result.float[1] - 1 &&
+      result.clear[0] >= 680 && result.float[2] === 'inline-start' && result.clear[2] === 'inline-start',
+    JSON.stringify(result));
+}
+
+// --- overscroll-behavior and scroll chaining -------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const outer = engine.document.createElement('div');
+    outer.id = 'overscroll-outer';
+    outer.setAttribute('style', 'position:fixed;left:500px;top:150px;width:220px;height:100px;' +
+      'overflow:auto;z-index:2147483647');
+    const inner = engine.document.createElement('div');
+    inner.id = 'overscroll-inner';
+    inner.setAttribute('style', 'width:200px;height:40px;overflow-y:auto;overscroll-behavior-y:contain');
+    const tall = engine.document.createElement('div');
+    tall.setAttribute('style', 'width:100%;height:120px');
+    const filler = engine.document.createElement('div');
+    filler.setAttribute('style', 'height:160px');
+    inner.appendChild(tall); outer.append(inner, filler); engine.document.body.appendChild(outer);
+    engine.flushLayout();
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('overscroll-behavior','contain none'),
+      CSS.supports('overscroll-behavior-y','contain'),
+      CSS.supports('overscroll-behavior','bounce')
+    ])`);
+    engine.scriptRuntime.evalScript(`
+      document.getElementById('overscroll-inner').scrollTop = 999;
+      document.getElementById('overscroll-outer').scrollTop = 0;
+    `);
+    engine.flushLayout(); engine.paint();
+    const innerBox = inner._primaryBox, outerBox = outer._primaryBox;
+    const maxInner = Math.max(0, innerBox.scroll.contentH - innerBox.contentH);
+    engine.scrollAt(520, 165, 0, 25);
+    const contained = [innerBox.scroll.y, outerBox.scroll.y];
+    engine.scriptRuntime.evalScript("document.getElementById('overscroll-inner').style.overscrollBehaviorY = 'auto'");
+    engine.flushLayout();
+    engine.scrollAt(520, 165, 0, 25);
+    const chained = [inner._primaryBox.scroll.y, outer._primaryBox.scroll.y];
+    const computed = [inner._computedStyle.get('overscroll-behavior-y'), outer._computedStyle.get('overscroll-behavior-y')];
+    outer.remove(); engine.flushLayout(); engine.paint();
+    return { support, maxInner, contained, chained, computed };
+  });
+  check('overscroll-behavior contiene el encadenamiento y auto lo pasa al scroller externo',
+    result.support === '[true,true,false]' && result.contained[0] === result.maxInner && result.contained[1] === 0 &&
+      result.chained[0] === result.maxInner && result.chained[1] > 0 &&
+      JSON.stringify(result.computed) === JSON.stringify(['auto','auto']), JSON.stringify(result));
+}
+
+// --- scrollbar-width and scrollbar-color ------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const makeScroller = (left, style) => {
+      const scroller = engine.document.createElement('div');
+      scroller.setAttribute('style', `position:fixed;left:${left}px;top:650px;width:100px;height:80px;` +
+        `overflow-y:scroll;z-index:2147483647;background:#ffff00;${style}`);
+      const content = engine.document.createElement('div');
+      content.setAttribute('style', 'width:100%;height:240px;background:#ffff00');
+      scroller.appendChild(content); engine.document.body.appendChild(scroller);
+      return scroller;
+    };
+    const custom = makeScroller(100, 'scrollbar-width:thin;scrollbar-color:#ff0000 #0000ff');
+    const hidden = makeScroller(300, 'scrollbar-width:none');
+    const automatic = makeScroller(500, 'scrollbar-width:auto');
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('scrollbar-width','auto'), CSS.supports('scrollbar-width','thin'),
+      CSS.supports('scrollbar-width','none'), CSS.supports('scrollbar-width','wide'),
+      CSS.supports('scrollbar-color','red blue'), CSS.supports('scrollbar-color','auto'),
+      CSS.supports('scrollbar-color','red'), CSS.supports('scrollbar-color','red blue green')
+    ])`);
+    const samples = {
+      customThumb: pixel(194, 660), customTrack: pixel(194, 700),
+      hidden: pixel(394, 660), automaticThumb: pixel(592, 660),
+    };
+    const computed = [custom, hidden, automatic].map(element => [
+      element._computedStyle.get('scrollbar-width'), element._computedStyle.get('scrollbar-color'),
+    ]);
+    [custom, hidden, automatic].forEach(element => element.remove());
+    engine.flushLayout(); engine.paint();
+    return { support, samples, computed };
+  });
+  const { customThumb, customTrack, hidden, automaticThumb } = result.samples;
+  check('scrollbar-width y scrollbar-color cambian el pintado y validan sus gramáticas',
+    result.support === '[true,true,true,false,true,true,false,false]' &&
+      customThumb[0] > 230 && customThumb[1] < 40 && customThumb[2] < 40 &&
+      customTrack[2] > 220 && customTrack[0] < 40 && customTrack[1] < 40 &&
+      hidden[0] > 220 && hidden[1] > 220 && hidden[2] < 40 &&
+      automaticThumb[0] < 245 && automaticThumb[1] < 245 &&
+      Math.abs(automaticThumb[0] - automaticThumb[1]) < 3 && automaticThumb[2] < 60 &&
+      result.computed[0][0] === 'thin' && result.computed[1][0] === 'none' && result.computed[2][0] === 'auto',
+    JSON.stringify(result));
+}
+
+// --- image-rendering --------------------------------------------------------
+{
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 3; sourceCanvas.height = 1;
+    const sourceContext = sourceCanvas.getContext('2d');
+    const sourcePixels = sourceContext.createImageData(3, 1);
+    sourcePixels.data.set([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
+    sourceContext.putImageData(sourcePixels, 0, 0);
+    const source = new Image();
+    const loaded = new Promise((resolve, reject) => { source.onload = resolve; source.onerror = reject; });
+    source.src = sourceCanvas.toDataURL('image/png');
+    await loaded;
+    const image = engine.document.createElement('img');
+    image._loadedImage = source;
+    image.setAttribute('style', 'position:fixed;left:20px;top:260px;width:80px;height:20px;image-rendering:smooth;z-index:2147483647');
+    engine.document.body.appendChild(image);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('image-rendering','auto'), CSS.supports('image-rendering','smooth'),
+      CSS.supports('image-rendering','high-quality'), CSS.supports('image-rendering','crisp-edges'),
+      CSS.supports('image-rendering','pixelated'), CSS.supports('image-rendering','nearest-neighbor')
+    ])`);
+    const strip = left => {
+      const data = engine.ctx2d.getImageData(Math.round(left * dpr), Math.round(270 * dpr), Math.round(80 * dpr), 1).data;
+      return Array.from({ length: data.length / 4 }, (_, index) => data[index * 4]);
+    };
+    const smooth = strip(20);
+    image.setAttribute('style', 'position:fixed;left:20px;top:260px;width:80px;height:20px;image-rendering:pixelated;z-index:2147483647');
+    engine.flushLayout(); engine.paint();
+    const pixelated = strip(20);
+    const inherited = engine.document.createElement('div');
+    const parent = engine.document.createElement('div');
+    parent.setAttribute('style', 'image-rendering:smooth'); parent.appendChild(inherited);
+    engine.document.body.appendChild(parent);
+    engine.flushLayout();
+    const computed = [image._computedStyle.get('image-rendering'), inherited._computedStyle.get('image-rendering')];
+    const changedPixels = smooth.filter((value, index) => Math.abs(value - pixelated[index]) > 2).length;
+    image.remove(); parent.remove(); engine.flushLayout(); engine.paint();
+    return { support, changedPixels, computed };
+  });
+  check('image-rendering acepta los valores estándar, hereda y altera el escalado de imágenes',
+    result.support === '[true,true,true,true,true,false]' &&
+      result.changedPixels > 0 && JSON.stringify(result.computed) === JSON.stringify(['pixelated', 'smooth']),
+    JSON.stringify(result));
 }
 
 // --- Resumen --------------------------------------------------------------

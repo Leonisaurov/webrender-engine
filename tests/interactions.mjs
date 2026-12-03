@@ -4,11 +4,13 @@
 import pw from './cdp.mjs';
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const VW = Number(process.env.AURORA_VW || 1440);
+const VH = Number(process.env.AURORA_VH || 900);
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = await browser.newPage({ viewport: { width: VW, height: VH } });
 page.on('pageerror', (e) => console.log('PAGEERROR:', String(e).slice(0, 150)));
-await page.goto(`${BASE}/?doc=/target/index.html&vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.goto(`${BASE}/?doc=/target/index.html&vw=${VW}&vh=${VH}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 // esperar imágenes: mientras cargan el layout crece y los clics calculados
 // quedan desfasados (fuente de parpadeo en pruebas de interacción)
@@ -70,15 +72,25 @@ const clickAt = async (docX, docY) => {
 // 1. Dropdown: clic en "Soluciones" abre el panel
 // ------------------------------------------------------------------
 {
-  await clickSel('#dropdownTrigger');
-  await page.waitForTimeout(250);
-  const open = await page.evaluate(() => window.__ENGINE__.document.querySelector('#productsDropdown').classList.contains('open'));
-  check('dropdown: clic abre el panel', open);
-  // clic fuera cierra
-  await clickAt(700, 800);
-  await page.waitForTimeout(200);
-  const closed = await page.evaluate(() => !window.__ENGINE__.document.querySelector('#productsDropdown').classList.contains('open'));
-  check('dropdown: clic fuera cierra', closed);
+  if (VW > 860) {
+    await clickSel('#dropdownTrigger');
+    await page.waitForTimeout(250);
+    const open = await page.evaluate(() => window.__ENGINE__.document.querySelector('#productsDropdown').classList.contains('open'));
+    check('dropdown: clic abre el panel', open);
+    // clic fuera cierra
+    await clickAt(VW - 10, VH - 10);
+    await page.waitForTimeout(200);
+    const closed = await page.evaluate(() => !window.__ENGINE__.document.querySelector('#productsDropdown').classList.contains('open'));
+    check('dropdown: clic fuera cierra', closed);
+  } else {
+    await clickSel('#navBurger');
+    await page.waitForTimeout(250);
+    const open = await page.evaluate(() => window.__ENGINE__.document.querySelector('.main-nav').classList.contains('mobile-open'));
+    await clickSel('#navBurger');
+    await page.waitForTimeout(200);
+    const closed = await page.evaluate(() => !window.__ENGINE__.document.querySelector('.main-nav').classList.contains('mobile-open'));
+    check('móvil: el menú hamburguesa abre y cierra', open && closed);
+  }
 }
 
 // ------------------------------------------------------------------
@@ -214,20 +226,31 @@ const clickAt = async (docX, docY) => {
 }
 
 // ------------------------------------------------------------------
-// 8. Teclado: "/" enfoca la búsqueda
+// 8. Teclado de escritorio o navegación táctil móvil
 // ------------------------------------------------------------------
 {
-  await page.evaluate(() => {
-    const canvas = document.querySelector('canvas');
-    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
-  });
-  await page.waitForTimeout(250);
-  const focused = await page.evaluate(() => {
-    const e = window.__ENGINE__;
-    const el = e.focusedElement;
-    return el ? el.tagName + (el.id ? '#' + el.id : '') : 'none';
-  });
-  check('teclado: "/" enfoca la búsqueda', focused.toLowerCase().includes('search'), focused);
+  if (VW > 860) {
+    await page.evaluate(() => {
+      const canvas = document.querySelector('canvas');
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+    });
+    await page.waitForTimeout(250);
+    const focused = await page.evaluate(() => {
+      const e = window.__ENGINE__;
+      const el = e.focusedElement;
+      return el ? el.tagName + (el.id ? '#' + el.id : '') : 'none';
+    });
+    check('teclado: "/" enfoca la búsqueda', focused.toLowerCase().includes('search'), focused);
+  } else {
+    await clickSel('#navBurger');
+    await page.waitForTimeout(250);
+    const open = await page.evaluate(() => {
+      const e = window.__ENGINE__;
+      const nav = e.document.querySelector('.main-nav');
+      return nav.classList.contains('mobile-open') && nav._computedStyle.get('display') !== 'none';
+    });
+    check('móvil: el botón hamburguesa abre la navegación', open);
+  }
 }
 
 // ------------------------------------------------------------------

@@ -21,6 +21,7 @@ export interface ElementState {
   optional?: boolean;
   readOnly?: boolean;
   placeholderShown?: boolean;
+  modal?: boolean;
 }
 
 function nthMatches(index: number, arg: string | null): boolean {
@@ -33,6 +34,71 @@ function nthMatches(index: number, arg: string | null): boolean {
   const diff = index - b;
   if (diff % a !== 0) return false;
   return diff / a >= 0;
+}
+
+function inheritedLanguage(el: Element): string | null {
+  let current: Element | null = el;
+  while (current) {
+    const language = current.getAttribute('lang') ?? current.getAttribute('xml:lang');
+    if (language !== null) return language.trim().toLowerCase() || null;
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function languageRangeMatches(language: string, range: string): boolean {
+  if (range === '*') return true;
+  const tagParts = language.split('-');
+  const rangeParts = range.split('-');
+  if (!rangeParts.length || !tagParts.length) return false;
+  if (rangeParts[0] !== '*' && rangeParts[0] !== tagParts[0]) return false;
+  let ti = 1;
+  for (let ri = 1; ri < rangeParts.length; ri++) {
+    const part = rangeParts[ri];
+    if (part === '*') { if (ti >= tagParts.length) return false; ti++; continue; }
+    while (ti < tagParts.length && tagParts[ti] !== part) ti++;
+    if (ti >= tagParts.length) return false;
+    ti++;
+  }
+  return true;
+}
+
+function directionFor(el: Element): 'ltr' | 'rtl' {
+  let current: Element | null = el;
+  while (current) {
+    const raw = current.getAttribute('dir')?.trim().toLowerCase();
+    if (raw === 'ltr' || raw === 'rtl') return raw;
+    if (raw === 'auto') {
+      const text = current.textContent ?? '';
+      for (const char of text) {
+        if (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u.test(char)) return 'rtl';
+        if (/[A-Za-z\u00c0-\u058f\u0900-\u1fff]/u.test(char)) return 'ltr';
+      }
+      return 'ltr';
+    }
+    current = current.parentElement;
+  }
+  return 'ltr';
+}
+
+function isTarget(el: Element): boolean {
+  const doc = el.ownerDocument;
+  const engine = (doc as any)?._engine;
+  const href = String(engine?.currentUrl ?? (doc as any)?._location?.href ?? '');
+  const hash = href.indexOf('#');
+  if (hash < 0 || hash === href.length - 1) return false;
+  const encodedFragment = href.slice(hash + 1);
+  if (!encodedFragment) return false;
+  let fragment = encodedFragment;
+  try { fragment = decodeURIComponent(encodedFragment); } catch { /* conserva fragmentos malformados */ }
+
+  const hasMatchingId = el.getAttribute('id') === fragment;
+  const hasMatchingName = el.tagName === 'a' && el.getAttribute('name') === fragment;
+  if (!hasMatchingId && !hasMatchingName) return false;
+  const idTarget = doc?.getElementById(fragment) ?? null;
+  if (idTarget) return idTarget === el;
+  // HTML conserva el destino por <a name> cuando no hay ningún id coincidente.
+  return hasMatchingName && doc?.getElementsByTagName('a').find(anchor => anchor.getAttribute('name') === fragment) === el;
 }
 
 function childIndex(el: Element): number {
@@ -122,7 +188,7 @@ function isFormControl(el: Element): boolean {
 }
 
 /** ¿Coincide un selector simple con el elemento? */
-export function matchesSimple(el: Element, s: SimpleSelector): boolean {
+export function matchesSimple(el: Element, s: SimpleSelector, scopeRoot: Element = el): boolean {
   switch (s.kind) {
     case 'universal': return true;
     case 'type': return el.tagName === s.name;
@@ -132,13 +198,15 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
       const value = attrValue(el, s.name);
       if (value === null) return false;
       if (s.op === null || s.value === null) return true;
+      const actual = s.flag === 'i' ? value.toLowerCase() : value;
+      const expected = s.flag === 'i' ? s.value.toLowerCase() : s.value;
       switch (s.op) {
-        case '=': return value === s.value;
-        case '^=': return s.value !== '' && value.startsWith(s.value);
-        case '$=': return s.value !== '' && value.endsWith(s.value);
-        case '*=': return s.value !== '' && value.includes(s.value);
-        case '~=': return value.split(/\s+/).includes(s.value);
-        case '|=': return value === s.value || value.startsWith(s.value + '-');
+        case '=': return actual === expected;
+        case '^=': return expected !== '' && actual.startsWith(expected);
+        case '$=': return expected !== '' && actual.endsWith(expected);
+        case '*=': return expected !== '' && actual.includes(expected);
+        case '~=': return actual.split(/\s+/).includes(expected);
+        case '|=': return actual === expected || actual.startsWith(expected + '-');
       }
       return false;
     }
@@ -154,8 +222,9 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
           if (!active) return false;
           return active === el || el.contains(active);
         }
-        // <dialog open> cuenta como modal abierto; no hay capa de top-layer real.
-        case 'modal': return el.tagName === 'DIALOG' && el.hasAttribute('open');
+        // El atributo open también admite diálogos no modales; :modal depende
+        // del estado establecido por showModal().
+        case 'modal': return el.tagName === 'dialog' && !!st.modal && el.hasAttribute('open');
         case 'defined': return true;
         case 'user-invalid': return isFormControl(el) ? !el.checkValidity() : false;
         case 'active': return !!st.active;
@@ -180,8 +249,9 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
         }
         case 'empty': {
           return el.childNodes.every(n => {
-            if (n.nodeType === 3) return (n as any).data.trim() === '';
-            return false;
+            if (n.nodeType === 1) return false;
+            if (n.nodeType === 3) return (n as any).data.length === 0;
+            return true;
           });
         }
         case 'first-child': return el.previousElementSibling === null && !!el.parentElement;
@@ -198,13 +268,13 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
           if (!s.args) return false;
           const inner = parseSelectorList(s.args);
           if (!inner) return false;
-          return !inner.some(c => matchesComplex(el, c));
+          return !inner.some(c => matchesComplex(el, c, scopeRoot));
         }
         case 'is': case 'where': {
           if (!s.args) return false;
           const inner = parseSelectorList(s.args);
           if (!inner) return false;
-          return inner.some(c => matchesComplex(el, c));
+          return inner.some(c => matchesComplex(el, c, scopeRoot));
         }
         case 'has': {
           // :has(rel) — verdadero si existe un descendiente/secuencial que
@@ -224,19 +294,28 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
             const list = parseSelectorList(rest);
             if (!list) return false;
             return candidatesFor(el, combinator).some((candidate) =>
-              list.some((complex) => matchesComplex(candidate, complex)));
+              list.some((complex) => matchesComplex(candidate, complex, el)));
           });
         }
         case 'link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');
         case 'visited': return false; // privacidad: nunca coincide
         case 'any-link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');
-        case 'target': return false;
+        case 'target': return isTarget(el);
         case 'default': return false;
-        case 'lang': return false;
-        case 'scope': return el === (el.ownerDocument as any)?.documentElement;
+        case 'lang': {
+          if (!s.args) return false;
+          const language = inheritedLanguage(el);
+          if (!language) return false;
+          return splitTopLevel(s.args).some(raw => {
+            const range = raw.trim().replace(/^(?:"([^"]*)"|'([^']*)')$/, '$1$2').toLowerCase();
+            return !!range && languageRangeMatches(language, range);
+          });
+        }
+        case 'scope': return el === scopeRoot;
         case 'indeterminate': return false;
         case 'fullscreen': return false;
-        case 'dir': case 'host': case 'host-context': return false;
+        case 'dir': return /^(ltr|rtl)$/i.test(s.args ?? '') && directionFor(el) === s.args!.toLowerCase();
+        case 'host': case 'host-context': return false;
         default: return false;
       }
     }
@@ -244,41 +323,59 @@ export function matchesSimple(el: Element, s: SimpleSelector): boolean {
 }
 
 /** ¿Coincide un selector complejo con el elemento? (matcheo derecha→izquierda) */
-export function matchesComplex(el: Element, complex: Complex): boolean {
+export function matchesComplex(
+  el: Element,
+  complex: Complex,
+  scopeRoot: Element = el,
+  enforceScopeBoundary = false,
+): boolean {
   const { compounds, combinators } = complex;
   const last = compounds.length - 1;
-  if (!matchesCompound(el, compounds[last])) return false;
-  return matchRest(el, compounds, combinators, last - 1);
+  if (!matchesCompound(el, compounds[last], scopeRoot)) return false;
+  return matchRest(el, compounds, combinators, last - 1, scopeRoot, enforceScopeBoundary);
 }
 
-function matchRest(el: Element, compounds: Complex['compounds'], combinators: Complex['combinators'], idx: number): boolean {
+function matchRest(
+  el: Element,
+  compounds: Complex['compounds'],
+  combinators: Complex['combinators'],
+  idx: number,
+  scopeRoot: Element,
+  enforceScopeBoundary = false,
+): boolean {
   if (idx < 0) return true;
+  // A scoped selector may use the scope root as its leftmost compound, but it
+  // cannot continue matching through ancestors outside that root.
+  if (enforceScopeBoundary && el === scopeRoot) return false;
   const comb = combinators[idx];
   const compound = compounds[idx];
   switch (comb) {
     case 'descendant': {
       let p = el.parentElement;
       while (p) {
-        if (matchesCompound(p, compound) && matchRest(p, compounds, combinators, idx - 1)) return true;
+        if (matchesCompound(p, compound, scopeRoot) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary)) return true;
+        if (enforceScopeBoundary && p === scopeRoot) break;
         p = p.parentElement;
       }
       return false;
     }
     case 'child': {
       const p = el.parentElement;
-      return !!p && matchesCompound(p, compound) && matchRest(p, compounds, combinators, idx - 1);
+      return !!p && matchesCompound(p, compound, scopeRoot) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary);
     }
     case 'nextSibling': {
+      if (enforceScopeBoundary && el === scopeRoot) return false;
       const prev = el.previousElementSibling;
-      if (prev && matchesCompound(prev, compound)) {
-        return matchRest(prev, compounds, combinators, idx - 1);
+      if (prev && matchesCompound(prev, compound, scopeRoot)) {
+        return matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary);
       }
       return false;
     }
     case 'sibling': {
+      if (enforceScopeBoundary && el === scopeRoot) return false;
       let prev = el.previousElementSibling;
       while (prev) {
-        if (matchesCompound(prev, compound) && matchRest(prev, compounds, combinators, idx - 1)) return true;
+        if (matchesCompound(prev, compound, scopeRoot) && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary)) return true;
         prev = prev.previousElementSibling;
       }
       return false;
@@ -286,26 +383,31 @@ function matchRest(el: Element, compounds: Complex['compounds'], combinators: Co
   }
 }
 
-export function matchesCompound(el: Element, compound: { simples: SimpleSelector[] }): boolean {
+export function matchesCompound(el: Element, compound: { simples: SimpleSelector[] }, scopeRoot: Element = el): boolean {
   for (const s of compound.simples) {
     if (s.kind === 'pseudoElement') continue;
-    if (!matchesSimple(el, s)) return false;
+    if (!matchesSimple(el, s, scopeRoot)) return false;
   }
   return true;
 }
 
 /** API pública: ¿coincide el elemento con el selector (lista)? */
-export function matchesSelector(el: Element, selector: string, ast?: SelectorList | null): boolean {
+export function matchesSelector(el: Element, selector: string, ast?: SelectorList | null, scopeRoot: Element = el): boolean {
   const list = ast ?? parseSelectorList(selector);
   if (!list) return false;
-  return list.some(c => matchesComplex(el, c));
+  return list.some(c => matchesComplex(el, c, scopeRoot));
 }
 
 /**
  * Versión para el motor de estilos: permite pseudoelementos
  * (::before/::after). Devuelve el pseudoelemento si el selector lo apunta.
  */
-export function matchForStyle(el: Element, complex: Complex): string | null | false {
+export function matchForStyle(
+  el: Element,
+  complex: Complex,
+  scopeRoot: Element = (el.ownerDocument as any)?.documentElement ?? el,
+  enforceScopeBoundary = false,
+): string | null | false {
   // false = no coincide; null = coincide sin pseudoelemento; 'before'/'after' = pseudoelemento
   const last = complex.compounds[complex.compounds.length - 1];
   const peSimple = last.simples.find(s => s.kind === 'pseudoElement');
@@ -314,8 +416,9 @@ export function matchForStyle(el: Element, complex: Complex): string | null | fa
     // Solo pseudoelemento, p.ej. ::before
     return peSimple?.name ?? null;
   }
-  if (!matchesCompound(el, compoundWithoutPe)) return false;
-  if (!matchRest(el, complex.compounds.map(c => c === last ? compoundWithoutPe : c), complex.combinators, complex.compounds.length - 2)) {
+  if (!matchesCompound(el, compoundWithoutPe, scopeRoot)) return false;
+  if (!matchRest(el, complex.compounds.map(c => c === last ? compoundWithoutPe : c), complex.combinators,
+    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary)) {
     return false;
   }
   return peSimple?.name ?? null;

@@ -153,6 +153,26 @@ export class InputController {
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       const notPrevented = focused ? dispatchEvent(focused, ev) : true;
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        const openModal = (this.engine.document?.querySelectorAll('dialog') ?? [])
+          .filter((dialog: Element) => dialog.hasAttribute('open') && dialog._state.modal)
+          .sort((a: Element, b: Element) => (b._state.modalOrder ?? 0) - (a._state.modalOrder ?? 0))[0];
+        if (openModal) {
+          // Escape solicita el cierre; cancel.preventDefault() permite a la
+          // página conservar abierto el diálogo.
+          if (notPrevented) {
+            const cancel = new EngineEvent('cancel', { bubbles: false, cancelable: true });
+            if (dispatchEvent(openModal, cancel)) {
+              openModal.removeAttribute('open');
+              openModal._state.modal = false;
+              this.engine.invalidate('style');
+              dispatchEvent(openModal, new EngineEvent('close', { bubbles: false, cancelable: false }));
+            }
+          }
+          e.preventDefault();
+          return;
+        }
+      }
       // edición de texto
       if (focused && (focused.tagName === 'input' || focused.tagName === 'textarea') && !focused.disabled && !focused.readOnly) {
         void focused;
@@ -500,14 +520,19 @@ export class InputController {
 
   /** Encuentra el contenedor scrollable más profundo bajo el punto. */
   findScrollableAt(clientX: number, clientY: number): Box | null {
+    return this.findScrollableChainAt(clientX, clientY)[0] ?? null;
+  }
+
+  /** Scrollers bajo el punto, del más profundo al más externo. */
+  findScrollableChainAt(clientX: number, clientY: number): Box[] {
     const root = this.engine.rootBox;
-    if (!root) return null;
+    if (!root) return [];
     const scroll = this.engine.rootScroll;
     const docX = clientX + scroll.x;
     const docY = clientY + scroll.y;
-    let best: Box | null = null;
-    const walk = (box: Box, offX: number, offY: number) => {
-      const isFixed = box.positioned === 'fixed';
+    const candidates: Box[] = [];
+    const walk = (box: Box, offX: number, offY: number, fixedContext = false) => {
+      const isFixed = fixedContext || box.positioned === 'fixed';
       const bx = box.x + offX, by = box.y + offY;
       const px = isFixed ? clientX : docX + offX;
       const py = isFixed ? clientY : docY + offY;
@@ -515,14 +540,19 @@ export class InputController {
       if (box.scroll && (box.scroll.enabledX || box.scroll.enabledY) && inSelf) {
         const canV = box.scroll.enabledY && box.scroll.contentH > box.contentH + 1;
         const canH = box.scroll.enabledX && box.scroll.contentW > box.contentW + 1;
-        if (canV || canH) best = box;
+        if (canV || canH) candidates.push(box);
       }
       for (const child of box.children) {
-        walk(child, isFixed ? 0 : offX + (box.scroll ? -box.scroll.x : 0), isFixed ? 0 : offY + (box.scroll ? -box.scroll.y : 0));
+        const scrollX = box.scroll ? -box.scroll.x : 0;
+        const scrollY = box.scroll ? -box.scroll.y : 0;
+        walk(child, isFixed ? scrollX : offX + scrollX, isFixed ? scrollY : offY + scrollY, isFixed);
       }
     };
     walk(root, 0, 0);
-    return best;
+    for (const absoluteBox of (root as any)._rootAbsoluteBoxes ?? []) {
+      walk(absoluteBox, 0, 0, absoluteBox.positioned === 'fixed');
+    }
+    return candidates.reverse();
   }
 
   scrollToBox(box: Box) {

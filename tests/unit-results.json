@@ -1,10 +1,15 @@
 {
-  "total": 41,
-  "passed": 41,
+  "total": 151,
+  "passed": 151,
   "failed": 0,
   "cases": [
     {
       "name": "parser: estructura básica",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "parser: distingue modo estándar y quirks según DOCTYPE",
       "ok": true,
       "info": ""
     },
@@ -69,7 +74,27 @@
       "info": ""
     },
     {
+      "name": "dom: parentElement funciona en nodos de texto y comentario",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: cambiar datos de texto invalida layout sin recascada",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "dom: mutar el contenido de un comentario no invalida render",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "css: parseo de selectores complejos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: @media acepta paréntesis sin espacio",
       "ok": true,
       "info": ""
     },
@@ -80,6 +105,181 @@
     },
     {
       "name": "css: variables CSS con var()",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: orden de declaraciones y border shorthand",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: background shorthand conserva rgba() con espacios",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: border shorthand conserva rgba() con espacios",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: HSL y espacios Lab convierten al color esperado",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: color-mix mezcla srgb, oklab, hsl, alfa y pesos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css/API: getComputedStyle refleja el ancho usado del borde fraccionario",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: abspos auto se estira entre top y bottom",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout/API: display:none borra cajas obsoletas y getBoundingClientRect devuelve cero",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: span absoluto con inset 0 se estira en ambos ejes",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: la cuadrícula del hero ocupa su contenedor",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: insets horizontales porcentuales usan el ancho del containing block",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: inset right ancla al border-box de un absoluto auto con padding",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: pseudo-elementos absolutos usan el containing block de su dueño",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: ribbon centrado resuelve translateX(-50%) con su propio ancho",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: inline-block auto se ajusta al contenido y evita un salto extra",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el margen inferior final cuenta dentro de un padre con padding",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: margen inferior se propaga por wrappers sin barrera",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: inline vacío no interrumpe el colapso entre bloques",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: clear mueve el bloque bajo el margen inferior del float",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: cajas de bloque incluyen márgenes en x sin desplazar dos veces el contenido",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: espacio antes de un hijo absoluto no crea una línea vacía",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el margen ya aplicado no desplaza dos veces el contenido",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: los items flex y grid contienen el margen final de sus hijos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: enlace de footer respeta el strut de su li",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el fondo del héroe llena su bloque posicionado",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: línea de textarea inline conserva el descendente del strut",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: superíndices mantienen el strut y expanden la línea como Chromium",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: un bloque con solo espacios colapsables no crea una línea",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: word-spacing cambia solo el espacio entre palabras",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: los floats se colocan al borde y estrechan el texto que sigue",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: textarea respeta rows y line-height normal",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: campos no añaden una línea por espacios finales",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: línea con solo imagen incluye el strut y su descendente",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: imagen inline conserva el descendente antes del siguiente bloque",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: celda tabular no añade descendente a una imagen antes de otra tabla",
       "ok": true,
       "info": ""
     },
@@ -99,7 +299,17 @@
       "info": ""
     },
     {
+      "name": "cache: media query invalida el ancho por contenido descendiente",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "css: pseudoelementos ::before/::after",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "css: escapes de cadenas en content",
       "ok": true,
       "info": ""
     },
@@ -124,12 +334,187 @@
       "info": ""
     },
     {
+      "name": "layout: bordes fraccionarios usan el grosor entero de Chromium",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: campos width porcentual no fuerzan el mínimo de columnas grid",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: max-content de grid fr incluye inputs de ancho porcentual",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: pistas grid fr respetan el mínimo automático y redistribuyen",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "layout: flexbox reparte anchos (hero-cta)",
       "ok": true,
       "info": ""
     },
     {
+      "name": "layout: flex:1 reparte el espacio por igual",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: flex-grow aplica la altura principal resuelta",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: inline-flex como hijo flex se blockifica y estira",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: un inline-flex con ancho explícito conserva su contribución intrínseca",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: input email usa sizing intrínseco cuando width es auto",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: min-content de controles de cabecera no duplica padding ni pierde el icono",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: align-items stretch iguala la altura de items con texto envuelto",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: input flex:1 ocupa el espacio restante junto al botón",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "flex: espacios colapsables en los bordes no ensanchan items de texto",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "flex: el margen no se resta dos veces al tamaño automático del item",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: bordes fraccionarios usan el ancho CSS que calcula Chromium",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: tamaños flex incluyen padding y bordes en ambos box-sizing",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: tarjetas de radio comparten el ancho flex",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: radio conserva su tamaño intrínseco",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "eventos: pointer-events none deja pasar al descendiente que lo reactiva",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: flex item permite encoger imagen con width porcentual",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: fit-content en columnas y min-content de flex-wrap",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: min-content automático preserva flex item con white-space nowrap",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: row-reverse y column-reverse invierten el eje principal",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: flex columna respeta márgenes verticales y row-gap",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: párrafo + inline-flex conserva separación y baseline en móvil",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: white-space nowrap no parte una línea larga",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el espacio final tras un control no crea una línea vacía",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: min-content encoge las pestañas del tab-list móvil",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: celdas de cada fila de tabla comparten la altura máxima",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el rótulo de marcas no añade una línea en móvil",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: el menú móvil conserva la altura de las barras del icono",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "layout: tabla comparativa con filas",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: tabla móvil ajusta columnas a min-content",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: tabla auto usa max-content y conserva width explícito",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: width porcentual queda indefinido al medir min-content",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: cellpadding respeta padding CSS por lado y conserva alto de imagen block",
       "ok": true,
       "info": ""
     },
@@ -164,6 +549,161 @@
       "info": ""
     },
     {
+      "name": "texto: line-height propio en fragmentos con estilo inline",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: line-height de longitud heredado conserva el tamaño del padre",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: un fragmento de fuente pequeña comparte la baseline de la línea",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: tabular-nums conserva el mismo avance para todos los dígitos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: textContent numérico tabular repinta sin recalcular layout",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: ::first-letter aplica tipografía, color y altura de línea",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: inline-flex alinea su baseline con el strut del bloque",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: inline-flex con SVG inicial sintetiza baseline en el borde inferior",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "flex: align-items baseline alinea texto de tamaños distintos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: margin-top de inline-flex afecta su posición y conserva baseline",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: margin-left de inline-block desplaza la caja visible",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "js: getBoundingClientRect de un inline usa el fragmento de texto",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto/js/pintado: inline aplica padding y borde a su caja completa",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: input de texto alinea con su baseline interior",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: caja de bloque dentro de inline no duplica margin-top en su baseline",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: pre conserva sus saltos de línea",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: CJK puede envolver entre grafemas y respeta puntuación",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: word-break: keep-all y overflow-wrap: anywhere",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "texto: un span con color propio pinta sus glifos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado: mask-image aplica el alfa del gradiente",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado: las paradas de gradiente en px conservan líneas finas",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado: conic-gradient respeta origen y stops angulares",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "svg: <use href=\"#id\"> dibuja el elemento de defs",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "svg: stop-opacity de atributo conserva la transparencia del gradiente",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "svg: stroke-dasharray pinta los intervalos y deja huecos",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "img SVG: object-fit cover y object-position recortan sin deformar",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "img SVG cargado usa el raster nativo del navegador",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "img SVG conserva preserveAspectRatio en cajas con otra proporción",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado: box-shadow se compone alrededor de su caja sin desplazarse",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado/eventos: clip-path circle recorta los píxeles y el hit-test",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "layout: botón FAQ conserva line-height normal del navegador",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "eventos: click con bubbling y preventDefault",
       "ok": true,
       "info": ""
@@ -180,6 +720,16 @@
     },
     {
       "name": "js: el script de la página registró listeners (scroll)",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado: el texto permanece visible en scroll profundo",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "pintado: la barra interna de scroll no tiñe el fondo del bloque de código",
       "ok": true,
       "info": ""
     },
@@ -209,5 +759,5 @@
       "info": ""
     }
   ],
-  "fecha": "2026-12-01T03:44:22.434Z"
+  "fecha": "2026-12-03T08:12:28.533Z"
 }

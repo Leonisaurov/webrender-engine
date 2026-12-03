@@ -12,7 +12,9 @@ export const buildOptions = {
   entryNames: 'app',
   chunkNames: 'chunks/[name]-[hash]',
   assetNames: 'assets/[name]-[hash]',
-  splitting: true,
+  // Un único JS evita fallos del preview al solicitar los chunks dinámicos
+  // por separado; este motor cabe cómodamente en un bundle estático.
+  splitting: false,
   sourcemap: true,
   logLevel: 'info',
   loader: {

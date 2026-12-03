@@ -5,6 +5,7 @@
 
 import { matchesSelector, parseSelectorList } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
+import { hasMutationObservers, queueMutationRecord } from './mutation';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -58,6 +59,10 @@ export class DomNode {
   // --- Estructura básica ---
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+  get parentElement(): Element | null {
+    const parent = this.parentNode;
+    return parent?.nodeType === ELEMENT_NODE ? parent as Element : null;
+  }
   hasChildNodes(): boolean { return this.childNodes.length > 0; }
   indexOfChild(node: DomNode): number { return this.childNodes.indexOf(node); }
 
@@ -90,28 +95,39 @@ export class DomNode {
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
     if (node.parentNode) node.parentNode.removeChild(node);
+    const requestedIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
+    const previousSibling = requestedIndex > 0 ? this.childNodes[requestedIndex - 1] : null;
+    const nextSibling = requestedIndex < this.childNodes.length ? this.childNodes[requestedIndex] : null;
     node.parentNode = this;
-    node.ownerDocument = this.ownerDocument ?? (this as any);
-    if (ref && ref.parentNode === this) {
-      const i = this.indexOfChild(ref);
-      this.childNodes.splice(i, 0, node);
-    } else {
-      this.childNodes.push(node);
-    }
+    const ownerDocument = this.ownerDocument ?? (this as any);
+    // Adoptar recursivamente evita que nodos parseados por innerHTML/fragmentos
+    // conserven un documento nulo o ajeno y fallen selectores dependientes del
+    // documento activo, como :focus-within.
+    const adopt = (current: DomNode) => {
+      current.ownerDocument = ownerDocument;
+      for (const descendant of current.childNodes) adopt(descendant);
+    };
+    adopt(node);
+    this.childNodes.splice(requestedIndex, 0, node);
     this._elChildren = null;
+    queueMutationRecord({ type: 'childList', target: this, addedNodes: [node], removedNodes: [], previousSibling, nextSibling });
     this._invalidateSubtree(node);
     return node;
   }
   removeChild<T extends DomNode>(child: T): T {
     const i = this.indexOfChild(child);
     if (i < 0) throw new Error('NotFoundError: el nodo no es hijo de este nodo');
+    const previousSibling = i > 0 ? this.childNodes[i - 1] : null;
+    const nextSibling = i + 1 < this.childNodes.length ? this.childNodes[i + 1] : null;
     this.childNodes.splice(i, 1);
     this._elChildren = null;
     child.parentNode = null;
+    queueMutationRecord({ type: 'childList', target: this, addedNodes: [], removedNodes: [child], previousSibling, nextSibling });
     this._invalidateSubtree(child);
     return child;
   }
   replaceChild(newChild: DomNode, oldChild: DomNode): DomNode {
+    if (newChild === oldChild) return oldChild;
     this.insertBefore(newChild, oldChild);
     this.removeChild(oldChild);
     return oldChild;
@@ -183,14 +199,17 @@ export class DomNode {
     return out;
   }
   set textContent(value: string) {
-    // ruta rápida: único hijo texto → mutar data sin reconstruir estructura
-    // (típicos contadores/relojes JS que escriben cada frame)
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      (this as any).data = String(value);
+      return;
+    }
+    // ruta rápida: sin observadores activos, conserva el nodo texto único y evita
+    // invalidar estructura para contadores/relojes que escriben cada frame.
     if (this.nodeType === ELEMENT_NODE && this.childNodes.length === 1 &&
-        this.childNodes[0].nodeType === TEXT_NODE) {
+        this.childNodes[0].nodeType === TEXT_NODE && !hasMutationObservers()) {
       const t = this.childNodes[0] as Text;
       if (t.data !== value) {
         t.data = value;
-        this._invalidateTextOnly();
       }
       return;
     }
@@ -205,9 +224,10 @@ export class DomNode {
     this._invalidateSubtree(this);
   }
 
-  /** Cambio solo de texto: no afecta a la cascada (salvo :empty, que no cambia
-   * porque sigue habiendo un nodo texto). Solo layout+paint. */
-  _invalidateTextOnly(): void {
+  /** Cambio solo de texto: conserva estilos y usa repaint en runs de ancho estable. */
+  _invalidateTextOnly(previous?: string, next?: string): void {
+    // Los comentarios no pintan ni intervienen en el layout.
+    if (this.nodeType === COMMENT_NODE) return;
     let eng = this._engine;
     if (!eng) {
       let p: DomNode | null = this.parentNode;
@@ -215,7 +235,12 @@ export class DomNode {
     }
     if (eng) {
       if (eng.invalidateGuard > 0) return;
-      eng.invalidateScopedDom();
+      if (previous !== undefined && next !== undefined &&
+          eng.updateStableNumericText?.(this, previous, next)) return;
+      // El texto no altera selectores ni estilos computados. Conserva la
+      // recascada y vuelve a medir el layout por si el ancho o los saltos
+      // cambian; el pintado se programa mediante invalidate('layout').
+      eng.invalidate('layout');
     }
   }
 
@@ -241,26 +266,40 @@ export class DomNode {
 }
 
 export class Text extends DomNode {
-  data: string;
+  private _data = '';
   constructor(data: string) {
     super(TEXT_NODE);
     this.data = data;
   }
+  get data(): string { return this._data; }
+  set data(value: string) {
+    const next = String(value);
+    const previous = this._data;
+    this._data = next;
+    if (previous !== next) {
+      queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
+      this._invalidateTextOnly(previous, next);
+    }
+  }
   get textContent(): string { return this.data; }
   set textContent(v: string) {
-    if (this.data !== v) {
-      this.data = v;
-      this._invalidateTextOnly();
-    }
+    this.data = v;
   }
   get wholeText(): string { return this.data; }
 }
 
 export class Comment extends DomNode {
-  data: string;
+  private _data = '';
   constructor(data: string) {
     super(COMMENT_NODE);
     this.data = data;
+  }
+  get data(): string { return this._data; }
+  set data(value: string) {
+    const next = String(value);
+    const previous = this._data;
+    this._data = next;
+    if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
   }
 }
 
@@ -340,9 +379,10 @@ export class ClassList {
     // Escribir de vuelta al atributo class sin pasar por classList.value (recursión)
     const serialized = [...this._set].join(' ');
     const attrs = (this.owner as any)._attrs as Map<string, string>;
+    const oldValue = attrs.get('class') ?? null;
     if (serialized) attrs.set('class', serialized);
     else attrs.delete('class');
-    this.owner._onAttrsChanged('class');
+    this.owner._onAttrsChanged('class', { oldValue });
   }
 }
 
@@ -353,13 +393,14 @@ export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   tagName: string;
   _attrs: Map<string, string>;
+  _settingStyleAttribute = false;
   classList: ClassList;
   style: any; // InlineStyleDeclaration (css/styledecl.ts) — evita import circular
   // Estado del motor
   _computedStyle: any = undefined;
   _boxes: any = undefined;
   _cascadeDirty?: boolean;
-  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; disabled: boolean | undefined } = {
+  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
@@ -392,22 +433,28 @@ export class Element extends DomNode {
     // los elementos SVG conservan la capitalización de sus atributos
     // (viewBox, gradientUnits…); HTML los minúsculiza
     const norm = this.namespace === 'svg' || this.namespace === 'math' ? name : name.toLowerCase();
-    this._attrs.set(norm, String(value));
+    const oldValue = this._attrs.get(norm) ?? null;
     // style="..." en el markup → InlineStyleDeclaration (los estilos inline
     // estáticos de páginas reales deben llegar a la cascada)
     if (norm === 'style' && this.style) {
+      this._settingStyleAttribute = true;
       try { (this.style as any).cssText = String(value); } catch { /* decl inválida */ }
+      this._settingStyleAttribute = false;
     }
-    this._onAttrsChanged(norm);
+    this._attrs.set(norm, String(value));
+    this._onAttrsChanged(norm, { oldValue });
   }
   setAttributeNS(_ns: string, name: string, value: string): void { this.setAttribute(name, value); }
   removeAttribute(name: string): void {
     const norm = name.toLowerCase();
-    this._attrs.delete(norm);
+    const oldValue = this._attrs.get(norm);
     if (norm === 'style' && this.style) {
+      this._settingStyleAttribute = true;
       try { (this.style as any).cssText = ''; } catch { /* noop */ }
+      this._settingStyleAttribute = false;
     }
-    this._onAttrsChanged(norm);
+    this._attrs.delete(norm);
+    this._onAttrsChanged(norm, oldValue === undefined ? undefined : { oldValue });
   }
   hasAttribute(name: string): boolean { return this._attrs.has(name.toLowerCase()); }
   /** toggleAttribute(name, force?) — alterna el atributo; devuelve su presencia final. */
@@ -455,7 +502,13 @@ export class Element extends DomNode {
     return proxy;
   }
 
-  _onAttrsChanged(name?: string): void {
+  _onAttrsChanged(name?: string, mutation?: { oldValue: string | null }): void {
+    if (name && mutation) {
+      queueMutationRecord({ type: 'attributes', target: this, attributeName: name, attributeNamespace: null, oldValue: mutation.oldValue });
+    }
+    // Un atributo open escrito directamente abre un diálogo no modal. El
+    // estado modal solo lo establecen showModal() y su acción de teclado.
+    if (name === 'open' && this.tagName === 'dialog') this._state.modal = false;
     // classList debe reflejar el atributo class (parse externo o setAttribute)
     const cls = this._attrs.get('class');
     const current = this.classList.value;
@@ -494,9 +547,28 @@ export class Element extends DomNode {
         if (sib !== this && sib.nodeType === ELEMENT_NODE) clearSubtree(sib);
       }
     }
-    if (this._engine) {
-      if (this._engine.invalidateGuard > 0) return;
-      this._engine.invalidateScopedDom();
+    let engine = this._engine;
+    if (!engine) {
+      let parent = this.parentNode;
+      while (parent) {
+        if (parent._engine) { engine = parent._engine; break; }
+        parent = parent.parentNode;
+      }
+    }
+    if (engine) {
+      if (engine.invalidateGuard > 0) return;
+      engine.invalidateScopedDom();
+    }
+  }
+
+  _onStyleDeclarationChanged(previousCssText: string): void {
+    if (this._settingStyleAttribute) return;
+    const oldValue = this._attrs.get('style') ?? null;
+    const cssText = this.style?.cssText ?? '';
+    if (cssText) this._attrs.set('style', cssText);
+    else this._attrs.delete('style');
+    if (oldValue !== cssText || previousCssText !== cssText) {
+      this._onAttrsChanged('style', { oldValue });
     }
   }
 
@@ -514,11 +586,6 @@ export class Element extends DomNode {
   get firstElementChild(): Element | null { return this.children[0] ?? null; }
   get lastElementChild(): Element | null { const c = this.children; return c[c.length - 1] ?? null; }
   get childElementCount(): number { return this.children.length; }
-  get parentElement(): Element | null {
-    let p = this.parentNode;
-    while (p && p.nodeType !== ELEMENT_NODE) p = p.parentNode;
-    return p as Element | null;
-  }
 
   // --- textContent / innerHTML ---
   set innerHTML(html: string) {
@@ -660,7 +727,7 @@ export class Element extends DomNode {
         if (child.nodeType === ELEMENT_NODE) {
           const c = child as Element;
           // el propio root no se incluye; los descendientes sí
-          if (c !== root && matchesSelector(c, selector, ast)) out.push(c);
+          if (c !== root && matchesSelector(c, selector, ast, root as Element)) out.push(c);
           visit(c);
         }
       }
@@ -747,6 +814,7 @@ export class Document extends DomNode {
   documentElement: Element | null = null;
   head: Element | null = null;
   body: Element | null = null;
+  compatMode: 'BackCompat' | 'CSS1Compat' = 'CSS1Compat';
   _title = '';
   readyState = 'loading';
   _location: any = null; // asignado por el motor
@@ -760,7 +828,7 @@ export class Document extends DomNode {
   createElement(tag: string, namespace?: 'html' | 'svg'): Element {
     const lower = tag.toLowerCase();
     const ns = namespace ?? (lower === 'svg' || lower.startsWith('svg:') ? 'svg' : 'html');
-    const el = new Element(ns === 'svg' ? tag : lower, ns);
+    const el = elementWithStyle(ns === 'svg' ? tag : lower, ns);
     if (ns === 'svg' && tag.includes(':')) el.tagName = tag.split(':')[1];
     el.ownerDocument = this;
     return el;
@@ -789,10 +857,20 @@ export class Document extends DomNode {
     return [...this.descendants()].filter(n =>
       n.nodeType === ELEMENT_NODE && tokens.every(t => (n as Element).classList.contains(t))) as Element[];
   }
-  querySelector(selector: string): Element | null { return this.documentElement?.querySelector(selector) ?? null; }
-  querySelectorAll(selector: string): Element[] { return this.documentElement?.querySelectorAll(selector) ?? []; }
+  querySelector(selector: string): Element | null { return this.querySelectorAll(selector)[0] ?? null; }
+  querySelectorAll(selector: string): Element[] {
+    const root = this.documentElement;
+    if (!root) return [];
+    const ast = parseSelectorList(selector);
+    if (!ast) return [];
+    const matches = matchesSelector(root, selector, ast, root) ? [root] : [];
+    return matches.concat(root.querySelectorAll(selector));
+  }
 
   get scripts(): Element[] { return this.getElementsByTagName('script'); }
+  get doctype(): DocumentType | null {
+    return (this.childNodes.find(node => node.nodeType === DOCUMENT_TYPE_NODE) as DocumentType | undefined) ?? null;
+  }
   get styleSheets(): any[] { return this._engine?.styleSheets ?? []; }
   get activeElement(): Element | null { return this._engine?.focusedElement ?? this.body; }
 

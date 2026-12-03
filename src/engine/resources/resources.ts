@@ -5,6 +5,7 @@
 import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
+import { invalidateTextMetrics } from '../text/metrics';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
@@ -115,6 +116,13 @@ export class ResourceLoader {
 
   /** Registra las fuentes @font-face de las hojas y espera su carga. */
   async loadFontFaces(rules: FontFaceRule[], baseUrl: string, onLog?: (msg: string) => void): Promise<void> {
+    // Este ResourceLoader puede reutilizarse al navegar entre documentos. Quita
+    // sus fuentes anteriores para evitar que una @font-face con igual familia
+    // y peso siga seleccionando el archivo viejo.
+    for (const face of this.fontFaces) document.fonts.delete(face);
+    this.fontFaces = [];
+    invalidateTextMetrics();
+
     const jobs: Promise<void>[] = [];
     for (const rule of rules) {
       if (!rule.sourceUrl) continue;
@@ -139,6 +147,9 @@ export class ResourceLoader {
       }
     }
     await Promise.all(jobs);
+    // FontFace.load() no garantiza que las medidas que el canvas calculó antes
+    // de registrar la cara sigan siendo válidas.
+    invalidateTextMetrics();
   }
 
   /** Carga todas las imágenes del documento. */
@@ -169,6 +180,15 @@ export class ResourceLoader {
           }),
         );
       }
+    }
+    for (const video of doc.getElementsByTagName('video')) {
+      const poster = video.getAttribute('poster');
+      if (!poster) continue;
+      const url = this.resolveUrl(poster, baseUrl);
+      jobs.push(this.loadImage(url).then((loaded) => {
+        if (loaded) (video as any)._posterImage = loaded;
+        else (video as any)._posterFailed = true;
+      }));
     }
     // imágenes de fondo (background-image: url(...))
     const bgUrls = new Set<string>();

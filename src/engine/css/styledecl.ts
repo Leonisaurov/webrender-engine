@@ -22,6 +22,7 @@ export class InlineStyleDeclaration {
 
   /** Analiza un cssText y lo convierte en declaraciones inline. */
   set cssText(text: string) {
+    const previous = this.cssText;
     this._props.clear();
     for (const decl of splitDeclarations(text)) {
       const idx = decl.indexOf(':');
@@ -31,7 +32,7 @@ export class InlineStyleDeclaration {
         if (name && value) this._props.set(name, value);
       }
     }
-    this._invalidate();
+    this._invalidate(previous);
   }
   get cssText(): string {
     let out = '';
@@ -41,18 +42,26 @@ export class InlineStyleDeclaration {
 
   get length(): number { return this._props.size; }
   item(i: number): string { return [...this._props.keys()][i] ?? ''; }
-  getPropertyValue(name: string): string { return this._props.get(name.toLowerCase()) ?? ''; }
-  getPropertyPriority(_name: string): string { return ''; }
-  setProperty(name: string, value: string | null, _priority?: string): void {
+  getPropertyValue(name: string): string {
+    return (this._props.get(name.toLowerCase()) ?? '').replace(/\s*!important\s*$/i, '');
+  }
+  getPropertyPriority(name: string): string {
+    return /!\s*important\s*$/i.test(this._props.get(name.toLowerCase()) ?? '') ? 'important' : '';
+  }
+  setProperty(name: string, value: string | null, priority = ''): void {
+    const previous = this.cssText;
     const norm = name.toLowerCase();
     if (value === null || value === undefined || value === '') this._props.delete(norm);
-    else this._props.set(norm, String(value));
-    this._invalidate();
+    else if (priority.trim() && priority.trim().toLowerCase() !== 'important') return;
+    else this._props.set(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
+    this._invalidate(previous);
   }
   removeProperty(name: string): string {
-    const prev = this._props.get(name.toLowerCase()) ?? '';
-    this._props.delete(name.toLowerCase());
-    this._invalidate();
+    const key = name.toLowerCase();
+    const prev = this.getPropertyValue(key);
+    const previous = this.cssText;
+    this._props.delete(key);
+    this._invalidate(previous);
     return prev;
   }
 
@@ -78,8 +87,8 @@ export class InlineStyleDeclaration {
     return [...this._props.entries()];
   }
 
-  private _invalidate(): void {
-    if (this._owner) this._owner._onAttrsChanged();
+  private _invalidate(previous: string): void {
+    if (this._owner) this._owner._onStyleDeclarationChanged(previous);
   }
 }
 

@@ -4,10 +4,11 @@
 
 import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
 import { HTMLParser, serializeNode } from './html/parser';
-import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule } from './css/parser';
+import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule } from './css/parser';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
+import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength } from './css/values';
 import { UA_CSS_NORMALIZED } from './css/uasheet';
-import { LayoutEngine } from './layout/layout';
+import { LayoutEngine, extractContent } from './layout/layout';
 import { createFlexLayout } from './layout/flexbox';
 import { createGridLayout } from './layout/grid';
 import { createTableLayout } from './layout/table';
@@ -20,11 +21,223 @@ import { ResourceLoader } from './resources/resources';
 import { AnimationEngine, parseDuration } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
+import { measureText } from './text/metrics';
+
+function splitContainerOperator(source: string, operator: 'and' | 'or'): string[] | null {
+  const parts: string[] = [];
+  let depth = 0, start = 0, quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')') { if (--depth < 0) return null; continue; }
+    if (depth === 0 && source.slice(i, i + operator.length).toLowerCase() === operator &&
+        (i === 0 || /\s/.test(source[i - 1])) &&
+        (i + operator.length === source.length || /\s/.test(source[i + operator.length]))) {
+      parts.push(source.slice(start, i).trim());
+      i += operator.length - 1;
+      start = i + 1;
+    }
+  }
+  if (depth !== 0 || quote) return null;
+  if (start === 0) return null;
+  parts.push(source.slice(start).trim());
+  return parts.every(Boolean) ? parts : null;
+}
+
+function stripContainerParens(source: string): string | null {
+  const s = source.trim();
+  if (s[0] !== '(' || s[s.length - 1] !== ')') return null;
+  let depth = 0, quote = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0 && i !== s.length - 1) return null;
+  }
+  return depth === 0 && !quote ? s.slice(1, -1).trim() : null;
+}
+
+function removeContainerStyleFunctions(source: string): { source: string; found: boolean } {
+  let output = '';
+  let i = 0;
+  let found = false;
+  while (i < source.length) {
+    const match = source.slice(i).match(/^style\s*\(/i);
+    if (!match) { output += source[i++]; continue; }
+    found = true;
+    const open = i + match[0].lastIndexOf('(');
+    let depth = 0;
+    let quote = '';
+    let j = open;
+    for (; j < source.length; j++) {
+      const ch = source[j];
+      if (ch === '\\') { j++; continue; }
+      if (quote) { if (ch === quote) quote = ''; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) { j++; break; }
+    }
+    output += ' ';
+    i = j;
+  }
+  return { source: output, found };
+}
+
+function containerQueryAxes(query: string): Set<'x' | 'y'> {
+  const axes = new Set<'x' | 'y'>();
+  query = removeContainerStyleFunctions(query).source;
+  const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
+  for (const match of query.matchAll(featurePattern)) {
+    const feature = match[1].toLowerCase();
+    if (feature === 'width' || feature === 'inline-size') axes.add('x');
+    else if (feature === 'height' || feature === 'block-size') axes.add('y');
+    else { axes.add('x'); axes.add('y'); }
+  }
+  return axes;
+}
+
+function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>): boolean {
+  type = type.toLowerCase();
+  if (type === 'size') return true;
+  return type === 'inline-size' && axes.size === 1 && axes.has('x');
+}
+
+function verticalWritingMode(style: ComputedStyle): boolean {
+  return /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
+}
+
+function isContainerNameMatch(rawNames: string, queryName: string | null): boolean {
+  if (queryName === null) return true;
+  const names = rawNames.split(',').map(name => name.trim()).filter(Boolean);
+  return names.some(name => name === queryName);
+}
+
+function evaluateContainerSizeQuery(
+  source: string,
+  width: number,
+  height: number,
+  style: ComputedStyle,
+  viewport: { width: number; height: number },
+): boolean {
+  const query = source.trim();
+  if (!query) return false;
+  if (/^not\s+/i.test(query)) return !evaluateContainerSizeQuery(query.replace(/^not\s+/i, ''), width, height, style, viewport);
+  const orParts = splitContainerOperator(query, 'or');
+  if (orParts) return orParts.some(part => evaluateContainerSizeQuery(part, width, height, style, viewport));
+  const andParts = splitContainerOperator(query, 'and');
+  if (andParts) return andParts.every(part => evaluateContainerSizeQuery(part, width, height, style, viewport));
+  const inner = stripContainerParens(query);
+  if (inner !== null) return evaluateContainerSizeQuery(inner, width, height, style, viewport);
+
+  const condition = query.trim();
+  const styleQuery = condition.match(/^style\s*\(([\s\S]*)\)$/i);
+  if (styleQuery) return evaluateContainerStyleQuery(styleQuery[1], style);
+  const orientation = condition.match(/^orientation\s*:\s*(landscape|portrait)$/i);
+  if (orientation) return orientation[1].toLowerCase() === 'landscape' ? width >= height : height > width;
+  const ratio = condition.match(/^(min-|max-)?aspect-ratio\s*:\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?$/i);
+  if (ratio) {
+    const expected = Number(ratio[2]) / Number(ratio[3] ?? '1');
+    if (!Number.isFinite(expected) || height <= 0) return false;
+    const actual = width / height;
+    return ratio[1]?.toLowerCase() === 'min-' ? actual >= expected
+      : ratio[1]?.toLowerCase() === 'max-' ? actual <= expected
+      : Math.abs(actual - expected) < 0.0001;
+  }
+
+  const colon = condition.match(/^(min-|max-)?(width|height|inline-size|block-size)\s*:\s*(.+)$/i);
+  if (colon) {
+    const axis = /^(height|block-size)$/i.test(colon[2]) ? 'y' : 'x';
+    const actual = axis === 'x' ? width : height;
+    const expected = containerLengthPx(colon[3], style, viewport, width, height);
+    if (expected === null) return false;
+    return colon[1]?.toLowerCase() === 'min-' ? actual >= expected
+      : colon[1]?.toLowerCase() === 'max-' ? actual <= expected
+      : Math.abs(actual - expected) < 0.01;
+  }
+
+  const featureNames = '(width|height|inline-size|block-size)';
+  const chained = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>)\\s*${featureNames}\\s*(<=|<|>=|>)\\s*(.+)$`, 'i'));
+  if (chained) {
+    const axis = /^(height|block-size)$/i.test(chained[3]) ? 'y' : 'x';
+    const actual = axis === 'x' ? width : height;
+    const left = containerLengthPx(chained[1], style, viewport, width, height);
+    const right = containerLengthPx(chained[5], style, viewport, width, height);
+    return left !== null && right !== null && compareContainerDimension(left, chained[2], actual) &&
+      compareContainerDimension(actual, chained[4], right);
+  }
+  const direct = condition.match(new RegExp(`^${featureNames}\\s*(<=|<|>=|>|=)\\s*(.+)$`, 'i'));
+  if (direct) {
+    const axis = /^(height|block-size)$/i.test(direct[1]) ? 'y' : 'x';
+    const actual = axis === 'x' ? width : height;
+    const expected = containerLengthPx(direct[3], style, viewport, width, height);
+    return expected !== null && compareContainerDimension(actual, direct[2], expected);
+  }
+  const reversed = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>|=)\\s*${featureNames}$`, 'i'));
+  if (reversed) {
+    const axis = /^(height|block-size)$/i.test(reversed[3]) ? 'y' : 'x';
+    const actual = axis === 'x' ? width : height;
+    const expected = containerLengthPx(reversed[1], style, viewport, width, height);
+    return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
+  }
+  return false;
+}
+
+function evaluateContainerStyleQuery(source: string, style: ComputedStyle): boolean {
+  const equality = source.trim().match(/^(--[\w-]+)\s*:\s*([\s\S]+)$/);
+  if (!equality) return false;
+  const actual = style.customProps.get(equality[1]);
+  if (actual === undefined) return false;
+  const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+  return normalize(actual) === normalize(equality[2]);
+}
+
+function containerLengthPx(
+  raw: string, style: ComputedStyle, viewport: { width: number; height: number },
+  width: number, height: number,
+): number | null {
+  const node = parseLengthValue(raw.trim());
+  if (!node || node.type === 'percent' || node.type === 'keyword') return null;
+  const hasPercent = (value: any): boolean => value.t === 'pct' ||
+    (value.t === 'bin' && (hasPercent(value.l) || hasPercent(value.r))) ||
+    (value.t === 'fn' && value.args.some(hasPercent));
+  if (node.type === 'calc' && hasPercent(node.expr)) return null;
+  return resolveLength(node, {
+    fontSize: style.fontSizePx,
+    rootFontSize: style.rootFontSizeRef ?? 16,
+    viewportW: viewport.width,
+    viewportH: viewport.height,
+    queryContainerW: width,
+    queryContainerH: height,
+    queryContainerI: verticalWritingMode(style) ? height : width,
+    queryContainerB: verticalWritingMode(style) ? width : height,
+  });
+}
+
+function compareContainerDimension(left: number, operator: string, right: number): boolean {
+  switch (operator) {
+    case '<': return left < right;
+    case '<=': return left <= right;
+    case '>': return left > right;
+    case '>=': return left >= right;
+    case '=': return Math.abs(left - right) < 0.01;
+    default: return false;
+  }
+}
+
+function reverseContainerOperator(operator: string): string {
+  return operator === '<' ? '>' : operator === '<=' ? '>=' : operator === '>' ? '<' : operator === '>=' ? '<=' : operator;
+}
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
   dpr?: number;
+  showScrollbars?: boolean;
 }
 
 export interface ConsoleEntry {
@@ -38,6 +251,7 @@ export class RenderEngine {
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
+  showScrollbars: boolean;
   viewport: { width: number; height: number };
   document: Document | null = null;
   rootBox: Box | null = null;
@@ -64,6 +278,7 @@ export class RenderEngine {
   loadError: string | null = null;
   status = '';
   private styleVersion = 0;
+  private backdropRevision = 0;
   private fullCascade = true; // invalidate('style') fuerza recascada completa
   /** >0 durante mutaciones multi-op (textContent/innerHTML): suprime
    * invalidaciones intermedias; una única al final. */
@@ -72,6 +287,18 @@ export class RenderEngine {
   private dirtyStyle = false;
   private dirtyLayout = false;
   private dirtyPaint = false;
+  private containerQueryRulesCache: StyleRule[] | null = null;
+  private containerQuerySheetRefs: StyleSheet[] = [];
+  private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
+  private containerAxesCache = new WeakMap<ContainerCondition, Set<'x' | 'y'>>();
+  private containerConditionIds = new WeakMap<ContainerCondition, number>();
+  private nextContainerConditionId = 1;
+  private containerResultCache = new WeakMap<ContainerCondition, WeakMap<Element, {
+    width: number; height: number; containerType: string; names: string;
+    fontSize: number; rootFontSize: number; viewportWidth: number; viewportHeight: number;
+    result: boolean;
+  }>>();
+  private containerUnitUsage: boolean | null = null;
   private rafCallbacks = new Map<number, (t: number) => void>();
   private rafSeq = 1;
   private timers = new Map<number, any>();
@@ -95,6 +322,7 @@ export class RenderEngine {
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
@@ -105,6 +333,8 @@ export class RenderEngine {
       sheets: this.styleSheets,
       uaSheet: this.uaSheet,
       mediaActive: (c) => evaluateMediaQuerySyntax(c, this.viewport),
+      containerActive: (c, el) => this.evaluateContainerCondition(c, el),
+      queryContainerSizes: (el) => this.queryContainerSizesForElement(el),
     });
     this.animationEngine = new AnimationEngine();
     this.animationEngine.engine = this;
@@ -365,6 +595,7 @@ export class RenderEngine {
     const doc = this.document;
     if (!doc?.documentElement) return;
     this.styleVersion++;
+    this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
     const full = this.fullCascade;
     this.fullCascade = false;
@@ -466,6 +697,7 @@ export class RenderEngine {
             (content.startsWith('"') || content.startsWith("'") || content.startsWith('attr(') || content.startsWith('counter('))) {
           pseudo = elementWithStyle('#' + kind);
           pseudo.ownerDocument = this.document;
+          (pseudo as any)._pseudoOwner = el;
           const text = this.extractPseudoContent(content, el);
           if (text) pseudo.appendChild(new Text(text));
           pseudo._computedStyle = cs;
@@ -475,6 +707,7 @@ export class RenderEngine {
           // content: "" — caja decorativa
           pseudo = elementWithStyle('#' + kind);
           pseudo.ownerDocument = this.document;
+          (pseudo as any)._pseudoOwner = el;
           pseudo._computedStyle = cs;
           (pseudo as any)._styleVersion = this.styleVersion;
           (pseudo as any)._isPseudo = kind;
@@ -483,6 +716,10 @@ export class RenderEngine {
       if (kind === 'before') (el as any)._pseudoBefore = pseudo ?? undefined;
       else (el as any)._pseudoAfter = pseudo ?? undefined;
     }
+    const firstLetterStyle = this.pseudoPossible(el, 'first-letter')
+      ? this.styleEngine.computePseudoStyle(el, parentCs, 'first-letter')
+      : null;
+    (el as any)._pseudoFirstLetterStyle = firstLetterStyle ?? undefined;
   }
 
   /**
@@ -491,43 +728,61 @@ export class RenderEngine {
    * para TODOS los elementos (~170 ms de 755 ms de recascada). Se cachea por
    * combinación de id+clases+tipo, que es lo que decide el prefiltro.
    */
-  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean }>();
+  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean }>();
 
-  private pseudoPossible(el: Element, kind: 'before' | 'after'): boolean {
+  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter'): boolean {
     // La clave incluye la clase del PADRE: `.check-list li::before` depende del
     // ancestro, así que dos <li> con la misma clase pueden diferir.
     const cls = el.tagName + '|' + el.id + '|' + el.className;
     const parentCls = el.parentElement ? el.parentElement.className : '';
     const hit = this.pseudoHints.get(el);
     if (hit && hit.cls === cls && hit.parent === parentCls) {
-      return kind === 'before' ? hit.before : hit.after;
+      return kind === 'before' ? hit.before : kind === 'after' ? hit.after : hit.firstLetter;
     }
     const next = {
       cls, parent: parentCls,
       before: this.styleEngine.hasPseudoRules(el, 'before'),
       after: this.styleEngine.hasPseudoRules(el, 'after'),
+      firstLetter: this.styleEngine.hasPseudoRules(el, 'first-letter'),
     };
     this.pseudoHints.set(el, next);
-    return kind === 'before' ? next.before : next.after;
+    return kind === 'before' ? next.before : kind === 'after' ? next.after : next.firstLetter;
   }
 
   private extractPseudoContent(content: string, el: Element): string {
-    const s = content.trim();
-    const strMatch = s.match(/^"((?:[^"\\]|\\.)*)"\s*$/);
-    if (strMatch) {
-      return strMatch[1]
-        .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
-        .replace(/\\n/g, '\n').replace(/\\"/g, '"');
-    }
-    const attrMatch = s.match(/^attr\(([^)]+)\)$/);
-    if (attrMatch) return el.getAttribute(attrMatch[1].trim()) ?? '';
-    return s.replace(/^['"]|['"]$/g, '');
+    return extractContent(content, el);
   }
 
   // -----------------------------------------------------------------------
   // Layout y paint
   // -----------------------------------------------------------------------
   layoutDocument() {
+    const hasQueries = this.hasContainerQueries();
+    const hasUnits = this.hasContainerUnits();
+    const signature = () => [
+      hasQueries ? this.containerQuerySignature() : '',
+      hasUnits ? this.containerUnitContainerSignature() : '',
+    ].join('|');
+    let state = hasQueries || hasUnits ? signature() : null;
+    this.layoutDocumentPass();
+    if (state === null) return;
+
+    // Container sizes only become authoritative after layout. If that changes
+    // a query result or a cq-unit basis, recascade and relayout until stable.
+    // Bound the feedback loop while size containment and cycle prevention are
+    // still incomplete.
+    for (let pass = 0; pass < 4; pass++) {
+      const laidOutState = signature();
+      if (laidOutState === state) break;
+      state = laidOutState;
+      this.fullCascade = true;
+      this.computeAllStyles();
+      this.dirtyStyle = false;
+      this.layoutDocumentPass();
+    }
+  }
+
+  private layoutDocumentPass() {
     if (!this.document?.documentElement?._computedStyle) return;
     const result = this.layoutEngine.layoutDocument(this.document);
     this.rootBox = result.root;
@@ -541,6 +796,179 @@ export class RenderEngine {
     this.rootScroll.y = Math.min(Math.max(0, this.rootScroll.y), maxScroll);
   }
 
+  private hasContainerQueries(): boolean {
+    return this.containerQueryRules().length > 0;
+  }
+
+  private hasContainerUnits(): boolean {
+    if (this.containerUnitUsage !== null) return this.containerUnitUsage;
+    const hasInRule = (rule: any): boolean => {
+      for (const declaration of rule.declarations ?? []) {
+        if (containsContainerQueryUnit(declaration.value)) return true;
+      }
+      for (const frame of rule.frames ?? []) {
+        if (frame.declarations?.some((declaration: any) => containsContainerQueryUnit(declaration.value))) return true;
+      }
+      return !!rule.initialValue && containsContainerQueryUnit(rule.initialValue);
+    };
+    for (const sheet of [this.uaSheet, ...this.styleSheets]) {
+      if (sheet.rules.some(hasInRule)) return (this.containerUnitUsage = true);
+    }
+    for (const el of this.collectElements()) {
+      if ([...el.style.entries()].some(([, value]) => containsContainerQueryUnit(value))) {
+        return (this.containerUnitUsage = true);
+      }
+    }
+    return (this.containerUnitUsage = false);
+  }
+
+  private containerUnitContainerSignature(): string {
+    const states: string[] = [];
+    const walk = (el: Element) => {
+      const style = el._computedStyle as ComputedStyle | undefined;
+      if (style && style.containerType !== 'normal') {
+        const box = (el as any)._primaryBox as Box | undefined;
+        states.push(`${el.uid}:${style.containerType}:${style.get('writing-mode')}:${box ? `${box.contentW},${box.contentH}` : 'unlaid'}`);
+      }
+      for (const child of el.children) walk(child);
+    };
+    if (this.document?.documentElement) walk(this.document.documentElement);
+    return states.join(';');
+  }
+
+  private queryContainerSizesForElement(target: Element): QueryContainerSizes {
+    let width: number | undefined;
+    let height: number | undefined;
+    let inline: number | undefined;
+    let block: number | undefined;
+    let ancestor = target.parentElement;
+    while (ancestor && (width === undefined || height === undefined || inline === undefined || block === undefined)) {
+      const style = ancestor._computedStyle as ComputedStyle | undefined;
+      const box = (ancestor as any)._primaryBox as Box | undefined;
+      if (style && box) {
+        const type = style.containerType;
+        const vertical = verticalWritingMode(style);
+        if (type === 'size') {
+          width ??= box.contentW;
+          height ??= box.contentH;
+          inline ??= vertical ? box.contentH : box.contentW;
+          block ??= vertical ? box.contentW : box.contentH;
+        } else if (type === 'inline-size') {
+          inline ??= vertical ? box.contentH : box.contentW;
+          if (vertical) height ??= box.contentH;
+          else width ??= box.contentW;
+        }
+      }
+      ancestor = ancestor.parentElement;
+    }
+    const viewportWidth = this.viewport.width;
+    const viewportHeight = this.viewport.height;
+    const rootStyle = this.document?.documentElement?._computedStyle as ComputedStyle | undefined;
+    const rootVertical = rootStyle ? verticalWritingMode(rootStyle) : false;
+    return {
+      width: width ?? viewportWidth,
+      height: height ?? viewportHeight,
+      inline: inline ?? (rootVertical ? viewportHeight : viewportWidth),
+      block: block ?? (rootVertical ? viewportWidth : viewportHeight),
+    };
+  }
+
+  private containerQueryRules(): StyleRule[] {
+    const stale = this.containerQueryRulesCache === null ||
+      this.containerQuerySheetRefs.length !== this.styleSheets.length ||
+      this.styleSheets.some((sheet, index) => sheet !== this.containerQuerySheetRefs[index] ||
+        sheet.rules !== this.containerQueryRuleArrayRefs[index]);
+    if (stale) {
+      this.containerQuerySheetRefs = [...this.styleSheets];
+      this.containerQueryRuleArrayRefs = this.styleSheets.map(sheet => sheet.rules);
+      this.containerQueryRulesCache = this.styleSheets.flatMap(sheet => sheet.rules)
+        .filter((rule): rule is StyleRule => 'selectorText' in rule && !!(rule as StyleRule).container);
+    }
+    return this.containerQueryRulesCache!;
+  }
+
+  private containerQuerySignature(): string {
+    if (!this.document?.documentElement) return '';
+    const rules = this.containerQueryRules();
+    if (!rules.length) return '';
+    const groupedStates = new Map<ContainerCondition, Map<Element | null, boolean>>();
+    const recordCondition = (condition: ContainerCondition, target: Element) => {
+      if (condition.kind === 'and') {
+        for (const item of condition.of) recordCondition(item, target);
+        return;
+      }
+      const container = this.findContainerForQuery(condition, target);
+      let byContainer = groupedStates.get(condition);
+      if (!byContainer) { byContainer = new Map(); groupedStates.set(condition, byContainer); }
+      if (!byContainer.has(container)) byContainer.set(container, this.evaluateContainerCondition(condition, target));
+    };
+    const walk = (el: Element) => {
+      for (const condition of this.styleEngine.containerQueriesFor(el)) {
+        recordCondition(condition, el);
+      }
+      for (const child of el.children) walk(child);
+    };
+    walk(this.document.documentElement);
+    const states: string[] = [];
+    for (const [condition, containers] of groupedStates) {
+      let id = this.containerConditionIds.get(condition);
+      if (!id) { id = this.nextContainerConditionId++; this.containerConditionIds.set(condition, id); }
+      for (const [container, active] of containers) states.push(`${id}:${container?.uid ?? 0}:${active ? 1 : 0}`);
+    }
+    return states.join(',');
+  }
+
+  private evaluateContainerCondition(condition: ContainerCondition | null, target: Element): boolean {
+    if (!condition) return true;
+    if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
+    const ancestor = this.findContainerForQuery(condition, target);
+    if (!ancestor) return false;
+    const style = ancestor._computedStyle as ComputedStyle;
+    const box = (ancestor as any)._primaryBox as Box | undefined;
+    const axes = containerQueryAxes(condition.query);
+    const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
+    if (!style || (axes.size > 0 && !box)) return false;
+    let byContainer = this.containerResultCache.get(condition);
+    if (!byContainer) { byContainer = new WeakMap(); this.containerResultCache.set(condition, byContainer); }
+    const prior = byContainer.get(ancestor);
+    if (!hasStyleQuery && prior && prior.width === (box?.contentW ?? 0) && prior.height === (box?.contentH ?? 0) &&
+        prior.containerType === style.containerType && prior.names === style.get('container-name') &&
+        prior.fontSize === style.fontSizePx && prior.rootFontSize === (style.rootFontSizeRef ?? 16) &&
+        prior.viewportWidth === this.viewport.width && prior.viewportHeight === this.viewport.height) {
+      return prior.result;
+    }
+    const result = evaluateContainerSizeQuery(condition.query, box?.contentW ?? 0, box?.contentH ?? 0, style, this.viewport);
+    byContainer.set(ancestor, {
+      width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
+      names: style.get('container-name'), fontSize: style.fontSizePx,
+      rootFontSize: style.rootFontSizeRef ?? 16,
+      viewportWidth: this.viewport.width, viewportHeight: this.viewport.height, result,
+    });
+    return result;
+  }
+
+  private findContainerForQuery(condition: ContainerCondition, target: Element): Element | null {
+    if (condition.kind !== 'query') return null;
+    const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
+    let axes = this.containerAxesCache.get(condition);
+    if (!axes) {
+      axes = containerQueryAxes(condition.query);
+      this.containerAxesCache.set(condition, axes);
+    }
+    if (axes.size === 0 && !hasStyleQuery) return null;
+    let ancestor = target.parentElement;
+    while (ancestor) {
+      const style = ancestor._computedStyle as ComputedStyle | undefined;
+      const box = (ancestor as any)._primaryBox as Box | undefined;
+      if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
+          (axes.size === 0 && hasStyleQuery || box && supportsContainerAxes(style.containerType, axes))) {
+        return ancestor;
+      }
+      ancestor = ancestor.parentElement;
+    }
+    return null;
+  }
+
   paint() {
     if (!this.rootBox || !this.paintEngine) return;
     this.paintEngine.paint(this.rootBox, {
@@ -551,9 +979,10 @@ export class RenderEngine {
       dpr: this.dpr,
       highlightElement: this.highlightElement,
       hoverElement: this.input?.hoverElement ?? null,
-      showScrollbars: true,
+      showScrollbars: this.showScrollbars,
       inspectMode: this.inspectMode,
       styleVersion: this.styleVersion,
+      backdropRevision: this.backdropRevision,
     });
     this.dirtyPaint = false;
   }
@@ -571,6 +1000,7 @@ export class RenderEngine {
 
   invalidate(kind: 'style' | 'layout' | 'dom') {
     if (kind === 'dom') {
+      this.containerUnitUsage = null;
       this.dirtyStyle = true;
       this.dirtyLayout = true;
       // Un cambio estructural puede activar/desactivar :has() en ancestros
@@ -578,14 +1008,25 @@ export class RenderEngine {
       this.fullCascade = true;
       this.emit('dom-changed', null);
     } else if (kind === 'style') {
+      this.containerUnitUsage = null;
       this.dirtyStyle = true;
       this.dirtyLayout = true;
       this.fullCascade = true;
     } else {
+      // Text, DOM-backed values, replaced resources, and other content changes
+      // can alter an ancestor's intrinsic size without changing its style.
+      this.layoutEngine.invalidateIntrinsicMeasurements();
       this.dirtyLayout = true;
     }
     this.dirtyPaint = true;
+    this.backdropRevision++;
     this.ensureLoop();
+  }
+
+  registerCustomProperty(rule: PropertyRule): boolean {
+    const registered = this.styleEngine.registerCustomProperty(rule);
+    if (registered) this.invalidate('style');
+    return registered;
   }
 
   /** Invalidación DOM acotada: los elementos a recascadar ya fueron marcados
@@ -595,12 +1036,52 @@ export class RenderEngine {
     this.dirtyStyle = true;
     this.dirtyLayout = true;
     this.dirtyPaint = true;
+    this.backdropRevision++;
     this.ensureLoop();
   }
 
   requestPaint() {
     this.dirtyPaint = true;
+    this.backdropRevision++;
     this.ensureLoop();
+  }
+
+  /**
+   * Repaint a tabular numeric run in place when its measured advance is
+   * provably unchanged. This avoids a document layout for clocks/counters
+   * whose digit slots cannot alter wrapping or box geometry.
+   */
+  updateStableNumericText(node: Text, previous: string, next: string): boolean {
+    if (!this.rootBox || this.dirtyStyle || this.dirtyLayout || previous === next) return false;
+    if (!/^\d{2}:\d{2}:\d{2}$/.test(previous) || !/^\d{2}:\d{2}:\d{2}$/.test(next)) return false;
+    if (previous.replace(/\d/g, '#') !== next.replace(/\d/g, '#')) return false;
+    const owner = node.parentElement;
+    const style = owner?._computedStyle as ComputedStyle | undefined;
+    const writingMode = style?.get('writing-mode');
+    if (!style || style.textTransform !== 'none' || (writingMode && writingMode !== 'horizontal-tb') ||
+        !style.get('font-variant-numeric').includes('tabular-nums')) return false;
+    const font = this.layoutEngine.fontStyleOf(style);
+    if (Math.abs(measureText(previous, font) - measureText(next, font)) > 0.01) return false;
+
+    let fragment: import('./layout/box').InlineFragment | null = null;
+    let matches = 0;
+    const visit = (box: Box) => {
+      for (const candidate of box.fragments) {
+        if (candidate.textNode === node) {
+          fragment = candidate;
+          matches++;
+        }
+      }
+      for (const child of box.children) visit(child);
+    };
+    visit(this.rootBox);
+    for (const box of (this.rootBox as any)._rootAbsoluteBoxes ?? []) visit(box);
+    const selected = fragment as import('./layout/box').InlineFragment | null;
+    if (matches !== 1 || !selected || selected.text !== previous) return false;
+
+    selected.text = next;
+    this.requestPaint();
+    return true;
   }
 
   /** Alias usado por el DOM al mutar desde JS (nodes.ts). */
@@ -657,10 +1138,12 @@ export class RenderEngine {
       this.rootScroll.x = s.fromX + (s.toX - s.fromX) * eased;
       if (p >= 1) this.smoothScroll = null;
       this.dirtyPaint = true;
+      this.backdropRevision++;
       this.dispatchScrollEvent(this.document?.documentElement ?? null);
     }
 
     const hadRaf = this.rafCallbacks.size > 0;
+    if (hadRaf) this.backdropRevision++;
     // callbacks rAF
     const rafs = [...this.rafCallbacks.entries()];
     this.rafCallbacks.clear();
@@ -683,6 +1166,7 @@ export class RenderEngine {
     // Solo se re-layouta si alguna propiedad animada afecta a la geometría.
     const hasAnims = this.animationEngine.hasActiveAnimations();
     const animRunning = this.animationEngine.hasRunningAnimations();
+    if (animRunning) this.backdropRevision++;
     if (hasAnims || this.dirtyLayout) {
       const overrides = this.animationEngine.applyAt(t);
       let layoutAffecting = false;
@@ -696,6 +1180,9 @@ export class RenderEngine {
         }
       }
       if (this.dirtyLayout || (animRunning && layoutAffecting)) {
+        if (!this.dirtyLayout && animRunning && layoutAffecting) {
+          this.layoutEngine.invalidateIntrinsicMeasurements();
+        }
         this.layoutDocument();
       } else if (animRunning || overrides.size > 0) {
         this.dirtyPaint = true;
@@ -805,6 +1292,7 @@ export class RenderEngine {
       this.rootScroll.x = nx;
       this.rootScroll.y = ny;
       this.dirtyPaint = true;
+      this.backdropRevision++;
       // mantener los desplazamientos sticky coherentes con el scroll ANTES de
       // cualquier hit-test/paint (si no, los boxes sticky quedan viejos)
       this.computeSticky();
@@ -813,22 +1301,32 @@ export class RenderEngine {
   }
 
   scrollAt(clientX: number, clientY: number, dx: number, dy: number) {
-    const scrollable = this.input?.findScrollableAt(clientX, clientY);
-    if (scrollable && scrollable.scroll) {
+    let remainingX = dx;
+    let remainingY = dy;
+    const chain = this.input?.findScrollableChainAt(clientX, clientY) ?? [];
+    for (const scrollable of chain) {
       const s = scrollable.scroll;
+      if (!s) continue;
       const maxY = Math.max(0, s.contentH - scrollable.contentH);
       const maxX = Math.max(0, s.contentW - scrollable.contentW);
       const oldY = s.y, oldX = s.x;
-      s.y = Math.max(0, Math.min(s.y + dy, maxY));
-      s.x = Math.max(0, Math.min(s.x + dx, maxX));
+      s.y = Math.max(0, Math.min(s.y + remainingY, maxY));
+      s.x = Math.max(0, Math.min(s.x + remainingX, maxX));
+      remainingX -= s.x - oldX;
+      remainingY -= s.y - oldY;
       (scrollable.element as any)._scrollY = s.y;
       (scrollable.element as any)._scrollX = s.x;
       if (oldY !== s.y || oldX !== s.x) {
         this.dirtyPaint = true;
+        this.backdropRevision++;
         this.dispatchScrollEvent(scrollable.element);
       }
-    } else {
-      this.setRootScroll(this.rootScroll.x + dx, this.rootScroll.y + dy);
+      if (Math.abs(remainingX) > 0.01 && scrollable.style.get('overscroll-behavior-x') !== 'auto') remainingX = 0;
+      if (Math.abs(remainingY) > 0.01 && scrollable.style.get('overscroll-behavior-y') !== 'auto') remainingY = 0;
+      if (Math.abs(remainingX) <= 0.01 && Math.abs(remainingY) <= 0.01) break;
+    }
+    if (Math.abs(remainingX) > 0.01 || Math.abs(remainingY) > 0.01) {
+      this.setRootScroll(this.rootScroll.x + remainingX, this.rootScroll.y + remainingY);
     }
   }
 

@@ -27,7 +27,8 @@ interface GradientDef {
   units: 'objectBoundingBox' | 'userSpaceOnUse';
 }
 
-export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number) {
+export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
+  inheritedGradients?: Map<string, GradientDef>, svgRoot?: Element, useStack?: Set<string>) {
   const vbAttr = el.getAttribute('viewBox');
   let scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;
   if (vbAttr) {
@@ -53,16 +54,16 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
       ctx.translate(x + offsetX, y + offsetY);
       ctx.scale(scaleX, scaleY);
       ctx.translate(-vb[0], -vb[1]);
-      const gradients = collectGradients(el);
-      renderChildren(el, ctx, gradients, 1);
+      const gradients = inheritedGradients ?? collectGradients(el);
+      renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
       ctx.restore();
       return;
     }
   }
   ctx.save();
   ctx.translate(x, y);
-  const gradients = collectGradients(el);
-  renderChildren(el, ctx, gradients, 1);
+  const gradients = inheritedGradients ?? collectGradients(el);
+  renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
   ctx.restore();
 }
 
@@ -82,9 +83,11 @@ function collectGradients(el: Element): Map<string, GradientDef> {
             const m = styleAttr.match(/stop-color:\s*([^;]+)/);
             if (m) color = m[1].trim();
             const m2 = styleAttr.match(/stop-opacity:\s*([^;]+)/);
-            if (m2) {
+            const opacityRaw = m2 ? m2[1].trim() : child.getAttribute('stop-opacity');
+            if (opacityRaw !== null) {
               const c = parseCssColor(color);
-              if (c) color = withAlpha(c, parseFloat(m2[1]) || 1);
+              const opacity = parseFloat(opacityRaw);
+              if (c && Number.isFinite(opacity)) color = withAlpha(c, Math.max(0, Math.min(1, opacity)));
             }
             stops.push({ offset, color });
           }
@@ -405,10 +408,32 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   ctx.restore();
 }
 
-function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number) {
+function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>) {
   for (const child of el.childNodes) {
     if (child.nodeType !== ELEMENT_NODE) continue;
-    renderShape(child as Element, ctx, gradients, opacity);
+    renderShape(child as Element, ctx, gradients, opacity, svgRoot, useStack);
+  }
+}
+
+function findSvgId(root: Element, id: string): Element | null {
+  if (root.id === id) return root;
+  for (const child of root.children) {
+    const found = findSvgId(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function copyUseInheritance(source: Element, use: Element, clone: Element) {
+  // SVG presentation properties inherited by a referenced subtree. Explicit
+  // values on the referenced element win; values on <use> fill the gaps.
+  const attrs = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'visibility'];
+  for (const attr of attrs) {
+    if (source.hasAttribute(attr)) continue;
+    const useValue = getInheritedAttr(use, attr) ?? getInheritedStyleAttr(use, attr);
+    const sourceValue = getInheritedAttr(source, attr) ?? getInheritedStyleAttr(source, attr);
+    const value = useValue ?? sourceValue;
+    if (value !== null) clone.setAttribute(attr, value);
   }
 }
 
@@ -463,7 +488,7 @@ function getInheritedAttr(el: Element, attr: string): string | null {
   return null;
 }
 
-export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number) {
+export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set()) {
   const tag = el.tagName;
   const opacityAttr = el.getAttribute('opacity');
   const opacity = parentOpacity * (opacityAttr !== null ? parseFloat(opacityAttr) || 1 : 1);
@@ -477,6 +502,17 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const fill = getInheritedFill(el) ?? '#000';
   const stroke = getInheritedStroke(el);
   const strokeWidth = getInheritedStrokeWidth(el);
+  const dashArray = getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray');
+  const dashOffset = getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset');
+  if (dashArray !== null) {
+    if (dashArray.trim().toLowerCase() === 'none') {
+      ctx.setLineDash([]);
+    } else {
+      const pattern = dashArray.split(/[\s,]+/).map(parseFloat).filter(value => Number.isFinite(value) && value >= 0);
+      ctx.setLineDash(pattern.some(value => value > 0) ? pattern : []);
+    }
+  }
+  if (dashOffset !== null) ctx.lineDashOffset = parseFloat(dashOffset) || 0;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
 
   switch (tag) {
@@ -486,12 +522,12 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     case 'svg': {
       // svg anidado
       const w = num(el.getAttribute('width'), 100), h = num(el.getAttribute('height'), 100);
-      renderSvgElement(el, ctx, 0, 0, w, h);
+      renderSvgElement(el, ctx, 0, 0, w, h, gradients, svgRoot, useStack);
       ctx.restore();
       return;
     }
     case 'g': {
-      renderChildren(el, ctx, gradients, finalOpacity);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
       ctx.restore();
       return;
     }
@@ -566,13 +602,40 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       return;
     }
     case 'use': {
-      // no soportado
+      const href = el.getAttribute('href') ?? el.getAttribute('xlink:href') ?? '';
+      const id = href.startsWith('#') ? decodeURIComponent(href.slice(1)) : '';
+      if (!id || useStack.has(id)) {
+        ctx.restore();
+        return;
+      }
+      const source = findSvgId(svgRoot, id);
+      if (!source || source.tagName === 'defs' || source.tagName === 'symbol' && source === svgRoot) {
+        ctx.restore();
+        return;
+      }
+      const clone = source.cloneNode(true) as Element;
+      copyUseInheritance(source, el, clone);
+      const nextStack = new Set(useStack);
+      nextStack.add(id);
+      const useX = num(el.getAttribute('x')), useY = num(el.getAttribute('y'));
+      if (source.tagName === 'symbol' || source.tagName === 'svg') {
+        const width = num(el.getAttribute('width'), num(source.getAttribute('width'), 100));
+        const height = num(el.getAttribute('height'), num(source.getAttribute('height'), 100));
+        if (source.tagName === 'symbol') {
+          clone.setAttribute('width', String(width));
+          clone.setAttribute('height', String(height));
+        }
+        renderSvgElement(clone, ctx, useX, useY, width, height, gradients, svgRoot, nextStack);
+      } else {
+        ctx.translate(useX, useY);
+        renderShape(clone, ctx, gradients, 1, svgRoot, nextStack);
+      }
       ctx.restore();
       return;
     }
     default: {
       // elemento desconocido: seguir recorriendo hijos
-      renderChildren(el, ctx, gradients, finalOpacity);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
       ctx.restore();
       return;
     }
@@ -586,9 +649,9 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   if (stroke && stroke !== 'none') {
     ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
     ctx.lineWidth = strokeWidth;
-    const linejoin = el.getAttribute('stroke-linejoin') ?? 'miter';
+    const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? 'miter';
     ctx.lineJoin = linejoin as CanvasLineJoin;
-    const linecap = el.getAttribute('stroke-linecap') ?? 'butt';
+    const linecap = getInheritedAttr(el, 'stroke-linecap') ?? 'butt';
     ctx.lineCap = linecap as CanvasLineCap;
     ctx.stroke();
   }

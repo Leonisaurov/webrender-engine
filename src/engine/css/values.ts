@@ -27,6 +27,24 @@ export interface ResolveContext {
   viewportH: number;
   containerW?: number;   // % horizontal
   containerH?: number;   // % vertical (solo si es definida)
+  queryContainerW?: number;
+  queryContainerH?: number;
+  queryContainerI?: number;
+  queryContainerB?: number;
+}
+
+export interface QueryContainerSizes {
+  width: number;
+  height: number;
+  inline: number;
+  block: number;
+}
+
+const CQ_UNIT_RE = /(?:^|[^\w-])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i;
+
+export function containsContainerQueryUnit(value: string): boolean {
+  if (!/cq/i.test(value)) return false;
+  return CQ_UNIT_RE.test(value);
 }
 
 /** ¿El valor es una palabra clave que no se puede resolver a px? */
@@ -54,8 +72,8 @@ function parseLengthValueUncached(raw: string): LengthNode | null {
   if (s === '0') return { type: 'length', num: 0, unit: 'px' };
   if (/^auto$/i.test(s)) return { type: 'keyword', value: 'auto' };
   if (/^none$/i.test(s)) return { type: 'keyword', value: 'none' };
-  if (/^-?[\d.]+(px|em|rem|vw|vh|vmin|vmax|%|ex|ch|pt|cm|mm|in|pc|q)?$/i.test(s)) {
-    const m = s.match(/^(-?[\d.]+)(.*)$/)!;
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(px|em|rem|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|%|ex|ch|pt|cm|mm|in|pc|q)?$/i.test(s)) {
+    const m = s.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(.*)$/)!;
     const unit = (m[2] || 'px').toLowerCase();
     if (unit === '%') return { type: 'percent', num: parseFloat(m[1]) };
     return { type: 'length', num: parseFloat(m[1]), unit };
@@ -113,6 +131,29 @@ export function resolveLength(node: LengthNode, ctx: ResolveContext, axis: 'x' |
         case 'vh': return node.num * ctx.viewportH / 100;
         case 'vmin': return node.num * Math.min(ctx.viewportW, ctx.viewportH) / 100;
         case 'vmax': return node.num * Math.max(ctx.viewportW, ctx.viewportH) / 100;
+        // The renderer's viewport is the complete CSS layout viewport; it has
+        // no browser chrome or independently-sized visual viewport. The small,
+        // large and dynamic variants therefore share these viewport dimensions.
+        case 'svw': case 'lvw': case 'dvw': case 'svi': case 'lvi': case 'dvi':
+          return node.num * ctx.viewportW / 100;
+        case 'svh': case 'lvh': case 'dvh': case 'svb': case 'lvb': case 'dvb':
+          return node.num * ctx.viewportH / 100;
+        case 'svmin': case 'lvmin': case 'dvmin':
+          return node.num * Math.min(ctx.viewportW, ctx.viewportH) / 100;
+        case 'svmax': case 'lvmax': case 'dvmax':
+          return node.num * Math.max(ctx.viewportW, ctx.viewportH) / 100;
+        case 'cqw': return node.num * (ctx.queryContainerW ?? ctx.viewportW) / 100;
+        case 'cqh': return node.num * (ctx.queryContainerH ?? ctx.viewportH) / 100;
+        case 'cqi': return node.num * (ctx.queryContainerI ?? ctx.queryContainerW ?? ctx.viewportW) / 100;
+        case 'cqb': return node.num * (ctx.queryContainerB ?? ctx.queryContainerH ?? ctx.viewportH) / 100;
+        case 'cqmin': return node.num * Math.min(
+          ctx.queryContainerI ?? ctx.queryContainerW ?? ctx.viewportW,
+          ctx.queryContainerB ?? ctx.queryContainerH ?? ctx.viewportH,
+        ) / 100;
+        case 'cqmax': return node.num * Math.max(
+          ctx.queryContainerI ?? ctx.queryContainerW ?? ctx.viewportW,
+          ctx.queryContainerB ?? ctx.queryContainerH ?? ctx.viewportH,
+        ) / 100;
         case 'ex': return node.num * ctx.fontSize * 0.5;
         case 'ch': return node.num * ctx.fontSize * 0.5;
         case 'pt': return node.num * 96 / 72;
@@ -297,6 +338,9 @@ export function parseColor(raw: string): Color | null {
 
 function parseColorUncached(raw: string): Color | null {
   const s = raw.trim().toLowerCase();
+  if (s.startsWith('color-mix(') && s.endsWith(')')) {
+    return parseColorMix(s.slice('color-mix('.length, -1));
+  }
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
   if (s === 'currentcolor') return { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };
   if (NAMED_COLORS[s]) return hexToColor(NAMED_COLORS[s]);
@@ -321,13 +365,13 @@ function parseColorUncached(raw: string): Color | null {
     let alpha = 1;
     if (parts.length >= 3) {
       // sintaxis clásica
-      nums = parts.slice(0, 3).map(p => parseColorComponent(p.trim(), fn.startsWith('hsl')));
+      nums = parts.slice(0, 3).map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p.trim(), i === 0) : parseColorComponent(p.trim(), false));
       if (parts.length >= 4) alpha = parseAlpha(parts[3].trim());
     } else {
       // sintaxis moderna "1 2 3 / 0.5"
       const slash = argText.indexOf('/');
       const main = slash >= 0 ? argText.slice(0, slash).trim() : argText.trim();
-      nums = main.split(/\s+/).slice(0, 3).map(p => parseColorComponent(p, fn.startsWith('hsl')));
+      nums = main.split(/\s+/).slice(0, 3).map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
       if (slash >= 0) alpha = parseAlpha(argText.slice(slash + 1).trim());
     }
     if (nums.some(n => n === null)) return null;
@@ -339,8 +383,221 @@ function parseColorUncached(raw: string): Color | null {
     const rgb = hslToRgb(h, sn, ln);
     return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
   }
-  // oklch/oklab/lab: no soportados — null
+  const modern = s.match(/^(lab|lch|oklab|oklch)\((.*)\)$/);
+  if (modern) {
+    const kind = modern[1];
+    const slash = modern[2].indexOf('/');
+    const components = (slash < 0 ? modern[2] : modern[2].slice(0, slash)).trim().split(/\s+/);
+    if (components.length !== 3) return null;
+    const alpha = slash < 0 ? 1 : parseAlpha(modern[2].slice(slash + 1).trim());
+    const number = (v: string, pctScale: number) => v.endsWith('%') ? parseFloat(v) * pctScale / 100 : parseFloat(v);
+    const hue = (v: string) => {
+      const n = parseFloat(v);
+      if (!Number.isFinite(n)) return NaN;
+      if (v.endsWith('turn')) return n * 360;
+      if (v.endsWith('rad')) return n * 180 / Math.PI;
+      if (v.endsWith('grad')) return n * 0.9;
+      return n;
+    };
+    let rgb: [number, number, number] | null = null;
+    if (kind === 'oklab' || kind === 'oklch') {
+      const L = number(components[0], 1);
+      let a: number, b: number;
+      if (kind === 'oklab') {
+        a = number(components[1], 0.4);
+        b = number(components[2], 0.4);
+      } else {
+        const C = number(components[1], 0.4);
+        const H = hue(components[2]) * Math.PI / 180;
+        a = C * Math.cos(H); b = C * Math.sin(H);
+      }
+      if (![L, a, b].every(Number.isFinite)) return null;
+      const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+      const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+      const q = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
+      rgb = linearRgbToSrgb(
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * q,
+      );
+    } else {
+      const L = number(components[0], 100);
+      let a: number, b: number;
+      if (kind === 'lab') {
+        a = number(components[1], 125); b = number(components[2], 125);
+      } else {
+        const C = number(components[1], 150);
+        const H = hue(components[2]) * Math.PI / 180;
+        a = C * Math.cos(H); b = C * Math.sin(H);
+      }
+      if (![L, a, b].every(Number.isFinite)) return null;
+      rgb = labD50ToSrgb(L, a, b);
+    }
+    return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
+  }
   return null;
+}
+
+/** Implementa color-mix() para los espacios de interpolación más comunes. */
+function parseColorMix(body: string): Color | null {
+  const parts = splitTopLevel(body, ',');
+  if (parts.length !== 3) return null;
+  const method = parts[0].trim().toLowerCase().match(/^in\s+(srgb|srgb-linear|oklab|hsl)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/);
+  if (!method) return null;
+  const space = method[1];
+  const hueMethod = method[2] ?? 'shorter';
+
+  const parseWeighted = (raw: string): { color: Color; weight: number | null } | null => {
+    const m = raw.match(/^(.*\S)\s+([+-]?(?:\d*\.)?\d+)%\s*$/);
+    const color = parseColor(m ? m[1] : raw);
+    if (!color) return null;
+    const weight = m ? Number(m[2]) : null;
+    if (weight !== null && (!Number.isFinite(weight) || weight < 0)) return null;
+    return { color, weight };
+  };
+
+  const first = parseWeighted(parts[1]);
+  const second = parseWeighted(parts[2]);
+  if (!first || !second) return null;
+  let w1 = first.weight, w2 = second.weight;
+  if (w1 === null && w2 === null) { w1 = 50; w2 = 50; }
+  else if (w1 === null) w1 = 100 - w2!;
+  else if (w2 === null) w2 = 100 - w1;
+  const sum = w1! + w2!;
+  if (sum <= 0) return null;
+  const n1 = w1! / sum, n2 = w2! / sum;
+  const alphaMix = first.color.a * n1 + second.color.a * n2;
+  const alpha = alphaMix * Math.min(1, sum / 100);
+  if (alphaMix <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+
+  let channels1: number[], channels2: number[];
+  if (space === 'srgb') {
+    channels1 = [first.color.r, first.color.g, first.color.b];
+    channels2 = [second.color.r, second.color.g, second.color.b];
+  } else if (space === 'srgb-linear') {
+    channels1 = [first.color.r, first.color.g, first.color.b].map(v => srgbToLinear(v / 255));
+    channels2 = [second.color.r, second.color.g, second.color.b].map(v => srgbToLinear(v / 255));
+  } else if (space === 'oklab') {
+    channels1 = srgbToOklab(first.color);
+    channels2 = srgbToOklab(second.color);
+  } else {
+    const a = srgbToHsl(first.color), b = srgbToHsl(second.color);
+    if (a[1] < 1e-6) a[0] = b[0];
+    if (b[1] < 1e-6) b[0] = a[0];
+    let delta = ((b[0] - a[0]) % 360 + 360) % 360;
+    if (hueMethod === 'shorter') {
+      if (delta > 180) delta -= 360;
+    } else if (hueMethod === 'longer') {
+      if (delta > 0 && delta < 180) delta -= 360;
+      else if (delta < 0 && delta > -180) delta += 360;
+    } else if (hueMethod === 'decreasing' && delta > 0) delta -= 360;
+    else if (hueMethod === 'increasing' && delta < 0) delta += 360;
+    const t = (second.color.a * n2) / alphaMix;
+    const h = ((a[0] + delta * t) % 360 + 360) % 360;
+    const sat = (a[1] * first.color.a * n1 + b[1] * second.color.a * n2) / alphaMix;
+    const light = (a[2] * first.color.a * n1 + b[2] * second.color.a * n2) / alphaMix;
+    const [r, g, bl] = hslToRgb(h, sat, light);
+    return { r, g, b: bl, a: clamp01(alpha) };
+  }
+
+  const mixed = channels1.map((v, i) =>
+    (v * first.color.a * n1 + channels2[i] * second.color.a * n2) / alphaMix,
+  );
+  if (space === 'srgb') {
+    return { r: clamp255(mixed[0]), g: clamp255(mixed[1]), b: clamp255(mixed[2]), a: clamp01(alpha) };
+  }
+  if (space === 'srgb-linear') {
+    return {
+      r: clamp255(linearToSrgb(mixed[0]) * 255),
+      g: clamp255(linearToSrgb(mixed[1]) * 255),
+      b: clamp255(linearToSrgb(mixed[2]) * 255),
+      a: clamp01(alpha),
+    };
+  }
+  const [r, g, b] = oklabToSrgb(mixed[0], mixed[1], mixed[2]);
+  return { r, g, b, a: clamp01(alpha) };
+}
+
+function srgbToLinear(v: number): number {
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(v: number): number {
+  v = Math.max(0, Math.min(1, v));
+  return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+}
+
+function srgbToOklab(color: Color): [number, number, number] {
+  const R = srgbToLinear(color.r / 255), G = srgbToLinear(color.g / 255), B = srgbToLinear(color.b / 255);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ];
+}
+
+function oklabToSrgb(L: number, a: number, b: number): [number, number, number] {
+  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+  const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+  const s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
+  return [
+    clamp255(linearToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) * 255),
+    clamp255(linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) * 255),
+    clamp255(linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s) * 255),
+  ];
+}
+
+function srgbToHsl(color: Color): [number, number, number] {
+  const r = color.r / 255, g = color.g / 255, b = color.b / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+  const l = (max + min) / 2;
+  if (delta === 0) return [0, 0, l];
+  const s = delta / (1 - Math.abs(2 * l - 1));
+  let h = max === r ? 60 * (((g - b) / delta) % 6)
+    : max === g ? 60 * ((b - r) / delta + 2)
+    : 60 * ((r - g) / delta + 4);
+  if (h < 0) h += 360;
+  return [h, s, l];
+}
+
+function parseHslComponent(p: string, hue: boolean): number {
+  if (hue) {
+    const n = parseFloat(p);
+    if (!Number.isFinite(n)) return NaN;
+    if (p.endsWith('turn')) return n * 360;
+    if (p.endsWith('rad')) return n * 180 / Math.PI;
+    if (p.endsWith('grad')) return n * 0.9;
+    return n;
+  }
+  const n = parseFloat(p);
+  return p.endsWith('%') ? n : n * 100;
+}
+
+function linearRgbToSrgb(r: number, g: number, b: number): [number, number, number] {
+  const encode = (v: number) => {
+    v = Math.max(0, Math.min(1, v));
+    return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+  };
+  return [encode(r), encode(g), encode(b)];
+}
+
+function labD50ToSrgb(L: number, a: number, b: number): [number, number, number] {
+  const f = (t: number) => t > 6 / 29 ? t * t * t : 3 * Math.pow(6 / 29, 2) * (t - 4 / 29);
+  const fy = (L + 16) / 116;
+  const X50 = 0.96422 * f(fy + a / 500);
+  const Y50 = f(fy);
+  const Z50 = 0.82521 * f(fy - b / 200);
+  const X = 0.9555766 * X50 - 0.0230393 * Y50 + 0.0631636 * Z50;
+  const Y = -0.0282895 * X50 + 1.0099416 * Y50 + 0.0210077 * Z50;
+  const Z = 0.0122982 * X50 - 0.0204830 * Y50 + 1.3299098 * Z50;
+  return linearRgbToSrgb(
+    3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
+    -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
+    0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z,
+  );
 }
 
 function parseColorComponent(p: string, isAngle: boolean): number {
@@ -407,22 +664,24 @@ export function mixColors(a: Color, b: Color, t: number): Color {
 // ---------------------------------------------------------------------------
 // Gradientes
 // ---------------------------------------------------------------------------
-export interface GradientStop { color: Color; pos: number | null }
+export interface GradientStop { color: Color; pos: number | null; length?: number; lengthUnit?: string }
 export type GradientImage =
-  | { type: 'linear'; angle: number; stops: GradientStop[] }
-  | { type: 'radial'; shape: 'circle' | 'ellipse'; size: string; posX: number; posY: number; stops: GradientStop[] };
+  | { type: 'linear'; angle: number; stops: GradientStop[]; repeating?: boolean }
+  | { type: 'radial'; shape: 'circle' | 'ellipse'; size: string; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean }
+  | { type: 'conic'; from: number; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean };
 
 export function parseGradient(raw: string): GradientImage | null {
   const s = raw.trim();
   const m = s.match(/^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i);
   if (!m) return null;
+  const repeating = !!m[1];
   const kind = m[2].toLowerCase();
-  if (kind === 'conic') return null;
   const body = m[3];
   const parts = splitTopLevel(body, ',');
   if (parts.length < 2) return null;
   let stops: GradientStop[] = [];
   let angle = 180;
+  let from = 0;
   let shape: 'circle' | 'ellipse' = 'ellipse';
   let size = 'farthest-corner';
   let posX = 50, posY = 50;
@@ -440,73 +699,95 @@ export function parseGradient(raw: string): GradientImage | null {
       startIdx = 1;
     }
   } else if (kind === 'radial') {
-    // Puede llevar "shape size at position"
+    // Puede llevar "shape size at position". Los radios explícitos conservan
+    // sus unidades para resolver vw/vh/% con el viewport y tile reales al pintar.
     const shapeMatch = first.match(/^(circle|ellipse)\b/);
-    if (shapeMatch) { shape = shapeMatch[1] as any; }
-    const sizeMatch = first.match(/\b(closest-side|closest-corner|farthest-side|farthest-corner)\b/);
-    if (sizeMatch) { size = sizeMatch[1]; startIdx = 1; }
+    if (shapeMatch) shape = shapeMatch[1] as any;
     const atMatch = first.match(/\bat\s+(.+)$/);
+    if (atMatch) {
+      const posParts = splitWhitespaceTopLevel(atMatch[1].trim());
+      posX = parsePosPercent(posParts[0]) ?? 50;
+      posY = parsePosPercent(posParts[1] ?? posParts[0]) ?? 50;
+      startIdx = 1;
+    }
+    const prelude = (atMatch ? first.slice(0, atMatch.index) : first)
+      .replace(/^(circle|ellipse)\b/, '').trim();
+    const sizeMatch = prelude.match(/\b(closest-side|closest-corner|farthest-side|farthest-corner)\b/);
+    if (sizeMatch) {
+      size = sizeMatch[1];
+      startIdx = 1;
+    } else if (prelude) {
+      const radii = splitWhitespaceTopLevel(prelude);
+      const lengthToken = (value: string) => parseLengthValue(value)?.type !== 'keyword' && parseLengthValue(value) !== null;
+      if (radii.length <= 2 && radii.every(lengthToken)) {
+        if (radii.length === 1 && (!shapeMatch || shape === 'circle')) {
+          shape = 'circle';
+        } else if (radii.length === 1 || (shape === 'circle' && radii.length === 2)) {
+          return null;
+        }
+        size = radii.join(' ');
+        startIdx = 1;
+      } else if (shapeMatch || atMatch) {
+        return null;
+      }
+    }
+    if (startIdx === 0 && parseColor(parts[0]) === null) {
+      // Una preposición de posición sola (p.ej. `at center`) empieza en stops
+      // solo si no fue reconocida como parte de la cabecera.
+      if (shapeMatch || atMatch || sizeMatch) startIdx = 1;
+    }
+  } else if (kind === 'conic') {
+    const fromMatch = first.match(/\bfrom\s+([-+]?(?:\d*\.)?\d+)(deg|rad|turn|grad)\b/);
+    const atMatch = first.match(/\bat\s+(.+)$/);
+    if (fromMatch) {
+      const value = parseFloat(fromMatch[1]);
+      from = fromMatch[2] === 'rad' ? value * 180 / Math.PI
+        : fromMatch[2] === 'turn' ? value * 360
+        : fromMatch[2] === 'grad' ? value * 0.9 : value;
+      startIdx = 1;
+    }
     if (atMatch) {
       const posParts = atMatch[1].trim().split(/\s+/);
       posX = parsePosPercent(posParts[0]) ?? 50;
       posY = parsePosPercent(posParts[1] ?? posParts[0]) ?? 50;
       startIdx = 1;
     }
-    if (!shapeMatch && !sizeMatch && !atMatch && !/^(\d+%|top|bottom|left|right|center)/.test(first)) {
-      startIdx = 0;
-    } else if (!/^#|^rgb|^hsl|^(repeating-)?/.test(parts[0].trim().toLowerCase())) {
-      // solo saltar la primera parte si no es un color
-      const looksLikeColor = parseColor(parts[0]) !== null;
-      if (!looksLikeColor && startIdx === 0) startIdx = 1;
-    }
   }
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
-    const colorMatch = p.match(/^(.*?)(?:\s+([\d.]+%|[-\d.]+px))?$/);
+    const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
     const color = parseColor(colorMatch![1] || p);
     if (!color) continue;
     const posRaw = colorMatch![2];
     let pos: number | null = null;
+    let length: number | undefined;
+    let lengthUnit: string | undefined;
     if (posRaw) {
       if (posRaw.endsWith('%')) pos = parseFloat(posRaw) / 100;
-      else pos = null; // posiciones en px se resuelven al pintar (aprox: tratamos como proporción del recorrido)
+      else if (kind === 'conic' && /(?:deg|rad|turn|grad)$/.test(posRaw)) {
+        const value = parseFloat(posRaw);
+        const degrees = posRaw.endsWith('rad') ? value * 180 / Math.PI
+          : posRaw.endsWith('turn') ? value * 360
+          : posRaw.endsWith('grad') ? value * 0.9 : value;
+        pos = degrees / 360;
+      } else {
+        const lengthNode = parseLengthValue(posRaw);
+        if (lengthNode?.type === 'length') {
+          length = lengthNode.num;
+          lengthUnit = lengthNode.unit;
+        }
+      }
     }
-    stops.push({ color, pos });
+    stops.push({ color, pos, length, lengthUnit });
   }
   if (stops.length === 0) return null;
-  // Posiciones implícitas: distribuir uniformemente
-  let lastPos = 0;
-  for (let i = 0; i < stops.length; i++) {
-    if (stops[i].pos === null) {
-      if (i === 0) stops[i].pos = 0;
-      else if (i === stops.length - 1) stops[i].pos = 1;
-      else stops[i].pos = null; // se rellenará en segundo pase
-    }
-  }
-  // Segundo pase: interpolar los null
-  for (let i = 1; i < stops.length - 1; i++) {
-    if (stops[i].pos === null) {
-      let nextIdx = i + 1;
-      while (nextIdx < stops.length && stops[nextIdx].pos === null) nextIdx++;
-      const prevPos = stops[i - 1].pos ?? 0;
-      const nextPos = stops[nextIdx]?.pos ?? 1;
-      const count = nextIdx - i + 1;
-      for (let k = 0; k < count; k++) {
-        stops[i + k].pos = prevPos + (nextPos - prevPos) * (k + 1) / count;
-      }
-      i = nextIdx - 1;
-    }
-  }
-  lastPos = 0;
-  // Asegurar monotonicidad
-  for (const st of stops) {
-    if (st.pos !== null && st.pos < lastPos) st.pos = lastPos;
-    if (st.pos !== null) lastPos = st.pos;
-  }
+  // Los stops en px dependen del tamaño del tile del gradiente, así que su
+  // conversión a porcentaje se hace en el pintor, cuando ese tamaño se conoce.
   if (kind === 'linear') {
-    return { type: 'linear', angle, stops };
+    return { type: 'linear', angle, stops, repeating };
   }
-  return { type: 'radial', shape, size, posX, posY, stops };
+  if (kind === 'conic') return { type: 'conic', from, posX, posY, stops, repeating };
+  return { type: 'radial', shape, size, posX, posY, stops, repeating };
 }
 
 function parsePosPercent(p: string): number | null {
@@ -549,7 +830,12 @@ export function matrixMultiply(m1: Matrix2D, m2: Matrix2D): Matrix2D {
   };
 }
 
-export function parseTransform(raw: string): Matrix2D | null {
+export function parseTransform(
+  raw: string,
+  referenceWidth = 0,
+  referenceHeight = 0,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y') => number | null,
+): Matrix2D | null {
   const s = raw.trim();
   if (!s || s === 'none') return null;
   let result: Matrix2D = { ...IDENTITY };
@@ -559,23 +845,32 @@ export function parseTransform(raw: string): Matrix2D | null {
   for (const fn of fns) {
     const m = fn.match(/(\w+)\(([^)]*)\)/)!;
     const name = m[1].toLowerCase();
-    const args = m[2].split(/[,\s]+/).filter(a => a !== '').map(a => {
+    const rawArgs = m[2].split(/[,\s]+/).filter(a => a !== '');
+    const args = rawArgs.map(a => {
       if (a.endsWith('deg')) return parseFloat(a) * Math.PI / 180;
       if (a.endsWith('rad')) return parseFloat(a);
       if (a.endsWith('turn')) return parseFloat(a) * Math.PI * 2;
-      if (a.endsWith('%')) return parseFloat(a); // se resuelve con el tamaño del elemento
+      if (a.endsWith('%')) return 0;
       const v = parseFloat(a);
       return isNaN(v) ? 0 : v;
     });
+    const translateLength = (i: number, basis: number, axis: 'x' | 'y') => {
+      const raw = rawArgs[i] ?? '';
+      if (!raw.endsWith('%')) {
+        const resolved = resolveLengthUnit?.(raw, axis);
+        if (resolved !== null && resolved !== undefined) return resolved;
+      }
+      return raw.endsWith('%') ? parseFloat(raw) * basis / 100 : args[i] ?? 0;
+    };
     let mat: Matrix2D = { ...IDENTITY };
     switch (name) {
       case 'translate': {
-        const tx = args[0] ?? 0, ty = args[1] ?? 0;
+        const tx = translateLength(0, referenceWidth, 'x'), ty = translateLength(1, referenceHeight, 'y');
         mat = { a: 1, b: 0, c: 0, d: 1, e: tx, f: ty };
         break;
       }
-      case 'translatex': mat = { a: 1, b: 0, c: 0, d: 1, e: args[0] ?? 0, f: 0 }; break;
-      case 'translatey': mat = { a: 1, b: 0, c: 0, d: 1, e: 0, f: args[0] ?? 0 }; break;
+      case 'translatex': mat = { a: 1, b: 0, c: 0, d: 1, e: translateLength(0, referenceWidth, 'x'), f: 0 }; break;
+      case 'translatey': mat = { a: 1, b: 0, c: 0, d: 1, e: 0, f: translateLength(0, referenceHeight, 'y') }; break;
       case 'scale': {
         const sx = args[0] ?? 1, sy = args[1] ?? args[0] ?? 1;
         mat = { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 };
@@ -604,8 +899,8 @@ export function parseTransform(raw: string): Matrix2D | null {
       }
       case 'translate3d': case 'translatez': {
         // Aproximación 2D: ignorar Z
-        const tx = name === 'translatez' ? 0 : (args[0] ?? 0);
-        const ty = name === 'translatez' ? 0 : (args[1] ?? 0);
+        const tx = name === 'translatez' ? 0 : translateLength(0, referenceWidth, 'x');
+        const ty = name === 'translatez' ? 0 : translateLength(1, referenceHeight, 'y');
         mat = { a: 1, b: 0, c: 0, d: 1, e: tx, f: ty };
         break;
       }
@@ -672,4 +967,29 @@ export function splitTopLevel(text: string, sep: string): string[] {
   }
   if (buf.trim() !== '') out.push(buf);
   return out.map(s => s.trim()).filter(s => s !== '');
+}
+
+export function splitWhitespaceTopLevel(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote && text[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (/\s/.test(ch) && depth === 0) {
+      const token = text.slice(start, i).trim();
+      if (token) out.push(token);
+      start = i + 1;
+    }
+  }
+  const tail = text.slice(start).trim();
+  if (tail) out.push(tail);
+  return out;
 }

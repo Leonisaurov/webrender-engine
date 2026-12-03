@@ -1,0 +1,1005 @@
+{
+  "fecha": "2026-12-02T23:40:32.001Z",
+  "motor": "Aurora v1 (parser propio + QuickJS WASM)",
+  "referencia": "Chromium (Playwright)",
+  "threshold": 0.12,
+  "method": "viewport cada 80% del alto, cubriendo el scroll completo",
+  "resultados": [
+    {
+      "viewport": "desktop-1440",
+      "viewportSize": "1440x900",
+      "documentHeights": {
+        "reference": 7622,
+        "engine": 7621.377124999998,
+        "delta": -0.62
+      },
+      "scrollStep": 720,
+      "checkpoints": 11,
+      "comparedViewportPixels": 14256000,
+      "diffPixels": 127564,
+      "diffPercent": 0.89,
+      "meanAbsError": 2.15,
+      "worstScrollPositions": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 17165,
+          "diffPercent": 1.32,
+          "meanAbsError": 5.06
+        },
+        {
+          "referenceRequestedScrollY": 6722,
+          "referenceScrollY": 6722,
+          "engineRequestedScrollY": 6721.377124999998,
+          "engineScrollY": 6721,
+          "diffPixels": 16793,
+          "diffPercent": 1.3,
+          "meanAbsError": 1.95
+        },
+        {
+          "referenceRequestedScrollY": 2160,
+          "referenceScrollY": 2160,
+          "engineRequestedScrollY": 2160,
+          "engineScrollY": 2160,
+          "diffPixels": 16031,
+          "diffPercent": 1.24,
+          "meanAbsError": 2.32
+        },
+        {
+          "referenceRequestedScrollY": 6480,
+          "referenceScrollY": 6480,
+          "engineRequestedScrollY": 6480,
+          "engineScrollY": 6480,
+          "diffPixels": 14439,
+          "diffPercent": 1.11,
+          "meanAbsError": 2.34
+        },
+        {
+          "referenceRequestedScrollY": 2880,
+          "referenceScrollY": 2880,
+          "engineRequestedScrollY": 2880,
+          "engineScrollY": 2880,
+          "diffPixels": 12029,
+          "diffPercent": 0.93,
+          "meanAbsError": 2.1
+        }
+      ],
+      "scrollResults": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 17165,
+          "diffPercent": 1.32,
+          "meanAbsError": 5.06
+        },
+        {
+          "referenceRequestedScrollY": 720,
+          "referenceScrollY": 720,
+          "engineRequestedScrollY": 720,
+          "engineScrollY": 720,
+          "diffPixels": 9586,
+          "diffPercent": 0.74,
+          "meanAbsError": 2.34
+        },
+        {
+          "referenceRequestedScrollY": 1440,
+          "referenceScrollY": 1440,
+          "engineRequestedScrollY": 1440,
+          "engineScrollY": 1440,
+          "diffPixels": 9696,
+          "diffPercent": 0.75,
+          "meanAbsError": 1.5
+        },
+        {
+          "referenceRequestedScrollY": 2160,
+          "referenceScrollY": 2160,
+          "engineRequestedScrollY": 2160,
+          "engineScrollY": 2160,
+          "diffPixels": 16031,
+          "diffPercent": 1.24,
+          "meanAbsError": 2.32
+        },
+        {
+          "referenceRequestedScrollY": 2880,
+          "referenceScrollY": 2880,
+          "engineRequestedScrollY": 2880,
+          "engineScrollY": 2880,
+          "diffPixels": 12029,
+          "diffPercent": 0.93,
+          "meanAbsError": 2.1
+        },
+        {
+          "referenceRequestedScrollY": 3600,
+          "referenceScrollY": 3600,
+          "engineRequestedScrollY": 3600,
+          "engineScrollY": 3600,
+          "diffPixels": 9257,
+          "diffPercent": 0.71,
+          "meanAbsError": 1.97
+        },
+        {
+          "referenceRequestedScrollY": 4320,
+          "referenceScrollY": 4320,
+          "engineRequestedScrollY": 4320,
+          "engineScrollY": 4320,
+          "diffPixels": 11376,
+          "diffPercent": 0.88,
+          "meanAbsError": 1.77
+        },
+        {
+          "referenceRequestedScrollY": 5040,
+          "referenceScrollY": 5040,
+          "engineRequestedScrollY": 5040,
+          "engineScrollY": 5040,
+          "diffPixels": 7249,
+          "diffPercent": 0.56,
+          "meanAbsError": 1.16
+        },
+        {
+          "referenceRequestedScrollY": 5760,
+          "referenceScrollY": 5760,
+          "engineRequestedScrollY": 5760,
+          "engineScrollY": 5760,
+          "diffPixels": 3943,
+          "diffPercent": 0.3,
+          "meanAbsError": 1.18
+        },
+        {
+          "referenceRequestedScrollY": 6480,
+          "referenceScrollY": 6480,
+          "engineRequestedScrollY": 6480,
+          "engineScrollY": 6480,
+          "diffPixels": 14439,
+          "diffPercent": 1.11,
+          "meanAbsError": 2.34
+        },
+        {
+          "referenceRequestedScrollY": 6722,
+          "referenceScrollY": 6722,
+          "engineRequestedScrollY": 6721.377124999998,
+          "engineScrollY": 6721,
+          "diffPixels": 16793,
+          "diffPercent": 1.3,
+          "meanAbsError": 1.95
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    },
+    {
+      "viewport": "laptop-1024",
+      "viewportSize": "1024x768",
+      "documentHeights": {
+        "reference": 8133,
+        "engine": 8133.0141250000015,
+        "delta": 0.01
+      },
+      "scrollStep": 614,
+      "checkpoints": 14,
+      "comparedViewportPixels": 11010048,
+      "diffPixels": 127516,
+      "diffPercent": 1.16,
+      "meanAbsError": 2.38,
+      "worstScrollPositions": [
+        {
+          "referenceRequestedScrollY": 6754,
+          "referenceScrollY": 6754,
+          "engineRequestedScrollY": 6754,
+          "engineScrollY": 6754,
+          "diffPixels": 15707,
+          "diffPercent": 2,
+          "meanAbsError": 3.79
+        },
+        {
+          "referenceRequestedScrollY": 2456,
+          "referenceScrollY": 2456,
+          "engineRequestedScrollY": 2456,
+          "engineScrollY": 2456,
+          "diffPixels": 13980,
+          "diffPercent": 1.78,
+          "meanAbsError": 2.99
+        },
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 12855,
+          "diffPercent": 1.63,
+          "meanAbsError": 5.02
+        },
+        {
+          "referenceRequestedScrollY": 7365,
+          "referenceScrollY": 7365,
+          "engineRequestedScrollY": 7365.0141250000015,
+          "engineScrollY": 7365,
+          "diffPixels": 9685,
+          "diffPercent": 1.23,
+          "meanAbsError": 1.71
+        },
+        {
+          "referenceRequestedScrollY": 7365,
+          "referenceScrollY": 7365,
+          "engineRequestedScrollY": 7365.0141250000015,
+          "engineScrollY": 7365,
+          "diffPixels": 9685,
+          "diffPercent": 1.23,
+          "meanAbsError": 1.71
+        }
+      ],
+      "scrollResults": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 12855,
+          "diffPercent": 1.63,
+          "meanAbsError": 5.02
+        },
+        {
+          "referenceRequestedScrollY": 614,
+          "referenceScrollY": 614,
+          "engineRequestedScrollY": 614,
+          "engineScrollY": 614,
+          "diffPixels": 9582,
+          "diffPercent": 1.22,
+          "meanAbsError": 2.95
+        },
+        {
+          "referenceRequestedScrollY": 1228,
+          "referenceScrollY": 1228,
+          "engineRequestedScrollY": 1228,
+          "engineScrollY": 1228,
+          "diffPixels": 8750,
+          "diffPercent": 1.11,
+          "meanAbsError": 2.14
+        },
+        {
+          "referenceRequestedScrollY": 1842,
+          "referenceScrollY": 1842,
+          "engineRequestedScrollY": 1842,
+          "engineScrollY": 1842,
+          "diffPixels": 9418,
+          "diffPercent": 1.2,
+          "meanAbsError": 2.16
+        },
+        {
+          "referenceRequestedScrollY": 2456,
+          "referenceScrollY": 2456,
+          "engineRequestedScrollY": 2456,
+          "engineScrollY": 2456,
+          "diffPixels": 13980,
+          "diffPercent": 1.78,
+          "meanAbsError": 2.99
+        },
+        {
+          "referenceRequestedScrollY": 3070,
+          "referenceScrollY": 3070,
+          "engineRequestedScrollY": 3070,
+          "engineScrollY": 3070,
+          "diffPixels": 9108,
+          "diffPercent": 1.16,
+          "meanAbsError": 2.69
+        },
+        {
+          "referenceRequestedScrollY": 3684,
+          "referenceScrollY": 3684,
+          "engineRequestedScrollY": 3684,
+          "engineScrollY": 3684,
+          "diffPixels": 6622,
+          "diffPercent": 0.84,
+          "meanAbsError": 2.31
+        },
+        {
+          "referenceRequestedScrollY": 4298,
+          "referenceScrollY": 4298,
+          "engineRequestedScrollY": 4298,
+          "engineScrollY": 4298,
+          "diffPixels": 9222,
+          "diffPercent": 1.17,
+          "meanAbsError": 1.9
+        },
+        {
+          "referenceRequestedScrollY": 4912,
+          "referenceScrollY": 4912,
+          "engineRequestedScrollY": 4912,
+          "engineScrollY": 4912,
+          "diffPixels": 5054,
+          "diffPercent": 0.64,
+          "meanAbsError": 1.22
+        },
+        {
+          "referenceRequestedScrollY": 5526,
+          "referenceScrollY": 5526,
+          "engineRequestedScrollY": 5526,
+          "engineScrollY": 5526,
+          "diffPixels": 5001,
+          "diffPercent": 0.64,
+          "meanAbsError": 1.45
+        },
+        {
+          "referenceRequestedScrollY": 6140,
+          "referenceScrollY": 6140,
+          "engineRequestedScrollY": 6140,
+          "engineScrollY": 6140,
+          "diffPixels": 2847,
+          "diffPercent": 0.36,
+          "meanAbsError": 1.27
+        },
+        {
+          "referenceRequestedScrollY": 6754,
+          "referenceScrollY": 6754,
+          "engineRequestedScrollY": 6754,
+          "engineScrollY": 6754,
+          "diffPixels": 15707,
+          "diffPercent": 2,
+          "meanAbsError": 3.79
+        },
+        {
+          "referenceRequestedScrollY": 7365,
+          "referenceScrollY": 7365,
+          "engineRequestedScrollY": 7365.0141250000015,
+          "engineScrollY": 7365,
+          "diffPixels": 9685,
+          "diffPercent": 1.23,
+          "meanAbsError": 1.71
+        },
+        {
+          "referenceRequestedScrollY": 7365,
+          "referenceScrollY": 7365,
+          "engineRequestedScrollY": 7365.0141250000015,
+          "engineScrollY": 7365,
+          "diffPixels": 9685,
+          "diffPercent": 1.23,
+          "meanAbsError": 1.71
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    },
+    {
+      "viewport": "tablet-768",
+      "viewportSize": "768x1024",
+      "documentHeights": {
+        "reference": 10540,
+        "engine": 10539.717839285715,
+        "delta": -0.28
+      },
+      "scrollStep": 819,
+      "checkpoints": 13,
+      "comparedViewportPixels": 10223616,
+      "diffPixels": 110936,
+      "diffPercent": 1.09,
+      "meanAbsError": 2.23,
+      "worstScrollPositions": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 16774,
+          "diffPercent": 2.13,
+          "meanAbsError": 4.67
+        },
+        {
+          "referenceRequestedScrollY": 2457,
+          "referenceScrollY": 2457,
+          "engineRequestedScrollY": 2457,
+          "engineScrollY": 2457,
+          "diffPixels": 10903,
+          "diffPercent": 1.39,
+          "meanAbsError": 2.66
+        },
+        {
+          "referenceRequestedScrollY": 5733,
+          "referenceScrollY": 5733,
+          "engineRequestedScrollY": 5733,
+          "engineScrollY": 5733,
+          "diffPixels": 10166,
+          "diffPercent": 1.29,
+          "meanAbsError": 2.26
+        },
+        {
+          "referenceRequestedScrollY": 819,
+          "referenceScrollY": 819,
+          "engineRequestedScrollY": 819,
+          "engineScrollY": 819,
+          "diffPixels": 9653,
+          "diffPercent": 1.23,
+          "meanAbsError": 2.63
+        },
+        {
+          "referenceRequestedScrollY": 9516,
+          "referenceScrollY": 9516,
+          "engineRequestedScrollY": 9515.717839285715,
+          "engineScrollY": 9516,
+          "diffPixels": 9660,
+          "diffPercent": 1.23,
+          "meanAbsError": 1.81
+        }
+      ],
+      "scrollResults": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 16774,
+          "diffPercent": 2.13,
+          "meanAbsError": 4.67
+        },
+        {
+          "referenceRequestedScrollY": 819,
+          "referenceScrollY": 819,
+          "engineRequestedScrollY": 819,
+          "engineScrollY": 819,
+          "diffPixels": 9653,
+          "diffPercent": 1.23,
+          "meanAbsError": 2.63
+        },
+        {
+          "referenceRequestedScrollY": 1638,
+          "referenceScrollY": 1638,
+          "engineRequestedScrollY": 1638,
+          "engineScrollY": 1638,
+          "diffPixels": 9227,
+          "diffPercent": 1.17,
+          "meanAbsError": 2.39
+        },
+        {
+          "referenceRequestedScrollY": 2457,
+          "referenceScrollY": 2457,
+          "engineRequestedScrollY": 2457,
+          "engineScrollY": 2457,
+          "diffPixels": 10903,
+          "diffPercent": 1.39,
+          "meanAbsError": 2.66
+        },
+        {
+          "referenceRequestedScrollY": 3276,
+          "referenceScrollY": 3276,
+          "engineRequestedScrollY": 3276,
+          "engineScrollY": 3276,
+          "diffPixels": 4184,
+          "diffPercent": 0.53,
+          "meanAbsError": 1.22
+        },
+        {
+          "referenceRequestedScrollY": 4095,
+          "referenceScrollY": 4095,
+          "engineRequestedScrollY": 4095,
+          "engineScrollY": 4095,
+          "diffPixels": 9042,
+          "diffPercent": 1.15,
+          "meanAbsError": 2.93
+        },
+        {
+          "referenceRequestedScrollY": 4914,
+          "referenceScrollY": 4914,
+          "engineRequestedScrollY": 4914,
+          "engineScrollY": 4914,
+          "diffPixels": 8676,
+          "diffPercent": 1.1,
+          "meanAbsError": 2.21
+        },
+        {
+          "referenceRequestedScrollY": 5733,
+          "referenceScrollY": 5733,
+          "engineRequestedScrollY": 5733,
+          "engineScrollY": 5733,
+          "diffPixels": 10166,
+          "diffPercent": 1.29,
+          "meanAbsError": 2.26
+        },
+        {
+          "referenceRequestedScrollY": 6552,
+          "referenceScrollY": 6552,
+          "engineRequestedScrollY": 6552,
+          "engineScrollY": 6552,
+          "diffPixels": 5351,
+          "diffPercent": 0.68,
+          "meanAbsError": 1.42
+        },
+        {
+          "referenceRequestedScrollY": 7371,
+          "referenceScrollY": 7371,
+          "engineRequestedScrollY": 7371,
+          "engineScrollY": 7371,
+          "diffPixels": 3082,
+          "diffPercent": 0.39,
+          "meanAbsError": 0.78
+        },
+        {
+          "referenceRequestedScrollY": 8190,
+          "referenceScrollY": 8190,
+          "engineRequestedScrollY": 8190,
+          "engineScrollY": 8190,
+          "diffPixels": 5008,
+          "diffPercent": 0.64,
+          "meanAbsError": 1.78
+        },
+        {
+          "referenceRequestedScrollY": 9009,
+          "referenceScrollY": 9009,
+          "engineRequestedScrollY": 9009,
+          "engineScrollY": 9009,
+          "diffPixels": 9210,
+          "diffPercent": 1.17,
+          "meanAbsError": 2.22
+        },
+        {
+          "referenceRequestedScrollY": 9516,
+          "referenceScrollY": 9516,
+          "engineRequestedScrollY": 9515.717839285715,
+          "engineScrollY": 9516,
+          "diffPixels": 9660,
+          "diffPercent": 1.23,
+          "meanAbsError": 1.81
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    },
+    {
+      "viewport": "mobile-414",
+      "viewportSize": "414x896",
+      "documentHeights": {
+        "reference": 11994,
+        "engine": 11993.344017857145,
+        "delta": -0.66
+      },
+      "scrollStep": 716,
+      "checkpoints": 17,
+      "comparedViewportPixels": 6306048,
+      "diffPixels": 99161,
+      "diffPercent": 1.57,
+      "meanAbsError": 3.2,
+      "worstScrollPositions": [
+        {
+          "referenceRequestedScrollY": 2864,
+          "referenceScrollY": 2864,
+          "engineRequestedScrollY": 2864,
+          "engineScrollY": 2864,
+          "diffPixels": 9806,
+          "diffPercent": 2.64,
+          "meanAbsError": 5.61
+        },
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 8541,
+          "diffPercent": 2.3,
+          "meanAbsError": 5.71
+        },
+        {
+          "referenceRequestedScrollY": 5012,
+          "referenceScrollY": 5012,
+          "engineRequestedScrollY": 5012,
+          "engineScrollY": 5012,
+          "diffPixels": 8293,
+          "diffPercent": 2.24,
+          "meanAbsError": 4.8
+        },
+        {
+          "referenceRequestedScrollY": 716,
+          "referenceScrollY": 716,
+          "engineRequestedScrollY": 716,
+          "engineScrollY": 716,
+          "diffPixels": 7766,
+          "diffPercent": 2.09,
+          "meanAbsError": 3.51
+        },
+        {
+          "referenceRequestedScrollY": 10024,
+          "referenceScrollY": 10024,
+          "engineRequestedScrollY": 10024,
+          "engineScrollY": 10024,
+          "diffPixels": 6795,
+          "diffPercent": 1.83,
+          "meanAbsError": 3.31
+        }
+      ],
+      "scrollResults": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 8541,
+          "diffPercent": 2.3,
+          "meanAbsError": 5.71
+        },
+        {
+          "referenceRequestedScrollY": 716,
+          "referenceScrollY": 716,
+          "engineRequestedScrollY": 716,
+          "engineScrollY": 716,
+          "diffPixels": 7766,
+          "diffPercent": 2.09,
+          "meanAbsError": 3.51
+        },
+        {
+          "referenceRequestedScrollY": 1432,
+          "referenceScrollY": 1432,
+          "engineRequestedScrollY": 1432,
+          "engineScrollY": 1432,
+          "diffPixels": 6459,
+          "diffPercent": 1.74,
+          "meanAbsError": 3.31
+        },
+        {
+          "referenceRequestedScrollY": 2148,
+          "referenceScrollY": 2148,
+          "engineRequestedScrollY": 2148,
+          "engineScrollY": 2148,
+          "diffPixels": 5060,
+          "diffPercent": 1.36,
+          "meanAbsError": 3.23
+        },
+        {
+          "referenceRequestedScrollY": 2864,
+          "referenceScrollY": 2864,
+          "engineRequestedScrollY": 2864,
+          "engineScrollY": 2864,
+          "diffPixels": 9806,
+          "diffPercent": 2.64,
+          "meanAbsError": 5.61
+        },
+        {
+          "referenceRequestedScrollY": 3580,
+          "referenceScrollY": 3580,
+          "engineRequestedScrollY": 3580,
+          "engineScrollY": 3580,
+          "diffPixels": 5778,
+          "diffPercent": 1.56,
+          "meanAbsError": 3.08
+        },
+        {
+          "referenceRequestedScrollY": 4296,
+          "referenceScrollY": 4296,
+          "engineRequestedScrollY": 4296,
+          "engineScrollY": 4296,
+          "diffPixels": 4737,
+          "diffPercent": 1.28,
+          "meanAbsError": 2.79
+        },
+        {
+          "referenceRequestedScrollY": 5012,
+          "referenceScrollY": 5012,
+          "engineRequestedScrollY": 5012,
+          "engineScrollY": 5012,
+          "diffPixels": 8293,
+          "diffPercent": 2.24,
+          "meanAbsError": 4.8
+        },
+        {
+          "referenceRequestedScrollY": 5728,
+          "referenceScrollY": 5728,
+          "engineRequestedScrollY": 5728,
+          "engineScrollY": 5728,
+          "diffPixels": 4135,
+          "diffPercent": 1.11,
+          "meanAbsError": 2.71
+        },
+        {
+          "referenceRequestedScrollY": 6444,
+          "referenceScrollY": 6444,
+          "engineRequestedScrollY": 6444,
+          "engineScrollY": 6444,
+          "diffPixels": 6562,
+          "diffPercent": 1.77,
+          "meanAbsError": 3.24
+        },
+        {
+          "referenceRequestedScrollY": 7160,
+          "referenceScrollY": 7160,
+          "engineRequestedScrollY": 7160,
+          "engineScrollY": 7160,
+          "diffPixels": 3223,
+          "diffPercent": 0.87,
+          "meanAbsError": 1.65
+        },
+        {
+          "referenceRequestedScrollY": 7876,
+          "referenceScrollY": 7876,
+          "engineRequestedScrollY": 7876,
+          "engineScrollY": 7876,
+          "diffPixels": 5202,
+          "diffPercent": 1.4,
+          "meanAbsError": 2.05
+        },
+        {
+          "referenceRequestedScrollY": 8592,
+          "referenceScrollY": 8592,
+          "engineRequestedScrollY": 8592,
+          "engineScrollY": 8592,
+          "diffPixels": 2751,
+          "diffPercent": 0.74,
+          "meanAbsError": 2.12
+        },
+        {
+          "referenceRequestedScrollY": 9308,
+          "referenceScrollY": 9308,
+          "engineRequestedScrollY": 9308,
+          "engineScrollY": 9308,
+          "diffPixels": 5401,
+          "diffPercent": 1.46,
+          "meanAbsError": 3.88
+        },
+        {
+          "referenceRequestedScrollY": 10024,
+          "referenceScrollY": 10024,
+          "engineRequestedScrollY": 10024,
+          "engineScrollY": 10024,
+          "diffPixels": 6795,
+          "diffPercent": 1.83,
+          "meanAbsError": 3.31
+        },
+        {
+          "referenceRequestedScrollY": 10740,
+          "referenceScrollY": 10740,
+          "engineRequestedScrollY": 10740,
+          "engineScrollY": 10740,
+          "diffPixels": 3112,
+          "diffPercent": 0.84,
+          "meanAbsError": 1.26
+        },
+        {
+          "referenceRequestedScrollY": 11098,
+          "referenceScrollY": 11098,
+          "engineRequestedScrollY": 11097.344017857145,
+          "engineScrollY": 11097,
+          "diffPixels": 5540,
+          "diffPercent": 1.49,
+          "meanAbsError": 2.16
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    },
+    {
+      "viewport": "mobile-375",
+      "viewportSize": "375x812",
+      "documentHeights": {
+        "reference": 12324,
+        "engine": 12323.731446428576,
+        "delta": -0.27
+      },
+      "scrollStep": 649,
+      "checkpoints": 19,
+      "comparedViewportPixels": 5785500,
+      "diffPixels": 89785,
+      "diffPercent": 1.55,
+      "meanAbsError": 3.1,
+      "worstScrollPositions": [
+        {
+          "referenceRequestedScrollY": 5192,
+          "referenceScrollY": 5192,
+          "engineRequestedScrollY": 5192,
+          "engineScrollY": 5192,
+          "diffPixels": 7046,
+          "diffPercent": 2.31,
+          "meanAbsError": 4.42
+        },
+        {
+          "referenceRequestedScrollY": 9735,
+          "referenceScrollY": 9735,
+          "engineRequestedScrollY": 9735,
+          "engineScrollY": 9735,
+          "diffPixels": 6932,
+          "diffPercent": 2.28,
+          "meanAbsError": 5.18
+        },
+        {
+          "referenceRequestedScrollY": 649,
+          "referenceScrollY": 649,
+          "engineRequestedScrollY": 649,
+          "engineScrollY": 649,
+          "diffPixels": 6534,
+          "diffPercent": 2.15,
+          "meanAbsError": 3.68
+        },
+        {
+          "referenceRequestedScrollY": 3245,
+          "referenceScrollY": 3245,
+          "engineRequestedScrollY": 3245,
+          "engineScrollY": 3245,
+          "diffPixels": 6536,
+          "diffPercent": 2.15,
+          "meanAbsError": 4.76
+        },
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 6492,
+          "diffPercent": 2.13,
+          "meanAbsError": 5.98
+        }
+      ],
+      "scrollResults": [
+        {
+          "referenceRequestedScrollY": 0,
+          "referenceScrollY": 0,
+          "engineRequestedScrollY": 0,
+          "engineScrollY": 0,
+          "diffPixels": 6492,
+          "diffPercent": 2.13,
+          "meanAbsError": 5.98
+        },
+        {
+          "referenceRequestedScrollY": 649,
+          "referenceScrollY": 649,
+          "engineRequestedScrollY": 649,
+          "engineScrollY": 649,
+          "diffPixels": 6534,
+          "diffPercent": 2.15,
+          "meanAbsError": 3.68
+        },
+        {
+          "referenceRequestedScrollY": 1298,
+          "referenceScrollY": 1298,
+          "engineRequestedScrollY": 1298,
+          "engineScrollY": 1298,
+          "diffPixels": 3883,
+          "diffPercent": 1.28,
+          "meanAbsError": 2.94
+        },
+        {
+          "referenceRequestedScrollY": 1947,
+          "referenceScrollY": 1947,
+          "engineRequestedScrollY": 1947,
+          "engineScrollY": 1947,
+          "diffPixels": 4345,
+          "diffPercent": 1.43,
+          "meanAbsError": 2.83
+        },
+        {
+          "referenceRequestedScrollY": 2596,
+          "referenceScrollY": 2596,
+          "engineRequestedScrollY": 2596,
+          "engineScrollY": 2596,
+          "diffPixels": 4393,
+          "diffPercent": 1.44,
+          "meanAbsError": 2.98
+        },
+        {
+          "referenceRequestedScrollY": 3245,
+          "referenceScrollY": 3245,
+          "engineRequestedScrollY": 3245,
+          "engineScrollY": 3245,
+          "diffPixels": 6536,
+          "diffPercent": 2.15,
+          "meanAbsError": 4.76
+        },
+        {
+          "referenceRequestedScrollY": 3894,
+          "referenceScrollY": 3894,
+          "engineRequestedScrollY": 3894,
+          "engineScrollY": 3894,
+          "diffPixels": 2904,
+          "diffPercent": 0.95,
+          "meanAbsError": 2.23
+        },
+        {
+          "referenceRequestedScrollY": 4543,
+          "referenceScrollY": 4543,
+          "engineRequestedScrollY": 4543,
+          "engineScrollY": 4543,
+          "diffPixels": 3784,
+          "diffPercent": 1.24,
+          "meanAbsError": 2.27
+        },
+        {
+          "referenceRequestedScrollY": 5192,
+          "referenceScrollY": 5192,
+          "engineRequestedScrollY": 5192,
+          "engineScrollY": 5192,
+          "diffPixels": 7046,
+          "diffPercent": 2.31,
+          "meanAbsError": 4.42
+        },
+        {
+          "referenceRequestedScrollY": 5841,
+          "referenceScrollY": 5841,
+          "engineRequestedScrollY": 5841,
+          "engineScrollY": 5841,
+          "diffPixels": 5062,
+          "diffPercent": 1.66,
+          "meanAbsError": 3.68
+        },
+        {
+          "referenceRequestedScrollY": 6490,
+          "referenceScrollY": 6490,
+          "engineRequestedScrollY": 6490,
+          "engineScrollY": 6490,
+          "diffPixels": 4319,
+          "diffPercent": 1.42,
+          "meanAbsError": 3.08
+        },
+        {
+          "referenceRequestedScrollY": 7139,
+          "referenceScrollY": 7139,
+          "engineRequestedScrollY": 7139,
+          "engineScrollY": 7139,
+          "diffPixels": 3122,
+          "diffPercent": 1.03,
+          "meanAbsError": 2.22
+        },
+        {
+          "referenceRequestedScrollY": 7788,
+          "referenceScrollY": 7788,
+          "engineRequestedScrollY": 7788,
+          "engineScrollY": 7788,
+          "diffPixels": 3779,
+          "diffPercent": 1.24,
+          "meanAbsError": 1.64
+        },
+        {
+          "referenceRequestedScrollY": 8437,
+          "referenceScrollY": 8437,
+          "engineRequestedScrollY": 8437,
+          "engineScrollY": 8437,
+          "diffPixels": 4414,
+          "diffPercent": 1.45,
+          "meanAbsError": 2.09
+        },
+        {
+          "referenceRequestedScrollY": 9086,
+          "referenceScrollY": 9086,
+          "engineRequestedScrollY": 9086,
+          "engineScrollY": 9086,
+          "diffPixels": 2554,
+          "diffPercent": 0.84,
+          "meanAbsError": 1.89
+        },
+        {
+          "referenceRequestedScrollY": 9735,
+          "referenceScrollY": 9735,
+          "engineRequestedScrollY": 9735,
+          "engineScrollY": 9735,
+          "diffPixels": 6932,
+          "diffPercent": 2.28,
+          "meanAbsError": 5.18
+        },
+        {
+          "referenceRequestedScrollY": 10384,
+          "referenceScrollY": 10384,
+          "engineRequestedScrollY": 10384,
+          "engineScrollY": 10384,
+          "diffPixels": 6268,
+          "diffPercent": 2.06,
+          "meanAbsError": 3.62
+        },
+        {
+          "referenceRequestedScrollY": 11033,
+          "referenceScrollY": 11033,
+          "engineRequestedScrollY": 11033,
+          "engineScrollY": 11033,
+          "diffPixels": 3302,
+          "diffPercent": 1.08,
+          "meanAbsError": 1.7
+        },
+        {
+          "referenceRequestedScrollY": 11512,
+          "referenceScrollY": 11512,
+          "engineRequestedScrollY": 11511.731446428576,
+          "engineScrollY": 11512,
+          "diffPixels": 4116,
+          "diffPercent": 1.35,
+          "meanAbsError": 1.73
+        }
+      ],
+      "engineErrors": [],
+      "hostErrors": []
+    }
+  ]
+}

@@ -8,7 +8,7 @@ export type SimpleSelector =
   | { kind: 'universal' }
   | { kind: 'id'; name: string }
   | { kind: 'class'; name: string }
-  | { kind: 'attr'; name: string; op: null | '=' | '^=' | '$=' | '*=' | '~=' | '|='; value: string | null }
+  | { kind: 'attr'; name: string; op: null | '=' | '^=' | '$=' | '*=' | '~=' | '|='; value: string | null; flag: 'i' | 's' | null }
   | { kind: 'pseudoClass'; name: string; args: string | null }
   | { kind: 'pseudoElement'; name: string; args: string | null };
 
@@ -54,6 +54,11 @@ function parseSelectorListUncached(input: string): SelectorList | null {
   let quote: string | null = null;
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
+    if (ch === '\\') {
+      buf += ch;
+      if (i + 1 < input.length) buf += input[++i];
+      continue;
+    }
     if (quote) { buf += ch; if (ch === quote) quote = null; continue; }
     if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue; }
     if (ch === '[' || ch === '(') depth++;
@@ -110,23 +115,23 @@ function parseCompound(input: string, start: number): { compound: Compound; next
     const ch = input[i];
     if (ch === '*') { simples.push({ kind: 'universal' }); i++; matchedAny = true; continue; }
     if (ch === '.') {
-      const m = input.slice(i + 1).match(/^[-\w\u00A0-\uFFFF]+/);
-      if (!m) return null;
-      simples.push({ kind: 'class', name: m[0] });
-      i += 1 + m[0].length;
+      const ident = readIdentifier(input, i + 1);
+      if (!ident) return null;
+      simples.push({ kind: 'class', name: ident.value });
+      i = ident.next;
       matchedAny = true;
       continue;
     }
     if (ch === '#') {
-      const m = input.slice(i + 1).match(/^[-\w\u00A0-\uFFFF]+/);
-      if (!m) return null;
-      simples.push({ kind: 'id', name: m[0] });
-      i += 1 + m[0].length;
+      const ident = readIdentifier(input, i + 1);
+      if (!ident) return null;
+      simples.push({ kind: 'id', name: ident.value });
+      i = ident.next;
       matchedAny = true;
       continue;
     }
     if (ch === '[') {
-      const close = input.indexOf(']', i);
+      const close = findAttributeClose(input, i);
       if (close < 0) return null;
       const inner = input.slice(i + 1, close).trim();
       const attr = parseAttr(inner);
@@ -140,16 +145,17 @@ function parseCompound(input: string, start: number): { compound: Compound; next
       let doubleColon = false;
       if (input[i + 1] === ':') { doubleColon = true; i++; }
       i++;
-      const m = input.slice(i).match(/^[-\w]+/);
-      if (!m) return null;
-      const name = m[0].toLowerCase();
-      i += m[0].length;
+      const ident = readIdentifier(input, i);
+      if (!ident) return null;
+      const name = ident.value.toLowerCase();
+      i = ident.next;
       let args: string | null = null;
       if (input[i] === '(') {
         // Encontrar el paréntesis de cierre correspondiente
         let depth = 1;
         let j = i + 1;
         while (j < input.length && depth > 0) {
+          if (input[j] === '\\') { j += Math.min(2, input.length - j); continue; }
           if (input[j] === '(') depth++;
           if (input[j] === ')') depth--;
           j++;
@@ -166,10 +172,11 @@ function parseCompound(input: string, start: number): { compound: Compound; next
       matchedAny = true;
       continue;
     }
-    if (/[-\w\u00A0-\uFFFF]/.test(ch)) {
-      const m = input.slice(i).match(/^[-\w\u00A0-\uFFFF]+/);
-      simples.push({ kind: 'type', name: m![0].toLowerCase() });
-      i += m![0].length;
+    if (/[-_\w\u00A0-\uFFFF\\]/.test(ch)) {
+      const ident = readIdentifier(input, i);
+      if (!ident) return null;
+      simples.push({ kind: 'type', name: ident.value.toLowerCase() });
+      i = ident.next;
       matchedAny = true;
       continue;
     }
@@ -179,22 +186,94 @@ function parseCompound(input: string, start: number): { compound: Compound; next
   return { compound: { simples }, next: i };
 }
 
+function readCssEscape(input: string, start: number): { value: string; next: number } | null {
+  if (input[start] !== '\\' || start + 1 >= input.length || /[\r\n\f]/.test(input[start + 1])) return null;
+  const hex = input.slice(start + 1).match(/^[0-9a-fA-F]{1,6}/)?.[0];
+  if (!hex) return { value: input[start + 1], next: start + 2 };
+  let codePoint = Number.parseInt(hex, 16);
+  if (codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) codePoint = 0xfffd;
+  let next = start + 1 + hex.length;
+  if (next < input.length && /[ \t\r\n\f]/.test(input[next])) {
+    if (input[next] === '\r' && input[next + 1] === '\n') next += 2;
+    else next++;
+  }
+  return { value: String.fromCodePoint(codePoint), next };
+}
+
+function readIdentifier(input: string, start: number): { value: string; next: number } | null {
+  let value = '';
+  let i = start;
+  while (i < input.length) {
+    const ch = input[i];
+    if (/[-_\w\u00A0-\uFFFF]/.test(ch)) { value += ch; i++; continue; }
+    if (ch !== '\\') break;
+    const escape = readCssEscape(input, i);
+    if (!escape) return null;
+    value += escape.value;
+    i = escape.next;
+  }
+  return value ? { value, next: i } : null;
+}
+
+function findAttributeClose(input: string, start: number): number {
+  let quote = '';
+  for (let i = start + 1; i < input.length; i++) {
+    if (input[i] === '\\') { i++; continue; }
+    if (quote) { if (input[i] === quote) quote = ''; continue; }
+    if (input[i] === '"' || input[i] === "'") { quote = input[i]; continue; }
+    if (input[i] === ']') return i;
+  }
+  return -1;
+}
+
 function parseAttr(inner: string): SimpleSelector | null {
-  // nombre, [op valor]
-  const m = inner.match(/^([-\w]+)\s*(?:([~^$*|]?=)\s*(.*))?$/);
-  if (!m) return null;
-  const name = m[1].toLowerCase();
-  const op = (m[2] ?? null) as any;
+  // [nombre], [nombre op valor] y su modificador i/s opcional.
+  let i = 0;
+  while (i < inner.length && /\s/.test(inner[i])) i++;
+  const attrName = readIdentifier(inner, i);
+  if (!attrName) return null;
+  const name = attrName.value.toLowerCase();
+  i = attrName.next;
+  while (i < inner.length && /\s/.test(inner[i])) i++;
+  const operator = (inner.slice(i).match(/^(~=|\|=|\^=|\$=|\*=|=)/)?.[0] ?? null) as
+    null | '=' | '^=' | '$=' | '*=' | '~=' | '|=';
+  let flag: 'i' | 's' | null = null;
   let value: string | null = null;
-  if (m[3] !== undefined) {
-    value = m[3].trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
+  if (operator) {
+    i += operator.length;
+    while (i < inner.length && /\s/.test(inner[i])) i++;
+    if (inner[i] === '"' || inner[i] === "'") {
+      const quote = inner[i++];
+      let decoded = '';
+      let closed = false;
+      while (i < inner.length) {
+        if (inner[i] === quote) { i++; closed = true; break; }
+        if (inner[i] === '\\') {
+          const escape = readCssEscape(inner, i);
+          if (!escape) return null;
+          decoded += escape.value;
+          i = escape.next;
+        } else {
+          if (/[\r\n\f]/.test(inner[i])) return null;
+          decoded += inner[i++];
+        }
+      }
+      if (!closed) return null;
+      value = decoded;
+    } else {
+      const attrValue = readIdentifier(inner, i);
+      if (!attrValue) return null;
+      value = attrValue.value;
+      i = attrValue.next;
+    }
+    while (i < inner.length && /\s/.test(inner[i])) i++;
+    if (i < inner.length && /^[is]$/i.test(inner[i])) {
+      flag = inner[i++].toLowerCase() as 'i' | 's';
+      while (i < inner.length && /\s/.test(inner[i])) i++;
     }
   }
-  if (op && value === null) return null;
-  if (!op && value !== null) return null;
-  return { kind: 'attr', name, op, value };
+  if (i !== inner.length) return null;
+  return { kind: 'attr', name, op: operator, value, flag };
 }
 
 export function selectorSpecificity(complex: Complex): [number, number, number] {
@@ -249,7 +328,7 @@ export function complexToText(complex: Complex): string {
         case 'universal': out += '*'; break;
         case 'id': out += `#${s.name}`; break;
         case 'class': out += `.${s.name}`; break;
-        case 'attr': out += `[${s.name}${s.op ?? ''}${s.value !== null ? `"${s.value}"` : ''}]`; break;
+        case 'attr': out += `[${s.name}${s.op ?? ''}${s.value !== null ? `"${s.value}"` : ''}${s.flag ? ` ${s.flag}` : ''}]`; break;
         case 'pseudoClass': out += `:${s.name}${s.args ? `(${s.args})` : ''}`; break;
         case 'pseudoElement': out += `::${s.name}${s.args ? `(${s.args})` : ''}`; break;
       }

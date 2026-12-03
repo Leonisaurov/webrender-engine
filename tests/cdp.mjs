@@ -16,6 +16,45 @@ const CHROME_CANDIDATES = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function stopChromium(proc, signal = 'SIGTERM') {
+  const signalRoot = (name) => {
+    try {
+      proc.kill(name);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  };
+  const signalTree = (name) => {
+    if (process.platform === 'win32') return signalRoot(name);
+    try { process.kill(-proc.pid, name); }
+    catch (error) { if (error.code !== 'ESRCH') throw error; }
+  };
+  const exited = () => proc.exitCode !== null || proc.signalCode !== null;
+  const waitForExit = async (timeout) => {
+    if (exited()) return true;
+    return new Promise((resolve) => {
+      const finish = (didExit) => {
+        clearTimeout(timer);
+        proc.off('exit', onExit);
+        resolve(didExit);
+      };
+      const onExit = () => finish(true);
+      const timer = setTimeout(() => finish(false), timeout);
+      proc.once('exit', onExit);
+      if (exited()) finish(true);
+    });
+  };
+
+  if (!exited()) signalRoot(signal);
+  if (!(await waitForExit(1000))) {
+    signalTree('SIGTERM');
+    if (!(await waitForExit(300))) {
+      signalTree('SIGKILL');
+      await waitForExit(1000);
+    }
+  }
+}
+
 class Connection {
   constructor(ws) {
     this.ws = ws;
@@ -183,20 +222,64 @@ export async function launch(options = {}) {
     'about:blank',
     ...(options.args ?? []),
   ];
-  const proc = spawn(executablePath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-
-  const wsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Chromium no expuso DevTools en 20s')), 20000);
-    let buffer = '';
-    proc.stderr.on('data', (chunk) => {
-      buffer += chunk.toString();
-      const match = buffer.match(/ws:\/\/[^\s]+/);
-      if (match) { clearTimeout(timer); resolve(match[0]); }
-    });
-    proc.on('exit', (code) => { clearTimeout(timer); reject(new Error('Chromium terminó con código ' + code)); });
+  // Cada navegador tiene su propio grupo para que los procesos renderer/GPU
+  // también se cierren si una auditoría falla antes de llamar browser.close().
+  const proc = spawn(executablePath, args, {
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const cleanupProfile = () => rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 8,
+    retryDelay: 100,
+  });
+  const emergencyCleanup = () => {
+    try {
+      if (process.platform === 'win32') proc.kill('SIGKILL');
+      else process.kill(-proc.pid, 'SIGKILL');
+    } catch { /* el navegador ya terminó */ }
+    try { cleanupProfile(); } catch { /* proceso de salida: no propagar errores */ }
+  };
+  process.once('exit', emergencyCleanup);
 
-  const conn = await connect(wsUrl);
+  let wsUrl;
+  let conn;
+  try {
+    wsUrl = await new Promise((resolve, reject) => {
+      let settled = false;
+      let buffer = '';
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        proc.stderr.off('data', onData);
+        proc.off('exit', onExit);
+        proc.off('error', onError);
+        callback(value);
+      };
+      const onData = (chunk) => {
+        buffer += chunk.toString();
+        const match = buffer.match(/ws:\/\/[^\s]+/);
+        if (match) finish(resolve, match[0]);
+      };
+      const onExit = (code) => finish(reject, new Error('Chromium terminó con código ' + code));
+      const onError = (error) => finish(reject, error);
+      const timer = setTimeout(
+        () => finish(reject, new Error('Chromium no expuso DevTools en 20s')),
+        20000,
+      );
+      proc.stderr.on('data', onData);
+      proc.once('exit', onExit);
+      proc.once('error', onError);
+    });
+    conn = await connect(wsUrl);
+  } catch (error) {
+    await stopChromium(proc).catch(() => {});
+    process.off('exit', emergencyCleanup);
+    cleanupProfile();
+    throw error;
+  }
   const pages = [];
 
   const browser = {
@@ -224,11 +307,17 @@ export async function launch(options = {}) {
     },
     async close() {
       for (const page of pages) await page.close().catch(() => {});
-      try { conn.ws.close(); } catch { /* noop */ }
-      proc.kill('SIGTERM');
-      await sleep(150);
-      if (!proc.killed) proc.kill('SIGKILL');
-      rmSync(profile, { recursive: true, force: true });
+      try {
+        await Promise.race([
+          conn.send('Browser.close').catch(() => {}),
+          sleep(300),
+        ]);
+        try { conn.ws.close(); } catch { /* noop */ }
+        await stopChromium(proc);
+      } finally {
+        process.off('exit', emergencyCleanup);
+        cleanupProfile();
+      }
     },
   };
   return browser;

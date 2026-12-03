@@ -5,11 +5,12 @@
 // para layout y pintura.
 
 import { Element, Document } from '../dom/nodes';
-import { matchForStyle } from './matcher';
-import { StyleRule, StyleSheet, Declaration, MediaCondition } from './parser';
+import { matchForStyle, matchesComplex } from './matcher';
+import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule } from './parser';
 import {
-  parseLengthValue, LengthNode, parseColor, Color, parseTransform, Matrix2D,
+  parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, parseColor, Color, parseTransform, Matrix2D,
   parseGradient, GradientImage, IDENTITY, resolveLength, resolveCalc, ResolveContext,
+  splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
 
 export interface StyleContext {
@@ -18,6 +19,8 @@ export interface StyleContext {
   sheets: StyleSheet[];
   uaSheet: StyleSheet;
   mediaActive: (c: MediaCondition | null) => boolean;
+  containerActive: (c: ContainerCondition | null, el: Element) => boolean;
+  queryContainerSizes?: (el: Element) => QueryContainerSizes;
   colorSchemeDark?: boolean;
 }
 
@@ -29,6 +32,8 @@ interface CollectedDecl {
   specificity: [number, number, number];
   order: number;       // orden de aparición
   inlineOrder: number;
+  layerIndex: number | null;
+  scopeProximity?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -36,25 +41,49 @@ interface CollectedDecl {
 // ---------------------------------------------------------------------------
 export const INITIAL_VALUES: Record<string, string> = {
   'display': 'inline', 'position': 'static', 'box-sizing': 'content-box',
+  'top': 'auto', 'right': 'auto', 'bottom': 'auto', 'left': 'auto',
   'width': 'auto', 'height': 'auto', 'min-width': 'auto', 'max-width': 'none',
   'min-height': 'auto', 'max-height': 'none',
   'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px',
+  'margin-block-start': '0px', 'margin-block-end': '0px',
+  'margin-inline-start': '0px', 'margin-inline-end': '0px',
   'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px',
+  'padding-block-start': '0px', 'padding-block-end': '0px',
+  'padding-inline-start': '0px', 'padding-inline-end': '0px',
+  'inset-block-start': 'auto', 'inset-block-end': 'auto',
+  'inset-inline-start': 'auto', 'inset-inline-end': 'auto',
   'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px',
+  'border-block-start-width': '0px', 'border-block-end-width': '0px',
+  'border-inline-start-width': '0px', 'border-inline-end-width': '0px',
   'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none',
+  'border-block-start-style': 'none', 'border-block-end-style': 'none',
+  'border-inline-start-style': 'none', 'border-inline-end-style': 'none',
   'border-top-color': 'currentColor', 'border-right-color': 'currentColor',
   'border-bottom-color': 'currentColor', 'border-left-color': 'currentColor',
+  'border-block-start-color': 'currentColor', 'border-block-end-color': 'currentColor',
+  'border-inline-start-color': 'currentColor', 'border-inline-end-color': 'currentColor',
+  'border-start-start-radius': '0px', 'border-start-end-radius': '0px',
+  'border-end-start-radius': '0px', 'border-end-end-radius': '0px',
   'border-top-left-radius': '0px', 'border-top-right-radius': '0px',
   'border-bottom-right-radius': '0px', 'border-bottom-left-radius': '0px',
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
+  'background-attachment': 'scroll', 'background-blend-mode': 'normal',
+  'image-rendering': 'auto',
   'font-family': 'Times New Roman, Times, serif', 'font-size': '16px', 'font-weight': '400',
   'font-style': 'normal', 'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal',
+  'font-variant-numeric': 'normal', 'word-wrap': 'normal',
   'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
-  'white-space': 'normal', 'text-indent': '0px', 'vertical-align': 'baseline',
+  'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
+  'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
+  'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
+  'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
   'overflow-x': 'visible', 'overflow-y': 'visible',
+  'overscroll-behavior-x': 'auto', 'overscroll-behavior-y': 'auto',
+  'scrollbar-width': 'auto', 'scrollbar-color': 'auto',
+  'overflow-clip-margin': '0px',
   'justify-content': 'flex-start', 'align-items': 'normal', 'align-self': 'auto',
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
@@ -65,6 +94,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'grid-column-start': 'auto', 'grid-column-end': 'auto',
   'justify-items': 'legacy', 'justify-self': 'auto',
   'object-fit': 'fill', 'object-position': '50% 50%',
+  'accent-color': 'auto',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
   'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside',
   'border-collapse': 'separate', 'border-spacing': '2px',
@@ -73,19 +103,26 @@ export const INITIAL_VALUES: Record<string, string> = {
   'animation-name': 'none', 'animation-duration': '0s', 'animation-timing-function': 'ease',
   'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal',
   'animation-fill-mode': 'none', 'animation-play-state': 'running',
-  'outline-style': 'none', 'outline-width': 'medium', 'outline-color': 'invert',
+  'outline-style': 'none', 'outline-width': 'medium', 'outline-color': 'invert', 'outline-offset': '0px',
   'resize': 'none', 'user-select': 'auto', 'direction': 'ltr',
   'float': 'none', 'clear': 'none', 'table-layout': 'auto',
   'text-overflow': 'clip', 'text-align-last': 'auto',
   'aspect-ratio': 'auto', 'gap': 'normal',
+  'container-name': 'none', 'container-type': 'normal',
+  'filter': 'none',
+  'backdrop-filter': 'none', 'clip-path': 'none',
+  'contain-intrinsic-width': 'none', 'contain-intrinsic-height': 'none',
+  'contain-intrinsic-inline-size': 'none', 'contain-intrinsic-block-size': 'none',
 };
 
 const INHERITED = new Set([
-  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height',
+  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant-numeric', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
-  'white-space', 'visibility', 'list-style-type', 'list-style-position',
+  'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
+  'visibility', 'pointer-events', 'list-style-type', 'list-style-position',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells',
-  'user-select', 'text-align-last', 'table-layout',
+  'user-select', 'text-align-last', 'table-layout', 'accent-color',
+  'image-rendering',
 ]);
 
 // ---------------------------------------------------------------------------
@@ -97,6 +134,34 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  const logicalBorder = SHORTHANDS.has(prop)
+    ? prop.match(/^border-(block|inline)(?:-(start|end))?(?:-(width|style|color))?$/)
+    : null;
+  if (logicalBorder) {
+    const [, axis, edge, kind] = logicalBorder;
+    const edges = edge ? [edge] : ['start', 'end'];
+    if (kind) {
+      const values = splitWhitespaceTopLevel(s);
+      if (values.length >= 1 && values.length <= 2) {
+        edges.forEach((logicalEdge, index) => out.push([
+          `border-${axis}-${logicalEdge}-${kind}`, values[index] ?? values[0],
+        ]));
+      }
+      return out;
+    }
+    let width = 'medium', style = 'none', color = 'currentColor';
+    for (const token of splitWhitespaceTopLevel(s)) {
+      if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(token)) style = token;
+      else if (/^(thin|medium|thick)$/i.test(token) || parseLengthValue(token)) width = token;
+      else color = token;
+    }
+    for (const logicalEdge of edges) {
+      out.push([`border-${axis}-${logicalEdge}-width`, width]);
+      out.push([`border-${axis}-${logicalEdge}-style`, style]);
+      out.push([`border-${axis}-${logicalEdge}-color`, color]);
+    }
+    return out;
+  }
   switch (prop) {
     case 'margin': {
       const parts = expandBoxValues(s);
@@ -114,15 +179,13 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'border': {
-      const comp = s.split(/\s+(?=(?:none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|thin|medium|thick|#[0-9a-f]+|rgb|rgba|hsl|hsla|[a-z]+$))/i);
       let width = 'medium', style = 'none', color = 'currentColor';
-      const toks = s.split(/\s+/);
+      const toks = splitWhitespaceTopLevel(s);
       for (const t of toks) {
         if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) style = t;
-        else if (/^(thin|medium|thick)$/i.test(t) || /^[\d.]+(px|em|rem)$/.test(t)) width = t;
+        else if (/^(thin|medium|thick)$/i.test(t) || /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)(?:px|em|rem))$/i.test(t)) width = t;
         else if (/^#|^rgb|^hsl/i.test(t) || /^[a-z]+$/i.test(t)) color = t;
       }
-      if (comp.length === 0) { style = 'none'; }
       for (const side of BOX_SIDES) {
         out.push([`border-${side}-width`, width]);
         out.push([`border-${side}-style`, style]);
@@ -138,11 +201,11 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     }
     case 'border-top': case 'border-right': case 'border-bottom': case 'border-left': {
       const side = prop.split('-')[1];
-      const toks = s.split(/\s+/);
+      const toks = splitWhitespaceTopLevel(s);
       let width = 'medium', style = 'none', color = 'currentColor';
       for (const t of toks) {
         if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) style = t;
-        else if (/^(thin|medium|thick)$/i.test(t) || /^[\d.]+(px|em|rem)$/.test(t)) width = t;
+        else if (/^(thin|medium|thick)$/i.test(t) || /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)(?:px|em|rem))$/i.test(t)) width = t;
         else color = t;
       }
       out.push([`border-${side}-width`, width]);
@@ -151,17 +214,26 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'border-radius': {
-      const parts = s.split('/');
-      const radii = expandBoxValues(parts[0]);
+      const parts = splitTopLevel(s, '/');
+      const horizontal = expandBoxValues(parts[0] ?? '0px');
+      const vertical = parts[1] ? expandBoxValues(parts[1]) : horizontal;
       const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
-      corners.forEach((c, i) => out.push([`border-${c}-radius`, radii[i]]));
-      // Vertical (elipses) no soportado por separado — aproximar
+      corners.forEach((c, i) => {
+        const value = horizontal[i] === vertical[i] ? horizontal[i] : `${horizontal[i]} ${vertical[i]}`;
+        out.push([`border-${c}-radius`, value]);
+      });
       break;
     }
     case 'overflow': {
       const parts = s.split(/\s+/);
       out.push(['overflow-x', parts[0]]);
       out.push(['overflow-y', parts[1] ?? parts[0]]);
+      break;
+    }
+    case 'overscroll-behavior': {
+      const parts = splitWhitespaceTopLevel(s);
+      out.push(['overscroll-behavior-x', parts[0] ?? 'auto']);
+      out.push(['overscroll-behavior-y', parts[1] ?? parts[0] ?? 'auto']);
       break;
     }
     case 'gap': {
@@ -216,16 +288,21 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'text-decoration': {
-      const toks = s.split(/\s+/);
-      let line = 'none', color = 'currentColor', styleT = 'solid';
+      const toks = splitCssWhitespaceTopLevel(s);
+      const lines: string[] = [];
+      let color = 'currentColor', styleT = 'solid', thickness = 'auto';
       for (const t of toks) {
-        if (/^(none|underline|overline|line-through)$/.test(t)) line = t;
-        else if (/^(solid|double|dotted|dashed|wavy)$/.test(t)) styleT = t;
+        if (/^(none|underline|overline|line-through)$/.test(t)) {
+          if (t === 'none') lines.splice(0, lines.length, 'none');
+          else if (!lines.includes('none') && !lines.includes(t)) lines.push(t);
+        } else if (/^(solid|double|dotted|dashed|wavy)$/.test(t)) styleT = t;
+        else if (/^(auto|from-font)$/.test(t) || parseLengthValue(t)?.type === 'length' || parseLengthValue(t)?.type === 'percent' || parseLengthValue(t)?.type === 'calc') thickness = t;
         else color = t;
       }
-      out.push(['text-decoration-line', line]);
+      out.push(['text-decoration-line', lines.filter(line => line !== 'none').join(' ') || 'none']);
       out.push(['text-decoration-color', color]);
       out.push(['text-decoration-style', styleT]);
+      out.push(['text-decoration-thickness', thickness]);
       break;
     }
     case 'font': {
@@ -265,6 +342,9 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const repeats: string[] = [];
       const positions: string[] = [];
       const sizes: string[] = [];
+      const attachments: string[] = [];
+      const origins: string[] = [];
+      const clips: string[] = [];
       let color = 'rgba(0, 0, 0, 0)';
       for (let li = 0; li < layers.length; li++) {
         const layer = layers[li];
@@ -278,17 +358,26 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
         let position = '0% 0%';
         let size = 'auto';
         let repeat = 'repeat';
+        let attachment = 'scroll';
+        const visualBoxes: string[] = [];
         let foundSize = false;
-        const restToks = rest.split(/\s+/).filter(Boolean);
+        const restToks = splitWhitespaceTopLevel(rest.replace(/\s*\/\s*/g, ' / '));
         for (const t of restToks) {
           if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
+          else if (/^(scroll|fixed|local)$/.test(t)) attachment = t;
+          else if (/^(border|padding|content)-box$/.test(t)) visualBoxes.push(t);
           else if (t === '/') { foundSize = true; }
           else if (/^(cover|contain)$/.test(t) || (foundSize && /^auto$/.test(t))) { size = t; foundSize = true; }
-          else if (foundSize && /^[\d.]+(px|%|em|rem|vw|vh)$|^auto$/.test(t)) { size = size === 'auto' ? t : size + ' ' + t; }
-          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^[\d.]+(px|%|em|rem|vw|vh)$/.test(t)) {
+          else if (foundSize && (/^[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)$/.test(t) || /^calc\(/.test(t) || /^auto$/.test(t))) { size = size === 'auto' ? t : size + ' ' + t; }
+          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^-?[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)?$/.test(t) || /^calc\(/.test(t)) {
             position = position === '0% 0%' ? t : position + ' ' + t;
           } else if (isLast && isColorToken(t)) { color = t; }
         }
+        const origin = visualBoxes[0] ? visualBoxes[0].replace('-box', '') + '-box' : 'padding-box';
+        const clip = visualBoxes[1] ? visualBoxes[1] : visualBoxes[0] ?? 'border-box';
+        origins.push(origin);
+        clips.push(clip);
+        attachments.push(attachment);
         repeats.push(repeat);
         positions.push(position);
         sizes.push(size);
@@ -298,7 +387,9 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       out.push(['background-repeat', repeats.join(', ')]);
       out.push(['background-position', positions.join(', ')]);
       out.push(['background-size', sizes.join(', ')]);
-      // background-attachment/origin/clip: se ignoran (no pintadas aún)
+      out.push(['background-attachment', attachments.join(', ')]);
+      out.push(['background-origin', origins.join(', ')]);
+      out.push(['background-clip', clips.join(', ')]);
       break;
     }
     case 'transition': {
@@ -334,11 +425,13 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'outline': {
-      const toks = s.split(/\s+/);
+      const toks = splitCssWhitespaceTopLevel(s);
       let width = 'medium', styleO = 'none', colorO = 'invert';
       for (const t of toks) {
-        if (/^(none|solid|dotted|dashed|double|auto)$/.test(t)) styleO = t;
-        else if (/^(thin|medium|thick)$/.test(t) || /^[\d.]+px$/.test(t)) width = t;
+        const length = parseLengthValue(t);
+        if (/^(none|solid|dotted|dashed|double|auto|groove|ridge|inset|outset)$/.test(t)) styleO = t;
+        else if (/^(thin|medium|thick)$/.test(t) || length &&
+          (length.type === 'length' || length.type === 'calc' || length.type === 'number' && length.num === 0)) width = t;
         else colorO = t;
       }
       out.push(['outline-style', styleO], ['outline-width', width], ['outline-color', colorO]);
@@ -356,38 +449,38 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     }
     case 'margin-inline': {
       const parts = s.split(/\s+/);
-      out.push(['margin-left', parts[0] ?? 'auto']);
-      out.push(['margin-right', parts[1] ?? parts[0] ?? 'auto']);
+      out.push(['margin-inline-start', parts[0] ?? 'auto']);
+      out.push(['margin-inline-end', parts[1] ?? parts[0] ?? 'auto']);
       break;
     }
     case 'margin-block': {
       const parts = s.split(/\s+/);
-      out.push(['margin-top', parts[0] ?? 'auto']);
-      out.push(['margin-bottom', parts[1] ?? parts[0] ?? 'auto']);
+      out.push(['margin-block-start', parts[0] ?? 'auto']);
+      out.push(['margin-block-end', parts[1] ?? parts[0] ?? 'auto']);
       break;
     }
     case 'padding-inline': {
       const parts = s.split(/\s+/);
-      out.push(['padding-left', parts[0] ?? '0px']);
-      out.push(['padding-right', parts[1] ?? parts[0] ?? '0px']);
+      out.push(['padding-inline-start', parts[0] ?? '0px']);
+      out.push(['padding-inline-end', parts[1] ?? parts[0] ?? '0px']);
       break;
     }
     case 'padding-block': {
       const parts = s.split(/\s+/);
-      out.push(['padding-top', parts[0] ?? '0px']);
-      out.push(['padding-bottom', parts[1] ?? parts[0] ?? '0px']);
+      out.push(['padding-block-start', parts[0] ?? '0px']);
+      out.push(['padding-block-end', parts[1] ?? parts[0] ?? '0px']);
       break;
     }
     case 'inset-inline': {
       const parts = s.split(/\s+/);
-      out.push(['left', parts[0] ?? 'auto']);
-      out.push(['right', parts[1] ?? parts[0] ?? 'auto']);
+      out.push(['inset-inline-start', parts[0] ?? 'auto']);
+      out.push(['inset-inline-end', parts[1] ?? parts[0] ?? 'auto']);
       break;
     }
     case 'inset-block': {
       const parts = s.split(/\s+/);
-      out.push(['top', parts[0] ?? 'auto']);
-      out.push(['bottom', parts[1] ?? parts[0] ?? 'auto']);
+      out.push(['inset-block-start', parts[0] ?? 'auto']);
+      out.push(['inset-block-end', parts[1] ?? parts[0] ?? 'auto']);
       break;
     }
     case 'grid-area': {
@@ -411,10 +504,134 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       out.push(['grid-column-end', parts[1] ?? parts[0] ?? 'auto']);
       break;
     }
+    case 'container': {
+      const [rawName, rawType] = s.split('/').map(part => part.trim());
+      out.push(['container-name', rawName || 'none']);
+      out.push(['container-type', rawType || 'normal']);
+      break;
+    }
+    case 'contain-intrinsic-size': {
+      const tokens = splitCssWhitespaceTopLevel(s);
+      const sizes: string[] = [];
+      for (let i = 0; i < tokens.length;) {
+        if (tokens[i].toLowerCase() === 'auto' && tokens[i + 1]) {
+          sizes.push(`${tokens[i]} ${tokens[i + 1]}`);
+          i += 2;
+        } else {
+          sizes.push(tokens[i++]);
+        }
+      }
+      if (sizes.length === 1 || sizes.length === 2) {
+        out.push(['contain-intrinsic-width', sizes[0]], ['contain-intrinsic-height', sizes[1] ?? sizes[0]]);
+      }
+      break;
+    }
     default:
       out.push([prop, value]);
   }
   return out;
+}
+
+const CSS_WIDE_KEYWORDS = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
+
+/** Expand CSS-wide keywords before parsing shorthand-specific grammar. */
+function physicalSideForLogical(axis: string, edge: string, direction: string): string {
+  if (axis === 'block') return edge === 'start' ? 'top' : 'bottom';
+  if (direction === 'rtl') return edge === 'start' ? 'right' : 'left';
+  return edge === 'start' ? 'left' : 'right';
+}
+
+function physicalPropertyForLogical(prop: string, direction: string): string | null {
+  let match = prop.match(/^(margin|padding|inset)-(block|inline)-(start|end)$/);
+  if (match) {
+    const side = physicalSideForLogical(match[2], match[3], direction);
+    return match[1] === 'inset' ? side : `${match[1]}-${side}`;
+  }
+  match = prop.match(/^border-(block|inline)-(start|end)-(width|style|color)$/);
+  if (match) return `border-${physicalSideForLogical(match[1], match[2], direction)}-${match[3]}`;
+  match = prop.match(/^border-(start|end)-(start|end)-radius$/);
+  if (match) {
+    const blockSide = match[1] === 'start' ? 'top' : 'bottom';
+    const inlineSide = physicalSideForLogical('inline', match[2], direction);
+    const horizontal = inlineSide === 'left' || inlineSide === 'right' ? inlineSide : 'left';
+    return `border-${blockSide}-${horizontal}-radius`;
+  }
+  return null;
+}
+
+function mapLogicalDeclaration(prop: string, value: string, direction: string): Array<[string, string]> {
+  const physical = physicalPropertyForLogical(prop, direction);
+  return physical ? [[prop, value], [physical, value]] : [[prop, value]];
+}
+
+function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): Array<[string, string]> {
+  const keyword = value.trim().toLowerCase();
+  if (!CSS_WIDE_KEYWORDS.has(keyword)) {
+    return expandShorthandCached(prop, value).flatMap(([longhand, longhandValue]) =>
+      mapLogicalDeclaration(longhand, longhandValue, direction));
+  }
+  if (!isShorthand(prop)) return mapLogicalDeclaration(prop, keyword, direction);
+  if (prop === 'all') {
+    return Object.keys(INITIAL_VALUES)
+      .filter(longhand => longhand !== 'direction' && longhand !== 'unicode-bidi')
+      .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, direction));
+  }
+  const longhands: Record<string, string[]> = {
+    margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+    padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
+    inset: ['top', 'right', 'bottom', 'left'],
+    border: BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+    'border-width': BOX_SIDES.map(side => `border-${side}-width`),
+    'border-style': BOX_SIDES.map(side => `border-${side}-style`),
+    'border-color': BOX_SIDES.map(side => `border-${side}-color`),
+    'border-top': ['border-top-width', 'border-top-style', 'border-top-color'],
+    'border-right': ['border-right-width', 'border-right-style', 'border-right-color'],
+    'border-bottom': ['border-bottom-width', 'border-bottom-style', 'border-bottom-color'],
+    'border-left': ['border-left-width', 'border-left-style', 'border-left-color'],
+    'border-block': ['border-block-start-width', 'border-block-start-style', 'border-block-start-color', 'border-block-end-width', 'border-block-end-style', 'border-block-end-color'],
+    'border-inline': ['border-inline-start-width', 'border-inline-start-style', 'border-inline-start-color', 'border-inline-end-width', 'border-inline-end-style', 'border-inline-end-color'],
+    'border-block-start': ['border-block-start-width', 'border-block-start-style', 'border-block-start-color'],
+    'border-block-end': ['border-block-end-width', 'border-block-end-style', 'border-block-end-color'],
+    'border-inline-start': ['border-inline-start-width', 'border-inline-start-style', 'border-inline-start-color'],
+    'border-inline-end': ['border-inline-end-width', 'border-inline-end-style', 'border-inline-end-color'],
+    'border-block-width': ['border-block-start-width', 'border-block-end-width'],
+    'border-block-style': ['border-block-start-style', 'border-block-end-style'],
+    'border-block-color': ['border-block-start-color', 'border-block-end-color'],
+    'border-inline-width': ['border-inline-start-width', 'border-inline-end-width'],
+    'border-inline-style': ['border-inline-start-style', 'border-inline-end-style'],
+    'border-inline-color': ['border-inline-start-color', 'border-inline-end-color'],
+    'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
+    overflow: ['overflow-x', 'overflow-y'],
+    'overscroll-behavior': ['overscroll-behavior-x', 'overscroll-behavior-y'],
+    gap: ['row-gap', 'column-gap'],
+    flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
+    'flex-flow': ['flex-direction', 'flex-wrap'],
+    'place-items': ['align-items', 'justify-items'],
+    'place-content': ['align-content', 'justify-content'],
+    'place-self': ['align-self', 'justify-self'],
+    'text-decoration': ['text-decoration-line', 'text-decoration-color', 'text-decoration-style', 'text-decoration-thickness'],
+    font: ['font-style', 'font-weight', 'font-size', 'line-height', 'font-family'],
+    background: ['background-color', 'background-image', 'background-repeat', 'background-position', 'background-size', 'background-attachment', 'background-origin', 'background-clip'],
+    transition: ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay'],
+    animation: ['animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode'],
+    outline: ['outline-style', 'outline-width', 'outline-color'],
+    'list-style': ['list-style-type', 'list-style-position'],
+    'grid-area': ['grid-row-start', 'grid-column-start', 'grid-row-end', 'grid-column-end'],
+    'grid-row': ['grid-row-start', 'grid-row-end'],
+    'grid-column': ['grid-column-start', 'grid-column-end'],
+    'margin-block': ['margin-block-start', 'margin-block-end'],
+    'margin-inline': ['margin-inline-start', 'margin-inline-end'],
+    'padding-block': ['padding-block-start', 'padding-block-end'],
+    'padding-inline': ['padding-inline-start', 'padding-inline-end'],
+    'inset-block': ['inset-block-start', 'inset-block-end'],
+    'inset-inline': ['inset-inline-start', 'inset-inline-end'],
+    container: ['container-name', 'container-type'],
+    'contain-intrinsic-size': ['contain-intrinsic-width', 'contain-intrinsic-height'],
+  };
+  const properties = longhands[prop];
+  const expanded = properties ? properties.map(longhand => [longhand, keyword] as [string, string])
+    : expandShorthandCached(prop, value);
+  return expanded.flatMap(([longhand, longhandValue]) => mapLogicalDeclaration(longhand, longhandValue, direction));
 }
 
 function isTimingFunction(t: string): boolean {
@@ -428,7 +645,7 @@ function isColorToken(t: string): boolean {
 
 /** top right bottom left → 1-4 valores CSS */
 function expandBoxValues(s: string): [string, string, string, string] {
-  const parts = s.split(/\s+/);
+  const parts = splitWhitespaceTopLevel(s);
   switch (parts.length) {
     case 1: return [parts[0], parts[0], parts[0], parts[0]];
     case 2: return [parts[0], parts[1], parts[0], parts[1]];
@@ -445,6 +662,8 @@ export class ComputedStyle {
   longhands: Map<string, string>;
   customProps: Map<string, string>;
   element: Element;
+  containerType: string;
+  queryContainerSizes: QueryContainerSizes | null = null;
   _parsed: Map<string, any> = new Map();
   _rulesUsed: Array<{ rule: StyleRule; declarations: Array<[string, string]>; pseudo: string | null }> = [];
   _source: 'normal' = 'normal';
@@ -455,10 +674,29 @@ export class ComputedStyle {
     this.element = el;
     this.longhands = longhands;
     this.customProps = customProps;
+    this.containerType = (longhands.get('container-type') ?? 'normal').toLowerCase();
   }
 
   get(prop: string): string {
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';
+  }
+  /** Used border width after Chromium's CSS-pixel quantization. */
+  borderWidthPx(side: 'top' | 'right' | 'bottom' | 'left'): number {
+    const style = this.get(`border-${side}-style`);
+    if (style === 'none' || style === 'hidden') return 0;
+    const raw = this.get(`border-${side}-width`).trim();
+    const keyword = raw.toLowerCase();
+    const keywordWidth = keyword === 'thin' ? 1 : keyword === 'medium' ? 3 : keyword === 'thick' ? 5 : null;
+    let width = keywordWidth;
+    if (width === null) {
+      const len = parseLengthValue(raw);
+      if (!len) return 0;
+      width = resolveLength(len, {
+        fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+        viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+      }) ?? 0;
+    }
+    return width > 0 ? Math.max(1, Math.floor(width + 1e-7)) : 0;
   }
   has(prop: string): boolean {
     return this.longhands.has(prop);
@@ -495,6 +733,7 @@ export class ComputedStyle {
         const ctx: ResolveContext = {
           fontSize: this.parentFontSize, rootFontSize: this.rootFontSizeRef ?? 16,
           viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+          ...queryContainerResolveContext(this.queryContainerSizes),
         };
         const px = resolveLength(fs, ctx);
         return px ?? 16;
@@ -531,6 +770,7 @@ export class ComputedStyle {
           fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
           viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
           containerH: this.fontSizePx,
+          ...queryContainerResolveContext(this.queryContainerSizes),
         });
         if (px !== null) return px;
       }
@@ -542,7 +782,14 @@ export class ComputedStyle {
     if (ls === 'normal') return null;
     const len = parseLengthValue(ls);
     if (!len) return null;
-    return resolveLength(len, { fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16, viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800 }) ?? null;
+    return resolveLength(len, { fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16, viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800, ...queryContainerResolveContext(this.queryContainerSizes) }) ?? null;
+  }
+  get wordSpacingPx(): number {
+    const ws = this.get('word-spacing');
+    if (ws === 'normal') return 0;
+    const len = parseLengthValue(ws);
+    if (!len) return 0;
+    return resolveLength(len, { fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16, viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800, ...queryContainerResolveContext(this.queryContainerSizes) }) ?? 0;
   }
   get whiteSpace(): string { return this.get('white-space'); }
   get textTransform(): string { return this.get('text-transform'); }
@@ -556,7 +803,9 @@ export class ComputedStyle {
     if (this.position !== 'static' && this.zIndex !== 'auto') return true;
     if (this.opacity < 1) return true;
     if (this.get('transform') !== 'none' && this.get('transform') !== '') return true;
+    if (this.get('filter') !== 'none' && this.get('filter') !== '') return true;
     if (this.get('isolation') === 'isolate') return true;
+    if (!['normal', ''].includes(this.containerType)) return true;
     return false;
   }
   get isPositioned(): boolean {
@@ -564,7 +813,18 @@ export class ComputedStyle {
     return p === 'relative' || p === 'absolute' || p === 'fixed' || p === 'sticky';
   }
   get transformMatrix(): Matrix2D {
-    return this._cache('transform', () => parseTransform(this.get('transform')) ?? { ...IDENTITY });
+    return this._cache('transform', () => {
+      const context: ResolveContext = {
+        fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+        viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+        ...queryContainerResolveContext(this.queryContainerSizes),
+      };
+      const matrix = parseTransform(this.get('transform'), 0, 0, (raw, axis) => {
+        const node = parseLengthValue(raw);
+        return node?.type === 'length' ? resolveLength(node, context, axis) : null;
+      });
+      return matrix ?? { ...IDENTITY };
+    });
   }
 
   /** background-image → lista de gradientes/urls */
@@ -605,26 +865,47 @@ export class ComputedStyle {
       return splitTopLevelSafe(raw).map(s => s.trim());
     });
   }
+  get backgroundAttachmentList(): string[] {
+    return this._cache('bg-attachments', () => {
+      const raw = this.get('background-attachment');
+      if (!raw || raw === 'scroll') return [];
+      return splitTopLevelSafe(raw).map(value => value.trim());
+    });
+  }
 
   get boxShadowList(): Array<{ x: number; y: number; blur: number; spread: number; color: Color; inset: boolean }> {
     return this._cache('box-shadow', () => {
       const raw = this.get('box-shadow');
       if (!raw || raw === 'none') return [];
       const out: any[] = [];
+      const context: ResolveContext = {
+        fontSize: this.fontSizePx,
+        rootFontSize: this.rootFontSizeRef ?? 16,
+        viewportW: this.viewportRef?.width ?? 1280,
+        viewportH: this.viewportRef?.height ?? 800,
+        ...queryContainerResolveContext(this.queryContainerSizes),
+      };
+      const currentColor = parseColor(this.get('color')) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         const inset = /(^|\s)inset(\s|$)/.test(shadowStr);
-        const colorMatch = shadowStr.match(/(#[0-9a-fA-F]+|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]+)/g);
-        let color = parseColor('rgba(0,0,0,0.5)')!;
-        let rest = shadowStr.replace(/(#[0-9a-fA-F]+|rgba?\([^)]*\)|hsla?\([^)]*\))/g, '').replace(/inset/g, '').trim();
-        for (const cm of colorMatch ?? []) {
-          const c = parseColor(cm);
-          if (c) { color = c; break; }
+        let color = currentColor;
+        const lengths: number[] = [];
+        let valid = true;
+        for (const token of splitWhitespaceTopLevel(shadowStr)) {
+          if (token.toLowerCase() === 'inset') continue;
+          const parsedColor = parseColor(token);
+          if (parsedColor) {
+            color = parsedColor.kind === 'currentColor' ? currentColor : parsedColor;
+            continue;
+          }
+          const node = parseLengthValue(token);
+          if (!node) { valid = false; break; }
+          const px = resolveLength(node, context);
+          if (px === null) { valid = false; break; }
+          lengths.push(px);
         }
-        const nums = rest.split(/\s+/).filter(t => /^[-\d.]+(px|em|rem)?$/.test(t)).map(t => parseFloat(t));
-        out.push({
-          x: nums[0] ?? 0, y: nums[1] ?? 0, blur: Math.max(0, nums[2] ?? 0),
-          spread: nums[3] ?? 0, color, inset,
-        });
+        if (!valid || lengths.length < 2 || lengths.length > 4 || (lengths[2] ?? 0) < 0) continue;
+        out.push({ x: lengths[0], y: lengths[1], blur: lengths[2] ?? 0, spread: lengths[3] ?? 0, color, inset });
       }
       return out;
     });
@@ -635,16 +916,31 @@ export class ComputedStyle {
       const raw = this.get('text-shadow');
       if (!raw || raw === 'none') return [];
       const out: any[] = [];
+      const context: ResolveContext = {
+        fontSize: this.fontSizePx,
+        rootFontSize: this.rootFontSizeRef ?? 16,
+        viewportW: this.viewportRef?.width ?? 1280,
+        viewportH: this.viewportRef?.height ?? 800,
+        ...queryContainerResolveContext(this.queryContainerSizes),
+      };
+      const currentColor = parseColor(this.get('color')) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
-        const colorMatch = shadowStr.match(/(#[0-9a-fA-F]+|rgba?\([^)]*\)|hsla?\([^)]*\))/);
-        let color = parseColor('rgba(0,0,0,0.5)')!;
-        if (colorMatch) {
-          const c = parseColor(colorMatch[1]);
-          if (c) color = c;
+        let color = currentColor;
+        const lengths: number[] = [];
+        for (const token of splitWhitespaceTopLevel(shadowStr)) {
+          const parsedColor = parseColor(token);
+          if (parsedColor) {
+            color = parsedColor.kind === 'currentColor' ? currentColor : parsedColor;
+            continue;
+          }
+          const node = parseLengthValue(token);
+          if (!node) { lengths.length = 0; break; }
+          const px = resolveLength(node, context);
+          if (px === null) { lengths.length = 0; break; }
+          lengths.push(px);
         }
-        const rest = shadowStr.replace(/(#[0-9a-fA-F]+|rgba?\([^)]*\)|hsla?\([^)]*\))/g, '').trim();
-        const nums = rest.split(/\s+/).filter(t => /^[-\d.]+(px|em|rem)?$/.test(t)).map(t => parseFloat(t));
-        out.push({ x: nums[0] ?? 0, y: nums[1] ?? 0, blur: Math.max(0, nums[2] ?? 0), color });
+        if (lengths.length < 2 || lengths.length > 3 || lengths[2] < 0) continue;
+        out.push({ x: lengths[0], y: lengths[1], blur: lengths[2] ?? 0, color });
       }
       return out;
     });
@@ -662,6 +958,14 @@ export class ComputedStyle {
   }
 }
 
+function queryContainerResolveContext(sizes: QueryContainerSizes | null): Pick<ResolveContext,
+  'queryContainerW' | 'queryContainerH' | 'queryContainerI' | 'queryContainerB'> {
+  return sizes ? {
+    queryContainerW: sizes.width, queryContainerH: sizes.height,
+    queryContainerI: sizes.inline, queryContainerB: sizes.block,
+  } : {};
+}
+
 function splitTopLevelSafe(text: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -676,6 +980,35 @@ function splitTopLevelSafe(text: string): string[] {
   return out;
 }
 
+/** Divide tokens separados por espacios sin partir funciones CSS ni cadenas. */
+function splitWhitespaceTopLevel(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let escaped = false;
+  let buf = '';
+  const flush = () => {
+    if (buf.trim()) out.push(buf.trim());
+    buf = '';
+  };
+  for (const ch of text) {
+    if (quote) {
+      buf += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (/\s/.test(ch) && depth === 0) { flush(); continue; }
+    buf += ch;
+  }
+  flush();
+  return out;
+}
+
 function splitImageList(raw: string): string[] {
   return splitTopLevelSafe(raw);
 }
@@ -686,10 +1019,45 @@ function splitImageList(raw: string): string[] {
 export class StyleEngine {
   ctx: StyleContext;
   private uaSheet: StyleSheet;
+  private layerRanks = new Map<string, number>();
+  private registeredProperties = new Map<string, PropertyRule>();
+  private scriptRegisteredProperties = new Map<string, PropertyRule>();
+  private registrationVersion = 0;
 
   constructor(ctx: StyleContext) {
     this.ctx = ctx;
     this.uaSheet = ctx.uaSheet;
+  }
+
+  private logicalDirection(
+    declarations: CollectedDecl[], parentStyle: ComputedStyle | null, customProps: Map<string, string>,
+  ): string {
+    const inheritedDirection = parentStyle?.get('direction') || 'ltr';
+    const candidates: CascadeCandidate[] = [];
+    for (const declaration of declarations) {
+      if (declaration.prop !== 'direction') continue;
+      candidates.push({
+        value: this.resolveVars(declaration.value, customProps, new Set()).trim().toLowerCase(),
+        important: declaration.important, origin: declaration.origin,
+        spec: declaration.specificity, order: declaration.order,
+        inlineOrder: declaration.inlineOrder, layerIndex: declaration.layerIndex,
+        scopeProximity: declaration.scopeProximity,
+      });
+    }
+    const selected = selectCascadeCandidate(candidates);
+    if (!selected) return inheritedDirection;
+    if (selected.value === 'ltr' || selected.value === 'rtl') return selected.value;
+    if (selected.value === 'initial') return 'ltr';
+    return inheritedDirection;
+  }
+
+  registerCustomProperty(rule: PropertyRule): boolean {
+    this.ruleIndex();
+    if (this.registeredProperties.has(rule.name)) return false;
+    this.scriptRegisteredProperties.set(rule.name, rule);
+    this.registrationVersion++;
+    this.ruleIndexCache = null;
+    return true;
   }
 
   /**
@@ -702,19 +1070,12 @@ export class StyleEngine {
     // 1. Recopilar declaraciones
     const decls = this.collectDeclarations(el, pseudo);
     // 2. Separar custom properties
-    const customProps = new Map<string, string>(parentStyle?.customProps ?? []);
+    const customProps = this.computeCustomProperties(decls, parentStyle?.customProps ?? new Map());
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
-      if (d.prop.startsWith('--')) {
-        customProps.set(d.prop, d.value);
-      } else {
-        normalDecls.push(d);
-      }
+      if (!d.prop.startsWith('--')) normalDecls.push(d);
     }
-    // Resolver var() dentro de custom props (una pasada, sin recursión profunda)
-    for (const [k, v] of [...customProps.entries()]) {
-      customProps.set(k, this.resolveVars(v, customProps, new Set()));
-    }
+    const logicalDirection = this.logicalDirection(normalDecls, parentStyle, customProps);
     // 3. Cascada por propiedad
     const winner = new Map<string, CollectedDecl>();
     for (const d of normalDecls) {
@@ -728,12 +1089,35 @@ export class StyleEngine {
     const parentFontSize = parentStyle?.fontSizePx ?? 16;
     const parentWeight = parentStyle?.fontWeight ?? 400;
     // font-size del elemento
-    const fsDecl = winner.get('font-size');
+    const expandedCandidates = new Map<string, CascadeCandidate[]>();
+    let usesContainerUnits = false;
+    for (const d of normalDecls) {
+      const value = this.resolveVars(d.value, customProps, new Set());
+      if (!usesContainerUnits) usesContainerUnits = containsContainerQueryUnit(value);
+      const base: CascadeCandidate = {
+        value: '', important: d.important, origin: d.origin,
+        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        scopeProximity: d.scopeProximity,
+      };
+      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalDirection)) {
+        const candidates = expandedCandidates.get(longhand) ?? [];
+        candidates.push({ ...base, value: longhandValue });
+        expandedCandidates.set(longhand, candidates);
+      }
+    }
+
+    const querySizes = usesContainerUnits ? this.ctx.queryContainerSizes?.(el) ?? null : null;
+
+    const fsDecl = selectCascadeCandidate(expandedCandidates.get('font-size') ?? []);
     let fontSizePx: number;
     if (!fsDecl) {
       fontSizePx = parentFontSize;
+    } else if (fsDecl.value === 'initial') {
+      fontSizePx = this.resolveFontSize(INITIAL_VALUES['font-size'] ?? '16px', parentFontSize, rootFs, viewport, querySizes);
+    } else if (fsDecl.value === 'inherit' || fsDecl.value === 'unset') {
+      fontSizePx = parentFontSize;
     } else {
-      fontSizePx = this.resolveFontSize(fsDecl.value, parentFontSize, rootFs, viewport);
+      fontSizePx = this.resolveFontSize(fsDecl.value, parentFontSize, rootFs, viewport, querySizes);
     }
     // 4b. Resolver el resto
     const selfCs = new ComputedStyle(el, computed, customProps);
@@ -741,11 +1125,13 @@ export class StyleEngine {
     selfCs.parentWeight = parentWeight;
     selfCs.viewportRef = viewport;
     selfCs.rootFontSizeRef = rootFs;
+    selfCs.queryContainerSizes = querySizes;
 
     const resolveCtx: ResolveContext = {
       fontSize: fontSizePx, rootFontSize: rootFs,
       viewportW: viewport.width, viewportH: viewport.height,
       containerW: 0, containerH: 0,
+      ...queryContainerResolveContext(querySizes),
     };
 
     // Herencia: empezar con props heredables del padre
@@ -757,37 +1143,12 @@ export class StyleEngine {
     }
     if (!computed.has('color')) computed.set('color', '#000000');
 
-    const varResolved = new Map<string, string>();
-    for (const [prop, d] of winner) {
-      const value = this.resolveVars(d.value, customProps, new Set());
-      varResolved.set(prop, value);
-    }
-    // Expansión de shorthands respetando la cascada. Una longhand declarada
-    // directamente compite con las que provienen de una shorthand y gana la de
-    // mayor prioridad (importancia, origen, especificidad y orden), no la que
-    // se expandió al final. Así `h1 { margin: 0 }` (reset) ya no pisa
-    // `.hero-title { margin-bottom: 1.1rem }`: antes se aplicaba el shorthand
-    // después y perdía el margen de la clase.
-    const expandedWinner = new Map<string, CascadeCandidate>();
-    for (const [prop, d] of winner) {
-      const base: CascadeCandidate = {
-        value: '', important: d.important, origin: d.origin,
-        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder,
-      };
-      if (isShorthand(prop)) {
-        for (const [lp, lv] of expandShorthandCached(prop, varResolved.get(prop) ?? d.value)) {
-          const cand = { ...base, value: lv };
-          const cur = expandedWinner.get(lp);
-          if (!cur || winsCascade(cand, cur)) expandedWinner.set(lp, cand);
-        }
-      } else {
-        const cand = { ...base, value: varResolved.get(prop) ?? d.value };
-        const cur = expandedWinner.get(prop);
-        if (!cur || winsCascade(cand, cur)) expandedWinner.set(prop, cand);
-      }
-    }
-
-    for (const [prop, item] of expandedWinner) {
+    // Resolve each longhand only after expanding every declaration. Keeping
+    // the full candidate stack is required for `revert` and `revert-layer` to
+    // expose the declaration from the previous origin or cascade layer.
+    for (const [prop, candidates] of expandedCandidates) {
+      const item = selectCascadeCandidate(candidates);
+      if (!item) continue;
       let value = item.value;
       if (value === 'inherit') {
         const parentVal = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '';
@@ -796,8 +1157,13 @@ export class StyleEngine {
         value = INITIAL_VALUES[prop] ?? '';
       } else if (value === 'unset') {
         value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
-      } else {
+      } else if (!CSS_WIDE_KEYWORDS.has(value)) {
         value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
+      } else {
+        // A rollback with no lower-origin/layer declaration behaves as if the
+        // property had no declaration here: inherited values stay inherited
+        // and non-inherited values retain their initial value.
+        continue;
       }
       if (value !== null && value !== undefined && value !== '') computed.set(prop, value);
     }
@@ -814,17 +1180,22 @@ export class StyleEngine {
     }
 
     selfCs.longhands = computed;
+    selfCs.containerType = (computed.get('container-type') ?? 'normal').toLowerCase();
     (selfCs as any)._winner = winner;
     return selfCs;
   }
 
   /** Resuelve font-size con unidades relativas. */
-  private resolveFontSize(value: string, parentPx: number, rootPx: number, viewport: { width: number; height: number }): number {
+  private resolveFontSize(
+    value: string, parentPx: number, rootPx: number,
+    viewport: { width: number; height: number }, querySizes: QueryContainerSizes | null = null,
+  ): number {
     const s = value.trim();
     if (/^[\d.]+(px)?$/.test(s)) return parseFloat(s) || 16;
     const ctx: ResolveContext = {
       fontSize: parentPx, rootFontSize: rootPx, viewportW: viewport.width, viewportH: viewport.height,
       containerW: parentPx, containerH: parentPx,
+      ...queryContainerResolveContext(querySizes),
     };
     // keywords
     switch (s) {
@@ -835,7 +1206,10 @@ export class StyleEngine {
       case 'large': return parentPx * 1.2;
       case 'x-large': return parentPx * 1.5;
       case 'xx-large': return parentPx * 2;
-      case 'smaller': return parentPx * 0.85;
+      // The standard keyword step from `medium` (16px) to `small` (13.333px)
+      // is 5/6. A fixed 0.85 multiplier made nested <sup>/<sub> text measurably
+      // larger than Chromium and changed both line breaks and table row height.
+      case 'smaller': return parentPx * (5 / 6);
       case 'larger': return parentPx * 1.2;
     }
     const node = parseLengthValue(s);
@@ -887,6 +1261,17 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
+    // A length-valued line-height inherits its computed length. Leaving `em`
+    // (or %) unevaluated here makes a larger-font descendant resolve it again
+    // against its own font size, even though CSS inherits the parent's used
+    // line-height length. Unitless numbers remain unitless and scale per child.
+    if (prop === 'line-height' && value !== 'normal' && !/^[+-]?(?:\d*\.\d+|\d+\.?\d*)$/.test(value.trim())) {
+      const node = parseLengthValue(value);
+      if (node) {
+        const px = resolveLength(node, { ...ctx, containerH: ctx.fontSize });
+        if (px !== null) return `${round2(px)}px`;
+      }
+    }
     // Colores
     if (prop.endsWith('color') || prop === 'color' || prop === 'outline-color' || prop === 'text-decoration-color' || prop === 'caret-color') {
       if (value === 'currentColor') return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
@@ -945,17 +1330,73 @@ export class StyleEngine {
     key: string;
     byKey: Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>;
   } | null = null;
+  private sheetIds = new WeakMap<StyleSheet, number>();
+  private nextSheetId = 1;
+
+  private sheetId(sheet: StyleSheet): number {
+    let id = this.sheetIds.get(sheet);
+    if (!id) { id = this.nextSheetId++; this.sheetIds.set(sheet, id); }
+    return id;
+  }
 
   private ruleIndex() {
     const sheets = this.ctx.sheets;
-    const fingerprint = (s: StyleSheet) => `${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}`;
-    const key = fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
+    const fingerprint = (s: StyleSheet) => {
+      const registrations = s.rules.filter((rule): rule is PropertyRule =>
+        'type' in rule && rule.type === 'property').map(rule =>
+        `${rule.name}:${rule.syntax}:${rule.inherits}:${rule.initialValue ?? ''}`).join(',');
+      return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${registrations}`;
+    };
+    const key = `${this.registrationVersion}|` + fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
     const cached = this.ruleIndexCache;
     if (cached && cached.key === key) return cached.byKey;
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
+    this.registeredProperties.clear();
+    for (const sheet of sheets) {
+      for (const rule of sheet.rules) {
+        if ('type' in rule && rule.type === 'property' && !this.registeredProperties.has(rule.name)) {
+          if (rule.initialValue !== null &&
+              (/^(inherit|initial|unset|revert|revert-layer)$/i.test(rule.initialValue.trim()) ||
+               rule.syntax !== '*' && !isComputationallyIndependentInitialValue(rule.initialValue) ||
+               !propertySyntaxMatches(rule.syntax, rule.initialValue))) continue;
+          this.registeredProperties.set(rule.name, rule);
+        }
+      }
+    }
+    for (const [name, rule] of this.scriptRegisteredProperties) {
+      if (!this.registeredProperties.has(name)) this.registeredProperties.set(name, rule);
+    }
+    const children = new Map<string, string[]>();
+    for (const sheet of sheets) {
+      for (const name of sheet.layerOrder ?? []) {
+        const parts = name.split('.');
+        let parent = '';
+        for (let i = 0; i < parts.length; i++) {
+          const path = parts.slice(0, i + 1).join('.');
+          let list = children.get(parent);
+          if (!list) { list = []; children.set(parent, list); }
+          if (!list.includes(path)) list.push(path);
+          parent = path;
+        }
+      }
+    }
+    this.layerRanks.clear();
+    let nextLayerRank = 0;
+    const rankLayers = (parent: string) => {
+      for (const name of children.get(parent) ?? []) {
+        this.layerRanks.set(name, nextLayerRank++);
+        rankLayers(name);
+      }
+    };
+    rankLayers('');
+    let cascadeOrder = 0;
     const addSheet = (sheet: StyleSheet, origin: 'ua' | 'author') => {
       for (const rule of sheet.rules as StyleRule[]) {
         if (rule.selectorText === undefined) continue; // keyframes/fontface/import
+        rule.cascadeOrder = cascadeOrder++;
+        rule.layerOrder = origin === 'author' && rule.layerName !== null
+          ? (this.layerRanks.get(rule.layerName) ?? null)
+          : null;
         for (let i = 0; i < rule.selectors.length; i++) {
           const complex = rule.selectors[i];
           const last = complex.compounds[complex.compounds.length - 1];
@@ -1005,6 +1446,18 @@ export class StyleEngine {
     return out;
   }
 
+  /** Container conditions on selector candidates for this element. */
+  containerQueriesFor(el: Element): ContainerCondition[] {
+    const out: ContainerCondition[] = [];
+    const seen = new Set<StyleRule>();
+    for (const { rule } of this.candidatesFor(el)) {
+      if (!rule.container || seen.has(rule)) continue;
+      seen.add(rule);
+      out.push(rule.container);
+    }
+    return out;
+  }
+
   /** ¿Alguna regla del documento usa un selector de atributo [name]? */
   usesAttributeSelector(name: string): boolean {
     const byKey = this.ruleIndex();
@@ -1024,25 +1477,31 @@ export class StyleEngine {
    * resolvía herencia, shorthands y valores iniciales) en los elementos que no
    * pueden tenerlos, que en la práctica son casi todos.
    */
-  hasPseudoRules(el: Element, kind: 'before' | 'after'): boolean {
+  hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter'): boolean {
     for (const { rule, sel } of this.candidatesFor(el)) {
-      if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
       const complex = rule.selectors[sel];
       const last = complex.compounds[complex.compounds.length - 1];
       const pe = last?.simples.find(s => s.kind === 'pseudoElement');
       if (!pe) continue;
       if (pe.name !== kind) continue;
-      // Solo cuenta si la regla define `content`: sin él el pseudoelemento no
-      // existe. La regla universal `*::before { box-sizing }` hacía que TODOS
-      // los elementos pareciesen tener pseudo y se calculaba su estilo entero.
-      let hasContent = false;
-      for (const d of rule.declarations) {
-        if (d.prop !== 'content') continue;
-        const v = d.value.trim();
-        if (v !== 'none' && v !== 'normal' && v !== 'initial' && v !== 'unset') { hasContent = true; break; }
+      // before/after requieren content para generar caja. first-letter aplica
+      // directamente sobre el primer glifo y no admite content.
+      if (kind !== 'first-letter') {
+        let hasContent = false;
+        for (const d of rule.declarations) {
+          if (d.prop !== 'content') continue;
+          const v = d.value.trim();
+          if (v !== 'none' && v !== 'normal' && v !== 'initial' && v !== 'unset') { hasContent = true; break; }
+        }
+        if (!hasContent) continue;
       }
-      if (!hasContent) continue;
-      const res = matchForStyle(el, complex);
+      if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
+      if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
+      const scopes = rule.scopes;
+      const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
+      if (scopes?.length && !scope) continue;
+      const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
+      const res = matchForStyle(el, complex, scopeRoot, !!scopes?.length);
       if (res === kind) return true;
     }
     return false;
@@ -1054,7 +1513,22 @@ export class StyleEngine {
     // lo fija `origin` + `order`, no el recorrido).
     for (const { rule, sel, origin } of this.candidatesFor(el)) {
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
-      this.matchRule(el, rule, origin, out, sel, pseudo);
+      if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
+      const scopes = rule.scopes;
+      const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
+      if (scopes?.length && !scope) continue;
+      const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
+      this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
+        scope?.proximity ?? Number.MAX_SAFE_INTEGER);
+    }
+    // En modo quirks, Chromium conserva un margen inferior de 1em en form.
+    // El UA estándar deja ese margen en cero; mantenerlo contextual evita
+    // contaminar documentos modernos con el comportamiento heredado.
+    if (pseudo === null && el.tagName === 'form' && el.ownerDocument?.compatMode === 'BackCompat') {
+      out.push({
+        prop: 'margin-bottom', value: '1em', important: false, origin: 'ua',
+        specificity: [0, 0, 1], order: Number.MAX_SAFE_INTEGER, inlineOrder: 0, layerIndex: null, pseudo: null,
+      });
     }
     // Pistas de presentación del HTML (width/height en <img>, bgcolor, align…).
     // Van por debajo del CSS del autor, así una regla como `img { width: 100% }`
@@ -1064,7 +1538,7 @@ export class StyleEngine {
       for (const [prop, value] of (el as any)._presHints as Map<string, string>) {
         out.push({
           prop, value, important: false, origin: 'presentational',
-          specificity: [0, 0, 0], order: -1000 + hintOrder++, inlineOrder: 0, pseudo: null,
+          specificity: [0, 0, 0], order: -1000 + hintOrder++, inlineOrder: 0, layerIndex: null, pseudo: null,
         });
       }
     }
@@ -1074,29 +1548,84 @@ export class StyleEngine {
       for (const [prop, value] of (el.style as any).entries()) {
         out.push({
           prop, value: value.replace(/\s*!important\s*$/i, ''), important: /!\s*important\s*$/i.test(value),
-          origin: 'inline', specificity: [1, 0, 0], order: 0, inlineOrder: inlineOrder++, pseudo: null,
+          origin: 'inline', specificity: [1, 0, 0], order: 0, inlineOrder: inlineOrder++, layerIndex: null, pseudo: null,
         });
       }
     }
     return out;
   }
 
-  private matchRule(el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], selIndex: number, wantedPseudo: string | null) {
+  private computeCustomProperties(decls: CollectedDecl[], inherited: Map<string, string>): Map<string, string> {
+    const customProps = new Map(inherited);
+    for (const registration of this.registeredProperties.values()) {
+      if (!registration.inherits) customProps.delete(registration.name);
+      if (!customProps.has(registration.name) && registration.initialValue !== null &&
+          propertySyntaxMatches(registration.syntax, registration.initialValue)) {
+        customProps.set(registration.name, registration.initialValue);
+      }
+    }
+
+    const candidatesByName = new Map<string, CascadeCandidate[]>();
+    for (const d of decls) {
+      if (!d.prop.startsWith('--')) continue;
+      const registration = this.registeredProperties.get(d.prop);
+      if (registration && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(d.value.trim()) &&
+          !propertySyntaxMatches(registration.syntax, d.value)) continue;
+      const candidates = candidatesByName.get(d.prop) ?? [];
+      candidates.push({
+        value: d.value, important: d.important, origin: d.origin, spec: d.specificity,
+        order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+      });
+      candidatesByName.set(d.prop, candidates);
+    }
+    for (const [name, candidates] of candidatesByName) {
+      const selected = selectCascadeCandidate(candidates);
+      if (!selected) continue;
+      const value = selected.value.trim();
+      const lower = value.toLowerCase();
+      const registration = this.registeredProperties.get(name);
+      if (lower === 'inherit' || lower === 'unset' && (registration?.inherits ?? true)) {
+        const parentValue = inherited.get(name);
+        if (parentValue === undefined) customProps.delete(name);
+        else customProps.set(name, parentValue);
+      } else if (lower === 'initial' || lower === 'unset') {
+        const resetValue = registration?.initialValue ?? undefined;
+        if (resetValue === undefined) customProps.delete(name);
+        else customProps.set(name, resetValue);
+      } else {
+        customProps.set(name, value);
+      }
+    }
+
+    for (const [name, value] of [...customProps]) {
+      customProps.set(name, this.resolveVars(value, customProps, new Set()));
+    }
+    return customProps;
+  }
+
+  private matchRule(
+    el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], selIndex: number,
+    wantedPseudo: string | null, scopeRoot: Element, scopeProximity: number,
+  ) {
     const complex = rule.selectors[selIndex];
-    const pe = matchForStyle(el, complex);
+    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length);
     if (pe === false) return; // el selector no coincide con este elemento
     if (pe !== wantedPseudo) {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
       return;
     }
-    if (pe !== null && pe !== 'before' && pe !== 'after') {
+    if (pe !== null && pe !== 'before' && pe !== 'after' && pe !== 'first-letter') {
       return;
     }
     const spec = rule.specificities[selIndex] ?? [0, 0, 0];
-    for (const d of rule.declarations) {
+    for (let declarationIndex = 0; declarationIndex < rule.declarations.length; declarationIndex++) {
+      const d = rule.declarations[declarationIndex];
       out.push({
         prop: d.prop, value: d.value, important: d.important,
-        origin, specificity: spec, order: rule.order * 1000 + selIndex, inlineOrder: 0,
+        // declarations posteriores del mismo selector ganan a las previas,
+        // también cuando una es shorthand y otra longhand.
+        origin, specificity: spec, order: (rule.cascadeOrder ?? rule.order) * 1_000_000 + selIndex * 1_000 + declarationIndex,
+        inlineOrder: 0, layerIndex: rule.layerOrder ?? null, scopeProximity,
         pseudo: pe,
       });
     }
@@ -1108,28 +1637,44 @@ export class StyleEngine {
   }
 
   /** Calcula el estilo computado de un pseudoelemento (::before / ::after). */
-  computePseudoStyle(el: Element, parentCs: ComputedStyle | null, kind: 'before' | 'after'): ComputedStyle | null {
+  computePseudoStyle(el: Element, parentCs: ComputedStyle | null, kind: 'before' | 'after' | 'first-letter'): ComputedStyle | null {
     const decls = this.collectDeclarations(el, kind);
     if (decls.length === 0) return null;
     // cascada igual que computeStyle
-    const customProps = new Map<string, string>(parentCs?.customProps ?? []);
+    const customProps = this.computeCustomProperties(decls, parentCs?.customProps ?? new Map());
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
-      if (d.prop.startsWith('--')) customProps.set(d.prop, d.value);
-      else normalDecls.push(d);
+      if (!d.prop.startsWith('--')) normalDecls.push(d);
     }
-    const winner = new Map<string, CollectedDecl>();
-    for (const d of normalDecls) {
-      const cur = winner.get(d.prop);
-      if (!cur || betterThan(d, cur)) winner.set(d.prop, d);
-    }
-    if (winner.size === 0) return null;
+    const logicalDirection = this.logicalDirection(normalDecls, parentCs, customProps);
+    if (normalDecls.length === 0) return null;
     const viewport = this.ctx.viewport;
     const rootFs = this.ctx.rootFontSize;
     const parentFontSize = parentCs?.fontSizePx ?? 16;
-    const fontSizePx = winner.has('font-size')
-      ? this.resolveFontSize(winner.get('font-size')!.value, parentFontSize, rootFs, viewport)
-      : parentFontSize;
+    const expandedCandidates = new Map<string, CascadeCandidate[]>();
+    let usesContainerUnits = false;
+    for (const d of normalDecls) {
+      const value = this.resolveVars(d.value, customProps, new Set());
+      if (!usesContainerUnits) usesContainerUnits = containsContainerQueryUnit(value);
+      const base: CascadeCandidate = {
+        value: '', important: d.important, origin: d.origin,
+        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        scopeProximity: d.scopeProximity,
+      };
+      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalDirection)) {
+        const candidates = expandedCandidates.get(longhand) ?? [];
+        candidates.push({ ...base, value: longhandValue });
+        expandedCandidates.set(longhand, candidates);
+      }
+    }
+    const querySizes = usesContainerUnits ? this.ctx.queryContainerSizes?.(el) ?? null : null;
+    const fontSizeCandidate = selectCascadeCandidate(expandedCandidates.get('font-size') ?? []);
+    const fontSizePx = !fontSizeCandidate || fontSizeCandidate.value === 'inherit' || fontSizeCandidate.value === 'unset'
+      ? parentFontSize
+      : this.resolveFontSize(
+        fontSizeCandidate.value === 'initial' ? (INITIAL_VALUES['font-size'] ?? '16px') : fontSizeCandidate.value,
+        parentFontSize, rootFs, viewport, querySizes,
+      );
     const pseudoEl = elementForPseudo(el, kind);
     const computed = new Map<string, string>();
     if (parentCs) {
@@ -1143,36 +1688,20 @@ export class StyleEngine {
     selfCs.parentWeight = parentCs?.fontWeight ?? 400;
     selfCs.viewportRef = viewport;
     selfCs.rootFontSizeRef = rootFs;
+    selfCs.queryContainerSizes = querySizes;
     const resolveCtx: ResolveContext = {
       fontSize: fontSizePx, rootFontSize: rootFs,
       viewportW: viewport.width, viewportH: viewport.height,
+      ...queryContainerResolveContext(querySizes),
     };
-    // Igual que en la cascada del elemento: shorthands y longhands compiten
-    // por prioridad real (ver comentario en computeStyle).
-    const expandedW = new Map<string, { value: string; cand: CascadeCandidate }>();
-    for (const [prop, d] of winner) {
-      const value = this.resolveVars(d.value, customProps, new Set());
-      const base: CascadeCandidate = {
-        value: '', important: d.important, origin: d.origin,
-        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder,
-      };
-      if (isShorthand(prop)) {
-        for (const [lp, lv] of expandShorthandCached(prop, value)) {
-          const cand = { ...base, value: lv };
-          const cur = expandedW.get(lp);
-          if (!cur || winsCascade(cand, cur.cand)) expandedW.set(lp, { value: lv, cand });
-        }
-      } else {
-        const cand = { ...base, value };
-        const cur = expandedW.get(prop);
-        if (!cur || winsCascade(cand, cur.cand)) expandedW.set(prop, { value, cand });
-      }
-    }
-    const expanded = new Map<string, string>();
-    for (const [prop, entry] of expandedW) expanded.set(prop, entry.value);
-    for (const [prop, value] of expanded) {
+    for (const [prop, candidates] of expandedCandidates) {
+      const selected = selectCascadeCandidate(candidates);
+      if (!selected) continue;
+      const value = selected.value;
       const finalValue = value === 'inherit' ? (parentCs?.get(prop) ?? INITIAL_VALUES[prop] ?? '')
         : value === 'initial' ? (INITIAL_VALUES[prop] ?? '')
+        : value === 'unset' ? (INHERITED.has(prop) ? (parentCs?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? ''))
+        : CSS_WIDE_KEYWORDS.has(value) ? ''
         : this.computeValue(prop, value, resolveCtx, computed, parentCs);
       if (finalValue) computed.set(prop, finalValue);
     }
@@ -1181,6 +1710,7 @@ export class StyleEngine {
       if (!computed.has(p) && p !== 'font-size') computed.set(p, v);
     }
     selfCs.longhands = computed;
+    selfCs.containerType = (computed.get('container-type') ?? 'normal').toLowerCase();
     return selfCs;
   }
 }
@@ -1201,19 +1731,25 @@ interface CascadeCandidate {
   spec: [number, number, number];
   order: number;
   inlineOrder: number;
+  layerIndex: number | null;
+  scopeProximity?: number;
 }
 
-// Nivel de origen+importancia, de menor a mayor prioridad:
-// normal UA < normal autor < normal inline < !important UA < !important autor
-// < !important inline. (CSS Cascading 4, §6.1)
+// Nivel de origen+importancia, de menor a mayor prioridad. Las prioridades de
+// origen se invierten para !important (CSS Cascading 4, §6.1):
+// normal UA < pista < autor < inline < !important autor < !important inline
+// < !important UA.
 function originLevel(c: CascadeCandidate): number {
   // Las pistas de presentación (atributos width/height/bgcolor/align del HTML)
   // quedan por debajo del CSS del autor pero por encima de la hoja del UA,
   // igual que en los navegadores.
   if (c.important) {
-    if (c.origin === 'inline') return 7;
-    if (c.origin === 'author') return 6;
-    if (c.origin === 'presentational') return 5;
+    // Important declarations reverse origin precedence: user-agent !important
+    // wins over author !important. Inline importance stays above author rules
+    // but below user-agent importance, as part of the author origin.
+    if (c.origin === 'ua') return 7;
+    if (c.origin === 'inline') return 6;
+    if (c.origin === 'author') return 5;
     return 4;
   }
   if (c.origin === 'inline') return 3;
@@ -1223,12 +1759,119 @@ function originLevel(c: CascadeCandidate): number {
 }
 
 function cascadeRank(c: CascadeCandidate): number[] {
+  // Las capas se comparan antes de especificidad. El orden se invierte para
+  // !important; las reglas importantes sin capa quedan por debajo de las
+  // reglas importantes de cualquier capa.
+  const layerPriority = c.important
+    ? (c.layerIndex === null ? Number.NEGATIVE_INFINITY : -c.layerIndex)
+    : (c.layerIndex === null ? Number.POSITIVE_INFINITY : c.layerIndex);
   return [
     originLevel(c),
+    layerPriority,
     c.spec[0], c.spec[1], c.spec[2],
+    -(c.scopeProximity ?? Number.MAX_SAFE_INTEGER),
     c.order,
     c.inlineOrder,
   ];
+}
+
+function cascadeOriginGroup(origin: CascadeCandidate['origin']): number {
+  return origin === 'ua' ? 0 : 1;
+}
+
+/**
+ * Selects the winning value while honoring the cascade rollback keywords.
+ * `revert` removes the current origin. `revert-layer` removes the current
+ * layer and all later layers in source layer order, then resumes the cascade.
+ */
+function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidate | null {
+  // Most computed longhands have a single non-rollback declaration. Avoid
+  // allocating a copy of that common stack for every property on every node.
+  let remaining = candidates;
+  while (remaining.length > 0) {
+    let best = remaining[0];
+    for (let i = 1; i < remaining.length; i++) {
+      if (winsCascade(remaining[i], best)) best = remaining[i];
+    }
+    const keyword = best.value.trim().toLowerCase();
+    if (keyword === 'revert') {
+      const group = cascadeOriginGroup(best.origin);
+      remaining = remaining.filter(candidate => cascadeOriginGroup(candidate.origin) < group);
+      continue;
+    }
+    if (keyword === 'revert-layer') {
+      const group = cascadeOriginGroup(best.origin);
+      const cutoff = best.layerIndex ?? Number.POSITIVE_INFINITY;
+      remaining = remaining.filter(candidate => {
+        if (cascadeOriginGroup(candidate.origin) !== group) return true;
+        const candidateLayer = candidate.layerIndex ?? Number.POSITIVE_INFINITY;
+        return candidateLayer < cutoff;
+      });
+      continue;
+    }
+    return best;
+  }
+  return null;
+}
+
+export function isSupportedPropertySyntax(syntax: string): boolean {
+  if (syntax.trim() === '*') return true;
+  const types = new Set([
+    'length', 'number', 'percentage', 'length-percentage', 'color', 'image', 'url',
+    'integer', 'angle', 'time', 'resolution', 'transform-function', 'transform-list', 'custom-ident',
+  ]);
+  const alternatives = syntax.split('|').map(part => part.trim()).filter(Boolean);
+  return alternatives.length > 0 && alternatives.every(alternative => {
+    const match = /^<([-\w]+)>(?:\s*([+#?]))?$/.exec(alternative);
+    return !!match && types.has(match[1]);
+  });
+}
+
+export function isComputationallyIndependentInitialValue(value: string): boolean {
+  return !/\b(?:currentcolor|var\s*\()/i.test(value) &&
+    !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|vw|vh|vi|vb|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
+}
+
+export function propertySyntaxMatches(syntax: string, rawValue: string): boolean {
+  const value = rawValue.trim();
+  if (!value) return false;
+  if (syntax === '*') return !/[{};]/.test(value);
+  const alternatives = syntax.split('|').map(part => part.trim()).filter(Boolean);
+  return alternatives.some(alternative => {
+    const modifier = /([+#?])$/.exec(alternative)?.[1] ?? '';
+    const type = modifier ? alternative.slice(0, -1).trim() : alternative;
+    const values = modifier === '#'
+      ? splitTopLevel(value, ',').map(part => part.trim())
+      : modifier === '+'
+        ? splitCssWhitespaceTopLevel(value)
+        : [value];
+    if (values.some(part => !part)) return false;
+    const matches = (part: string): boolean => {
+      if (type === '<number>') return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(part);
+      if (type === '<integer>') return /^[+-]?\d+$/.test(part);
+      if (type === '<percentage>') return /^[+-]?(?:\d+\.?\d*|\.\d+)%$/.test(part);
+      if (type === '<length>' || type === '<length-percentage>') {
+        const parsed = parseLengthValue(part);
+        if (!parsed || parsed.type === 'keyword') return false;
+        return type === '<length-percentage>' || parsed.type !== 'percent';
+      }
+      if (type === '<color>') return parseColor(part) !== null;
+      if (type === '<image>') return parseGradient(part) !== null || /^url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)$/i.test(part);
+      if (type === '<url>') return /^url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)$/i.test(part);
+      if (type === '<string>') return /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/.test(part);
+      if (type === '<angle>') return part === '0' || /^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)$/i.test(part);
+      if (type === '<time>') return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/i.test(part);
+      if (type === '<resolution>') return /^[+]?(?:\d+\.?\d*|\.\d+)(?:dpi|dpcm|dppx|x)$/i.test(part);
+      if (type === '<custom-ident>') return /^-?(?:[_a-z]|[^\x00-\x7f])(?:[-_a-z0-9]|[^\x00-\x7f])*$/i.test(part) &&
+        !/^(initial|inherit|unset|revert|revert-layer|default)$/i.test(part);
+      if (type === '<transform-function>') {
+        return part.toLowerCase() !== 'none' && splitCssWhitespaceTopLevel(part).length === 1 && parseTransform(part) !== null;
+      }
+      if (type === '<transform-list>') return parseTransform(part) !== null;
+      return false;
+    };
+    return values.every(matches);
+  });
 }
 
 function winsCascade(a: CascadeCandidate, b: CascadeCandidate): boolean {
@@ -1241,10 +1884,15 @@ function winsCascade(a: CascadeCandidate, b: CascadeCandidate): boolean {
 
 const LENGTH_PROPS = new Set([
   'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'margin-block-start', 'margin-block-end', 'margin-inline-start', 'margin-inline-end',
   'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'padding-block-start', 'padding-block-end', 'padding-inline-start', 'padding-inline-end',
+  'inset-block-start', 'inset-block-end', 'inset-inline-start', 'inset-inline-end',
   'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-block-start-width', 'border-block-end-width', 'border-inline-start-width', 'border-inline-end-width',
   'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
-  'text-indent', 'outline-width', 'top', 'right', 'bottom', 'left',
+  'border-start-start-radius', 'border-start-end-radius', 'border-end-start-radius', 'border-end-end-radius',
+  'text-indent', 'outline-width', 'outline-offset', 'top', 'right', 'bottom', 'left',
   'row-gap', 'column-gap', 'flex-basis', 'column-width', 'border-spacing',
 ]);
 
@@ -1265,23 +1913,70 @@ export function expandShorthandCached(prop: string, value: string): Array<[strin
 
 function betterThan(a: CollectedDecl, b: CollectedDecl): boolean {
   return winsCascade(
-    { value: a.value, important: a.important, origin: a.origin, spec: a.specificity, order: a.order, inlineOrder: a.inlineOrder },
-    { value: b.value, important: b.important, origin: b.origin, spec: b.specificity, order: b.order, inlineOrder: b.inlineOrder },
+    { value: a.value, important: a.important, origin: a.origin, spec: a.specificity, order: a.order, inlineOrder: a.inlineOrder, layerIndex: a.layerIndex, scopeProximity: a.scopeProximity },
+    { value: b.value, important: b.important, origin: b.origin, spec: b.specificity, order: b.order, inlineOrder: b.inlineOrder, layerIndex: b.layerIndex, scopeProximity: b.scopeProximity },
   );
+}
+
+/** Resolve every enclosing @scope and return the innermost scope distance. */
+function resolveRuleScope(
+  el: Element,
+  scopes: ScopeCondition[],
+): { root: Element; proximity: number } | null {
+  const documentRoot = (el.ownerDocument as any)?.documentElement as Element | undefined;
+  let innermostRoot = documentRoot ?? el;
+  let innermostDistance = 0;
+  for (const scope of scopes) {
+    let root: Element | null = null;
+    let distance = 0;
+    if (!scope.start) {
+      root = documentRoot ?? el;
+      let node: Element | null = el;
+      while (node && node !== root) { distance++; node = node.parentElement; }
+      if (node !== root) return null;
+    } else {
+      let node: Element | null = el;
+      while (node) {
+        if (scope.start.some(selector => matchesComplex(node!, selector, node!))) {
+          root = node;
+          break;
+        }
+        distance++;
+        node = node.parentElement;
+      }
+      if (!root) return null;
+    }
+
+    if (scope.limit) {
+      let node: Element | null = el;
+      while (node && node !== root) {
+        if (scope.limit.some(selector => matchesComplex(node!, selector, root!, true))) return null;
+        node = node.parentElement;
+      }
+    }
+    innermostRoot = root;
+    innermostDistance = distance;
+  }
+  return scopes.length ? { root: innermostRoot, proximity: innermostDistance } : null;
 }
 
 export function isShorthand(prop: string): boolean {
   return SHORTHANDS.has(prop);
 }
 
-const SHORTHANDS = new Set([
-  'margin', 'padding', 'inset', 'border', 'border-width', 'border-style', 'border-color',
+export const SHORTHANDS = new Set([
+  'all', 'margin', 'padding', 'inset', 'border', 'border-width', 'border-style', 'border-color',
   'border-top', 'border-right', 'border-bottom', 'border-left',
-  'border-radius', 'overflow', 'gap', 'flex', 'flex-flow', 'place-items',
+  'border-radius', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
   'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column',
-  'border-block', 'border-inline', 'margin-block', 'margin-inline', 'padding-block', 'padding-inline',
-  'inset-block', 'inset-inline',
+  'border-block', 'border-inline',
+  'border-block-width', 'border-block-style', 'border-block-color',
+  'border-inline-width', 'border-inline-style', 'border-inline-color',
+  'border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end',
+  'margin-block', 'margin-inline', 'padding-block', 'padding-inline',
+  'inset-block', 'inset-inline', 'container',
+  'contain-intrinsic-size',
 ]);
 
 function findTopLevelComma(s: string): number {

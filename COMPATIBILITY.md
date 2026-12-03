@@ -20,54 +20,90 @@ appendChild/insertBefore/removeChild/replaceChild/contains · ✅ Atributos:
 get/set/remove/has/hasAttributeNS · ✅ classList completo (add/remove/toggle
 con force/contains/replace/item/value) · ✅ querySelector/querySelectorAll
 (selectores completos) · ✅ matches/closest · ✅ innerHTML/outerHTML/
-textContent/innerText/insertAdjacentHTML · ✅ children/firstElementChild/
-nextElementSibling… · ✅ dataset (Proxy) · ✅ createElement(NS)/createTextNode/
+textContent/innerText/insertAdjacentHTML · ✅ parentElement en elementos, texto y
+comentarios · ✅ children/firstElementChild/nextElementSibling… · ✅ dataset
+(Proxy) · ✅ createElement(NS)/createTextNode/
 createDocumentFragment · ✅ append/prepend/before/after/replaceWith/remove ·
 ✅ cloneNode · ✅ Formularios: value/checked/disabled/readonly/required/
 maxLength/checkValidity/validity/form · ✅ getBoundingClientRect/
 getClientRects (con scroll del documento) · ✅ scrollTop/Left/scrollWidth/
-scrollHeight/clientWidth/Height/offsetWidth/Height · 🟡 Selection/Range ❌
-MutationObserver · ❌ Nodes/Element traversal iterators completos
+scrollHeight/clientWidth/Height/offsetWidth/Height · 🟡 `Range`/`Selection`:
+límites en texto y elementos, comparación de puntos, `toString()`, inserción y
+borrado, y clone/extract parciales con markup. `Selection` conserva un rango,
+dirección y operaciones básicas; `modify()` mueve/extiende por carácter o
+palabra, además de límites de documento/oración y saltos de línea explícitos.
+El movimiento por línea visual no tiene métricas de línea, `createContextualFragment()`
+usa contexto genérico, `getClientRects()` aproxima con cajas del elemento y no
+se pinta el resaltado nativo ·
+· 🟡 MutationObserver: entrega por microtarea para cambios de atributos,
+caracteres e hijos; `subtree`, `attributeFilter`, oldValue, `disconnect()` y
+`takeRecords()` probados; faltan detalles avanzados de adopción y namespaces ·
+🟡 `<dialog>`: show/showModal/close/returnValue, apertura
+visual, `:modal` y cancelación con Escape; sin top layer, `::backdrop`, bloqueo
+ni restauración de foco · ✅ `TreeWalker`/`NodeIterator` y `NodeFilter`:
+máscaras, filtro, recorrido en ambos sentidos y nodo raíz de `NodeIterator`; 🟡
+no se reajusta el puntero de
+`NodeIterator` al mutar el árbol y `detach()` es no-op obsoleto
 
 ## CSS parser
-✅ Reglas, declaraciones, !important · ✅ @media (and/or/not/coma,
+✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`
+(and/or/not/coma,
 min/max-width/height, orientation) · ✅ @keyframes (from/to/%, múltiples
 selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
-✅ @import (se ignora la cascada de import en cadena) · 🟡 @supports (se ignora)
-❌ @layer/@container/@scope
+✅ @import (se ignora la cascada de import en cadena) · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property (registro, sintaxis tipada estándar común, herencia y valor inicial computacionalmente independiente; falta toda la gramática de CSS Properties and Values) · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
+🟡 @container: contenedores `size`/`inline-size`, nombres, consultas de tamaño y lógica `and`/`or`/`not`; `style()` compara custom properties en contenedores con nombre o anónimos. `contain-intrinsic-size` y sus longhands físicos/lógicos aplican tamaños de respaldo a la contención básica. Las unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` usan el contenedor elegible más cercano y recurren al viewport si no existe; recalcula tamaños tras layout con un límite de cuatro pasadas. Faltan consultas `scroll-state()`, tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
 
 ## Selectores
-✅ Tipo/universal · ✅ .clase #id · ✅ Atributos = ^= $= *= ~= |= · ✅
+✅ Tipo/universal · ✅ .clase #id (con escapes CSS) · ✅ Atributos = ^= $= *= ~= |= · ✅
 Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
 :checked :disabled :enabled :valid :invalid :user-invalid :required :optional
 :read-only :read-write :placeholder-shown :empty :root :scope :link :any-link
-:target :defined :modal · ✅ :first/last/only-child · ✅ :first/last/only-of-type
+:target (fragmento de la URL del documento) :defined :modal · ✅ :first/last/only-child · ✅ :first/last/only-of-type
 · ✅ :nth-child/last-child/of-type/last-of-type (an+b, odd, even) · ✅ :not()
 (lista) · ✅ :is()/:where() · ✅ :has() (descendiente, >, +, ~ y listas, con
-recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr) ·
+recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr y
+escapes CSS hexadecimales) ·
 🟡 ::first-letter (solo en cascada simple) · ❌ ::selection ::marker ::backdrop ·
-🟡 :lang/:dir (declarados, sin efecto) · ❌ namespaces
+🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte) · ❌ namespaces
 
 ## Cascada y valores
-✅ Origen UA/autor/inline · ✅ Importancia · ✅ Especificidad (a,b,c con :not/:is)
-· ✅ Orden de aparición · ✅ Herencia selectiva · ✅ Valores iniciales (UA sheet
-tipo Chrome) · ✅ Variables CSS (incl. dentro de calc()) · ✅ Shorthand `background` multicapa
-con gradientes anidados (rgba/calc dentro del gradiente, paréntesis balanceados) con var() y fallback · ✅ Shorthands: margin,
+✅ Origen UA/autor/inline · ✅ Importancia con precedencia invertida para UA `!important` · ✅ Especificidad (a,b,c con :not/:is)
+· ✅ Orden de aparición y prioridad por capas · ✅ `revert`/`revert-layer` (rollback en shorthands y custom properties) · ✅ `all` con palabras clave CSS-wide · ✅ Herencia selectiva · ✅ Valores iniciales (UA sheet
+tipo Chrome) · ✅ Variables CSS con cascada, `var()` (incl. dentro de calc()) y registros `@property` tipados · ✅ Shorthand `background` multicapa
+con gradientes anidados (rgba/calc dentro del gradiente, paréntesis balanceados) con var() y fallback · ✅ Shorthands: all, margin,
 padding, inset, border*, radius, overflow, gap, flex, flex-flow, place-*,
 text-decoration, font, background, transition, animation, outline, list-style,
-grid-area/row/column, margin/padding-block/inline, inset-block/inline · ✅
+grid-area/row/column, margin/padding/inset-block/inline, border-block/inline
+(incl. start/end, width/style/color) · ✅ Los lados lógicos se resuelven a
+los físicos en escritura horizontal y respetan `direction`; escritura vertical
+sigue fuera de soporte · ✅
 calc() (+-*/ con unidades mezcladas) · ✅ min()/max()/clamp() · ✅ Unidades
-px/em/rem/vw/vh/vmin/vmax/%/ex/ch/pt/cm/mm/in · ✅ Colores hex3/hex6/hex8,
+px/em/rem/vw/vh/vmin/vmax/svw/svh/svi/svb/svmin/svmax/lvw/lvh/lvi/lvb/lvmin/lvmax/dvw/dvh/dvi/dvb/dvmin/dvmax/%/ex/ch/pt/cm/mm/in · 🟡
+las unidades de viewport pequeñas, grandes y dinámicas comparten las dimensiones
+del viewport CSS disponible, ya que el motor no modela barras del navegador · 🟡 `aspect-ratio` positivo
+con ancho/alto automático en bloques, inline-block y SVG; respeta `box-sizing`
+para el par de dimensiones probado y usa el ratio intrínseco con `auto` en
+imágenes/SVG; falta el traspaso completo entre ejes en flex/grid y los casos
+intrínsecos complejos · ✅ Colores hex3/hex6/hex8,
 rgb/rgba (clásica y moderna con /), hsl/hsla, named (~130), transparent,
-currentColor · 🟡 oklch/oklab/color-mix ❌ · ✅ Gradientes linear/radial
-(ángulos, to-*, posiciones, % de paradas) · 🟡 repeating/conic ❌ · ✅
+currentColor, oklab y oklch · 🟡 color-mix() (`srgb`, `srgb-linear`, `oklab`,
+`hsl`; colores anidados, pesos y alfa) · ✅ Gradientes
+linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
 Transforms 2D (translate/scale/rotate/skew/matrix + variantes, 3D aplanado) ·
-✅ border-radius (con clamp por caja) · ✅ box-shadow exterior (blur/spread) ·
-❌ box-shadow inset · ✅ text-shadow (primer shadow) · ✅ filter: blur() en
-fondos · ❌ backdrop-filter, drop-shadow, otros filtros
+✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · ✅ box-shadow exterior (blur/spread) ·
+🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
+🟡 box-shadow inset (capas con blur/spread y recorte interior; radios complejos
+aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · 🟡
+filter: `blur`, `brightness`, `contrast`, `grayscale`, `hue-rotate`, `invert`,
+`opacity`, `saturate`, `sepia` y `drop-shadow` se envían al filtro Canvas; las
+superficies superpuestas se filtran por operación de dibujo y `url()` no está
+implementado · 🟡 backdrop-filter (listas de funciones Canvas, con caché y
+resolución interna adaptativa para blur; `url()` no está implementado)
 
 ## Layout
-✅ Flujo de bloques con colapso de márgenes (hermanos + escape primer/último) ·
+🟡 Flujo de bloques con colapso entre hermanos y márgenes inferiores que escapan;
+el colapso del margen superior del primer descendiente a través de varios
+contenedores no coincide en todos los casos ·
 ✅ Bloques anónimos para contenido mixto · ✅ Inline: composición de líneas,
 half-leading, alineación (left/center/right), text-indent, white-space
 (normal/pre/pre-wrap/nowrap/pre-line), decoraciones heredadas · ✅
@@ -81,32 +117,58 @@ align-content, gap, order · ✅ Grid: repeat(N/auto-fill/auto-fit), minmax, fr,
 items/self, content básico · ✅ Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
 static/relative/absolute/fixed/sticky (top/bottom) con containing block
-correcto · ✅ Overflow: visible/hidden/auto/scroll con scroll de contenedores
-(rueda, scrollbars, scrollTop) · ✅ Flotantes ❌ · 🟡 Clear · ❌ Multi-columna ·
+correcto · ✅ Overflow: visible/hidden/clip/auto/scroll; `clip` recorta sin crear
+un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`
+acepta longitudes no negativas y `border-box`/`padding-box`/`content-box`, y
+conserva radios elípticos por esquina; el escape de descendientes `fixed` y las
+combinaciones de recorte por eje siguen aproximados · ✅
+scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
+auto/contain/none para el encadenamiento · ✅ `scrollbar-width:auto/thin/none`
+y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
+rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
+inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
+aún son aproximados · ❌ Multi-columna ·
 ❌ writing-mode vertical
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras
-con espacios colapsados · ✅ line-height (número, longitud, normal) con
+con espacios colapsados · ✅ overflow-wrap/word-wrap conserva palabras si caben al inicio de una línea y aplica cortes de emergencia solo a palabras más anchas; word-break:break-all crea cortes por grafema · ✅ line-height (número, longitud, normal) con
 half-leading · ✅ letter-spacing / word-spacing · ✅ text-align
-left/center/right/start/end · 🟡 justify (como left) · ✅ text-transform ·
-✅ text-decoration underline/line-through (con herencia entre inlines) · ✅
-white-space · ✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
+left/center/right/start/end/justify (distribuye espacios colapsables en líneas
+justificadas; `start`/`end` siguen `direction`) · ✅ text-align-last
+auto/start/end/left/right/center/justify; `start`/`end` siguen `direction` · ✅
+white-space: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅ text-transform · ✅
+`text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
+bordes, scroll horizontal y dirección LTR/RTL · ✅
+✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje) y `text-underline-offset` (auto/longitud/porcentaje) · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
+✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
 🟡 Alineación de baseline de inline-block con líneas internas (aprox) · ❌
 Kerning/shaping fino, ligaduras · ❌ Line breaking UAX#14 completo (CJK)
 
 ## Pintura
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,
-z>0) · ✅ Fondos: color, gradientes, url con size/repeat/position por capa ·
-✅ background-clip padding-box/content-box, background-clip: text · ✅ Bordes
-por lado con estilos solid/dashed/dotted y radios · ✅ Sombras exteriores ·
+z>0) · ✅ Fondos: color, gradientes y url con size/repeat/position por capa ·
+✅ `background-position` con keywords, porcentajes, longitudes y offsets desde
+ambos bordes · ✅ `background-origin` border/padding/content-box; el tamaño y
+posición usan su caja y el pintado respeta `background-clip` · ✅
+`background-clip` padding-box/content-box y `text` · ✅ `background-repeat: space/round` · ✅ Bordes
+por lado con estilos solid/dashed/dotted y radios · ✅ `background-attachment: scroll/fixed/local` (fixed anclado al viewport; local sigue el scroll del contenedor) · ✅ Sombras exteriores ·
+✅ `background-blend-mode` con modos CSS de mezcla por capa, incluida la pintura cacheada ·
 ✅ Opacidad por grupo · ✅ Transform 2D con transform-origin · ✅ Clipping por
 overflow con radios anidados · ✅ Texto con letter-spacing (ctx nativo),
 decoraciones, text-shadow · ✅ Imágenes object-fit cover/contain/scale-down/fill
-· ✅ SVG completo (módulo propio) · ✅ Scrollbars de contenedores · ✅ Marcas de
-lista (disc/circle/square/decimal) · ✅ Controles de formulario pintados ·
-🟡 box-shadow inset ❌ · 🟡 mix-blend-mode ❌ · ❌ Filtros completos, masks,
-clip-path
+· ✅ `object-position` de uno, dos y cuatro valores, con offsets desde
+bordes, keywords, porcentajes, longitudes y `calc()` · ✅ SVG inline y
+externo (raster nativo cacheado si coincide con la proporción intrínseca;
+renderer propio para conservar `preserveAspectRatio` en los demás casos) · ✅
+🟡 `image-rendering` acepta los valores estándar; `pixelated`/`crisp-edges`
+usan nearest-neighbor, mientras `auto`/`smooth`/`high-quality` comparten el
+suavizado de Canvas ·
+Scrollbars de contenedores · ✅ Marcas
+de lista (disc/circle/square/decimal) · ✅ Controles de formulario pintados ·
+🟡 box-shadow inset · 🟡 mix-blend-mode · ✅ mask-image con gradientes linear,
+radial y conic · ❌ máscaras URL/SVG · 🟡 clip-path (inset, circle, ellipse y
+polygon; el hit-test no contempla aún todas las transformaciones)
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
@@ -123,15 +185,19 @@ desplegable nativo (no hay popup) · ❌ Drag and drop · ❌ IME/composición
 ✅ QuickJS ES2020+ (clases, closures, promesas, async/await, getters/setters,
 Proxy, JSON, Math, RegExp) · ✅ document/window/location/navigator/console ·
 ✅ Timers + rAF orquestados por el motor · ✅ addEventListener/removeEventListener
-(captura, once) + window-level · ✅ dispatchEvent con clases Event* · ✅
-getComputedStyle (lectura) · ✅ matchMedia (estático) · ✅ getBoundingClientRect
-· ✅ innerHTML/textContent/classList/style (camelCase + setProperty) · ✅
+(identidad, capture, once) + window-level · ✅ dispatchEvent con fases, clases
+Event*, preventDefault, stopPropagation y composedPath · ✅
+getComputedStyle (lectura; expone las propiedades longhand y los alias soportados) · ✅ matchMedia (estático) · ✅ getBoundingClientRect
+· ✅ innerHTML/textContent/classList/style (camelCase, CSSOM enumerado desde las propiedades CSS implementadas, shorthands y setProperty) · ✅
 dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (memoria)
 · ✅ FormData (append/set/get/getAll/has/delete/entries/keys/values/forEach y
 constructor desde <form>) y URLSearchParams · ✅ document.write/writeln ·
 ✅ createEvent · ✅ propiedades booleanas del DOM como true/false
 · ✅ Límites: memoria, stack, tiempo por tarea; errores aislados a la consola ·
-❌ fetch/XHR/WebSocket · ❌ Módulos ES con imports · ❌ Workers · ❌
+✅ fetch + Headers/Request/Response (texto, CORS/red del host y límites de
+tamaño) · 🟡 XMLHttpRequest (texto/JSON asíncrono, estados, headers y eventos
+básicos; sin sync, upload ni tipos binarios completos) · ✅ CSS.supports/CSS.escape/CSS.registerProperty · ❌ WebSocket · ❌
+Módulos ES con imports · ❌ Workers · ❌ WebGL/WebGL2 · ❌
 localStorage persistente
 
 ## Animaciones
@@ -141,18 +207,23 @@ direction, fill-mode, delay, play-state) · 🟡 transition de sombras
 (crossfade) · ❌ Web Animations API · ❌ spring physics
 
 ## SVG
-✅ Shapes: rect(rx)/circle/ellipse/line/polyline/polygon/path completo · ✅
+✅ Shapes: rect(rx)/circle/ellipse/line/polyline/polygon/path · ✅
 Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
-✅ Gradientes lineales/radiales con unidades · ✅ text con anchor · ✅
-viewBox + preserveAspectRatio (meet/slice) · ✅ stroke dash/cap/join, opacity ·
-❌ <use>, <clipPath>, <mask>, <pattern>, <filter> · ❌ Eventos por shape
+✅ Gradientes lineales/radiales con unidades y `stop-opacity` · ✅ text con
+anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
+referencias locales y `symbol` con límites de recursión · ✅
+`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacity · ❌
+clipPath/mask SVG, pattern, filter · ❌ Eventos por shape
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅
 <img> con tamaño natural/ratio + object-fit + alt de error · ✅ SVG externo ·
 ✅ @font-face con fuentes locales (mismos archivos que la referencia) · ✅
-favicon/manifest se ignoran silenciosamente · 🟡 Recursos remotos CORS (fetch
-simple sin modo CORS explícito) · ❌ srcset, preload/prefetch
+favicon/manifest se ignoran silenciosamente · 🟡 Recursos remotos (política
+host/CORS; fetch del runtime declara modo CORS y omite cookies) · 🟡 `<video>`
+se dimensiona como caja reemplazada, carga el poster y dibuja controles en el
+canvas; no reproduce, los controles no son interactivos y falta la API de medios
+completa · ❌ srcset, preload/prefetch
 
 ## Animaciones y transiciones (nuevo)
 ✅ @keyframes con fill-mode (backwards/forwards/both) — las animaciones

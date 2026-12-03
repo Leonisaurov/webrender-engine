@@ -33,6 +33,7 @@ export class HTMLParser {
   private stack: OpenEntry[] = [];
   private bodyStarted = false;
   private headDone = false;
+  private parsingFragment = false;
   errors: string[] = [];
   scripts: Element[] = [];
   /** Contexto de fragmento: elemento bajo el que se parsea (para innerHTML) */
@@ -67,13 +68,16 @@ export class HTMLParser {
     const tok = new HTMLTokenizer(input);
     // Inicializar el árbol
     if (this.fragmentContext) {
+      this.parsingFragment = true;
       this.stack.push({ node: this.fragmentContext, tag: '#fragment-root', namespace: 'html' });
     } else if (root) {
+      this.parsingFragment = true;
       this.stack.push({ node: root, tag: '#fragment-root', namespace: 'html' });
     } else {
       this.doc = new Document();
-      const doctype = new DocumentType('html');
-      this.doc.appendChild(doctype);
+      // Sin una declaración DOCTYPE, los navegadores usan el modo quirks.
+      // Un DOCTYPE html válido cambia el modo al procesar su token.
+      this.doc.compatMode = 'BackCompat';
       this.stack.push({ node: this.doc, tag: '#document', namespace: 'html' });
     }
 
@@ -112,12 +116,16 @@ export class HTMLParser {
         break;
       }
       case 'doctype': {
-        if (!this.fragmentContext) {
-          // Reemplazar el doctype placeholder si existe
-          const existing = this.doc.firstChild;
-          if (existing && existing.nodeType === 10) {
-            (existing as DocumentType).name = (t.data || 'html').trim() || 'html';
-          }
+        if (!this.parsingFragment && !this.doc.doctype) {
+          const raw = (t.data ?? '').trim();
+          const name = raw.match(/^[^\s]+/)?.[0] ?? 'html';
+          const doctype = new DocumentType(name);
+          const root = this.doc.documentElement;
+          if (root) this.doc.insertBefore(doctype, root);
+          else this.doc.appendChild(doctype);
+          // Los DOCTYPE heredados o mal formados también caen en quirks.
+          const quirksPublicId = /PUBLIC\s+["'][^"']*(?:HTML 3\.2 Final|HTML 4\.0 Transitional|HTML 4\.0 Frameset|W3 HTML Strict 3\.0)[^"']*["']/i.test(raw);
+          this.doc.compatMode = name.toLowerCase() === 'html' && !quirksPublicId ? 'CSS1Compat' : 'BackCompat';
         }
         break;
       }

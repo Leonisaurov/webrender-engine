@@ -1,8 +1,233 @@
 {
-  "fecha": "2026-12-01T03:34:27.537Z",
-  "total": 20,
-  "passed": 20,
+  "fecha": "2026-12-03T08:11:42.830Z",
+  "total": 122,
+  "passed": 122,
   "casos": [
+    {
+      "name": "CSS.supports y CSS.escape están disponibles en el runtime",
+      "ok": true,
+      "info": "[true,false,true,true,false,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]"
+    },
+    {
+      "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
+      "ok": true,
+      "info": "{\"count\":230,\"unsupported\":[]}"
+    },
+    {
+      "name": "outline se pinta fuera de overflow con ancho, offset y valores CSS válidos",
+      "ok": true,
+      "info": "{\"outside\":[255,0,0,255],\"inside\":[255,255,255,255],\"inverted\":[255,255,0,255],\"bevelTop\":[140,140,255,255],\"bevelBottom\":[0,0,115,255],\"support\":\"[true,true,false,true]\",\"computedOffset\":\"3px\"}"
+    },
+    {
+      "name": "filter acepta funciones CSS, crea contexto de apilado y altera la pintura",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,false,false]\",\"computed\":\"grayscale(100%)\",\"pixel\":[54,54,54,255],\"stackingContext\":true}"
+    },
+    {
+      "name": "backdrop-filter reutiliza el blur estático e invalida la caché al cambiar el contenido",
+      "ok": true,
+      "info": "{\"before\":[255,0,0,255],\"after\":[0,0,255,255],\"computed\":\"rgb(0, 0, 255)\"}"
+    },
+    {
+      "name": "backdrop-filter compone filtros de color y valida la lista completa",
+      "ok": true,
+      "info": "{\"pixel\":[27,27,27,255],\"support\":\"[true,true,false]\",\"computed\":\"brightness(50%) grayscale(100%)\"}"
+    },
+    {
+      "name": "overflow:clip recorta pintura, no crea scroll programático y se anuncia en CSS.supports",
+      "ok": true,
+      "info": "{\"inside\":[255,0,0,255],\"outside\":[0,0,255,255],\"api\":\"[true,0,0,80,40]\"}"
+    },
+    {
+      "name": "overflow-clip-margin expande el clip desde padding-box y valida los valores CSS",
+      "ok": true,
+      "info": "{\"insideMargin\":[255,0,0,255],\"outsideMargin\":[0,0,255,255],\"contentInside\":[255,0,0,255],\"contentOutside\":[0,0,255,255],\"ellipseCornerOutside\":[0,0,255,255],\"ellipseInside\":[255,0,0,255],\"support\":\"[true,true,true,false,false,false]\",\"computed\":\"padding-box 10px\"}"
+    },
+    {
+      "name": "border-radius dibuja radios elípticos independientes en el fondo y los bordes",
+      "ok": true,
+      "info": "{\"cornerOutside\":[0,0,255,255],\"ellipseBorder\":[255,129,0,255],\"ellipseInside\":[255,0,0,255]}"
+    },
+    {
+      "name": "box-shadow inset pinta la sombra dentro del padding edge y conserva el centro",
+      "ok": true,
+      "info": "{\"edge\":[255,0,0,255],\"center\":[255,255,255,255],\"blurEdge\":[159,159,255,255],\"blurCenter\":[255,255,255,255],\"cachedEdge\":[159,159,255,255],\"parsed\":[true,true]}"
+    },
+    {
+      "name": "aspect-ratio calcula dimensiones automáticas y conserva la proporción de border-box",
+      "ok": true,
+      "info": "{\"dimensions\":[[180,120,152,92],[120,90],[80,40],[100,100]],\"support\":\"[true,true,false,false]\"}"
+    },
+    {
+      "name": "repeating gradients linear, radial y cónico repiten los color stops al pintar",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true]\",\"parsed\":[true,true,true],\"linear\":[[255,0,0],[0,0,255],[255,0,0]],\"radial\":[[255,0,0],[0,0,255],[255,0,0]],\"conic\":[[255,0,0],[0,0,255],[255,0,0]]}"
+    },
+    {
+      "name": "background-position usa offsets de ambos bordes y background-origin/clip separan las cajas",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,true,true]\",\"computed\":[\"padding-box\",\"content-box\",\"right 5px bottom 3px\",\"20px 20px\"],\"samples\":{\"tileStart\":[235,0,19,255],\"tileEnd\":[45,0,211,255],\"beforeTile\":[0,255,0,255],\"clippedPadding\":[10,17,31,255],\"firstLayerClipped\":[0,0,255,255],\"firstLayerVisible\":[255,0,0,255],\"calcPositionStart\":[236,0,19,255],\"calcPositionEnd\":[45,0,211,255]}}"
+    },
+    {
+      "name": "background-repeat round reajusta los mosaicos y space distribuye los huecos",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true]\",\"round\":[[255,0,0,255],[0,0,255,255],[255,0,0,255],[0,0,255,255],[255,0,0,255]],\"space\":[[255,0,0,255],[0,0,255,255],[255,0,0,255],[0,0,255,255],[255,0,0,255]]}"
+    },
+    {
+      "name": "background-blend-mode compone capas y actualiza la caché al cambiar el modo",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,false]\",\"cssom\":[\"multiply\",\"multiply\",\"normal\"],\"cached\":[0,0,0,255],\"direct\":[0,0,0,255],\"cachedAfterChange\":[255,0,0,255],\"computed\":\"normal\"}"
+    },
+    {
+      "name": "background-attachment fixed queda anclado al viewport y local acompaña el scroll del contenedor",
+      "ok": true,
+      "info": "{\"fixedBefore\":[226,0,28,255],\"fixedAfter\":[226,0,28,255],\"scrollBefore\":[212,0,42,255],\"scrollAfter\":[169,0,85,255],\"localBefore\":[157,0,97,255],\"localAfter\":[94,0,161,255],\"support\":\"[true,true,false,true]\",\"computed\":\"local\",\"rootScrollY\":100,\"attachments\":[\"fixed\",\"scroll\"],\"boxes\":[[0,600],[0,600]]}"
+    },
+    {
+      "name": "@supports respeta orden y condiciones @media anidadas",
+      "ok": true,
+      "info": "[\".selector-supported\",\".included\",\".later\"]"
+    },
+    {
+      "name": "@container parsea reglas nombradas, range queries y anidación @media",
+      "ok": true,
+      "info": "{\"checks\":\"[true,true,true,false]\",\"count\":4,\"names\":[\"card\",\"card\",null,null],\"queries\":[\"(min-width: 300px)\",\"(min-width: 300px)\",\"(width > 300px)\",\"not (width > 500px)\"],\"media\":\"feature\",\"order\":[0,1,2,3]}"
+    },
+    {
+      "name": "@container evalúa nombre, tamaño tras layout y eje disponible",
+      "ok": true,
+      "info": "{\"containerType\":\"inline-size\",\"containerName\":\"card\",\"parentWidth\":432,\"namedColor\":\"rgb(0, 128, 0)\",\"rangeBackground\":\"rgb(0, 0, 255)\",\"heightBorder\":\"1px\",\"negatedPadding\":\"5px\",\"logicalBorderBeforeResize\":\"5px\",\"namedColorAfterResize\":\"rgb(255, 0, 0)\",\"rangeBackgroundAfterResize\":\"rgb(255, 0, 0)\",\"logicalBorderAfterResize\":\"1px\",\"parentWidthAfterResize\":240}"
+    },
+    {
+      "name": "container-type:size contiene altura intrínseca y conserva dimensiones explícitas",
+      "ok": true,
+      "info": "{\"autoContainerHeight\":0,\"overflowingChildHeight\":50,\"fixedContainerHeight\":100,\"fixedContainerType\":\"size\",\"autoChildColor\":\"rgb(255, 0, 0)\",\"fixedChildColor\":\"rgb(0, 128, 0)\"}"
+    },
+    {
+      "name": "contain-intrinsic-size expande shorthand y aporta tamaños en contención física y lógica",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,false]\",\"physical\":[120,60],\"expanded\":[\"auto 120px\",\"60px\"],\"verticalInline\":45,\"verticalLogical\":\"45px\"}"
+    },
+    {
+      "name": "@container conserva el orden de cascada entre hojas de estilo",
+      "ok": true,
+      "info": "{\"height\":\"20px\",\"sourceOrders\":[385,387]}"
+    },
+    {
+      "name": "@container resuelve cq* en layout, herencia, efectos, fallback y resize",
+      "ok": true,
+      "info": "{\"initial\":{\"supports\":\"[true,true,true,true]\",\"rootWidth\":400,\"childWidth\":160,\"childHeight\":100,\"childPadding\":\"20px\",\"childMarginTop\":\"20px\",\"childFontSize\":\"10px\",\"childOutline\":\"8px\",\"variablePadding\":\"20px\",\"transformX\":40,\"shadow\":[8,4],\"gradientStopUnit\":\"cqi\",\"nearContainer\":[100,50],\"fallback\":[80,90],\"inlineContainer\":[10,20],\"inlinePadding\":\"10px\",\"inlineBlockMargin\":\"20px\",\"queryBorder\":\"3px\"},\"resized\":{\"rootWidth\":300,\"childWidth\":120,\"queryBorder\":\"3px\"}}"
+    },
+    {
+      "name": "@container style() evalúa propiedades custom, nombre y lógica anidada",
+      "ok": true,
+      "info": "{\"namedColor\":\"rgb(0, 128, 0)\",\"booleanPadding\":\"6px\",\"outsideColor\":\"rgb(255, 0, 0)\",\"selectedAncestorName\":\"theme\",\"afterMutation\":[\"rgb(255, 0, 0)\",\"0\"]}"
+    },
+    {
+      "name": "@scope aplica raíz, :scope, límite, frontera y proximidad de cascada",
+      "ok": true,
+      "info": "{\"parsedRuleCount\":8,\"scopedRules\":7,\"directBorder\":\"3px\",\"directPadding\":\"4px\",\"nestedPadding\":\"4px\",\"stoppedPadding\":\"0px\",\"stoppedTargetUnmatched\":true,\"boundaryBackground\":\"rgba(0, 0, 0, 0)\",\"outerProximity\":\"rgb(0, 0, 255)\",\"innerProximity\":\"rgb(0, 128, 0)\",\"globalRule\":\"2px\",\"implicitRootMediaRule\":true,\"implicitRootWordSpacing\":\"7px\",\"implicitRootLimitStops\":true}"
+    },
+    {
+      "name": "Tailwind 4 @supports excluye su fallback cuando Chromium lo excluye",
+      "ok": true,
+      "info": "[]"
+    },
+    {
+      "name": "@layer ordena reglas normales e invierte el orden de !important",
+      "ok": true,
+      "info": "{\"layers\":[\"early\",\"late\"],\"ruleLayers\":[\"early\",\"unlayered\",\"late\"],\"anonymousLayersAreDistinct\":true,\"normal\":\"rgb(0, 128, 0)\",\"layeredNormal\":\"2px\",\"important\":\"1px\"}"
+    },
+    {
+      "name": "revert y revert-layer restauran origen, capa, shorthand y custom properties",
+      "ok": true,
+      "info": "{\"layeredColor\":\"rgb(255, 0, 0)\",\"layeredMargin\":\"8px\",\"customProperty\":\"base\",\"revertedInheritedCustom\":\"parent\",\"revertToInitialBackground\":\"rgba(0, 0, 0, 0)\",\"allDisplay\":\"inline\",\"allColor\":\"#000000\",\"allMargin\":\"0px\",\"allPreservesDirection\":\"ltr\",\"revertOriginColor\":\"rgb(0, 128, 0)\",\"importantOriginBackground\":\"rgb(0, 128, 0)\"}"
+    },
+    {
+      "name": "all: initial reinicia propiedades incluidas y conserva direction",
+      "ok": true,
+      "info": "{\"layeredColor\":\"rgb(255, 0, 0)\",\"layeredMargin\":\"8px\",\"customProperty\":\"base\",\"revertedInheritedCustom\":\"parent\",\"revertToInitialBackground\":\"rgba(0, 0, 0, 0)\",\"allDisplay\":\"inline\",\"allColor\":\"#000000\",\"allMargin\":\"0px\",\"allPreservesDirection\":\"ltr\",\"revertOriginColor\":\"rgb(0, 128, 0)\",\"importantOriginBackground\":\"rgb(0, 128, 0)\"}"
+    },
+    {
+      "name": "!important invierte precedencia de origen y revert vuelve al origen UA",
+      "ok": true,
+      "info": "{\"layeredColor\":\"rgb(255, 0, 0)\",\"layeredMargin\":\"8px\",\"customProperty\":\"base\",\"revertedInheritedCustom\":\"parent\",\"revertToInitialBackground\":\"rgba(0, 0, 0, 0)\",\"allDisplay\":\"inline\",\"allColor\":\"#000000\",\"allMargin\":\"0px\",\"allPreservesDirection\":\"ltr\",\"revertOriginColor\":\"rgb(0, 128, 0)\",\"importantOriginBackground\":\"rgb(0, 128, 0)\"}"
+    },
+    {
+      "name": "text-shadow conserva la lista, resuelve em y acepta colores con nombre",
+      "ok": true,
+      "info": "[{\"x\":20,\"y\":2,\"blur\":3,\"color\":[255,0,0,1]},{\"x\":-2,\"y\":4,\"blur\":0,\"color\":[0,0,255,1]},{\"x\":0,\"y\":5,\"blur\":0,\"color\":[0,128,0,1]}]"
+    },
+    {
+      "name": "text-shadow pinta todos los colores de la lista en el canvas",
+      "ok": true,
+      "info": "{\"red\":436,\"blue\":419,\"box\":[160,160,39.984375,55]}"
+    },
+    {
+      "name": "text-decoration propaga color de origen y pinta overline wavy y underline double",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,false,true]\",\"computed\":[\"underline\",\"rgb(255, 0, 0)\",\"solid\",\"3px\"],\"computedOffset\":\"6px\",\"inheritedRedRows\":3,\"waveBluePixels\":99,\"doubleGreenRows\":3,\"childTextColor\":{\"r\":0,\"g\":0,\"b\":255,\"a\":1}}"
+    },
+    {
+      "name": "@property aplica tipo, valor inicial, herencia y cascada de custom properties",
+      "ok": true,
+      "info": "{\"registrations\":5,\"local\":\"2px\",\"inherited\":\"parent\",\"invalidTyped\":\"3px\",\"dependentInitialIgnored\":\"red\",\"cascade\":\"high\"}"
+    },
+    {
+      "name": "CSS.registerProperty registra sintaxis tipada, rechaza duplicados y aplica el fallback inicial",
+      "ok": true,
+      "info": "{\"available\":true,\"returnType\":\"undefined\",\"listReturnType\":\"undefined\",\"percentReturnType\":\"undefined\",\"transformReturnType\":\"undefined\",\"duplicateError\":\"InvalidModificationError\",\"syntaxError\":\"SyntaxError\",\"dependentInitialError\":\"SyntaxError\",\"parentValue\":\"8px\",\"childValue\":\"2px\",\"inheritedList\":\"green, blue\",\"progressFallback\":\"25%\",\"transformFallback\":\"translateX(1px)\"}"
+    },
+    {
+      "name": "word-wrap:break-word conserva palabras que caben en la línea nueva",
+      "ok": true,
+      "info": "[\"Prefix\",\"Technologies\"]"
+    },
+    {
+      "name": "overflow-wrap:break-word aún parte palabras más anchas que el renglón",
+      "ok": true,
+      "info": "[\"Superc\",\"alifragi\",\"listic\"]"
+    },
+    {
+      "name": "text-align:justify expande los espacios de líneas intermedias",
+      "ok": true,
+      "info": "{\"control\":[{\"left\":0,\"right\":173.40625,\"text\":\"Aquickbrownfoxjumps\",\"gaps\":[4.4453125,4.4453125,4.4453125,4.4453125]},{\"left\":0,\"right\":188.578125,\"text\":\"overthelazydogandthen\",\"gaps\":[4.4453125,4.4453125,4.4453125,4.4453125,4.4453125]},{\"left\":0,\"right\":72.03125,\"text\":\"restsnow.\",\"gaps\":[4.4453125]}],\"justified\":[{\"left\":0,\"right\":190,\"text\":\"Aquickbrownfoxjumps\",\"gaps\":[8.59375,8.59375,8.59375,8.59375]},{\"left\":0,\"right\":190,\"text\":\"overthelazydogandthen\",\"gaps\":[4.729687499999997,4.729687500000004,4.729687500000011,4.729687499999997,4.729687500000011]},{\"left\":117.96875,\"right\":190,\"text\":\"restsnow.\",\"gaps\":[4.4453125]}],\"maxRightEdge\":190}"
+    },
+    {
+      "name": "text-align-last controla la última línea con right y justify",
+      "ok": true,
+      "info": "{\"right\":{\"left\":117.96875,\"right\":190,\"text\":\"restsnow.\",\"gaps\":[4.4453125]},\"justify\":{\"left\":0,\"right\":190,\"text\":\"restsnow.\",\"gaps\":[122.4140625]}}"
+    },
+    {
+      "name": "object-position acepta offsets desde ambos bordes y cambia el recorte",
+      "ok": true,
+      "info": "{\"pixel\":[0,255,0,255],\"reversedPixel\":[0,255,0,255],\"support\":\"[true,true,false,false]\",\"box\":[24,24,100,100]}"
+    },
+    {
+      "name": "overflow-wrap:anywhere cambia min-content y break-word conserva la palabra",
+      "ok": true,
+      "info": "{\"breakWord\":128.9375,\"anywhere\":10.671875}"
+    },
+    {
+      "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",
+      "ok": true,
+      "info": "{\"scoped\":[\"scope-empty\",\"scope-space\"],\"rootScope\":true,\"empty\":true,\"spaces\":false}"
+    },
+    {
+      "name": "selector() solo anuncia pseudoclases con semántica implementada",
+      "ok": true,
+      "info": "[true,true]"
+    },
+    {
+      "name": ":lang hereda idioma, respeta lang vacío y acepta listas; :dir hereda, sobreescribe y resuelve auto",
+      "ok": true,
+      "info": "{\"language\":[true,true,false,true],\"direction\":[true,false,true,true],\"support\":\"[true,true,true,false,false]\"}"
+    },
+    {
+      "name": ":target resuelve fragmentos codificados, prioriza id y conserva el destino <a name>",
+      "ok": true,
+      "info": "{\"encodedId\":true,\"selectedId\":true,\"escapedClass\":true,\"hexEscapedType\":true,\"escapedAttributeName\":true,\"idWins\":true,\"namedAnchor\":true,\"noFragment\":true,\"support\":\"true\"}"
+    },
     {
       "name": ":has(> p) coincide con el padre directo",
       "ok": true,
@@ -29,9 +254,54 @@
       "info": ""
     },
     {
+      "name": "selectores de atributo respetan los modificadores i y s",
+      "ok": true,
+      "info": "{\"insensitive\":1,\"sensitive\":0,\"checkboxMargins\":[\"4px\",\"3px\",\"3px\",\"4px\"],\"width\":\"13px\",\"padding\":\"0px\",\"margins\":[\"3px\",\"3px\",\"0\",\"5px\"]}"
+    },
+    {
+      "name": "reglas UA dan tamaño y márgenes nativos al radio",
+      "ok": true,
+      "info": "{\"insensitive\":1,\"sensitive\":0,\"checkboxMargins\":[\"4px\",\"3px\",\"3px\",\"4px\"],\"width\":\"13px\",\"padding\":\"0px\",\"margins\":[\"3px\",\"3px\",\"0\",\"5px\"]}"
+    },
+    {
+      "name": "reglas UA dan márgenes nativos al checkbox",
+      "ok": true,
+      "info": "{\"insensitive\":1,\"sensitive\":0,\"checkboxMargins\":[\"4px\",\"3px\",\"3px\",\"4px\"],\"width\":\"13px\",\"padding\":\"0px\",\"margins\":[\"3px\",\"3px\",\"0\",\"5px\"]}"
+    },
+    {
+      "name": "regla UA de form no añade margen inferior en modo estándar",
+      "ok": true,
+      "info": "[\"0px\",\"0px\",\"0px\",\"0px\"]"
+    },
+    {
+      "name": "elementos reemplazados conservan el display inline nativo",
+      "ok": true,
+      "info": "[\"inline-block\",\"inline\",\"inline\",\"inline\",\"inline\"]"
+    },
+    {
+      "name": "accent-color se hereda y queda disponible para pintar controles",
+      "ok": true,
+      "info": "rgb(20, 184, 166)"
+    },
+    {
+      "name": "classList recascada pseudoelementos y restaura su estilo al quitar la clase",
+      "ok": true,
+      "info": "{\"before\":\"scaleX(0)\",\"active\":\"scaleX(1)\",\"restored\":\"scaleX(0)\"}"
+    },
+    {
+      "name": "min-content de checkbox flex respeta su ancho nativo de 13px",
+      "ok": true,
+      "info": "{\"width\":13}"
+    },
+    {
       "name": ":focus-within responde al campo enfocado",
       "ok": true,
-      "info": "foco=null"
+      "info": "foco=label"
+    },
+    {
+      "name": "parentElement devuelve el padre de nodos de texto y comentario",
+      "ok": true,
+      "info": "[true,true]"
     },
     {
       "name": "toggleAttribute alterna y respeta force",
@@ -59,14 +329,179 @@
       "info": ""
     },
     {
+      "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
+      "ok": true,
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[230,\"display\",\"\"]]"
+    },
+    {
+      "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
+      "ok": true,
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[230,\"display\",\"\"]]"
+    },
+    {
+      "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
+      "ok": true,
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[230,\"display\",\"\"]]"
+    },
+    {
+      "name": "MutationObserver y MutationRecord están disponibles",
+      "ok": true,
+      "info": "{\"batches\":[[{\"type\":\"attributes\",\"oldValue\":null,\"attributeName\":\"data-state\",\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"attributes\",\"oldValue\":\"uno\",\"attributeName\":\"data-state\",\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"childList\",\"oldValue\":null,\"attributeName\":null,\"instance\":true,\"targetIsRoot\":true,\"addedChild\":true,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"characterData\",\"oldValue\":\"antes\",\"attributeName\":null,\"instance\":true,\"targetIsRoot\":false,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"childList\",\"oldValue\":null,\"attributeName\":null,\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":true,\"siblingNull\":true}]],\"callbackThis\":true}"
+    },
+    {
+      "name": "MutationObserver agrupa atributos, hijos y texto con oldValue",
+      "ok": true,
+      "info": "[{\"type\":\"attributes\",\"oldValue\":null,\"attributeName\":\"data-state\",\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"attributes\",\"oldValue\":\"uno\",\"attributeName\":\"data-state\",\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"childList\",\"oldValue\":null,\"attributeName\":null,\"instance\":true,\"targetIsRoot\":true,\"addedChild\":true,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"characterData\",\"oldValue\":\"antes\",\"attributeName\":null,\"instance\":true,\"targetIsRoot\":false,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"childList\",\"oldValue\":null,\"attributeName\":null,\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":true,\"siblingNull\":true}]"
+    },
+    {
+      "name": "attributeFilter excluye class; el lote conserva mutaciones de hijo",
+      "ok": true,
+      "info": "{\"batches\":[[{\"type\":\"attributes\",\"oldValue\":null,\"attributeName\":\"data-state\",\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"attributes\",\"oldValue\":\"uno\",\"attributeName\":\"data-state\",\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"childList\",\"oldValue\":null,\"attributeName\":null,\"instance\":true,\"targetIsRoot\":true,\"addedChild\":true,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"characterData\",\"oldValue\":\"antes\",\"attributeName\":null,\"instance\":true,\"targetIsRoot\":false,\"addedChild\":false,\"removedChild\":false,\"siblingNull\":true},{\"type\":\"childList\",\"oldValue\":null,\"attributeName\":null,\"instance\":true,\"targetIsRoot\":true,\"addedChild\":false,\"removedChild\":true,\"siblingNull\":true}]],\"callbackThis\":true}"
+    },
+    {
+      "name": "element.style refleja el atributo y notifica cambios CSSOM",
+      "ok": true,
+      "info": "{\"style\":[\"color: red;\"],\"styleRecords\":[[[\"attributes\",\"style\",null,true]]]}"
+    },
+    {
+      "name": "takeRecords vacía la cola y disconnect cancela entregas pendientes",
+      "ok": true,
+      "info": "{\"recordControl\":\"[1,\\\"attributes\\\",0]\",\"controlCalls\":0}"
+    },
+    {
+      "name": "NodeList y HTMLCollection exponen item() con null fuera de rango",
+      "ok": true,
+      "info": "[4,true,true,true,true]"
+    },
+    {
+      "name": "TreeWalker implementa FILTER_SKIP y recorrido en ambos sentidos",
+      "ok": true,
+      "info": "{\"constants\":[4,1,2,3],\"forward\":[\"nested\",\"branch\",\"leaf\"],\"backward\":[\"branch\",\"nested\"],\"rejected\":[\"branch\",\"leaf\"],\"iteratorText\":\"VISIBLE_TEXT\",\"iteratorAtEnd\":true,\"iteratorPrevious\":\"VISIBLE_TEXT\",\"elementOrder\":[\"div\",\"section\",\"nested\",\"branch\",\"leaf\"],\"rootIncluded\":true,\"traversesWhenRootRejected\":true,\"elementRoundTrip\":true,\"instances\":true}"
+    },
+    {
+      "name": "TreeWalker FILTER_REJECT omite también los descendientes",
+      "ok": true,
+      "info": "[\"branch\",\"leaf\"]"
+    },
+    {
+      "name": "NodeIterator aplica whatToShow, filtros y dirección del puntero",
+      "ok": true,
+      "info": "{\"constants\":[4,1,2,3],\"forward\":[\"nested\",\"branch\",\"leaf\"],\"backward\":[\"branch\",\"nested\"],\"rejected\":[\"branch\",\"leaf\"],\"iteratorText\":\"VISIBLE_TEXT\",\"iteratorAtEnd\":true,\"iteratorPrevious\":\"VISIBLE_TEXT\",\"elementOrder\":[\"div\",\"section\",\"nested\",\"branch\",\"leaf\"],\"rootIncluded\":true,\"traversesWhenRootRejected\":true,\"elementRoundTrip\":true,\"instances\":true}"
+    },
+    {
+      "name": "NodeFilter expone máscaras y resultados estándar",
+      "ok": true,
+      "info": "{\"constants\":[4,1,2,3],\"forward\":[\"nested\",\"branch\",\"leaf\"],\"backward\":[\"branch\",\"nested\"],\"rejected\":[\"branch\",\"leaf\"],\"iteratorText\":\"VISIBLE_TEXT\",\"iteratorAtEnd\":true,\"iteratorPrevious\":\"VISIBLE_TEXT\",\"elementOrder\":[\"div\",\"section\",\"nested\",\"branch\",\"leaf\"],\"rootIncluded\":true,\"traversesWhenRootRejected\":true,\"elementRoundTrip\":true,\"instances\":true}"
+    },
+    {
+      "name": "innerText conserva bloques y saltos y excluye display:none",
+      "ok": true,
+      "info": "{\"text\":\"uno dos\\ntres\\ncuatro\\nMINÚSCULA\",\"offsetFindsPositioned\":true,\"fixedOffsetNull\":true,\"bodyOffsetNull\":true,\"hiddenRects\":0,\"visibleRects\":1,\"inlineRectCount\":4,\"inlineBoundsHeight\":96.80000000000109}"
+    },
+    {
+      "name": "offsetParent resuelve ancestro posicionado, fixed y body",
+      "ok": true,
+      "info": "{\"text\":\"uno dos\\ntres\\ncuatro\\nMINÚSCULA\",\"offsetFindsPositioned\":true,\"fixedOffsetNull\":true,\"bodyOffsetNull\":true,\"hiddenRects\":0,\"visibleRects\":1,\"inlineRectCount\":4,\"inlineBoundsHeight\":96.80000000000109}"
+    },
+    {
+      "name": "getClientRects excluye elementos sin caja",
+      "ok": true,
+      "info": "{\"text\":\"uno dos\\ntres\\ncuatro\\nMINÚSCULA\",\"offsetFindsPositioned\":true,\"fixedOffsetNull\":true,\"bodyOffsetNull\":true,\"hiddenRects\":0,\"visibleRects\":1,\"inlineRectCount\":4,\"inlineBoundsHeight\":96.80000000000109}"
+    },
+    {
+      "name": "getClientRects conserva líneas de un inline envuelto",
+      "ok": true,
+      "info": "{\"text\":\"uno dos\\ntres\\ncuatro\\nMINÚSCULA\",\"offsetFindsPositioned\":true,\"fixedOffsetNull\":true,\"bodyOffsetNull\":true,\"hiddenRects\":0,\"visibleRects\":1,\"inlineRectCount\":4,\"inlineBoundsHeight\":96.80000000000109}"
+    },
+    {
+      "name": "getBoundingClientRect aplica transform local y de ancestros",
+      "ok": true,
+      "info": "{\"actual\":[100,144,40,20],\"expected\":[100,144,40,20]}"
+    },
+    {
+      "name": "Range expone límites y clona el rango de texto",
+      "ok": true,
+      "info": "{\"before\":\"bcd\",\"clone\":\"bcd\",\"selected\":[1,\"bcd\",true],\"afterDelete\":[\"aef\",true],\"afterInsert\":\"aXef\",\"all\":[\"aXef\",true,true]}"
+    },
+    {
+      "name": "Selection agrega y recupera el rango activo",
+      "ok": true,
+      "info": "[1,\"bcd\",true]"
+    },
+    {
+      "name": "Range elimina texto e inserta un nodo en el punto",
+      "ok": true,
+      "info": "{\"delete\":[\"aef\",true],\"insert\":\"aXef\"}"
+    },
+    {
+      "name": "Selection serializa el contenido completo del contenedor",
+      "ok": true,
+      "info": "[\"aXef\",true,true]"
+    },
+    {
+      "name": "Range cloneContents y extractContents conservan wrappers y límites parciales",
+      "ok": true,
+      "info": "{\"cloned\":[2,\"B\",\"cd\",\"I\",\"ef\",\"cdef\"],\"afterExtract\":[2,\"<b>ab</b><i>gh</i>\",true]}"
+    },
+    {
+      "name": "Range borra nodos completos, reajusta límites y valida offsets",
+      "ok": true,
+      "info": "{\"deleted\":\"<b>keep</b>\",\"reset\":[true,4,4,0],\"failedBounds\":true,\"markup\":[\"EM\",\"part\"],\"direction\":\"backward\",\"rangeConstant\":0}"
+    },
+    {
+      "name": "Range crea fragmentos con markup y Selection informa dirección",
+      "ok": true,
+      "info": "{\"deleted\":\"<b>keep</b>\",\"reset\":[true,4,4,0],\"failedBounds\":true,\"markup\":[\"EM\",\"part\"],\"direction\":\"backward\",\"rangeConstant\":0}"
+    },
+    {
+      "name": "Selection.modify mueve por carácter/palabra y extiende el ancla",
+      "ok": true,
+      "info": "{\"character\":1,\"wordEnd\":5,\"nextWordEnd\":11,\"previousWordStart\":6,\"extended\":[\"hello\",\"forward\",0,5],\"emojiEnd\":3}"
+    },
+    {
+      "name": "Selection.modify trata un par sustituto como un carácter",
+      "ok": true,
+      "info": "{\"character\":1,\"wordEnd\":5,\"nextWordEnd\":11,\"previousWordStart\":6,\"extended\":[\"hello\",\"forward\",0,5],\"emojiEnd\":3}"
+    },
+    {
       "name": "document.write inserta marcado",
       "ok": true,
       "info": ""
     },
     {
-      "name": "createEvent devuelve un evento usable",
+      "name": "createEvent y initEvent configuran tipo y flags",
       "ok": true,
-      "info": "{\"found\":true,\"ev\":\"custom\",\"ev2\":\"function\"}"
+      "info": "{\"found\":true,\"eventData\":[\"custom-probe\",true,false],\"ev2\":\"function\"}"
+    },
+    {
+      "name": "EventTarget conserva identidad, capture, once, this y retorno de dispatchEvent",
+      "ok": true,
+      "info": "{\"calls\":2,\"callsAfterWrongRemoval\":2,\"firstResult\":false,\"firstPrevented\":true,\"afterRemovalResult\":true,\"onceCalls\":1,\"thisOk\":true,\"order\":[\"first\",\"second\"],\"immediateOrder\":[\"first\"],\"truthyString\":true,\"falseNumber\":false,\"phases\":[[\"parent-capture\",1,true],[\"target-capture\",2,true,true],[\"target-bubble\",2,true],[\"parent-bubble\",3,true],[\"parent-capture\",1,true],[\"target-capture\",2,true,true],[\"target-bubble\",2,true],[\"parent-bubble\",3,true]],\"phaseReset\":true,\"targetStopOrder\":[\"capture\",\"target-bubble\"]}"
+    },
+    {
+      "name": "stopPropagation mantiene los otros listeners del mismo nodo",
+      "ok": true,
+      "info": "[\"first\",\"second\"]"
+    },
+    {
+      "name": "stopImmediatePropagation interrumpe listeners del mismo nodo",
+      "ok": true,
+      "info": "[\"first\"]"
+    },
+    {
+      "name": "EventTarget respeta captura, eventPhase, composedPath y redispatch",
+      "ok": true,
+      "info": "{\"phases\":[[\"parent-capture\",1,true],[\"target-capture\",2,true,true],[\"target-bubble\",2,true],[\"parent-bubble\",3,true],[\"parent-capture\",1,true],[\"target-capture\",2,true,true],[\"target-bubble\",2,true],[\"parent-bubble\",3,true]],\"reset\":true}"
+    },
+    {
+      "name": "stopPropagation en target conserva listeners del objetivo y detiene ancestros",
+      "ok": true,
+      "info": "[\"capture\",\"target-bubble\"]"
+    },
+    {
+      "name": "window.dispatchEvent retorna booleano y limpia currentTarget",
+      "ok": true,
+      "info": "{\"calls\":1,\"result\":false,\"prevented\":true,\"cleared\":true,\"thisOk\":true}"
     },
     {
       "name": "FormData append/get/getAll/has",
@@ -94,14 +529,89 @@
       "info": "[\"Ada\",\"si\",false,false]"
     },
     {
-      "name": "URLSearchParams codifica y lee",
+      "name": "URLSearchParams codifica espacios como + y lee",
       "ok": true,
-      "info": "[\"hola mundo\",\"a=1&b=hola%20mundo\"]"
+      "info": "[\"hola mundo\",\"a=1&b=hola+mundo\"]"
+    },
+    {
+      "name": "URL resuelve rutas, origen y searchParams",
+      "ok": true,
+      "info": "[\"https://example.com/api?x=1&q=hola+world#part\",\"https://example.com\",\"/api\",\"1\",\"hello world\"]"
     },
     {
       "name": "form.reset() restaura valores iniciales",
       "ok": true,
       "info": "[\"inicial\",true]"
+    },
+    {
+      "name": "fetch devuelve Response y procesa texto y headers",
+      "ok": true,
+      "info": "[true,200,true,true,\"copy\",\"yes\"]"
+    },
+    {
+      "name": "XMLHttpRequest recorre estados y expone headers y respuesta",
+      "ok": true,
+      "info": "[200,4,true,\"text/html; charset=utf-8\",true,[1,2,3,4]]"
+    },
+    {
+      "name": "dialog show() abre sin activar :modal y showModal() sí lo activa",
+      "ok": true,
+      "info": "[true,false,\"block\",true,true,\"block\"]"
+    },
+    {
+      "name": "Escape dispara cancel y respeta preventDefault",
+      "ok": true,
+      "info": "[true,true,[\"cancel\"]]"
+    },
+    {
+      "name": "Escape cierra con close cuando cancel no se cancela",
+      "ok": true,
+      "info": "[false,false,[\"cancel\",\"cancel\",\"close\"]]"
+    },
+    {
+      "name": "close(value) refleja returnValue y limpia estado modal",
+      "ok": true,
+      "info": "[\"accepted\",false,false,[\"cancel\",\"cancel\",\"close\",\"close\"]]"
+    },
+    {
+      "name": "text-overflow recorta el texto y pinta indicadores estándar, custom, start y RTL",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,false]\",\"computed\":[\"clip\",\"ellipsis\",\"clip \\\"!\\\"\",\"\\\"<\\\" clip\",\"ellipsis\"],\"ellipsisDiff\":173,\"customDiff\":74,\"startDiff\":1861,\"rtlDiff\":2015}"
+    },
+    {
+      "name": "unidades sv*, lv* y dv* resuelven contra el viewport en longitudes y calc()",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,true,true,true]\",\"actual\":[432,90],\"viewport\":[1440,900]}"
+    },
+    {
+      "name": "white-space:break-spaces conserva espacios consecutivos y permite cortar en ellos",
+      "ok": true,
+      "info": "{\"lineCount\":3,\"spaces\":5,\"text\":\"A     B\",\"support\":\"[true,false]\",\"computed\":\"break-spaces\"}"
+    },
+    {
+      "name": "logical margin, padding, inset y border mapean a los lados físicos en LTR y RTL",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,true]\",\"ltr\":[\"10px\",\"20px\",\"10px\",\"20px\",\"3px\",\"2px\",\"2px\",\"1px\",\"dashed\",\"rgb(0, 0, 255)\"],\"rtl\":[\"12px\",\"20px\",\"20px\",\"12px\",\"3px\",\"3px\",\"dashed\",\"rgb(0, 0, 255)\",\"4px\"]}"
+    },
+    {
+      "name": "float/clear inline-start y inline-end operan sobre el lado físico según direction",
+      "ok": true,
+      "info": "{\"support\":\"[true,true]\",\"float\":[560,40,\"inline-start\"],\"clear\":[680,10,\"inline-start\"],\"parent\":[400,200]}"
+    },
+    {
+      "name": "overscroll-behavior contiene el encadenamiento y auto lo pasa al scroller externo",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,false]\",\"maxInner\":80,\"contained\":[80,0],\"chained\":[80,25],\"computed\":[\"auto\",\"auto\"]}"
+    },
+    {
+      "name": "scrollbar-width y scrollbar-color cambian el pintado y validan sus gramáticas",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,false,true,true,false,false]\",\"samples\":{\"customThumb\":[255,0,0,255],\"customTrack\":[0,0,255,255],\"hidden\":[255,255,0,255],\"automaticThumb\":[201,201,48,255]},\"computed\":[[\"thin\",\"#ff0000 #0000ff\"],[\"none\",\"auto\"],[\"auto\",\"auto\"]]}"
+    },
+    {
+      "name": "image-rendering acepta los valores estándar, hereda y altera el escalado de imágenes",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,true,true,false]\",\"changedPixels\":50,\"computed\":[\"pixelated\",\"smooth\"]}"
     }
   ],
   "erroresPagina": []

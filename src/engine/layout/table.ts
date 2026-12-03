@@ -24,10 +24,32 @@ export function createTableLayout(engine: LayoutEngine) {
   const NUM_RE = /^\d+$/;
   const cellPadsFor = (cellEl: Element, cellStyle: ComputedStyle, containerW: number | undefined): number[] => {
     const attr = cellPaddingFromAttr(cellEl);
-    if (attr !== null && !cellStyle.has('padding-top') && !cellStyle.has('padding-left')) {
-      return [attr, attr, attr, attr];
-    }
-    return engine.resolveSideLengths(cellStyle, 'padding', containerW);
+    // ComputedStyle.has() also sees the UA sheet's default `td { padding: 1px }`.
+    // HTML cellpadding overrides that default, but an author rule or inline
+    // declaration on the cell still wins over the presentational attribute.
+    const winners = (cellStyle as any)._winner as Map<string, { origin: string }> | undefined;
+    const authorPadding = new Set([...(winners?.entries() ?? [])]
+      .filter(([, winner]) => winner.origin === 'author' || winner.origin === 'inline')
+      .map(([prop]) => prop));
+    const resolved = engine.resolveSideLengths(cellStyle, 'padding', containerW);
+    if (attr === null) return resolved;
+    const hasShorthand = authorPadding.has('padding');
+    const sides = ['top', 'right', 'bottom', 'left'];
+    return resolved.map((value, i) => hasShorthand || authorPadding.has(`padding-${sides[i]}`) ? value : attr);
+  };
+  const withCellPadding = <T>(style: ComputedStyle, pads: number[], layout: (style: ComputedStyle) => T): T => {
+    const props = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'];
+    const computed = engine.resolveSideLengths(style, 'padding', undefined);
+    if (pads.every((value, i) => Math.abs(value - computed[i]) < 0.001)) return layout(style);
+    // Never mutate the shared computed style: LayoutEngine memoizes box-model
+    // values by style identity, and a temporary override would poison that cache.
+    const paddedStyle = new ComputedStyle(style.element, new Map(style.longhands), new Map(style.customProps));
+    for (let i = 0; i < props.length; i++) paddedStyle.longhands.set(props[i], `${pads[i]}px`);
+    (paddedStyle as any)._winner = (style as any)._winner;
+    paddedStyle._rulesUsed = style._rulesUsed;
+    paddedStyle._source = style._source;
+    paddedStyle._blockified = style._blockified;
+    return layout(paddedStyle);
   };
 
   return function layoutTable(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
@@ -55,30 +77,35 @@ export function createTableLayout(engine: LayoutEngine) {
     const padH = box.paddingTop + box.paddingBottom;
 
     const explicitW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
-    const tableW = explicitW !== null
+    const autoWidth = explicitW === null;
+    let tableW = explicitW !== null
       ? Math.max(0, cs.boxSizing === 'border-box' ? explicitW - padW - borderW : explicitW)
-      : (containerW >= INTRINSIC_SENTINEL - 1 ? INTRINSIC_SENTINEL : Math.max(0, containerW - padW - borderW));
+      : INTRINSIC_SENTINEL;
 
     const collapse = cs.get('border-collapse') === 'collapse';
     const spacingRaw = cs.get('border-spacing');
     const spacing = collapse ? 0 : (parseFloat(spacingRaw) || 0);
 
     // Recopilar filas: tr directos, secciones (tbody/thead/tfoot), celdas huérfanas
-    interface RowDef { cells: Array<{ el: Element; style: ComputedStyle; colspan: number; rowspan: number }>; element: Element | null }
+    interface RowDef {
+      cells: Array<{ el: Element; style: ComputedStyle; colspan: number; rowspan: number }>;
+      element: Element | null;
+      group: Element | null;
+    }
     const rows: RowDef[] = [];
-    const collectRows = (container: Element) => {
+    const collectRows = (container: Element, group: Element | null = null) => {
       for (const child of container.children) {
         const st = child._computedStyle as ComputedStyle | undefined;
         if (!st || st.display === 'none') continue;
         if (child.tagName === 'tr') {
           const cells = collectCells(child);
-          rows.push({ cells, element: child });
+          rows.push({ cells, element: child, group });
         } else if (['tbody', 'thead', 'tfoot'].includes(child.tagName)) {
-          collectRows(child);
+          collectRows(child, child);
         } else if (['td', 'th'].includes(child.tagName)) {
           // celda huérfana: fila anónima
           const cells = [{ el: child, style: st, colspan: 1, rowspan: 1 }];
-          rows.push({ cells, element: null });
+          rows.push({ cells, element: null, group });
         }
       }
     };
@@ -105,8 +132,12 @@ export function createTableLayout(engine: LayoutEngine) {
     }
     colCount = Math.max(colCount, 1);
 
-    // Medir max-content por columna
+    // Medir límites min-content y max-content por columna. Una tabla con
+    // width:100% puede desbordarse hasta min-content, pero no debe crecer a
+    // max-content solo porque sus celdas tengan palabras que pueden envolver.
     const colIntrinsic = new Array(colCount).fill(0);
+    const colMin = new Array(colCount).fill(0);
+    const colFixed = new Array(colCount).fill(false);
     for (const row of rows) {
       let c = 0;
       for (const cell of row.cells) {
@@ -114,9 +145,21 @@ export function createTableLayout(engine: LayoutEngine) {
         const cellPads = cellPadsFor(cell.el, cell.style, undefined);
         const cellPadW = cellPads[1] + cellPads[3];
         const cellBorderW = cellBorders[1].width + cellBorders[3].width;
-        const iw = engine.measureIntrinsicWidth(cell.el) + cellPadW + cellBorderW;
+        // measureIntrinsicWidth devuelve ya la caja con padding y bordes;
+        // measureMinContentWidth devuelve solo la contribución del contenido.
+        const measuredW = engine.measureIntrinsicWidth(cell.el);
+        const computedPads = engine.resolveSideLengths(cell.style, 'padding', undefined);
+        const specifiedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x');
+        const paddingDelta = specifiedWidth !== null && cell.style.boxSizing === 'border-box'
+          ? 0
+          : cellPadW - computedPads[1] - computedPads[3];
+        const iw = measuredW + paddingDelta;
+        const minW = engine.measureMinContentWidth(cell.el) + cellPadW + cellBorderW;
+        const fixedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x') !== null;
         for (let k = 0; k < cell.colspan; k++) {
           colIntrinsic[c + k] = Math.max(colIntrinsic[c + k], iw / cell.colspan);
+          colMin[c + k] = Math.max(colMin[c + k], minW / cell.colspan);
+          colFixed[c + k] ||= fixedWidth;
         }
         c += cell.colspan;
       }
@@ -124,15 +167,43 @@ export function createTableLayout(engine: LayoutEngine) {
 
     // Distribuir ancho
     const totalIntrinsic = colIntrinsic.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
+    const totalMin = colMin.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
+    const constrainedMin = colMin.reduce((sum, width, i) => sum + (colFixed[i] ? colIntrinsic[i] : width), 0) + spacing * Math.max(0, colCount - 1);
+    // An auto-sized table uses the table-specific shrink-to-fit rule: prefer
+    // its max-content width, but stop at the available width; if even
+    // min-content is wider, let the table overflow instead of compressing it.
+    // Treating every auto table as a full-width block stretches nested tables
+    // with short labels (for example the Hacker News story list) across their
+    // entire containing cell.
+    if (autoWidth && containerW < INTRINSIC_SENTINEL - 1) {
+      const available = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
+      tableW = Math.max(totalMin, Math.min(totalIntrinsic, available));
+    }
     const colWidths: number[] = [];
-    if (tableW >= INTRINSIC_SENTINEL - 1 || totalIntrinsic >= tableW) {
-      // ancho natural (o más grande): usar intrínseco
+    if (tableW >= INTRINSIC_SENTINEL - 1) {
+      // ancho natural: usar max-content
       for (let i = 0; i < colCount; i++) colWidths.push(colIntrinsic[i]);
-    } else {
-      // repartir el extra proporcionalmente al intrínseco
-      const extra = tableW - totalIntrinsic;
+    } else if (tableW <= constrainedMin) {
+      // No cabe el mínimo: la tabla desborda solo hasta min-content.
+      for (let i = 0; i < colCount; i++) colWidths.push(colFixed[i] ? colIntrinsic[i] : colMin[i]);
+    } else if (tableW < totalIntrinsic) {
+      // Repartir el espacio entre los límites intrínsecos de cada columna.
+      const available = tableW - constrainedMin;
+      const flexible = colIntrinsic.reduce((sum, width, i) => sum + (colFixed[i] ? 0 : Math.max(0, width - colMin[i])), 0);
       for (let i = 0; i < colCount; i++) {
-        const share = totalIntrinsic > 0 ? colIntrinsic[i] / totalIntrinsic : 1 / colCount;
+        const range = colFixed[i] ? 0 : Math.max(0, colIntrinsic[i] - colMin[i]);
+        const base = colFixed[i] ? colIntrinsic[i] : colMin[i];
+        colWidths.push(base + (flexible > 0 ? available * range / flexible : 0));
+      }
+    } else {
+      // El extra de una tabla explícita va a columnas automáticas; una
+      // columna con width indicado conserva su tamaño intrínseco.
+      const extra = tableW - totalIntrinsic;
+      const flexibleIntrinsic = colIntrinsic.reduce((sum, width, i) => sum + (colFixed[i] ? 0 : width), 0);
+      const distributableIntrinsic = flexibleIntrinsic > 0 ? flexibleIntrinsic : totalIntrinsic;
+      for (let i = 0; i < colCount; i++) {
+        const share = flexibleIntrinsic > 0 && colFixed[i] ? 0
+          : distributableIntrinsic > 0 ? colIntrinsic[i] / distributableIntrinsic : 1 / colCount;
         colWidths.push(colIntrinsic[i] + extra * share);
       }
     }
@@ -162,13 +233,21 @@ export function createTableLayout(engine: LayoutEngine) {
         const cellPadW = cellPads[1] + cellPads[3];
         const cellBorderW = cellBorders[1].width + cellBorders[3].width;
         const innerW = Math.max(0, cellW - cellPadW - cellBorderW);
-        const probe = engine.layoutElement(cell.el, cellStyle, {
-          width: innerW, height: null, x: 0, y: 0, box: null, isInitial: false,
-        }, 0, 0);
+        const probe = withCellPadding(cellStyle, cellPads, effectiveStyle => engine.layoutElement(cell.el, effectiveStyle, {
+          // El layout del elemento descuenta padding/borde al resolver su
+          // content box; pasar innerW aquí los restaba por segunda vez y
+          // hacía envolver cada palabra en tablas estrechas. Aplicar aquí
+          // cellpadding también evita conservar el padding de la hoja UA
+          // dentro de los hijos antes de corregir la caja de la celda.
+          width: cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0));
         const cellBox = probe;
         // restaurar el box model real de la celda (layoutElement pudo re-calculado con width=innerW)
+        const laidOutPaddingH = cellBox.paddingTop + cellBox.paddingBottom;
+        const actualPaddingH = cellPads[0] + cellPads[2];
         cellBox.paddingLeft = cellPads[3]; cellBox.paddingRight = cellPads[1];
         cellBox.paddingTop = cellPads[0]; cellBox.paddingBottom = cellPads[2];
+        cellBox.height += actualPaddingH - laidOutPaddingH;
         cellBox.borders = cellBorders;
         cellBox.width = cellW;
         cellBox.contentW = innerW;
@@ -178,7 +257,30 @@ export function createTableLayout(engine: LayoutEngine) {
         maxH = Math.max(maxH, cellBox.marginBoxH);
         c += cell.colspan;
       }
+      // A row's CSS height is a minimum even when its cells have no content.
+      // Empty Hacker News spacer rows rely on this to preserve the 5px gap.
+      if (row.element) {
+        const rowStyle = row.element._computedStyle as ComputedStyle | undefined;
+        const specifiedHeight = rowStyle
+          ? engine.resolveLen(rowStyle, rowStyle.get('height'), containerW, undefined, 'y')
+          : null;
+        if (specifiedHeight !== null) maxH = Math.max(maxH, specifiedHeight);
+      }
       rowHeights.push(maxH);
+    }
+
+    // Todas las celdas de una fila comparten la altura de fila. Mantener solo
+    // el máximo para avanzar la tabla dejaba cajas cortas en celdas vecinas,
+    // incluso cuando el texto de otra columna envolvía más líneas.
+    for (const pc of placedCells) {
+      const cellBox = pc.box;
+      const extraH = rowHeights[pc.rowIdx] - cellBox.marginBoxH;
+      if (extraH <= 0.01) continue;
+      const valign = pc.cell.style.get('vertical-align') || 'middle';
+      const contentOffset = valign === 'bottom' ? extraH : valign === 'middle' ? extraH / 2 : 0;
+      if (contentOffset > 0) shiftCellContents(cellBox, contentOffset);
+      cellBox.height += extraH;
+      cellBox.contentH += extraH;
     }
 
     const cellOffsetsY: number[] = [];
@@ -189,16 +291,82 @@ export function createTableLayout(engine: LayoutEngine) {
     }
     const tableH = accY - (rows.length > 0 ? spacing : 0);
 
+    // Filas y grupos de filas también generan cajas CSSOM, además de las
+    // celdas que se pintan en ellas.
+    const tableContentW = colWidths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
+    const rowBoxes: Array<Box | null> = rows.map((row, rowIdx) => {
+      if (!row.element) return null;
+      const rowStyle = row.element._computedStyle as ComputedStyle;
+      const rowBox = new Box(row.element, rowStyle);
+      rowBox.x = box.contentX;
+      rowBox.y = box.contentY + (cellOffsetsY[rowIdx] ?? 0);
+      rowBox.width = tableContentW;
+      rowBox.height = rowHeights[rowIdx] ?? 0;
+      rowBox.contentW = rowBox.width;
+      rowBox.contentH = rowBox.height;
+      rowBox.display = 'table-row';
+      rowBox.positioned = rowStyle.position;
+      rowBox.resolveTransform();
+      (row.element as any)._primaryBox = rowBox;
+      return rowBox;
+    });
+    const groupBoxes = new Map<Element, Box>();
+    for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+      const group = rows[rowIdx].group;
+      if (!group || groupBoxes.has(group)) continue;
+      const groupRows = rows.map((row, index) => row.group === group ? index : -1).filter(index => index >= 0);
+      if (!groupRows.length) continue;
+      const first = groupRows[0], last = groupRows[groupRows.length - 1];
+      const groupStyle = group._computedStyle as ComputedStyle;
+      const groupBox = new Box(group, groupStyle);
+      groupBox.x = box.contentX;
+      groupBox.y = box.contentY + (cellOffsetsY[first] ?? 0);
+      groupBox.width = tableContentW;
+      groupBox.height = (cellOffsetsY[last] ?? 0) + (rowHeights[last] ?? 0) - (cellOffsetsY[first] ?? 0);
+      groupBox.contentW = groupBox.width;
+      groupBox.contentH = groupBox.height;
+      groupBox.display = groupStyle.display;
+      groupBox.positioned = groupStyle.position;
+      groupBox.resolveTransform();
+      (group as any)._primaryBox = groupBox;
+      groupBoxes.set(group, groupBox);
+    }
+
     // Colocar celdas
     for (const pc of placedCells) {
       const targetX = box.contentX + pc.x;
       const targetY = box.contentY + cellOffsetsY[pc.rowIdx];
       engine.shiftBox(pc.box, targetX - pc.box.x, targetY - pc.box.y);
       pc.box.cellRow = pc.rowIdx;
-      box.children.push(pc.box);
+      const rowBox = rowBoxes[pc.rowIdx];
+      if (rowBox) rowBox.children.push(pc.box);
     }
 
-    box.contentW = colWidths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
+    // Preservar el orden DOM: row groups contienen sus filas; las filas
+    // directas y las anónimas quedan como hijos directos de la tabla.
+    const seenGroups = new Set<Element>();
+    for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+      const row = rows[rowIdx];
+      if (row.group) {
+        if (seenGroups.has(row.group)) continue;
+        seenGroups.add(row.group);
+        const groupBox = groupBoxes.get(row.group);
+        if (groupBox) {
+          for (let i = 0; i < rows.length; i++) {
+            if (rows[i].group !== row.group) continue;
+            if (rowBoxes[i]) groupBox.children.push(rowBoxes[i]!);
+            else for (const pc of placedCells) if (pc.rowIdx === i) groupBox.children.push(pc.box);
+          }
+          box.children.push(groupBox);
+        }
+      } else if (rowBoxes[rowIdx]) {
+        box.children.push(rowBoxes[rowIdx]!);
+      } else {
+        for (const pc of placedCells) if (pc.rowIdx === rowIdx) box.children.push(pc.box);
+      }
+    }
+
+    box.contentW = tableContentW;
     box.contentH = tableH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
@@ -212,17 +380,32 @@ export function createTableLayout(engine: LayoutEngine) {
 
     // relative
     {
-      const top = engine.resolveLen(cs, cs.get('top'), undefined, engine.viewport.height, 'y');
-      const left = engine.resolveLen(cs, cs.get('left'), undefined, engine.viewport.width, 'x');
-      const right = engine.resolveLen(cs, cs.get('right'), undefined, engine.viewport.width, 'x');
-      const bottom = engine.resolveLen(cs, cs.get('bottom'), undefined, engine.viewport.height, 'y');
+      const top = engine.resolveLen(cs, cs.get('top'), undefined, cb.height ?? undefined, 'y');
+      const left = engine.resolveLen(cs, cs.get('left'), containerW, undefined, 'x');
+      const right = engine.resolveLen(cs, cs.get('right'), containerW, undefined, 'x');
+      const bottom = engine.resolveLen(cs, cs.get('bottom'), undefined, cb.height ?? undefined, 'y');
       let dx = 0, dy = 0;
       if (left !== null) dx = left; else if (right !== null) dx = -right;
       if (top !== null) dy = top; else if (bottom !== null) dy = -bottom;
       if (dx !== 0 || dy !== 0) engine.shiftBox(box, dx, dy);
     }
 
+    box.resolveTransform();
     return box;
+
+    function shiftCellContents(cell: Box, dy: number) {
+      for (const fragment of cell.fragments) fragment.y += dy;
+      for (const line of cell.lineInfos) {
+        line.y += dy;
+        line.baseline += dy;
+      }
+      for (const line of cell.lines) {
+        for (const item of line.items) item.y += dy;
+      }
+      if (cell.listMarker) cell.listMarker.y += dy;
+      if (cell.sticky) cell.sticky.flowY += dy;
+      for (const child of cell.children) engine.shiftBox(child, 0, dy);
+    }
   };
 }
 

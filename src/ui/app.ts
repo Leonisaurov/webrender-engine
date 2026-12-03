@@ -3,6 +3,7 @@
 // superficie de pintura; los paneles son vistas del estado del motor.
 
 import { RenderEngine } from '../engine/engine';
+import { parseStylesheet } from '../engine/css/parser';
 
 interface ConsoleEntry {
   level: 'log' | 'info' | 'warn' | 'error';
@@ -517,6 +518,7 @@ async function boot() {
 
   const parserModule = await import('../engine/html/parser');
   (window as any).__auroraParse = (html: string) => parserModule.HTMLParser.parseDocument(html).getDocument();
+  (window as any).__auroraParseCSS = parseStylesheet;
   const eventsModule = await import('../engine/events/events');
   (window as any).__auroraEvents = { dispatchEvent: eventsModule.dispatchEvent, EngineEvent: eventsModule.EngineEvent };
 

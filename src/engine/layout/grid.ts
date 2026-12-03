@@ -5,7 +5,7 @@
 import { Element, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box } from './box';
-import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins } from './layout';
+import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
 
 interface TrackDef {
   min: string;             // 'auto' | 'min-content' | 'max-content' | '240px' | '50%' | '1fr'
@@ -77,8 +77,9 @@ export function createGridLayout(engine: LayoutEngine) {
     const items: PlacedItem[] = [];
     let textBuffer = '';
     const flushText = () => {
-      if (textBuffer.trim()) {
-        const anon = engine.makeAnonymousTextElement(textBuffer, cs);
+      const text = anonymousItemText(textBuffer, cs);
+      if (text !== null) {
+        const anon = engine.makeAnonymousTextElement(text, cs);
         items.push(makePlaced(anon, anon._computedStyle as ComputedStyle, engine, gridW));
         textBuffer = '';
       } else textBuffer = '';
@@ -249,22 +250,80 @@ export function createGridLayout(engine: LayoutEngine) {
         colSizes[i] = Math.max(colSizes[i] === -1 ? 0 : colSizes[i], maxContent, minPart);
       }
     }
-    // Distribuir fr
+    // En una medida intrínseca, las pistas fr toman su fracción del mayor
+    // max-content contribution que abarcan. Un ancho disponible sentinela no
+    // es espacio real para repartir: usarlo aquí inflaba los grids con
+    // `1fr 1fr` hasta el sentinel o perdía el ancho de sus columnas.
     const usedFixed = colSizes.filter(s => s >= 0).reduce((a, b) => a + b, 0);
     const availableForFr = gridW - usedFixed - colGap * Math.max(0, colCount - 1);
     const frTracks = colTracks.filter(t => t && t.isFr);
     const totalFr = frTracks.reduce((s, t) => s + t.frValue, 0);
-    if (totalFr > 0 && availableForFr > 0) {
-      let frAcc = 0;
+    if (gridW >= INTRINSIC_SENTINEL - 1 && frTracks.length > 0) {
+      let maxFraction = 0;
+      for (const item of items) {
+        let spanFr = 0;
+        for (let i = item.colStart - 1; i < item.colStart - 1 + item.colSpan && i < colCount; i++) {
+          const t = colTracks[i];
+          if (t?.isFr) spanFr += t.frValue;
+        }
+        if (spanFr <= 0) continue;
+        const contribution = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
+        maxFraction = Math.max(maxFraction, contribution / spanFr);
+      }
       for (let i = 0; i < colCount; i++) {
-        if (colSizes[i] === -1) {
-          const t = colTracks[i]!;
-          const share = availableForFr * t.frValue / totalFr;
-          colSizes[i] = share;
-          frAcc += share;
+        if (colSizes[i] === -1) colSizes[i] = maxFraction * (colTracks[i]?.frValue ?? 1);
+      }
+    } else if (totalFr > 0) {
+      // 1fr equivale a minmax(auto, 1fr): la contribución min-content puede
+      // congelar una pista por encima de su fracción ideal. Distribuir primero
+      // cada columna sin límites dejaba inputs y botones desbordando el footer.
+      const frMin = new Array(colCount).fill(0);
+      for (const item of items) {
+        const start = item.colStart - 1;
+        const end = Math.min(colCount, start + item.colSpan);
+        const flexible = Array.from({ length: Math.max(0, end - start) }, (_, n) => start + n)
+          .filter(i => colTracks[i]?.isFr);
+        if (flexible.length === 0) continue;
+
+        let minContent = engine.measureMinContentBorderWidth(item.element);
+        const style = item.style;
+        const padding = engine.resolveSideLengths(style, 'padding', gridW);
+        const borders = engine.readBorders(style, gridW);
+        const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+        const explicitMin = engine.resolveLen(style, style.get('min-width'), gridW, undefined, 'x');
+        if (explicitMin !== null) {
+          const minBorderBox = style.boxSizing === 'border-box' ? explicitMin : explicitMin + extras;
+          minContent = Math.max(minContent, minBorderBox);
+        }
+        minContent += item.margins.left + item.margins.right;
+
+        let fixedSpan = colGap * Math.max(0, item.colSpan - 1);
+        for (let i = start; i < end; i++) if (!colTracks[i]?.isFr) fixedSpan += colSizes[i] ?? 0;
+        let deficit = Math.max(0, minContent - fixedSpan);
+        const spanFr = flexible.reduce((sum, i) => sum + (colTracks[i]?.frValue ?? 1), 0);
+        for (const i of flexible) {
+          const share = spanFr > 0 ? deficit * (colTracks[i]?.frValue ?? 1) / spanFr : 0;
+          frMin[i] = Math.max(frMin[i], share);
         }
       }
-      void frAcc;
+
+      let remaining = availableForFr;
+      let active = colSizes.map((size, i) => size === -1 ? i : -1).filter(i => i >= 0);
+      while (active.length > 0) {
+        const activeFr = active.reduce((sum, i) => sum + (colTracks[i]?.frValue ?? 1), 0);
+        const frozen = active.filter(i => frMin[i] > remaining * (colTracks[i]?.frValue ?? 1) / activeFr + 0.01);
+        if (frozen.length === 0) {
+          for (const i of active) colSizes[i] = activeFr > 0
+            ? remaining * (colTracks[i]?.frValue ?? 1) / activeFr
+            : 0;
+          break;
+        }
+        for (const i of frozen) {
+          colSizes[i] = frMin[i];
+          remaining -= frMin[i];
+        }
+        active = active.filter(i => !frozen.includes(i));
+      }
     } else {
       for (let i = 0; i < colCount; i++) {
         if (colSizes[i] === -1) colSizes[i] = 0;
@@ -309,7 +368,7 @@ export function createGridLayout(engine: LayoutEngine) {
       const itemOuterW = Math.max(0, cellW - item.margins.left - item.margins.right);
       const probe = engine.layoutElement(item.element, item.style, {
         width: itemOuterW, height: null, x: 0, y: 0, box: null, isInitial: false,
-      }, 0, 0);
+      }, 0, 0, { isFormattingContextRoot: true });
       item.box = probe;
       const outerH = probe.marginBoxH;
       for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) {
@@ -374,7 +433,7 @@ export function createGridLayout(engine: LayoutEngine) {
         const reprobe = engine.layoutElement(item.element, st2, {
           width: Math.max(0, cell.w - item.margins.left - item.margins.right),
           height: hAvail, x: 0, y: 0, box: null, isInitial: false,
-        }, 0, 0);
+        }, 0, 0, { isFormattingContextRoot: true });
         item.box = reprobe;
       }
       const targetX = box.contentX + cell.x + item.margins.left;
@@ -422,16 +481,17 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // relative
     {
-      const top = engine.resolveLen(cs, cs.get('top'), undefined, engine.viewport.height, 'y');
-      const left = engine.resolveLen(cs, cs.get('left'), undefined, engine.viewport.width, 'x');
-      const right = engine.resolveLen(cs, cs.get('right'), undefined, engine.viewport.width, 'x');
-      const bottom = engine.resolveLen(cs, cs.get('bottom'), undefined, engine.viewport.height, 'y');
+      const top = engine.resolveLen(cs, cs.get('top'), undefined, cb.height ?? undefined, 'y');
+      const left = engine.resolveLen(cs, cs.get('left'), containerW, undefined, 'x');
+      const right = engine.resolveLen(cs, cs.get('right'), containerW, undefined, 'x');
+      const bottom = engine.resolveLen(cs, cs.get('bottom'), undefined, cb.height ?? undefined, 'y');
       let dx = 0, dy = 0;
       if (left !== null) dx = left; else if (right !== null) dx = -right;
       if (top !== null) dy = top; else if (bottom !== null) dy = -bottom;
       if (dx !== 0 || dy !== 0) engine.shiftBox(box, dx, dy);
     }
 
+    box.resolveTransform();
     return box;
   };
 

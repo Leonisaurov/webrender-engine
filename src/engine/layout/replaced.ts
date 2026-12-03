@@ -6,6 +6,20 @@ import { ComputedStyle } from '../css/cascade';
 import { Box } from './box';
 import { LayoutEngine, ContainingBlock } from './layout';
 
+function preferredRatio(raw: string, intrinsic: number | null): number | null {
+  const source = raw.trim();
+  const withoutAuto = source.replace(/\bauto\b/i, '').trim();
+  if (!withoutAuto) return /\bauto\b/i.test(source) ? intrinsic : null;
+  const number = '[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?';
+  const match = withoutAuto.match(new RegExp(`^(${number})(?:\\s*\\/\\s*(${number}))?$`, 'i'));
+  if (!match) return null;
+  const numerator = Number(match[1]);
+  const denominator = Number(match[2] ?? 1);
+  if (!(numerator > 0) || !(denominator > 0)) return null;
+  const specified = numerator / denominator;
+  return /\bauto\b/i.test(source) ? intrinsic ?? specified : specified;
+}
+
 export function installReplacedLayout(engine: LayoutEngine) {
   engine._svgImpl = function layoutSvgBox(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = new Box(el, cs);
@@ -37,9 +51,12 @@ export function installReplacedLayout(engine: LayoutEngine) {
 
     let width = cssW ?? (!isNaN(attrW) ? attrW : null) ?? (vbW !== null && cssH === null ? vbW : 300);
     let height = cssH ?? (!isNaN(attrH) ? attrH : null) ?? (vbH !== null && cssW === null ? vbH : 150);
-    // ratio
-    if (cssW !== null && cssH === null && vbW && vbH) height = width * vbH / vbW;
-    if (cssH !== null && cssW === null && vbW && vbH) width = height * vbW / vbH;
+    // A specified preferred ratio overrides the intrinsic viewBox ratio;
+    // `auto <ratio>` keeps the intrinsic value when one is available.
+    const naturalRatio = vbW && vbH ? vbW / vbH : null;
+    const ratio = preferredRatio(cs.get('aspect-ratio'), naturalRatio);
+    if (cssW !== null && cssH === null && ratio !== null) height = width / ratio;
+    if (cssH !== null && cssW === null && ratio !== null) width = height * ratio;
     if (cs.boxSizing === 'border-box') {
       if (cssW !== null) width = Math.max(0, width - padW - borderW);
       if (cssH !== null) height = Math.max(0, height - padH - borderH);
@@ -54,11 +71,12 @@ export function installReplacedLayout(engine: LayoutEngine) {
     box.width = width + padW + borderW;
     box.height = height + padH + borderH;
     engine.applyRadiiTo(box);
-    box.baseline = box.marginBoxH;
+    box.baseline = box.height + box.marginBottom;
     if (cs.position === 'sticky') {
       const top = engine.resolveLen(cs, cs.get('top'), undefined, engine.viewport.height, 'y');
       box.sticky = { flowX: box.x, flowY: box.y, top: top ?? undefined, appliedY: 0, appliedX: 0 };
     }
+    box.resolveTransform();
     return box;
   };
 }

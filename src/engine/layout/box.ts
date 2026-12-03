@@ -1,7 +1,7 @@
 // Estructura de cajas del layout — resultado del cálculo de geometría.
 
-import { Element } from '../dom/nodes';
-import { Matrix2D, Color } from '../css/values';
+import { Element, Text } from '../dom/nodes';
+import { Matrix2D, Color, parseTransform } from '../css/values';
 import { ComputedStyle } from '../css/cascade';
 
 export interface BorderEdge { width: number; style: string; color: Color }
@@ -16,8 +16,20 @@ export interface InlineFragment {
   letterSpacing: number | null;
   color: Color;
   decoration: string;     // line-through / underline / none / combos
+  decorationSources?: ComputedStyle[];
   element: Element;
+  /** Text node source, used to repaint metrically stable inline text changes. */
+  textNode?: Text;
+  /** Estilo que originó el fragmento; necesario para pseudo-elementos inline. */
+  style: ComputedStyle;
   lineIndex: number;
+  /** Caja de fondo/borde del fragmento inline, asignada al primer glifo de cada línea. */
+  inlineDecoration?: {
+    x: number; y: number; width: number; height: number;
+    radius: [[number, number], [number, number], [number, number], [number, number]];
+    background: Color;
+    borders: [BorderEdge, BorderEdge, BorderEdge, BorderEdge];
+  };
 }
 
 export interface LineBoxInfo {
@@ -93,6 +105,7 @@ export class Box {
   isOutOfFlow = false;     // absolute/fixed
   isAtomicInline = false;
   baseline = 0;            // para atomic inline: distancia top→baseline
+  inlineBaselineNeedsMeasuredStrut = false;
   sticky: StickyInfo | null = null;
   staticPos = { x: 0, y: 0 };
   listMarker: { type: string; text: string; x: number; y: number; width: number } | null = null;
@@ -113,6 +126,11 @@ export class Box {
     this.opacity = style.opacity;
     this.stackingCtx = style.createsStackingContext;
     this.transform = style.transformMatrix.a !== 1 || style.transformMatrix.b !== 0 || style.transformMatrix.c !== 0 || style.transformMatrix.d !== 1 || style.transformMatrix.e !== 0 || style.transformMatrix.f !== 0 ? style.transformMatrix : null;
+  }
+
+  /** Resolve percentage translations after the border-box size is known. */
+  resolveTransform() {
+    this.transform = parseTransform(this.style.get('transform'), this.width, this.height);
   }
 
   /** content-box origin */

@@ -5,10 +5,10 @@
 
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext } from '../css/values';
+import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
-  measureText, fontMetrics, segmentText, applyTextTransform, FontStyle,
+  measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
   WhiteSpaceMode, layoutLines, LayoutItemInput,
 } from '../text/metrics';
 
@@ -21,9 +21,68 @@ export interface ContainingBlock {
   y: number;
   box: Box | null;            // caja del CB (para buscar contenedores de scroll)
   isInitial: boolean;         // viewport
+  floats?: FloatExclusion[]; // floats rectangulares que estrechan las líneas
 }
 
+interface FloatExclusion { x: number; y: number; width: number; height: number; side: 'left' | 'right' }
+
 export const INTRINSIC_SENTINEL = 100000;
+
+function overflowEstablishesFormattingContext(style: ComputedStyle): boolean {
+  return [style.overflowX, style.overflowY].some(value =>
+    value === 'hidden' || value === 'auto' || value === 'scroll');
+}
+
+function physicalInlineSide(style: ComputedStyle, side: string): string {
+  if (side !== 'inline-start' && side !== 'inline-end') return side;
+  const rtl = style.get('direction') === 'rtl';
+  if (side === 'inline-start') return rtl ? 'right' : 'left';
+  return rtl ? 'left' : 'right';
+}
+
+function parseAspectRatio(raw: string): number | null {
+  const parts = splitWhitespaceTopLevel(raw.trim());
+  if (!parts.length || parts.some(part => part.toLowerCase() === 'auto') &&
+      parts.filter(part => part.toLowerCase() === 'auto').length > 1) return null;
+  const ratioSource = parts.filter(part => part.toLowerCase() !== 'auto').join(' ');
+  if (!ratioSource) return null;
+  const number = '[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?';
+  const match = ratioSource.match(new RegExp(`^(${number})(?:\\s*\\/\\s*(${number}))?$`, 'i'));
+  if (!match) return null;
+  const numerator = Number(match[1]);
+  const denominator = match[2] === undefined ? 1 : Number(match[2]);
+  if (!(numerator > 0) || !(denominator > 0) || !Number.isFinite(numerator / denominator)) return null;
+  return numerator / denominator;
+}
+
+function intrinsicAspectRatio(el: Element): number | null {
+  if (el.tagName === 'img') {
+    const natural = (el as any)._loadedImage as HTMLImageElement | null;
+    if (natural && natural.naturalWidth > 0 && natural.naturalHeight > 0) return natural.naturalWidth / natural.naturalHeight;
+    const svg = (el as any)._svgDocument as Element | null;
+    if (svg) {
+      const vb = (svg.getAttribute('viewBox') ?? '').split(/[\\s,]+/).map(Number);
+      if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) return vb[2] / vb[3];
+    }
+  }
+  if (el.tagName === 'svg' || el.namespace === 'svg') {
+    const vb = (el.getAttribute('viewBox') ?? '').split(/[\\s,]+/).map(Number);
+    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) return vb[2] / vb[3];
+  }
+  return null;
+}
+
+/** Normalize a direct text run that becomes an anonymous flex/grid item. */
+export function anonymousItemText(text: string, style: ComputedStyle): string | null {
+  const whiteSpace = style.get('white-space') || 'normal';
+  // In collapsing modes, leading/trailing whitespace at an anonymous item
+  // boundary is trimmed like whitespace at a line edge. Preserve it in the
+  // preformatted modes, where it can affect both width and line breaks.
+  const value = whiteSpace === 'normal' || whiteSpace === 'nowrap'
+    ? text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '')
+    : text;
+  return /[^\t\n\f\r ]/.test(value) ? value : null;
+}
 
 /** Ranuras de la memorización del modelo de caja. */
 const SLOT_PADDING = 0;
@@ -55,6 +114,7 @@ export class LayoutEngine {
   viewport: ViewportInfo;
   rootFontSize = 16;
   layoutVersion = layoutVersionCounter++;
+  private intrinsicVersion = 1;
   private intrinsicCache = new Map<number, { version: number; width: number }>();
   private _intrinsicVp = '';
   /** flujo inline por elemento, válido SOLO dentro de una pasada layoutDocument */
@@ -72,6 +132,15 @@ export class LayoutEngine {
     this.viewport = { ...viewport };
   }
 
+  /**
+   * Invalidate intrinsic sizes when styles or content change anywhere in the
+   * subtree. A parent can keep the same own style while a child changes under
+   * a media query, so per-element style versions are not a safe cache key.
+   */
+  invalidateIntrinsicMeasurements() {
+    this.intrinsicVersion++;
+  }
+
   private warn(msg: string) {
     this.onWarning?.(msg);
   }
@@ -84,6 +153,10 @@ export class LayoutEngine {
       viewportH: this.viewport.height,
       containerW,
       containerH,
+      queryContainerW: cs.queryContainerSizes?.width,
+      queryContainerH: cs.queryContainerSizes?.height,
+      queryContainerI: cs.queryContainerSizes?.inline,
+      queryContainerB: cs.queryContainerSizes?.block,
     };
   }
 
@@ -93,6 +166,7 @@ export class LayoutEngine {
   layoutDocument(doc: Document): { root: Box; documentHeight: number; documentWidth: number } {
     this.document = doc;
     this.layoutVersion = layoutVersionCounter++;
+    this.clearSuppressedPrimaryBoxes(doc.documentElement!);
     // intrinsicCache NO se vacía en cada pasada: cada entrada lleva la versión
     // de estilo del elemento y se invalida sola cuando la cascada lo recalcula.
     // Vacíala solo si cambia el viewport (vw/vh cambian las medidas en %).
@@ -119,11 +193,35 @@ export class LayoutEngine {
     this.processPendingAbsolutes(root);
     const docHeight = Math.max(
       root.y + root.height + root.marginBottom,
-      root.children.reduce((m, c) => Math.max(m, c.y + c.marginBoxH), 0),
+      // Child y coordinates already point at the border edge after the
+      // collapsed top margin was applied. marginBoxH includes that top margin,
+      // so adding it here again double-counts it (notably the default 8px body
+      // margin in quirks mode). The document extent only needs the trailing
+      // margin beyond the border box.
+      root.children.reduce((m, c) => Math.max(m, c.y + c.height + c.marginBottom), 0),
       this.viewport.height,
     );
     const docWidth = Math.max(root.marginBoxW, this.viewport.width);
     return { root, documentHeight: docHeight, documentWidth: docWidth };
+  }
+
+  /**
+   * A style recascade can turn a previously laid out subtree into
+   * `display:none`. Its descendants are skipped during layout, so without
+   * clearing their old associations DOM geometry APIs can expose stale boxes.
+   */
+  private clearSuppressedPrimaryBoxes(root: Element): void {
+    const stack: Array<{ element: Element; suppressed: boolean }> = [{ element: root, suppressed: false }];
+    while (stack.length) {
+      const { element, suppressed } = stack.pop()!;
+      const hidden = suppressed || element._computedStyle?.display === 'none';
+      if (hidden) (element as any)._primaryBox = undefined;
+      for (const child of element.childNodes) {
+        if (child.nodeType === ELEMENT_NODE) {
+          stack.push({ element: child as Element, suppressed: hidden });
+        }
+      }
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -134,10 +232,28 @@ export class LayoutEngine {
     const node = parseLengthValue(raw);
     if (!node) return null;
     if (node.type === 'keyword') return null;
+    // INTRINSIC_SENTINEL represents an indefinite available width during
+    // max/min-content probes. Percentages must stay unresolved there; using
+    // the sentinel as a real containing block turns `width:1%` into 1000px.
+    if (axis === 'x' && node.type === 'percent' && containerW !== undefined && containerW >= INTRINSIC_SENTINEL - 1) return null;
     // ruta rápida: px no necesita contexto (la mayoría absoluta de llamadas)
     if (node.type === 'length' && node.unit === 'px') return node.num;
     const ctx = this.resCtx(cs, containerW, containerH);
     return resolveLength(node, ctx, axis);
+  }
+
+  private intrinsicContainmentSize(cs: ComputedStyle, axis: 'x' | 'y', containerW?: number, containerH?: number): number {
+    const vertical = /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
+    const logical = axis === (vertical ? 'y' : 'x')
+      ? cs.get('contain-intrinsic-inline-size')
+      : cs.get('contain-intrinsic-block-size');
+    const physical = cs.get(axis === 'x' ? 'contain-intrinsic-width' : 'contain-intrinsic-height');
+    if (logical === 'none' && physical === 'none') return 0;
+    const raw = logical !== 'none' ? logical : physical;
+    const tokens = splitWhitespaceTopLevel(raw);
+    const value = tokens[tokens.length - 1];
+    if (!value || value === 'none') return 0;
+    return Math.max(0, this.resolveLen(cs, value, containerW, containerH, axis) ?? 0);
   }
 
   /**
@@ -202,8 +318,7 @@ export class LayoutEngine {
       const sides = ['top', 'right', 'bottom', 'left'];
       return sides.map(side => {
         const styleV = cs.get('border-' + side + '-style');
-        let width = this.resolveLen(cs, cs.get('border-' + side + '-width'), containerW, undefined, 'x') ?? 0;
-        if (styleV === 'none' || styleV === 'hidden') width = 0;
+        const width = cs.borderWidthPx(side as 'top' | 'right' | 'bottom' | 'left');
         const colorV = cs.get('border-' + side + '-color');
         const color = parseColor(colorV) ?? { r: 0, g: 0, b: 0, a: 1 };
         if ((color as any).kind === 'currentColor') {
@@ -232,8 +347,9 @@ export class LayoutEngine {
     const value = corners.map(corner => {
       const raw = cs.get('border-' + corner + '-radius');
       if (raw === '0px' || raw === '0' || raw === '') return [0, 0] as [number, number];
-      const rx = this.resolveLen(cs, raw, boxW, undefined, 'x') ?? 0;
-      const ry = this.resolveLen(cs, raw, boxH, undefined, 'y') ?? rx;
+      const axes = splitWhitespaceTopLevel(raw);
+      const rx = this.resolveLen(cs, axes[0] ?? raw, boxW, undefined, 'x') ?? 0;
+      const ry = this.resolveLen(cs, axes[1] ?? axes[0] ?? raw, boxH, undefined, 'y') ?? rx;
       return [rx, ry] as [number, number];
     });
     if (r.w.length >= 4) { r.w.shift(); r.h.shift(); r.v.shift(); }
@@ -252,14 +368,20 @@ export class LayoutEngine {
   private blockifyCache = new WeakMap<ComputedStyle, ComputedStyle>();
 
   blockifyStyle(st: ComputedStyle, el: Element): ComputedStyle {
-    if (st.display !== 'inline') return st;
+    const display = st.display;
+    const blockifiedDisplay = display === 'inline' || display === 'inline-block' ? 'block'
+      : display === 'inline-flex' ? 'flex'
+      : display === 'inline-grid' ? 'grid'
+      : display === 'inline-table' ? 'table'
+      : display;
+    if (blockifiedDisplay === display) return st;
     // Se invoca en cada pasada de flex/grid para cada hijo inline. El estilo
     // derivado solo cambia cuando cambia el original, así que se cachea por
     // instancia de ComputedStyle (que la cascada recrea al recalcular).
     const hit = this.blockifyCache.get(st);
     if (hit) return hit;
     const longhands = new Map(st.longhands);
-    longhands.set('display', 'block');
+    longhands.set('display', blockifiedDisplay);
     const cs = new ComputedStyle(el, longhands, st.customProps);
     cs.parentFontSize = st.parentFontSize;
     cs.viewportRef = st.viewportRef;
@@ -272,43 +394,60 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   // Layout de un elemento
   // -----------------------------------------------------------------------
-  layoutElement(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
+  layoutElement(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean }): Box {
     const display = cs.display;
     if (display === 'none') {
       const b = new Box(el, cs);
       b.width = 0; b.height = 0;
       return b;
     }
+    let box: Box;
     if (el.tagName === 'svg' || el.namespace === 'svg') {
-      return this._svgImpl(el, cs, cb, absX, absY);
+      box = this._svgImpl(el, cs, cb, absX, absY);
+      box.resolveTransform();
+    } else {
+      switch (display) {
+        case 'inline': box = this.layoutInlineElement(el, cs, cb, absX, absY); break;
+        case 'inline-block':
+        case 'inline-flex':
+        case 'inline-grid': box = this.layoutAtomic(el, cs, cb, absX, absY, display); break;
+        case 'flex': box = this.layoutFlex(el, cs, cb, absX, absY, display); break;
+        case 'grid': box = this.layoutGridBox(el, cs, cb, absX, absY); break;
+        case 'table': box = this.layoutTable(el, cs, cb, absX, absY); break;
+        case 'list-item': box = this.layoutListItem(el, cs, cb, absX, absY); break;
+        default: box = this.layoutBlock(el, cs, cb, absX, absY, opts); break;
+      }
     }
-    switch (display) {
-      case 'inline':
-        return this.layoutInlineElement(el, cs, cb, absX, absY);
-      case 'inline-block':
-      case 'inline-flex':
-      case 'inline-grid':
-        return this.layoutAtomic(el, cs, cb, absX, absY, display);
-      case 'flex':
-      case 'inline-flex':
-        return this.layoutFlex(el, cs, cb, absX, absY, display);
-      case 'grid':
-        return this.layoutGridBox(el, cs, cb, absX, absY);
-      case 'table':
-        return this.layoutTable(el, cs, cb, absX, absY);
-      case 'list-item':
-        return this.layoutListItem(el, cs, cb, absX, absY);
-      default:
-        return this.layoutBlock(el, cs, cb, absX, absY);
+    if (cs.containerType === 'size' && cs.get('height') === 'auto') {
+      return this.applyContainerSizeContainment(box, cs, cb);
     }
+    return box;
+  }
+
+  private applyContainerSizeContainment(box: Box, cs: ComputedStyle, cb: ContainingBlock): Box {
+    const type = cs.containerType;
+    if (type !== 'size' || cs.get('height') !== 'auto') return box;
+    const extraH = box.paddingTop + box.paddingBottom + box.borders[0].width + box.borders[2].width;
+    let contentH = this.intrinsicContainmentSize(cs, 'y', undefined, cb.height ?? undefined);
+    const minH = this.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
+    const maxH = this.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
+    if (minH !== null) contentH = Math.max(contentH, Math.max(0, cs.boxSizing === 'border-box' ? minH - extraH : minH));
+    if (maxH !== null) contentH = Math.min(contentH, Math.max(0, cs.boxSizing === 'border-box' ? maxH - extraH : maxH));
+    box.contentH = contentH;
+    box.height = contentH + box.paddingTop + box.paddingBottom + box.borders[0].width + box.borders[2].width;
+    box.resolveTransform();
+    this.applyRadiiTo(box);
+    if (box.scroll) {
+      box.scroll.enabledY = cs.overflowY === 'scroll' || (cs.overflowY === 'auto' && box.scroll.contentH > box.contentH + 1);
+    }
+    return box;
   }
 
   // -----------------------------------------------------------------------
   // Bloque
   // -----------------------------------------------------------------------
-  layoutBlock(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { knownWidth?: number }): Box {
+  layoutBlock(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { knownWidth?: number; marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean }): Box {
     const box = new Box(el, cs);
-    box.x = absX;
     box.y = absY;
     box.display = cs.display;
     box.positioned = cs.position;
@@ -329,6 +468,8 @@ export class LayoutEngine {
     const borderH = box.borders[0].width + box.borders[2].width;
     const padW = box.paddingLeft + box.paddingRight;
     const padH = box.paddingTop + box.paddingBottom;
+    const containerType = cs.containerType;
+    const inlineSizeContained = containerType === 'size' || containerType === 'inline-size';
 
     // Ancho
     let width: number;
@@ -343,11 +484,17 @@ export class LayoutEngine {
         width = cs.boxSizing === 'border-box' ? Math.max(0, explicitWidth - borderW - padW) : explicitWidth;
       } else {
         if (this.isShrinkToFit(el, cs)) {
-          const avail = Math.max(0, containerW - padW - borderW);
-          const intrinsic = this.measureIntrinsicWidth(el);
+          const avail = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
+          let intrinsic = inlineSizeContained ? this.intrinsicContainmentSize(cs, 'x', containerW) : this.measureIntrinsicWidth(el);
+          // La medida intrínseca de controles reemplazados es border-box; el
+          // layout de bloque almacena el ancho de contenido y añade padding y
+          // borde al final.
+          if (['input', 'button', 'select', 'textarea'].includes(el.tagName)) {
+            intrinsic = Math.max(0, intrinsic - padW - borderW);
+          }
           width = Math.min(intrinsic, avail);
         } else {
-          width = Math.max(0, containerW - padW - borderW);
+          width = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
         }
       }
       const applyMM = (v: number): number => {
@@ -379,10 +526,16 @@ export class LayoutEngine {
         box.marginRightAuto = false;
       }
     }
+    // absX es el inicio del bloque contenedor. El borde de un bloque empieza
+    // después de su margen izquierdo; los hijos se colocan desde ese borde.
+    // Los elementos absolutos ya reciben su coordenada de borde resuelta.
+    box.x = absX + (opts?.xIncludesMargin ? 0 : box.marginLeft);
 
     // Contenido
-    const contentX = absX + box.marginLeft + box.paddingLeft + box.borders[3].width;
-    const contentY = absY + box.marginTop + box.paddingTop + box.borders[0].width;
+    const contentX = box.x + box.paddingLeft + box.borders[3].width;
+    // El flujo de bloques ya convierte los márgenes verticales colapsados en
+    // la posición absY del borde. No volver a sumarlos al origen del contenido.
+    const contentY = absY + (opts?.marginTopApplied ? 0 : box.marginTop) + box.paddingTop + box.borders[0].width;
     const innerW = width;
 
     const heightRaw = cs.get('height');
@@ -394,6 +547,7 @@ export class LayoutEngine {
       : null;
 
     const flow = this.flowItemsOf(el);
+    const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal';
     // Registrar hijos absolutos para la segunda fase
     if (flow.absolute.length > 0) {
       // Sella la versión de layout: la limpieza de la pasada siguiente solo
@@ -411,10 +565,13 @@ export class LayoutEngine {
     if (flow.seq.some(s => s.kind === 'block')) {
       contentH = this.layoutBlockChildrenFull(box, el, flow, {
         x: contentX, y: contentY, width: innerW, cbHeight: ownDefiniteHeight, cb,
+        isFormattingContextRoot: formattingContextRoot,
+        collapsedTopMarginHandled: opts?.collapsedTopMarginHandled,
       });
     } else if (flow.inlineRun.length > 0 || flow.seq.some(s => s.kind === 'inlinerun' && s.run.length > 0)) {
       contentH = this.layoutInlineRun(box, el, cs, flow.inlineRun, {
         x: contentX, y: contentY, width: innerW, cbHeight: ownDefiniteHeight, cb,
+        lineRegion: this.floatLineRegion(cb.floats ?? [], contentX, contentY, innerW),
       });
     } else {
       contentH = 0;
@@ -424,22 +581,42 @@ export class LayoutEngine {
       const fm = fontMetrics(this.fontStyleOf(cs));
       contentH = Math.max(contentH, fm.lineHeight);
     }
+    // Un textarea vacío no tiene hijos DOM que le den altura. Su altura
+    // intrínseca sigue el atributo rows y la métrica normal de su propia fuente.
+    if (explicitH === null && el.tagName === 'textarea') {
+      const rawRows = parseInt(el.getAttribute('rows') ?? '2', 10);
+      const rows = Number.isFinite(rawRows) ? Math.max(1, rawRows) : 2;
+      contentH = Math.max(contentH, rows * fontMetrics(this.fontStyleOf(cs)).lineHeight);
+    }
 
+    // Los márgenes inferiores pueden colapsar a través de bloques anidados
+    // hasta el borde de un item flex/grid. El item raíz del BFC debe contener
+    // ese margen aunque su hijo inmediato (p. ej. ul) tenga margin-bottom:0.
+    if (explicitH === null && formattingContextRoot) {
+      contentH = Math.max(contentH, this.measureFormattingContextExtent(box));
+    }
+
+    const aspectRatioRaw = cs.get('aspect-ratio').trim();
+    let preferredAspectRatio: number | null = null;
+    if (aspectRatioRaw.toLowerCase() === 'auto') {
+      if (el.tagName === 'img' || el.tagName === 'svg' || el.namespace === 'svg') {
+        preferredAspectRatio = intrinsicAspectRatio(el);
+      }
+    } else {
+      const declaredAspectRatio = parseAspectRatio(aspectRatioRaw);
+      preferredAspectRatio = /\bauto\b/i.test(aspectRatioRaw)
+        ? intrinsicAspectRatio(el) ?? declaredAspectRatio
+        : declaredAspectRatio;
+    }
     let height: number;
     if (explicitH !== null) {
       height = cs.boxSizing === 'border-box' ? Math.max(0, explicitH - padH - borderH) : explicitH;
+    } else if (preferredAspectRatio !== null) {
+      const ratioWidth = cs.boxSizing === 'border-box' ? width + padW + borderW : width;
+      const ratioHeight = ratioWidth / preferredAspectRatio;
+      height = cs.boxSizing === 'border-box' ? Math.max(0, ratioHeight - padH - borderH) : ratioHeight;
     } else if (el.tagName === 'img' && width > 0) {
-      const natural = (el as any)._loadedImage as HTMLImageElement | null;
-      const naturalW = natural?.naturalWidth ?? 0;
-      const naturalH = natural?.naturalHeight ?? 0;
-      const svgDoc = (el as any)._svgDocument as any;
-      let ratio: number | null = null;
-      if (naturalW > 0 && naturalH > 0) ratio = naturalH / naturalW;
-      else if (svgDoc) {
-        const vb = (svgDoc.getAttribute?.('viewBox') ?? '').split(/[\s,]+/).map(parseFloat);
-        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) ratio = vb[3] / vb[2];
-      }
-      height = ratio !== null ? width * ratio : 0;
+      height = 0;
     } else {
       height = contentH;
     }
@@ -453,6 +630,7 @@ export class LayoutEngine {
     }
     box.contentH = height;
     box.height = height + padH + borderH;
+    box.resolveTransform();
     // radios en % ya pueden resolverse contra el tamaño final
     this.applyRadiiTo(box);
 
@@ -472,7 +650,7 @@ export class LayoutEngine {
       };
     }
 
-    this.applyRelativeOffset(box, cs);
+    this.applyRelativeOffset(box, cs, cb);
     if (cs.position === 'sticky') {
       const top = this.resolveLen(cs, cs.get('top'), undefined, this.viewport.height, 'y');
       const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, this.viewport.height, 'y');
@@ -489,21 +667,22 @@ export class LayoutEngine {
 
   isShrinkToFit(el: Element, cs: ComputedStyle): boolean {
     const tag = el.tagName;
+    if (physicalInlineSide(cs, cs.get('float')) === 'left' || physicalInlineSide(cs, cs.get('float')) === 'right') return true;
     if (tag === 'button' || tag === 'select' || tag === 'svg') return true;
-    if (tag === 'input') {
-      const t = el.type;
-      return t === 'button' || t === 'submit' || t === 'reset';
-    }
+    // Inputs of every type are replaced controls. Checkboxes and radio buttons
+    // have a compact intrinsic size; treating an auto-width radio as a block
+    // expanded it to the full line and inflated the surrounding label.
+    if (tag === 'input') return true;
     if (tag === 'img' || tag === 'canvas' || tag === 'video' || tag === 'textarea') return true;
     return false;
   }
 
-  private applyRelativeOffset(box: Box, cs: ComputedStyle) {
+  private applyRelativeOffset(box: Box, cs: ComputedStyle, cb: ContainingBlock) {
     if (cs.position !== 'relative') return;
-    const top = this.resolveLen(cs, cs.get('top'), undefined, this.viewport.height, 'y');
-    const left = this.resolveLen(cs, cs.get('left'), undefined, this.viewport.width, 'x');
-    const right = this.resolveLen(cs, cs.get('right'), undefined, this.viewport.width, 'x');
-    const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, this.viewport.height, 'y');
+    const top = this.resolveLen(cs, cs.get('top'), undefined, cb.height ?? undefined, 'y');
+    const left = this.resolveLen(cs, cs.get('left'), cb.width, undefined, 'x');
+    const right = this.resolveLen(cs, cs.get('right'), cb.width, undefined, 'x');
+    const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, cb.height ?? undefined, 'y');
     let dx = 0, dy = 0;
     if (left !== null) dx = left;
     else if (right !== null) dx = -right;
@@ -515,13 +694,17 @@ export class LayoutEngine {
   shiftBox(box: Box, dx: number, dy: number) {
     box.x += dx;
     box.y += dy;
-    for (const f of box.fragments) { f.x += dx; f.y += dy; }
+    for (const f of box.fragments) {
+      f.x += dx; f.y += dy;
+      if (f.inlineDecoration) {
+        f.inlineDecoration.x += dx;
+        f.inlineDecoration.y += dy;
+      }
+    }
     for (const li of box.lineInfos) { li.x += dx; li.y += dy; li.baseline += dy; }
     for (const line of box.lines) {
       for (const item of line.items) {
         item.x += dx; item.y += dy;
-        if (item.fragment) { item.fragment.x += dx; item.fragment.y += dy; }
-        if (item.box) { item.box.x += dx; item.box.y += dy; }
       }
     }
     if (box.listMarker) { box.listMarker.x += dx; box.listMarker.y += dy; }
@@ -576,7 +759,15 @@ export class LayoutEngine {
     let cursorX = 0;
     let cursorY = 0;
 
-    const flushInline = () => {
+    const flushInline = (trimTrailingWhitespace = false) => {
+      if (trimTrailingWhitespace) {
+        while (inlineBuffer.length > 0) {
+          const last = inlineBuffer[inlineBuffer.length - 1];
+          if (last.itemType !== 'text' || (last.node as Text).data.trim() !== '' ||
+              !['normal', 'nowrap'].includes(this.whiteSpaceMode(last.style))) break;
+          inlineBuffer.pop();
+        }
+      }
       if (inlineBuffer.length > 0) {
         items.seq.push({ kind: 'inlinerun', run: inlineBuffer });
         items.inlineRun = items.inlineRun.concat(inlineBuffer);
@@ -592,7 +783,10 @@ export class LayoutEngine {
         if (!style) continue;
         if (style.display === 'none') continue;
         if (style.position === 'absolute' || style.position === 'fixed') {
-          flushInline();
+          // Un elemento fuera de flujo no hace que el espacio colapsable que
+          // lo precede empiece una línea nueva (p. ej. el panel absoluto tras
+          // el botón de un menú dentro de un <li>).
+          flushInline(true);
           items.absolute.push({ element: childEl, style, staticX: cursorX, staticY: cursorY });
           continue;
         }
@@ -604,7 +798,7 @@ export class LayoutEngine {
           cursorX += this.estimateInlineAdvance(childEl, style);
           continue;
         }
-        flushInline();
+        flushInline(true);
         items.hasBlocks = true;
         items.blocks.push({ element: childEl, style });
         items.seq.push({ kind: 'block', element: childEl, style });
@@ -623,7 +817,7 @@ export class LayoutEngine {
       inlineBuffer.push({ node: textNode, style: parentStyle, itemType: 'text' });
       cursorX += measureText(applyTextTransform(text, parentStyle.textTransform), this.fontStyleOf(parentStyle));
     }
-    flushInline();
+    flushInline(true);
     this.flowItemsCache.set(el, items);
     return items;
   }
@@ -640,55 +834,125 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   private layoutBlockChildrenFull(box: Box, el: Element, flow: FlowItems, geom: {
     x: number; y: number; width: number; cbHeight: number | null; cb: ContainingBlock;
+    isFormattingContextRoot?: boolean;
+    collapsedTopMarginHandled?: boolean;
   }): number {
     const parentCs = el._computedStyle as ComputedStyle;
     const pt = this.resolveLen(parentCs, parentCs.get('padding-top'), geom.width, undefined, 'x') ?? 0;
     const bt = box.borders[0].width;
-    const ov = parentCs.overflowY;
-    const establishesBarrier = pt > 0 || bt > 0 || ov !== 'visible' ||
+    const establishesBarrier = pt > 0 || bt > 0 || overflowEstablishesFormattingContext(parentCs) || parentCs.containerType !== 'normal' ||
       box.display.includes('flex') || box.display.includes('grid') || box.display === 'table-cell' ||
-      box.display === 'inline-block' || box.isAtomicInline;
+      box.display === 'inline-block' || box.isAtomicInline || !!geom.isFormattingContextRoot;
 
     let cursorY = geom.y;
-    // ¿El margen del primer hijo colapsa fuera del padre?
-    let firstChildMarginEscapes = !establishesBarrier;
+    const floatRects: FloatExclusion[] = [];
+    let floatBottom = geom.y;
+    // Si la cadena de márgenes iniciales se aplicó al colocar este bloque,
+    // el primer descendiente ya no debe sumar el margen por segunda vez.
 
-    // margen-top del padre ya aplicado fuera; si escapa, el cursor no lo incluye
-    void firstChildMarginEscapes;
-
-    for (const seqItem of flow.seq) {
+    for (let seqIndex = 0; seqIndex < flow.seq.length; seqIndex++) {
+      const seqItem = flow.seq[seqIndex];
       if (seqItem.kind === 'block') {
         const child = seqItem;
         const cs = child.style;
-        const mtRaw = cs.get('margin-top');
-        const marginTop = mtRaw === 'auto' ? 0 : (this.resolveLen(cs, mtRaw, geom.width, undefined, 'x') ?? 0);
+        const topMargin = this.collapsedTopMargin(child.element, geom.width);
+        const marginTop = topMargin.value;
         const mbRaw = cs.get('margin-bottom');
         const marginBottom = mbRaw === 'auto' ? 0 : (this.resolveLen(cs, mbRaw, geom.width, undefined, 'x') ?? 0);
+        const floatSide = physicalInlineSide(cs, cs.get('float'));
+        if (floatSide === 'left' || floatSide === 'right') {
+          // Floats leave the block cursor in place and reduce the inline band
+          // for following content until their margin box ends.
+          // A float's margins do not collapse with the preceding block. This
+          // also preserves the pending margin when an empty inline run between
+          // the block and float creates no line box.
+          const floatY = cursorY + ((box as any)._pendingMarginBottom ?? 0) + marginTop;
+          const inheritedFloats = geom.cb.floats ?? [];
+          const overlaps = [...inheritedFloats, ...floatRects].filter(f =>
+            floatY >= f.y - 0.01 && floatY < f.y + f.height - 0.01,
+          );
+          const leftUsed = overlaps.filter(f => f.side === 'left').reduce((sum, f) => sum + f.width, 0);
+          const rightUsed = overlaps.filter(f => f.side === 'right').reduce((sum, f) => sum + f.width, 0);
+          const availableW = Math.max(0, geom.width - leftUsed - rightUsed);
+          const floatCb: ContainingBlock = {
+            ...geom.cb, width: availableW, height: geom.cbHeight,
+            x: geom.x + leftUsed, y: floatY, box,
+            floats: [...inheritedFloats, ...floatRects],
+          };
+          const childBox = this.layoutElement(child.element, cs, floatCb, floatCb.x, floatY, {
+            marginTopApplied: true,
+            collapsedTopMarginHandled: topMargin.nested,
+          });
+          const targetX = floatSide === 'left'
+            ? geom.x + leftUsed + childBox.marginLeft
+            : geom.x + geom.width - rightUsed - childBox.marginRight - childBox.width;
+          this.shiftBox(childBox, targetX - childBox.x, 0);
+          (child.element as any)._primaryBox = childBox;
+          box.children.push(childBox);
+          const floatRect: FloatExclusion = {
+            x: childBox.x - childBox.marginLeft,
+            y: childBox.y - childBox.marginTop,
+            width: childBox.marginBoxW,
+            height: childBox.marginBoxH,
+            side: floatSide,
+          };
+          floatRects.push(floatRect);
+          floatBottom = Math.max(floatBottom, floatRect.y + floatRect.height);
+          continue;
+        }
         const childIsAtomicLike = cs.display === 'inline-block' || cs.display.includes('flex') ||
           cs.display.includes('grid') || cs.display === 'table' || this.hasBorderOrPaddingTop(cs);
 
         let childY: number;
+        let marginTopApplied = false;
         if (cursorY === geom.y) {
           // primer hijo
           if (establishesBarrier || childIsAtomicLike) {
             childY = cursorY + marginTop;
+            marginTopApplied = true;
+          } else if (geom.collapsedTopMarginHandled) {
+            // El margen propio y el del primer descendiente ya se colapsaron
+            // con el margen superior de este bloque en su padre.
+            childY = cursorY;
+            marginTopApplied = true;
+          } else if (el.tagName === 'html') {
+            // El elemento raíz no tiene un padre que pueda absorber el margen
+            // inicial del body; aplicamos aquí la cadena completa del borde.
+            childY = cursorY + marginTop;
+            marginTopApplied = true;
           } else {
-            // el margen escapa: el cursor ya está donde empieza el contenido
-            // (el margen del padre se aplicó fuera); el margen del hijo también
-            // escapa → no se aplica localmente. NOTA: el margen escapado del
-            // primer hijo debería desplazar al padre entero; aprox: no aplicar.
+            // Conserva el escape para bloques sin cadena colapsada calculada.
             childY = cursorY;
           }
         } else {
           // margen previo pendiente (colapso entre hermanos)
           const prev = (box as any)._pendingMarginBottom ?? 0;
           childY = cursorY + collapseMargins(prev, marginTop);
+          marginTopApplied = true;
+        }
+
+        const clearSide = physicalInlineSide(cs, cs.get('clear'));
+        if (clearSide === 'left' || clearSide === 'right' || clearSide === 'both') {
+          const floatsToClear = [...(geom.cb.floats ?? []), ...floatRects]
+            .filter(f => clearSide === 'both' || f.side === clearSide);
+          const floatBottom = floatsToClear.reduce((bottom, f) => Math.max(bottom, f.y + f.height), -Infinity);
+          if (Number.isFinite(floatBottom) && childY < floatBottom) {
+            // The clear edge is the float's margin edge. Clearance may consume
+            // the block's collapsed top margin, so do not add that margin again
+            // when layoutBlock computes the content origin.
+            childY = floatBottom;
+            marginTopApplied = true;
+          }
         }
 
         const childBox = this.layoutElement(child.element, cs, {
           width: geom.width, height: geom.cbHeight,
           x: geom.x, y: childY, box: box, isInitial: false,
-        }, geom.x, childY);
+          floats: [...(geom.cb.floats ?? []), ...floatRects],
+        }, geom.x, childY, {
+          marginTopApplied,
+          collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
+        });
         // <center>: -webkit-center también centra las CAJAS bloque hijas
         if (parentCs.get('text-align') === '-aurora-center' && childBox.marginBoxW < geom.width - 1) {
           const dx = (geom.width - childBox.marginBoxW) / 2;
@@ -700,24 +964,42 @@ export class LayoutEngine {
         // así que el cursor avanza solo el border-box; el margen inferior queda
         // pendiente para colapsar con el próximo hermano.
         cursorY = childY + childBox.height;
-        (box as any)._pendingMarginBottom = marginBottom;
+        (box as any)._pendingMarginBottom = collapseMargins(
+          marginBottom, (childBox as any)._escapedMarginBottom ?? 0,
+        );
       } else {
         // run inline como bloque anónimo
         const run = seqItem.run;
         if (run.length === 0) continue;
+        // Un bloque anterior deja su margen inferior pendiente para colapsar
+        // con el siguiente bloque. Si lo que sigue es un run inline, ese
+        // margen separa el bloque del anonymous block que contiene el texto.
+        const pendingBottom = (box as any)._pendingMarginBottom ?? 0;
+        const runY = cursorY + pendingBottom;
         const anonBox = new Box(el, el._computedStyle as ComputedStyle);
         anonBox.isAnonymous = true;
         anonBox.x = geom.x;
-        anonBox.y = cursorY;
+        anonBox.y = runY;
         anonBox.display = 'block';
+        const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width);
+        const nextBlock = flow.seq[seqIndex + 1];
         const runH = this.layoutInlineRun(anonBox, el, el._computedStyle as ComputedStyle, run, {
-          x: geom.x, y: cursorY, width: geom.width, cbHeight: geom.cbHeight, cb: geom.cb,
+          x: geom.x, y: runY, width: geom.width, cbHeight: geom.cbHeight, cb: geom.cb,
+          lineRegion,
+          suppressInlineReplacedStrut: (el.tagName === 'td' || el.tagName === 'th') &&
+            nextBlock?.kind === 'block' &&
+            (nextBlock.element.tagName === 'table' || nextBlock.style.display === 'table'),
         });
+        // Un inline run without a line or fragment does not interrupt margin
+        // collapse between the adjacent blocks.
+        if (runH === 0 && anonBox.lines.length === 0 && anonBox.fragments.length === 0 && anonBox.children.length === 0) {
+          continue;
+        }
         anonBox.contentW = geom.width;
         anonBox.contentH = runH;
         anonBox.width = geom.width;
         anonBox.height = runH;
-        cursorY += runH;
+        cursorY = runY + runH;
         (box as any)._pendingMarginBottom = 0;
         box.children.push(anonBox);
       }
@@ -728,18 +1010,107 @@ export class LayoutEngine {
     const barrierBottom = (this.resolveLen(parentCs, parentCs.get('padding-bottom'), geom.width, undefined, 'x') ?? 0) > 0 ||
       box.borders[2].width > 0 || establishesBarrier;
     let contentEnd = cursorY;
-    if (!barrierBottom && pendingBottom > 0 && box.height === 0) {
-      // solo si el padre tiene auto height; se aproxima: incluir
-      contentEnd += 0; // el escape del margen inferior se maneja en el padre (aprox)
-    }
-    void contentEnd;
-    return cursorY - geom.y;
+    if (barrierBottom) {
+      // Un margen final no colapsa fuera de un padre con padding/borde inferior
+      // (ni de otro BFC). Debe formar parte de su altura automática, como en
+      // CSS; antes se descartaba y acortaba tarjetas, formularios y secciones.
+      contentEnd = Math.max(contentEnd, floatBottom) + pendingBottom;
+    } else (box as any)._escapedMarginBottom = pendingBottom;
+    return contentEnd - geom.y;
   }
 
   private hasBorderOrPaddingTop(cs: ComputedStyle): boolean {
     const pt = this.resolveLen(cs, cs.get('padding-top'), undefined, undefined, 'x') ?? 0;
-    const bt = this.resolveLen(cs, cs.get('border-top-width'), undefined, undefined, 'x') ?? 0;
+    const bt = cs.borderWidthPx('top');
     return pt > 0 || bt > 0;
+  }
+
+  /**
+   * Margen superior efectivo de un bloque cuando su primer bloque descendiente
+   * puede colapsar a través de él. El margen se aplica una sola vez desde el
+   * padre que coloca el bloque y luego se suprime en esa primera cadena.
+   */
+  private collapsedTopMargin(el: Element, containingWidth: number): { value: number; nested: boolean } {
+    const cs = el._computedStyle;
+    if (!cs) return { value: 0, nested: false };
+    const raw = cs.get('margin-top');
+    const own = raw === 'auto' ? 0 : (this.resolveLen(cs, raw, containingWidth, undefined, 'x') ?? 0);
+    const display = cs.display;
+    if (display !== 'block' && display !== 'list-item') return { value: own, nested: false };
+    if (cs.position === 'absolute' || cs.position === 'fixed' ||
+        physicalInlineSide(cs, cs.get('float')) === 'left' || physicalInlineSide(cs, cs.get('float')) === 'right' ||
+        this.hasBorderOrPaddingTop(cs) || overflowEstablishesFormattingContext(cs) ||
+        display.includes('flex') || display.includes('grid') || display === 'flow-root' ||
+        display === 'table' || display === 'inline-block') {
+      return { value: own, nested: false };
+    }
+
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) {
+        if ((node as Text).data.trim()) return { value: own, nested: false };
+        continue;
+      }
+      if (node.nodeType !== ELEMENT_NODE) continue;
+      const child = node as Element;
+      const childStyle = child._computedStyle;
+      if (!childStyle || childStyle.display === 'none') continue;
+      if (childStyle.position === 'absolute' || childStyle.position === 'fixed' ||
+          physicalInlineSide(childStyle, childStyle.get('float')) === 'left' ||
+          physicalInlineSide(childStyle, childStyle.get('float')) === 'right') continue;
+      if (childStyle.display === 'inline' && this.inlineIsEmptyForMarginCollapse(child, containingWidth)) continue;
+      if (childStyle.display === 'inline' || this.isAtomic(childStyle.display) || this.isReplaced(child)) {
+        return { value: own, nested: false };
+      }
+      if (childStyle.display !== 'block' && childStyle.display !== 'list-item') {
+        return { value: own, nested: false };
+      }
+      const nested = this.collapsedTopMargin(child, containingWidth);
+      return { value: collapseMargins(own, nested.value), nested: true };
+    }
+    return { value: own, nested: false };
+  }
+
+  private inlineIsEmptyForMarginCollapse(el: Element, containingWidth: number): boolean {
+    const decorated = (cs: ComputedStyle): boolean => ['top', 'right', 'bottom', 'left'].some(side =>
+      (this.resolveLen(cs, cs.get(`padding-${side}`), containingWidth, undefined, 'x') ?? 0) > 0 ||
+      (this.resolveLen(cs, cs.get(`border-${side}-width`), containingWidth, undefined, 'x') ?? 0) > 0,
+    );
+    const generated = (owner: Element): boolean =>
+      [(owner as any)._pseudoBefore, (owner as any)._pseudoAfter].some(pseudo => {
+        const content = pseudo?._computedStyle?.get('content');
+        return !!content && !['none', 'normal', '""', "''"].includes(content);
+      });
+    const hasVisibleFlow = (node: any): boolean => {
+      if (node.nodeType === 3) return /[^\t\n\f\r ]/.test(node.data);
+      if (node.nodeType !== ELEMENT_NODE) return false;
+      const child = node as Element;
+      const cs = child._computedStyle;
+      if (!cs || cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed' ||
+          physicalInlineSide(cs, cs.get('float')) === 'left' ||
+          physicalInlineSide(cs, cs.get('float')) === 'right') return false;
+      if (this.isReplaced(child) || child.tagName === 'br' || generated(child) || decorated(cs) ||
+          (cs.display !== 'inline' && cs.display !== 'contents')) return true;
+      return child.childNodes.some(hasVisibleFlow);
+    };
+    const cs = el._computedStyle;
+    return !!cs && !generated(el) && !decorated(cs) && !el.childNodes.some(hasVisibleFlow);
+  }
+
+  private floatLineRegion(floats: FloatExclusion[], x: number, y: number, width: number) {
+    if (floats.length === 0) return undefined;
+    return (lineYOffset: number) => {
+      const absY = y + lineYOffset;
+      const active = floats.filter(f => absY >= f.y - 0.01 && absY < f.y + f.height - 0.01);
+      let leftUsed = 0, rightUsed = 0;
+      for (const f of active) {
+        const fRight = f.x + f.width;
+        const overlapLeft = Math.max(0, Math.min(x + width, fRight) - x);
+        const overlapRight = Math.max(0, x + width - Math.max(x, f.x));
+        if (f.side === 'left' && f.x <= x + 0.5) leftUsed += overlapLeft;
+        if (f.side === 'right' && fRight >= x + width - 0.5) rightUsed += overlapRight;
+      }
+      return { offsetX: leftUsed, maxWidth: Math.max(0, width - leftUsed - rightUsed) };
+    };
   }
 
   // -----------------------------------------------------------------------
@@ -747,19 +1118,39 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   layoutInlineRun(box: Box, containerEl: Element, cs: ComputedStyle, run: FlowInlineItem[], geom: {
     x: number; y: number; width: number; cbHeight: number | null; cb: ContainingBlock;
+    suppressInlineReplacedStrut?: boolean;
+    lineRegion?: (lineYOffset: number) => { offsetX: number; maxWidth: number };
   }): number {
     const lineItems: LayoutItemInput[] = [];
+    const firstLetterStyle = (containerEl as any)._pseudoFirstLetterStyle as ComputedStyle | undefined;
+    let firstLetterApplied = false;
 
     // shift acumulado de baseline (sup/sub anidados): el texto de un inline
     // con vertical-align super/sub se dibuja desplazado sobre la línea
-    const buildItems = (nodes: FlowInlineItem[], inheritedDecoration: string, inheritedEl: Element, shift = 0) => {
+    const addDecorationSource = (inherited: ComputedStyle[], style: ComputedStyle): ComputedStyle[] =>
+      style.textDecorationLine === 'none' || inherited.includes(style) ? inherited : [...inherited, style];
+    const decorationText = (sources: ComputedStyle[]) => {
+      const lines = new Set<string>();
+      for (const source of sources) {
+        for (const line of source.textDecorationLine.split(/\s+/)) if (line && line !== 'none') lines.add(line);
+      }
+      return [...lines].join(' ') || 'none';
+    };
+    const buildItems = (nodes: FlowInlineItem[], inheritedDecorationSources: ComputedStyle[], inheritedEl: Element, shift = 0, parentFont = this.fontStyleOf(cs)) => {
       for (const item of nodes) {
         if (item.itemType === 'break') {
-          lineItems.push({ kind: 'break' });
+          lineItems.push({
+            kind: 'break',
+            style: this.fontStyleOf(item.style),
+            paintStyle: item.style,
+            lineHeight: item.style.lineHeight,
+            element: item.node,
+          });
           continue;
         }
         if (item.itemType === 'text') {
           const node = item.node as Text;
+          const decorationSources = addDecorationSource(inheritedDecorationSources, item.style);
           const fontStyle = this.fontStyleOf(item.style);
           const ws = this.whiteSpaceMode(item.style);
           let text = node.data;
@@ -767,12 +1158,38 @@ export class LayoutEngine {
           const transformed = applyTextTransform(text, item.style.textTransform);
           const words = segmentText(transformed, fontStyle, ws);
           for (const w of words) {
-            lineItems.push({
+            const lineItem: LayoutItemInput = {
               kind: 'text', word: w, style: fontStyle,
+              paintStyle: item.style,
+              lineHeight: item.style.lineHeight,
               baselineShift: shift,
-              decoration: newDeco(inheritedDecoration, item.style.textDecorationLine),
+              textNode: node,
+              decoration: decorationText(decorationSources),
+              decorationSources,
               element: inheritedEl,
-            } as any);
+            } as any;
+            if (!firstLetterApplied && firstLetterStyle && w.text && w.text !== '\n') {
+              // CSS incluye la puntuación que toca a la primera letra dentro
+              // del pseudoelemento. Mantener la palabra como una sola unidad
+              // evita crear un punto de salto artificial antes del resto.
+              const match = w.text.match(/^\p{P}*\p{L}\p{M}*\p{P}*/u);
+              if (match?.[0]) {
+                const letterText = match[0];
+                const remainder = w.text.slice(letterText.length);
+                const firstFont = this.fontStyleOf(firstLetterStyle);
+                const firstWidth = measureText(letterText, firstFont);
+                w.width = firstWidth + measureText(remainder, fontStyle);
+                lineItem.firstLetter = {
+                  text: letterText,
+                  width: firstWidth,
+                  style: firstFont,
+                  paintStyle: firstLetterStyle,
+                  lineHeight: firstLetterStyle.lineHeight,
+                };
+                firstLetterApplied = true;
+              }
+            }
+            lineItems.push(lineItem);
           }
           continue;
         }
@@ -786,12 +1203,23 @@ export class LayoutEngine {
           const va = childStyle.get('vertical-align');
           let baselineOffset = childBox.marginBoxH;
           if (childEl.tagName === 'img' || childEl.tagName === 'svg' || childEl.tagName === 'canvas' || childEl.tagName === 'input') {
-            baselineOffset = childBox.marginBoxH;
+            // baselineOffset se expresa desde el borde de la caja; el margin-top
+            // se suma abajo al convertirlo a coordenadas del margin-box.
+            baselineOffset = childBox.height + childBox.marginBottom;
+            if (childEl.tagName === 'input' && /^(text|search|email|url|tel|password|number)$/.test((childEl.getAttribute('type') || 'text').toLowerCase())) {
+              // Los campos de texto nativos alinean su baseline con el texto
+              // interior, unos píxeles por encima del borde inferior.
+              baselineOffset = Math.max(0, childBox.height - fontMetrics(this.fontStyleOf(childStyle)).descent) + childBox.marginBottom;
+            }
           } else {
             // inline-block: baseline de la última línea propia si existe
             const lastLine = childBox.lineInfos[childBox.lineInfos.length - 1];
             if (lastLine) {
               baselineOffset = lastLine.baseline - childBox.y;
+            } else if (childBox.isAtomicInline && childBox.baseline > 0) {
+              // inline-flex / inline-grid no guarda line boxes en el contenedor;
+              // su baseline fue calculado a partir del primer flex/grid item.
+              baselineOffset = childBox.baseline;
             }
           }
           lineItems.push({
@@ -799,8 +1227,14 @@ export class LayoutEngine {
             element: childEl,
             width: childBox.marginBoxW,
             height: childBox.marginBoxH,
-            baseline: baselineOffset,
+            // layoutLines calcula ascent/descent desde el borde superior del
+            // margin-box. La posición del Box, en cambio, se expresa desde su
+            // borde superior (sin margen). Conservar ambos orígenes evita
+            // perder margin-top en inline-flex/inline-block.
+            baseline: childBox.marginTop + baselineOffset,
+            _borderBaseline: baselineOffset,
             verticalAlign: va === 'baseline' ? undefined : va,
+            useMeasuredStrut: childBox.inlineBaselineNeedsMeasuredStrut,
             _box: childBox,
           } as any);
           continue;
@@ -808,11 +1242,12 @@ export class LayoutEngine {
         // elemento inline
         const childEl = item.node as Element;
         const childStyle = item.style;
-        const deco = newDeco(inheritedDecoration, childStyle.textDecorationLine);
+        const inlineContentStart = lineItems.length;
+        const decorationSources = addDecorationSource(inheritedDecorationSources, childStyle);
         // ::before del inline
         const pb = (childEl as any)._pseudoBefore as Element | undefined;
         if (pb && pb._computedStyle) {
-          this.pushPseudoText(pb, pb._computedStyle as ComputedStyle, childEl, lineItems);
+          this.pushPseudoText(pb, pb._computedStyle as ComputedStyle, childEl, lineItems, decorationSources);
         }
         const inner = this.flowItemsOf(childEl);
         const innerRun: FlowInlineItem[] = [];
@@ -826,47 +1261,82 @@ export class LayoutEngine {
         }
         // vertical-align super/sub del inline desplaza TODO su texto
         const va = childStyle.get('vertical-align');
-        const childShift = va === 'super' ? childStyle.fontSizePx * 0.38
-          : va === 'sub' ? -childStyle.fontSizePx * 0.22
+        const childFont = this.fontStyleOf(childStyle);
+        const childShift = va === 'super' ? alignedBaselineShift(parentFont, childFont, 'super')
+          : va === 'sub' ? alignedBaselineShift(parentFont, childFont, 'sub')
           : 0;
-        buildItems(innerRun, deco, childEl, shift + childShift);
+        buildItems(innerRun, decorationSources, childEl, shift + childShift, childFont);
         const pa = (childEl as any)._pseudoAfter as Element | undefined;
         if (pa && pa._computedStyle) {
-          this.pushPseudoText(pa, pa._computedStyle as ComputedStyle, childEl, lineItems);
+          this.pushPseudoText(pa, pa._computedStyle as ComputedStyle, childEl, lineItems, decorationSources);
+        }
+        // Un inline no crea una Box propia: su modelo de caja debe entrar en
+        // el flujo de palabras. El borde y padding horizontales ocupan sitio
+        // al principio/final del fragmento; los verticales amplían la línea.
+        const inlineContent = lineItems.slice(inlineContentStart).filter(part => part.kind === 'text' || part.kind === 'atomic');
+        if (inlineContent.length) {
+          const side = (name: string, kind: 'padding' | 'border' | 'margin', axis: 'x' | 'y') => {
+            const property = kind === 'border' ? `border-${name}-width` : `${kind}-${name}`;
+            return this.resolveLen(childStyle, childStyle.get(property), geom.width, undefined, axis) ?? 0;
+          };
+          const first = inlineContent[0] as any;
+          const last = inlineContent[inlineContent.length - 1] as any;
+          const startEdge = side('left', 'margin', 'x') + side('left', 'border', 'x') + side('left', 'padding', 'x');
+          const endEdge = side('right', 'padding', 'x') + side('right', 'border', 'x') + side('right', 'margin', 'x');
+          first.inlineStart = (first.inlineStart ?? 0) + startEdge;
+          last.inlineEnd = (last.inlineEnd ?? 0) + endEdge;
+          if (startEdge + endEdge > 0) {
+            for (const part of inlineContent) if (part.kind === 'text') (part as any).useMeasuredStrut = true;
+          }
         }
         void childStyle;
       }
     };
 
-    const newDeco = (inherited: string, own: string): string => {
-      const parts = new Set<string>();
-      for (const p of (inherited + ' ' + own).split(/\s+/)) {
-        if (p && p !== 'none') parts.add(p);
-      }
-      return [...parts].join(' ') || 'none';
-    };
-
-    buildItems(run, '', containerEl);
+    // La decoración del contenedor se propaga a sus inlines, incluso cuando
+    // el primer nodo del run es texto y después aparece otro elemento inline.
+    buildItems(run, addDecorationSource([], cs), containerEl);
 
     // -aurora-center (elemento <center>, Chrome: -webkit-center): centra texto
     // Y TAMBIÉN cajas bloque hijas (el bloque lo implementa layoutBlockChildrenFull)
     const align = cs.textAlign === '-aurora-center' ? 'center' : cs.textAlign;
     const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
+    const strutStyle = this.fontStyleOf(cs);
+    const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
+    const needsStrutMetrics = lineItems.some(item => item.useMeasuredStrut);
+    const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight) : null;
 
     const lineHeightPx = (item: LayoutItemInput): number => {
       if (item.kind === 'text') {
         const fontStyle = (item as any).style as FontStyle;
         const fm = fontMetrics(fontStyle);
-        const lh = cs.lineHeight;
-        return lh ?? fm.lineHeight;
+        const lh = item.lineHeight ?? fm.lineHeight;
+        const sameSize = Math.abs(fontStyle.size - strutStyle.size) < 0.01;
+        // Different weights/styles should retain their own declared line-height.
+        // In preformatted blocks, a child font-family switch can make the used
+        // line advance exceed the nominal strut; Chromium's advance is probed
+        // for this multiline case so the error does not accumulate per row.
+        const sameFamily = fontStyle.family === strutStyle.family;
+        if (containerEl.tagName === 'pre' && sameSize && !sameFamily && !(item as any).baselineShift) {
+          return inlineLineAdvance(strutStyle, fontStyle, strutLineHeight, lh) ?? lh;
+        }
+        return lh;
       }
       return 0;
     };
 
     const lines = layoutLines(lineItems as any, {
       maxWidth: geom.width,
-      textAlign: align === 'justify' ? 'left' : align,
+      lineRegion: geom.lineRegion ? (index, yOffset) => geom.lineRegion!(yOffset) : undefined,
+      textAlign: align,
+      direction: cs.get('direction'),
+      textAlignLast: cs.get('text-align-last'),
       lineHeightPx,
+      strutStyle,
+      strutLineHeight,
+      strutMetrics,
+      suppressInlineReplacedStrut: !!geom.suppressInlineReplacedStrut,
+      wrap: !['nowrap', 'pre'].includes(this.whiteSpaceMode(cs)),
     });
 
     let y = geom.y;
@@ -882,66 +1352,110 @@ export class LayoutEngine {
         items: [],
         height: line.height,
         baseline: line.baseline,
-        x: geom.x + lineXOffset,
+        x: geom.x + (line.offsetX ?? 0) + lineXOffset,
       };
       for (const item of line.items) {
         if (item.kind === 'text') {
           const deco = (item as any).decoration ?? 'none';
           const itemEl = (item as any).element ?? box.element;
-          const frag: InlineFragment = {
-            kind: 'text',
-            text: item.word!.text,
-            x: geom.x + lineXOffset + item.x,
-            y: y + item.ascent,
-            width: item.word!.width,
-            font: (item.style as FontStyle).family,
-            letterSpacing: (item.style as FontStyle).letterSpacing,
-            color: { r: 0, g: 0, b: 0, a: 1 },
-            decoration: deco,
-            element: itemEl,
-            lineIndex: box.lines.length,
-          };
-          lineBox.items.push({
-            kind: 'text', x: geom.x + lineXOffset + item.x, y: y,
-            width: item.word!.width, height: item.ascent + item.descent,
-            ascent: item.ascent, descent: item.descent, fragment: frag,
-          });
-          box.fragments.push(frag);
+          const itemX = geom.x + (line.offsetX ?? 0) + lineXOffset + item.x;
+          // Todos los fragmentos de una línea comparten el baseline del renglón.
+          // `item.ascent` solo determina cuánto contribuye a la línea; usarlo
+          // como baseline propio desalineaba los textos con tamaño/line-height
+          // distinto, aunque sus cajas y el avance de línea fueran correctos.
+          const baseline = y + line.baseline - ((item as any).baselineShift ?? 0);
+          const paintStyle = ((item as any).paintStyle ?? itemEl._computedStyle) as ComputedStyle;
+          const firstLetter = (item as any).firstLetter as {
+            text: string; width: number; style: FontStyle; paintStyle: ComputedStyle;
+          } | undefined;
+          if (firstLetter) {
+            const firstLetterSources = addDecorationSource((item as any).decorationSources ?? [], firstLetter.paintStyle);
+            const firstAscent = (item as any).firstLetterAscent ?? item.ascent;
+            const firstDescent = (item as any).firstLetterDescent ?? item.descent;
+            const firstFrag: InlineFragment = {
+              kind: 'text', text: firstLetter.text, x: itemX, y: baseline,
+              width: firstLetter.width, font: firstLetter.style.family,
+              letterSpacing: firstLetter.style.letterSpacing,
+              style: firstLetter.paintStyle, color: { r: 0, g: 0, b: 0, a: 1 },
+              decoration: deco, decorationSources: firstLetterSources, element: itemEl, textNode: (item as any).textNode, lineIndex: box.lines.length,
+            };
+            lineBox.items.push({
+              kind: 'text', x: itemX, y, width: firstLetter.width,
+              height: firstAscent + firstDescent, ascent: firstAscent,
+              descent: firstDescent, fragment: firstFrag,
+            });
+            box.fragments.push(firstFrag);
+            const remainder = item.word!.text.slice(firstLetter.text.length);
+            const remainderWidth = Math.max(0, item.word!.width - firstLetter.width);
+            if (remainder) {
+              const restFrag: InlineFragment = {
+                kind: 'text', text: remainder, x: itemX + firstLetter.width, y: baseline,
+                width: remainderWidth, font: (item.style as FontStyle).family,
+                letterSpacing: (item.style as FontStyle).letterSpacing,
+                style: paintStyle, color: { r: 0, g: 0, b: 0, a: 1 },
+                decoration: deco, decorationSources: (item as any).decorationSources, element: itemEl, textNode: (item as any).textNode, lineIndex: box.lines.length,
+              };
+              lineBox.items.push({
+                kind: 'text', x: itemX + firstLetter.width, y,
+                width: remainderWidth, height: item.ascent + item.descent,
+                ascent: item.ascent, descent: item.descent, fragment: restFrag,
+              });
+              box.fragments.push(restFrag);
+            }
+          } else {
+            const frag: InlineFragment = {
+              kind: 'text', text: item.word!.text,
+              x: itemX, y: baseline, width: item.word!.width,
+              font: (item.style as FontStyle).family,
+              letterSpacing: (item.style as FontStyle).letterSpacing,
+              style: paintStyle, color: { r: 0, g: 0, b: 0, a: 1 },
+              decoration: deco, decorationSources: (item as any).decorationSources, element: itemEl, textNode: (item as any).textNode, lineIndex: box.lines.length,
+            };
+            lineBox.items.push({
+              kind: 'text', x: itemX, y,
+              width: item.word!.width, height: item.ascent + item.descent,
+              ascent: item.ascent, descent: item.descent, fragment: frag,
+            });
+            box.fragments.push(frag);
+          }
         } else if (item.kind === 'atomic') {
           const childBox = (item as any)._box as Box | undefined;
           if (childBox) {
-            const targetX = geom.x + lineXOffset + item.x;
+            // item.x se mide desde el inicio del margin-box; la caja visible
+            // empieza después del margen inline del elemento atómico.
+            const targetX = geom.x + (line.offsetX ?? 0) + lineXOffset + item.x + childBox.marginLeft;
             let targetY: number;
             const va = (item as any).verticalAlign ?? 'baseline';
             const atomicH = (item as any).height as number;
             const atomicBaseline = (item as any).baseline as number;
+            const borderBaseline = (item as any)._borderBaseline as number ?? atomicBaseline;
             switch (va) {
               case 'middle': {
                 // centrar respecto al centro de la línea
-                targetY = y + (line.height - atomicH) / 2;
+                targetY = y + (line.height - atomicH) / 2 + childBox.marginTop;
                 break;
               }
               case 'top': {
-                targetY = y;
+                targetY = y + childBox.marginTop;
                 break;
               }
               case 'bottom': {
-                targetY = y + line.height - atomicH;
+                targetY = y + line.height - atomicH + childBox.marginTop;
                 break;
               }
               case 'sub': {
-                targetY = y + item.ascent - atomicBaseline + 4;
+                targetY = y + line.baseline - borderBaseline + 4;
                 break;
               }
               case 'super': {
-                targetY = y + item.ascent - atomicBaseline - 4;
+                targetY = y + line.baseline - borderBaseline - 4;
                 break;
               }
               default: {
                 if (/^-?[\d.]+px$/.test(va)) {
-                  targetY = y + item.ascent - atomicBaseline + parseFloat(va);
+                  targetY = y + line.baseline - borderBaseline + parseFloat(va);
                 } else {
-                  targetY = y + item.ascent - atomicBaseline;
+                  targetY = y + line.baseline - borderBaseline;
                 }
               }
             }
@@ -955,24 +1469,89 @@ export class LayoutEngine {
           }
         }
       }
+      // Mantener el índice real de línea para que los fragmentos inline y los
+      // cambios de posición posteriores sigan asociados a su line box.
+      box.lines.push(lineBox);
       box.lineInfos.push({
-        x: geom.x, y, baseline: y + line.baseline, height: line.height, width: line.width,
+        x: geom.x + (line.offsetX ?? 0), y, baseline: y + line.baseline, height: line.height, width: line.width,
       });
       y += line.height;
       firstLine = false;
     }
+    this.attachInlineDecorations(box, geom.width);
     return y - geom.y;
   }
 
-  private pushPseudoText(pseudoEl: Element, pStyle: ComputedStyle, owner: Element, lineItems: LayoutItemInput[]) {
+  /** Calcula una caja decorada por línea para inline text, incluida en pintura y CSSOM. */
+  private attachInlineDecorations(box: Box, containingWidth: number) {
+    const byElement = new Map<Element, Map<number, InlineFragment[]>>();
+    for (const fragment of box.fragments) {
+      const element = fragment.element;
+      const style = element?._computedStyle as ComputedStyle | undefined;
+      if (!style || style.display !== 'inline') continue;
+      let byLine = byElement.get(element);
+      if (!byLine) { byLine = new Map(); byElement.set(element, byLine); }
+      const fragments = byLine.get(fragment.lineIndex) ?? [];
+      fragments.push(fragment);
+      byLine.set(fragment.lineIndex, fragments);
+    }
+    const length = (style: ComputedStyle, property: string, axis: 'x' | 'y' = 'x') =>
+      this.resolveLen(style, style.get(property), containingWidth, undefined, axis) ?? 0;
+    for (const [element, byLine] of byElement) {
+      const style = element._computedStyle as ComputedStyle;
+      const lineIndices = [...byLine.keys()].sort((a, b) => a - b);
+      const borders: [BorderEdge, BorderEdge, BorderEdge, BorderEdge] = (['top', 'right', 'bottom', 'left'] as const).map(side => ({
+        width: length(style, `border-${side}-width`, side === 'top' || side === 'bottom' ? 'y' : 'x'),
+        style: style.get(`border-${side}-style`),
+        color: parseColor(style.get(`border-${side}-color`)) ?? style.color,
+      })) as [BorderEdge, BorderEdge, BorderEdge, BorderEdge];
+      const leftEdge = borders[3].width + length(style, 'padding-left');
+      const rightEdge = borders[1].width + length(style, 'padding-right');
+      const topEdge = borders[0].width + length(style, 'padding-top', 'y');
+      const bottomEdge = borders[2].width + length(style, 'padding-bottom', 'y');
+      const radius = (property: string): [number, number] => {
+        const values = splitWhitespaceTopLevel(style.get(property));
+        const rx = this.resolveLen(style, values[0] ?? '0px', containingWidth, undefined, 'x') ?? 0;
+        const ry = this.resolveLen(style, values[1] ?? values[0] ?? '0px', containingWidth, undefined, 'y') ?? rx;
+        return [rx, ry];
+      };
+      const radii = [
+        radius('border-top-left-radius'), radius('border-top-right-radius'),
+        radius('border-bottom-right-radius'), radius('border-bottom-left-radius'),
+      ] as [[number, number], [number, number], [number, number], [number, number]];
+      const hasBorder = borders.some(edge => edge.width > 0 && edge.style !== 'none');
+      if (leftEdge + rightEdge + topEdge + bottomEdge <= 0 && !hasBorder && style.backgroundColor.a <= 0) continue;
+      const metrics = fontMetrics(this.fontStyleOf(style));
+      for (let index = 0; index < lineIndices.length; index++) {
+        const fragments = byLine.get(lineIndices[index])!;
+        const left = Math.min(...fragments.map(fragment => fragment.x));
+        const right = Math.max(...fragments.map(fragment => fragment.x + fragment.width));
+        const baseline = fragments[0].y;
+        const x = left - (index === 0 ? leftEdge : 0);
+        const end = right + (index === lineIndices.length - 1 ? rightEdge : 0);
+        fragments[0].inlineDecoration = {
+          x, y: baseline - metrics.ascent - topEdge,
+          width: end - x, height: metrics.ascent + metrics.descent + topEdge + bottomEdge,
+          radius: radii, background: style.backgroundColor, borders,
+        };
+      }
+    }
+  }
+
+  private pushPseudoText(pseudoEl: Element, pStyle: ComputedStyle, owner: Element, lineItems: LayoutItemInput[], inheritedSources: ComputedStyle[] = []) {
     const content = pStyle.get('content');
     if (!content || content === 'none' || content === 'normal' || content === '""' || content === "''") return;
     const text = extractContent(content, owner);
     if (!text) return;
+    const sources = pStyle.textDecorationLine === 'none' || inheritedSources.includes(pStyle)
+      ? inheritedSources : [...inheritedSources, pStyle];
+    const lines = [...new Set(sources.flatMap(source => source.textDecorationLine.split(/\s+/).filter(line => line && line !== 'none')))];
+    const decoration = lines.join(' ') || 'none';
     const fontStyle = this.fontStyleOf(pStyle);
     const words = segmentText(applyTextTransform(text, pStyle.textTransform), fontStyle, 'normal');
     for (const w of words) {
-      lineItems.push({ kind: 'text', word: w, style: fontStyle, decoration: 'none', element: owner } as any);
+      lineItems.push({ kind: 'text', word: w, style: fontStyle, paintStyle: pStyle, lineHeight: pStyle.lineHeight,
+        decoration, decorationSources: sources, element: owner } as any);
     }
   }
 
@@ -983,7 +1562,9 @@ export class LayoutEngine {
   private layoutAtomic(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, display: string): Box {
     // los SVG dentro de runs inline usan su layout propio (tamaño natural)
     if (el.tagName === 'svg' || el.namespace === 'svg') {
-      return this._svgImpl(el, cs, cb, absX, absY);
+      const box = this._svgImpl(el, cs, cb, absX, absY);
+      box.resolveTransform();
+      return box;
     }
     // inline-flex / inline-grid: ejecutar el algoritmo real con shrink-to-fit
     if (display === 'inline-flex' || cs.display === 'inline-flex' || display === 'inline-grid' || cs.display === 'inline-grid') {
@@ -999,19 +1580,68 @@ export class LayoutEngine {
       box.display = 'inline-block';
       box.isAtomicInline = true;
       const lastLine = box.lineInfos[box.lineInfos.length - 1];
-      box.baseline = lastLine && display === 'inline-block' ? lastLine.baseline - box.y : box.marginBoxH;
-      return box;
+      if (display === 'inline-block' && lastLine) {
+        box.baseline = lastLine.baseline - box.y;
+      } else if (display === 'inline-flex' && !cs.get('flex-direction').startsWith('column')) {
+        // El baseline de una fila flex se determina por el primer flex item.
+        // Si ese item no aporta una baseline de texto (por ejemplo un SVG o
+        // un bloque vacío), la baseline se sintetiza al final de la caja; no
+        // se debe saltar al siguiente item textual. Chromium añade entonces
+        // el descendente del strut de la línea exterior.
+        const baselineItem = box.children.find(child => !child.isOutOfFlow);
+        const itemLine = baselineItem?.lineInfos[0];
+        box.baseline = baselineItem && itemLine
+          ? itemLine.baseline - box.y
+          : baselineItem
+            ? baselineItem.y - box.y + (baselineItem.baseline > 0
+              ? baselineItem.baseline
+              : baselineItem.height + baselineItem.marginBottom)
+            : box.height + box.marginBottom;
+        box.inlineBaselineNeedsMeasuredStrut = !!baselineItem && !itemLine;
+      } else {
+        // El baseline de una caja sin línea de texto cae en el borde inferior
+        // del margin-box. Box.baseline es local al borde de la caja; el
+        // margin-top se incorpora al colocarla en la línea.
+        box.baseline = box.height + box.marginBottom;
+      }
+      box.resolveTransform();
+      return cs.containerType === 'size' && cs.get('height') === 'auto'
+        ? this.applyContainerSizeContainment(box, cs, cb)
+        : box;
+    }
+    let knownContentWidth: number | undefined;
+    if (display === 'inline-block' && (cs.get('width') === 'auto' || cs.get('width') === '')) {
+      const margins = this.readMargins(cs, cb.width);
+      const padding = this.resolveSideLengths(cs, 'padding', cb.width);
+      const borders = this.readBorders(cs, cb.width);
+      const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+      const marginExtras = margins.left + margins.right;
+      const inlineSizeContained = cs.containerType === 'size' || cs.containerType === 'inline-size';
+      // maxContentOfChildren devuelve el border-box propio (incluye padding y
+      // borde), pero no los márgenes; mantener esa misma referencia al limitar
+      // el ancho disponible evita que una palabra final se parta dentro del
+      // shrink-to-fit inline-block.
+      const containedWidth = inlineSizeContained ? this.intrinsicContainmentSize(cs, 'x', cb.width) : 0;
+      const maxContentBorder = inlineSizeContained ? containedWidth + extras : Math.max(0, this.maxContentOfChildren(el, cs));
+      const minContentBorder = inlineSizeContained ? containedWidth + extras : Math.max(0, this.measureMinContentWidth(el)) + extras;
+      const availableBorder = Math.max(0, cb.width - marginExtras);
+      const usedBorder = Math.min(Math.max(minContentBorder, availableBorder), Math.max(minContentBorder, maxContentBorder));
+      knownContentWidth = Math.max(0, usedBorder - extras);
     }
     const box = this.layoutBlock(el, cs, {
       width: cb.width, height: cb.height, x: absX, y: absY, box: null, isInitial: false,
-    }, absX, absY);
+    }, absX, absY, knownContentWidth === undefined ? undefined : { knownWidth: knownContentWidth });
     box.display = display;
     box.isAtomicInline = true;
+    box.resolveTransform();
     const lastLine = box.lineInfos[box.lineInfos.length - 1];
     if (lastLine && display === 'inline-block' && box.lineInfos.length > 0) {
       box.baseline = lastLine.baseline - box.y;
     } else {
-      box.baseline = box.marginBoxH;
+      box.baseline = box.height + box.marginBottom;
+    }
+    if (cs.containerType === 'size' && cs.get('height') === 'auto') {
+      this.applyContainerSizeContainment(box, cs, cb);
     }
     return box;
   }
@@ -1049,7 +1679,13 @@ export class LayoutEngine {
   fontStyleOf(cs: ComputedStyle): FontStyle {
     // Se llama para cada fragmento de texto de cada pasada de layout; el objeto
     // se reutiliza mientras el estilo no cambie (evita basura de GC).
-    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${cs.letterSpacingPx}|${cs.fontFamilyList.join(', ')}`;
+    const wordBreak = cs.get('word-break') || 'normal';
+    const declaredOverflowWrap = cs.get('overflow-wrap') || 'normal';
+    const wordWrap = cs.get('word-wrap') || 'normal';
+    const overflowWrap = declaredOverflowWrap !== 'normal' ? declaredOverflowWrap : wordWrap;
+    const lineBreak = cs.get('line-break') || 'auto';
+    const fontVariantNumeric = cs.get('font-variant-numeric') || 'normal';
+    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${cs.fontFamilyList.join(', ')}`;
     const hit = this.fontStyleCache.get(cs);
     if (hit && hit.key === key) return hit.value;
     const value: FontStyle = {
@@ -1058,6 +1694,11 @@ export class LayoutEngine {
       weight: cs.fontWeight,
       style: cs.fontStyle,
       letterSpacing: cs.letterSpacingPx,
+      wordSpacing: cs.wordSpacingPx,
+      wordBreak,
+      overflowWrap,
+      lineBreak,
+      fontVariantNumeric,
     };
     this.fontStyleCache.set(cs, { key, value });
     return value;
@@ -1068,6 +1709,7 @@ export class LayoutEngine {
     if (ws === 'pre') return 'pre';
     if (ws === 'pre-wrap') return 'pre-wrap';
     if (ws === 'pre-line') return 'pre-line';
+    if (ws === 'break-spaces') return 'break-spaces';
     if (ws === 'nowrap') return 'nowrap';
     return 'normal';
   }
@@ -1080,7 +1722,7 @@ export class LayoutEngine {
   measureIntrinsicWidth(el: Element): number {
     const style = el._computedStyle as ComputedStyle | undefined;
     if (!style || style.display === 'none') return 0;
-    const version = (el as any)._styleVersion ?? this.layoutVersion;
+    const version = this.intrinsicVersion;
     const cached = this.intrinsicCache.get(el.uid);
     if (cached && cached.version === version) return cached.width;
     // Guardia de re-entrada: medir un elemento que ya se está midiendo
@@ -1091,7 +1733,8 @@ export class LayoutEngine {
       if (el.tagName === 'svg') return this.svgIntrinsicWidth(el, style);
       if (this.isFlexContainerStyle(style)) return this.flexMaxContent(el, style);
       // texto puro sin layout (suma de palabras + reemplazados)
-      return this.maxContentOfChildren(el, style);
+      const margins = this.readMargins(style, undefined);
+      return this.maxContentOfChildren(el, style) + margins.left + margins.right;
     }
     this.measuring.add(el.uid);
     try {
@@ -1103,13 +1746,34 @@ export class LayoutEngine {
 
   private measureIntrinsicWidthInner(el: Element, style: ComputedStyle, version: number): number {
     let width = 0;
-    if (el.tagName === 'img') {
+    const specifiedWidth = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');
+    const inlineSizeContained = style.containerType === 'size' || style.containerType === 'inline-size';
+    if (specifiedWidth !== null) {
+      // width explícito participa de la contribución max-content incluso en
+      // inline-flex/grid; medir solo sus descendientes devolvía el ancho del
+      // rótulo e ignoraba, por ejemplo, botones de icono con caja de 34px.
+      const padding = this.resolveSideLengths(style, 'padding', undefined);
+      const borders = this.readBorders(style, undefined);
+      const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+      width = (style.boxSizing === 'border-box' ? specifiedWidth : specifiedWidth + extras);
+      const margins = this.readMargins(style, undefined);
+      width += margins.left + margins.right;
+    } else if (inlineSizeContained) {
+      const padding = this.resolveSideLengths(style, 'padding', undefined);
+      const borders = this.readBorders(style, undefined);
+      const margins = this.readMargins(style, undefined);
+      width = padding[1] + padding[3] + borders[1].width + borders[3].width + margins.left + margins.right;
+    } else if (el.tagName === 'img') {
       width = this.replacedIntrinsicWidth(el, style);
     } else if (el.tagName === 'svg') {
       width = this.svgIntrinsicWidth(el, style);
     } else if (el.tagName === 'canvas' || el.tagName === 'video') {
       const w = parseFloat(el.getAttribute('width') ?? '300');
       width = isNaN(w) ? 300 : w;
+    } else if (el.tagName === 'button' && this.isFlexContainerStyle(style)) {
+      // A button with `display:flex` measures its flex items (including
+      // descendants hidden by media queries), not its native text label.
+      width = this.flexMaxContent(el, style);
     } else if (el.tagName === 'input' || el.tagName === 'button' || el.tagName === 'select' || el.tagName === 'textarea') {
       width = this.inputIntrinsicWidth(el, style);
     } else if (el.tagName === 'br') {
@@ -1163,15 +1827,55 @@ export class LayoutEngine {
   measureMinContentWidth(el: Element): number {
     const style = el._computedStyle as ComputedStyle | undefined;
     if (!style) return 0;
-    const version = (el as any)._styleVersion ?? this.layoutVersion;
+    const version = this.intrinsicVersion;
     const cached = this.minContentCache.get(el.uid);
     if (cached && cached.version === version) return cached.width;
     let width = 0;
-    if (['img', 'svg', 'canvas', 'input', 'textarea', 'button', 'select'].includes(el.tagName)) {
-      width = this.measureIntrinsicWidth(el);
+    const replaced = ['img', 'svg', 'canvas', 'video', 'input', 'textarea', 'select'].includes(el.tagName);
+    const explicitWidth = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');
+    const inlineSizeContained = style.containerType === 'size' || style.containerType === 'inline-size';
+    if (explicitWidth !== null && !replaced && !this.isFlexContainerStyle(style)) {
+      const padding = this.resolveSideLengths(style, 'padding', undefined);
+      const borders = this.readBorders(style, undefined);
+      const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+      width = style.boxSizing === 'border-box' ? Math.max(0, explicitWidth - extras) : explicitWidth;
+    } else if (inlineSizeContained && explicitWidth === null && !replaced) {
+      width = 0;
+    } else if (replaced && explicitWidth !== null) {
+      // The automatic minimum of a replaced flex item is its border-box
+      // min-content size. `measureIntrinsicWidth()` includes margins for
+      // explicit widths, but margins are accounted for separately by flexbox;
+      // including them here can make a 13px checkbox grow to 20px.
+      const padding = this.resolveSideLengths(style, 'padding', undefined);
+      const borders = this.readBorders(style, undefined);
+      const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+      width = style.boxSizing === 'border-box' ? explicitWidth : explicitWidth + extras;
+    } else if (replaced) {
+      const specifiedWidth = style.get('width').trim();
+      // Una imagen escalada con width:% sigue al tamaño disponible del flex
+      // item; su ancho natural no debe congelar ese item en min-content.
+      if (/^(img|svg|canvas|video|input|textarea|select)$/.test(el.tagName) && /%$/.test(specifiedWidth)) {
+        width = 0;
+      } else if (el.tagName === 'input' || el.tagName === 'textarea' || el.tagName === 'select') {
+        // Input intrinsic widths are border-box sizes and do not include CSS
+        // margins; those are added by the flex-item sizing algorithm.
+        width = this.inputIntrinsicWidth(el, style);
+      } else {
+        width = this.measureIntrinsicWidth(el);
+      }
     } else if (this.isFlexContainerStyle(style)) {
       // nowrap: Σ min-content de los items + gaps reales
       width = this.flexMinContent(el, style);
+    } else if (['nowrap', 'pre'].includes(this.whiteSpaceMode(style))) {
+      // Sin puntos de corte suaves, min-content coincide con el ancho de la
+      // línea max-content. Tratar cada palabra como un corte válido permitía
+      // que `min-width:auto` encogiera flex items aunque su texto tuviera
+      // `white-space:nowrap`, desplazando a sus hermanos.
+      const margins = this.readMargins(style, undefined);
+      const padding = this.resolveSideLengths(style, 'padding', undefined);
+      const borders = this.readBorders(style, undefined);
+      const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+      width = Math.max(0, this.measureIntrinsicWidth(el) - margins.left - margins.right - extras);
     } else {
       // Las palabras sin espacio colapsable entre ellas se concatenan aunque
       // cambien de nodo/elemento inline: min-content de "Nebula<em>Labs</em>"
@@ -1196,13 +1900,32 @@ export class LayoutEngine {
               const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle));
               for (const w of words) {
                 if (w.spaceBefore > 0 || state.pending > 0) flushRun();
+                const wordBreak = ownerStyle.get('word-break');
+                const overflowWrap = ownerStyle.get('overflow-wrap') !== 'normal'
+                  ? ownerStyle.get('overflow-wrap') : ownerStyle.get('word-wrap');
+                if (wordBreak === 'break-all' || overflowWrap === 'anywhere') {
+                  // break-all and anywhere create real min-content break
+                  // opportunities. break-word remains emergency-only and
+                  // keeps the full word's min-content contribution.
+                  flushRun();
+                  const widths = w.emergencyBreaks?.map(part => part.width) ?? [w.width];
+                  for (const width of widths) maxWord = Math.max(maxWord, width);
+                  state.pending = w.spaceAfter ?? 0;
+                  continue;
+                }
                 state.run += w.text;
                 state.runW += w.width;
                 state.pending = w.spaceAfter ?? 0;
               }
             } else if (item.itemType === 'atomic') {
               const childStyle = item.style;
-              const inner = this.measureIntrinsicWidth(item.node as Element);
+              const childEl = item.node as Element;
+              // Una imagen al 100% dentro de un flex-item toma el ancho del
+              // contenedor y no fija su min-content al ancho intrínseco. El
+              // caso directo ya se filtra arriba; aquí se cubren wrappers.
+              const inner = ['img', 'svg', 'canvas', 'video', 'input', 'textarea', 'select'].includes(childEl.tagName) && /%$/.test(childStyle.get('width').trim())
+                ? 0
+                : this.measureIntrinsicWidth(childEl);
               if (state.pending > 0) { flushRun(); maxWord = Math.max(maxWord, inner); state.pending = 0; }
               else { state.run += '\uFFFC'; state.runW += inner; }
               void childStyle;
@@ -1223,6 +1946,19 @@ export class LayoutEngine {
     }
     this.minContentCache.set(el.uid, { version, width });
     return width;
+  }
+
+  /** Aporte min-content en caja exterior, sin sumar dos veces padding/borde. */
+  measureMinContentBorderWidth(el: Element): number {
+    const style = el._computedStyle as ComputedStyle | undefined;
+    if (!style) return 0;
+    const inner = this.measureMinContentWidth(el);
+    const alreadyOuter = ['input', 'textarea', 'select'].includes(el.tagName) ||
+      this.isFlexContainerStyle(style);
+    if (alreadyOuter) return inner;
+    const padding = this.resolveSideLengths(style, 'padding', undefined);
+    const borders = this.readBorders(style, undefined);
+    return inner + padding[1] + padding[3] + borders[1].width + borders[3].width;
   }
 
   replacedIntrinsicWidth(img: Element, style: ComputedStyle): number {
@@ -1246,27 +1982,34 @@ export class LayoutEngine {
   inputIntrinsicWidth(input: Element, style: ComputedStyle): number {
     const t = input.type;
     if (t === 'checkbox' || t === 'radio') return 13;
+    const padding = this.resolveSideLengths(style, 'padding', undefined);
+    const borders = this.readBorders(style, undefined);
+    const padBorderW = padding[1] + padding[3] + borders[1].width + borders[3].width;
+    const addBox = (contentW: number) => style.boxSizing === 'border-box'
+      ? contentW
+      : contentW + padBorderW;
     if (t === 'button' || t === 'submit' || t === 'reset') {
       const font = this.fontStyleOf(style);
-      const pw = this.resolveSideLengths(style, 'padding', undefined);
-      const bw = this.readBorders(style, undefined).reduce((a, e) => a + e.width, 0);
       // max-content vía items de flujo: texto colapsado + hijos atómicos (iconos)
       // + el gap propio del contenedor (CSS: max-content contribution)
       const flow = this.flowItemsOf(input);
       let inner = 0;
       let itemCount = 0;
+      let pending = 0;
       for (const item of flow.inlineRun) {
         if (item.itemType === 'text') {
           const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
           let frag = 0;
-          let pending = 0;
           for (const w of words) {
             frag += Math.max(w.spaceBefore, pending) + w.width;
             pending = w.spaceAfter ?? 0;
           }
           if (frag > 0) { inner += frag; itemCount++; }
         } else if (item.itemType === 'atomic' || item.itemType === 'element') {
-          inner += this.measureIntrinsicWidth(item.node as Element);
+          // Un espacio colapsable al final del nodo de texto separa el texto
+          // del siguiente inline atómico (p. ej. "Anual <span>−20 %</span>").
+          inner += pending + this.measureIntrinsicWidth(item.node as Element);
+          pending = 0;
           itemCount++;
         }
       }
@@ -1279,11 +2022,21 @@ export class LayoutEngine {
         const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
         inner += gap * (itemCount - 1);
       }
-      return inner + pw[1] + pw[3] + bw;
+      return inner + padBorderW;
     }
     const w = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');
-    if (w !== null) return style.boxSizing === 'border-box' ? w : w;
-    return 175;
+    if (w !== null) return addBox(w);
+    if (t === 'text' || t === 'email' || t === 'search' || t === 'url' || t === 'tel' || t === 'password' || input.tagName === 'textarea') {
+      const sizeAttr = input.tagName === 'textarea' ? input.getAttribute('cols') : input.getAttribute('size');
+      const parsedSize = Number.parseInt(sizeAttr ?? '', 10);
+      const size = Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : 20;
+      const font = this.fontStyleOf(style);
+      // Chrome's default text control is approximately 20ch plus its internal
+      // control inset. Include author padding/border in the border-box size.
+      const contentW = measureText('0'.repeat(size), font) + font.size * 1.8;
+      return contentW + padBorderW;
+    }
+    return 175 + padBorderW;
   }
 
   // -----------------------------------------------------------------------
@@ -1311,6 +2064,20 @@ export class LayoutEngine {
     return Math.max(extent, axis === 'x' ? box.contentW : box.contentH);
   }
 
+  /** Extensión de flujo hasta márgenes descendientes colapsados al borde del BFC. */
+  private measureFormattingContextExtent(box: Box): number {
+    let bottom = box.contentY + box.contentH;
+    const walk = (parent: Box) => {
+      for (const child of parent.children) {
+        if (child.isOutOfFlow || child.positioned === 'absolute' || child.positioned === 'fixed') continue;
+        bottom = Math.max(bottom, child.y + child.height + child.marginBottom);
+        if (!child.scroll && child.style.overflowX === 'visible' && child.style.overflowY === 'visible') walk(child);
+      }
+    };
+    walk(box);
+    return Math.max(box.contentH, bottom - box.contentY);
+  }
+
   // -----------------------------------------------------------------------
   // Posicionamiento absoluto (segunda fase)
   // -----------------------------------------------------------------------
@@ -1332,8 +2099,17 @@ export class LayoutEngine {
     for (const el of owners) {
       const abs = (el as any)._absChildren as FlowAbsItem[] | undefined;
       if (!abs || abs.length === 0) continue;
+      const ownerBox = (el as any)._primaryBox as Box | undefined;
+      const staticOriginX = ownerBox?.contentX ?? 0;
+      const staticOriginY = ownerBox?.contentY ?? 0;
       for (const item of abs) {
-        this.layoutAbsolute(item.element, item.style, item.staticX, item.staticY);
+        // `staticX/Y` salen del flujo local del dueño. La fase absoluta trabaja
+        // con coordenadas del documento; conservar el origen evita que hijos
+        // sin inset explícito (incluidos pseudo-elementos) salten a (0, 0).
+        const isFixed = item.style.position === 'fixed';
+        this.layoutAbsolute(item.element, item.style,
+          isFixed ? item.staticX : staticOriginX + item.staticX,
+          isFixed ? item.staticY : staticOriginY + item.staticY);
       }
     }
     // Ninguna entrada sobrevive a la pasada: si un elemento deja de tener
@@ -1352,8 +2128,8 @@ export class LayoutEngine {
 
     const top = this.resolveLen(cs, cs.get('top'), undefined, containerH, 'y');
     const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, containerH, 'y');
-    const left = this.resolveLen(cs, cs.get('left'), undefined, containerW, 'x');
-    const right = this.resolveLen(cs, cs.get('right'), undefined, containerW, 'x');
+    const left = this.resolveLen(cs, cs.get('left'), containerW, undefined, 'x');
+    const right = this.resolveLen(cs, cs.get('right'), containerW, undefined, 'x');
 
     const margins = this.readMargins(cs, containerW);
     const pw = this.resolveSideLengths(cs, 'padding', containerW);
@@ -1365,19 +2141,30 @@ export class LayoutEngine {
     const widthRaw = cs.get('width');
     const explicitW = this.resolveLen(cs, widthRaw, containerW, undefined, 'x');
     let width: number;
+    let intrinsicWidthIsOuterBox = false;
     if (explicitW !== null) {
       width = cs.boxSizing === 'border-box' ? Math.max(0, explicitW - padW - borderW) : explicitW;
     } else if (left !== null && right !== null) {
       width = Math.max(0, availW - left - right - margins.left - margins.right - padW - borderW);
     } else {
-      const intrinsic = this.measureIntrinsicWidth(el);
+      const intrinsic = Math.max(0, this.measureIntrinsicWidth(el) - margins.left - margins.right);
       const spaceFor = availW - (left ?? 0) - (right ?? 0) - margins.left - margins.right - padW - borderW;
-      width = Math.min(intrinsic, Math.max(0, spaceFor));
+      // measureIntrinsicWidth devuelve el border-box. Mantener esa referencia
+      // también en el límite disponible evita restar padding/borde una segunda
+      // vez al anclar el border-box al inset derecho.
+      width = Math.min(intrinsic, Math.max(0, spaceFor + padW + borderW));
+      intrinsicWidthIsOuterBox = true;
     }
     const minW = this.resolveLen(cs, cs.get('min-width'), containerW, undefined, 'x');
     const maxW = this.resolveLen(cs, cs.get('max-width'), containerW, undefined, 'x');
-    if (maxW !== null && width > maxW) width = maxW;
-    if (minW !== null && width < minW) width = minW;
+    const toWidthSpace = (value: number) => {
+      if (intrinsicWidthIsOuterBox) {
+        return cs.boxSizing === 'border-box' ? value : value + padW + borderW;
+      }
+      return cs.boxSizing === 'border-box' ? Math.max(0, value - padW - borderW) : value;
+    };
+    if (maxW !== null) width = Math.min(width, toWidthSpace(maxW));
+    if (minW !== null) width = Math.max(width, toWidthSpace(minW));
 
     const cbX = isFixed ? 0 : cb.x;
     const cbY = isFixed ? 0 : cb.y;
@@ -1385,22 +2172,66 @@ export class LayoutEngine {
     if (left !== null) {
       x = cbX + left + margins.left;
     } else if (right !== null) {
-      x = cbX + availW - right - margins.right - (width + padW + borderW);
+      const outerWidth = width + (intrinsicWidthIsOuterBox ? 0 : padW + borderW);
+      x = cbX + availW - right - margins.right - outerWidth;
     } else if (margins.leftAuto && margins.rightAuto) {
-      x = cbX + (availW - (width + padW + borderW)) / 2;
+      const outerWidth = width + (intrinsicWidthIsOuterBox ? 0 : padW + borderW);
+      x = cbX + (availW - outerWidth) / 2;
     } else {
-      x = cbX + staticX + margins.left;
+      x = staticX + margins.left;
     }
 
     const explicitH = this.resolveLen(cs, cs.get('height'), undefined, containerH, 'y');
     let yGuess: number;
     if (top !== null) yGuess = cbY + top;
     else if (bottom !== null) yGuess = cbY; // se recolocará tras conocer la altura
-    else yGuess = staticY;
+    else yGuess = staticY + margins.top;
 
-    const childBox = this.layoutElement(el, cs, {
+    // With auto dimensions, opposing insets stretch an absolutely positioned
+    // non-replaced box to fill the containing block. Block boxes already fill
+    // their available width in normal layout, but inline boxes become atomic
+    // inline-blocks and otherwise shrink to their intrinsic width (zero for an
+    // empty overlay such as a masked background). Give the used dimensions to
+    // layout before descending so children see the same definite containing
+    // size as the final positioned box.
+    let layoutStyle = cs;
+    const replaced = /^(img|svg|canvas|input|textarea|select|button|video|audio|iframe|object|embed)$/.test(el.tagName);
+    const inlineLevel = /^(inline|inline-block|inline-flex|inline-grid|inline-table|ruby)$/.test(cs.display);
+    const stretchWidth = widthRaw === 'auto' && left !== null && right !== null && inlineLevel && !replaced;
+    const stretchHeight = explicitH === null && top !== null && bottom !== null;
+    if (stretchWidth || stretchHeight) {
+      const longhands = new Map(cs.longhands);
+      if (stretchWidth) {
+        const usedWidth = cs.boxSizing === 'border-box' ? width + padW + borderW : width;
+        longhands.set('width', `${usedWidth}px`);
+      }
+      if (stretchHeight) {
+      const padding = this.resolveSideLengths(cs, 'padding', containerW);
+      const borders = this.readBorders(cs, containerW);
+      const verticalExtras = padding[0] + padding[2] + borders[0].width + borders[2].width;
+      let contentHeight = Math.max(0,
+        containerH - top - bottom - margins.top - margins.bottom - verticalExtras);
+      const minHeight = this.resolveLen(cs, cs.get('min-height'), undefined, containerH, 'y');
+      const maxHeight = this.resolveLen(cs, cs.get('max-height'), undefined, containerH, 'y');
+      const toContentHeight = (value: number) => cs.boxSizing === 'border-box'
+        ? Math.max(0, value - verticalExtras)
+        : value;
+      if (minHeight !== null) contentHeight = Math.max(contentHeight, toContentHeight(minHeight));
+      if (maxHeight !== null) contentHeight = Math.min(contentHeight, toContentHeight(maxHeight));
+
+      const usedHeight = cs.boxSizing === 'border-box' ? contentHeight + verticalExtras : contentHeight;
+      longhands.set('height', `${usedHeight}px`);
+      }
+      layoutStyle = new ComputedStyle(el, longhands, cs.customProps);
+      layoutStyle.parentFontSize = cs.parentFontSize;
+      layoutStyle.parentWeight = cs.parentWeight;
+      layoutStyle.viewportRef = cs.viewportRef;
+      layoutStyle.rootFontSizeRef = cs.rootFontSizeRef;
+    }
+
+    const childBox = this.layoutElement(el, layoutStyle, {
       width, height: containerH, x, y: yGuess, box: cbInfo.box, isInitial: false,
-    }, x, yGuess);
+    }, x, yGuess, { xIncludesMargin: true });
     (el as any)._primaryBox = childBox;
     childBox.isOutOfFlow = true;
     childBox.positioned = cs.position;
@@ -1412,7 +2243,7 @@ export class LayoutEngine {
     } else if (bottom !== null) {
       y = cbY + containerH - bottom - margins.bottom - childBox.marginBoxH;
     } else {
-      y = staticY;
+      y = staticY + margins.top;
     }
     const dy = y - childBox.y;
     if (dy !== 0) this.shiftBox(childBox, 0, dy);
@@ -1429,17 +2260,22 @@ export class LayoutEngine {
   }
 
   findContainingBlock(el: Element, cs: ComputedStyle): { cb: ContainingBlock; box: Box | null } {
-    void cs;
-    let p = el.parentElement;
+    // Los pseudoelementos absolutos viven en el árbol de layout, pero no en el
+    // árbol DOM consultable. Su dueño es su padre CSS y debe participar en la
+    // búsqueda del containing block (p.ej. `li::before` dentro de un `li`
+    // relativo); sin este enlace se anclaban al viewport y todos acababan en
+    // la esquina superior izquierda.
+    const pseudoOwner = cs.position === 'absolute' ? (el as any)._pseudoOwner as Element | undefined : undefined;
+    let p = pseudoOwner ?? el.parentElement;
     while (p) {
       const pBox = (p as any)._primaryBox as Box | undefined;
       const pStyle = p._computedStyle as ComputedStyle | undefined;
-      if (pStyle && (pStyle.position !== 'static' || pStyle.transformMatrix.a !== 1)) {
+      if (pStyle && (pStyle.position !== 'static' || pStyle.get('transform') !== 'none')) {
         if (pBox) {
           return {
             cb: {
-              width: pBox.contentW, height: pBox.contentH || null,
-              x: pBox.contentX, y: pBox.contentY,
+              width: pBox.paddingBoxW, height: pBox.paddingBoxH || null,
+              x: pBox.paddingBoxX, y: pBox.paddingBoxY,
               box: pBox, isInitial: false,
             },
             box: pBox,
@@ -1480,8 +2316,11 @@ export class LayoutEngine {
     const bw = borders[1].width + borders[3].width;
     const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
     const parts = this.flexItemBounds(el);
-    const total = parts.reduce((a, b) => a + b, 0);
-    const gaps = Math.max(0, parts.length - 1) * gap;
+    const isRow = style.get('flex-direction').startsWith('row');
+    // En una columna, el ancho intrínseco es el mayor ancho de sus items;
+    // sumar barras/filas como si fueran una fila inflaba controles inline-flex.
+    const total = isRow ? parts.reduce((a, b) => a + b, 0) : parts.reduce((a, b) => Math.max(a, b), 0);
+    const gaps = isRow ? Math.max(0, parts.length - 1) * gap : 0;
     return total + gaps + pw[1] + pw[3] + bw;
   }
 
@@ -1493,8 +2332,16 @@ export class LayoutEngine {
     const bw = borders[1].width + borders[3].width;
     const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
     const parts = this.flexItemMinParts(el);
-    const total = parts.reduce((a, b) => a + b, 0);
-    const gaps = Math.max(0, parts.length - 1) * gap;
+    const isRow = style.get('flex-direction').startsWith('row');
+    const wraps = style.get('flex-wrap') === 'wrap' || style.get('flex-wrap') === 'wrap-reverse';
+    // Un flex row con wrap puede dividir los items en líneas: su contribución
+    // min-content horizontal es el item más ancho, no la suma de todos como
+    // en nowrap. Sumar los indicadores del hero inflaba el ancho mínimo y
+    // hacía que el contenido centrado se saliera del viewport móvil.
+    const total = isRow
+      ? (wraps ? parts.reduce((a, b) => Math.max(a, b), 0) : parts.reduce((a, b) => a + b, 0))
+      : parts.reduce((a, b) => Math.max(a, b), 0);
+    const gaps = isRow && !wraps ? Math.max(0, parts.length - 1) * gap : 0;
     return total + gaps + pw[1] + pw[3] + bw;
   }
 
@@ -1502,22 +2349,21 @@ export class LayoutEngine {
    * item anónimo; elementos → su intrinsic. */
   private flexItemBounds(el: Element): number[] {
     const parts: number[] = [];
-    let textBuf: Text[] = [];
+    let textBuf = '';
+    const style = el._computedStyle as ComputedStyle;
     const flush = () => {
-      if (textBuf.length > 0) {
+      const text = anonymousItemText(textBuf, style);
+      textBuf = '';
+      if (text !== null) {
         let sum = 0;
         let pending = 0;
-        const style = el._computedStyle as ComputedStyle;
         const font = this.fontStyleOf(style);
-        for (const t of textBuf) {
-          const words = segmentText(applyTextTransform(t.data, style.textTransform), font, this.whiteSpaceMode(style));
-          for (const w of words) {
-            sum += Math.max(w.spaceBefore, pending) + w.width;
-            pending = w.spaceAfter ?? 0;
-          }
+        const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style));
+        for (const w of words) {
+          sum += Math.max(w.spaceBefore, pending) + w.width;
+          pending = w.spaceAfter ?? 0;
         }
         if (sum > 0) parts.push(sum);
-        textBuf = [];
       }
     };
     const consider = (child: Element) => {
@@ -1533,7 +2379,7 @@ export class LayoutEngine {
     for (const child of el.childNodes) {
       if (child.nodeType === 1) consider(child as Element);
       else if (child.nodeType === 3) {
-        if ((child as Text).data.trim() !== '') textBuf.push(child as Text);
+        textBuf += (child as Text).data;
       }
     }
     flush();
@@ -1543,27 +2389,28 @@ export class LayoutEngine {
 
   private flexItemMinParts(el: Element): number[] {
     const parts: number[] = [];
-    let textRun = 0;
+    let textBuf = '';
     const flush = () => {
+      const style = el._computedStyle as ComputedStyle;
+      const text = anonymousItemText(textBuf, style);
+      textBuf = '';
+      if (text === null) return;
+      const font = this.fontStyleOf(style);
+      const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style));
+      const textRun = Math.max(...words.map(w => w.width), 0);
       if (textRun > 0) parts.push(textRun);
-      textRun = 0;
     };
     const consider = (child: Element) => {
       const st = child._computedStyle as ComputedStyle | undefined;
       if (!st || st.display === 'none') return;
       if (st.position === 'absolute' || st.position === 'fixed') return;
       flush();
-      parts.push(this.measureMinContentWidth(child));
+      parts.push(this.measureMinContentBorderWidth(child));
     };
     for (const child of el.childNodes) {
       if (child.nodeType === 1) consider(child as Element);
       else if (child.nodeType === 3) {
-        if ((child as Text).data.trim() !== '') {
-          const style = el._computedStyle as ComputedStyle;
-          const font = this.fontStyleOf(style);
-          const words = segmentText(applyTextTransform((child as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
-          textRun = Math.max(textRun, ...words.map(w => w.width), 0);
-        }
+        textBuf += (child as Text).data;
       }
     }
     flush();
@@ -1649,10 +2496,43 @@ export function collapseMargins(a: number, b: number): number {
 export function extractContent(content: string, el: Element): string {
   const s = content.trim();
   const strMatch = s.match(/^"((?:[^"\\]|\\.)*)"\s*$/);
-  if (strMatch) return strMatch[1].replace(/\\n/g, '\n');
+  if (strMatch) return decodeCssStringEscapes(strMatch[1]);
   const attrMatch = s.match(/^attr\(([^)]+)\)$/);
   if (attrMatch) return el.getAttribute(attrMatch[1].trim()) ?? '';
   return s.replace(/^['"]|['"]$/g, '');
+}
+
+/** Decodes CSS string escapes, including 1–6 digit hexadecimal escapes. */
+function decodeCssStringEscapes(value: string): string {
+  let result = '';
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] !== '\\' || i + 1 >= value.length) {
+      result += value[i];
+      continue;
+    }
+    let j = i + 1;
+    if (/[0-9a-f]/i.test(value[j])) {
+      let hex = '';
+      while (j < value.length && hex.length < 6 && /[0-9a-f]/i.test(value[j])) hex += value[j++];
+      let cp = parseInt(hex, 16);
+      if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) cp = 0xfffd;
+      result += String.fromCodePoint(cp);
+      // A single whitespace after a hex escape terminates the escape. CRLF is
+      // one terminator sequence, as defined by CSS Syntax.
+      if (value[j] === '\r' && value[j + 1] === '\n') j++;
+      if (/[\t\n\r\f ]/.test(value[j] ?? '')) j++;
+      i = j - 1;
+      continue;
+    }
+    if (value[j] === '\r' || value[j] === '\n' || value[j] === '\f') {
+      if (value[j] === '\r' && value[j + 1] === '\n') j++;
+      i = j;
+      continue;
+    }
+    result += value[j];
+    i = j;
+  }
+  return result;
 }
 
 export function resolveUsedLength(node: LengthNode | null, ctx: ResolveContext, axis: 'x' | 'y'): number | null {
