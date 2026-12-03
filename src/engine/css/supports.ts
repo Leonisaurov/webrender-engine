@@ -293,6 +293,40 @@ function acceptsFilter(value: string): boolean {
   return true;
 }
 
+function acceptsColumnsShorthand(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
+  if (tokens.length < 1 || tokens.length > 2) return false;
+  if (tokens.length === 1 && tokens[0] === 'auto') return true;
+  let counts = 0, widths = 0, autos = 0;
+  for (const token of tokens) {
+    if (token === 'auto') { autos++; continue; }
+    if (/^[1-9]\d*$/.test(token)) { counts++; continue; }
+    const length = parseLengthValue(token);
+    if (length && (length.type === 'calc' || length.type === 'length' && length.num > 0)) {
+      widths++;
+      continue;
+    }
+    return false;
+  }
+  return counts <= 1 && widths <= 1 && autos <= 2 &&
+    (counts + widths + autos === tokens.length) &&
+    !(tokens.length === 2 && counts === 2) && !(tokens.length === 2 && widths === 2);
+}
+
+function acceptsColumnRuleShorthand(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim());
+  if (!tokens.length || tokens.length > 3) return false;
+  let widths = 0, styles = 0, colors = 0;
+  for (const token of tokens) {
+    if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(token)) { styles++; continue; }
+    if (/^(thin|medium|thick)$/i.test(token) ||
+        isNonNegativeLengthOrPercentage(token) && !/%/.test(token)) { widths++; continue; }
+    if (token.toLowerCase() === 'currentcolor' || parseColor(token) !== null) { colors++; continue; }
+    return false;
+  }
+  return widths <= 1 && styles <= 1 && colors <= 1;
+}
+
 function acceptsAspectRatio(value: string): boolean {
   const parts = splitWhitespaceTopLevel(value);
   const autoCount = parts.filter(part => part.toLowerCase() === 'auto').length;
@@ -399,6 +433,32 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return types.length <= 1 && positions.length <= 1 && imageTokens.length <= 1 &&
         types.length + positions.length + imageTokens.length === tokens.length;
     }
+    case 'column-count': return value === 'auto' || /^[1-9]\d*$/.test(value);
+    case 'column-width': {
+      if (value === 'auto') return true;
+      const length = parseLengthValue(value);
+      return !!length && (length.type === 'calc' || length.type === 'length' && length.num > 0);
+    }
+    case 'column-gap':
+      return value === 'normal' || isNonNegativeLengthOrPercentage(value);
+    case 'column-rule-width':
+      return /^(thin|medium|thick)$/.test(value) || isNonNegativeLengthOrPercentage(value) && !/%/.test(value);
+    case 'column-rule-style':
+      return /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(value);
+    case 'column-rule-color':
+      return value === 'currentcolor' || parseColor(value) !== null;
+    case 'column-span': return /^(none|all)$/.test(value);
+    case 'column-fill': return /^(auto|balance)$/.test(value);
+    case 'columns': {
+      return acceptsColumnsShorthand(rawValue);
+    }
+    case 'column-rule': {
+      return acceptsColumnRuleShorthand(rawValue);
+    }
+    case 'orphans': case 'widows': return /^[1-9]\d*$/.test(value);
+    case 'break-before': case 'break-after':
+      return /^(auto|avoid|always|all|column|page|left|right|recto|verso|avoid-column|avoid-page)$/.test(value);
+    case 'break-inside': return /^(auto|avoid|avoid-column|avoid-page)$/.test(value);
     case 'grid-template-areas': return acceptsGridTemplateAreas(rawValue);
     case 'grid-area': return acceptsGridArea(rawValue);
     case 'grid-template': case 'grid': {

@@ -26,6 +26,7 @@ export interface ContainingBlock {
 }
 
 interface FloatExclusion { x: number; y: number; width: number; height: number; side: 'left' | 'right' }
+interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
 
 export const INTRINSIC_SENTINEL = 100000;
 
@@ -785,6 +786,8 @@ export class LayoutEngine {
     // la posición absY del borde. No volver a sumarlos al origen del contenido.
     const contentY = absY + (opts?.marginTopApplied ? 0 : box.marginTop) + box.paddingTop + box.borders[0].width;
     const innerW = width;
+    const multiColumns = this.multiColumnGeometry(cs, innerW);
+    const flowWidth = multiColumns?.columnWidth ?? innerW;
 
     const heightRaw = cs.get('height');
     const explicitH = this.resolveLen(cs, heightRaw, undefined, cb.height ?? undefined, 'y');
@@ -795,7 +798,7 @@ export class LayoutEngine {
       : null;
 
     const flow = this.flowItemsOf(el);
-    const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal';
+    const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' || !!multiColumns;
     // Registrar hijos absolutos para la segunda fase
     if (flow.absolute.length > 0) {
       // Sella la versión de layout: la limpieza de la pasada siguiente solo
@@ -812,17 +815,21 @@ export class LayoutEngine {
     void height0;
     if (flow.seq.some(s => s.kind === 'block')) {
       contentH = this.layoutBlockChildrenFull(box, el, flow, {
-        x: contentX, y: contentY, width: innerW, cbHeight: ownDefiniteHeight, cb,
+        x: contentX, y: contentY, width: flowWidth, columnContentWidth: innerW, cbHeight: ownDefiniteHeight, cb,
         isFormattingContextRoot: formattingContextRoot,
         collapsedTopMarginHandled: opts?.collapsedTopMarginHandled,
       });
     } else if (flow.inlineRun.length > 0 || flow.seq.some(s => s.kind === 'inlinerun' && s.run.length > 0)) {
       contentH = this.layoutInlineRun(box, el, cs, flow.inlineRun, {
-        x: contentX, y: contentY, width: innerW, cbHeight: ownDefiniteHeight, cb,
-        lineRegion: this.floatLineRegion(cb.floats ?? [], contentX, contentY, innerW),
+        x: contentX, y: contentY, width: flowWidth, cbHeight: ownDefiniteHeight, cb,
+        lineRegion: this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth),
       });
     } else {
       contentH = 0;
+    }
+    if (multiColumns) {
+      contentH = this.distributeMultiColumnContent(box, contentX, contentY, innerW,
+        multiColumns, contentH, height0, cs.get('column-fill'));
     }
     // controles de formulario sin altura explícita: una línea de texto
     if (explicitH === null && (el.tagName === 'input' || el.tagName === 'select')) {
@@ -1067,7 +1074,7 @@ export class LayoutEngine {
   // Flujo de bloques con colapso de márgenes y contenido mixto
   // -----------------------------------------------------------------------
   private layoutBlockChildrenFull(box: Box, el: Element, flow: FlowItems, geom: {
-    x: number; y: number; width: number; cbHeight: number | null; cb: ContainingBlock;
+    x: number; y: number; width: number; columnContentWidth?: number; cbHeight: number | null; cb: ContainingBlock;
     isFormattingContextRoot?: boolean;
     collapsedTopMarginHandled?: boolean;
   }): number {
@@ -1089,10 +1096,12 @@ export class LayoutEngine {
       if (seqItem.kind === 'block') {
         const child = seqItem;
         const cs = child.style;
-        const topMargin = this.collapsedTopMargin(child.element, geom.width);
+        const childWidth = geom.columnContentWidth !== undefined && cs.get('column-span') === 'all'
+          ? geom.columnContentWidth : geom.width;
+        const topMargin = this.collapsedTopMargin(child.element, childWidth);
         const marginTop = topMargin.value;
         const mbRaw = cs.get('margin-bottom');
-        const marginBottom = mbRaw === 'auto' ? 0 : (this.resolveLen(cs, mbRaw, geom.width, undefined, 'x') ?? 0);
+        const marginBottom = mbRaw === 'auto' ? 0 : (this.resolveLen(cs, mbRaw, childWidth, undefined, 'x') ?? 0);
         const floatSide = physicalInlineSide(cs, cs.get('float'));
         if (floatSide === 'left' || floatSide === 'right') {
           // Floats leave the block cursor in place and reduce the inline band
@@ -1180,7 +1189,7 @@ export class LayoutEngine {
         }
 
         const childBox = this.layoutElement(child.element, cs, {
-          width: geom.width, height: geom.cbHeight,
+          width: childWidth, height: geom.cbHeight,
           x: geom.x, y: childY, box: box, isInitial: false,
           floats: [...(geom.cb.floats ?? []), ...floatRects],
         }, geom.x, childY, {
@@ -1251,6 +1260,159 @@ export class LayoutEngine {
       contentEnd = Math.max(contentEnd, floatBottom) + pendingBottom;
     } else (box as any)._escapedMarginBottom = pendingBottom;
     return contentEnd - geom.y;
+  }
+
+  private multiColumnGeometry(cs: ComputedStyle, contentWidth: number): MultiColumnGeometry | null {
+    const countRaw = cs.get('column-count') || 'auto';
+    const widthRaw = cs.get('column-width') || 'auto';
+    if (countRaw === 'auto' && widthRaw === 'auto') return null;
+    const parsedCount = countRaw === 'auto' ? null : Number.parseInt(countRaw, 10);
+    if (parsedCount !== null && (!Number.isFinite(parsedCount) || parsedCount < 1)) return null;
+    const requestedWidth = widthRaw === 'auto' ? null
+      : this.resolveLen(cs, widthRaw, contentWidth, undefined, 'x');
+    const gapRaw = cs.get('column-gap') || 'normal';
+    const gap = gapRaw === 'normal' ? cs.fontSizePx
+      : Math.max(0, this.resolveLen(cs, gapRaw, contentWidth, undefined, 'x') ?? 0);
+    const widthBasedCount = requestedWidth !== null
+      ? Math.max(1, Math.floor((contentWidth + gap + 0.001) / Math.max(0.001, requestedWidth + gap)))
+      : null;
+    const count = Math.min(1000, parsedCount === null ? widthBasedCount ?? 1
+      : widthBasedCount === null ? parsedCount : Math.min(parsedCount, widthBasedCount));
+    const columnWidth = Math.max(0, (contentWidth - gap * (count - 1)) / count);
+    return { count, columnWidth, gap };
+  }
+
+  /** Distributes laid-out lines and block children through column fragmentainers. */
+  private distributeMultiColumnContent(
+    box: Box, contentX: number, contentY: number, contentWidth: number,
+    columns: MultiColumnGeometry, contentHeight: number, explicitHeight: number | null, fill: string,
+  ): number {
+    const { count, columnWidth, gap } = columns;
+    box.columns = { count, width: columnWidth, gap };
+    box.columnRules = [];
+    if (count < 2) return contentHeight;
+
+    const targetHeight = fill === 'auto' && explicitHeight !== null
+      ? Math.max(1, explicitHeight)
+      : Math.max(1, Math.ceil(contentHeight / count));
+    let rowY = contentY;
+    let column = 0;
+    let used = Array<number>(count).fill(0);
+    let lastEnd = contentY;
+    const ruleStyle = box.style.get('column-rule-style');
+    const hasRule = ruleStyle !== 'none' && ruleStyle !== 'hidden' && ruleStyle !== '';
+
+    const maxUsed = () => Math.max(0, ...used);
+    const recordRules = (height: number) => {
+      if (!hasRule || height <= 0) return;
+      for (let i = 0; i < count - 1; i++) {
+        box.columnRules.push({ x: contentX + (i + 1) * columnWidth + i * gap + gap / 2, y: rowY, height });
+      }
+    };
+    const nextColumn = () => {
+      if (column < count - 1) { column++; return true; }
+      return false;
+    };
+    const columnX = (index: number) => contentX + index * (columnWidth + gap);
+
+    const moveInlineLines = (owner: Box) => {
+      const lineCount = Math.min(owner.lines.length, owner.lineInfos.length);
+      if (lineCount === 0) return;
+      const originalY = owner.y;
+      const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
+      if (used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
+      const linesByColumn = Array<number>(count).fill(0);
+      for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
+        const info = owner.lineInfos[lineIndex];
+        const lineHeight = info.height;
+        const remaining = lineCount - lineIndex;
+        const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
+        const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+        const fits = used[column] + lineHeight <= targetHeight + 0.001;
+        if (!fits && column < count - 1) {
+          if (lineIndex > 0 && remaining < widows) {
+            // Keep the final widow lines together in the current fragmentainer.
+          } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
+            // Keep the minimum orphan lines together; this column may exceed its balance target.
+          } else {
+            nextColumn();
+          }
+        }
+        const targetY = rowY + used[column];
+        const dx = columnX(column) - contentX;
+        const dy = targetY - info.y;
+        info.x += dx; info.y += dy; info.baseline += dy;
+        const line = owner.lines[lineIndex];
+        line.x += dx;
+        for (const item of line.items) {
+          item.x += dx; item.y += dy;
+          if (item.fragment) {
+            item.fragment.x += dx; item.fragment.y += dy;
+            if (item.fragment.inlineDecoration) {
+              item.fragment.inlineDecoration.x += dx;
+              item.fragment.inlineDecoration.y += dy;
+            }
+          }
+          if (item.box) this.shiftBox(item.box, dx, dy);
+        }
+        used[column] += lineHeight;
+        linesByColumn[column]++;
+        lastEnd = Math.max(lastEnd, rowY + used[column]);
+      }
+      if (owner !== box) {
+        owner.x = contentX; owner.y = originalY;
+        owner.width = columnWidth; owner.contentW = columnWidth;
+        owner.height = Math.max(0, ...owner.lineInfos.map(line => line.y + line.height - originalY));
+        owner.contentH = owner.height;
+      }
+    };
+
+    if (box.lines.length > 0) {
+      // A text-only multicol container stores its own line boxes.
+      moveInlineLines(box);
+      const rowHeight = maxUsed();
+      recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
+      lastEnd = Math.max(lastEnd, rowY + rowHeight);
+    } else {
+      for (const child of box.children) {
+        if (child.isAnonymous && child.lines.length > 0) {
+          moveInlineLines(child);
+          continue;
+        }
+        const childStyle = child.style;
+        const breakBefore = childStyle.get('break-before');
+        if ((breakBefore === 'column' || breakBefore === 'always') && used[column] > 0) nextColumn();
+
+        if (childStyle.get('column-span') === 'all') {
+          const filled = maxUsed();
+          recordRules(filled);
+          const spanY = rowY + filled + child.marginTop;
+          const dx = contentX - child.x;
+          const dy = spanY - child.y;
+          this.shiftBox(child, dx, dy);
+          used = Array<number>(count).fill(0);
+          column = 0;
+          rowY = spanY + child.height + child.marginBottom;
+          lastEnd = Math.max(lastEnd, rowY);
+          continue;
+        }
+
+        const outerHeight = child.marginTop + child.height + child.marginBottom;
+        if (used[column] > 0 && used[column] + outerHeight > targetHeight && column < count - 1) nextColumn();
+        const targetY = rowY + used[column] + child.marginTop;
+        this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
+        used[column] += outerHeight;
+        lastEnd = Math.max(lastEnd, rowY + used[column]);
+        const breakAfter = childStyle.get('break-after');
+        if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+      }
+      const rowHeight = maxUsed();
+      recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
+      lastEnd = Math.max(lastEnd, rowY + rowHeight);
+    }
+
+    box.columns = { count, width: columnWidth, gap };
+    return Math.max(0, lastEnd - contentY);
   }
 
   private hasBorderOrPaddingTop(cs: ComputedStyle): boolean {

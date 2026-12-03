@@ -482,6 +482,87 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const textColumns = d.createElement('div');
+    textColumns.style.cssText = 'position:fixed;left:20px;top:560px;width:220px;font:16px/20px Arial;' +
+      'column-count:2;column-gap:20px;column-rule:4px solid red';
+    textColumns.textContent = 'Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega.';
+    const blocks = d.createElement('div');
+    blocks.style.cssText = 'position:fixed;left:300px;top:560px;width:240px;height:auto;column-count:2;column-gap:20px';
+    const makeBlock = (name, color, extra = '') => {
+      const child = d.createElement('div');
+      child.className = name;
+      child.style.cssText = `height:40px;margin:0;background:${color};${extra}`;
+      blocks.appendChild(child);
+      return child;
+    };
+    const first = makeBlock('column-a', 'blue');
+    const second = makeBlock('column-b', 'green');
+    const span = makeBlock('column-span', 'yellow', 'column-span:all;height:30px');
+    const afterSpan = makeBlock('column-c', 'magenta');
+    const widthColumns = d.createElement('div');
+    widthColumns.style.cssText = 'position:fixed;left:600px;top:560px;width:340px;height:160px;column-width:100px;column-gap:10px;column-fill:auto';
+    widthColumns.textContent = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty';
+    const breakColumns = d.createElement('div');
+    breakColumns.style.cssText = 'position:fixed;left:1000px;top:560px;width:220px;height:100px;column-count:2;column-gap:20px;column-fill:auto';
+    const breakFirst = d.createElement('div');
+    breakFirst.style.cssText = 'height:20px;margin:0;background:red';
+    const breakSecond = d.createElement('div');
+    breakSecond.style.cssText = 'height:20px;margin:0;background:blue;break-before:column';
+    breakColumns.append(breakFirst, breakSecond);
+    const shorthandColumns = d.createElement('div');
+    shorthandColumns.style.cssText = 'position:fixed;left:1000px;top:700px;width:250px;columns:2 100px;column-gap:10px';
+    shorthandColumns.textContent = 'short shorthand content fills columns';
+    d.body.append(textColumns, blocks, widthColumns, breakColumns, shorthandColumns);
+    engine.flushLayout();
+    engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
+    const textBox = textColumns._primaryBox;
+    const blockBox = blocks._primaryBox;
+    const colXs = [...new Set(textBox.lineInfos.map(line => Math.round(line.x)))].sort((a, b) => a - b);
+    const support = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('column-count','2'), CSS.supports('column-width','120px'),
+      CSS.supports('columns','100px 3'), CSS.supports('columns','2 100px'),
+      CSS.supports('column-gap','normal'), CSS.supports('column-rule','4px dashed red'),
+      CSS.supports('column-span','all'), CSS.supports('column-fill','auto'),
+      CSS.supports('break-before','column'), CSS.supports('break-inside','avoid-column'),
+      CSS.supports('columns','0'), CSS.supports('column-count','1.5'),
+      CSS.supports('columns','2 3'), CSS.supports('column-rule','red blue')
+    ])`));
+    const actual = {
+      columns: textBox.columns,
+      lineColumns: colXs,
+      rule: pixel(130, 570),
+      blockPositions: [first, second, span, afterSpan].map(el => [
+        Math.round(el._primaryBox.x), Math.round(el._primaryBox.y),
+        Math.round(el._primaryBox.width), Math.round(el._primaryBox.height),
+      ]),
+      spanColumnWidth: blockBox.columns?.width,
+      widthColumns: widthColumns._primaryBox.columns,
+      forcedBreak: [breakFirst._primaryBox.x, breakSecond._primaryBox.x],
+      shorthand: [shorthandColumns._computedStyle.get('column-count'), shorthandColumns._primaryBox.columns],
+      support,
+    };
+    textColumns.remove(); blocks.remove(); widthColumns.remove(); breakColumns.remove(); shorthandColumns.remove();
+    engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  const [leftColX, rightColX] = result.lineColumns;
+  const [first, second, span, afterSpan] = result.blockPositions;
+  check('multicol distribuye líneas y bloques, aplica span, columnas por ancho y reglas CSS',
+    result.columns?.count === 2 && result.lineColumns.length === 2 && rightColX - leftColX === 120 &&
+      result.rule[0] > 240 && result.rule[1] < 20 && second[0] - first[0] === 130 &&
+      span[2] === 240 && span[1] >= first[1] + first[3] && afterSpan[1] >= span[1] + span[3] &&
+      result.widthColumns?.count === 3 && result.forcedBreak[1] - result.forcedBreak[0] === 120 &&
+      result.shorthand[0] === '2' && result.shorthand[1]?.count === 2 &&
+      JSON.stringify(result.support) === '[true,true,true,true,true,true,true,true,true,true,false,false,false,false]',
+    JSON.stringify(result));
+}
+
+{
   const result = await page.evaluate(async () => {
     const engine = window.__ENGINE__;
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">' +

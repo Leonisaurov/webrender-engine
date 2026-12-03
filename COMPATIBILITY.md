@@ -147,7 +147,11 @@ auto/contain/none para el encadenamiento · ✅ `scrollbar-width:auto/thin/none`
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
 rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
-aún son aproximados · ❌ Multi-columna ·
+aún son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
+`columns`, gap, `column-fill`, reglas, `column-span`, `break-before/after:column`
+y balance de líneas; los bloques se distribuyen como unidades completas, así que
+la fragmentación de párrafos/bloques anidados, floats y reglas por cada
+fragmento todavía no coincide con CSS en todos los casos ·
 ❌ writing-mode vertical
 
 ## Texto

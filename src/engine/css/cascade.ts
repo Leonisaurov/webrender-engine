@@ -93,6 +93,10 @@ export const INITIAL_VALUES: Record<string, string> = {
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',
+  'column-count': 'auto', 'column-width': 'auto', 'column-rule-color': 'currentColor',
+  'column-rule-style': 'none', 'column-rule-width': 'medium', 'column-span': 'none',
+  'column-fill': 'balance', 'orphans': '2', 'widows': '2',
+  'break-before': 'auto', 'break-after': 'auto', 'break-inside': 'auto',
   'grid-template-columns': 'none', 'grid-template-rows': 'none', 'grid-template-areas': 'none',
   'grid-auto-rows': 'auto', 'grid-auto-columns': 'auto',
   'grid-auto-flow': 'row', 'grid-row-start': 'auto', 'grid-row-end': 'auto',
@@ -262,6 +266,33 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const parts = s.split(/\s+/);
       out.push(['row-gap', parts[0]]);
       out.push(['column-gap', parts[1] ?? parts[0]]);
+      break;
+    }
+    case 'columns': {
+      const tokens = splitWhitespaceTopLevel(s);
+      let count = 'auto', width = 'auto';
+      if (tokens.length === 1 && tokens[0] === 'auto') {
+        // The single `auto` resets both parts of the shorthand.
+      } else {
+        for (const token of tokens) {
+          if (token === 'auto') {
+            if (count !== 'auto' && width === 'auto') width = 'auto';
+            else if (width !== 'auto' && count === 'auto') count = 'auto';
+          } else if (/^\d+$/.test(token)) count = token;
+          else width = token;
+        }
+      }
+      out.push(['column-count', count], ['column-width', width]);
+      break;
+    }
+    case 'column-rule': {
+      let width = 'medium', style = 'none', color = 'currentColor';
+      for (const token of splitWhitespaceTopLevel(s)) {
+        if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(token)) style = token;
+        else if (/^(thin|medium|thick)$/i.test(token) || parseLengthValue(token)) width = token;
+        else color = token;
+      }
+      out.push(['column-rule-width', width], ['column-rule-style', style], ['column-rule-color', color]);
       break;
     }
     case 'flex': {
@@ -708,6 +739,8 @@ function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): 
     'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
     grid: ['grid-template-rows', 'grid-template-columns', 'grid-template-areas', 'grid-auto-flow', 'grid-auto-rows', 'grid-auto-columns'],
     gap: ['row-gap', 'column-gap'],
+    columns: ['column-width', 'column-count'],
+    'column-rule': ['column-rule-width', 'column-rule-style', 'column-rule-color'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
     'place-items': ['align-items', 'justify-items'],
@@ -2073,6 +2106,7 @@ export const SHORTHANDS = new Set([
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
+  'columns', 'column-rule',
   'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template', 'grid',
   'border-block', 'border-inline',
   'border-block-width', 'border-block-style', 'border-block-color',

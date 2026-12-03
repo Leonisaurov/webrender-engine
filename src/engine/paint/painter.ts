@@ -493,6 +493,7 @@ export class PaintEngine {
     if (!pctx.skipHtmlBodyBg || !(box.element.tagName === 'body' || box.element.tagName === 'html')) {
       this.paintBackgroundAndBorders(box, pctx);
     }
+    this.paintColumnRules(box, pctx);
     if (this.probePoint) {
       const { x: px, y: py } = this.probePoint;
       if (px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height) {
@@ -1330,6 +1331,48 @@ export class PaintEngine {
 
     // borde
     this.paintBorders(box, pctx);
+  }
+
+  private paintColumnRules(box: Box, pctx: PaintCtx) {
+    if (!box.columnRules.length) return;
+    const cs = box.style;
+    const style = cs.get('column-rule-style') || 'none';
+    if (style === 'none' || style === 'hidden') return;
+    const rawWidth = cs.get('column-rule-width') || 'medium';
+    const width = rawWidth === 'thin' ? 1 : rawWidth === 'medium' ? 3 : rawWidth === 'thick' ? 5
+      : Math.max(0, (() => {
+          const node = parseLengthValue(rawWidth);
+          return node ? resolveLength(node, {
+            fontSize: cs.fontSizePx, rootFontSize: cs.rootFontSizeRef ?? 16,
+            viewportW: cs.viewportRef?.width ?? 1280, viewportH: cs.viewportRef?.height ?? 800,
+            containerW: box.contentW, containerH: box.contentH,
+            queryContainerW: cs.queryContainerSizes?.width,
+            queryContainerH: cs.queryContainerSizes?.height,
+            queryContainerI: cs.queryContainerSizes?.inline,
+            queryContainerB: cs.queryContainerSizes?.block,
+          }, 'x') ?? 0 : 0;
+        })());
+    if (width <= 0) return;
+    const parsed = parseColor(cs.get('column-rule-color'));
+    const color = !parsed || (parsed as any).kind === 'currentColor' ? cs.color : parsed;
+    const ctx = pctx.ctx;
+    ctx.save();
+    ctx.strokeStyle = colorToCss(color);
+    ctx.lineWidth = style === 'double' && width >= 3 ? Math.max(1, width / 3) : width;
+    if (style === 'dashed') ctx.setLineDash([width * 3, width * 2]);
+    else if (style === 'dotted') ctx.setLineDash([Math.max(1, width), Math.max(1, width * 1.5)]);
+    for (const rule of box.columnRules) {
+      ctx.beginPath();
+      if (style === 'double' && width >= 3) {
+        ctx.moveTo(rule.x - width / 4, rule.y); ctx.lineTo(rule.x - width / 4, rule.y + rule.height);
+        ctx.moveTo(rule.x + width / 4, rule.y); ctx.lineTo(rule.x + width / 4, rule.y + rule.height);
+      } else {
+        ctx.moveTo(rule.x, rule.y); ctx.lineTo(rule.x, rule.y + rule.height);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   /** Inner shadows are the blurred shadow of the area outside the box, clipped

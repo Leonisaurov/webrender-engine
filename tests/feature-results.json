@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T14:49:30.374Z",
-  "total": 148,
-  "passed": 148,
+  "fecha": "2026-12-03T15:09:30.366Z",
+  "total": 149,
+  "passed": 149,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -56,12 +56,17 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":247,\"unsupported\":[]}"
+      "info": "{\"count\":261,\"unsupported\":[]}"
+    },
+    {
+      "name": "multicol distribuye líneas y bloques, aplica span, columnas por ancho y reglas CSS",
+      "ok": true,
+      "info": "{\"columns\":{\"count\":2,\"width\":100,\"gap\":20},\"lineColumns\":[20,140],\"rule\":[255,0,0,255],\"blockPositions\":[[300,560,110,40],[430,560,110,40],[300,600,240,30],[300,630,110,40]],\"spanColumnWidth\":110,\"widthColumns\":{\"count\":3,\"width\":106.66666666666667,\"gap\":10},\"forcedBreak\":[1000,1120],\"shorthand\":[\"2\",{\"count\":2,\"width\":120,\"gap\":10}],\"support\":[true,true,true,true,true,true,true,true,true,true,false,false,false,false]}"
     },
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,38,47,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,39,48,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,37,46,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,38,47,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",
@@ -446,17 +451,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[247,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[261,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[247,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[261,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[247,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[261,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",

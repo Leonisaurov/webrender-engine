@@ -68,6 +68,9 @@ export interface StickyInfo {
   parentBox?: Box;
 }
 
+export interface ColumnRuleSegment { x: number; y: number; height: number }
+export interface BoxColumnLayout { count: number; width: number; gap: number }
+
 export class Box {
   element: Element;
   style: ComputedStyle;
@@ -123,6 +126,8 @@ export class Box {
   cellRow = 0;
   cellColSpan = 1;
   tableLayoutFixed = false;
+  columns: BoxColumnLayout | null = null;
+  columnRules: ColumnRuleSegment[] = [];
 
   constructor(element: Element, style: ComputedStyle) {
     this.element = element;
