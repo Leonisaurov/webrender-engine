@@ -86,7 +86,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'overscroll-behavior-x': 'auto', 'overscroll-behavior-y': 'auto',
   'scrollbar-width': 'auto', 'scrollbar-color': 'auto',
   'overflow-clip-margin': '0px',
-  'justify-content': 'flex-start', 'align-items': 'normal', 'align-self': 'auto',
+  'justify-content': 'normal', 'align-items': 'normal', 'align-self': 'auto',
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',

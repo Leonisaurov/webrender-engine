@@ -125,7 +125,8 @@ de línea con `repeat()`,
 colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
 `grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
-items/self y content básico; la colocación aún tiene casos del
+items/self y content (stretch, start/end, center, space-between/around/evenly);
+la colocación aún tiene casos del
 algoritmo CSS Grid sin cubrir · ✅ Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
 static/relative/absolute/fixed/sticky (top/bottom) con containing block

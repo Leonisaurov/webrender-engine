@@ -514,6 +514,9 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
     void fixedCols;
+    const columnStartOffset = gridW < INTRINSIC_SENTINEL - 1
+      ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, gridW, cs.get('justify-content'), cs.get('direction') === 'rtl')
+      : 0;
 
     // --- Resolver filas ---
     const rowCount = Math.max(numExplicitRows, maxRow);
@@ -545,12 +548,12 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // Layout de items en celdas y medición de filas
     const cellOffsetsX: number[] = [];
-    let accX = 0;
+    let accX = columnStartOffset;
     for (let i = 0; i < colCount; i++) {
       cellOffsetsX.push(accX);
       accX += colSizes[i] + (columnGaps[i] ?? 0);
     }
-    const gridTotalW = accX;
+    const gridTotalW = colSizes.reduce((sum, size) => sum + size, 0) + columnGaps.reduce((sum, gap) => sum + gap, 0);
 
     // posiciones temporales para medir
     const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number }> = [];
@@ -601,14 +604,17 @@ export function createGridLayout(engine: LayoutEngine) {
         }
       }
     }
+    const rowStartOffset = gridH !== null
+      ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, gridH, cs.get('align-content'))
+      : 0;
 
     const cellOffsetsY: number[] = [];
-    let accY = 0;
+    let accY = rowStartOffset;
     for (let i = 0; i < rowCount; i++) {
       cellOffsetsY.push(accY);
       accY += rowSizes[i] + (rowGaps[i] ?? 0);
     }
-    const gridTotalH = accY;
+    const gridTotalH = rowSizes.reduce((sum, size) => sum + size, 0) + rowGaps.reduce((sum, gap) => sum + gap, 0);
 
     // Posicionar items
     for (const cell of itemCells) {
@@ -886,6 +892,49 @@ function resolveAutoTracks(
     }
   }
   return out;
+}
+
+/** Applies CSS Box Alignment to the grid tracks and returns the leading offset. */
+function distributeGridTracks(
+  sizes: number[], tracks: TrackDef[], gaps: number[], available: number,
+  alignment: string, reverse = false,
+): number {
+  if (sizes.length === 0 || !Number.isFinite(available)) return 0;
+  const used = sizes.reduce((sum, size) => sum + size, 0) + gaps.reduce((sum, gap) => sum + gap, 0);
+  const free = available - used;
+  if (free <= 0.01) return 0;
+  const parts = alignment.trim().toLowerCase().split(/\s+/);
+  const mode = parts[parts.length - 1] ?? 'normal';
+  if (mode === 'normal' || mode === 'stretch') {
+    const stretchable = tracks.map((track, index) => track.max === 'auto' && !track.isFr ? index : -1)
+      .filter(index => index >= 0);
+    if (stretchable.length > 0) {
+      const share = free / stretchable.length;
+      for (const index of stretchable) sizes[index] += share;
+    }
+    return 0;
+  }
+  if (mode === 'space-between' && sizes.length > 1) {
+    const share = free / (sizes.length - 1);
+    for (let i = 0; i < gaps.length; i++) gaps[i] += share;
+    return 0;
+  }
+  if (mode === 'space-around') {
+    const share = free / sizes.length;
+    for (let i = 0; i < gaps.length; i++) gaps[i] += share;
+    return share / 2;
+  }
+  if (mode === 'space-evenly') {
+    const share = free / (sizes.length + 1);
+    for (let i = 0; i < gaps.length; i++) gaps[i] += share;
+    return share;
+  }
+  if (mode === 'center') return free / 2;
+  if (mode === 'end' || mode === 'flex-end') return reverse ? 0 : free;
+  if (mode === 'right') return free;
+  if (mode === 'left') return 0;
+  if (mode === 'start' || mode === 'flex-start') return reverse ? free : 0;
+  return 0;
 }
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */

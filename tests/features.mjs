@@ -353,6 +353,51 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const makeGrid = (name, count = 2) => {
+      const grid = d.createElement('div'); grid.className = name;
+      const items = Array.from({ length: count }, () => d.createElement('div'));
+      items.forEach(item => grid.appendChild(item)); d.body.appendChild(grid);
+      return { grid, items };
+    };
+    const stretched = makeGrid('grid-normal-content');
+    const centered = makeGrid('grid-centered-content');
+    const spaced = makeGrid('grid-spaced-content');
+    const rowSpaced = makeGrid('grid-row-spaced-content');
+    const rowSpacedTarget = rowSpaced.items[1]; rowSpacedTarget.className = 'grid-row-spaced-target';
+    const sheet = window.__auroraParseCSS(`
+      .grid-normal-content { display:grid; width:100px; grid-template-columns:auto auto; }
+      .grid-centered-content { display:grid; width:100px; grid-template-columns:20px 20px; justify-content:center; }
+      .grid-spaced-content { display:grid; width:100px; grid-template-columns:20px 20px; justify-content:space-between; }
+      .grid-row-spaced-content { display:grid; width:20px; height:100px; grid-template-columns:20px; grid-template-rows:20px 20px; align-content:space-between; }
+      .grid-row-spaced-target { grid-row:2; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const x = (item, grid) => Math.round((item._primaryBox.x - grid._primaryBox.contentX) * 100) / 100;
+    const y = (item, grid) => Math.round((item._primaryBox.y - grid._primaryBox.contentY) * 100) / 100;
+    const result = {
+      stretch: stretched.items.map(item => [x(item, stretched.grid), Math.round(item._primaryBox.width * 100) / 100]),
+      center: centered.items.map(item => x(item, centered.grid)),
+      between: spaced.items.map(item => x(item, spaced.grid)),
+      rows: rowSpaced.items.map(item => y(item, rowSpaced.grid)),
+      initial: stretched.grid._computedStyle.get('justify-content'),
+      supports: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('justify-content','space-between'), CSS.supports('align-content','normal'),
+        CSS.supports('justify-content','future')
+      ])`)),
+    };
+    for (const { grid } of [stretched, centered, spaced, rowSpaced]) grid.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid estira pistas auto y distribuye tracks con justify/align-content',
+    JSON.stringify(result) === '{"stretch":[[0,50],[50,50]],"center":[30,50],"between":[0,80],"rows":[0,80],"initial":"normal","supports":[true,true,false]}',
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const block = d.createElement('div'); block.className = 'contents-block';
     const blockContents = d.createElement('div'); blockContents.className = 'contents-wrapper';
     const blockChild = d.createElement('div'); blockChild.className = 'contents-block-child';
