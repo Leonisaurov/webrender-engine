@@ -530,13 +530,16 @@ const check = (name, ok, info = '') => {
     const grid = d.createElement('div'); grid.className = 'grid-aspect-ratio-transfer';
     const fromHeight = d.createElement('div'); fromHeight.className = 'grid-aspect-ratio-from-height';
     const fromWidth = d.createElement('div'); fromWidth.className = 'grid-aspect-ratio-from-width';
-    grid.append(fromHeight, fromWidth); d.body.append(grid);
+    const intrinsic = d.createElement('img'); intrinsic.className = 'grid-aspect-ratio-intrinsic';
+    intrinsic._loadedImage = { naturalWidth: 60, naturalHeight: 20 };
+    grid.append(fromHeight, fromWidth, intrinsic); d.body.append(grid);
     const sheet = window.__auroraParseCSS(`
-      .grid-aspect-ratio-transfer { display:grid; width:200px; height:50px; margin:0;
-        grid-template-columns:100px 100px; grid-template-rows:50px; justify-content:start; align-content:start; }
+      .grid-aspect-ratio-transfer { display:grid; width:200px; height:100px; margin:0;
+        grid-template-columns:100px 100px; grid-template-rows:50px 50px; justify-content:start; align-content:start; }
       .grid-aspect-ratio-from-height, .grid-aspect-ratio-from-width { margin:0; aspect-ratio:2 / 1; }
       .grid-aspect-ratio-from-height { height:20px; }
       .grid-aspect-ratio-from-width { grid-column:2; width:40px; }
+      .grid-aspect-ratio-intrinsic { grid-row:2; width:auto; height:20px; aspect-ratio:auto 1 / 1; }
     `);
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     const rect = item => [
@@ -544,13 +547,13 @@ const check = (name, ok, info = '') => {
       Math.round(item._primaryBox.y - grid._primaryBox.contentY),
       Math.round(item._primaryBox.width), Math.round(item._primaryBox.height),
     ];
-    const result = [rect(fromHeight), rect(fromWidth)];
+    const result = [rect(fromHeight), rect(fromWidth), rect(intrinsic)];
     grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     return result;
   });
   check('Grid transfiere aspect-ratio desde una altura definida y evita estirar el item',
-    JSON.stringify(result) === '[[0,0,40,20],[100,0,40,20]]', JSON.stringify(result));
+    JSON.stringify(result) === '[[0,0,40,20],[100,0,40,20],[0,50,60,20]]', JSON.stringify(result));
 }
 
 {

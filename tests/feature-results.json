@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T22:03:53.886Z",
+  "fecha": "2026-12-03T22:07:16.042Z",
   "total": 168,
   "passed": 168,
   "casos": [
@@ -76,7 +76,7 @@
     {
       "name": "Grid transfiere aspect-ratio desde una altura definida y evita estirar el item",
       "ok": true,
-      "info": "[[0,0,40,20],[100,0,40,20]]"
+      "info": "[[0,0,40,20],[100,0,40,20],[0,50,60,20]]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
@@ -156,7 +156,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[11,43,51,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,51,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[11,43,50,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,51,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

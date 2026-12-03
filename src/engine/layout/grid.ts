@@ -45,6 +45,25 @@ function parseGridAspectRatio(raw: string): number | null {
   return numerator / denominator;
 }
 
+function gridPreferredAspectRatio(item: PlacedItem): number | null {
+  const raw = item.style.get('aspect-ratio');
+  const ratio = parseGridAspectRatio(raw);
+  if (!/\bauto\b/i.test(raw)) return ratio;
+  const element = item.element;
+  if (element.tagName === 'img') {
+    const image = (element as any)._loadedImage as HTMLImageElement | null;
+    if (image && image.naturalWidth > 0 && image.naturalHeight > 0) return image.naturalWidth / image.naturalHeight;
+    const svg = (element as any)._svgDocument as Element | null;
+    const viewBox = (svg?.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+    if (viewBox.length === 4 && viewBox[2] > 0 && viewBox[3] > 0) return viewBox[2] / viewBox[3];
+  }
+  if (element.tagName === 'svg' || element.namespace === 'svg') {
+    const viewBox = (element.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+    if (viewBox.length === 4 && viewBox[2] > 0 && viewBox[3] > 0) return viewBox[2] / viewBox[3];
+  }
+  return ratio;
+}
+
 function gridWidthFromDefiniteAspectRatio(
   item: PlacedItem, engine: LayoutEngine, areaWidth: number, ratio: number,
 ): number | null {
@@ -700,7 +719,7 @@ export function createGridLayout(engine: LayoutEngine) {
       let cellX = cellOffsetsX[c0] ?? 0;
       // Pass the full grid area as the containing-block width. layoutBlock
       // applies item margins itself for auto and percentage sizing.
-      const aspectRatio = parseGridAspectRatio(item.style.get('aspect-ratio'));
+      const aspectRatio = gridPreferredAspectRatio(item);
       const justifySelf = item.style.get('justify-self');
       const ratioTransferredWidth = aspectRatio !== null &&
         (justifySelf === 'auto' || justifySelf === 'normal') && justifyItemsNormal
@@ -791,7 +810,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // Posicionar items
     for (const cell of itemCells) {
       const { item } = cell;
-      const itemAspectRatio = parseGridAspectRatio(item.style.get('aspect-ratio'));
+      const itemAspectRatio = gridPreferredAspectRatio(item);
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
       const cellH = (() => {
