@@ -853,6 +853,43 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const nestedParent = d.createElement('div'); nestedParent.className = 'row-subgrid-mixed-parent';
+    const nested = d.createElement('div'); nested.className = 'row-subgrid-mixed-child';
+    nested.appendChild(d.createTextNode('A'));
+    const nestedCell = d.createElement('div'); nestedCell.className = 'row-subgrid-mixed-cell'; nested.appendChild(nestedCell);
+    const nestedProbe = d.createElement('div'); nestedProbe.className = 'row-subgrid-mixed-probe';
+    nestedParent.append(nested, nestedProbe); d.body.append(nestedParent);
+
+    const baselineParent = d.createElement('div'); baselineParent.className = 'row-subgrid-mixed-parent';
+    const baselineText = d.createElement('div'); baselineText.className = 'row-subgrid-mixed-text'; baselineText.textContent = 'A';
+    const baselineCell = d.createElement('div'); baselineCell.className = 'row-subgrid-mixed-cell';
+    const baselineProbe = d.createElement('div'); baselineProbe.className = 'row-subgrid-mixed-probe';
+    baselineParent.append(baselineText, baselineCell, baselineProbe); d.body.append(baselineParent);
+
+    const sheet = window.__auroraParseCSS(`
+      .row-subgrid-mixed-parent { display:grid; width:100px; margin:0; grid-template-columns:100px;
+        grid-template-rows:auto auto auto; row-gap:5px; align-content:start; }
+      .row-subgrid-mixed-child { display:grid; margin:0; grid-column:1; grid-row:1/3;
+        grid-template-columns:subgrid; grid-template-rows:subgrid; font:16px/24px Arial; }
+      .row-subgrid-mixed-text { grid-column:1; grid-row:1; margin:0; font:16px/24px Arial; }
+      .row-subgrid-mixed-cell { grid-column:1; grid-row:2; width:100px; height:40px; margin:0; }
+      .row-subgrid-mixed-probe { grid-column:1; grid-row:3; width:1px; height:1px; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const y = (el, parent) => Math.round(el._primaryBox.y - parent._primaryBox.contentY);
+    const actual = [y(nestedCell, nestedParent), y(baselineCell, baselineParent),
+      y(nestedProbe, nestedParent), y(baselineProbe, baselineParent)];
+    nestedParent.remove(); baselineParent.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid row-subgrid conserva la altura del texto anónimo junto a elementos',
+    JSON.stringify(result) === '[29,29,74,74]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-row-span-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-row-span-item';
     const secondRow = d.createElement('div'); secondRow.className = 'grid-row-span-probe';

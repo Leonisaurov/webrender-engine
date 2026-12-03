@@ -1085,20 +1085,16 @@ function measureSubgridRowContributions(
   }
 
   const children = engine.formattingChildren(item.element);
-  if (children.some(child => !!child.textNode && !!child.textNode.data.trim())) return null;
   const boxes = new Map(item.box.children.map(child => [child.element, child]));
-  if (children.some(child => child.element && child.style.position !== 'absolute' &&
-      child.style.position !== 'fixed' && !boxes.has(child.element))) return null;
+  const anonymousBoxes = item.box.children.filter(child => (child.element as any)._isAnonymousText);
+  let anonymousIndex = 0;
   const contributions = new Array<number>(trackCount).fill(0);
   let autoCursor = 0;
-  for (const child of children) {
-    const element = child.element;
-    if (!element || child.style.display === 'none' || child.style.position === 'absolute' || child.style.position === 'fixed') continue;
-    const childBox = boxes.get(element);
-    if (!childBox) continue;
-    const area = areas ? namedGridArea(child.style, areas.areas) : null;
-    const startRaw = child.style.get('grid-row-start');
-    const endRaw = child.style.get('grid-row-end');
+  const contributeItem = (childBox: Box, style: ComputedStyle, isAnonymousText = false) => {
+    if (!isAnonymousText && (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed')) return;
+    const area = isAnonymousText || !areas ? null : namedGridArea(style, areas.areas);
+    const startRaw = isAnonymousText ? 'auto' : style.get('grid-row-start');
+    const endRaw = isAnonymousText ? 'auto' : style.get('grid-row-end');
     const startLine = area?.rowStart ?? parseLine(startRaw, trackCount, 'start', 'row', areas?.areas, names);
     const endLine = area?.rowEnd ?? parseLine(endRaw, trackCount, 'end', 'row', areas?.areas, names);
     const startSpan = parseGridSpan(startRaw);
@@ -1119,6 +1115,26 @@ function measureSubgridRowContributions(
       contributions[firstTrack + offset] = Math.max(contributions[firstTrack + offset], share);
     }
     if (startLine === null && endLine === null) autoCursor = (firstTrack + covered) % trackCount;
+  };
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    if (child.textNode) {
+      const style = child.style;
+      let text = child.textNode.data;
+      while (index + 1 < children.length && children[index + 1].textNode && children[index + 1].style === style) {
+        text += children[++index].textNode!.data;
+      }
+      const normalized = anonymousItemText(text, style);
+      if (normalized === null) continue;
+      const childBox = anonymousBoxes[anonymousIndex++];
+      if (!childBox) return null;
+      contributeItem(childBox, style, true);
+    } else if (child.element && child.style.display !== 'none' &&
+        child.style.position !== 'absolute' && child.style.position !== 'fixed') {
+      const childBox = boxes.get(child.element);
+      if (!childBox) return null;
+      contributeItem(childBox, child.style);
+    }
   }
 
   const topExtras = item.box.marginTop + item.box.paddingTop + item.box.borders[0].width;
