@@ -1332,11 +1332,12 @@ export class LayoutEngine {
       direction: cs.get('direction'),
       textAlignLast: cs.get('text-align-last'),
       lineHeightPx,
+      wrapStyle: cs.get('text-wrap-style') || 'auto',
       strutStyle,
       strutLineHeight,
       strutMetrics,
       suppressInlineReplacedStrut: !!geom.suppressInlineReplacedStrut,
-      wrap: !['nowrap', 'pre'].includes(this.whiteSpaceMode(cs)),
+      wrap: cs.get('text-wrap-mode') !== 'nowrap' && !['nowrap', 'pre'].includes(this.whiteSpaceMode(cs)),
     });
 
     let y = geom.y;
@@ -1722,11 +1723,12 @@ export class LayoutEngine {
 
   whiteSpaceMode(cs: ComputedStyle): WhiteSpaceMode {
     const ws = cs.get('white-space');
-    if (ws === 'pre') return 'pre';
-    if (ws === 'pre-wrap') return 'pre-wrap';
+    const wrapMode = cs.get('text-wrap-mode') || 'wrap';
+    if (ws === 'pre') return wrapMode === 'wrap' ? 'pre-wrap' : 'pre';
+    if (ws === 'pre-wrap') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
     if (ws === 'pre-line') return 'pre-line';
     if (ws === 'break-spaces') return 'break-spaces';
-    if (ws === 'nowrap') return 'nowrap';
+    if (ws === 'nowrap') return wrapMode === 'wrap' ? 'normal' : 'nowrap';
     return 'normal';
   }
 
@@ -2311,7 +2313,8 @@ export class LayoutEngine {
   /** Propiedades CSS que SÍ se heredan (las anónimas solo heredan estas). */
   static INHERITED_PROPS = new Set([
     'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-kerning',
-    'font-variant', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
+    'font-variant', 'font-variant-caps', 'font-variant-numeric', 'text-rendering',
+    'text-wrap-mode', 'text-wrap-style', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
     'text-transform', 'text-decoration-line', 'text-decoration-color', 'text-shadow',
     'text-indent', 'white-space', 'word-break', 'overflow-wrap', 'word-wrap',
     'direction', 'visibility', 'cursor', 'quotes', 'list-style-type',

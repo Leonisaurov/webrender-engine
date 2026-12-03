@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T09:04:51.264Z",
-  "total": 124,
-  "passed": 124,
+  "fecha": "2026-12-03T09:28:14.441Z",
+  "total": 126,
+  "passed": 126,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -11,7 +11,7 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":234,\"unsupported\":[]}"
+      "info": "{\"count\":237,\"unsupported\":[]}"
     },
     {
       "name": "outline se pinta fuera de overflow con ancho, offset y valores CSS válidos",
@@ -209,6 +209,16 @@
       "info": "{\"breakWord\":128.9375,\"anywhere\":10.671875}"
     },
     {
+      "name": "text-wrap:balance redistribuye cortes y reduce la variación de ancho",
+      "ok": true,
+      "info": "{\"supports\":\"[true,true,false,true,false]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+    },
+    {
+      "name": "text-wrap:nowrap cambia el modo y evita cortes automáticos",
+      "ok": true,
+      "info": "{\"supports\":\"[true,true,false,true,false]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+    },
+    {
       "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",
       "ok": true,
       "info": "{\"scoped\":[\"scope-empty\",\"scope-space\"],\"rootScope\":true,\"empty\":true,\"spaces\":false}"
@@ -331,17 +341,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[234,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[237,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[234,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[237,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[234,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[237,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",

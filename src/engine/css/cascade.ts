@@ -76,6 +76,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'font-variant-caps': 'normal', 'font-variant-numeric': 'normal', 'text-rendering': 'auto',
   'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal', 'word-wrap': 'normal',
   'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
+  'text-wrap-mode': 'wrap', 'text-wrap-style': 'auto',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
   'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
@@ -121,6 +122,7 @@ const INHERITED = new Set([
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
   'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
+  'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells',
   'user-select', 'text-align-last', 'table-layout', 'accent-color',
@@ -165,6 +167,21 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     return out;
   }
   switch (prop) {
+    case 'white-space': {
+      const mode = /^(nowrap|pre)$/.test(s) ? 'nowrap' : 'wrap';
+      out.push(['white-space', s], ['text-wrap-mode', mode]);
+      break;
+    }
+    case 'text-wrap': {
+      const tokens = splitWhitespaceTopLevel(s.toLowerCase());
+      let mode = 'wrap', style = 'auto';
+      for (const token of tokens) {
+        if (token === 'wrap' || token === 'nowrap') mode = token;
+        else if (token === 'auto' || token === 'balance') style = token;
+      }
+      out.push(['text-wrap-mode', mode], ['text-wrap-style', style]);
+      break;
+    }
     case 'margin': {
       const parts = expandBoxValues(s);
       BOX_SIDES.forEach((side, i) => out.push([`margin-${side}`, parts[i]]));
@@ -587,6 +604,8 @@ function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): 
       .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, direction));
   }
   const longhands: Record<string, string[]> = {
+    'white-space': ['white-space', 'text-wrap-mode'],
+    'text-wrap': ['text-wrap-mode', 'text-wrap-style'],
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
     inset: ['top', 'right', 'bottom', 'left'],
@@ -1986,7 +2005,7 @@ export const SHORTHANDS = new Set([
   'border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end',
   'margin-block', 'margin-inline', 'padding-block', 'padding-inline',
   'inset-block', 'inset-inline', 'container',
-  'contain-intrinsic-size',
+  'contain-intrinsic-size', 'text-wrap', 'white-space',
 ]);
 
 function findTopLevelComma(s: string): number {

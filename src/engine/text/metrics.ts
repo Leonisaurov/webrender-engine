@@ -737,6 +737,7 @@ export interface LineLayoutOptions {
   textAlignLast?: string;      // auto|start|end|left|right|center|justify
   lineHeightPx: (item: LayoutItemInput) => number;
   wrap?: boolean;              // false para white-space:nowrap/pre
+  wrapStyle?: string;          // auto|balance
   wordBreakLong?: boolean;     // romper palabras largas (overflow-wrap)
   /** Caja strut del bloque para líneas de texto más pequeñas que el padre. */
   strutStyle?: FontStyle;
@@ -744,6 +745,109 @@ export interface LineLayoutOptions {
   strutMetrics?: { ascent: number; descent: number } | null;
   suppressInlineReplacedStrut?: boolean;
   /** Omit the replaced-image strut when the inline run ends before a block. */
+}
+
+interface BalanceGroup {
+  first: LayoutItemInput;
+  width: number;
+  leadingSpace: number;
+}
+
+/**
+ * Choose balanced line starts for plain text paragraphs. Inline replaced
+ * content, float bands and emergency word breaks retain greedy layout because
+ * their line widths depend on geometry that this planner cannot model.
+ */
+function balancedBreakStarts(items: LayoutItemInput[], maxWidth: number): Set<LayoutItemInput> {
+  const starts = new Set<LayoutItemInput>();
+  if (!(maxWidth > 0) || items.some(item => item.kind === 'atomic')) return starts;
+  let paragraph: LayoutItemInput[] = [];
+
+  const balanceParagraph = () => {
+    if (paragraph.length < 3 || paragraph.some(item => item.kind !== 'text' || !item.word || item.word.emergencyBreaks)) {
+      paragraph = [];
+      return;
+    }
+    const groups: BalanceGroup[] = [];
+    let group: BalanceGroup | null = null;
+    let pendingSpace = 0;
+    let hasText = false;
+    for (const item of paragraph) {
+      const word = item.word!;
+      if (word.collapsibleSpace) {
+        if (hasText) pendingSpace = Math.max(pendingSpace, word.spaceBefore, word.spaceAfter);
+        continue;
+      }
+      if (word.text === '\n') { paragraph = []; return; }
+      const leadingSpace = hasText ? Math.max(word.spaceBefore, pendingSpace) : 0;
+      const width = leadingSpace + (item.inlineStart ?? 0) + word.width + (item.inlineEnd ?? 0);
+      if (!group) group = { first: item, width: 0, leadingSpace };
+      group.width += width;
+      hasText = true;
+      pendingSpace = word.spaceAfter;
+      if (word.breakAfter) {
+        groups.push(group);
+        group = null;
+      }
+    }
+    if (group) groups.push(group);
+    paragraph = [];
+    const count = groups.length;
+    if (count < 3 || count > 180) return;
+
+    // Greedy wrapping gives the minimum possible line count for ordered,
+    // positive-width break groups. Balance only redistributes those breaks.
+    let minLines = 1, greedyWidth = 0;
+    for (const line of groups) {
+      const width = line.width - (greedyWidth === 0 ? line.leadingSpace : 0);
+      if (greedyWidth > 0 && greedyWidth + width > maxWidth + 0.5) {
+        minLines++;
+        greedyWidth = line.width - line.leadingSpace;
+      } else greedyWidth += width;
+    }
+    if (minLines <= 1 || minLines > count) return;
+
+    const prefix = new Array<number>(count + 1).fill(0);
+    for (let i = 0; i < count; i++) prefix[i + 1] = prefix[i] + groups[i].width;
+    const totalWidth = prefix[count] - groups[0].leadingSpace;
+    const targetWidth = Math.min(maxWidth, totalWidth / minLines);
+    const costs = Array.from({ length: minLines + 1 }, () => new Array<number>(count + 1).fill(Infinity));
+    const previous = Array.from({ length: minLines + 1 }, () => new Array<number>(count + 1).fill(-1));
+    costs[0][0] = 0;
+    for (let line = 1; line <= minLines; line++) {
+      const available = maxWidth;
+      for (let end = line; end <= count; end++) {
+        for (let start = line - 1; start < end; start++) {
+          const before = costs[line - 1][start];
+          if (!Number.isFinite(before)) continue;
+          const width = prefix[end] - prefix[start] - groups[start].leadingSpace;
+          if (width > available + 0.5 && end > start + 1) continue;
+          const ragged = width - targetWidth;
+          const candidate = before + ragged * ragged;
+          if (candidate < costs[line][end]) {
+            costs[line][end] = candidate;
+            previous[line][end] = start;
+          }
+        }
+      }
+    }
+    if (!Number.isFinite(costs[minLines][count])) return;
+    let end = count;
+    for (let line = minLines; line > 1; line--) {
+      const start = previous[line][end];
+      if (start <= 0) return;
+      starts.add(groups[start].first);
+      end = start;
+    }
+  };
+
+  for (const item of items) {
+    if (item.kind === 'break' || item.kind === 'text' && item.word?.text === '\n') {
+      balanceParagraph();
+    } else paragraph.push(item);
+  }
+  balanceParagraph();
+  return starts;
 }
 
 /**
@@ -760,6 +864,9 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
    * el espacio del siguiente aunque cambien de nodo/elemento). */
   let pendingSpace = 0;
   let lineOffsetY = 0;
+  const balancedStarts = opts.wrap && opts.wrapStyle === 'balance' && !opts.lineRegion
+    ? balancedBreakStarts(items, opts.maxWidth)
+    : new Set<LayoutItemInput>();
   const region = () => opts.lineRegion?.(lines.length, lineOffsetY) ?? { offsetX: 0, maxWidth: opts.maxWidth };
 
   const flushLine = (lastLineOfParagraph = false) => {
@@ -931,6 +1038,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         continue;
       }
       pendingHardBreak = null;
+      if (balancedStarts.has(item) && lineHasContent) flushLine();
       if (word.collapsibleSpace) {
         // Preserve a single pending separator between visible inline text,
         // while trimming leading whitespace and ignoring whitespace-only

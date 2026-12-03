@@ -1619,6 +1619,60 @@ const check = (name, ok, info = '') => {
     widths.breakWord > widths.anywhere * 3, JSON.stringify(widths));
 }
 
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const text = 'This is a balanced line breaking example with several words and unequal lengths to make the final line short.';
+    const make = (value) => {
+      const el = d.createElement('div');
+      el.style.cssText = `position:fixed;left:8px;top:8px;width:215px;font:16px Arial;line-height:20px;${value}`;
+      el.textContent = text;
+      d.body.appendChild(el);
+      return el;
+    };
+    const greedy = make('text-wrap:auto');
+    const balanced = make('text-wrap:balance');
+    const nowrap = make('text-wrap:nowrap');
+    const flex = make('display:flex;text-wrap:nowrap;font-variant-caps:small-caps;text-rendering:geometricPrecision');
+    engine.flushLayout();
+    const read = el => el._primaryBox.lines.map(line => {
+      const left = Math.min(...line.items.map(item => item.x));
+      const right = Math.max(...line.items.map(item => item.x + item.width));
+      return { width: right - left, text: line.items.map(item => item.fragment?.text ?? '').join('') };
+    });
+    const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('text-wrap','balance'), CSS.supports('text-wrap','wrap balance'),
+      CSS.supports('text-wrap','wrap nowrap'), CSS.supports('text-wrap-style','balance'),
+      CSS.supports('text-wrap-style','pretty')
+    ])`);
+    const actual = {
+      supports,
+      greedy: read(greedy), balanced: read(balanced), nowrap: read(nowrap),
+      balancedStyle: [balanced._computedStyle.get('text-wrap-mode'), balanced._computedStyle.get('text-wrap-style')],
+      nowrapStyle: [nowrap._computedStyle.get('text-wrap-mode'), nowrap._computedStyle.get('text-wrap-style')],
+      anonymousStyle: (() => {
+        const item = flex._primaryBox.children[0];
+        return item ? ['text-wrap-mode', 'text-wrap-style', 'font-variant-caps', 'text-rendering'].map(name => item.element._computedStyle.get(name)) : [];
+      })(),
+    };
+    greedy.remove(); balanced.remove(); nowrap.remove(); flex.remove();
+    return actual;
+  });
+  const score = lines => {
+    const widths = lines.map(line => line.width);
+    const mean = widths.reduce((sum, width) => sum + width, 0) / widths.length;
+    return widths.reduce((sum, width) => sum + (width - mean) ** 2, 0);
+  };
+  check('text-wrap:balance redistribuye cortes y reduce la variación de ancho',
+    result.supports === '[true,true,false,true,false]' && result.balanced.length === result.greedy.length &&
+      score(result.balanced) < score(result.greedy) && result.balancedStyle.join('/') === 'wrap/balance',
+    JSON.stringify(result));
+  check('text-wrap:nowrap cambia el modo y evita cortes automáticos',
+    result.nowrap.length === 1 && result.nowrapStyle.join('/') === 'nowrap/auto' &&
+      result.anonymousStyle.join('/') === 'nowrap/auto/small-caps/geometricPrecision', JSON.stringify(result));
+}
+
 // --- Selectores -----------------------------------------------------------
 {
   const r = await page.evaluate(() => {

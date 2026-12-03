@@ -140,6 +140,10 @@ auto/start/end/left/right/center/justify; `start`/`end` siguen `direction` · �
 white-space: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅ text-transform · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
+🟡 `text-wrap: balance` redistribuye cortes en párrafos de texto plano; cae al
+algoritmo normal con floats, contenido inline reemplazado o cortes de emergencia.
+`text-wrap-mode: wrap/nowrap` y el shorthand `text-wrap` admiten `auto` y
+`balance`; `pretty` y `stable` todavía no se anuncian como compatibles ·
 ✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje) y `text-underline-offset` (auto/longitud/porcentaje) · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
 ✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
 🟡 Alineación de baseline de inline-block con líneas internas (aprox) · 🟡

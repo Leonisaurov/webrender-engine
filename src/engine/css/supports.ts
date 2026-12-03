@@ -225,6 +225,15 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps)$/.test(value);
     case 'text-rendering':
       return /^(auto|optimizespeed|optimizelegibility|geometricprecision)$/.test(value);
+    case 'text-wrap-mode': return /^(wrap|nowrap)$/.test(value);
+    case 'text-wrap-style': return /^(auto|balance)$/.test(value);
+    case 'text-wrap': {
+      const tokens = splitWhitespaceTopLevel(value);
+      if (tokens.length < 1 || tokens.length > 2) return false;
+      const modes = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
+      const styles = tokens.filter(token => /^(auto|balance)$/.test(token));
+      return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
+    }
     case 'display': return displayValues.has(value);
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
@@ -293,7 +302,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   // version; these values are validated and rendered by this engine.
   if (name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
-      name !== 'text-rendering' &&
+      name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
       !hostAcceptsDeclaration(name, value) &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
   return engineAcceptsValue(name, value);
