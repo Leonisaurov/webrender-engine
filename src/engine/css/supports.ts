@@ -166,6 +166,25 @@ function acceptsGridTrackList(source: string): boolean {
   return tracks > 0;
 }
 
+function acceptsGridTrackSize(source: string): boolean {
+  const value = source.trim();
+  const minmax = value.match(/^minmax\((.*)\)$/i);
+  if (minmax) {
+    const comma = minmax[1].indexOf(',');
+    return comma >= 0 && acceptsGridTrackBreadth(minmax[1].slice(0, comma), false) &&
+      acceptsGridTrackBreadth(minmax[1].slice(comma + 1), true);
+  }
+  return acceptsGridTrackBreadth(value, true);
+}
+
+function acceptsGridAutoFlow(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
+  if (tokens.length < 1 || tokens.length > 2 || new Set(tokens).size !== tokens.length) return false;
+  const directions = tokens.filter(token => token === 'row' || token === 'column');
+  const dense = tokens.filter(token => token === 'dense');
+  return directions.length === 1 && dense.length <= 1 && directions.length + dense.length === tokens.length;
+}
+
 function hostAcceptsDeclaration(property: string, value: string): boolean {
   try {
     return typeof globalThis.CSS?.supports === 'function' && globalThis.CSS.supports(property, value);
@@ -381,6 +400,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'grid-template-areas': return acceptsGridTemplateAreas(rawValue);
     case 'grid-area': return acceptsGridArea(rawValue);
     case 'grid-template-columns': case 'grid-template-rows': return acceptsGridTrackList(rawValue);
+    case 'grid-auto-columns': case 'grid-auto-rows': return acceptsGridTrackSize(rawValue);
+    case 'grid-auto-flow': return acceptsGridAutoFlow(rawValue);
     case 'grid-column-start': case 'grid-column-end': case 'grid-row-start': case 'grid-row-end':
       return acceptsGridLine(rawValue);
     case 'display': return displayValues.has(value);

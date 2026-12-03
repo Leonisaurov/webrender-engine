@@ -329,6 +329,8 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // --- Resolver columnas ---
     const colCount = Math.max(numExplicitCols, maxCol);
+    const autoColTrack = trackFromRaw(autoColsRaw, engine, cs, gridW);
+    const sizingColTracks = Array.from({ length: colCount }, (_, index) => colTracks[index] ?? autoColTrack);
     const autoFitCollapsed = new Set<number>();
     for (let i = 0; i < colCount; i++) {
       if (colTracks[i]?.autoFit && !items.some(item => item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1)) {
@@ -341,12 +343,7 @@ export function createGridLayout(engine: LayoutEngine) {
     let fixedCols = 0;
     for (let i = 0; i < colCount; i++) {
       if (autoFitCollapsed.has(i)) { colSizes.push(0); continue; }
-      const t = colTracks[i];
-      if (!t) {
-        // pista implícita
-        colSizes.push(resolveTrackBasis(autoColsRaw === 'auto' ? null : trackFromRaw(autoColsRaw, engine, cs, gridW), null, engine, cs, gridW, items, i, 'col'));
-        continue;
-      }
+      const t = sizingColTracks[i];
       if (t.isFr) {
         colSizes.push(-1); // flexible, se resuelve después
         continue;
@@ -357,10 +354,10 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     // pistas intrínsecas (auto/min-content/max-content): medir items
     for (let i = 0; i < colCount; i++) {
-      const t = colTracks[i];
-      if (!t || autoFitCollapsed.has(i)) continue;
+      const t = sizingColTracks[i];
+      if (autoFitCollapsed.has(i)) continue;
       if (t.isFr) continue;
-      const isIntrinsic = ['auto', 'min-content', 'max-content'].includes(t.min) || t.min.startsWith('minmax(');
+      const isIntrinsic = ['auto', 'min-content', 'max-content'].includes(t.min) || t.max !== t.min;
       if (isIntrinsic) {
         let maxContent = 0;
         for (const item of items) {
@@ -369,8 +366,10 @@ export function createGridLayout(engine: LayoutEngine) {
             maxContent = Math.max(maxContent, iw / (item.colSpan || 1));
           }
         }
-        const minPart = t.min.startsWith('minmax(') ? resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0 : 0;
-        colSizes[i] = Math.max(colSizes[i] === -1 ? 0 : colSizes[i], maxContent, minPart);
+        const minPart = resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0;
+        const maxPart = resolveTrackSize(t.max, engine, cs, gridW, undefined);
+        const contentSize = maxPart === null ? maxContent : Math.min(maxContent, maxPart);
+        colSizes[i] = Math.max(colSizes[i] === -1 ? 0 : colSizes[i], contentSize, minPart);
       }
     }
     // En una medida intrínseca, las pistas fr toman su fracción del mayor
@@ -380,15 +379,15 @@ export function createGridLayout(engine: LayoutEngine) {
     const usedFixed = colSizes.filter(s => s >= 0).reduce((a, b) => a + b, 0);
     const gapTotal = columnGaps.reduce((sum, value) => sum + value, 0);
     const availableForFr = gridW - usedFixed - gapTotal;
-    const frTracks = colTracks.filter((t, i) => t && t.isFr && !autoFitCollapsed.has(i));
+    const frTracks = sizingColTracks.filter((t, i) => t.isFr && !autoFitCollapsed.has(i));
     const totalFr = frTracks.reduce((s, t) => s + t.frValue, 0);
     if (gridW >= INTRINSIC_SENTINEL - 1 && frTracks.length > 0) {
       let maxFraction = 0;
       for (const item of items) {
         let spanFr = 0;
         for (let i = item.colStart - 1; i < item.colStart - 1 + item.colSpan && i < colCount; i++) {
-          const t = colTracks[i];
-          if (t?.isFr) spanFr += t.frValue;
+          const t = sizingColTracks[i];
+          if (t.isFr) spanFr += t.frValue;
         }
         if (spanFr <= 0) continue;
         const contribution = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
@@ -396,8 +395,9 @@ export function createGridLayout(engine: LayoutEngine) {
       }
       for (let i = 0; i < colCount; i++) {
         if (colSizes[i] === -1) {
-          const minSize = resolveTrackSize(colTracks[i]?.min ?? '0px', engine, cs, gridW, undefined) ?? 0;
-          colSizes[i] = Math.max(minSize, maxFraction * (colTracks[i]?.frValue ?? 1));
+          const track = sizingColTracks[i];
+          const minSize = resolveTrackSize(track.min, engine, cs, gridW, undefined) ?? 0;
+          colSizes[i] = Math.max(minSize, maxFraction * track.frValue);
         }
       }
     } else if (totalFr > 0) {
@@ -406,15 +406,15 @@ export function createGridLayout(engine: LayoutEngine) {
       // cada columna sin límites dejaba inputs y botones desbordando el footer.
       const frMin = new Array(colCount).fill(0);
       for (let i = 0; i < colCount; i++) {
-        if (colTracks[i]?.isFr && !autoFitCollapsed.has(i)) {
-          frMin[i] = resolveTrackSize(colTracks[i]!.min, engine, cs, gridW, undefined) ?? 0;
+        if (sizingColTracks[i].isFr && !autoFitCollapsed.has(i)) {
+          frMin[i] = resolveTrackSize(sizingColTracks[i].min, engine, cs, gridW, undefined) ?? 0;
         }
       }
       for (const item of items) {
         const start = item.colStart - 1;
         const end = Math.min(colCount, start + item.colSpan);
         const flexible = Array.from({ length: Math.max(0, end - start) }, (_, n) => start + n)
-          .filter(i => colTracks[i]?.isFr && !autoFitCollapsed.has(i));
+          .filter(i => sizingColTracks[i].isFr && !autoFitCollapsed.has(i));
         if (flexible.length === 0) continue;
 
         let minContent = engine.measureMinContentBorderWidth(item.element);
@@ -430,11 +430,11 @@ export function createGridLayout(engine: LayoutEngine) {
         minContent += item.margins.left + item.margins.right;
 
         let fixedSpan = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
-        for (let i = start; i < end; i++) if (!colTracks[i]?.isFr) fixedSpan += colSizes[i] ?? 0;
+        for (let i = start; i < end; i++) if (!sizingColTracks[i].isFr) fixedSpan += colSizes[i] ?? 0;
         let deficit = Math.max(0, minContent - fixedSpan);
-        const spanFr = flexible.reduce((sum, i) => sum + (colTracks[i]?.frValue ?? 1), 0);
+        const spanFr = flexible.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
         for (const i of flexible) {
-          const share = spanFr > 0 ? deficit * (colTracks[i]?.frValue ?? 1) / spanFr : 0;
+          const share = spanFr > 0 ? deficit * sizingColTracks[i].frValue / spanFr : 0;
           frMin[i] = Math.max(frMin[i], share);
         }
       }
@@ -442,11 +442,11 @@ export function createGridLayout(engine: LayoutEngine) {
       let remaining = availableForFr;
       let active = colSizes.map((size, i) => size === -1 ? i : -1).filter(i => i >= 0);
       while (active.length > 0) {
-        const activeFr = active.reduce((sum, i) => sum + (colTracks[i]?.frValue ?? 1), 0);
-        const frozen = active.filter(i => frMin[i] > remaining * (colTracks[i]?.frValue ?? 1) / activeFr + 0.01);
+        const activeFr = active.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
+        const frozen = active.filter(i => frMin[i] > remaining * sizingColTracks[i].frValue / activeFr + 0.01);
         if (frozen.length === 0) {
           for (const i of active) colSizes[i] = activeFr > 0
-            ? remaining * (colTracks[i]?.frValue ?? 1) / activeFr
+            ? remaining * sizingColTracks[i].frValue / activeFr
             : 0;
           break;
         }
@@ -458,7 +458,7 @@ export function createGridLayout(engine: LayoutEngine) {
       }
     } else {
       for (let i = 0; i < colCount; i++) {
-        if (colSizes[i] === -1) colSizes[i] = resolveTrackSize(colTracks[i]?.min ?? '0px', engine, cs, gridW, undefined) ?? 0;
+        if (colSizes[i] === -1) colSizes[i] = resolveTrackSize(sizingColTracks[i].min, engine, cs, gridW, undefined) ?? 0;
       }
     }
     // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
@@ -467,13 +467,15 @@ export function createGridLayout(engine: LayoutEngine) {
     // --- Resolver filas ---
     const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
     const rowCount = Math.max(numExplicitRows, maxRow);
+    const autoRowTrack = trackFromRaw(autoRowsRaw, engine, cs, gridH ?? undefined);
+    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => rowTracks[index] ?? autoRowTrack);
     const rowSizes: number[] = [];
     for (let r = 0; r < rowCount; r++) {
-      const t = rowTracks[r];
-      if (t && !t.isFr && t.min !== 'auto' && !t.min.startsWith('minmax(')) {
+      const t = sizingRowTracks[r];
+      if (!t.isFr && t.min !== 'auto') {
         const px = resolveTrackSize(t.min, engine, cs, undefined, gridH ?? undefined, 'y');
         rowSizes.push(px ?? 0);
-      } else if (t && t.isFr) {
+      } else if (t.isFr) {
         rowSizes.push(-1);
       } else {
         rowSizes.push(0); // medir por contenido después
@@ -516,22 +518,24 @@ export function createGridLayout(engine: LayoutEngine) {
 
     const frRowIdx = rowSizes.map((size, index) => size === -1 ? index : -1).filter(index => index >= 0);
     for (let r = 0; r < rowCount; r++) {
+      const track = sizingRowTracks[r];
       if (rowSizes[r] === -1) {
-        const minTrack = resolveTrackSize(rowTracks[r]?.min ?? 'auto', engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
+        const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
         rowSizes[r] = Math.max(minTrack, rowContentHeights[r] ?? 0);
-      } else if (rowSizes[r] === 0 && (!rowTracks[r] || rowTracks[r].min === 'auto' ||
-          ['min-content', 'max-content'].includes(rowTracks[r].min))) {
-        const autoTrack = autoRowsRaw === 'auto' ? 0 : resolveTrackSize(autoRowsRaw, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
-        rowSizes[r] = rowContentHeights[r] || autoTrack;
+      } else if (track.max !== track.min || ['auto', 'min-content', 'max-content'].includes(track.min)) {
+        const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
+        const maxTrack = resolveTrackSize(track.max, engine, cs, undefined, gridH ?? undefined, 'y');
+        const contentSize = maxTrack === null ? rowContentHeights[r] ?? 0 : Math.min(rowContentHeights[r] ?? 0, maxTrack);
+        rowSizes[r] = Math.max(rowSizes[r], minTrack, contentSize);
       }
     }
     if (gridH !== null && frRowIdx.length > 0) {
       const rowGapTotal = rowGap * Math.max(0, rowCount - 1);
       const freeSpace = gridH - rowSizes.reduce((sum, size) => sum + size, 0) - rowGapTotal;
-      const frSum = frRowIdx.reduce((sum, index) => sum + (rowTracks[index]?.frValue ?? 1), 0);
+      const frSum = frRowIdx.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
       if (freeSpace > 0 && frSum > 0) {
         for (const index of frRowIdx) {
-          rowSizes[index] += freeSpace * (rowTracks[index]?.frValue ?? 1) / frSum;
+          rowSizes[index] += freeSpace * sizingRowTracks[index].frValue / frSum;
         }
       }
     }
@@ -809,23 +813,6 @@ function resolveAutoTracks(tracks: TrackDef[], gridW: number, gap: number, engin
     }
   }
   return out;
-}
-
-function resolveTrackBasis(t: TrackDef | null, _fallback: any, engine: LayoutEngine, cs: ComputedStyle, gridW: number, items: PlacedItem[], colIndex: number, axis: 'col' | 'row'): number {
-  void axis;
-  if (!t) {
-    // auto: medir contenido de los items de esa pista
-    let maxW = 0;
-    for (const item of items) {
-      if (item.colStart === colIndex + 1) {
-        maxW = Math.max(maxW, engine.measureIntrinsicWidth(item.element));
-      }
-    }
-    return maxW;
-  }
-  if (t.isFr) return 0;
-  const px = resolveTrackSize(t.min, engine, cs, gridW, undefined);
-  return px ?? 0;
 }
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */

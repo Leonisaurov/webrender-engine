@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T11:03:33.747Z",
-  "total": 137,
-  "passed": 137,
+  "fecha": "2026-12-03T11:09:25.048Z",
+  "total": 138,
+  "passed": 138,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -27,6 +27,11 @@
       "name": "Grid reserva colocaciones explícitas antes del auto-placement",
       "ok": true,
       "info": "[50,0]"
+    },
+    {
+      "name": "Grid dimensiona pistas implícitas con minmax() y valida grid-auto-*",
+      "ok": true,
+      "info": "{\"rows\":[[0,30],[30,50]],\"columns\":[[0,70],[70,70]],\"supports\":[true,false,true,false]}"
     },
     {
       "name": "display:contents aplana hijos en bloques, flex, grid y tablas",
