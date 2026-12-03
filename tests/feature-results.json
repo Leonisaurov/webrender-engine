@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T21:47:09.259Z",
-  "total": 163,
-  "passed": 163,
+  "fecha": "2026-12-03T21:49:10.584Z",
+  "total": 164,
+  "passed": 164,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -52,6 +52,11 @@
       "name": "Grid auto-placement usa el orden CSS de order antes de asignar celdas",
       "ok": true,
       "info": "[[50,0],[0,0]]"
+    },
+    {
+      "name": "Grid column-flow reserva filas definidas y respeta el orden en columnas automáticas",
+      "ok": true,
+      "info": "[[[0,20],[0,0]],[[0,0],[0,20]]]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
@@ -131,7 +136,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[11,44,51,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,52,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[11,43,50,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,51,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

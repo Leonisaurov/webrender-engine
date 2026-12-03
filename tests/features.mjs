@@ -396,6 +396,45 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const majorGrid = d.createElement('div'); majorGrid.className = 'grid-column-flow-major';
+    const majorAuto = d.createElement('div'); majorAuto.className = 'grid-column-flow-major-auto';
+    const rowEnd = d.createElement('div'); rowEnd.className = 'grid-column-flow-major-row-end';
+    majorGrid.append(majorAuto, rowEnd); d.body.appendChild(majorGrid);
+
+    const minorGrid = d.createElement('div'); minorGrid.className = 'grid-column-flow-minor';
+    const minorAuto = d.createElement('div'); minorAuto.className = 'grid-column-flow-minor-auto';
+    const columnEnd = d.createElement('div'); columnEnd.className = 'grid-column-flow-minor-column-end';
+    minorGrid.append(minorAuto, columnEnd); d.body.appendChild(minorGrid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-column-flow-major, .grid-column-flow-minor { display:grid; width:100px; height:40px;
+        margin:0; grid-template-columns:50px 50px; grid-template-rows:20px 20px;
+        grid-auto-flow:column; justify-content:start; align-content:start; }
+      .grid-column-flow-major-auto, .grid-column-flow-major-row-end,
+      .grid-column-flow-minor-auto, .grid-column-flow-minor-column-end { width:10px; height:10px;
+        margin:0; justify-self:start; align-self:start; }
+      .grid-column-flow-major-row-end { grid-row-end:2; }
+      .grid-column-flow-minor-column-end { grid-column-end:2; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = (item, grid) => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+    ];
+    const result = [
+      [rect(majorAuto, majorGrid), rect(rowEnd, majorGrid)],
+      [rect(minorAuto, minorGrid), rect(columnEnd, minorGrid)],
+    ];
+    majorGrid.remove(); minorGrid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid column-flow reserva filas definidas y respeta el orden en columnas automáticas',
+    JSON.stringify(result) === '[[[0,20],[0,0]],[[0,0],[0,20]]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';
