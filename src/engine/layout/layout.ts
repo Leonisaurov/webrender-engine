@@ -262,6 +262,7 @@ let layoutVersionCounter = 1;
 export interface FlowBlockItem { kind: 'block'; element: Element; style: ComputedStyle }
 export interface FlowInlineItem { node: any; style: ComputedStyle; itemType: 'text' | 'element' | 'atomic' | 'break' }
 export interface FlowAbsItem { element: Element; style: ComputedStyle; staticX: number; staticY: number }
+export interface FormattingChild { element?: Element; textNode?: Text; style: ComputedStyle }
 
 export interface FlowItems {
   seq: Array<FlowBlockItem | { kind: 'inlinerun'; run: FlowInlineItem[] }>;
@@ -375,8 +376,9 @@ export class LayoutEngine {
     const stack: Array<{ element: Element; suppressed: boolean }> = [{ element: root, suppressed: false }];
     while (stack.length) {
       const { element, suppressed } = stack.pop()!;
-      const hidden = suppressed || element._computedStyle?.display === 'none';
-      if (hidden) (element as any)._primaryBox = undefined;
+      const display = element._computedStyle?.display;
+      const hidden = suppressed || display === 'none';
+      if (hidden || display === 'contents') (element as any)._primaryBox = undefined;
       for (const child of element.childNodes) {
         if (child.nodeType === ELEMENT_NODE) {
           stack.push({ element: child as Element, suppressed: hidden });
@@ -552,12 +554,51 @@ export class LayoutEngine {
     return cs;
   }
 
+  /** Produce box-tree children, flattening descendants of display:contents. */
+  formattingChildren(el: Element): FormattingChild[] {
+    const out: FormattingChild[] = [];
+    const appendPseudo = (owner: Element, key: '_pseudoBefore' | '_pseudoAfter') => {
+      const pseudo = (owner as any)[key] as Element | undefined;
+      const style = pseudo?._computedStyle as ComputedStyle | undefined;
+      if (!pseudo || !style || style.display === 'none' ||
+          ['none', 'normal', '', '""', "''"].includes(style.get('content'))) return;
+      out.push({ element: pseudo, style });
+    };
+    const visit = (owner: Element) => {
+      appendPseudo(owner, '_pseudoBefore');
+      for (const node of owner.childNodes) {
+        if (node.nodeType === 3) {
+          const style = owner._computedStyle as ComputedStyle | undefined;
+          if (style) out.push({ textNode: node as Text, style });
+          continue;
+        }
+        if (node.nodeType !== ELEMENT_NODE) continue;
+        const child = node as Element;
+        if (!child._computedStyle && this.resolveMissingStyle) this.resolveMissingStyle(child);
+        const style = child._computedStyle as ComputedStyle | undefined;
+        if (!style || style.display === 'none') continue;
+        if (style.display === 'contents') {
+          (child as any)._primaryBox = undefined;
+          visit(child);
+        } else out.push({ element: child, style });
+      }
+      appendPseudo(owner, '_pseudoAfter');
+    };
+    visit(el);
+    return out;
+  }
+
   // -----------------------------------------------------------------------
   // Layout de un elemento
   // -----------------------------------------------------------------------
   layoutElement(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean }): Box {
     const display = cs.display;
     if (display === 'none') {
+      const b = new Box(el, cs);
+      b.width = 0; b.height = 0;
+      return b;
+    }
+    if (display === 'contents') {
       const b = new Box(el, cs);
       b.width = 0; b.height = 0;
       return b;
@@ -895,26 +936,12 @@ export class LayoutEngine {
     const items: FlowItems = {
       seq: [], inlineRun: [], blocks: [], absolute: [], hasBlocks: false,
     };
-    const pseudoBefore = (el as any)._pseudoBefore as Element | undefined;
-    const pseudoAfter = (el as any)._pseudoAfter as Element | undefined;
-
-    type StreamEntry = { el?: Element; textNode?: Text; pseudo?: string };
+    type StreamEntry = { el?: Element; textNode?: Text; textStyle?: ComputedStyle; pseudo?: string };
     const stream: StreamEntry[] = [];
-    if (pseudoBefore) stream.push({ el: pseudoBefore, pseudo: 'before' });
-    for (const child of el.childNodes) {
-      if (child.nodeType === ELEMENT_NODE) {
-        const childEl = child as Element;
-        // AUTOCURACIÓN: si la recascada acotada no alcanzó a este elemento
-        // (carrera invalidación/frame), resolver su estilo aquí en vez de
-        // saltarlo (que colapsaría el layout del documento)
-        if (!childEl._computedStyle && this.resolveMissingStyle) {
-          this.resolveMissingStyle(childEl);
-        }
-        stream.push({ el: childEl });
-      }
-      else if (child.nodeType === 3) stream.push({ textNode: child as Text });
+    for (const child of this.formattingChildren(el)) {
+      if (child.element) stream.push({ el: child.element });
+      else if (child.textNode) stream.push({ textNode: child.textNode, textStyle: child.style });
     }
-    if (pseudoAfter) stream.push({ el: pseudoAfter, pseudo: 'after' });
 
     let inlineBuffer: FlowInlineItem[] = [];
     let cursorX = 0;
@@ -968,7 +995,7 @@ export class LayoutEngine {
       // Texto
       const textNode = entry.textNode!;
       const text = textNode.data;
-      const parentStyle = el._computedStyle as ComputedStyle;
+      const parentStyle = entry.textStyle ?? el._computedStyle as ComputedStyle;
       if (text.trim() === '') {
         if (inlineBuffer.length > 0) {
           inlineBuffer.push({ node: textNode, style: parentStyle, itemType: 'text' });
@@ -1327,7 +1354,7 @@ export class LayoutEngine {
               textNode: node,
               decoration: decorationText(decorationSources),
               decorationSources,
-              element: inheritedEl,
+              element: (node.parentNode as Element | null) ?? inheritedEl,
             } as any;
             if (!firstLetterApplied && firstLetterStyle && w.text && w.text !== '\n') {
               // CSS incluye la puntuación que toca a la primera letra dentro

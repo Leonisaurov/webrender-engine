@@ -111,6 +111,7 @@ contenedores no coincide en todos los casos ·
 ✅ Bloques anónimos para contenido mixto · ✅ Inline: composición de líneas,
 half-leading, alineación (left/center/right), text-indent, white-space
 (normal/pre/pre-wrap/nowrap/pre-line), decoraciones heredadas · ✅
+`display:contents` aplana descendientes en bloques, flex, grid y tablas · ✅
 inline-block/inline-flex/inline-grid atómicos con baseline · ✅ Anchos: auto,
 fill, shrink-to-fit, min/max · ✅ Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing

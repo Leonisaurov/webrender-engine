@@ -2,7 +2,7 @@
 // auto-fit/minmax/fr/px/%/auto, colocación automática y explícita (líneas y
 // spans), gaps y alineación (align-items/justify-items/content).
 
-import { Element, Text, ELEMENT_NODE } from '../dom/nodes';
+import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { splitWhitespaceTopLevel } from '../css/values';
 import { Box } from './box';
@@ -135,35 +135,28 @@ export function createGridLayout(engine: LayoutEngine) {
     // --- Items ---
     const items: PlacedItem[] = [];
     let textBuffer = '';
+    let textStyle = cs;
     const flushText = () => {
-      const text = anonymousItemText(textBuffer, cs);
+      const text = anonymousItemText(textBuffer, textStyle);
       if (text !== null) {
-        const anon = engine.makeAnonymousTextElement(text, cs);
+        const anon = engine.makeAnonymousTextElement(text, textStyle);
         items.push(makePlaced(anon, anon._computedStyle as ComputedStyle, engine, gridW));
         textBuffer = '';
       } else textBuffer = '';
     };
     const childrenForGrid: Array<{ el: Element; style: ComputedStyle }> = [];
-    const pb = (el as any)._pseudoBefore as Element | undefined;
-    const pa = (el as any)._pseudoAfter as Element | undefined;
-    if (pb && pb._computedStyle && !['none', 'normal', ''].includes((pb._computedStyle as ComputedStyle).get('content'))) {
-      childrenForGrid.push({ el: pb, style: pb._computedStyle as ComputedStyle });
-    }
-    for (const child of el.childNodes) {
-      if (child.nodeType === ELEMENT_NODE) {
-        const st0 = (child as Element)._computedStyle as ComputedStyle | undefined;
-        if (!st0 || st0.display === 'none') continue;
+    for (const child of engine.formattingChildren(el)) {
+      if (child.element) {
         flushText();
         // blockificación de hijos inline (CSS Grid §6)
-        childrenForGrid.push({ el: child as Element, style: engine.blockifyStyle(st0, child as Element) });
-      } else if (child.nodeType === 3) {
-        textBuffer += (child as Text).data;
+        childrenForGrid.push({ el: child.element, style: engine.blockifyStyle(child.style, child.element) });
+      } else if (child.textNode) {
+        if (textBuffer && textStyle !== child.style) flushText();
+        textStyle = child.style;
+        textBuffer += child.textNode.data;
       }
     }
     flushText();
-    if (pa && pa._computedStyle && !['none', 'normal', ''].includes((pa._computedStyle as ComputedStyle).get('content'))) {
-      childrenForGrid.push({ el: pa, style: pa._computedStyle as ComputedStyle });
-    }
 
     for (const c of childrenForGrid) {
       if (c.style.position === 'absolute' || c.style.position === 'fixed') {

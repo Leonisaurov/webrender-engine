@@ -177,6 +177,68 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const block = d.createElement('div'); block.className = 'contents-block';
+    const blockContents = d.createElement('div'); blockContents.className = 'contents-wrapper';
+    const blockChild = d.createElement('div'); blockChild.className = 'contents-block-child';
+    blockContents.appendChild(blockChild); block.appendChild(blockContents); d.body.appendChild(block);
+
+    const flex = d.createElement('div'); flex.className = 'contents-flex';
+    const flexContents = d.createElement('div'); flexContents.className = 'contents-wrapper';
+    const flexA = d.createElement('div'); flexA.className = 'contents-flex-a';
+    const flexB = d.createElement('div'); flexB.className = 'contents-flex-b';
+    flexContents.appendChild(flexA); flexContents.appendChild(flexB); flex.appendChild(flexContents); d.body.appendChild(flex);
+
+    const grid = d.createElement('div'); grid.className = 'contents-grid';
+    const gridContents = d.createElement('div'); gridContents.className = 'contents-wrapper';
+    const gridChild = d.createElement('div'); gridChild.className = 'contents-grid-child';
+    gridContents.appendChild(gridChild); grid.appendChild(gridContents); d.body.appendChild(grid);
+
+    const table = d.createElement('table'); table.className = 'contents-table';
+    const tableContents = d.createElement('tbody'); tableContents.className = 'contents-wrapper';
+    const row = d.createElement('tr'), cell = d.createElement('td'); cell.textContent = 'cell';
+    row.appendChild(cell); tableContents.appendChild(row); table.appendChild(tableContents); d.body.appendChild(table);
+
+    const sheet = window.__auroraParseCSS(`
+      .contents-wrapper { display:contents; }
+      .contents-block { width:80px; }
+      .contents-block-child { display:block; width:40px; height:10px; }
+      .contents-flex { display:flex; width:100px; height:20px; gap:5px; }
+      .contents-flex-a { width:20px; height:10px; }
+      .contents-flex-b { width:30px; height:10px; }
+      .contents-grid { display:grid; width:50px; height:20px; grid-template-columns:20px 30px; grid-template-rows:20px; }
+      .contents-grid-child { grid-column:2; grid-row:1; }
+      .contents-table { width:40px; border-spacing:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = (parent, child) => [
+      Math.round((child._primaryBox.x - parent._primaryBox.contentX) * 100) / 100,
+      Math.round((child._primaryBox.y - parent._primaryBox.contentY) * 100) / 100,
+      Math.round(child._primaryBox.width * 100) / 100,
+      Math.round(child._primaryBox.height * 100) / 100,
+    ];
+    const actual = {
+      block: rect(block, blockChild),
+      flex: [rect(flex, flexA), rect(flex, flexB)],
+      grid: rect(grid, gridChild),
+      tableCell: !!cell._primaryBox,
+      wrapperBoxes: [blockContents, flexContents, gridContents, tableContents].map(el => !!el._primaryBox),
+      supports: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('display', 'contents'), CSS.supports('display', 'future-box')
+      ])`)),
+    };
+    for (const el of [block, flex, grid, table]) el.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('display:contents aplana hijos en bloques, flex, grid y tablas',
+    JSON.stringify(result) === '{"block":[0,0,40,10],"flex":[[0,0,20,10],[25,0,30,10]],"grid":[20,0,30,20],"tableCell":true,"wrapperBoxes":[false,false,false,false],"supports":[true,false]}',
+    JSON.stringify(result));
+}
+
+{
   const result = JSON.parse(await page.evaluate(() =>
     window.__ENGINE__.scriptRuntime.evalScript(`
       (() => {

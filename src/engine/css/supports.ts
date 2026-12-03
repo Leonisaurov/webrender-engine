@@ -16,7 +16,7 @@ const supportedProperties = new Set([
 ]);
 
 const displayValues = new Set([
-  'none', 'block', 'inline', 'inline-block', 'flow-root',
+  'none', 'contents', 'block', 'inline', 'inline-block', 'flow-root',
   'flex', 'inline-flex', 'grid', 'inline-grid',
   'table', 'inline-table', 'table-row', 'table-cell', 'table-caption',
   'table-row-group', 'table-header-group', 'table-footer-group',

@@ -2,7 +2,7 @@
 // ejes principal/cruzado, flex-grow/shrink/basis con congelación, wrap,
 // justify-content, align-items/self/content, gap, order.
 
-import { Element, Text, ELEMENT_NODE } from '../dom/nodes';
+import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box } from './box';
 import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, collapseMargins, applyAutoMargins, anonymousItemText } from './layout';
@@ -121,17 +121,12 @@ export function createFlexLayout(engine: LayoutEngine) {
 
     // Recoger items
     const rawItems: Array<{ element: Element; style: ComputedStyle }> = [];
-    const pb = (el as any)._pseudoBefore as Element | undefined;
-    const pa = (el as any)._pseudoAfter as Element | undefined;
-    if (pb && pb._computedStyle && (pb._computedStyle as ComputedStyle).get('content') !== 'none' &&
-        !['', 'normal'].includes((pb._computedStyle as ComputedStyle).get('content'))) {
-      rawItems.push({ element: pb, style: engine.blockifyStyle(pb._computedStyle as ComputedStyle, pb) });
-    }
     let textBuffer = '';
+    let textStyle = cs;
     const flushText = () => {
-      const text = anonymousItemText(textBuffer, cs);
+      const text = anonymousItemText(textBuffer, textStyle);
       if (text !== null) {
-        const anon = engine.makeAnonymousTextElement(text, cs);
+        const anon = engine.makeAnonymousTextElement(text, textStyle);
         (anon as any)._owner = el;
         rawItems.push({ element: anon, style: anon._computedStyle });
         textBuffer = '';
@@ -139,23 +134,19 @@ export function createFlexLayout(engine: LayoutEngine) {
         textBuffer = '';
       }
     };
-    for (const child of el.childNodes) {
-      if (child.nodeType === ELEMENT_NODE) {
-        const cStyle0 = (child as Element)._computedStyle as ComputedStyle | undefined;
-        if (!cStyle0 || cStyle0.display === 'none') continue;
+    for (const child of engine.formattingChildren(el)) {
+      if (child.element) {
         flushText();
         // blockificación: los hijos inline se vuelven items de bloque (§4)
-        const cStyle = engine.blockifyStyle(cStyle0, child as Element);
-        rawItems.push({ element: child as Element, style: cStyle });
-      } else if (child.nodeType === 3) {
-        textBuffer += (child as Text).data;
+        const cStyle = engine.blockifyStyle(child.style, child.element);
+        rawItems.push({ element: child.element, style: cStyle });
+      } else if (child.textNode) {
+        if (textBuffer && textStyle !== child.style) flushText();
+        textStyle = child.style;
+        textBuffer += child.textNode.data;
       }
     }
     flushText();
-    if (pa && pa._computedStyle && (pa._computedStyle as ComputedStyle).get('content') !== 'none' &&
-        !['', 'normal'].includes((pa._computedStyle as ComputedStyle).get('content'))) {
-      rawItems.push({ element: pa, style: engine.blockifyStyle(pa._computedStyle as ComputedStyle, pa) });
-    }
 
     // Orden y filtrado de items fuera de flujo
     const items: FlexItem[] = [];

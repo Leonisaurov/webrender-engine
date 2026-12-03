@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T10:43:45.105Z",
-  "total": 134,
-  "passed": 134,
+  "fecha": "2026-12-03T10:50:14.506Z",
+  "total": 135,
+  "passed": 135,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -17,6 +17,11 @@
       "name": "Grid resuelve nombres de línea explícitos y sus índices dentro de repeat()",
       "ok": true,
       "info": "[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]"
+    },
+    {
+      "name": "display:contents aplana hijos en bloques, flex, grid y tablas",
+      "ok": true,
+      "info": "{\"block\":[0,0,40,10],\"flex\":[[0,0,20,10],[25,0,30,10]],\"grid\":[20,0,30,20],\"tableCell\":true,\"wrapperBoxes\":[false,false,false,false],\"supports\":[true,false]}"
     },
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",

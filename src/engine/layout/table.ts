@@ -97,6 +97,7 @@ export function createTableLayout(engine: LayoutEngine) {
       for (const child of container.children) {
         const st = child._computedStyle as ComputedStyle | undefined;
         if (!st || st.display === 'none') continue;
+        if (st.display === 'contents') { collectRows(child, group); continue; }
         if (child.tagName === 'tr') {
           const cells = collectCells(child);
           rows.push({ cells, element: child, group });
@@ -114,6 +115,7 @@ export function createTableLayout(engine: LayoutEngine) {
       for (const cell of tr.children) {
         const st = cell._computedStyle as ComputedStyle | undefined;
         if (!st || st.display === 'none') continue;
+        if (st.display === 'contents') { cells.push(...collectCells(cell)); continue; }
         if (!['td', 'th'].includes(cell.tagName)) continue;
         const colspan = Math.max(1, parseInt(cell.getAttribute('colspan') ?? '1', 10) || 1);
         const rowspan = Math.max(1, parseInt(cell.getAttribute('rowspan') ?? '1', 10) || 1);
