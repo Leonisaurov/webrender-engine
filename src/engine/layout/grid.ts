@@ -209,7 +209,9 @@ export function createGridLayout(engine: LayoutEngine) {
       items.push(makePlaced(c.el, c.style, engine, gridW));
     }
 
-    const numExplicitCols = colTracks.length || 1;
+    const explicitColumnTrackCount = colTracks.length;
+    const explicitRowTrackCount = rowTracks.length;
+    const numExplicitCols = explicitColumnTrackCount || 1;
     const numExplicitRows = rowTracks.length;
 
     // --- Colocación ---
@@ -230,8 +232,8 @@ export function createGridLayout(engine: LayoutEngine) {
 
     const placementOrder = items.map((item, index) => {
       const area = areaTemplate ? namedGridArea(item.style, areaTemplate.areas) : null;
-      const columnIsDefinite = parseLine(item.style.get('grid-column-start'), numExplicitCols, 'start', 'col', areaTemplate?.areas, colLineNames) !== null;
-      const rowIsDefinite = parseLine(item.style.get('grid-row-start'), numExplicitRows, 'start', 'row', areaTemplate?.areas, rowLineNames) !== null;
+      const columnIsDefinite = parseLine(item.style.get('grid-column-start'), explicitColumnTrackCount, 'start', 'col', areaTemplate?.areas, colLineNames) !== null;
+      const rowIsDefinite = parseLine(item.style.get('grid-row-start'), explicitRowTrackCount, 'start', 'row', areaTemplate?.areas, rowLineNames) !== null;
       return { item, index, definiteAxes: area ? 2 : Number(columnIsDefinite) + Number(rowIsDefinite) };
     }).sort((a, b) => b.definiteAxes - a.definiteAxes || a.index - b.index).map(entry => entry.item);
 
@@ -254,10 +256,10 @@ export function createGridLayout(engine: LayoutEngine) {
       const colEndRaw = item.style.get('grid-column-end');
       const rowStartRaw = item.style.get('grid-row-start');
       const rowEndRaw = item.style.get('grid-row-end');
-      const colStart = parseLine(colStartRaw, numExplicitCols, 'start', 'col', areaTemplate?.areas, colLineNames);
-      const colEnd = parseLine(colEndRaw, numExplicitCols, 'end', 'col', areaTemplate?.areas, colLineNames);
-      const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start', 'row', areaTemplate?.areas, rowLineNames);
-      const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end', 'row', areaTemplate?.areas, rowLineNames);
+      const colStart = parseLine(colStartRaw, explicitColumnTrackCount, 'start', 'col', areaTemplate?.areas, colLineNames);
+      const colEnd = parseLine(colEndRaw, explicitColumnTrackCount, 'end', 'col', areaTemplate?.areas, colLineNames);
+      const rowStart = parseLine(rowStartRaw, explicitRowTrackCount, 'start', 'row', areaTemplate?.areas, rowLineNames);
+      const rowEnd = parseLine(rowEndRaw, explicitRowTrackCount, 'end', 'row', areaTemplate?.areas, rowLineNames);
       // span puede contar pistas o buscar una línea con nombre desde el borde
       // opuesto ya fijado (por ejemplo, `1 / span content`).
       const spanOf = (raw: string | null): { count: number; name: string | null } | null => {
@@ -335,7 +337,8 @@ export function createGridLayout(engine: LayoutEngine) {
           let r = cursorRow, c = cursorCol;
           let guard = 0;
           while (!placed && guard++ < 1000) {
-            if (c + item.colSpan - 1 > numExplicitCols) {
+            const columnLimit = Math.max(numExplicitCols, maxCol, item.colSpan);
+            if (c + item.colSpan - 1 > columnLimit) {
               r++; c = 1;
               continue;
             }
@@ -393,12 +396,32 @@ export function createGridLayout(engine: LayoutEngine) {
       maxCol = Math.max(maxCol, item.colStart + item.colSpan - 1);
     }
 
+    // Explicit negative lines can create implicit tracks before the explicit
+    // grid. Keep placement in explicit-grid coordinates until every item is
+    // resolved, then shift items and named lines into the physical track list.
+    const leadingRows = Math.max(0, ...items.map(item => 1 - item.rowStart));
+    const leadingColumns = Math.max(0, ...items.map(item => 1 - item.colStart));
+    if (leadingRows > 0) {
+      for (const item of items) item.rowStart += leadingRows;
+      maxRow += leadingRows;
+      shiftNamedLines(rowLineNames, leadingRows);
+    }
+    if (leadingColumns > 0) {
+      for (const item of items) item.colStart += leadingColumns;
+      maxCol += leadingColumns;
+      shiftNamedLines(colLineNames, leadingColumns);
+    }
+
     // --- Resolver columnas ---
-    const colCount = Math.max(numExplicitCols, maxCol);
+    const colCount = Math.max(numExplicitCols + leadingColumns, maxCol);
     const autoColTracks = parseTrackList(autoColsRaw, gridW, engine, cs);
     const autoColTrack = autoColTracks[0] ?? trackFromRaw('auto', engine, cs, gridW);
-    const sizingColTracks = Array.from({ length: colCount }, (_, index) => colTracks[index] ??
-      autoColTracks[(index - colTracks.length) % autoColTracks.length] ?? autoColTrack);
+    const sizingColTracks = Array.from({ length: colCount }, (_, index) => {
+      const explicitIndex = index - leadingColumns;
+      if (explicitIndex >= 0 && explicitIndex < colTracks.length) return colTracks[explicitIndex];
+      const autoIndex = explicitIndex < 0 ? autoColTracks.length + explicitIndex : explicitIndex - colTracks.length;
+      return autoColTracks.length ? autoColTracks[(autoIndex % autoColTracks.length + autoColTracks.length) % autoColTracks.length] : autoColTrack;
+    });
     const subgridColumnContributions = new Map<PlacedItem, SubgridTrackContribution[]>();
     for (const item of items) {
       const contributions = measureSubgridColumnContributions(engine, item, colLineNames);
@@ -406,7 +429,8 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     const autoFitCollapsed = new Set<number>();
     for (let i = 0; i < colCount; i++) {
-      if (colTracks[i]?.autoFit && !items.some(item => item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1)) {
+      const explicitIndex = i - leadingColumns;
+      if (colTracks[explicitIndex]?.autoFit && !items.some(item => item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1)) {
         autoFitCollapsed.add(i);
       }
     }
@@ -580,14 +604,19 @@ export function createGridLayout(engine: LayoutEngine) {
       : 0;
 
     // --- Resolver filas ---
-    const rowCount = Math.max(numExplicitRows, maxRow);
+    const rowCount = Math.max(numExplicitRows + leadingRows, maxRow);
     const autoRowTracks = parseTrackList(autoRowsRaw, gridH ?? undefined, engine, cs);
     const autoRowTrack = autoRowTracks[0] ?? trackFromRaw('auto', engine, cs, gridH ?? undefined);
-    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => rowTracks[index] ??
-      autoRowTracks[(index - rowTracks.length) % autoRowTracks.length] ?? autoRowTrack);
+    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => {
+      const explicitIndex = index - leadingRows;
+      if (explicitIndex >= 0 && explicitIndex < rowTracks.length) return rowTracks[explicitIndex];
+      const autoIndex = explicitIndex < 0 ? autoRowTracks.length + explicitIndex : explicitIndex - rowTracks.length;
+      return autoRowTracks.length ? autoRowTracks[(autoIndex % autoRowTracks.length + autoRowTracks.length) % autoRowTracks.length] : autoRowTrack;
+    });
     const autoFitCollapsedRows = new Set<number>();
     for (let i = 0; i < rowCount; i++) {
-      if (rowTracks[i]?.autoFit && !items.some(item => item.rowStart <= i + 1 && item.rowStart + item.rowSpan - 1 >= i + 1)) {
+      const explicitIndex = i - leadingRows;
+      if (rowTracks[explicitIndex]?.autoFit && !items.some(item => item.rowStart <= i + 1 && item.rowStart + item.rowSpan - 1 >= i + 1)) {
         autoFitCollapsedRows.add(i);
       }
     }
@@ -826,6 +855,11 @@ function fixedSubgridTracks(sizes: number[]): TrackDef[] {
 
 function cloneLineNames(source?: Map<string, number[]>): Map<string, number[]> {
   return new Map([...(source ?? new Map())].map(([name, lines]) => [name, [...lines]]));
+}
+
+function shiftNamedLines(names: Map<string, number[]>, offset: number): void {
+  if (offset === 0) return;
+  for (const [name, lines] of names) names.set(name, lines.map(line => line + offset));
 }
 
 function subgridAxisForSpan(
@@ -1286,7 +1320,7 @@ function parseLine(
   if (isNaN(n)) return null;
   if (n < 0) {
     // -1 names the final explicit grid line (one after the last track).
-    return Math.max(1, count + n + 2);
+    return count + n + 2;
   }
   return n;
 }

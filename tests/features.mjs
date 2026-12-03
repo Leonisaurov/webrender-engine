@@ -251,6 +251,63 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-leading-implicit';
+    const before = d.createElement('div'); before.className = 'grid-leading-implicit-before';
+    const explicit = d.createElement('div'); explicit.className = 'grid-leading-implicit-explicit';
+    grid.append(before, explicit); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-leading-implicit { display:grid; width:150px; height:80px; margin:0;
+        grid-template-columns:40px 50px; grid-template-rows:20px 30px;
+        grid-auto-columns:30px; grid-auto-rows:15px; justify-content:start; align-content:start; }
+      .grid-leading-implicit-before { grid-column:-4 / -3; grid-row:-4 / -3;
+        width:10px; height:10px; margin:0; justify-self:start; align-self:start; }
+      .grid-leading-implicit-explicit { grid-column:1; grid-row:1; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+      Math.round(item._primaryBox.width), Math.round(item._primaryBox.height),
+    ];
+    const result = [rect(before), rect(explicit)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid crea pistas implícitas antes del grid explícito para líneas negativas fuera de rango',
+    JSON.stringify(result) === '[[0,0,10,10],[30,15,40,20]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-auto-span-overflow';
+    const spanning = d.createElement('div'); spanning.className = 'grid-auto-span-overflow-item';
+    const next = d.createElement('div'); next.className = 'grid-auto-span-overflow-next';
+    grid.append(spanning, next); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-auto-span-overflow { display:grid; width:100px; height:60px; margin:0;
+        grid-template-columns:50px; grid-template-rows:20px; grid-auto-columns:25px;
+        grid-auto-rows:20px; grid-auto-flow:row; justify-content:start; align-content:start; }
+      .grid-auto-span-overflow-item { grid-column:span 2; height:10px; margin:0; align-self:start; }
+      .grid-auto-span-overflow-next { width:1px; height:10px; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const result = [
+      Math.round(spanning._primaryBox.width),
+      Math.round(next._primaryBox.y - grid._primaryBox.contentY),
+    ];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid auto-placement admite spans mayores que la plantilla y continúa en la fila siguiente',
+    JSON.stringify(result) === '[75,20]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';

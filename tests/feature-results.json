@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T21:25:51.346Z",
-  "total": 158,
-  "passed": 158,
+  "fecha": "2026-12-03T21:37:39.675Z",
+  "total": 160,
+  "passed": 160,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -27,6 +27,16 @@
       "name": "Grid interpreta líneas negativas desde la última línea explícita en ambos ejes",
       "ok": true,
       "info": "[[70,10,50,20],[0,0,120,30]]"
+    },
+    {
+      "name": "Grid crea pistas implícitas antes del grid explícito para líneas negativas fuera de rango",
+      "ok": true,
+      "info": "[[0,0,10,10],[30,15,40,20]]"
+    },
+    {
+      "name": "Grid auto-placement admite spans mayores que la plantilla y continúa en la fila siguiente",
+      "ok": true,
+      "info": "[75,20]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
@@ -106,7 +116,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,36,45,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,37,45,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[11,44,52,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,45,52,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",
