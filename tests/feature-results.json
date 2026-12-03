@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T21:24:06.221Z",
+  "fecha": "2026-12-03T21:25:51.346Z",
   "total": 158,
   "passed": 158,
   "casos": [
@@ -56,7 +56,7 @@
     {
       "name": "Grid distribuye el déficit de un item que abarca filas entre pistas auto",
       "ok": true,
-      "info": "[100,100,40,20]"
+      "info": "[100,100,40,20,100,20]"
     },
     {
       "name": "Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes",
@@ -106,7 +106,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,36,44,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,36,45,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,36,45,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,37,45,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",
