@@ -49,6 +49,40 @@ function acceptsUrlImage(value: string): boolean {
   return /^url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s()][^)]*)\s*\)$/is.test(value.trim());
 }
 
+function acceptsGridTemplateAreas(source: string): boolean {
+  const rows = splitWhitespaceTopLevel(source.trim());
+  if (rows.length === 1 && rows[0].toLowerCase() === 'none') return true;
+  if (!rows.length || rows.some(row => !acceptsCssString(row))) return false;
+  const grid = rows.map(row => row.slice(1, -1).trim().split(/\s+/).filter(Boolean));
+  const width = grid[0]?.length ?? 0;
+  if (!width || grid.some(row => row.length !== width)) return false;
+  const areas = new Map<string, Array<[number, number]>>();
+  for (let r = 0; r < grid.length; r++) for (let c = 0; c < width; c++) {
+    const name = grid[r][c];
+    if (/^\.+$/.test(name)) continue;
+    if (!/^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(name) ||
+        /^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(name)) return false;
+    const cells = areas.get(name) ?? [];
+    cells.push([r, c]); areas.set(name, cells);
+  }
+  for (const cells of areas.values()) {
+    const rowsForArea = cells.map(cell => cell[0]), colsForArea = cells.map(cell => cell[1]);
+    const height = Math.max(...rowsForArea) - Math.min(...rowsForArea) + 1;
+    const areaWidth = Math.max(...colsForArea) - Math.min(...colsForArea) + 1;
+    if (height * areaWidth !== cells.length) return false;
+  }
+  return true;
+}
+
+function acceptsGridArea(source: string): boolean {
+  const parts = source.split('/').map(part => part.trim());
+  if (parts.length === 1 && /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(parts[0])) return true;
+  if (parts.length > 4) return false;
+  return parts.every(part => part === 'auto' || /^-?\d+$/.test(part) && Number(part) !== 0 ||
+    /^span(?:\s+(?:\d+\s+)?[-_a-zA-Z][-_a-zA-Z0-9]*)?$/.test(part) ||
+    /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(part));
+}
+
 function hostAcceptsDeclaration(property: string, value: string): boolean {
   try {
     return typeof globalThis.CSS?.supports === 'function' && globalThis.CSS.supports(property, value);
@@ -261,6 +295,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return types.length <= 1 && positions.length <= 1 && imageTokens.length <= 1 &&
         types.length + positions.length + imageTokens.length === tokens.length;
     }
+    case 'grid-template-areas': return acceptsGridTemplateAreas(rawValue);
+    case 'grid-area': return acceptsGridArea(rawValue);
     case 'display': return displayValues.has(value);
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);

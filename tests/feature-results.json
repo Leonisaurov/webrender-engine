@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T10:05:14.345Z",
-  "total": 132,
-  "passed": 132,
+  "fecha": "2026-12-03T10:20:50.526Z",
+  "total": 133,
+  "passed": 133,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -9,9 +9,14 @@
       "info": "[true,false,true,true,false,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]"
     },
     {
+      "name": "Grid ubica áreas nombradas y resuelve líneas name-start/name-end",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,false,false,true]\",\"areas\":[{\"x\":0,\"y\":0,\"width\":400,\"height\":30},{\"x\":0,\"y\":30,\"width\":100,\"height\":50},{\"x\":100,\"y\":30,\"width\":300,\"height\":50}],\"template\":\"\\\"head head head\\\" \\\"nav main main\\\"\"}"
+    },
+    {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":238,\"unsupported\":[]}"
+      "info": "{\"count\":239,\"unsupported\":[]}"
     },
     {
       "name": "outline se pinta fuera de overflow con ancho, offset y valores CSS válidos",
@@ -371,17 +376,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[238,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[239,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[238,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[239,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[238,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[239,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",

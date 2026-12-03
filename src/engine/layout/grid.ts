@@ -4,6 +4,7 @@
 
 import { Element, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
+import { splitWhitespaceTopLevel } from '../css/values';
 import { Box } from './box';
 import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
 
@@ -21,6 +22,56 @@ interface PlacedItem {
   rowStart: number; colStart: number; // 1-based
   rowSpan: number; colSpan: number;
   margins: { top: number; right: number; bottom: number; left: number };
+}
+
+interface NamedGridArea { rowStart: number; rowEnd: number; colStart: number; colEnd: number }
+interface GridAreaTemplate { rows: number; columns: number; areas: Map<string, NamedGridArea> }
+
+function validGridAreaName(name: string): boolean {
+  return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(name) &&
+    !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(name);
+}
+
+function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
+  if (!source || source.trim().toLowerCase() === 'none') return null;
+  const rowTokens = splitWhitespaceTopLevel(source.trim());
+  if (!rowTokens.length) return null;
+  const rows: string[][] = [];
+  for (const token of rowTokens) {
+    if (!/^(["']).*\1$/s.test(token)) return null;
+    const cells = token.slice(1, -1).trim().split(/\s+/).filter(Boolean);
+    if (!cells.length) return null;
+    rows.push(cells);
+  }
+  const columns = rows[0].length;
+  if (rows.some(row => row.length !== columns)) return null;
+  const cellsByName = new Map<string, Array<[number, number]>>();
+  for (let row = 0; row < rows.length; row++) for (let column = 0; column < columns; column++) {
+    const name = rows[row][column];
+    if (/^\.+$/.test(name)) continue;
+    if (!validGridAreaName(name)) return null;
+    const cells = cellsByName.get(name) ?? [];
+    cells.push([row, column]); cellsByName.set(name, cells);
+  }
+  const areas = new Map<string, NamedGridArea>();
+  for (const [name, cells] of cellsByName) {
+    const rowStart = Math.min(...cells.map(cell => cell[0]));
+    const rowEnd = Math.max(...cells.map(cell => cell[0])) + 1;
+    const colStart = Math.min(...cells.map(cell => cell[1]));
+    const colEnd = Math.max(...cells.map(cell => cell[1])) + 1;
+    if ((rowEnd - rowStart) * (colEnd - colStart) !== cells.length) return null;
+    areas.set(name, { rowStart: rowStart + 1, rowEnd: rowEnd + 1, colStart: colStart + 1, colEnd: colEnd + 1 });
+  }
+  return { rows: rows.length, columns, areas };
+}
+
+function namedGridArea(style: ComputedStyle, areas: Map<string, NamedGridArea>): NamedGridArea | null {
+  const values = [
+    style.get('grid-row-start'), style.get('grid-column-start'),
+    style.get('grid-row-end'), style.get('grid-column-end'),
+  ].map(value => value.trim());
+  if (!values[0] || values.some(value => value !== values[0])) return null;
+  return areas.get(values[0]) ?? null;
 }
 
 export function createGridLayout(engine: LayoutEngine) {
@@ -69,9 +120,13 @@ export function createGridLayout(engine: LayoutEngine) {
     const autoFlow = cs.get('grid-auto-flow').startsWith('column') ? 'column' : 'row';
 
     let colTracks = parseTrackList(colsTemplate, gridW, engine, cs);
+    let rowTracks = parseTrackList(rowsTemplate, undefined, engine, cs);
+    const areaTemplate = parseGridAreaTemplate(cs.get('grid-template-areas'));
+    const autoTrack: TrackDef = { min: 'auto', max: 'auto', isFr: false, frValue: 0 };
+    while (areaTemplate && colTracks.length < areaTemplate.columns) colTracks.push({ ...autoTrack });
+    while (areaTemplate && rowTracks.length < areaTemplate.rows) rowTracks.push({ ...autoTrack });
     // auto-fill / auto-fit necesitan el ancho disponible
     colTracks = resolveAutoTracks(colTracks, gridW, colGap, engine, cs);
-    const rowTracks = parseTrackList(rowsTemplate, undefined, engine, cs);
 
     // --- Items ---
     const items: PlacedItem[] = [];
@@ -136,15 +191,26 @@ export function createGridLayout(engine: LayoutEngine) {
     let maxRow = 1, maxCol = 1;
 
     for (const item of items) {
+      const area = areaTemplate ? namedGridArea(item.style, areaTemplate.areas) : null;
+      if (area) {
+        item.rowStart = area.rowStart;
+        item.rowSpan = area.rowEnd - area.rowStart;
+        item.colStart = area.colStart;
+        item.colSpan = area.colEnd - area.colStart;
+        occupy(item.rowStart, item.colStart, item.rowSpan, item.colSpan);
+        maxRow = Math.max(maxRow, item.rowStart + item.rowSpan - 1);
+        maxCol = Math.max(maxCol, item.colStart + item.colSpan - 1);
+        continue;
+      }
       // columnas explícitas
       const colStartRaw = item.style.get('grid-column-start');
       const colEndRaw = item.style.get('grid-column-end');
       const rowStartRaw = item.style.get('grid-row-start');
       const rowEndRaw = item.style.get('grid-row-end');
-      const colStart = parseLine(colStartRaw, numExplicitCols, 'start');
-      const colEnd = parseLine(colEndRaw, numExplicitCols, 'end');
-      const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start');
-      const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end');
+      const colStart = parseLine(colStartRaw, numExplicitCols, 'start', 'col', areaTemplate?.areas);
+      const colEnd = parseLine(colEndRaw, numExplicitCols, 'end', 'col', areaTemplate?.areas);
+      const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start', 'row', areaTemplate?.areas);
+      const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end', 'row', areaTemplate?.areas);
       // spans: 'span N' en start o end
       const spanOf = (raw: string | null): number | null => {
         const m = (raw ?? '').trim().toLowerCase().match(/^span\s+(\d+)$/);
@@ -638,10 +704,19 @@ function resolveTrackBasis(t: TrackDef | null, _fallback: any, engine: LayoutEng
 }
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */
-function parseLine(raw: string, count: number, kind: 'start' | 'end'): number | null {
-  const s = (raw ?? 'auto').trim().toLowerCase();
+function parseLine(raw: string, count: number, kind: 'start' | 'end', axis: 'row' | 'col', areas?: Map<string, NamedGridArea>): number | null {
+  const rawValue = (raw ?? 'auto').trim();
+  const s = rawValue.toLowerCase();
   void kind;
   if (s === 'auto' || s === '') return null;
+  const namedAreaLine = rawValue.match(/^(.+)-(start|end)$/i);
+  if (namedAreaLine) {
+    const area = areas?.get(namedAreaLine[1]);
+    const edge = namedAreaLine[2].toLowerCase();
+    if (area) return axis === 'row'
+      ? edge === 'start' ? area.rowStart : area.rowEnd
+      : edge === 'start' ? area.colStart : area.colEnd;
+  }
   const spanMatch = s.match(/^span\s+(\d+)$/);
   if (spanMatch) {
     // span se maneja en el llamador por defecto; aquí tratamos start=1 aprox

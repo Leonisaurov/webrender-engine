@@ -61,6 +61,55 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const support = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify([
+    CSS.supports('grid-template-areas', '"head head head" "nav main main"'),
+    CSS.supports('grid-template-areas', '"nav nav" "main main"'),
+    CSS.supports('grid-template-areas', '"nav main" "nav"'),
+    CSS.supports('grid-template-areas', '"auto ."'),
+    CSS.supports('grid-area', 'main')
+  ])`));
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const grid = d.createElement('div');
+    grid.className = 'named-grid-probe';
+    const header = d.createElement('div'); header.className = 'named-grid-header';
+    const nav = d.createElement('div'); nav.className = 'named-grid-nav';
+    const main = d.createElement('div'); main.className = 'named-grid-main';
+    header.textContent = 'header'; nav.textContent = 'nav'; main.textContent = 'main';
+    grid.appendChild(header); grid.appendChild(nav); grid.appendChild(main); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .named-grid-probe {
+        display: grid; margin-top: 100px; width: 400px; height: 80px;
+        grid-template-columns: 100px 2fr 1fr; grid-template-rows: 30px 50px;
+        grid-template-areas: "head head head" "nav main main"; gap: 0;
+      }
+      .named-grid-header { grid-area: head; }
+      .named-grid-nav { grid-row-start: nav-start; grid-column-start: nav-start; grid-row-end: nav-end; grid-column-end: nav-end; }
+      .named-grid-main { grid-area: main; }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const box = grid._primaryBox;
+    const rect = el => ({
+      x: Math.round((el._primaryBox.x - box.contentX) * 100) / 100,
+      y: Math.round((el._primaryBox.y - box.contentY) * 100) / 100,
+      width: Math.round(el._primaryBox.width * 100) / 100,
+      height: Math.round(el._primaryBox.height * 100) / 100,
+    });
+    const actual = { areas: [rect(header), rect(nav), rect(main)], template: grid._computedStyle.get('grid-template-areas') };
+    grid.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('Grid ubica áreas nombradas y resuelve líneas name-start/name-end',
+    support === '[true,true,false,false,true]' && JSON.stringify(result.areas) ===
+      '[{"x":0,"y":0,"width":400,"height":30},{"x":0,"y":30,"width":100,"height":50},{"x":100,"y":30,"width":300,"height":50}]',
+    JSON.stringify({ support, ...result }));
+}
+
+{
   const result = JSON.parse(await page.evaluate(() =>
     window.__ENGINE__.scriptRuntime.evalScript(`
       (() => {

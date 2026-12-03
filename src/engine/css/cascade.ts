@@ -90,7 +90,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',
-  'grid-template-columns': 'none', 'grid-template-rows': 'none',
+  'grid-template-columns': 'none', 'grid-template-rows': 'none', 'grid-template-areas': 'none',
   'grid-auto-rows': 'auto', 'grid-auto-columns': 'auto',
   'grid-auto-flow': 'row', 'grid-row-start': 'auto', 'grid-row-end': 'auto',
   'grid-column-start': 'auto', 'grid-column-end': 'auto',
@@ -514,6 +514,10 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     }
     case 'grid-area': {
       // <row-start> / <col-start> / <row-end> / <col-end>
+      if (!s.includes('/') && /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(s)) {
+        out.push(['grid-row-start', s], ['grid-column-start', s], ['grid-row-end', s], ['grid-column-end', s]);
+        break;
+      }
       const parts = s.split('/').map(p => p.trim());
       out.push(['grid-row-start', parts[0] ?? 'auto']);
       out.push(['grid-column-start', parts[1] ?? 'auto']);
