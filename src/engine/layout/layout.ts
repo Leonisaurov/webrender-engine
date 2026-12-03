@@ -184,6 +184,23 @@ function markerTextForElement(el: Element, style: ComputedStyle): string {
   return formatListMarker(listType, listItemCounter(el, el.parentElement));
 }
 
+function cssUrlArgument(value: string): string | null {
+  const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
+function markerImageForElement(el: Element, style: ComputedStyle): { url: string; width: number; height: number } | null {
+  const markerContent = ((el as any)._pseudoMarkerStyle as ComputedStyle | undefined)?.get('content')?.trim() ?? 'normal';
+  if (markerContent !== 'normal' && markerContent !== '') return null;
+  const url = cssUrlArgument(style.get('list-style-image'));
+  if (!url) return null;
+  const image = (el as any)._listStyleImage as HTMLImageElement | null | undefined;
+  if (image?.naturalWidth && image.naturalHeight) {
+    return { url, width: image.naturalWidth, height: image.naturalHeight };
+  }
+  return { url, width: style.fontSizePx, height: style.fontSizePx };
+}
+
 function parseAspectRatio(raw: string): number | null {
   const parts = splitWhitespaceTopLevel(raw.trim());
   if (!parts.length || parts.some(part => part.toLowerCase() === 'auto') &&
@@ -1447,12 +1464,16 @@ export class LayoutEngine {
     const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
     const strutStyle = this.fontStyleOf(cs);
     const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
+    const insideMarkerImage = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
+      ? markerImageForElement(containerEl, cs)
+      : null;
     const insideMarker = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
       ? markerTextForElement(containerEl, cs)
       : '';
     const markerStyle = (containerEl as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const markerFontStyle = markerStyle ? this.fontStyleOf(markerStyle) : strutStyle;
-    const insideMarkerAdvance = insideMarker ? measureText(insideMarker, markerFontStyle) + 4 : 0;
+    const insideMarkerAdvance = insideMarkerImage ? insideMarkerImage.width + 4
+      : insideMarker ? measureText(insideMarker, markerFontStyle) + 4 : 0;
     const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
     const lineRegion = insideMarkerAdvance > 0
       ? (index: number, yOffset: number) => {
@@ -1813,16 +1834,21 @@ export class LayoutEngine {
   private layoutListItem(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = this.layoutBlock(el, cs, cb, absX, absY);
     const markerText = markerTextForElement(el, cs);
-    if (!markerText) return box;
+    const markerImage = markerImageForElement(el, cs);
+    if (!markerText && !markerImage) return box;
     const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const font = this.fontStyleOf(markerStyle ?? cs);
-    const markerWidth = measureText(markerText, font);
+    const markerWidth = markerImage?.width ?? measureText(markerText, font);
+    const markerHeight = markerImage?.height ?? 0;
     const firstLine = box.lineInfos[0];
     const markerX = cs.get('list-style-position') === 'inside'
       ? cs.get('direction') === 'rtl' ? box.contentX + box.contentW - markerWidth : box.contentX
       : box.contentX - markerWidth - Math.max(8, (box.paddingLeft > 0 ? 0 : 8));
     const markerY = firstLine ? firstLine.baseline : box.contentY + cs.fontSizePx * 0.8;
-    box.listMarker = { type: cs.get('list-style-type'), text: markerText, x: markerX, y: markerY, width: markerWidth };
+    box.listMarker = {
+      type: cs.get('list-style-type'), text: markerText, x: markerX, y: markerY,
+      width: markerWidth, height: markerHeight, imageUrl: markerImage?.url ?? null,
+    };
     return box;
   }
 
@@ -2472,7 +2498,7 @@ export class LayoutEngine {
     'text-transform', 'text-decoration-line', 'text-decoration-color', 'text-shadow',
     'text-indent', 'white-space', 'word-break', 'overflow-wrap', 'word-wrap',
     'direction', 'visibility', 'cursor', 'quotes', 'list-style-type',
-    'list-style-position', 'orphans', 'widows',
+    'list-style-position', 'list-style-image', 'orphans', 'widows',
   ]);
 
   isFlexContainerStyle(style: ComputedStyle): boolean {

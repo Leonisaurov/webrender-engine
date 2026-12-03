@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T09:48:03.842Z",
-  "total": 130,
-  "passed": 130,
+  "fecha": "2026-12-03T09:57:50.231Z",
+  "total": 131,
+  "passed": 131,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -11,7 +11,7 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":237,\"unsupported\":[]}"
+      "info": "{\"count\":238,\"unsupported\":[]}"
     },
     {
       "name": "outline se pinta fuera de overflow con ancho, offset y valores CSS válidos",
@@ -239,6 +239,11 @@
       "info": "{\"counter\":\"III. \",\"hidden\":true}"
     },
     {
+      "name": "list-style-image carga y pinta imágenes con el shorthand y marcador inside",
+      "ok": true,
+      "info": "{\"shorthand\":[\"url(\\\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%228%22 height=%228%22%3E%3Crect width=%228%22 height=%228%22 fill=%22red%22/%3E%3C/svg%3E\\\")\",\"inside\",\"none\"],\"marker\":{\"imageUrl\":\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%228%22 height=%228%22%3E%3Crect width=%228%22 height=%228%22 fill=%22red%22/%3E%3C/svg%3E\",\"width\":8,\"height\":8,\"text\":\"\"},\"pixel\":[255,0,0,255],\"supports\":[true,true,false]}"
+    },
+    {
       "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",
       "ok": true,
       "info": "{\"scoped\":[\"scope-empty\",\"scope-space\"],\"rootScope\":true,\"empty\":true,\"spaces\":false}"
@@ -361,17 +366,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[237,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[238,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[237,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[238,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[237,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[238,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",

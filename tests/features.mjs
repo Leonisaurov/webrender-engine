@@ -1814,6 +1814,50 @@ const check = (name, ok, info = '') => {
     result.counter === 'III. ' && result.hidden, JSON.stringify(result));
 }
 
+{
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const url = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%228%22 height=%228%22%3E%3Crect width=%228%22 height=%228%22 fill=%22red%22/%3E%3C/svg%3E';
+    const list = d.createElement('ul');
+    list.style.cssText = 'position:fixed;left:180px;top:80px;width:180px;font:16px Arial';
+    const item = d.createElement('li');
+    item.className = 'marker-image-probe';
+    item.textContent = 'image marker';
+    list.appendChild(item); d.body.appendChild(list);
+    const sheet = window.__auroraParseCSS(`.marker-image-probe { list-style: url("${url}") inside none; }`);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    await engine.resources.loadImage(engine.resources.resolveUrl(url, engine.baseUrl || '/'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    engine.layoutDocument(); engine.paint();
+    const marker = item._primaryBox.listMarker;
+    const dpr = engine.dpr ?? 1;
+    const px = Math.floor((marker.x + marker.width / 2) * dpr);
+    const py = Math.floor((marker.y - marker.height * 0.8 + marker.height / 2) * dpr);
+    const pixel = Array.from(engine.ctx2d.getImageData(px, py, 1, 1).data);
+    const actual = {
+      shorthand: [item._computedStyle.get('list-style-image'), item._computedStyle.get('list-style-position'), item._computedStyle.get('list-style-type')],
+      marker: { imageUrl: marker.imageUrl, width: marker.width, height: marker.height, text: marker.text },
+      pixel,
+      supports: [
+        engine.scriptRuntime.evalScript("CSS.supports('list-style-image', 'url(marker.png)')"),
+        engine.scriptRuntime.evalScript("CSS.supports('list-style', 'url(marker.png) inside none')"),
+        engine.scriptRuntime.evalScript("CSS.supports('list-style-image', 'linear-gradient(red, blue)')"),
+      ],
+    };
+    list.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('list-style-image carga y pinta imágenes con el shorthand y marcador inside',
+    result.shorthand[1] === 'inside' && result.shorthand[2] === 'none' &&
+      result.marker.width === 8 && result.marker.height === 8 && !!result.marker.imageUrl &&
+      result.pixel[0] > 200 && result.pixel[1] < 80 && result.supports.join('/') === 'true/true/false',
+    JSON.stringify(result));
+}
+
 // --- Selectores -----------------------------------------------------------
 {
   const r = await page.evaluate(() => {

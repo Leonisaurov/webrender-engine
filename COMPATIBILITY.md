@@ -74,7 +74,8 @@ marcas de lista · ❌ ::selection ::backdrop ·
 tipo Chrome) · ✅ Variables CSS con cascada, `var()` (incl. dentro de calc()) y registros `@property` tipados · ✅ Shorthand `background` multicapa
 con gradientes anidados (rgba/calc dentro del gradiente, paréntesis balanceados) con var() y fallback · ✅ Shorthands: all, margin,
 padding, inset, border*, radius, overflow, gap, flex, flex-flow, place-*,
-text-decoration, font, background, transition, animation, outline, list-style,
+text-decoration, font, background, transition, animation, outline, list-style
+(type/image/position),
 grid-area/row/column, margin/padding/inset-block/inline, border-block/inline
 (incl. start/end, width/style/color) · ✅ Los lados lógicos se resuelven a
 los físicos en escritura horizontal y respetan `direction`; escritura vertical
@@ -176,7 +177,8 @@ usan nearest-neighbor, mientras `auto`/`smooth`/`high-quality` comparten el
 suavizado de Canvas ·
 Scrollbars de contenedores · ✅ Marcas
 de lista (viñetas, decimal con cero inicial, romano, alfabético latino/griego,
-cadenas personalizadas y `list-style-position` inside/outside); `<ol start>`,
+cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
+`list-style-position` inside/outside); `<ol start>`,
 `reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados ·
 🟡 box-shadow inset · 🟡 mix-blend-mode · ✅ mask-image con gradientes linear,
 radial y conic · ❌ máscaras URL/SVG · 🟡 clip-path (inset, circle, ellipse y

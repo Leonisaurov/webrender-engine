@@ -98,7 +98,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'object-fit': 'fill', 'object-position': '50% 50%',
   'accent-color': 'auto',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
-  'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside',
+  'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none',
   'border-collapse': 'separate', 'border-spacing': '2px',
   'box-shadow': 'none', 'text-shadow': 'none',
   'transition-property': 'all', 'transition-duration': '0s', 'transition-timing-function': 'ease', 'transition-delay': '0s',
@@ -123,7 +123,7 @@ const INHERITED = new Set([
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
   'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
   'text-wrap-mode', 'text-wrap-style',
-  'visibility', 'pointer-events', 'list-style-type', 'list-style-position',
+  'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells',
   'user-select', 'text-align-last', 'table-layout', 'accent-color',
   'image-rendering',
@@ -466,13 +466,14 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     }
     case 'list-style': {
       const toks = splitWhitespaceTopLevel(s);
-      let type = 'disc', position = 'outside';
+      let type = 'disc', position = 'outside', image = 'none';
       for (const t of toks) {
         if (/^(none|disc|circle|square|decimal|decimal-leading-zero|lower-roman|upper-roman|lower-alpha|upper-alpha|lower-latin|upper-latin|lower-greek|disclosure-open|disclosure-closed)$/i.test(t)) type = t.toLowerCase();
         else if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(t)) type = t;
         else if (/^(inside|outside)$/i.test(t)) position = t.toLowerCase();
+        else if (/^url\([\s\S]*\)$/i.test(t)) image = t;
       }
-      out.push(['list-style-type', type], ['list-style-position', position]);
+      out.push(['list-style-type', type], ['list-style-position', position], ['list-style-image', image]);
       break;
     }
     case 'margin-inline': {
@@ -645,7 +646,7 @@ function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): 
     transition: ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay'],
     animation: ['animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode'],
     outline: ['outline-style', 'outline-width', 'outline-color'],
-    'list-style': ['list-style-type', 'list-style-position'],
+    'list-style': ['list-style-type', 'list-style-position', 'list-style-image'],
     'grid-area': ['grid-row-start', 'grid-column-start', 'grid-row-end', 'grid-column-end'],
     'grid-row': ['grid-row-start', 'grid-row-end'],
     'grid-column': ['grid-column-start', 'grid-column-end'],

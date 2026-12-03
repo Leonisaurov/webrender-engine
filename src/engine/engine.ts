@@ -23,6 +23,11 @@ import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 
+function cssUrlArgument(value: string): string | null {
+  const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
 function splitContainerOperator(source: string, operator: 'and' | 'or'): string[] | null {
   const parts: string[] = [];
   let depth = 0, start = 0, quote = '';
@@ -720,6 +725,22 @@ export class RenderEngine {
       ? this.styleEngine.computePseudoStyle(el, parentCs, 'marker')
       : null;
     (el as any)._pseudoMarkerStyle = markerStyle ?? undefined;
+    const markerContent = markerStyle?.get('content')?.trim() ?? 'normal';
+    const markerImageUrl = parentCs.display === 'list-item' && (markerContent === 'normal' || markerContent === '')
+      ? cssUrlArgument(parentCs.get('list-style-image'))
+      : null;
+    const resolvedMarkerImage = markerImageUrl ? this.resources.resolveUrl(markerImageUrl, this.baseUrl || '/') : null;
+    if ((el as any)._listStyleImageRequestUrl !== resolvedMarkerImage) {
+      (el as any)._listStyleImageRequestUrl = resolvedMarkerImage;
+      (el as any)._listStyleImage = null;
+      if (resolvedMarkerImage) {
+        this.resources.loadImage(resolvedMarkerImage).then(image => {
+          if ((el as any)._listStyleImageRequestUrl === resolvedMarkerImage) {
+            (el as any)._listStyleImage = image;
+          }
+        });
+      }
+    }
     const firstLetterStyle = this.pseudoPossible(el, 'first-letter')
       ? this.styleEngine.computePseudoStyle(el, parentCs, 'first-letter')
       : null;

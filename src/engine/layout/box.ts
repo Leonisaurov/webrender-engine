@@ -108,7 +108,7 @@ export class Box {
   inlineBaselineNeedsMeasuredStrut = false;
   sticky: StickyInfo | null = null;
   staticPos = { x: 0, y: 0 };
-  listMarker: { type: string; text: string; x: number; y: number; width: number } | null = null;
+  listMarker: { type: string; text: string; x: number; y: number; width: number; height: number; imageUrl: string | null } | null = null;
   isAnonymous = false;
   pseudoTag: string | null = null;
   contentElement: Element | null = null; // elemento con contenido (para pseudo)
