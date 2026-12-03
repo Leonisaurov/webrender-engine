@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T21:51:06.918Z",
-  "total": 165,
-  "passed": 165,
+  "fecha": "2026-12-03T21:57:23.783Z",
+  "total": 167,
+  "passed": 167,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -62,6 +62,16 @@
       "name": "Grid dense vuelve a buscar huecos anteriores que el flujo normal deja vacíos",
       "ok": true,
       "info": "[20,0]"
+    },
+    {
+      "name": "Grid resta márgenes una vez y resuelve porcentajes contra el área completa de la celda",
+      "ok": true,
+      "info": "[[10,70],[110,50]]"
+    },
+    {
+      "name": "Grid stretch ajusta padding y borde según box-sizing y conserva los márgenes",
+      "ok": true,
+      "info": "[[3,40],[53,40]]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
@@ -141,7 +151,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[11,43,50,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,44,51,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,41,49,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,43,50,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

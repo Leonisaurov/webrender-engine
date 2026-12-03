@@ -660,10 +660,11 @@ export function createGridLayout(engine: LayoutEngine) {
         cellW += colSizes[c0 + j] + (j > 0 ? columnGaps[c0 + j - 1] ?? 0 : 0);
       }
       let cellX = cellOffsetsX[c0] ?? 0;
-      const itemOuterW = Math.max(0, cellW - item.margins.left - item.margins.right);
+      // Pass the full grid area as the containing-block width. layoutBlock
+      // applies item margins itself for auto and percentage sizing.
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const probe = engine.layoutElement(item.element, item.style, {
-        width: itemOuterW, height: null, x: 0, y: 0, box: null, isInitial: false,
+        width: cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
         subgridColumns: itemSubgridColumns,
       }, 0, 0, { isFormattingContextRoot: true });
       item.box = probe;
@@ -763,16 +764,22 @@ export function createGridLayout(engine: LayoutEngine) {
         item.style.get('grid-template-rows').trim().toLowerCase().startsWith('subgrid');
       const shouldStretch = (aAlignPre === 'stretch' || aAlignPre === 'normal') && cellH > item.box!.marginBoxH + 1;
       if (needsSubgridRelayout || shouldStretch) {
-        const hAvail = Math.max(0, cellH - item.margins.top - item.margins.bottom);
+        const stretchBorderBoxHeight = Math.max(0, cellH - item.margins.top - item.margins.bottom);
+        const padding = engine.resolveSideLengths(item.style, 'padding', cell.w);
+        const borders = engine.readBorders(item.style, cell.w);
+        const borderHeight = borders[0].width + borders[2].width;
+        const borderBoxHeight = item.style.boxSizing === 'border-box';
+        const stretchHeight = borderBoxHeight ? stretchBorderBoxHeight : Math.max(0,
+          stretchBorderBoxHeight - padding[0] - padding[2] - borderHeight);
         const longhands = new Map(item.style.longhands);
-        if (shouldStretch) longhands.set('height', `${hAvail}px`);
+        if (shouldStretch) longhands.set('height', `${stretchHeight}px`);
         const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
         st2.rootFontSizeRef = item.style.rootFontSizeRef;
         const reprobe = engine.layoutElement(item.element, st2, {
-          width: Math.max(0, cell.w - item.margins.left - item.margins.right),
-          height: hAvail, x: 0, y: 0, box: null, isInitial: false,
+          width: Math.max(0, cell.w),
+          height: shouldStretch ? stretchBorderBoxHeight : cellH, x: 0, y: 0, box: null, isInitial: false,
           subgridColumns: itemSubgridColumns,
           subgridRows: itemSubgridRows,
         }, 0, 0, { isFormattingContextRoot: true });

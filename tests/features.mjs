@@ -472,6 +472,61 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-margin-sizing';
+    const automatic = d.createElement('div'); automatic.className = 'grid-margin-sizing-auto';
+    const percentage = d.createElement('div'); percentage.className = 'grid-margin-sizing-percent';
+    grid.append(automatic, percentage); d.body.append(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-margin-sizing { display:grid; width:200px; height:20px; margin:0;
+        grid-template-columns:100px 100px; grid-template-rows:20px; justify-content:start; align-content:start; }
+      .grid-margin-sizing-auto, .grid-margin-sizing-percent { height:10px; margin:0 20px 0 10px; }
+      .grid-margin-sizing-percent { grid-column:2; width:50%; justify-self:start; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.x - grid._primaryBox.contentX),
+      Math.round(item._primaryBox.width),
+    ];
+    const result = [rect(automatic), rect(percentage)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid resta márgenes una vez y resuelve porcentajes contra el área completa de la celda',
+    JSON.stringify(result) === '[[10,70],[110,50]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-stretch-box-sizing';
+    const contentBox = d.createElement('div'); contentBox.className = 'grid-stretch-box-sizing-content';
+    const borderBox = d.createElement('div'); borderBox.className = 'grid-stretch-box-sizing-border';
+    grid.append(contentBox, borderBox); d.body.append(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-stretch-box-sizing { display:grid; width:100px; height:100px; margin:0;
+        grid-template-columns:100px; grid-template-rows:50px 50px; justify-content:start; align-content:start; }
+      .grid-stretch-box-sizing-content, .grid-stretch-box-sizing-border { width:10px; margin:3px 0 7px;
+        padding:5px; border:2px solid red; align-self:stretch; }
+      .grid-stretch-box-sizing-border { grid-row:2; box-sizing:border-box; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round(item._primaryBox.y - grid._primaryBox.contentY),
+      Math.round(item._primaryBox.height),
+    ];
+    const result = [rect(contentBox), rect(borderBox)];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid stretch ajusta padding y borde según box-sizing y conserva los márgenes',
+    JSON.stringify(result) === '[[3,40],[53,40]]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';
