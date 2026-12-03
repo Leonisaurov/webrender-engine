@@ -435,6 +435,43 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const makeGrid = (className, autoFlow) => {
+      const grid = d.createElement('div'); grid.className = className;
+      const spanning = [0, 1].map(index => {
+        const item = d.createElement('div'); item.className = `${className}-span-${index}`; grid.append(item); return item;
+      });
+      const trailing = d.createElement('div'); trailing.className = `${className}-trailing`; grid.append(trailing);
+      d.body.append(grid);
+      return { grid, spanning, trailing, autoFlow };
+    };
+    const normal = makeGrid('grid-dense-normal', 'row');
+    const dense = makeGrid('grid-dense-dense', 'row dense');
+    const sheet = window.__auroraParseCSS(`
+      .grid-dense-normal, .grid-dense-dense { display:grid; width:150px; height:40px; margin:0;
+        grid-template-columns:50px 50px 50px; grid-template-rows:20px 20px;
+        grid-auto-flow:row; grid-auto-rows:20px; justify-content:start; align-content:start; }
+      .grid-dense-dense { grid-auto-flow:row dense; }
+      .grid-dense-normal-span-0, .grid-dense-normal-span-1,
+      .grid-dense-dense-span-0, .grid-dense-dense-span-1 { grid-column:span 2; }
+      .grid-dense-normal-span-0, .grid-dense-normal-span-1, .grid-dense-normal-trailing,
+      .grid-dense-dense-span-0, .grid-dense-dense-span-1, .grid-dense-dense-trailing {
+        width:10px; height:10px; margin:0; justify-self:start; align-self:start;
+      }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const top = (item, grid) => Math.round(item._primaryBox.y - grid._primaryBox.contentY);
+    const result = [top(normal.trailing, normal.grid), top(dense.trailing, dense.grid)];
+    normal.grid.remove(); dense.grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid dense vuelve a buscar huecos anteriores que el flujo normal deja vacíos',
+    JSON.stringify(result) === '[20,0]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
     const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
     const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';

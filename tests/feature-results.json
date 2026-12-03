@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T21:49:10.584Z",
-  "total": 164,
-  "passed": 164,
+  "fecha": "2026-12-03T21:51:06.918Z",
+  "total": 165,
+  "passed": 165,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -57,6 +57,11 @@
       "name": "Grid column-flow reserva filas definidas y respeta el orden en columnas automáticas",
       "ok": true,
       "info": "[[[0,20],[0,0]],[[0,0],[0,20]]]"
+    },
+    {
+      "name": "Grid dense vuelve a buscar huecos anteriores que el flujo normal deja vacíos",
+      "ok": true,
+      "info": "[20,0]"
     },
     {
       "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
