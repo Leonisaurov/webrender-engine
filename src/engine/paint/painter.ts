@@ -166,6 +166,7 @@ function normalizedGradientStops(stops: GradientStop[], lineLength: number, styl
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private imageResolver: (url: string) => HTMLImageElement | null;
+  private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
@@ -177,6 +178,7 @@ export class PaintEngine {
   /** Scratch surface de captura reutilizada para `backdrop-filter: blur()`. */
   private backdropSource: HTMLCanvasElement | null = null;
   private backdropLayerCache = new WeakMap<Box, { key: string; canvas: HTMLCanvasElement }>();
+  private dialogBackdropBoxes = new WeakMap<Element, Box>();
   /** caché de sombras exteriores (offscreen) — key uid|w|h|shadows|ver */
   private shadowCache = new Map<string, HTMLCanvasElement>();
   /**
@@ -272,6 +274,7 @@ export class PaintEngine {
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
       this.paintStackingContext(fb, paintCtx, false);
     }
+    this.paintModalTopLayer(root, paintCtx);
 
     // Highlight de devtools
     if (opts.highlightElement) {
@@ -333,6 +336,7 @@ export class PaintEngine {
 
   /** Pinta un stacking context completo (fases CSS simplificadas). */
   paintStackingContext(box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied = false) {
+    if (!this.paintingTopLayerDialog && box.element.tagName === 'dialog' && box.element._state.modal) return;
     const maskRaw = box.style.get('mask-image') ?? box.style.get('-webkit-mask-image') ?? 'none';
     if (!maskAlreadyApplied && maskRaw && maskRaw !== 'none') {
       const mask = parseGradient(maskRaw);
@@ -506,6 +510,65 @@ export class PaintEngine {
 
     ctx.restore();
     if (filterFrame) pctx.filterFrames.pop();
+  }
+
+  private paintDialogBackdrop(dialogBox: Box, pctx: PaintCtx) {
+    const dialog = dialogBox.element;
+    if (dialog.tagName !== 'dialog' || !dialog._state.modal) return;
+    const style = (dialog as any)._pseudoBackdropStyle as ComputedStyle | undefined;
+    if (!style) return;
+    let backdrop = this.dialogBackdropBoxes.get(dialog);
+    if (!backdrop) {
+      backdrop = new Box(dialog, style);
+      this.dialogBackdropBoxes.set(dialog, backdrop);
+    }
+    backdrop.style = style;
+    backdrop.positioned = 'fixed';
+    backdrop.x = 0;
+    backdrop.y = 0;
+    backdrop.width = pctx.opts.viewportWidth;
+    backdrop.height = pctx.opts.viewportHeight;
+    backdrop.contentW = backdrop.width;
+    backdrop.contentH = backdrop.height;
+    backdrop.paddingTop = backdrop.paddingRight = backdrop.paddingBottom = backdrop.paddingLeft = 0;
+    backdrop.borders = [0, 0, 0, 0].map(() => ({ width: 0, style: 'none', color: style.color })) as Box['borders'];
+    backdrop.borderRadius = [[0, 0], [0, 0], [0, 0], [0, 0]];
+    const ctx = pctx.ctx;
+    ctx.save();
+    ctx.globalAlpha *= style.opacity;
+    this.paintBackgroundAndBorders(backdrop, pctx);
+    ctx.restore();
+  }
+
+  private paintModalTopLayer(root: Box, pctx: PaintCtx) {
+    const topmost: { box: Box | null } = { box: null };
+    const visit = (box: Box) => {
+      if (box.element.tagName === 'dialog' && box.element._state.modal &&
+          (!topmost.box || (box.element._state.modalOrder ?? 0) > (topmost.box.element._state.modalOrder ?? 0))) {
+        topmost.box = box;
+      }
+      for (const child of box.children) visit(child);
+    };
+    visit(root);
+    for (const box of (root as any)._rootAbsoluteBoxes ?? []) visit(box);
+    const dialogBox = topmost.box;
+    if (!dialogBox) return;
+    this.paintDialogBackdrop(dialogBox, pctx);
+    const ctx = pctx.ctx;
+    ctx.save();
+    if (dialogBox.style.position === 'static') {
+      ctx.translate((pctx.opts.viewportWidth - dialogBox.width) / 2 - dialogBox.x,
+        (pctx.opts.viewportHeight - dialogBox.height) / 2 - dialogBox.y);
+    } else if (dialogBox.style.position !== 'fixed') {
+      ctx.translate(-pctx.opts.scrollX, -pctx.opts.scrollY);
+    }
+    this.paintingTopLayerDialog = true;
+    try {
+      this.paintStackingContext(dialogBox, pctx, false);
+    } finally {
+      this.paintingTopLayerDialog = false;
+      ctx.restore();
+    }
   }
 
   private paintOutline(box: Box, pctx: PaintCtx) {

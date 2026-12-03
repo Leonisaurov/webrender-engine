@@ -755,6 +755,10 @@ export class RenderEngine {
       ? this.styleEngine.computePseudoStyle(el, parentCs, 'selection')
       : null;
     (el as any)._pseudoSelectionStyle = selectionStyle ?? undefined;
+    const backdropStyle = el.tagName === 'dialog' && el._state.modal && this.pseudoPossible(el, 'backdrop')
+      ? this.styleEngine.computePseudoStyle(el, parentCs, 'backdrop')
+      : null;
+    (el as any)._pseudoBackdropStyle = backdropStyle ?? undefined;
   }
 
   /**
@@ -763,9 +767,9 @@ export class RenderEngine {
    * para TODOS los elementos (~170 ms de 755 ms de recascada). Se cachea por
    * combinación de id+clases+tipo, que es lo que decide el prefiltro.
    */
-  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean; placeholder: boolean; selection: boolean }>();
+  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean; placeholder: boolean; selection: boolean; backdrop: boolean }>();
 
-  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection'): boolean {
+  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
     // La clave incluye la clase del PADRE: `.check-list li::before` depende del
     // ancestro, así que dos <li> con la misma clase pueden diferir.
     const cls = el.tagName + '|' + el.id + '|' + el.className;
@@ -774,7 +778,7 @@ export class RenderEngine {
     if (hit && hit.cls === cls && hit.parent === parentCls) {
       return kind === 'before' ? hit.before : kind === 'after' ? hit.after
         : kind === 'marker' ? hit.marker : kind === 'placeholder' ? hit.placeholder
-          : kind === 'selection' ? hit.selection : hit.firstLetter;
+          : kind === 'selection' ? hit.selection : kind === 'backdrop' ? hit.backdrop : hit.firstLetter;
     }
     const next = {
       cls, parent: parentCls,
@@ -784,11 +788,12 @@ export class RenderEngine {
       marker: this.styleEngine.hasPseudoRules(el, 'marker'),
       placeholder: this.styleEngine.hasPseudoRules(el, 'placeholder'),
       selection: this.styleEngine.hasPseudoRules(el, 'selection'),
+      backdrop: this.styleEngine.hasPseudoRules(el, 'backdrop'),
     };
     this.pseudoHints.set(el, next);
     return kind === 'before' ? next.before : kind === 'after' ? next.after
       : kind === 'marker' ? next.marker : kind === 'placeholder' ? next.placeholder
-        : kind === 'selection' ? next.selection : next.firstLetter;
+        : kind === 'selection' ? next.selection : kind === 'backdrop' ? next.backdrop : next.firstLetter;
   }
 
   private extractPseudoContent(content: string, el: Element): string {

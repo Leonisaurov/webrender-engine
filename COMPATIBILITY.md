@@ -39,7 +39,7 @@ se pinta el resaltado nativo de selección ·
 caracteres e hijos; `subtree`, `attributeFilter`, oldValue, `disconnect()` y
 `takeRecords()` probados; faltan detalles avanzados de adopción y namespaces ·
 🟡 `<dialog>`: show/showModal/close/returnValue, apertura
-visual, `:modal` y cancelación con Escape; sin top layer, `::backdrop`, bloqueo
+visual, `:modal`, `::backdrop` con fondos y filtros, y cancelación con Escape; sin top layer, bloqueo
 ni restauración de foco · ✅ `TreeWalker`/`NodeIterator` y `NodeFilter`:
 máscaras, filtro, recorrido en ambos sentidos y nodo raíz de `NodeIterator`; 🟡
 no se reajusta el puntero de
@@ -67,7 +67,8 @@ propiedades tipográficas de texto a placeholders de input/textarea ·
 🟡 ::first-letter (solo en cascada simple) · 🟡 `::marker` aplica cadenas,
 `attr()` y `counter(list-item)` con estilos integrados, color y tipografía a las
 marcas de lista · 🟡 `::selection` pinta rangos `Selection` con color y fondo;
-el resaltado nativo por interacción de ratón/teclado aún no existe · ❌ ::backdrop ·
+el resaltado nativo por interacción de ratón/teclado aún no existe · 🟡 `::backdrop`
+pinta el fondo de diálogos modales; el top layer sigue fuera de soporte ·
 🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte) · ❌ namespaces
 
 ## Cascada y valores

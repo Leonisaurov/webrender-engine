@@ -30,6 +30,7 @@ figure { display: block; margin-block-start: 1em; margin-block-end: 1em; margin-
 figcaption { display: block; }
 dialog { display: none; }
 dialog[open] { display: block; }
+dialog:modal::backdrop { background-color: rgba(0, 0, 0, 0.1); }
 
 ul, menu, dir { display: block; list-style-type: disc; margin-block-start: 1em; margin-block-end: 1em; padding-inline-start: 40px; }
 ol { display: block; list-style-type: decimal; margin-block-start: 1em; margin-block-end: 1em; padding-inline-start: 40px; }

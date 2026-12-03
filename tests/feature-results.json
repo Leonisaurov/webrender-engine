@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T13:03:53.762Z",
-  "total": 144,
-  "passed": 144,
+  "fecha": "2026-12-03T13:23:27.561Z",
+  "total": 145,
+  "passed": 145,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -156,7 +156,7 @@
     {
       "name": "@container conserva el orden de cascada entre hojas de estilo",
       "ok": true,
-      "info": "{\"height\":\"20px\",\"sourceOrders\":[386,388]}"
+      "info": "{\"height\":\"20px\",\"sourceOrders\":[387,389]}"
     },
     {
       "name": "@container resuelve cq* en layout, herencia, efectos, fallback y resize",
@@ -316,7 +316,7 @@
     {
       "name": "selector() anuncia solo pseudoclases y pseudoelementos implementados",
       "ok": true,
-      "info": "[true,true,true,false]"
+      "info": "[true,true,true,true]"
     },
     {
       "name": ":lang hereda idioma, respeta lang vacío y acepta listas; :dir hereda, sobreescribe y resuelve auto",
@@ -657,6 +657,11 @@
       "name": "dialog show() abre sin activar :modal y showModal() sí lo activa",
       "ok": true,
       "info": "[true,false,\"block\",true,true,\"block\"]"
+    },
+    {
+      "name": "::backdrop aplica reglas de autor y pinta el viewport detrás del diálogo",
+      "ok": true,
+      "info": "{\"pixel\":[0,128,0,255],\"dialogPixel\":[255,0,0,255],\"style\":\"rgb(0, 128, 0)\",\"modal\":true,\"hasRule\":true}"
     },
     {
       "name": "Escape dispara cancel y respeta preventDefault",

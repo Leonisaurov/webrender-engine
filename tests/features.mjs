@@ -2440,7 +2440,7 @@ const check = (name, ok, info = '') => {
   const supports = await page.evaluate(() =>
     window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify([CSS.supports('selector(:scope)'), CSS.supports('selector(:empty)'), CSS.supports('selector(::selection)'), CSS.supports('selector(::backdrop)')])"));
   check('selector() anuncia solo pseudoclases y pseudoelementos implementados',
-    supports === '[true,true,true,false]', String(supports));
+    supports === '[true,true,true,true]', String(supports));
 }
 
 {
@@ -3325,6 +3325,8 @@ const check = (name, ok, info = '') => {
   await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
     globalThis.__dialogProbe = {};
     var probeDialog = document.createElement('dialog');
+    probeDialog.id = 'css-backdrop-probe';
+    probeDialog.style.cssText = 'position:fixed;left:100px;top:100px;width:80px;height:40px;background-color:rgb(255,0,0)';
     var dialogEvents = [];
     var vetoDialogCancel = true;
     probeDialog.addEventListener('cancel', event => {
@@ -3340,6 +3342,21 @@ const check = (name, ok, info = '') => {
     probeDialog.showModal();
     __dialogProbe.modal = [probeDialog.open, probeDialog.matches(':modal'), getComputedStyle(probeDialog).display];
   `));
+
+  const backdrop = await page.evaluate(() => {
+    const engine = window.__ENGINE__, dialog = engine.document.getElementById('css-backdrop-probe');
+    const sheet = window.__auroraParseCSS('dialog::backdrop { background-color: rgb(0, 128, 0); }');
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = Array.from(engine.ctx2d.getImageData(Math.floor(20 * dpr), Math.floor(20 * dpr), 1, 1).data);
+    const dialogPixel = Array.from(engine.ctx2d.getImageData(Math.floor(110 * dpr), Math.floor(110 * dpr), 1, 1).data);
+    const style = dialog._pseudoBackdropStyle;
+    const modal = dialog._state.modal;
+    const hasRule = engine.styleEngine.hasPseudoRules(dialog, 'backdrop');
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return { pixel, dialogPixel, style: style?.get('background-color'), modal, hasRule };
+  });
 
   const sendEscape = () => page.evaluate(() => {
     document.querySelector('canvas')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -3360,6 +3377,9 @@ const check = (name, ok, info = '') => {
   )));
   check('dialog show() abre sin activar :modal y showModal() sí lo activa',
     JSON.stringify(showModes) === JSON.stringify([true, false, 'block', true, true, 'block']), JSON.stringify(showModes));
+  check('::backdrop aplica reglas de autor y pinta el viewport detrás del diálogo',
+    backdrop.modal && backdrop.hasRule && backdrop.style === 'rgb(0, 128, 0)' &&
+      JSON.stringify(backdrop.pixel) === '[0,128,0,255]' && JSON.stringify(backdrop.dialogPixel) === '[255,0,0,255]', JSON.stringify(backdrop));
   check('Escape dispara cancel y respeta preventDefault',
     vetoed[0] === true && vetoed[1] === true && vetoed[2].join(',') === 'cancel', JSON.stringify(vetoed));
   check('Escape cierra con close cuando cancel no se cancela',
