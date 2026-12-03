@@ -1318,20 +1318,26 @@ export class RenderEngine {
   /** Calcula los desplazamientos sticky según el scroll actual. */
   private computeSticky() {
     if (!this.rootBox) return;
-    const scrollX = this.rootScroll.x;
-    const scrollY = this.rootScroll.y;
-    const walk = (box: Box) => {
+    const isScrollContainer = (box: Box) => box !== this.rootBox && !!box.scroll &&
+      [box.style.overflowX, box.style.overflowY].some(value => value !== 'visible' && value !== 'clip');
+    const walk = (box: Box, scrollBox: Box | null) => {
       if (box.sticky) {
         const st = box.sticky;
         let deltaX = 0, deltaY = 0;
+        const scrollX = scrollBox?.scroll?.x ?? this.rootScroll.x;
+        const scrollY = scrollBox?.scroll?.y ?? this.rootScroll.y;
+        const scrollportX = scrollBox?.paddingBoxX ?? 0;
+        const scrollportY = scrollBox?.paddingBoxY ?? 0;
+        const scrollportW = scrollBox?.paddingBoxW ?? this.viewport.width;
+        const scrollportH = scrollBox?.paddingBoxH ?? this.viewport.height;
         if (st.left !== undefined) {
           const containingRight = st.parentBox
             ? st.parentBox.paddingBoxX + st.parentBox.paddingBoxW - box.marginRight
             : Infinity;
-          deltaX = Math.max(0, Math.min(scrollX + st.left + box.marginLeft - st.flowX,
+          deltaX = Math.max(0, Math.min(scrollportX + scrollX + st.left + box.marginLeft - st.flowX,
             containingRight - box.width - st.flowX));
         } else if (st.right !== undefined) {
-          const viewRight = scrollX + this.viewport.width;
+          const viewRight = scrollportX + scrollX + scrollportW;
           const containingLeft = st.parentBox
             ? st.parentBox.paddingBoxX + box.marginLeft
             : -Infinity;
@@ -1342,10 +1348,10 @@ export class RenderEngine {
           const containingBottom = st.parentBox
             ? st.parentBox.paddingBoxY + st.parentBox.paddingBoxH - box.marginBottom
             : Infinity;
-          deltaY = Math.max(0, Math.min(scrollY + st.top + box.marginTop - st.flowY,
+          deltaY = Math.max(0, Math.min(scrollportY + scrollY + st.top + box.marginTop - st.flowY,
             containingBottom - box.height - st.flowY));
         } else if (st.bottom !== undefined) {
-          const viewBottom = scrollY + this.viewport.height;
+          const viewBottom = scrollportY + scrollY + scrollportH;
           const containingTop = st.parentBox
             ? st.parentBox.paddingBoxY + box.marginTop
             : -Infinity;
@@ -1365,7 +1371,8 @@ export class RenderEngine {
           st.flowY = flowY;
         }
       }
-      for (const child of box.children) walk(child);
+      const childScrollBox = isScrollContainer(box) ? box : scrollBox;
+      for (const child of box.children) walk(child, childScrollBox);
     };
     // Restablecer primero ambos ejes desde el origen de flujo.
     const resetWalk = (box: Box) => {
@@ -1382,7 +1389,7 @@ export class RenderEngine {
       for (const child of box.children) resetWalk(child);
     };
     resetWalk(this.rootBox);
-    walk(this.rootBox);
+    walk(this.rootBox, null);
   }
 
   // -----------------------------------------------------------------------
@@ -1415,6 +1422,7 @@ export class RenderEngine {
   scrollAt(clientX: number, clientY: number, dx: number, dy: number) {
     let remainingX = dx;
     let remainingY = dy;
+    let nestedScrollChanged = false;
     const chain = this.input?.findScrollableChainAt(clientX, clientY) ?? [];
     for (const scrollable of chain) {
       const s = scrollable.scroll;
@@ -1429,6 +1437,7 @@ export class RenderEngine {
       (scrollable.element as any)._scrollY = s.y;
       (scrollable.element as any)._scrollX = s.x;
       if (oldY !== s.y || oldX !== s.x) {
+        nestedScrollChanged = true;
         this.dirtyPaint = true;
         this.backdropRevision++;
         this.dispatchScrollEvent(scrollable.element);
@@ -1439,6 +1448,9 @@ export class RenderEngine {
     }
     if (Math.abs(remainingX) > 0.01 || Math.abs(remainingY) > 0.01) {
       this.setRootScroll(this.rootScroll.x + remainingX, this.rootScroll.y + remainingY);
+    } else if (nestedScrollChanged) {
+      this.requestPaint();
+      this.computeSticky();
     }
   }
 

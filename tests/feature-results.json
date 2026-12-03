@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T23:32:15.446Z",
-  "total": 171,
-  "passed": 171,
+  "fecha": "2026-12-03T23:40:55.806Z",
+  "total": 172,
+  "passed": 172,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -166,7 +166,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,41,49,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,42,50,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[11,44,52,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,45,52,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",
@@ -247,6 +247,11 @@
       "name": "position:sticky fija left/right respetando márgenes y recalcula el scroll horizontal",
       "ok": true,
       "info": "{\"atStart\":[5,2943],\"atScroll\":[100,15,1373],\"restored\":[15,1373]}"
+    },
+    {
+      "name": "position:sticky sigue left/top del scrollport anidado después de scrollLeft/scrollTop",
+      "ok": true,
+      "info": "{\"scrollValues\":[60,40],\"localPosition\":[8,9]}"
     },
     {
       "name": "@supports respeta orden y condiciones @media anidadas",

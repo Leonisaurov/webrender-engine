@@ -1906,6 +1906,43 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    engine.setRootScroll(0, 0);
+    const scrollport = engine.document.createElement('div');
+    scrollport.id = 'nested-sticky-scrollport';
+    scrollport.setAttribute('style', 'position:relative;width:200px;height:100px;margin:0;padding:0;overflow:auto');
+    const content = engine.document.createElement('div');
+    content.setAttribute('style', 'position:relative;width:600px;height:400px;margin:0;padding:0');
+    const sticky = engine.document.createElement('div');
+    sticky.id = 'nested-sticky-probe';
+    sticky.setAttribute('style', 'position:sticky;left:5px;top:5px;width:40px;height:20px;margin:4px 0 0 3px');
+    content.appendChild(sticky);
+    scrollport.appendChild(content);
+    engine.document.body.insertBefore(scrollport, engine.document.body.firstChild);
+    engine.flushLayout();
+    const scrollValues = JSON.parse(engine.scriptRuntime.evalScript(`(() => {
+      const scrollport = document.getElementById('nested-sticky-scrollport');
+      scrollport.scrollLeft = 60; scrollport.scrollTop = 40;
+      return JSON.stringify([scrollport.scrollLeft, scrollport.scrollTop]);
+    })()`));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const scrollBox = scrollport._primaryBox;
+    const stickyBox = sticky._primaryBox;
+    const localPosition = [
+      stickyBox.x - scrollBox.paddingBoxX - scrollBox.scroll.x,
+      stickyBox.y - scrollBox.paddingBoxY - scrollBox.scroll.y,
+    ];
+    scrollport.remove(); engine.invalidate('dom'); engine.flushLayout();
+    engine.setRootScroll(0, 0); engine.paint();
+    return { scrollValues, localPosition };
+  });
+  check('position:sticky sigue left/top del scrollport anidado después de scrollLeft/scrollTop',
+    JSON.stringify(result.scrollValues) === '[60,40]' && JSON.stringify(result.localPosition) === '[8,9]',
+    JSON.stringify(result));
+}
+
+{
   const rules = await page.evaluate(() => window.__auroraParseCSS(`
     @supports (display: masonry) { .excluded { display: block } }
     @supports selector(:has(> p)) { .selector-supported { color: red } }
