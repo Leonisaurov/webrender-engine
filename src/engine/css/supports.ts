@@ -83,6 +83,89 @@ function acceptsGridArea(source: string): boolean {
     /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(part));
 }
 
+function acceptsGridLineName(source: string): boolean {
+  return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(source) &&
+    !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(source);
+}
+
+function acceptsGridLine(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim());
+  if (tokens.length === 1 && (/^auto$/i.test(tokens[0]) || /^-?\d+$/.test(tokens[0]) && Number(tokens[0]) !== 0)) return true;
+  if (tokens[0]?.toLowerCase() === 'span') {
+    const rest = tokens.slice(1);
+    if (rest.length === 1 && /^\d+$/.test(rest[0])) return Number(rest[0]) > 0;
+    if (rest.length === 1 && acceptsGridLineName(rest[0])) return true;
+    return rest.length === 2 && /^\d+$/.test(rest[0]) && Number(rest[0]) > 0 && acceptsGridLineName(rest[1]);
+  }
+  if (tokens.length === 1) return acceptsGridLineName(tokens[0]);
+  return tokens.length === 2 && acceptsGridLineName(tokens[0]) && /^-?\d+$/.test(tokens[1]) && Number(tokens[1]) !== 0;
+}
+
+function acceptsGridTrackBreadth(source: string, allowFlex: boolean): boolean {
+  const value = source.trim().toLowerCase();
+  if (/^(auto|min-content|max-content)$/.test(value)) return true;
+  if (allowFlex && /^(?:\d+(?:\.\d*)?|\.\d+)fr$/.test(value)) return true;
+  return isLengthOrPercentage(value);
+}
+
+function acceptsGridFixedTrack(source: string): boolean {
+  const value = source.trim();
+  if (value.startsWith('[') && value.endsWith(']')) {
+    const names = value.slice(1, -1).trim().split(/\s+/).filter(Boolean);
+    return names.length > 0 && names.every(acceptsGridLineName);
+  }
+  const minmax = value.match(/^minmax\((.*)\)$/i);
+  if (minmax) {
+    const comma = minmax[1].indexOf(',');
+    return comma >= 0 && isLengthOrPercentage(minmax[1].slice(0, comma)) &&
+      acceptsGridTrackBreadth(minmax[1].slice(comma + 1), true);
+  }
+  return isLengthOrPercentage(value);
+}
+
+function acceptsGridTrackList(source: string): boolean {
+  const value = source.trim();
+  if (/^(none|subgrid)$/i.test(value)) return value.toLowerCase() === 'none';
+  const tokens = splitWhitespaceTopLevel(value);
+  let tracks = 0;
+  for (const token of tokens) {
+    if (token.startsWith('[') && token.endsWith(']')) {
+      const names = token.slice(1, -1).trim().split(/\s+/).filter(Boolean);
+      if (!names.length || !names.every(acceptsGridLineName)) return false;
+      continue;
+    }
+    if (/^repeat\(/i.test(token) && token.endsWith(')')) {
+      const inner = token.slice(token.indexOf('(') + 1, -1);
+      const comma = inner.indexOf(',');
+      if (comma < 1) return false;
+      const count = inner.slice(0, comma).trim();
+      if (!/^\d+$/.test(count) && !/^(auto-fill|auto-fit)$/i.test(count)) return false;
+      if (/^\d+$/.test(count) && Number(count) < 1) return false;
+      const repeated = inner.slice(comma + 1);
+      if (!acceptsGridTrackList(repeated)) return false;
+      if (/^(auto-fill|auto-fit)$/i.test(count)) {
+        const repeatedTokens = splitWhitespaceTopLevel(repeated);
+        if (repeatedTokens.some(token => /^repeat\(/i.test(token)) ||
+            !repeatedTokens.some(token => !token.startsWith('[')) ||
+            !repeatedTokens.every(acceptsGridFixedTrack)) return false;
+      }
+      tracks++;
+      continue;
+    }
+    const minmax = token.match(/^minmax\((.*)\)$/i);
+    if (minmax) {
+      const comma = minmax[1].indexOf(',');
+      if (comma < 0 || !acceptsGridTrackBreadth(minmax[1].slice(0, comma), false) ||
+          !acceptsGridTrackBreadth(minmax[1].slice(comma + 1), true)) return false;
+      tracks++;
+      continue;
+    }
+    if (!acceptsGridTrackBreadth(token, true)) return false;
+    tracks++;
+  }
+  return tracks > 0;
+}
+
 function hostAcceptsDeclaration(property: string, value: string): boolean {
   try {
     return typeof globalThis.CSS?.supports === 'function' && globalThis.CSS.supports(property, value);
@@ -297,6 +380,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'grid-template-areas': return acceptsGridTemplateAreas(rawValue);
     case 'grid-area': return acceptsGridArea(rawValue);
+    case 'grid-template-columns': case 'grid-template-rows': return acceptsGridTrackList(rawValue);
+    case 'grid-column-start': case 'grid-column-end': case 'grid-row-start': case 'grid-row-end':
+      return acceptsGridLine(rawValue);
     case 'display': return displayValues.has(value);
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);

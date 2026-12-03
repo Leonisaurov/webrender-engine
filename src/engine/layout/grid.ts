@@ -123,6 +123,8 @@ export function createGridLayout(engine: LayoutEngine) {
 
     let colTracks = parseTrackList(colsTemplate, gridW, engine, cs);
     let rowTracks = parseTrackList(rowsTemplate, undefined, engine, cs);
+    const colLineNames = parseGridLineNames(colsTemplate, engine, cs, gridW, colGap);
+    const rowLineNames = parseGridLineNames(rowsTemplate, engine, cs, undefined, rowGap);
     const areaTemplate = parseGridAreaTemplate(cs.get('grid-template-areas'));
     const autoTrack: TrackDef = { min: 'auto', max: 'auto', isFr: false, frValue: 0 };
     while (areaTemplate && colTracks.length < areaTemplate.columns) colTracks.push({ ...autoTrack });
@@ -209,10 +211,10 @@ export function createGridLayout(engine: LayoutEngine) {
       const colEndRaw = item.style.get('grid-column-end');
       const rowStartRaw = item.style.get('grid-row-start');
       const rowEndRaw = item.style.get('grid-row-end');
-      const colStart = parseLine(colStartRaw, numExplicitCols, 'start', 'col', areaTemplate?.areas);
-      const colEnd = parseLine(colEndRaw, numExplicitCols, 'end', 'col', areaTemplate?.areas);
-      const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start', 'row', areaTemplate?.areas);
-      const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end', 'row', areaTemplate?.areas);
+      const colStart = parseLine(colStartRaw, numExplicitCols, 'start', 'col', areaTemplate?.areas, colLineNames);
+      const colEnd = parseLine(colEndRaw, numExplicitCols, 'end', 'col', areaTemplate?.areas, colLineNames);
+      const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start', 'row', areaTemplate?.areas, rowLineNames);
+      const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end', 'row', areaTemplate?.areas, rowLineNames);
       // spans: 'span N' en start o end
       const spanOf = (raw: string | null): number | null => {
         const m = (raw ?? '').trim().toLowerCase().match(/^span\s+(\d+)$/);
@@ -624,6 +626,7 @@ export function parseTrackList(value: string, availW: number | undefined, engine
   let i = 0;
   while (i < parts.length) {
     const p = parts[i];
+    if (/^\[.*\]$/s.test(p)) { i++; continue; }
     if (p.toLowerCase().startsWith('repeat(')) {
       const closeIdx = findClosingParen(value, value.toLowerCase().indexOf('repeat(') + 7);
       // más simple: parts ya viene separado por tokens; reconstruir
@@ -654,11 +657,14 @@ export function parseTrackList(value: string, availW: number | undefined, engine
 function splitTrackTokens(value: string): string[] {
   const out: string[] = [];
   let depth = 0;
+  let brackets = 0;
   let buf = '';
   for (const ch of value) {
     if (ch === '(') { depth++; buf += ch; continue; }
     if (ch === ')') { depth--; buf += ch; continue; }
-    if (ch === ' ' && depth === 0) {
+    if (ch === '[') { brackets++; buf += ch; continue; }
+    if (ch === ']') { brackets--; buf += ch; continue; }
+    if (/\s/.test(ch) && depth === 0 && brackets === 0) {
       if (buf) { out.push(buf); buf = ''; }
       continue;
     }
@@ -666,6 +672,51 @@ function splitTrackTokens(value: string): string[] {
   }
   if (buf) out.push(buf);
   return out;
+}
+
+/** Recoge las posiciones de líneas con nombre, incluidas las repeticiones fijas. */
+function parseGridLineNames(value: string, engine: LayoutEngine, cs: ComputedStyle, available?: number, gap = 0): Map<string, number[]> {
+  const names = new Map<string, number[]>();
+  const add = (name: string, line: number) => {
+    const positions = names.get(name) ?? [];
+    if (positions[positions.length - 1] !== line) positions.push(line);
+    names.set(name, positions);
+  };
+  const walk = (source: string, baseTrack: number): number => {
+    const tokens = splitTrackTokens(source);
+    let tracks = 0;
+    for (const token of tokens) {
+      if (/^\[.*\]$/s.test(token)) {
+        for (const name of token.slice(1, -1).trim().split(/\s+/).filter(Boolean)) add(name, baseTrack + tracks + 1);
+        continue;
+      }
+      if (token.toLowerCase().startsWith('repeat(') && token.endsWith(')')) {
+        const inner = token.slice(7, -1);
+        const comma = inner.indexOf(',');
+        if (comma > 0) {
+          const countToken = inner.slice(0, comma).trim().toLowerCase();
+          const repeated = inner.slice(comma + 1).trim();
+          const oneRepeatCount = parseTrackList(repeated, available, engine, cs).length;
+          let count = /^\d+$/.test(countToken) ? Math.max(0, parseInt(countToken, 10)) : 1;
+          if (countToken === 'auto-fill' || countToken === 'auto-fit') {
+            const track = parseTrackList(repeated, available, engine, cs)[0];
+            const resolvedMin = track ? resolveTrackSize(track.min, engine, cs, available, undefined) : null;
+            const minSize = resolvedMin ?? 0;
+            count = available === undefined || available >= INTRINSIC_SENTINEL - 1 ||
+                resolvedMin === null || track?.min.endsWith('fr')
+              ? 1 : Math.max(1, Math.floor((available + gap) / Math.max(1, minSize + gap)));
+          }
+          for (let repeat = 0; repeat < count; repeat++) walk(repeated, baseTrack + tracks + repeat * oneRepeatCount);
+          tracks += oneRepeatCount * count;
+          continue;
+        }
+      }
+      tracks++;
+    }
+    return tracks;
+  };
+  walk(value, 0);
+  return names;
 }
 
 function findClosingParen(text: string, openIdx: number): number {
@@ -714,12 +765,11 @@ function resolveAutoTracks(tracks: TrackDef[], gridW: number, gap: number, engin
       const track = inner[0];
       // tamaño mínimo de la pista
       let minSize = 0;
-      if (track.min.endsWith('fr')) minSize = 0;
-      else {
-        const resolved = resolveTrackSize(track.min, engine, cs, gridW, undefined);
-        minSize = resolved ?? 0;
-      }
-      const count = Math.max(1, Math.floor((gridW + gap) / (minSize + gap)));
+      const resolved = track.min.endsWith('fr') ? null : resolveTrackSize(track.min, engine, cs, gridW, undefined);
+      if (resolved !== null) minSize = resolved;
+      const denominator = minSize + gap;
+      const count = resolved !== null && Number.isFinite(denominator) && denominator > 0
+        ? Math.max(1, Math.floor((gridW + gap) / denominator)) : 1;
       for (let k = 0; k < count; k++) out.push(track);
       void kind;
     } else {
@@ -747,7 +797,10 @@ function resolveTrackBasis(t: TrackDef | null, _fallback: any, engine: LayoutEng
 }
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */
-function parseLine(raw: string, count: number, kind: 'start' | 'end', axis: 'row' | 'col', areas?: Map<string, NamedGridArea>): number | null {
+function parseLine(
+  raw: string, count: number, kind: 'start' | 'end', axis: 'row' | 'col',
+  areas?: Map<string, NamedGridArea>, lineNames?: Map<string, number[]>,
+): number | null {
   const rawValue = (raw ?? 'auto').trim();
   const s = rawValue.toLowerCase();
   void kind;
@@ -759,6 +812,15 @@ function parseLine(raw: string, count: number, kind: 'start' | 'end', axis: 'row
     if (area) return axis === 'row'
       ? edge === 'start' ? area.rowStart : area.rowEnd
       : edge === 'start' ? area.colStart : area.colEnd;
+  }
+  const namedLine = rawValue.match(/^([-_a-zA-Z][-_a-zA-Z0-9]*)(?:\s+(-?\d+))?$/);
+  if (namedLine) {
+    const positions = lineNames?.get(namedLine[1]);
+    const occurrence = parseInt(namedLine[2] ?? '1', 10);
+    if (positions?.length && occurrence !== 0) {
+      const index = occurrence > 0 ? occurrence - 1 : positions.length + occurrence;
+      if (index >= 0 && index < positions.length) return positions[index];
+    }
   }
   const spanMatch = s.match(/^span\s+(\d+)$/);
   if (spanMatch) {

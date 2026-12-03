@@ -133,6 +133,50 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'explicit-line-grid';
+    const item = d.createElement('div'); item.className = 'explicit-line-item';
+    const autoGrid = d.createElement('div'); autoGrid.className = 'auto-line-grid';
+    const autoItem = d.createElement('div'); autoItem.className = 'auto-line-item';
+    grid.appendChild(item); autoGrid.appendChild(autoItem); d.body.appendChild(grid); d.body.appendChild(autoGrid);
+    const sheet = window.__auroraParseCSS(`
+      .explicit-line-grid { display:grid; width:130px; height:20px; grid-template-columns:repeat(2, [track] 20px) [end] 90px; grid-template-rows:20px; }
+      .explicit-line-item { grid-column-start:track 2; grid-column-end:end; grid-row:1; }
+      .auto-line-grid { display:grid; width:230px; height:20px; grid-template-columns:repeat(auto-fill, [auto-col] 100px); grid-template-rows:20px; column-gap:10px; }
+      .auto-line-item { grid-column-start:auto-col 2; grid-row:1; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const box = grid._primaryBox, child = item._primaryBox;
+    const actual = [
+      Math.round((child.x - box.contentX) * 100) / 100,
+      Math.round((child.y - box.contentY) * 100) / 100,
+      Math.round(child.width * 100) / 100,
+      Math.round(child.height * 100) / 100,
+      [
+        Math.round((autoItem._primaryBox.x - autoGrid._primaryBox.contentX) * 100) / 100,
+        Math.round(autoItem._primaryBox.width * 100) / 100,
+      ],
+      JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('grid-template-columns', 'repeat(2, [track] 20px) [end] 1fr'),
+        CSS.supports('grid-column-start', 'track 2'),
+        CSS.supports('grid-column-start', '0'),
+        CSS.supports('grid-template-columns', '[auto] 20px'),
+        CSS.supports('grid-template-columns', 'subgrid'),
+        CSS.supports('grid-template-columns', 'repeat(auto-fill, minmax(100px, 1fr))'),
+        CSS.supports('grid-template-columns', 'repeat(auto-fill, 1fr)')
+      ])`)),
+    ];
+    grid.remove(); autoGrid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid resuelve nombres de línea explícitos y sus índices dentro de repeat()',
+    JSON.stringify(result) === '[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]', JSON.stringify(result));
+}
+
+{
   const result = JSON.parse(await page.evaluate(() =>
     window.__ENGINE__.scriptRuntime.evalScript(`
       (() => {

@@ -539,9 +539,9 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
         if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(token)) {
           areaRows.push(token);
           const next = rowTokens[i + 1];
-          if (next && !/^(?:"|')/.test(next)) rowSizes.push(rowTokens[++i]);
+          if (next && !/^(?:"|')/.test(next) && !/^\[.*\]$/s.test(next)) rowSizes.push(rowTokens[++i]);
           else rowSizes.push('auto');
-        } else if (areaRows.length === 0) {
+        } else if (/^\[.*\]$/s.test(token) || areaRows.length === 0) {
           rowSizes.push(token);
         }
       }
