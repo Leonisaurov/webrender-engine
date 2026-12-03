@@ -621,6 +621,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // posiciones temporales para medir
     const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number }> = [];
     const rowContentHeights = new Array(rowCount).fill(0);
+    const spanningRowContributions: Array<{ start: number; end: number; height: number }> = [];
     for (const item of items) {
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
@@ -643,14 +644,37 @@ export function createGridLayout(engine: LayoutEngine) {
           const index = r0 + local;
           if (index < rowCount) rowContentHeights[index] = Math.max(rowContentHeights[index], subgridRowContributions[local]);
         }
+      } else if (item.rowSpan > 1) {
+        spanningRowContributions.push({ start: r0, end: Math.min(rowCount, r0 + item.rowSpan), height: outerH });
       } else {
-        for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) {
-          if (item.rowSpan === 1 || j === 0) {
-            rowContentHeights[r0 + j] = Math.max(rowContentHeights[r0 + j], outerH / Math.max(1, item.rowSpan));
-          }
-        }
+        if (r0 >= 0 && r0 < rowCount) rowContentHeights[r0] = Math.max(rowContentHeights[r0], outerH);
       }
       itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
+    }
+
+    // A spanning item's contribution constrains the total size of its rows.
+    // Resolve shorter spans first, subtract fixed bases and gaps, and spread
+    // only the remaining deficit over tracks whose sizing function can grow.
+    spanningRowContributions.sort((a, b) => a.end - a.start - (b.end - b.start));
+    for (const contribution of spanningRowContributions) {
+      const indices = Array.from({ length: Math.max(0, contribution.end - contribution.start) },
+        (_, offset) => contribution.start + offset);
+      const eligible = indices.filter(index => {
+        if (autoFitCollapsedRows.has(index)) return false;
+        const track = sizingRowTracks[index];
+        return rowSizes[index] === -1 || track.max !== track.min ||
+          ['auto', 'min-content', 'max-content'].includes(track.min);
+      });
+      if (eligible.length === 0) continue;
+      const usedTracks = indices.reduce((sum, index) => sum + Math.max(
+        rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
+      ), 0);
+      const usedGaps = rowGaps.slice(contribution.start, Math.max(contribution.start, contribution.end - 1))
+        .reduce((sum, gap) => sum + gap, 0);
+      const share = Math.max(0, contribution.height - usedTracks - usedGaps) / eligible.length;
+      for (const index of eligible) {
+        rowContentHeights[index] = Math.max(rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0) + share;
+      }
     }
 
     const frRowIdx = rowSizes.map((size, index) => size === -1 ? index : -1).filter(index => index >= 0);

@@ -415,6 +415,32 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-row-span-contribution';
+    const spanning = d.createElement('div'); spanning.className = 'grid-row-span-item';
+    const secondRow = d.createElement('div'); secondRow.className = 'grid-row-span-probe';
+    grid.append(spanning, secondRow); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-row-span-contribution { display:grid; width:100px; margin:0;
+        grid-template-columns:100px; grid-template-rows:auto auto; row-gap:0; }
+      .grid-row-span-item { grid-column:1; grid-row:1 / 3; width:100px; height:100px; margin:0; align-self:start; }
+      .grid-row-span-probe { grid-column:1; grid-row:2; width:1px; height:20px; margin:0; align-self:start; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const result = [
+      Math.round(grid._primaryBox.height), Math.round(spanning._primaryBox.height),
+      Math.round(secondRow._primaryBox.y - grid._primaryBox.contentY), Math.round(secondRow._primaryBox.height),
+    ];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid distribuye el déficit de un item que abarca filas entre pistas auto',
+    JSON.stringify(result) === '[100,100,40,20]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'auto-fit-grid';
     const items = Array.from({ length: 2 }, () => d.createElement('div'));
     items.forEach(item => grid.appendChild(item)); d.body.appendChild(grid);
