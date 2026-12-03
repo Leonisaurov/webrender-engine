@@ -1009,10 +1009,21 @@ function measureSubgridColumnContributions(
   }
 
   const children = engine.formattingChildren(item.element);
-  // Anonymous text items need inline formatting and may span several tracks;
-  // leave those cases on the existing whole-item measurement path.
-  if (children.some(child => !!child.textNode && !!child.textNode.data.trim())) return null;
   const contributions = Array.from({ length: trackCount }, () => ({ minContent: 0, maxContent: 0 }));
+  const textChildren = children.filter(child => !!child.textNode && !!child.textNode.data.trim());
+  const elementChildren = children.filter(child => !!child.element);
+  // A text-only subgrid creates one anonymous auto-placed item in its first
+  // available column. Measure it as that track's contribution instead of
+  // spreading the subgrid's whole width evenly across inherited tracks.
+  if (textChildren.length > 0) {
+    if (elementChildren.length > 0 || textChildren.some(child => child.style !== textChildren[0].style)) return null;
+    const text = anonymousItemText(textChildren.map(child => child.textNode!.data).join(''), textChildren[0].style);
+    if (text !== null) {
+      const anonymous = engine.makeAnonymousTextElement(text, textChildren[0].style);
+      contributions[0].minContent = engine.measureMinContentBorderWidth(anonymous);
+      contributions[0].maxContent = engine.measureIntrinsicWidth(anonymous);
+    }
+  }
   let autoCursor = 0;
   for (const child of children) {
     const element = child.element;

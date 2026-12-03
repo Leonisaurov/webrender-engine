@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T23:06:27.934Z",
-  "total": 169,
-  "passed": 169,
+  "fecha": "2026-12-03T23:10:51.682Z",
+  "total": 170,
+  "passed": 170,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -104,6 +104,11 @@
       "info": "[170,0,50,50,120,80,80,20]"
     },
     {
+      "name": "Grid subgrid asigna texto anónimo a su primera pista y conserva el aporte intrínseco",
+      "ok": true,
+      "info": "[121,121]"
+    },
+    {
       "name": "Grid subgrid transmite aportes de altura por pista y hereda el row-gap del padre",
       "ok": true,
       "info": "[100,100,0,30,40,60]"
@@ -161,7 +166,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,40,48,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,42,49,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[11,42,50,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[11,43,51,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

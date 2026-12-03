@@ -727,6 +727,37 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const subgridParent = d.createElement('div'); subgridParent.className = 'subgrid-text-parent';
+    const nested = d.createElement('div'); nested.className = 'subgrid-text-nested'; nested.textContent = 'WWWWWWWW';
+    const subgridProbe = d.createElement('div'); subgridProbe.className = 'subgrid-text-probe';
+    subgridParent.append(nested, subgridProbe); d.body.append(subgridParent);
+
+    const baselineParent = d.createElement('div'); baselineParent.className = 'subgrid-text-parent';
+    const baselineItem = d.createElement('div'); baselineItem.className = 'subgrid-text-baseline-item'; baselineItem.textContent = 'WWWWWWWW';
+    const baselineProbe = d.createElement('div'); baselineProbe.className = 'subgrid-text-probe';
+    baselineParent.append(baselineItem, baselineProbe); d.body.append(baselineParent);
+    const sheet = window.__auroraParseCSS(`
+      .subgrid-text-parent { display:grid; width:300px; height:30px; margin:0;
+        grid-template-columns:auto auto; grid-template-rows:30px; justify-content:start; align-content:start; }
+      .subgrid-text-nested { display:grid; margin:0; grid-column:1/3; grid-row:1;
+        grid-template-columns:subgrid; font:16px/20px Arial; }
+      .subgrid-text-baseline-item { grid-column:1; grid-row:1; margin:0; font:16px/20px Arial; }
+      .subgrid-text-probe { grid-column:2; grid-row:1; width:1px; height:1px; margin:0; justify-self:start; align-self:start; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const offset = (probe, parent) => Math.round(probe._primaryBox.x - parent._primaryBox.contentX);
+    const result = [offset(subgridProbe, subgridParent), offset(baselineProbe, baselineParent)];
+    subgridParent.remove(); baselineParent.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid subgrid asigna texto anónimo a su primera pista y conserva el aporte intrínseco',
+    result[0] > 0 && result[0] === result[1], JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const parent = d.createElement('div'); parent.className = 'row-subgrid-parent';
     const nested = d.createElement('div'); nested.className = 'row-subgrid-child';
     const first = d.createElement('div'); first.className = 'row-subgrid-first';

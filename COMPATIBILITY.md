@@ -146,7 +146,8 @@ contribuciones min-content independientes de max-content e incluyen márgenes
 exteriores del item · `subgrid` hereda tamaños,
 gaps y nombres de línea, y transmite contribuciones min/max-content por pista
 para descendientes colocados directamente en ambos ejes; los spans complejos,
-texto anónimo, varias interacciones de colocación y dimensionado con pistas
+texto anónimo puro en subgrid de columnas salvo su primera pista, texto mixto
+en subgrid, varias interacciones de colocación y dimensionado con pistas
 implícitas, y el algoritmo completo siguen parciales · ✅
 Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
