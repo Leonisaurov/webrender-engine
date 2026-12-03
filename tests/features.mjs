@@ -257,6 +257,32 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const fill = d.createElement('div'); fill.className = 'auto-fill-rows-grid';
+    const fillItems = Array.from({ length: 3 }, () => d.createElement('div'));
+    fillItems.forEach(item => fill.appendChild(item)); d.body.appendChild(fill);
+    const fit = d.createElement('div'); fit.className = 'auto-fit-rows-grid';
+    const fitItem = d.createElement('div'); fit.appendChild(fitItem); d.body.appendChild(fit);
+    const sheet = window.__auroraParseCSS(`
+      .auto-fill-rows-grid { display:grid; width:20px; height:100px; grid-template-columns:20px; grid-template-rows:repeat(auto-fill, 20px); row-gap:10px; }
+      .auto-fit-rows-grid { display:grid; width:20px; height:100px; grid-template-columns:20px; grid-template-rows:repeat(auto-fit, minmax(20px, 1fr)); row-gap:10px; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const actual = [
+      ...fillItems.map(item => Math.round((item._primaryBox.y - fill._primaryBox.contentY) * 100) / 100),
+      Math.round(fitItem._primaryBox.height * 100) / 100,
+    ];
+    for (const el of [fill, fit]) el.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid calcula auto-fill y colapsa auto-fit de filas con altura definida',
+    JSON.stringify(result) === '[0,30,60,100]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'explicit-first-grid';
     const automatic = d.createElement('div');
     const explicit = d.createElement('div'); explicit.className = 'explicit-first-item';

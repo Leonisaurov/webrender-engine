@@ -117,6 +117,7 @@ export function createGridLayout(engine: LayoutEngine) {
 
     const explicitW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
     const explicitH = engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y');
+    const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
     let gridW: number;
     if (explicitW !== null) gridW = cs.boxSizing === 'border-box' ? Math.max(0, explicitW - padW - borderW) : explicitW;
     else if (containerW >= INTRINSIC_SENTINEL - 1) gridW = INTRINSIC_SENTINEL;
@@ -138,9 +139,9 @@ export function createGridLayout(engine: LayoutEngine) {
     const denseAutoFlow = /\bdense\b/.test(autoFlowValue);
 
     let colTracks = parseTrackList(colsTemplate, gridW, engine, cs);
-    let rowTracks = parseTrackList(rowsTemplate, undefined, engine, cs);
-    const colLineNames = parseGridLineNames(colsTemplate, engine, cs, gridW, colGap);
-    const rowLineNames = parseGridLineNames(rowsTemplate, engine, cs, undefined, rowGap);
+    let rowTracks = parseTrackList(rowsTemplate, gridH ?? undefined, engine, cs);
+    const colLineNames = parseGridLineNames(colsTemplate, engine, cs, gridW, colGap, 'x');
+    const rowLineNames = parseGridLineNames(rowsTemplate, engine, cs, gridH ?? undefined, rowGap, 'y');
     const areaTemplate = parseGridAreaTemplate(cs.get('grid-template-areas'));
     if (areaTemplate) for (const [name, area] of areaTemplate.areas) {
       addNamedLine(colLineNames, `${name}-start`, area.colStart);
@@ -153,6 +154,7 @@ export function createGridLayout(engine: LayoutEngine) {
     while (areaTemplate && rowTracks.length < areaTemplate.rows) rowTracks.push({ ...autoTrack });
     // auto-fill / auto-fit necesitan el ancho disponible
     colTracks = resolveAutoTracks(colTracks, gridW, colGap, engine, cs);
+    rowTracks = resolveAutoTracks(rowTracks, gridH ?? INTRINSIC_SENTINEL, rowGap, engine, cs, 'y');
 
     // --- Items ---
     const items: PlacedItem[] = [];
@@ -512,12 +514,20 @@ export function createGridLayout(engine: LayoutEngine) {
     void fixedCols;
 
     // --- Resolver filas ---
-    const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
     const rowCount = Math.max(numExplicitRows, maxRow);
     const autoRowTrack = trackFromRaw(autoRowsRaw, engine, cs, gridH ?? undefined);
     const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => rowTracks[index] ?? autoRowTrack);
+    const autoFitCollapsedRows = new Set<number>();
+    for (let i = 0; i < rowCount; i++) {
+      if (rowTracks[i]?.autoFit && !items.some(item => item.rowStart <= i + 1 && item.rowStart + item.rowSpan - 1 >= i + 1)) {
+        autoFitCollapsedRows.add(i);
+      }
+    }
+    const rowGaps = Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
+      autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
     const rowSizes: number[] = [];
     for (let r = 0; r < rowCount; r++) {
+      if (autoFitCollapsedRows.has(r)) { rowSizes.push(0); continue; }
       const t = sizingRowTracks[r];
       if (!t.isFr && t.min !== 'auto') {
         const px = resolveTrackSize(t.min, engine, cs, undefined, gridH ?? undefined, 'y');
@@ -565,6 +575,7 @@ export function createGridLayout(engine: LayoutEngine) {
 
     const frRowIdx = rowSizes.map((size, index) => size === -1 ? index : -1).filter(index => index >= 0);
     for (let r = 0; r < rowCount; r++) {
+      if (autoFitCollapsedRows.has(r)) continue;
       const track = sizingRowTracks[r];
       if (rowSizes[r] === -1) {
         const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
@@ -577,7 +588,7 @@ export function createGridLayout(engine: LayoutEngine) {
       }
     }
     if (gridH !== null && frRowIdx.length > 0) {
-      const rowGapTotal = rowGap * Math.max(0, rowCount - 1);
+      const rowGapTotal = rowGaps.reduce((sum, value) => sum + value, 0);
       const freeSpace = gridH - rowSizes.reduce((sum, size) => sum + size, 0) - rowGapTotal;
       const frSum = frRowIdx.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
       if (freeSpace > 0 && frSum > 0) {
@@ -591,9 +602,9 @@ export function createGridLayout(engine: LayoutEngine) {
     let accY = 0;
     for (let i = 0; i < rowCount; i++) {
       cellOffsetsY.push(accY);
-      accY += rowSizes[i] + rowGap;
+      accY += rowSizes[i] + (rowGaps[i] ?? 0);
     }
-    const gridTotalH = accY - rowGap;
+    const gridTotalH = accY;
 
     // Posicionar items
     for (const cell of itemCells) {
@@ -602,7 +613,7 @@ export function createGridLayout(engine: LayoutEngine) {
       const c0 = item.colStart - 1;
       const cellH = (() => {
         let h = 0;
-        for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) h += rowSizes[r0 + j] + (j > 0 ? rowGap : 0);
+        for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) h += rowSizes[r0 + j] + (j > 0 ? rowGaps[r0 + j - 1] ?? 0 : 0);
         return h;
       })();
       // align stretch: re-layout con la altura final de la fila (los items
@@ -751,7 +762,10 @@ function splitTrackTokens(value: string): string[] {
 }
 
 /** Recoge las posiciones de líneas con nombre, incluidas las repeticiones fijas. */
-function parseGridLineNames(value: string, engine: LayoutEngine, cs: ComputedStyle, available?: number, gap = 0): Map<string, number[]> {
+function parseGridLineNames(
+  value: string, engine: LayoutEngine, cs: ComputedStyle,
+  available?: number, gap = 0, axis: 'x' | 'y' = 'x',
+): Map<string, number[]> {
   const names = new Map<string, number[]>();
   const add = (name: string, line: number) => {
     const positions = names.get(name) ?? [];
@@ -776,7 +790,10 @@ function parseGridLineNames(value: string, engine: LayoutEngine, cs: ComputedSty
           let count = /^\d+$/.test(countToken) ? Math.max(0, parseInt(countToken, 10)) : 1;
           if (countToken === 'auto-fill' || countToken === 'auto-fit') {
             const track = parseTrackList(repeated, available, engine, cs)[0];
-            const resolvedMin = track ? resolveTrackSize(track.min, engine, cs, available, undefined) : null;
+            const resolvedMin = track ? resolveTrackSize(
+              track.min, engine, cs,
+              axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis,
+            ) : null;
             const minSize = resolvedMin ?? 0;
             const repeatUnit = minSize + gap;
             count = available === undefined || available >= INTRINSIC_SENTINEL - 1 ||
@@ -837,23 +854,28 @@ function resolveTrackSize(
 }
 
 /** Resuelve pistas repeat(auto-fill/auto-fit). */
-function resolveAutoTracks(tracks: TrackDef[], gridW: number, gap: number, engine: LayoutEngine, cs: ComputedStyle): TrackDef[] {
+function resolveAutoTracks(
+  tracks: TrackDef[], available: number, gap: number, engine: LayoutEngine, cs: ComputedStyle, axis: 'x' | 'y' = 'x',
+): TrackDef[] {
   const out: TrackDef[] = [];
   for (const t of tracks) {
     if (t.min.startsWith('__repeat_')) {
       const m = t.min.match(/^__repeat_(auto-fill|auto-fit)_(.*)$/);
       if (!m) continue;
       const kind = m[1];
-      const inner = parseTrackList(m[2], gridW, engine, cs);
+      const inner = parseTrackList(m[2], available, engine, cs);
       if (inner.length === 0) continue;
       const track = inner[0];
       // tamaño mínimo de la pista
       let minSize = 0;
-      const resolved = track.min.endsWith('fr') ? null : resolveTrackSize(track.min, engine, cs, gridW, undefined);
+      const resolved = track.min.endsWith('fr') ? null : resolveTrackSize(
+        track.min, engine, cs,
+        axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis,
+      );
       if (resolved !== null) minSize = resolved;
       const denominator = minSize + gap;
-      const count = gridW >= INTRINSIC_SENTINEL - 1 ? 1 : resolved !== null && Number.isFinite(denominator) && denominator > 0
-        ? Math.max(1, Math.floor((gridW + gap) / denominator)) : 1;
+      const count = available >= INTRINSIC_SENTINEL - 1 ? 1 : resolved !== null && Number.isFinite(denominator) && denominator > 0
+        ? Math.max(1, Math.floor((available + gap) / denominator)) : 1;
       for (let k = 0; k < count; k++) out.push({ ...track, autoFit: kind === 'auto-fit' });
     } else {
       out.push(t);

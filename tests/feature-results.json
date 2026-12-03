@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T11:15:46.657Z",
-  "total": 139,
-  "passed": 139,
+  "fecha": "2026-12-03T11:20:52.994Z",
+  "total": 140,
+  "passed": 140,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -27,6 +27,11 @@
       "name": "Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes",
       "ok": true,
       "info": "[[0,145],[155,145],80,80,50]"
+    },
+    {
+      "name": "Grid calcula auto-fill y colapsa auto-fit de filas con altura definida",
+      "ok": true,
+      "info": "[0,30,60,100]"
     },
     {
       "name": "Grid reserva colocaciones explícitas antes del auto-placement",
