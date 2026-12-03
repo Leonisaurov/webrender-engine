@@ -927,10 +927,15 @@ export class LayoutEngine {
 
     this.applyRelativeOffset(box, cs, cb);
     if (cs.position === 'sticky') {
+      const left = this.resolveLen(cs, cs.get('left'), this.viewport.width, undefined, 'x');
+      const right = this.resolveLen(cs, cs.get('right'), this.viewport.width, undefined, 'x');
+      const rtlBothSides = left !== null && right !== null && cs.get('direction') === 'rtl';
       const top = this.resolveLen(cs, cs.get('top'), undefined, this.viewport.height, 'y');
       const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, this.viewport.height, 'y');
       box.sticky = {
         flowX: box.x, flowY: box.y,
+        left: rtlBothSides ? undefined : left ?? undefined,
+        right: left !== null && right !== null && !rtlBothSides ? undefined : right ?? undefined,
         top: top ?? undefined, bottom: bottom ?? undefined,
         appliedY: 0, appliedX: 0,
         parentBox: cb.box ?? undefined,

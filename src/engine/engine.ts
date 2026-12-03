@@ -861,6 +861,8 @@ export class RenderEngine {
     this.dirtyPaint = true;
     // scroll clamp
     const maxScroll = Math.max(0, this.documentHeight - this.viewport.height);
+    const maxScrollX = Math.max(0, this.documentWidth - this.viewport.width);
+    this.rootScroll.x = Math.min(Math.max(0, this.rootScroll.x), maxScrollX);
     this.rootScroll.y = Math.min(Math.max(0, this.rootScroll.y), maxScroll);
   }
 
@@ -1316,30 +1318,65 @@ export class RenderEngine {
   /** Calcula los desplazamientos sticky según el scroll actual. */
   private computeSticky() {
     if (!this.rootBox) return;
+    const scrollX = this.rootScroll.x;
     const scrollY = this.rootScroll.y;
     const walk = (box: Box) => {
       if (box.sticky) {
         const st = box.sticky;
-        let delta = 0;
+        let deltaX = 0, deltaY = 0;
+        if (st.left !== undefined) {
+          const containingRight = st.parentBox
+            ? st.parentBox.paddingBoxX + st.parentBox.paddingBoxW - box.marginRight
+            : Infinity;
+          deltaX = Math.max(0, Math.min(scrollX + st.left + box.marginLeft - st.flowX,
+            containingRight - box.width - st.flowX));
+        } else if (st.right !== undefined) {
+          const viewRight = scrollX + this.viewport.width;
+          const containingLeft = st.parentBox
+            ? st.parentBox.paddingBoxX + box.marginLeft
+            : -Infinity;
+          deltaX = Math.min(0, Math.max(viewRight - st.right - box.marginRight - (st.flowX + box.width),
+            containingLeft - st.flowX));
+        }
         if (st.top !== undefined) {
-          delta = Math.max(0, Math.min(scrollY + st.top - st.flowY, (st.parentBox ? st.parentBox.y + st.parentBox.height : Infinity) - box.marginBoxH - st.flowY));
+          const containingBottom = st.parentBox
+            ? st.parentBox.paddingBoxY + st.parentBox.paddingBoxH - box.marginBottom
+            : Infinity;
+          deltaY = Math.max(0, Math.min(scrollY + st.top + box.marginTop - st.flowY,
+            containingBottom - box.height - st.flowY));
         } else if (st.bottom !== undefined) {
           const viewBottom = scrollY + this.viewport.height;
-          delta = Math.min(0, Math.max(viewBottom - st.bottom - (st.flowY + box.marginBoxH), (st.parentBox ? st.parentBox.y : -Infinity) - st.flowY));
+          const containingTop = st.parentBox
+            ? st.parentBox.paddingBoxY + box.marginTop
+            : -Infinity;
+          deltaY = Math.min(0, Math.max(viewBottom - st.bottom - box.marginBottom - (st.flowY + box.height),
+            containingTop - st.flowY));
         }
-        if (delta !== st.appliedY) {
-          const dy = delta - st.appliedY;
-          st.appliedY = delta;
-          this.layoutEngine.shiftBox(box, 0, dy);
+        if (deltaX !== st.appliedX || deltaY !== st.appliedY) {
+          const dx = deltaX - st.appliedX;
+          const dy = deltaY - st.appliedY;
+          const flowX = st.flowX, flowY = st.flowY;
+          st.appliedX = deltaX;
+          st.appliedY = deltaY;
+          this.layoutEngine.shiftBox(box, dx, dy);
+          // The sticky offset moves the painted box, not its normal-flow
+          // origin. Descendant sticky origins still move with this box.
+          st.flowX = flowX;
+          st.flowY = flowY;
         }
       }
       for (const child of box.children) walk(child);
     };
-    // resetear: los shiftBox mutan y; reconstruir desde flowY
+    // Restablecer primero ambos ejes desde el origen de flujo.
     const resetWalk = (box: Box) => {
-      if (box.sticky && box.sticky.appliedY !== 0) {
-        const dy = box.sticky.flowY - box.y;
-        if (dy !== 0) this.layoutEngine.shiftBox(box, 0, dy);
+      if (box.sticky && (box.sticky.appliedX !== 0 || box.sticky.appliedY !== 0)) {
+        const flowX = box.sticky.flowX, flowY = box.sticky.flowY;
+        const dx = flowX - box.x;
+        const dy = flowY - box.y;
+        if (dx !== 0 || dy !== 0) this.layoutEngine.shiftBox(box, dx, dy);
+        box.sticky.flowX = flowX;
+        box.sticky.flowY = flowY;
+        box.sticky.appliedX = 0;
         box.sticky.appliedY = 0;
       }
       for (const child of box.children) resetWalk(child);
@@ -1367,10 +1404,11 @@ export class RenderEngine {
       this.rootScroll.y = ny;
       this.dirtyPaint = true;
       this.backdropRevision++;
-      // mantener los desplazamientos sticky coherentes con el scroll ANTES de
-      // cualquier hit-test/paint (si no, los boxes sticky quedan viejos)
-      this.computeSticky();
       this.dispatchScrollEvent(this.document?.documentElement ?? null);
+      // Los manejadores de scroll pueden alterar estilos o el layout. Calcular
+      // sticky después del evento evita conservar offsets basados en cajas ya
+      // obsoletas antes del siguiente paint.
+      this.computeSticky();
     }
   }
 

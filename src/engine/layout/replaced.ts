@@ -73,8 +73,19 @@ export function installReplacedLayout(engine: LayoutEngine) {
     engine.applyRadiiTo(box);
     box.baseline = box.height + box.marginBottom;
     if (cs.position === 'sticky') {
+      const left = engine.resolveLen(cs, cs.get('left'), engine.viewport.width, undefined, 'x');
+      const right = engine.resolveLen(cs, cs.get('right'), engine.viewport.width, undefined, 'x');
+      const rtlBothSides = left !== null && right !== null && cs.get('direction') === 'rtl';
       const top = engine.resolveLen(cs, cs.get('top'), undefined, engine.viewport.height, 'y');
-      box.sticky = { flowX: box.x, flowY: box.y, top: top ?? undefined, appliedY: 0, appliedX: 0 };
+      const bottom = engine.resolveLen(cs, cs.get('bottom'), undefined, engine.viewport.height, 'y');
+      box.sticky = {
+        flowX: box.x, flowY: box.y,
+        left: rtlBothSides ? undefined : left ?? undefined,
+        right: left !== null && right !== null && !rtlBothSides ? undefined : right ?? undefined,
+        top: top ?? undefined, bottom: bottom ?? undefined,
+        appliedY: 0, appliedX: 0,
+        parentBox: cb.box ?? undefined,
+      };
     }
     box.resolveTransform();
     return box;

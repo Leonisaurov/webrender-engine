@@ -151,8 +151,10 @@ en subgrid, varias interacciones de colocación y dimensionado con pistas
 implícitas, y el algoritmo completo siguen parciales · ✅
 Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
-static/relative/absolute/fixed/sticky (top/bottom) con containing block
-correcto · ✅ Overflow: visible/hidden/clip/auto/scroll; `clip` recorta sin crear
+static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
+márgenes exteriores y límites del bloque contenedor en el scroll raíz; el cálculo
+respecto a scrollports anidados y los casos con fragmentación siguen parciales · ✅ Overflow:
+visible/hidden/clip/auto/scroll; `clip` recorta sin crear
 un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`
 acepta longitudes no negativas y `border-box`/`padding-box`/`content-box`, y
 conserva radios elípticos por esquina; el escape de descendientes `fixed` y las

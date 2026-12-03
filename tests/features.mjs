@@ -1873,6 +1873,39 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const root = engine.document.documentElement;
+    const previousRootStyle = root.getAttribute('style');
+    root.setAttribute('style', 'width:3000px;margin:0');
+    const host = engine.document.createElement('div');
+    host.setAttribute('style', 'position:relative;display:flex;justify-content:space-between;width:3000px;height:80px;margin:0;padding:0');
+    const left = engine.document.createElement('div');
+    left.setAttribute('style', 'position:sticky;left:10px;top:0;width:50px;height:20px;margin:0 0 0 5px;background:red');
+    const right = engine.document.createElement('div');
+    right.setAttribute('style', 'position:sticky;right:10px;top:30px;width:50px;height:20px;margin:0 7px 0 0;background:blue');
+    host.append(left, right);
+    engine.document.body.insertBefore(host, engine.document.body.firstChild);
+    engine.flushLayout(); engine.paint();
+    const atStart = [left._primaryBox?.x, right._primaryBox?.x];
+    engine.setRootScroll(100, 0); engine.paint();
+    const atScroll = [engine.rootScroll.x, left._primaryBox?.x - engine.rootScroll.x,
+      right._primaryBox?.x - engine.rootScroll.x];
+    engine.setRootScroll(0, 0); engine.paint();
+    const restored = [left._primaryBox?.x, right._primaryBox?.x];
+    host.remove();
+    if (previousRootStyle === null) root.removeAttribute('style');
+    else root.setAttribute('style', previousRootStyle);
+    engine.setRootScroll(0, 0);
+    engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { atStart, atScroll, restored };
+  });
+  check('position:sticky fija left/right respetando márgenes y recalcula el scroll horizontal',
+    JSON.stringify(result.atStart) === '[5,2943]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
+      JSON.stringify(result.restored) === '[15,1373]', JSON.stringify(result));
+}
+
+{
   const rules = await page.evaluate(() => window.__auroraParseCSS(`
     @supports (display: masonry) { .excluded { display: block } }
     @supports selector(:has(> p)) { .selector-supported { color: red } }
