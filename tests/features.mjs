@@ -516,7 +516,49 @@ const check = (name, ok, info = '') => {
   check('mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente',
     whiteVisible[0] > 240 && whiteVisible[1] < 10 && blackHidden.every((channel, i) => Math.abs(channel - result.baseline[i]) <= 4) &&
       blackAlphaVisible[0] > 240 && blackAlphaVisible[1] < 10 && whiteAlphaVisible[0] > 240 && whiteAlphaVisible[1] < 10 &&
-      JSON.stringify(result.supports) === '[true,true,true,true,false,false,false]', JSON.stringify(result));
+      JSON.stringify(result.supports) === '[true,true,true,true,false,true,true]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const left = '<rect width="30" height="20" fill="white"/>';
+    const overlap = '<rect x="30" width="40" height="20" fill="white" opacity=".5"/>';
+    const right = '<rect x="70" width="30" height="20" fill="white"/>';
+    const svg = body => `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">${body}</svg>`;
+    const imageA = `data:image/svg+xml,${encodeURIComponent(svg(left + overlap))}`;
+    const imageB = `data:image/svg+xml,${encodeURIComponent(svg(overlap + right))}`;
+    const modes = ['add', 'subtract', 'intersect', 'exclude', 'subtract'];
+    const hosts = modes.map((mode, i) => {
+      const host = engine.document.createElement('div');
+      host.style.cssText = `position:fixed;left:${10 + i * 115}px;top:200px;width:100px;height:20px;background:black;z-index:2147483647`;
+      const child = engine.document.createElement('div');
+      const images = i === 4 ? `none,url("${imageB}")` : `url("${imageA}"),url("${imageB}")`;
+      child.style.cssText = `width:100px;height:20px;background:red;mask-image:${images};` +
+        `mask-mode:alpha,alpha;mask-size:100% 100%;mask-repeat:no-repeat, no-repeat;mask-composite:${mode}`;
+      host.appendChild(child); engine.document.body.appendChild(host);
+      return host;
+    });
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
+    engine.invalidate('paint'); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const red = (x, y) => engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data[0];
+    const samples = modes.map((_, i) => [red(25 + i * 115, 210), red(60 + i * 115, 210), red(95 + i * 115, 210)]);
+    const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('mask-image','url(a.svg),linear-gradient(white,transparent)'),
+      CSS.supports('mask-mode','alpha,luminance'), CSS.supports('mask-composite','add,subtract,intersect,exclude'),
+      CSS.supports('mask-repeat','repeat-x,no-repeat'), CSS.supports('mask-size','cover,50% auto'),
+      CSS.supports('mask-image','none,url(a.svg)'), CSS.supports('mask-image','url(a.svg),')
+    ])`));
+    hosts.forEach(host => host.remove());
+    engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return { samples, supports };
+  });
+  const expected = [[255, 191, 255], [255, 64, 0], [0, 64, 0], [255, 128, 255], [0, 0, 0]];
+  const pixelsMatch = result.samples.every((row, i) => row.every((value, j) => Math.abs(value - expected[i][j]) <= 5));
+  check('mask-image compone capas con add, subtract, intersect y exclude',
+    pixelsMatch && JSON.stringify(result.supports) === '[true,true,true,true,true,true,false]', JSON.stringify(result));
 }
 
 {

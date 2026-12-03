@@ -1,6 +1,6 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseSelectorList, SimpleSelector, Complex } from './selector';
-import { parseColor, parseGradient, parseLengthValue, parseTransform, splitWhitespaceTopLevel } from './values';
+import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -454,23 +454,34 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         /^\s*url\(/.test(part) || parseGradient(part.trim()) !== null);
     }
     case 'mask-image':
-      return value === 'none' || acceptsUrlImage(rawValue) || parseGradient(rawValue) !== null;
+      return splitTopLevel(value, ',').every(layer => {
+        const image = layer.trim();
+        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null;
+      });
     case 'mask-mode':
-      return /^(alpha|luminance|match-source)$/.test(value);
+      return splitTopLevel(value, ',').every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
+    case 'mask-composite':
+      return splitTopLevel(value, ',').every(mode => /^(add|subtract|intersect|exclude)$/.test(mode.trim()));
     case 'mask-repeat': {
-      const tokens = splitWhitespaceTopLevel(value);
-      return tokens.length >= 1 && tokens.length <= 2 &&
-        tokens.every(token => /^(repeat|no-repeat|space|round)$/.test(token));
+      return splitTopLevel(value, ',').every(layer => {
+        const tokens = splitWhitespaceTopLevel(layer.trim());
+        return tokens.length >= 1 && tokens.length <= 2 &&
+          tokens.every(token => /^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(token));
+      });
     }
     case 'mask-size': {
-      const tokens = splitWhitespaceTopLevel(value);
-      return tokens.length >= 1 && tokens.length <= 2 && tokens.every(token =>
-        /^(auto|cover|contain)$/.test(token) || isLengthOrPercentage(token));
+      return splitTopLevel(value, ',').every(layer => {
+        const tokens = splitWhitespaceTopLevel(layer.trim());
+        return tokens.length >= 1 && tokens.length <= 2 && tokens.every(token =>
+          /^(auto|cover|contain)$/.test(token) || isLengthOrPercentage(token));
+      });
     }
     case 'mask-position': {
-      const tokens = splitWhitespaceTopLevel(value);
-      return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
-        /^(left|right|top|bottom|center)$/.test(token) || isLengthOrPercentage(token));
+      return splitTopLevel(value, ',').every(layer => {
+        const tokens = splitWhitespaceTopLevel(layer.trim());
+        return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
+          /^(left|right|top|bottom|center)$/.test(token) || isLengthOrPercentage(token));
+      });
     }
     case 'background-attachment':
       return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));

@@ -71,7 +71,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
   'mask-image': 'none', 'mask-mode': 'match-source', 'mask-position': '0% 0%',
-  'mask-size': 'auto', 'mask-repeat': 'repeat',
+  'mask-size': 'auto', 'mask-repeat': 'repeat', 'mask-composite': 'add',
   'image-rendering': 'auto',
   'font-family': 'Times New Roman, Times, serif', 'font-size': '16px', 'font-weight': '400',
   'font-style': 'normal', 'font-stretch': 'normal', 'font-kerning': 'auto',

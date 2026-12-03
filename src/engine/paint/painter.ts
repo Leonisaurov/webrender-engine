@@ -7,7 +7,7 @@
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -362,24 +362,40 @@ export class PaintEngine {
     if (!this.paintingTopLayerDialog && box.element.tagName === 'dialog' && box.element._state.modal) return;
     const maskRaw = box.style.get('mask-image') ?? box.style.get('-webkit-mask-image') ?? 'none';
     if (!maskAlreadyApplied && maskRaw && maskRaw !== 'none') {
-      const mask = parseGradient(maskRaw);
-      const maskUrl = cssImageUrl(maskRaw);
-      const maskImage = maskUrl ? this.imageResolver(maskUrl) : null;
+      const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
+        const value = raw.trim();
+        if (value === 'none') return null;
+        const gradient = parseGradient(value);
+        if (gradient) return gradient;
+        const url = cssImageUrl(value);
+        return url ? { type: 'url' as const, url } : null;
+      });
       const bounds = (box as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
       const dpr = pctx.opts.dpr;
       const x = bounds?.x ?? box.x, y = bounds?.y ?? box.y;
       const w = bounds?.w ?? box.width, h = bounds?.h ?? box.height;
       const pw = Math.ceil(w * dpr), ph = Math.ceil(h * dpr);
-      const maskMode = box.style.get('mask-mode') || 'match-source';
-      const maskSize = box.style.get('mask-size') || 'auto';
-      const maskRepeat = box.style.get('mask-repeat') || 'repeat';
-      const maskPosition = box.style.get('mask-position') || '0% 0%';
+      const maskModes = splitTopLevel(box.style.get('mask-mode') || 'match-source', ',');
+      const maskSizes = splitTopLevel(box.style.get('mask-size') || 'auto', ',');
+      const maskRepeats = splitTopLevel(box.style.get('mask-repeat') || 'repeat', ',');
+      const maskPositions = splitTopLevel(box.style.get('mask-position') || '0% 0%', ',');
+      const maskComposites = splitTopLevel(box.style.get('mask-composite') || 'add', ',');
+      const listValue = (values: string[], index: number) => values[index % values.length]?.trim() ?? '';
+      const ready = maskImages.every(image => !image || image.type !== 'url' || (() => {
+        const resource = this.imageResolver(image.url);
+        return !!resource?.complete && resource.naturalWidth > 0;
+      })());
       // Los grupos muy grandes pueden exceder el límite práctico de un canvas.
       // En ese caso se conserva la pintura normal en vez de fallar toda la página.
-      if ((mask || (maskUrl && maskImage?.complete && maskImage.naturalWidth > 0)) &&
+      if (maskImages.length > 0 && maskImages.some(Boolean) && ready &&
           pw > 0 && ph > 0 && pw <= 8192 && ph <= 8192 && pw * ph <= 32_000_000) {
         const original = pctx.ctx;
-        const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${maskMode}|${maskSize}|${maskRepeat}|${maskPosition}|${(box.element as any)?._styleVersion ?? 0}`;
+        const maskMode = box.style.get('mask-mode') || 'match-source';
+        const maskSize = box.style.get('mask-size') || 'auto';
+        const maskRepeat = box.style.get('mask-repeat') || 'repeat';
+        const maskPosition = box.style.get('mask-position') || '0% 0%';
+        const maskComposite = box.style.get('mask-composite') || 'add';
+        const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${maskMode}|${maskSize}|${maskRepeat}|${maskPosition}|${maskComposite}|${(box.element as any)?._styleVersion ?? 0}`;
         const cacheable = box.children.length === 0 && ((box as any).fragments?.length ?? 0) === 0 &&
           box.style.get('animation-name') === 'none' && box.element.tagName !== 'img' && box.element.tagName !== 'svg';
         let layer = cacheable ? this.maskCache.get(cacheKey) : undefined;
@@ -399,14 +415,30 @@ export class PaintEngine {
             maskCanvas.width = pw; maskCanvas.height = ph;
             const maskCtx = maskCanvas.getContext('2d');
             if (maskCtx) {
-              maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
               const area = { clipX: 0, clipY: 0, clipW: w, clipH: h, originX: 0, originY: 0, originW: w, originH: h };
-              if (mask) {
-                this.paintBackgroundLayer(box, mask, area, maskSize, maskRepeat, maskPosition, maskCtx);
-              } else {
-                this.paintBackgroundLayer(box, { type: 'url', url: maskUrl! }, area, maskSize, maskRepeat, maskPosition, maskCtx);
+              // CSS composites mask layers from bottom to top. Each operator
+              // combines the current upper source with the accumulated mask below.
+              for (let i = maskImages.length - 1; i >= 0; i--) {
+                const image = maskImages[i];
+                const source = document.createElement('canvas');
+                source.width = pw; source.height = ph;
+                const sourceCtx = source.getContext('2d');
+                if (!sourceCtx) continue;
+                if (image) {
+                  sourceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                  this.paintBackgroundLayer(box, image, area,
+                    listValue(maskSizes, i), listValue(maskRepeats, i), listValue(maskPositions, i), sourceCtx);
+                  if (listValue(maskModes, i) === 'luminance') applyLuminanceToMask(sourceCtx, pw, ph);
+                }
+                if (i < maskImages.length - 1) {
+                  const composite = listValue(maskComposites, i);
+                  maskCtx.globalCompositeOperation = composite === 'subtract' ? 'source-out'
+                    : composite === 'intersect' ? 'source-in' : composite === 'exclude' ? 'xor' : 'source-over';
+                } else {
+                  maskCtx.globalCompositeOperation = 'source-over';
+                }
+                maskCtx.drawImage(source, 0, 0);
               }
-              if (maskMode === 'luminance') applyLuminanceToMask(maskCtx, pw, ph);
               const layerCtx = layer.getContext('2d')!;
               layerCtx.save();
               layerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
