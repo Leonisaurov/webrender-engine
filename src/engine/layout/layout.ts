@@ -40,6 +40,47 @@ function physicalInlineSide(style: ComputedStyle, side: string): string {
   return rtl ? 'left' : 'right';
 }
 
+function transformedTextSourceMap(raw: string, transform: string, collapseWhitespace: boolean): { text: string; offsets: number[]; ends: number[] } {
+  let source = '';
+  const sourceRanges: Array<[number, number]> = [];
+  for (let index = 0; index < raw.length;) {
+    if (collapseWhitespace && /[ \t\n\r\f]/.test(raw[index])) {
+      const start = index;
+      while (index < raw.length && /[ \t\n\r\f]/.test(raw[index])) index++;
+      source += ' ';
+      sourceRanges.push([start, index]);
+      continue;
+    }
+    const codePoint = raw.codePointAt(index)!;
+    const char = String.fromCodePoint(codePoint);
+    source += char;
+    for (let unit = 0; unit < char.length; unit++) sourceRanges.push([index, index + char.length]);
+    index += char.length;
+  }
+
+  let text = '';
+  const offsets: number[] = [];
+  const ends: number[] = [];
+  let capitalizeNext = true;
+  for (let index = 0; index < source.length;) {
+    const codePoint = source.codePointAt(index)!;
+    const char = String.fromCodePoint(codePoint);
+    let output = char;
+    if (transform === 'uppercase') output = char.toUpperCase();
+    else if (transform === 'lowercase') output = char.toLowerCase();
+    else if (transform === 'capitalize' && capitalizeNext && /^[a-zà-ÿ]$/i.test(char)) output = char.toUpperCase();
+    const [sourceOffset, sourceEnd] = sourceRanges[index] ?? [index, index + char.length];
+    text += output;
+    for (let unit = 0; unit < output.length; unit++) {
+      offsets.push(sourceOffset);
+      ends.push(sourceEnd);
+    }
+    capitalizeNext = /[\s(\[{]/.test(char);
+    index += char.length;
+  }
+  return { text, offsets, ends };
+}
+
 function parseHtmlInteger(value: string | null): number | null {
   if (value === null || !/^[+-]?\d+$/.test(value.trim())) return null;
   const parsed = Number(value);
@@ -1344,14 +1385,33 @@ export class LayoutEngine {
           let text = node.data;
           if (ws === 'normal' || ws === 'nowrap') text = text.replace(/[ \t\n\r\f]+/g, ' ');
           const transformed = applyTextTransform(text, item.style.textTransform);
+          const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws === 'normal' || ws === 'nowrap');
           const words = segmentText(transformed, fontStyle, ws);
+          let sourceCursor = 0;
           for (const w of words) {
+            const transformedStart = w.text ? transformed.indexOf(w.text, sourceCursor) : sourceCursor;
+            const safeStart = transformedStart >= 0 ? transformedStart : sourceCursor;
+            const sourceMap = mappedText.offsets.slice(safeStart, safeStart + w.text.length);
+            const sourceMapEnd = mappedText.ends.slice(safeStart, safeStart + w.text.length);
+            let leadingSpaceSourceRange: { start: number; end: number } | undefined;
+            if (w.spaceBefore > 0 && safeStart > 0 && /[ \t\n\r\f]/.test(transformed[safeStart - 1])) {
+              let leadingStart = safeStart - 1;
+              while (leadingStart > 0 && /[ \t\n\r\f]/.test(transformed[leadingStart - 1])) leadingStart--;
+              leadingSpaceSourceRange = {
+                start: mappedText.offsets[leadingStart],
+                end: mappedText.ends[safeStart - 1],
+              };
+            }
+            sourceCursor = safeStart + w.text.length;
             const lineItem: LayoutItemInput = {
               kind: 'text', word: w, style: fontStyle,
               paintStyle: item.style,
               lineHeight: item.style.lineHeight,
               baselineShift: shift,
               textNode: node,
+              sourceMap,
+              sourceMapEnd,
+              leadingSpaceSourceRange,
               decoration: decorationText(decorationSources),
               decorationSources,
               element: (node.parentNode as Element | null) ?? inheritedEl,
@@ -1587,6 +1647,10 @@ export class LayoutEngine {
               letterSpacing: firstLetter.style.letterSpacing,
               style: firstLetter.paintStyle, color: { r: 0, g: 0, b: 0, a: 1 },
               decoration: deco, decorationSources: firstLetterSources, element: itemEl, textNode: (item as any).textNode, lineIndex: box.lines.length,
+              sourceMap: (item as any).sourceMap?.slice(0, firstLetter.text.length),
+              sourceMapEnd: (item as any).sourceMapEnd?.slice(0, firstLetter.text.length),
+              leadingSpaceSourceRange: (item as any).leadingSpaceSourceRange,
+              leadingSpaceWidth: (item as any)._spaceBefore ?? 0,
             };
             lineBox.items.push({
               kind: 'text', x: itemX, y, width: firstLetter.width,
@@ -1603,6 +1667,8 @@ export class LayoutEngine {
                 letterSpacing: (item.style as FontStyle).letterSpacing,
                 style: paintStyle, color: { r: 0, g: 0, b: 0, a: 1 },
                 decoration: deco, decorationSources: (item as any).decorationSources, element: itemEl, textNode: (item as any).textNode, lineIndex: box.lines.length,
+                sourceMap: (item as any).sourceMap?.slice(firstLetter.text.length),
+                sourceMapEnd: (item as any).sourceMapEnd?.slice(firstLetter.text.length),
               };
               lineBox.items.push({
                 kind: 'text', x: itemX + firstLetter.width, y,
@@ -1619,6 +1685,10 @@ export class LayoutEngine {
               letterSpacing: (item.style as FontStyle).letterSpacing,
               style: paintStyle, color: { r: 0, g: 0, b: 0, a: 1 },
               decoration: deco, decorationSources: (item as any).decorationSources, element: itemEl, textNode: (item as any).textNode, lineIndex: box.lines.length,
+              sourceMap: (item as any).sourceMap,
+              sourceMapEnd: (item as any).sourceMapEnd,
+              leadingSpaceSourceRange: (item as any).leadingSpaceSourceRange,
+              leadingSpaceWidth: (item as any)._spaceBefore ?? 0,
             };
             lineBox.items.push({
               kind: 'text', x: itemX, y,

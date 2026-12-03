@@ -418,11 +418,21 @@ export const SELECTION_API_SOURCE = String.raw`(() => {
 
   let activeRange = null;
   let anchorNode = null, anchorOffset = 0, focusNode = null, focusOffset = 0;
+  const notifySelectionPaintRange = globalThis.__auroraSetSelectionPaintRange;
   const setActive = (range, anchor = range?.startContainer, anchorAt = range?.startOffset,
     focus = range?.endContainer, focusAt = range?.endOffset) => {
     activeRange = range;
     anchorNode = range ? anchor : null; anchorOffset = range ? anchorAt : 0;
     focusNode = range ? focus : null; focusOffset = range ? focusAt : 0;
+    if (range && !range.collapsed) {
+      const start = textOffset(doc, range.startContainer, range.startOffset);
+      const end = textOffset(doc, range.endContainer, range.endOffset);
+      doc._selectionPaintState = { start: Math.min(start, end), end: Math.max(start, end) };
+      notifySelectionPaintRange?.(Math.min(start, end), Math.max(start, end));
+    } else {
+      doc._selectionPaintState = null;
+      notifySelectionPaintRange?.(null, null);
+    }
   };
   class Selection {
     get anchorNode() { return anchorNode; }

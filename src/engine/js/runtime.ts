@@ -1606,6 +1606,16 @@ export class ScriptRuntime {
     });
 
     step('range-selection', () => {
+      const setSelectionPaintRange = ctx.newFunction('__auroraSetSelectionPaintRange', (...args) => {
+        const readOffset = (handle: QuickJSHandle | undefined) => {
+          if (!handle || ctx.typeof(handle) !== 'number') return null;
+          const value = ctx.getNumber(handle);
+          return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null;
+        };
+        this.engine.setSelectionPaintRange(readOffset(args[0]), readOffset(args[1]));
+        return ctx.undefined;
+      });
+      setProp(global, '__auroraSetSelectionPaintRange', setSelectionPaintRange);
       this.evalScript(SELECTION_API_SOURCE, '<aurora-range-selection>');
     });
 

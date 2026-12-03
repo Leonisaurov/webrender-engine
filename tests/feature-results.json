@@ -1,12 +1,12 @@
 {
-  "fecha": "2026-12-03T11:37:18.587Z",
-  "total": 142,
-  "passed": 142,
+  "fecha": "2026-12-03T13:03:53.762Z",
+  "total": 144,
+  "passed": 144,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
       "ok": true,
-      "info": "[true,false,true,true,false,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]"
+      "info": "[true,false,true,true,true,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]"
     },
     {
       "name": "Grid ubica áreas nombradas y resuelve líneas name-start/name-end",
@@ -131,7 +131,7 @@
     {
       "name": "@supports respeta orden y condiciones @media anidadas",
       "ok": true,
-      "info": "[\".selector-supported\",\".included\",\".later\"]"
+      "info": "[\".selector-supported\",\".selection-supported\",\".included\",\".later\"]"
     },
     {
       "name": "@container parsea reglas nombradas, range queries y anidación @media",
@@ -299,14 +299,24 @@
       "info": "{\"selectorSupport\":true,\"style\":[\"rgb(255, 0, 0)\",\"20px\",\"700\",\"2px\"],\"placeholderRed\":489,\"filledRed\":0}"
     },
     {
+      "name": "::selection pinta el color y fondo del rango DOM con offsets parciales",
+      "ok": true,
+      "info": "{\"rangeState\":[\"bcd\",12012,12015],\"style\":[\"rgb(255, 255, 255)\",\"rgb(0, 128, 0)\"],\"selectedBackground\":[0,128,0,255],\"whiteGlyphPixels\":260,\"greenPixels\":1516,\"selectorSupport\":true}"
+    },
+    {
+      "name": "::selection mantiene offsets al transformar texto y resalta el espacio CSS colapsado",
+      "ok": true,
+      "info": "{\"text\":[\"STRASSE\",\"SEVEN\"],\"expansionOffsets\":[5,5],\"collapsedSpace\":[6,10,8.890625],\"selectedSpacePixel\":[0,128,0,255]}"
+    },
+    {
       "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",
       "ok": true,
       "info": "{\"scoped\":[\"scope-empty\",\"scope-space\"],\"rootScope\":true,\"empty\":true,\"spaces\":false}"
     },
     {
-      "name": "selector() solo anuncia pseudoclases con semántica implementada",
+      "name": "selector() anuncia solo pseudoclases y pseudoelementos implementados",
       "ok": true,
-      "info": "[true,true]"
+      "info": "[true,true,true,false]"
     },
     {
       "name": ":lang hereda idioma, respeta lang vacío y acepta listas; :dir hereda, sobreescribe y resuelve auto",

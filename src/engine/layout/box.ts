@@ -20,6 +20,13 @@ export interface InlineFragment {
   element: Element;
   /** Text node source, used to repaint metrically stable inline text changes. */
   textNode?: Text;
+  /** UTF-16 source offsets corresponding to each painted code unit. */
+  sourceMap?: number[];
+  /** End offsets for the source ranges represented by each painted code unit. */
+  sourceMapEnd?: number[];
+  /** Collapsed or preserved leading whitespace represented by this fragment. */
+  leadingSpaceSourceRange?: { start: number; end: number };
+  leadingSpaceWidth?: number;
   /** Estilo que originó el fragmento; necesario para pseudo-elementos inline. */
   style: ComputedStyle;
   lineIndex: number;

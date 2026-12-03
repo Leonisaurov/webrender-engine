@@ -56,7 +56,7 @@ const check = (name, ok, info = '') => {
     `);
   });
   check('CSS.supports y CSS.escape están disponibles en el runtime',
-    actual === '[true,false,true,true,false,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]',
+    actual === '[true,false,true,true,true,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]',
     actual);
 }
 
@@ -1057,7 +1057,7 @@ const check = (name, ok, info = '') => {
   const rules = await page.evaluate(() => window.__auroraParseCSS(`
     @supports (display: masonry) { .excluded { display: block } }
     @supports selector(:has(> p)) { .selector-supported { color: red } }
-    @supports selector(::selection) { .selector-excluded { color: red } }
+    @supports selector(::selection) { .selection-supported { color: red } }
     @media (min-width: 600px) {
       @supports (display: grid) {
         @media (max-width: 1200px) { .included { display: grid } }
@@ -1066,10 +1066,10 @@ const check = (name, ok, info = '') => {
     .later { display: block }
   `).rules);
   check('@supports respeta orden y condiciones @media anidadas',
-    rules.length === 3 && rules[0].selectorText === '.selector-supported' &&
-    rules[1].selectorText === '.included' &&
-    rules[1].media?.kind === 'and' && rules[1].media.of.length === 2 &&
-    rules[0].order < rules[1].order && rules[1].order < rules[2].order,
+    rules.length === 4 && rules[0].selectorText === '.selector-supported' &&
+    rules[1].selectorText === '.selection-supported' && rules[2].selectorText === '.included' &&
+    rules[2].media?.kind === 'and' && rules[2].media.of.length === 2 &&
+    rules[0].order < rules[1].order && rules[1].order < rules[2].order && rules[2].order < rules[3].order,
     JSON.stringify(rules.map(rule => rule.selectorText)));
 }
 
@@ -2331,6 +2331,95 @@ const check = (name, ok, info = '') => {
       result.placeholderRed > 0 && result.filledRed === 0, JSON.stringify(result));
 }
 
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, doc = engine.document;
+    const paragraph = doc.createElement('p');
+    paragraph.id = 'selection-paint-probe';
+    paragraph.style.cssText = 'position:fixed;left:20px;top:20px;width:300px;margin:0;font:32px Arial;line-height:40px;color:#111';
+    paragraph.textContent = 'abcdef'; doc.body.appendChild(paragraph);
+    const sheet = window.__auroraParseCSS(`#selection-paint-probe::selection { color:white; background-color:rgb(0,128,0); }`);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rangeState = engine.scriptRuntime.evalScript(`
+      var selected = document.querySelector('#selection-paint-probe');
+      var range = document.createRange(); range.setStart(selected.firstChild, 1); range.setEnd(selected.firstChild, 4);
+      var selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      JSON.stringify([selection.toString(), document._selectionPaintState.start, document._selectionPaintState.end]);
+    `);
+    engine.paint();
+    const fragment = paragraph._primaryBox.fragments[0];
+    const line = paragraph._primaryBox.lineInfos[fragment.lineIndex];
+    const ctx = engine.ctx2d;
+    ctx.save(); ctx.font = '32px Arial';
+    const prefix = ctx.measureText('a').width;
+    const selectedWidth = ctx.measureText('bcd').width;
+    ctx.restore();
+    const pixel = (x, y) => Array.from(ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data);
+    const selectedBackground = pixel(fragment.x + prefix + 2, line.y + 1);
+    const data = ctx.getImageData(Math.floor(fragment.x + prefix), Math.floor(line.y), Math.ceil(selectedWidth), Math.ceil(line.height)).data;
+    let whiteGlyphPixels = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 235 && data[i + 1] > 235 && data[i + 2] > 235 && data[i + 3] > 0) whiteGlyphPixels++;
+    const region = ctx.getImageData(Math.max(0, Math.floor(paragraph._primaryBox.x - 8)), Math.max(0, Math.floor(paragraph._primaryBox.y - 8)), 360, 100).data;
+    let greenPixels = 0;
+    for (let i = 0; i < region.length; i += 4) if (region[i] < 10 && region[i + 1] > 100 && region[i + 1] < 150 && region[i + 2] < 10) greenPixels++;
+    const style = paragraph._pseudoSelectionStyle;
+    const actual = {
+      rangeState: JSON.parse(rangeState),
+      style: style && [style.get('color'), style.get('background-color')],
+      selectedBackground, whiteGlyphPixels, greenPixels,
+      selectorSupport: engine.scriptRuntime.evalScript("CSS.supports('selector(::selection)')"),
+    };
+    engine.scriptRuntime.evalScript('getSelection().removeAllRanges()');
+    paragraph.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('::selection pinta el color y fondo del rango DOM con offsets parciales',
+    result.rangeState[0] === 'bcd' && result.rangeState[1] < result.rangeState[2] &&
+      JSON.stringify(result.style) === '["rgb(255, 255, 255)","rgb(0, 128, 0)"]' &&
+      JSON.stringify(result.selectedBackground) === '[0,128,0,255]' && result.whiteGlyphPixels > 0 && result.greenPixels > 0 &&
+      (result.selectorSupport === true || result.selectorSupport === 'true'), JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, doc = engine.document;
+    const paragraph = doc.createElement('p');
+    paragraph.id = 'selection-source-map-probe';
+    paragraph.style.cssText = 'position:fixed;left:20px;top:80px;width:320px;margin:0;font:32px Arial;line-height:40px;text-transform:uppercase;white-space:normal;color:#111';
+    paragraph.textContent = 'straße    seven'; doc.body.appendChild(paragraph);
+    const sheet = window.__auroraParseCSS(`#selection-source-map-probe::selection { color:white; background-color:rgb(0,128,0); }`);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    engine.scriptRuntime.evalScript(`
+      var selected = document.querySelector('#selection-source-map-probe');
+      var range = document.createRange(); range.setStart(selected.firstChild, 6); range.setEnd(selected.firstChild, 10);
+      var selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    `);
+    engine.paint();
+    const fragments = paragraph._primaryBox.fragments;
+    const expansion = fragments.find(fragment => fragment.text === 'STRASSE');
+    const nextWord = fragments.find(fragment => fragment.text === 'SEVEN');
+    const line = paragraph._primaryBox.lineInfos[nextWord.lineIndex];
+    const ctx = engine.ctx2d;
+    const pixel = Array.from(ctx.getImageData(Math.floor(nextWord.x - nextWord.leadingSpaceWidth / 2), Math.floor(line.y + 1), 1, 1).data);
+    const actual = {
+      text: fragments.map(fragment => fragment.text),
+      expansionOffsets: expansion.sourceMap.flatMap((offset, index) => offset === 4 ? [expansion.sourceMapEnd[index]] : []),
+      collapsedSpace: [nextWord.leadingSpaceSourceRange.start, nextWord.leadingSpaceSourceRange.end, nextWord.leadingSpaceWidth],
+      selectedSpacePixel: pixel,
+    };
+    engine.scriptRuntime.evalScript('getSelection().removeAllRanges()');
+    paragraph.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('::selection mantiene offsets al transformar texto y resalta el espacio CSS colapsado',
+    result.text.includes('STRASSE') && result.text.includes('SEVEN') &&
+      JSON.stringify(result.expansionOffsets) === '[5,5]' &&
+      JSON.stringify(result.collapsedSpace.slice(0, 2)) === '[6,10]' &&
+      JSON.stringify(result.selectedSpacePixel) === '[0,128,0,255]', JSON.stringify(result));
+}
+
 // --- Selectores -----------------------------------------------------------
 {
   const r = await page.evaluate(() => {
@@ -2349,9 +2438,9 @@ const check = (name, ok, info = '') => {
     r.scoped.length === 2 && r.rootScope && r.empty && !r.spaces, JSON.stringify(r));
 
   const supports = await page.evaluate(() =>
-    window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify([CSS.supports('selector(:scope)'), CSS.supports('selector(:empty)')])"));
-  check('selector() solo anuncia pseudoclases con semántica implementada',
-    supports === '[true,true]', String(supports));
+    window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify([CSS.supports('selector(:scope)'), CSS.supports('selector(:empty)'), CSS.supports('selector(::selection)'), CSS.supports('selector(::backdrop)')])"));
+  check('selector() anuncia solo pseudoclases y pseudoelementos implementados',
+    supports === '[true,true,true,false]', String(supports));
 }
 
 {

@@ -660,6 +660,12 @@ export interface PositionedLineItem {
   decorationSources?: any[];
   /** Source node for a text fragment; retained through line breaking. */
   textNode?: any;
+  /** UTF-16 source offsets for the visible code units in this fragment. */
+  sourceMap?: number[];
+  /** End offsets for the source ranges represented by each visible code unit. */
+  sourceMapEnd?: number[];
+  /** Source range and width of whitespace preceding this word. */
+  leadingSpaceSourceRange?: { start: number; end: number };
   useMeasuredStrut?: boolean;
   /** Espacio de padding/borde/margen inline anterior y posterior al fragmento. */
   inlineStart?: number;
@@ -701,6 +707,12 @@ export interface LayoutItemInput {
   element?: any;
   /** Source node for a text fragment; enables safe paint-only text updates. */
   textNode?: any;
+  /** UTF-16 source offsets for the visible code units in this word. */
+  sourceMap?: number[];
+  /** End offsets for the source ranges represented by each visible code unit. */
+  sourceMapEnd?: number[];
+  /** Source range of whitespace preceding this word in the same text node. */
+  leadingSpaceSourceRange?: { start: number; end: number };
   width?: number;
   height?: number;
   baseline?: number;
@@ -1091,6 +1103,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
       const pieces = mustEmergencyWrap
         ? emergencyBreaks!.map(piece => ({ ...piece, word: { ...word, text: piece.text, width: piece.width, emergencyBreaks: undefined } }))
         : [{ text: word.text, width: word.width, word }];
+      let sourceCursor = 0;
       for (let i = 0; i < pieces.length; i++) {
         const piece = pieces[i];
         const first = i === 0;
@@ -1112,6 +1125,9 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
           firstLetter: first ? item.firstLetter : undefined,
           element: (item as any).element,
           textNode: item.textNode,
+          sourceMap: item.sourceMap?.slice(sourceCursor, sourceCursor + piece.text.length),
+          sourceMapEnd: item.sourceMapEnd?.slice(sourceCursor, sourceCursor + piece.text.length),
+          leadingSpaceSourceRange: first ? item.leadingSpaceSourceRange : undefined,
           decoration: (item as any).decoration,
           decorationSources: (item as any).decorationSources,
           baselineShift: (item as any).baselineShift ?? 0,
@@ -1125,6 +1141,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
           verticalAlign: 'baseline',
         } as any);
         x += spacePlaced + pieceStart + piece.width + pieceEnd;
+        sourceCursor += piece.text.length;
         lineHasContent = true;
       }
       pendingSpace = word.spaceAfter ?? 0;

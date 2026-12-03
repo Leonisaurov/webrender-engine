@@ -39,6 +39,8 @@ export interface PaintOptions {
   styleVersion?: number;
   /** Cambia cuando puede cambiar el contenido bajo un backdrop estático. */
   backdropRevision?: number;
+  /** rango de texto seleccionado como offsets UTF-16 del documento */
+  selectionRange?: { start: number; end: number } | null;
 }
 
 interface PaintedRun {
@@ -164,6 +166,8 @@ function normalizedGradientStops(stops: GradientStop[], lineLength: number, styl
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private imageResolver: (url: string) => HTMLImageElement | null;
+  private selectionRange: { start: number; end: number } | null = null;
+  private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
   stats = { boxes: 0, runs: 0, timeMs: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
@@ -208,6 +212,7 @@ export class PaintEngine {
     const ctx = this.ctx;
     const dpr = opts.dpr;
     this.paintVersion = opts.styleVersion ?? 0;
+    this.updateSelectionOffsets(root, opts.selectionRange ?? null);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, opts.viewportWidth, opts.viewportHeight);
     // Fondo del canvas: color del html/body si existe
@@ -1678,6 +1683,64 @@ export class PaintEngine {
   // -----------------------------------------------------------------------
   // Contenido inline propio: texto y marcadores
   // -----------------------------------------------------------------------
+  private updateSelectionOffsets(root: Box, range: { start: number; end: number } | null) {
+    this.selectionTextOffsets = new Map();
+    const document = (root.element.ownerDocument as any) ?? root.element;
+    this.selectionRange = range && Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start
+      ? { start: range.start, end: range.end }
+      : null;
+    if (!this.selectionRange) return;
+    let offset = 0;
+    const walk = (node: any) => {
+      if (node?.nodeType === 3) {
+        this.selectionTextOffsets.set(node, offset);
+        offset += String(node.data ?? '').length;
+        return;
+      }
+      for (const child of node?.childNodes ?? []) walk(child);
+    };
+    walk(document);
+  }
+
+  private selectionForFragment(
+    box: Box, frag: InlineFragment,
+  ): { start: number; end: number; x: number; width: number; y: number; height: number } | undefined {
+    if (!this.selectionRange || !frag.textNode) return undefined;
+    const textOffset = this.selectionTextOffsets.get(frag.textNode as object);
+    if (textOffset === undefined) return undefined;
+    let first = -1, last = -1;
+    for (let index = 0; index < (frag.sourceMap?.length ?? 0); index++) {
+      const sourceStart = textOffset + frag.sourceMap![index];
+      const sourceEnd = textOffset + (frag.sourceMapEnd?.[index] ?? frag.sourceMap![index] + 1);
+      if (sourceStart >= this.selectionRange.end || sourceEnd <= this.selectionRange.start) continue;
+      if (first < 0) first = index;
+      last = index;
+    }
+    const leading = frag.leadingSpaceSourceRange;
+    const leadingSelected = !!leading &&
+      textOffset + leading.start < this.selectionRange.end && textOffset + leading.end > this.selectionRange.start;
+    if ((first < 0 || last < first) && !leadingSelected) return undefined;
+    const cs = frag.style;
+    const fontStyle: FontStyle = {
+      family: frag.font, size: cs.fontSizePx, weight: cs.fontWeight, style: cs.fontStyle,
+      fontStretch: cs.get('font-stretch'), fontKerning: cs.get('font-kerning'),
+      fontVariantCaps: cs.get('font-variant-caps'), textRendering: cs.get('text-rendering'),
+      letterSpacing: frag.letterSpacing, wordSpacing: cs.wordSpacingPx,
+      fontVariantNumeric: cs.get('font-variant-numeric'),
+    };
+    const start = first < 0 ? 0 : first;
+    const end = last < first ? start : last + 1;
+    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle);
+    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle) : 0;
+    const leadingWidth = leadingSelected ? Math.max(0, frag.leadingSpaceWidth ?? 0) : 0;
+    const x = leadingWidth > 0 ? frag.x - leadingWidth : textX;
+    const width = leadingWidth + textWidth;
+    const line = box.lineInfos[frag.lineIndex];
+    const height = line?.height ?? cs.lineHeight ?? cs.fontSizePx;
+    const y = line?.y ?? frag.y - height * 0.8;
+    return width > 0 ? { start, end, x, width, y, height } : undefined;
+  }
+
   private paintOwnInlineContent(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
     // Culling de texto: el documento objetivo mide ~7600 px y solo ~900 son
@@ -1701,15 +1764,16 @@ export class PaintEngine {
         if (fy + fh < -4 || fy - fh * 2 > vh + 4) continue;
       }
       const plan = overflowPlans.get(frag.lineIndex);
+      const selection = this.selectionForFragment(box, frag);
       if (plan) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(plan.clipStart, -1_000_000, Math.max(0, plan.clipEnd - plan.clipStart), 2_000_000);
         ctx.clip();
-        this.paintFragment(frag, pctx);
+        this.paintFragment(frag, pctx, selection);
         ctx.restore();
       } else {
-        this.paintFragment(frag, pctx);
+        this.paintFragment(frag, pctx, selection);
       }
     }
     for (const plan of overflowPlans.values()) {
@@ -1989,7 +2053,7 @@ export class PaintEngine {
     return info;
   }
 
-  private paintFragment(frag: InlineFragment, pctx: PaintCtx) {
+  private paintFragment(frag: InlineFragment, pctx: PaintCtx, selected?: { start: number; end: number; x: number; width: number; y: number; height: number }) {
     if ((window as any).__noText) return;
     const ctx = pctx.ctx;
     const el = frag.element;
@@ -2060,6 +2124,14 @@ export class PaintEngine {
       (ctx as any).letterSpacing = `${info.letterSpacing}px`;
     }
     if (tabularDigits && 'letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
+    const selectionStyle = (el as any)._pseudoSelectionStyle as ComputedStyle | undefined;
+    if (selected) {
+      ctx.save();
+      ctx.fillStyle = selectionStyle && selectionStyle.backgroundColor.a > 0
+        ? colorToCss(selectionStyle.backgroundColor) : 'rgba(0, 120, 215, 0.55)';
+      ctx.fillRect(selected.x, selected.y, selected.width, selected.height);
+      ctx.restore();
+    }
     // CSS paints shadows behind the glyphs. The first listed shadow is on top
     // of later shadows, so paint the list back-to-front, then the text itself.
     for (let i = info.shadows.length - 1; i >= 0; i--) {
@@ -2075,6 +2147,23 @@ export class PaintEngine {
       ctx.shadowOffsetY = 0;
     }
     drawText();
+    if (selected) {
+      const fontStyle: FontStyle = {
+        family: frag.font, size: cs.fontSizePx, weight: cs.fontWeight, style: cs.fontStyle,
+        fontStretch: cs.get('font-stretch'), fontKerning: cs.get('font-kerning'),
+        fontVariantCaps: cs.get('font-variant-caps'), textRendering: cs.get('text-rendering'),
+        letterSpacing: info.letterSpacing, wordSpacing: cs.wordSpacingPx,
+        fontVariantNumeric: cs.get('font-variant-numeric'),
+      };
+      const highlighted = frag.text.slice(selected.start, selected.end);
+      ctx.save();
+      ctx.font = info.font;
+      applyTextFontProperties(ctx, cs);
+      if (info.letterSpacing !== null && 'letterSpacing' in ctx) (ctx as any).letterSpacing = `${info.letterSpacing}px`;
+      ctx.fillStyle = selectionStyle ? colorToCss(selectionStyle.color) : '#ffffff';
+      ctx.fillText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle), frag.y);
+      ctx.restore();
+    }
     if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
       (ctx as any).letterSpacing = '0px';
     }

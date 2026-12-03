@@ -34,7 +34,7 @@ dirección y operaciones básicas; `modify()` mueve/extiende por carácter o
 palabra, además de límites de documento/oración y saltos de línea explícitos.
 El movimiento por línea visual no tiene métricas de línea, `createContextualFragment()`
 usa contexto genérico, `getClientRects()` aproxima con cajas del elemento y no
-se pinta el resaltado nativo ·
+se pinta el resaltado nativo de selección ·
 · 🟡 MutationObserver: entrega por microtarea para cambios de atributos,
 caracteres e hijos; `subtree`, `attributeFilter`, oldValue, `disconnect()` y
 `takeRecords()` probados; faltan detalles avanzados de adopción y namespaces ·
@@ -66,7 +66,8 @@ escapes CSS hexadecimales) · ✅ `::placeholder` aplica color, opacidad y
 propiedades tipográficas de texto a placeholders de input/textarea ·
 🟡 ::first-letter (solo en cascada simple) · 🟡 `::marker` aplica cadenas,
 `attr()` y `counter(list-item)` con estilos integrados, color y tipografía a las
-marcas de lista · ❌ ::selection ::backdrop ·
+marcas de lista · 🟡 `::selection` pinta rangos `Selection` con color y fondo;
+el resaltado nativo por interacción de ratón/teclado aún no existe · ❌ ::backdrop ·
 🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte) · ❌ namespaces
 
 ## Cascada y valores

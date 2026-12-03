@@ -263,6 +263,7 @@ export class RenderEngine {
   documentHeight = 0;
   documentWidth = 0;
   rootScroll = { x: 0, y: 0 };
+  private selectionPaintRange: { start: number; end: number } | null = null;
   styleSheets: StyleSheet[] = [];
   uaSheet: StyleSheet;
   styleEngine: StyleEngine;
@@ -441,6 +442,7 @@ export class RenderEngine {
     this.rootScroll = { x: 0, y: 0 };
     this.consoleEntries = [];
     this.focusedElement = null;
+    this.selectionPaintRange = null;
     this.animationEngine.clearAll();
     this.dirtyStyle = this.dirtyLayout = this.dirtyPaint = true;
     this.status = 'parseando';
@@ -749,6 +751,10 @@ export class RenderEngine {
       ? this.styleEngine.computePseudoStyle(el, parentCs, 'first-letter')
       : null;
     (el as any)._pseudoFirstLetterStyle = firstLetterStyle ?? undefined;
+    const selectionStyle = this.pseudoPossible(el, 'selection')
+      ? this.styleEngine.computePseudoStyle(el, parentCs, 'selection')
+      : null;
+    (el as any)._pseudoSelectionStyle = selectionStyle ?? undefined;
   }
 
   /**
@@ -757,9 +763,9 @@ export class RenderEngine {
    * para TODOS los elementos (~170 ms de 755 ms de recascada). Se cachea por
    * combinación de id+clases+tipo, que es lo que decide el prefiltro.
    */
-  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean; placeholder: boolean }>();
+  private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean; placeholder: boolean; selection: boolean }>();
 
-  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder'): boolean {
+  private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection'): boolean {
     // La clave incluye la clase del PADRE: `.check-list li::before` depende del
     // ancestro, así que dos <li> con la misma clase pueden diferir.
     const cls = el.tagName + '|' + el.id + '|' + el.className;
@@ -767,7 +773,8 @@ export class RenderEngine {
     const hit = this.pseudoHints.get(el);
     if (hit && hit.cls === cls && hit.parent === parentCls) {
       return kind === 'before' ? hit.before : kind === 'after' ? hit.after
-        : kind === 'marker' ? hit.marker : kind === 'placeholder' ? hit.placeholder : hit.firstLetter;
+        : kind === 'marker' ? hit.marker : kind === 'placeholder' ? hit.placeholder
+          : kind === 'selection' ? hit.selection : hit.firstLetter;
     }
     const next = {
       cls, parent: parentCls,
@@ -776,10 +783,12 @@ export class RenderEngine {
       firstLetter: this.styleEngine.hasPseudoRules(el, 'first-letter'),
       marker: this.styleEngine.hasPseudoRules(el, 'marker'),
       placeholder: this.styleEngine.hasPseudoRules(el, 'placeholder'),
+      selection: this.styleEngine.hasPseudoRules(el, 'selection'),
     };
     this.pseudoHints.set(el, next);
     return kind === 'before' ? next.before : kind === 'after' ? next.after
-      : kind === 'marker' ? next.marker : kind === 'placeholder' ? next.placeholder : next.firstLetter;
+      : kind === 'marker' ? next.marker : kind === 'placeholder' ? next.placeholder
+        : kind === 'selection' ? next.selection : next.firstLetter;
   }
 
   private extractPseudoContent(content: string, el: Element): string {
@@ -1016,6 +1025,7 @@ export class RenderEngine {
       inspectMode: this.inspectMode,
       styleVersion: this.styleVersion,
       backdropRevision: this.backdropRevision,
+      selectionRange: this.selectionPaintRange,
     });
     this.dirtyPaint = false;
   }
@@ -1031,7 +1041,7 @@ export class RenderEngine {
     }
   }
 
-  invalidate(kind: 'style' | 'layout' | 'dom') {
+  invalidate(kind: 'style' | 'layout' | 'dom' | 'paint') {
     if (kind === 'dom') {
       this.containerUnitUsage = null;
       this.dirtyStyle = true;
@@ -1045,7 +1055,7 @@ export class RenderEngine {
       this.dirtyStyle = true;
       this.dirtyLayout = true;
       this.fullCascade = true;
-    } else {
+    } else if (kind === 'layout') {
       // Text, DOM-backed values, replaced resources, and other content changes
       // can alter an ancestor's intrinsic size without changing its style.
       this.layoutEngine.invalidateIntrinsicMeasurements();
@@ -1054,6 +1064,11 @@ export class RenderEngine {
     this.dirtyPaint = true;
     this.backdropRevision++;
     this.ensureLoop();
+  }
+
+  setSelectionPaintRange(start: number | null, end: number | null) {
+    this.selectionPaintRange = start !== null && end !== null && end > start ? { start, end } : null;
+    this.invalidate('paint');
   }
 
   registerCustomProperty(rule: PropertyRule): boolean {
