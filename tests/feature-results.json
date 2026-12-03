@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T11:34:08.757Z",
+  "fecha": "2026-12-03T11:37:18.587Z",
   "total": 142,
   "passed": 142,
   "casos": [
@@ -46,7 +46,7 @@
     {
       "name": "Grid estira pistas auto y distribuye tracks con justify/align-content",
       "ok": true,
-      "info": "{\"stretch\":[[0,50],[50,50]],\"center\":[30,50],\"between\":[0,80],\"rows\":[0,80],\"initial\":\"normal\",\"supports\":[true,true,false]}"
+      "info": "{\"stretch\":[[0,50],[50,50]],\"center\":[30,50],\"between\":[0,80],\"rows\":[0,80],\"overflow\":[-10,0],\"initial\":\"normal\",\"supports\":[true,true,true,false]}"
     },
     {
       "name": "display:contents aplana hijos en bloques, flex, grid y tablas",

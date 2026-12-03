@@ -363,12 +363,16 @@ const check = (name, ok, info = '') => {
     const centered = makeGrid('grid-centered-content');
     const spaced = makeGrid('grid-spaced-content');
     const rowSpaced = makeGrid('grid-row-spaced-content');
+    const unsafeCenter = makeGrid('grid-unsafe-center');
+    const safeCenter = makeGrid('grid-safe-center');
     const rowSpacedTarget = rowSpaced.items[1]; rowSpacedTarget.className = 'grid-row-spaced-target';
     const sheet = window.__auroraParseCSS(`
       .grid-normal-content { display:grid; width:100px; grid-template-columns:auto auto; }
       .grid-centered-content { display:grid; width:100px; grid-template-columns:20px 20px; justify-content:center; }
       .grid-spaced-content { display:grid; width:100px; grid-template-columns:20px 20px; justify-content:space-between; }
       .grid-row-spaced-content { display:grid; width:20px; height:100px; grid-template-columns:20px; grid-template-rows:20px 20px; align-content:space-between; }
+      .grid-unsafe-center { display:grid; width:60px; grid-template-columns:40px 40px; justify-content:center; }
+      .grid-safe-center { display:grid; width:60px; grid-template-columns:40px 40px; justify-content:safe center; }
       .grid-row-spaced-target { grid-row:2; }
     `);
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
@@ -379,19 +383,20 @@ const check = (name, ok, info = '') => {
       center: centered.items.map(item => x(item, centered.grid)),
       between: spaced.items.map(item => x(item, spaced.grid)),
       rows: rowSpaced.items.map(item => y(item, rowSpaced.grid)),
+      overflow: [x(unsafeCenter.items[0], unsafeCenter.grid), x(safeCenter.items[0], safeCenter.grid)],
       initial: stretched.grid._computedStyle.get('justify-content'),
       supports: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
         CSS.supports('justify-content','space-between'), CSS.supports('align-content','normal'),
-        CSS.supports('justify-content','future')
+        CSS.supports('justify-content','safe center'), CSS.supports('justify-content','future')
       ])`)),
     };
-    for (const { grid } of [stretched, centered, spaced, rowSpaced]) grid.remove();
+    for (const { grid } of [stretched, centered, spaced, rowSpaced, unsafeCenter, safeCenter]) grid.remove();
     engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     return result;
   });
   check('Grid estira pistas auto y distribuye tracks con justify/align-content',
-    JSON.stringify(result) === '{"stretch":[[0,50],[50,50]],"center":[30,50],"between":[0,80],"rows":[0,80],"initial":"normal","supports":[true,true,false]}',
+    JSON.stringify(result) === '{"stretch":[[0,50],[50,50]],"center":[30,50],"between":[0,80],"rows":[0,80],"overflow":[-10,0],"initial":"normal","supports":[true,true,true,false]}',
     JSON.stringify(result));
 }
 

@@ -902,9 +902,18 @@ function distributeGridTracks(
   if (sizes.length === 0 || !Number.isFinite(available)) return 0;
   const used = sizes.reduce((sum, size) => sum + size, 0) + gaps.reduce((sum, gap) => sum + gap, 0);
   const free = available - used;
-  if (free <= 0.01) return 0;
   const parts = alignment.trim().toLowerCase().split(/\s+/);
+  const safe = parts[0] === 'safe';
   const mode = parts[parts.length - 1] ?? 'normal';
+  if (free < -0.01) {
+    if (safe) return reverse ? free : 0;
+    if (mode === 'center' || mode === 'space-around' || mode === 'space-evenly') return free / 2;
+    if (mode === 'end' || mode === 'flex-end') return reverse ? 0 : free;
+    if (mode === 'start' || mode === 'flex-start') return reverse ? free : 0;
+    if (mode === 'right') return free;
+    return 0;
+  }
+  if (free <= 0.01) return 0;
   if (mode === 'normal' || mode === 'stretch') {
     const stretchable = tracks.map((track, index) => track.max === 'auto' && !track.isFr ? index : -1)
       .filter(index => index >= 0);
