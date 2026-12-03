@@ -142,8 +142,9 @@ white-space: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅ text-transf
 bordes, scroll horizontal y dirección LTR/RTL · ✅
 ✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje) y `text-underline-offset` (auto/longitud/porcentaje) · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
 ✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
-🟡 Alineación de baseline de inline-block con líneas internas (aprox) · ❌
-Kerning/shaping fino, ligaduras · ❌ Line breaking UAX#14 completo (CJK)
+🟡 Alineación de baseline de inline-block con líneas internas (aprox) · 🟡
+`font-kerning:auto/normal/none` usa la métrica y el pintado de Canvas host · ❌
+Shaping avanzado, ligaduras y line breaking UAX#14 completo (CJK)
 
 ## Pintura
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,

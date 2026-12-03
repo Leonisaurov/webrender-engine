@@ -72,7 +72,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
   'image-rendering': 'auto',
   'font-family': 'Times New Roman, Times, serif', 'font-size': '16px', 'font-weight': '400',
-  'font-style': 'normal', 'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal',
+  'font-style': 'normal', 'font-kerning': 'auto', 'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal',
   'font-variant-numeric': 'normal', 'word-wrap': 'normal',
   'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
@@ -116,7 +116,7 @@ export const INITIAL_VALUES: Record<string, string> = {
 };
 
 const INHERITED = new Set([
-  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant-numeric', 'line-height',
+  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-kerning', 'font-variant-numeric', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
   'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position',
@@ -327,7 +327,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       }
       const family = tokens.slice(famIdx).join(' ');
       if (size) {
-        out.push(['font-style', fontStyle], ['font-weight', fontWeight],
+        out.push(['font-style', fontStyle], ['font-weight', fontWeight], ['font-kerning', 'auto'],
           ['font-size', size], ['line-height', lineHeight],
           ['font-family', family || 'inherit']);
       }

@@ -1721,6 +1721,7 @@ export class PaintEngine {
       const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${cs.fontFamilyList.join(', ')}`;
       ctx.save();
       ctx.font = font;
+      if ('fontKerning' in ctx) (ctx as any).fontKerning = cs.get('font-kerning') || 'auto';
       ctx.fillStyle = colorToCss(cs.color);
       ctx.fillText(box.listMarker.text, box.listMarker.x, box.listMarker.y);
       ctx.restore();
@@ -1741,6 +1742,7 @@ export class PaintEngine {
       const cs = box.style;
       ctx.save();
       ctx.font = `${cs.fontSizePx}px ${cs.fontFamilyList.join(', ')}`;
+      if ('fontKerning' in ctx) (ctx as any).fontKerning = cs.get('font-kerning') || 'auto';
       ctx.fillStyle = '#888';
       ctx.fillText(box.element.getAttribute('alt') ?? '', box.contentX, box.contentY + cs.fontSizePx);
       ctx.strokeStyle = '#ccc';
@@ -1855,6 +1857,7 @@ export class PaintEngine {
     // contenido de texto del control
     const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${cs.fontFamilyList.join(', ')}`;
     ctx.font = font;
+    if ('fontKerning' in ctx) (ctx as any).fontKerning = cs.get('font-kerning') || 'auto';
     const textY = box.contentY + cs.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - cs.fontSizePx * 1.2) / 2 - 1);
     if (value) {
       ctx.fillStyle = el.disabled ? '#999' : colorToCss(cs.color);
@@ -2013,6 +2016,7 @@ export class PaintEngine {
     // Sin save/restore por fragmento: solo se tocan font, fillStyle,
     // letterSpacing y shadow*, y todos se fijan o se restauran explícitamente.
     ctx.font = info.font;
+    if ('fontKerning' in ctx) (ctx as any).fontKerning = cs.get('font-kerning') || 'auto';
     const gradientText = info.clipText && info.bgImages.length > 0 && (cs.color as any).a === 0;
     if (gradientText) {
       const first = info.bgImages[0];

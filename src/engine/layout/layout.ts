@@ -1684,8 +1684,9 @@ export class LayoutEngine {
     const wordWrap = cs.get('word-wrap') || 'normal';
     const overflowWrap = declaredOverflowWrap !== 'normal' ? declaredOverflowWrap : wordWrap;
     const lineBreak = cs.get('line-break') || 'auto';
+    const fontKerning = cs.get('font-kerning') || 'auto';
     const fontVariantNumeric = cs.get('font-variant-numeric') || 'normal';
-    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${cs.fontFamilyList.join(', ')}`;
+    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${fontKerning}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${cs.fontFamilyList.join(', ')}`;
     const hit = this.fontStyleCache.get(cs);
     if (hit && hit.key === key) return hit.value;
     const value: FontStyle = {
@@ -1693,6 +1694,7 @@ export class LayoutEngine {
       size: cs.fontSizePx,
       weight: cs.fontWeight,
       style: cs.fontStyle,
+      fontKerning,
       letterSpacing: cs.letterSpacingPx,
       wordSpacing: cs.wordSpacingPx,
       wordBreak,
@@ -2294,7 +2296,7 @@ export class LayoutEngine {
   /** Crea un elemento virtual para texto anónimo en flex/grid. */
   /** Propiedades CSS que SÍ se heredan (las anónimas solo heredan estas). */
   static INHERITED_PROPS = new Set([
-    'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch',
+    'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-kerning',
     'font-variant', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
     'text-transform', 'text-decoration-line', 'text-decoration-color', 'text-shadow',
     'text-indent', 'white-space', 'word-break', 'overflow-wrap', 'word-wrap',

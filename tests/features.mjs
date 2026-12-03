@@ -2875,6 +2875,51 @@ const check = (name, ok, info = '') => {
     JSON.stringify(result));
 }
 
+// --- font-kerning ------------------------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const makeText = (left, kerning) => {
+      const element = engine.document.createElement('div');
+      element.setAttribute('style', `position:fixed;left:${left}px;top:360px;width:280px;height:70px;` +
+        `font-family:Arial;font-size:48px;font-weight:400;line-height:58px;white-space:nowrap;` +
+        `font-kerning:${kerning};color:#111;z-index:2147483647`);
+      element.appendChild(engine.document.createTextNode('AVATAR'));
+      engine.document.body.appendChild(element);
+      return element;
+    };
+    const automatic = makeText(60, 'auto');
+    const disabled = makeText(420, 'none');
+    const inheritedParent = engine.document.createElement('div');
+    inheritedParent.setAttribute('style', 'position:fixed;left:0;top:0;font-kerning:none');
+    const inheritedChild = engine.document.createElement('span');
+    inheritedParent.appendChild(inheritedChild); engine.document.body.appendChild(inheritedParent);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const capture = left => engine.ctx2d.getImageData(
+      Math.round(left * dpr), Math.round(360 * dpr), Math.round(280 * dpr), Math.round(70 * dpr),
+    ).data;
+    const autoPixels = capture(60), nonePixels = capture(420);
+    let diffPixels = 0;
+    for (let i = 0; i < autoPixels.length; i += 4) {
+      if (autoPixels[i] !== nonePixels[i] || autoPixels[i + 1] !== nonePixels[i + 1] || autoPixels[i + 2] !== nonePixels[i + 2]) diffPixels++;
+    }
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('font-kerning','auto'), CSS.supports('font-kerning','normal'),
+      CSS.supports('font-kerning','none'), CSS.supports('font-kerning','loose')
+    ])`);
+    const widths = [automatic, disabled].map(element => element._primaryBox.fragments[0]?.width ?? 0);
+    const inherited = inheritedChild._computedStyle.get('font-kerning');
+    [automatic, disabled, inheritedParent].forEach(element => element.remove());
+    engine.flushLayout(); engine.paint();
+    return { support, widths, inherited, diffPixels };
+  });
+  check('font-kerning cambia medición y píxeles, y hereda auto/normal/none',
+    result.support === '[true,true,true,false]' && result.widths[1] > result.widths[0] + 5 &&
+      result.inherited === 'none' && result.diffPixels > 0,
+    JSON.stringify(result));
+}
+
 // --- Resumen --------------------------------------------------------------
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nFUNCIONES PORTADAS: ${passed}/${results.length} pasan`);

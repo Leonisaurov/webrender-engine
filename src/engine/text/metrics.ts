@@ -8,6 +8,7 @@ export interface FontStyle {
   size: number;          // px
   weight: number;
   style: string;         // normal | italic | oblique
+  fontKerning?: string;  // auto | normal | none
   letterSpacing: number | null;
   wordSpacing?: number;
   wordBreak?: string;
@@ -48,6 +49,15 @@ export function fontString(style: FontStyle): string {
   return `${stylePart} ${weightPart} ${style.size}px ${style.family}`.trim();
 }
 
+function fontCacheKey(style: FontStyle): string {
+  return `${fontString(style)}|kerning:${style.fontKerning ?? 'auto'}`;
+}
+
+function setCanvasFont(ctx: CanvasRenderingContext2D, style: FontStyle): void {
+  ctx.font = fontString(style);
+  if ('fontKerning' in ctx) (ctx as any).fontKerning = style.fontKerning ?? 'auto';
+}
+
 const measureCache = new Map<string, number>();
 const MEASURE_CACHE_MAX = 20000;
 const tabularDigitCache = new Map<string, number>();
@@ -70,11 +80,11 @@ export function invalidateTextMetrics(): void {
 
 /** Advance CSS de un dígito tabular en la misma fuente usada por el documento. */
 export function tabularDigitAdvance(style: FontStyle): number {
-  const key = fontString(style);
+  const key = fontCacheKey(style);
   const cached = tabularDigitCache.get(key);
   if (cached !== undefined) return cached;
   const fallbackCtx = getMeasureCtx();
-  fallbackCtx.font = fontString(style);
+  setCanvasFont(fallbackCtx, style);
   let width = Math.max(...'0123456789'.split('').map(digit => fallbackCtx.measureText(digit).width));
   if (typeof document !== 'undefined' && document.body) {
     const probe = document.createElement('span');
@@ -84,6 +94,7 @@ export function tabularDigitAdvance(style: FontStyle): number {
     probe.style.setProperty('font-size', `${style.size}px`, 'important');
     probe.style.setProperty('font-weight', String(style.weight), 'important');
     probe.style.setProperty('font-style', style.style || 'normal', 'important');
+    probe.style.setProperty('font-kerning', style.fontKerning ?? 'auto', 'important');
     probe.style.setProperty('font-variant-numeric', 'tabular-nums', 'important');
     probe.style.setProperty('letter-spacing', '0px', 'important');
     document.body.appendChild(probe);
@@ -99,11 +110,11 @@ export function tabularDigitAdvance(style: FontStyle): number {
 /** Mide el ancho de un texto con un estilo dado (px). */
 export function measureText(text: string, style: FontStyle): number {
   if (text === '') return 0;
-  const key = `${fontString(style)}|${style.letterSpacing ?? 0}|${style.fontVariantNumeric ?? 'normal'}|${text}`;
+  const key = `${fontCacheKey(style)}|${style.letterSpacing ?? 0}|${style.fontVariantNumeric ?? 'normal'}|${text}`;
   const cached = measureCache.get(key);
   if (cached !== undefined) return cached;
   const ctx = getMeasureCtx();
-  ctx.font = fontString(style);
+  setCanvasFont(ctx, style);
   let width: number;
   if (style.letterSpacing !== null && style.letterSpacing !== 0) {
     if (letterSpacingSupported === null) {
@@ -145,6 +156,7 @@ function setProbeFont(element: HTMLElement, style: FontStyle): void {
   element.style.setProperty('font-size', `${style.size}px`, 'important');
   element.style.setProperty('font-weight', String(style.weight), 'important');
   element.style.setProperty('font-style', style.style || 'normal', 'important');
+  element.style.setProperty('font-kerning', style.fontKerning ?? 'auto', 'important');
   element.style.setProperty('letter-spacing', `${style.letterSpacing ?? 0}px`, 'important');
   element.style.setProperty('line-height', 'normal', 'important');
   element.style.setProperty('white-space', 'nowrap', 'important');
@@ -292,11 +304,11 @@ export function alignedBaselineShift(parent: FontStyle, child: FontStyle, align:
 
 /** Métricas de fuente (ascent/descent/lineHeight normal). */
 export function fontMetrics(style: FontStyle): FontMetrics {
-  const key = fontString(style);
+  const key = fontCacheKey(style);
   const cached = metricsCache.get(key);
   if (cached) return cached;
   const ctx = getMeasureCtx();
-  ctx.font = fontString(style);
+  setCanvasFont(ctx, style);
   const m = ctx.measureText('Mgqy\u00C1j');
   let ascent: number, descent: number;
   const fbAscent = (m as any).fontBoundingBoxAscent;
@@ -353,7 +365,7 @@ const segmentCache = new Map<string, Word[]>();
 export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
   const ls = style.letterSpacing ?? 0;
   const ws = style.wordSpacing ?? 0;
-  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${text}`;
+  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontKerning ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${text}`;
   const hit = segmentCache.get(key);
   if (hit) return hit;
   const words = segmentTextUncached(text, style, mode);

@@ -215,6 +215,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'image-rendering':
       return /^(auto|smooth|high-quality|crisp-edges|pixelated)$/.test(value);
+    case 'font-kerning': return /^(auto|normal|none)$/.test(value);
     case 'display': return displayValues.has(value);
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
