@@ -75,6 +75,21 @@ function namedGridArea(style: ComputedStyle, areas: Map<string, NamedGridArea>):
   return areas.get(values[0]) ?? null;
 }
 
+function addNamedLine(lines: Map<string, number[]>, name: string, line: number): void {
+  const positions = lines.get(name) ?? [];
+  if (!positions.includes(line)) positions.push(line);
+  positions.sort((a, b) => a - b);
+  lines.set(name, positions);
+}
+
+function namedSpanLine(
+  name: string, origin: number, direction: -1 | 1, count: number, lines: Map<string, number[]>,
+): number | null {
+  const candidates = (lines.get(name) ?? []).filter(line => direction > 0 ? line > origin : line < origin);
+  candidates.sort((a, b) => direction * (a - b));
+  return candidates[count - 1] ?? null;
+}
+
 export function createGridLayout(engine: LayoutEngine) {
   return function layoutGrid(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = new Box(el, cs);
@@ -127,6 +142,12 @@ export function createGridLayout(engine: LayoutEngine) {
     const colLineNames = parseGridLineNames(colsTemplate, engine, cs, gridW, colGap);
     const rowLineNames = parseGridLineNames(rowsTemplate, engine, cs, undefined, rowGap);
     const areaTemplate = parseGridAreaTemplate(cs.get('grid-template-areas'));
+    if (areaTemplate) for (const [name, area] of areaTemplate.areas) {
+      addNamedLine(colLineNames, `${name}-start`, area.colStart);
+      addNamedLine(colLineNames, `${name}-end`, area.colEnd);
+      addNamedLine(rowLineNames, `${name}-start`, area.rowStart);
+      addNamedLine(rowLineNames, `${name}-end`, area.rowEnd);
+    }
     const autoTrack: TrackDef = { min: 'auto', max: 'auto', isFr: false, frValue: 0 };
     while (areaTemplate && colTracks.length < areaTemplate.columns) colTracks.push({ ...autoTrack });
     while (areaTemplate && rowTracks.length < areaTemplate.rows) rowTracks.push({ ...autoTrack });
@@ -218,10 +239,20 @@ export function createGridLayout(engine: LayoutEngine) {
       const colEnd = parseLine(colEndRaw, numExplicitCols, 'end', 'col', areaTemplate?.areas, colLineNames);
       const rowStart = parseLine(rowStartRaw, numExplicitRows, 'start', 'row', areaTemplate?.areas, rowLineNames);
       const rowEnd = parseLine(rowEndRaw, numExplicitRows, 'end', 'row', areaTemplate?.areas, rowLineNames);
-      // spans: 'span N' en start o end
-      const spanOf = (raw: string | null): number | null => {
-        const m = (raw ?? '').trim().toLowerCase().match(/^span\s+(\d+)$/);
-        return m ? Math.max(1, parseInt(m[1], 10)) : null;
+      // span puede contar pistas o buscar una línea con nombre desde el borde
+      // opuesto ya fijado (por ejemplo, `1 / span content`).
+      const spanOf = (raw: string | null): { count: number; name: string | null } | null => {
+        const tokens = (raw ?? '').trim().split(/\s+/);
+        if (tokens[0]?.toLowerCase() !== 'span') return null;
+        let count = 1, hasCount = false, name: string | null = null;
+        for (const token of tokens.slice(1)) {
+          if (/^\d+$/.test(token) && !hasCount && Number(token) > 0) {
+            count = Number(token); hasCount = true;
+          } else if (/^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(token) && !name) {
+            name = token;
+          } else return null;
+        }
+        return tokens.length > 1 ? { count, name } : null;
       };
       const colSpanStart = spanOf(colStartRaw);
       const colSpanEnd = spanOf(colEndRaw);
@@ -230,21 +261,37 @@ export function createGridLayout(engine: LayoutEngine) {
 
       if (colStart !== null) {
         item.colStart = colStart;
-        if (colEnd !== null) item.colSpan = Math.max(1, colEnd - colStart);
-        else if (colSpanEnd !== null) item.colSpan = colSpanEnd;
-        else if (colSpanStart !== null) item.colSpan = colSpanStart;
+        const spanEndLine = colSpanEnd?.name
+          ? namedSpanLine(colSpanEnd.name, colStart, 1, colSpanEnd.count, colLineNames) : null;
+        const resolvedEnd = colEnd ?? spanEndLine;
+        if (resolvedEnd !== null) item.colSpan = Math.max(1, resolvedEnd - colStart);
+        else if (colSpanEnd) item.colSpan = colSpanEnd.count;
+        else if (colSpanStart) item.colSpan = colSpanStart.count;
         if (colEnd !== null && colEnd < colStart) item.colSpan = 1;
-      } else if (colSpanStart !== null || colSpanEnd !== null) {
+      } else if (colEnd !== null) {
+        const spanStartLine = colSpanStart?.name
+          ? namedSpanLine(colSpanStart.name, colEnd, -1, colSpanStart.count, colLineNames) : null;
+        item.colStart = spanStartLine ?? Math.max(1, colEnd - (colSpanStart?.count ?? 1));
+        item.colSpan = Math.max(1, colEnd - item.colStart);
+      } else if (colSpanStart || colSpanEnd) {
         // solo span: auto-placement con ese tamaño
-        item.colSpan = colSpanStart ?? colSpanEnd ?? 1;
+        item.colSpan = colSpanStart?.count ?? colSpanEnd?.count ?? 1;
       }
       if (rowStart !== null) {
         item.rowStart = rowStart;
-        if (rowEnd !== null) item.rowSpan = Math.max(1, rowEnd - rowStart);
-        else if (rowSpanEnd !== null) item.rowSpan = rowSpanEnd;
-        else if (rowSpanStart !== null) item.rowSpan = rowSpanStart;
-      } else if (rowSpanStart !== null || rowSpanEnd !== null) {
-        item.rowSpan = rowSpanStart ?? rowSpanEnd ?? 1;
+        const spanEndLine = rowSpanEnd?.name
+          ? namedSpanLine(rowSpanEnd.name, rowStart, 1, rowSpanEnd.count, rowLineNames) : null;
+        const resolvedEnd = rowEnd ?? spanEndLine;
+        if (resolvedEnd !== null) item.rowSpan = Math.max(1, resolvedEnd - rowStart);
+        else if (rowSpanEnd) item.rowSpan = rowSpanEnd.count;
+        else if (rowSpanStart) item.rowSpan = rowSpanStart.count;
+      } else if (rowEnd !== null) {
+        const spanStartLine = rowSpanStart?.name
+          ? namedSpanLine(rowSpanStart.name, rowEnd, -1, rowSpanStart.count, rowLineNames) : null;
+        item.rowStart = spanStartLine ?? Math.max(1, rowEnd - (rowSpanStart?.count ?? 1));
+        item.rowSpan = Math.max(1, rowEnd - item.rowStart);
+      } else if (rowSpanStart || rowSpanEnd) {
+        item.rowSpan = rowSpanStart?.count ?? rowSpanEnd?.count ?? 1;
       }
 
       if (denseAutoFlow && !(item.colStart !== null && item.rowStart !== null)) {

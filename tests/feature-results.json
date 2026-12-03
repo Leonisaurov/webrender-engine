@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T11:09:25.048Z",
-  "total": 138,
-  "passed": 138,
+  "fecha": "2026-12-03T11:13:27.186Z",
+  "total": 139,
+  "passed": 139,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -17,6 +17,11 @@
       "name": "Grid resuelve nombres de línea explícitos y sus índices dentro de repeat()",
       "ok": true,
       "info": "[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]"
+    },
+    {
+      "name": "Grid resuelve span con nombres de línea desde ambos bordes",
+      "ok": true,
+      "info": "{\"forward\":[0,0,30],\"backward\":[30,20,40],\"support\":[true,true,false]}"
     },
     {
       "name": "Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes",

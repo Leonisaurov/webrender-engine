@@ -179,6 +179,41 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'named-span-grid';
+    const forward = d.createElement('div'); forward.className = 'named-span-forward';
+    const backward = d.createElement('div'); backward.className = 'named-span-backward';
+    grid.appendChild(forward); grid.appendChild(backward); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .named-span-grid { display:grid; width:120px; height:40px; grid-template-columns:[col] 30px [col] 40px [end] 50px; grid-template-rows:20px 20px; }
+      .named-span-forward { grid-column:col 1 / span col; grid-row:1; }
+      .named-span-backward { grid-column:span col / end; grid-row:2; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = item => [
+      Math.round((item._primaryBox.x - grid._primaryBox.contentX) * 100) / 100,
+      Math.round((item._primaryBox.y - grid._primaryBox.contentY) * 100) / 100,
+      Math.round(item._primaryBox.width * 100) / 100,
+    ];
+    const actual = {
+      forward: rect(forward), backward: rect(backward),
+      support: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('grid-column-start', 'span 2 col'),
+        CSS.supports('grid-column-start', 'span col 2'),
+        CSS.supports('grid-column-start', 'span 0 col')
+      ])`)),
+    };
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid resuelve span con nombres de línea desde ambos bordes',
+    JSON.stringify(result) === '{"forward":[0,0,30],"backward":[30,20,40],"support":[true,true,false]}',
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'auto-fit-grid';
     const items = Array.from({ length: 2 }, () => d.createElement('div'));
     items.forEach(item => grid.appendChild(item)); d.body.appendChild(grid);

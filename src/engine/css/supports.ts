@@ -93,9 +93,11 @@ function acceptsGridLine(source: string): boolean {
   if (tokens.length === 1 && (/^auto$/i.test(tokens[0]) || /^-?\d+$/.test(tokens[0]) && Number(tokens[0]) !== 0)) return true;
   if (tokens[0]?.toLowerCase() === 'span') {
     const rest = tokens.slice(1);
-    if (rest.length === 1 && /^\d+$/.test(rest[0])) return Number(rest[0]) > 0;
-    if (rest.length === 1 && acceptsGridLineName(rest[0])) return true;
-    return rest.length === 2 && /^\d+$/.test(rest[0]) && Number(rest[0]) > 0 && acceptsGridLineName(rest[1]);
+    if (rest.length < 1 || rest.length > 2) return false;
+    const integers = rest.filter(token => /^\d+$/.test(token));
+    const names = rest.filter(token => !/^\d+$/.test(token));
+    return integers.length <= 1 && names.length <= 1 &&
+      integers.every(token => Number(token) > 0) && names.every(acceptsGridLineName);
   }
   if (tokens.length === 1) return acceptsGridLineName(tokens[0]);
   return tokens.length === 2 && acceptsGridLineName(tokens[0]) && /^-?\d+$/.test(tokens[1]) && Number(tokens[1]) !== 0;
