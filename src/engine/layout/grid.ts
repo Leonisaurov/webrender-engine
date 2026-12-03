@@ -637,9 +637,17 @@ export function createGridLayout(engine: LayoutEngine) {
       }, 0, 0, { isFormattingContextRoot: true });
       item.box = probe;
       const outerH = probe.marginBoxH;
-      for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) {
-        if (item.rowSpan === 1 || j === 0) {
-          rowContentHeights[r0 + j] = Math.max(rowContentHeights[r0 + j], outerH / Math.max(1, item.rowSpan));
+      const subgridRowContributions = measureSubgridRowContributions(engine, item, rowLineNames, rowGaps);
+      if (subgridRowContributions) {
+        for (let local = 0; local < subgridRowContributions.length; local++) {
+          const index = r0 + local;
+          if (index < rowCount) rowContentHeights[index] = Math.max(rowContentHeights[index], subgridRowContributions[local]);
+        }
+      } else {
+        for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) {
+          if (item.rowSpan === 1 || j === 0) {
+            rowContentHeights[r0 + j] = Math.max(rowContentHeights[r0 + j], outerH / Math.max(1, item.rowSpan));
+          }
         }
       }
       itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
@@ -907,6 +915,75 @@ function measureSubgridColumnContributions(
     contributions[0].maxContent += left;
     contributions[contributions.length - 1].minContent += right;
     contributions[contributions.length - 1].maxContent += right;
+  }
+  return contributions;
+}
+
+/** Sizes the parent auto rows from the direct items of a row subgrid. */
+function measureSubgridRowContributions(
+  engine: LayoutEngine, item: PlacedItem, parentLineNames: Map<string, number[]>, parentGaps: number[],
+): number[] | null {
+  const template = item.style.get('grid-template-rows').trim();
+  if (!/^subgrid(?:\s|$)/i.test(template) || item.rowSpan < 1 || !item.box) return null;
+  const trackCount = item.rowSpan;
+  const names = subgridAxisForSpan(
+    Array(trackCount).fill(0), Array(Math.max(0, trackCount - 1)).fill(0),
+    parentLineNames, item.rowStart, item.rowSpan,
+  ).lineNames;
+  addSubgridLineNames(template, names);
+  const areas = parseGridAreaTemplate(item.style.get('grid-template-areas'));
+  if (areas) for (const [name, area] of areas.areas) {
+    addNamedLine(names, `${name}-start`, area.rowStart);
+    addNamedLine(names, `${name}-end`, area.rowEnd);
+  }
+
+  const children = engine.formattingChildren(item.element);
+  if (children.some(child => !!child.textNode && !!child.textNode.data.trim())) return null;
+  const boxes = new Map(item.box.children.map(child => [child.element, child]));
+  if (children.some(child => child.element && child.style.position !== 'absolute' &&
+      child.style.position !== 'fixed' && !boxes.has(child.element))) return null;
+  const contributions = new Array<number>(trackCount).fill(0);
+  let autoCursor = 0;
+  for (const child of children) {
+    const element = child.element;
+    if (!element || child.style.display === 'none' || child.style.position === 'absolute' || child.style.position === 'fixed') continue;
+    const childBox = boxes.get(element);
+    if (!childBox) continue;
+    const area = areas ? namedGridArea(child.style, areas.areas) : null;
+    const startRaw = child.style.get('grid-row-start');
+    const endRaw = child.style.get('grid-row-end');
+    const startLine = area?.rowStart ?? parseLine(startRaw, trackCount, 'start', 'row', areas?.areas, names);
+    const endLine = area?.rowEnd ?? parseLine(endRaw, trackCount, 'end', 'row', areas?.areas, names);
+    const startSpan = parseGridSpan(startRaw);
+    const endSpan = parseGridSpan(endRaw);
+    const span = area ? area.rowEnd - area.rowStart : Math.max(1,
+      startLine !== null && endLine !== null ? endLine - startLine : startSpan ?? endSpan ?? 1);
+    let firstTrack = startLine !== null ? startLine - 1
+      : endLine !== null ? endLine - span - 1
+        : autoCursor;
+    firstTrack = Math.max(0, Math.min(trackCount - 1, firstTrack));
+    const covered = Math.max(1, Math.min(span, trackCount - firstTrack));
+    let gaps = 0;
+    for (let offset = 0; offset < covered - 1; offset++) {
+      gaps += parentGaps[item.rowStart - 1 + firstTrack + offset] ?? 0;
+    }
+    const share = Math.max(0, childBox.marginBoxH - gaps) / covered;
+    for (let offset = 0; offset < covered; offset++) {
+      contributions[firstTrack + offset] = Math.max(contributions[firstTrack + offset], share);
+    }
+    if (startLine === null && endLine === null) autoCursor = (firstTrack + covered) % trackCount;
+  }
+
+  const topExtras = item.box.marginTop + item.box.paddingTop + item.box.borders[0].width;
+  const bottomExtras = item.box.marginBottom + item.box.paddingBottom + item.box.borders[2].width;
+  if (contributions.length) {
+    contributions[0] += topExtras;
+    contributions[contributions.length - 1] += bottomExtras;
+    const totalGaps = parentGaps.slice(item.rowStart - 1, item.rowStart - 1 + trackCount - 1)
+      .reduce((sum, gap) => sum + gap, 0);
+    const measured = contributions.reduce((sum, size) => sum + size, 0) + totalGaps;
+    const residual = Math.max(0, item.box.marginBoxH - measured) / trackCount;
+    if (residual > 0) for (let index = 0; index < contributions.length; index++) contributions[index] += residual;
   }
   return contributions;
 }

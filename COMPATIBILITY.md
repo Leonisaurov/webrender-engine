@@ -137,8 +137,9 @@ items/self y content (stretch, start/end, center, space-between/around/evenly);
 de spans simples descontando tamaños fijos y gaps; las pistas `min-content` usan
 contribuciones min-content independientes de max-content · `subgrid` hereda tamaños,
 gaps y nombres de línea, y transmite contribuciones min/max-content por pista
-para descendientes colocados directamente; las contribuciones por filas, spans
-complejos, pistas implícitas y el algoritmo completo siguen parciales · ✅
+para descendientes colocados directamente en ambos ejes; los spans complejos,
+texto anónimo, interacciones con pistas implícitas y el algoritmo completo
+siguen parciales · ✅
 Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
 static/relative/absolute/fixed/sticky (top/bottom) con containing block

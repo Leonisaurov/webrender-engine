@@ -385,6 +385,36 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const parent = d.createElement('div'); parent.className = 'row-subgrid-parent';
+    const nested = d.createElement('div'); nested.className = 'row-subgrid-child';
+    const first = d.createElement('div'); first.className = 'row-subgrid-first';
+    const second = d.createElement('div'); second.className = 'row-subgrid-second';
+    nested.append(first, second); parent.appendChild(nested); d.body.appendChild(parent);
+    const sheet = window.__auroraParseCSS(`
+      .row-subgrid-parent { display:grid; width:120px; margin:0; grid-template-columns:120px;
+        grid-template-rows:auto auto; row-gap:10px; }
+      .row-subgrid-child { display:grid; margin:0; grid-column:1; grid-row:1 / 3;
+        grid-template-columns:subgrid; grid-template-rows:subgrid; row-gap:0; }
+      .row-subgrid-first { grid-column:1; grid-row:1; height:30px; margin:0; }
+      .row-subgrid-second { grid-column:1; grid-row:2; height:60px; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const result = [
+      Math.round(parent._primaryBox.height), Math.round(nested._primaryBox.height),
+      Math.round(first._primaryBox.y - parent._primaryBox.contentY), Math.round(first._primaryBox.height),
+      Math.round(second._primaryBox.y - parent._primaryBox.contentY), Math.round(second._primaryBox.height),
+    ];
+    parent.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return result;
+  });
+  check('Grid subgrid transmite aportes de altura por pista y hereda el row-gap del padre',
+    JSON.stringify(result) === '[100,100,0,30,40,60]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const grid = d.createElement('div'); grid.className = 'auto-fit-grid';
     const items = Array.from({ length: 2 }, () => d.createElement('div'));
     items.forEach(item => grid.appendChild(item)); d.body.appendChild(grid);
