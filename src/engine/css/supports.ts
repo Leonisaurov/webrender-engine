@@ -1,4 +1,4 @@
-import { INITIAL_VALUES, isShorthand } from './cascade';
+import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseSelectorList, SimpleSelector, Complex } from './selector';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitWhitespaceTopLevel } from './values';
 
@@ -401,6 +401,19 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'grid-template-areas': return acceptsGridTemplateAreas(rawValue);
     case 'grid-area': return acceptsGridArea(rawValue);
+    case 'grid-template': case 'grid': {
+      const expanded = expandShorthand(property, rawValue);
+      const required = property === 'grid'
+        ? ['grid-template-rows', 'grid-template-columns', 'grid-template-areas', 'grid-auto-flow', 'grid-auto-rows', 'grid-auto-columns']
+        : ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'];
+      return required.every(longhand => expanded.some(([name]) => name === longhand)) &&
+        expanded.every(([name, component]) => engineAcceptsValue(name, component));
+    }
+    case 'grid-row': case 'grid-column': {
+      const expanded = expandShorthand(property, rawValue);
+      return expanded.length === 2 && expanded.every(([name, component]) =>
+        /^(?:grid-row|grid-column)-(?:start|end)$/.test(name) && acceptsGridLine(component));
+    }
     case 'grid-template-columns': case 'grid-template-rows': return acceptsGridTrackList(rawValue);
     case 'grid-auto-columns': case 'grid-auto-rows': return acceptsGridTrackSize(rawValue);
     case 'grid-auto-flow': return acceptsGridAutoFlow(rawValue);

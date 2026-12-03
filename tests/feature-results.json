@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T11:13:27.186Z",
+  "fecha": "2026-12-03T11:15:46.657Z",
   "total": 139,
   "passed": 139,
   "casos": [
@@ -21,7 +21,7 @@
     {
       "name": "Grid resuelve span con nombres de línea desde ambos bordes",
       "ok": true,
-      "info": "{\"forward\":[0,0,30],\"backward\":[30,20,40],\"support\":[true,true,false]}"
+      "info": "{\"forward\":[0,0,30],\"backward\":[30,20,40],\"support\":[true,true,false,true,false,true,false,true,false]}"
     },
     {
       "name": "Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes",

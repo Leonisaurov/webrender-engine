@@ -199,7 +199,13 @@ const check = (name, ok, info = '') => {
       support: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
         CSS.supports('grid-column-start', 'span 2 col'),
         CSS.supports('grid-column-start', 'span col 2'),
-        CSS.supports('grid-column-start', 'span 0 col')
+        CSS.supports('grid-column-start', 'span 0 col'),
+        CSS.supports('grid-template', '[row] 1fr / [col] 2fr'),
+        CSS.supports('grid-template', 'subgrid / 1fr'),
+        CSS.supports('grid', 'auto-flow 24px / 1fr'),
+        CSS.supports('grid', 'auto-flow / auto-flow'),
+        CSS.supports('grid-row', '1 / span rowline'),
+        CSS.supports('grid-column', 'auto / span 0')
       ])`)),
     };
     grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
@@ -207,7 +213,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid resuelve span con nombres de línea desde ambos bordes',
-    JSON.stringify(result) === '{"forward":[0,0,30],"backward":[30,20,40],"support":[true,true,false]}',
+    JSON.stringify(result) === '{"forward":[0,0,30],"backward":[30,20,40],"support":[true,true,false,true,false,true,false,true,false]}',
     JSON.stringify(result));
 }
 
