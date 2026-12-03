@@ -120,7 +120,7 @@ grow/shrink con congelación, basis, justify (5), align-items/self (6),
 align-content, gap, order · 🟡 Grid: repeat(N/auto-fill/auto-fit con colapso de
 pistas vacías y límites mínimos), minmax, fr,
 % / px / auto, spans, líneas numeradas y nombres de línea con `repeat()`,
-`grid-template-areas` rectangulares,
+`grid-template-areas` rectangulares, reserva de items con posiciones explícitas,
 colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
 align/justify items/self y content básico; la colocación aún tiene casos del

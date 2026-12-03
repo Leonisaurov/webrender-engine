@@ -207,6 +207,30 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'explicit-first-grid';
+    const automatic = d.createElement('div');
+    const explicit = d.createElement('div'); explicit.className = 'explicit-first-item';
+    grid.appendChild(automatic); grid.appendChild(explicit); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .explicit-first-grid { display:grid; width:100px; height:20px; grid-template-columns:50px 50px; grid-template-rows:20px; }
+      .explicit-first-item { grid-column:1; grid-row:1; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const actual = [
+      Math.round((automatic._primaryBox.x - grid._primaryBox.contentX) * 100) / 100,
+      Math.round((explicit._primaryBox.x - grid._primaryBox.contentX) * 100) / 100,
+    ];
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid reserva colocaciones explícitas antes del auto-placement',
+    JSON.stringify(result) === '[50,0]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const block = d.createElement('div'); block.className = 'contents-block';
     const blockContents = d.createElement('div'); blockContents.className = 'contents-wrapper';
     const blockChild = d.createElement('div'); blockChild.className = 'contents-block-child';

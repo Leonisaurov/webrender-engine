@@ -188,7 +188,16 @@ export function createGridLayout(engine: LayoutEngine) {
     let cursorRow = 1, cursorCol = 1;
     let maxRow = 1, maxCol = 1;
 
-    for (const item of items) {
+    const placementOrder = items.map((item, index) => {
+      const area = areaTemplate ? namedGridArea(item.style, areaTemplate.areas) : null;
+      const columnIsDefinite = parseLine(item.style.get('grid-column-start'), numExplicitCols, 'start', 'col', areaTemplate?.areas, colLineNames) !== null;
+      const rowIsDefinite = parseLine(item.style.get('grid-row-start'), numExplicitRows, 'start', 'row', areaTemplate?.areas, rowLineNames) !== null;
+      return { item, index, definiteAxes: area ? 2 : Number(columnIsDefinite) + Number(rowIsDefinite) };
+    }).sort((a, b) => b.definiteAxes - a.definiteAxes || a.index - b.index).map(entry => entry.item);
+
+    // CSS Grid reserva primero los items definidos en ambos ejes, después
+    // los definidos en uno y finalmente ejecuta el auto-placement completo.
+    for (const item of placementOrder) {
       const area = areaTemplate ? namedGridArea(item.style, areaTemplate.areas) : null;
       if (area) {
         item.rowStart = area.rowStart;
