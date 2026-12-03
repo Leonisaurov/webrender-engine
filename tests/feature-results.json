@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T15:09:30.366Z",
-  "total": 149,
-  "passed": 149,
+  "fecha": "2026-12-03T16:02:40.179Z",
+  "total": 152,
+  "passed": 152,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -16,12 +16,17 @@
     {
       "name": "Grid resuelve nombres de línea explícitos y sus índices dentro de repeat()",
       "ok": true,
-      "info": "[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]"
+      "info": "[20,0,20,20,[110,100],[true,true,false,false,true,true,true,false,true,false]]"
     },
     {
       "name": "Grid resuelve span con nombres de línea desde ambos bordes",
       "ok": true,
-      "info": "{\"forward\":[0,0,30],\"backward\":[30,20,40],\"support\":[true,true,false,true,false,true,false,true,false]}"
+      "info": "{\"forward\":[0,0,30],\"backward\":[30,20,40],\"support\":[true,true,false,true,true,true,false,true,false]}"
+    },
+    {
+      "name": "Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes",
+      "ok": true,
+      "info": "{\"nested\":[70,0,190,90],\"first\":[70,0,80,30],\"named\":[160,40,100,50],\"probe\":[0,0,60,30],\"support\":[true,true,false,false]}"
     },
     {
       "name": "Grid colapsa auto-fit y dimensiona minmax() y porcentajes en ambos ejes",
@@ -56,17 +61,22 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":261,\"unsupported\":[]}"
+      "info": "{\"count\":263,\"unsupported\":[]}"
+    },
+    {
+      "name": "writing-mode vertical fluye por columnas y respeta text-orientation mixed/upright",
+      "ok": true,
+      "info": "{\"vertical\":[40,120,[[1340,560]],[\"sideways\",\"upright\",\"sideways\",\"upright\"],1035],\"upright\":[[1260],[\"upright\",\"upright\"]],\"support\":[true,true,false,true,false]}"
     },
     {
       "name": "multicol distribuye líneas y bloques, aplica span, columnas por ancho y reglas CSS",
       "ok": true,
-      "info": "{\"columns\":{\"count\":2,\"width\":100,\"gap\":20},\"lineColumns\":[20,140],\"rule\":[255,0,0,255],\"blockPositions\":[[300,560,110,40],[430,560,110,40],[300,600,240,30],[300,630,110,40]],\"spanColumnWidth\":110,\"widthColumns\":{\"count\":3,\"width\":106.66666666666667,\"gap\":10},\"forcedBreak\":[1000,1120],\"shorthand\":[\"2\",{\"count\":2,\"width\":120,\"gap\":10}],\"support\":[true,true,true,true,true,true,true,true,true,true,false,false,false,false]}"
+      "info": "{\"columns\":{\"count\":2,\"width\":100,\"gap\":20},\"lineColumns\":[20,140],\"paragraphLineColumns\":[1240,1360],\"overflowLineColumns\":[1240,1360,1480],\"overflowActualCount\":3,\"rule\":[255,0,0,255],\"blockPositions\":[[300,560,110,40],[430,560,110,40],[300,600,240,30],[300,630,110,40]],\"spanColumnWidth\":110,\"widthColumns\":{\"count\":3,\"width\":106.66666666666667,\"gap\":10},\"forcedBreak\":[1000,1120],\"shorthand\":[\"2\",{\"count\":2,\"width\":120,\"gap\":10}],\"support\":[true,true,true,true,true,true,true,true,true,true,false,false,false,false]}"
     },
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,37,46,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,38,47,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,38,46,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,38,46,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",
@@ -451,17 +461,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[261,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[263,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[261,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[263,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[261,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[263,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",
@@ -712,6 +722,11 @@
       "name": "white-space:break-spaces conserva espacios consecutivos y permite cortar en ellos",
       "ok": true,
       "info": "{\"lineCount\":3,\"spaces\":5,\"text\":\"A     B\",\"support\":\"[true,false]\",\"computed\":\"break-spaces\"}"
+    },
+    {
+      "name": "line-break impide iniciar renglones con puntuación de apertura y kana pequeños en strict",
+      "ok": true,
+      "info": "{\"punctuation\":[\"中（文\"],\"normalKana\":[\"あ\",\"ぁ\"],\"strictKana\":[\"あぁ\"]}"
     },
     {
       "name": "logical margin, padding, inset y border mapean a los lados físicos en LTR y RTL",

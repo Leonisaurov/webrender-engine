@@ -20,6 +20,8 @@ export interface InlineFragment {
   element: Element;
   /** Text node source, used to repaint metrically stable inline text changes. */
   textNode?: Text;
+  /** Physical text direction used by vertical writing modes. */
+  verticalOrientation?: 'upright' | 'sideways';
   /** UTF-16 source offsets corresponding to each painted code unit. */
   sourceMap?: number[];
   /** End offsets for the source ranges represented by each painted code unit. */

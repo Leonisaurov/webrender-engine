@@ -18,6 +18,8 @@ export interface FontStyle {
   overflowWrap?: string;
   lineBreak?: string;
   fontVariantNumeric?: string;
+  writingMode?: string;
+  textOrientation?: string;
 }
 
 export type FontFeatures = Pick<FontStyle, 'fontStretch' | 'fontKerning' | 'fontVariantCaps' | 'textRendering'>;
@@ -405,7 +407,7 @@ const segmentCache = new Map<string, Word[]>();
 export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
   const ls = style.letterSpacing ?? 0;
   const ws = style.wordSpacing ?? 0;
-  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontStretch ?? 'normal'}|${style.fontKerning ?? 'auto'}|${style.fontVariantCaps ?? 'normal'}|${style.textRendering ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${text}`;
+  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontStretch ?? 'normal'}|${style.fontKerning ?? 'auto'}|${style.fontVariantCaps ?? 'normal'}|${style.textRendering ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${style.writingMode ?? 'horizontal-tb'}|${style.textOrientation ?? 'mixed'}|${text}`;
   const hit = segmentCache.get(key);
   if (hit) return hit;
   const words = segmentTextUncached(text, style, mode);
@@ -416,7 +418,14 @@ export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode
 
 function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
   const words: Word[] = [];
-  const widthOfText = (value: string) => measureText(value, style) + (style.wordSpacing ?? 0) * (value.match(/ /g)?.length ?? 0);
+  const widthOfText = (value: string) => {
+    const verticalUpright = /^(?:vertical|sideways)-(?:rl|lr)$/.test(style.writingMode ?? '') &&
+      style.textOrientation === 'upright';
+    const advance = verticalUpright
+      ? graphemesOf(value).length * style.size + Math.max(0, graphemesOf(value).length - 1) * (style.letterSpacing ?? 0)
+      : measureText(value, style);
+    return advance + (style.wordSpacing ?? 0) * (value.match(/ /g)?.length ?? 0);
+  };
   const pushWord = (t: string, spaceBefore: number, breakAfter: boolean) => {
     if (t === '') {
       if (spaceBefore > 0 && words.length > 0) {
@@ -550,6 +559,7 @@ const CJK_BREAKABLE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{S
 const DICTIONARY_BREAKABLE = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const CJK_OPEN_PUNCTUATION = /^[\(\[\{\u3008\u300A\u300C\u300E\u3010\u3014\u3016\u3018\u301A\uFF08\uFF3B\uFF5B]/u;
 const CJK_CLOSE_PUNCTUATION = /^[\)\]\}\u3001\u3002\u3009\u300B\u300D\u300F\u3011\u3015\u3017\u3019\u301B\uFF09\uFF0C\uFF0E\uFF1A\uFF1B\uFF1F\uFF01\uFF3D\uFF5D]/u;
+const CJK_STRICT_NONSTARTER = /^[\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308E\u3095\u3096\u30A1\u30A3\u30A5\u30A7\u30A9\u30C3\u30E3\u30E5\u30E7\u30EE\u30F5\u30F6\u30FC]/u;
 const OPEN_PUNCTUATION = /^[\(\[\{\u3008\u300A\u300C\u300E\u3010\u3014\u3016\u3018\u301A\uFF08\uFF3B\uFF5B]/u;
 const CLOSE_PUNCTUATION = /^[\)\]\},.;:!?…\u0E2F\u0E46\u3001\u3002\u3009\u300B\u300D\u300F\u3011\u3015\u3017\u3019\u301B\uFF09\uFF0C\uFF0E\uFF1A\uFF1B\uFF1F\uFF01\uFF3D\uFF5D]/u;
 let graphemeSegmenter: any = null;
@@ -573,6 +583,9 @@ function splitLineBreakText(text: string, style: FontStyle): string[] {
   // break-all exposes character breaks immediately. overflow-wrap and the
   // legacy break-word values are kept as emergency opportunities below.
   const breakAll = wordBreak === 'break-all';
+  if (/^(?:vertical|sideways)-(?:rl|lr)$/.test(style.writingMode ?? '') && style.textOrientation === 'upright') {
+    return graphemesOf(text);
+  }
   const hasCjk = CJK_BREAKABLE.test(text);
   const hasDictionaryScript = DICTIONARY_BREAKABLE.test(text);
   if (!breakAll && hasDictionaryScript) return splitDictionaryWords(text);
@@ -588,14 +601,11 @@ function splitLineBreakText(text: string, style: FontStyle): string[] {
   let last = '';
   for (const unit of units) {
     const isCjk = CJK_BREAKABLE.test(unit);
-    const opens = CJK_OPEN_PUNCTUATION.test(unit);
     const closes = CJK_CLOSE_PUNCTUATION.test(unit);
     if (part) {
-      if (opens) {
-        result.push(part);
-        part = '';
-        containsCjk = false;
-      } else if (!closes && !CJK_OPEN_PUNCTUATION.test(last) && (containsCjk || isCjk)) {
+      const strictNonstarter = lineBreak === 'strict' && CJK_STRICT_NONSTARTER.test(unit);
+      if (!closes && !strictNonstarter && !CJK_OPEN_PUNCTUATION.test(unit) &&
+          !CJK_OPEN_PUNCTUATION.test(last) && (containsCjk || isCjk)) {
         result.push(part);
         part = '';
         containsCjk = false;

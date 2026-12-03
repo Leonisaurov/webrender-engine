@@ -2258,12 +2258,23 @@ export class PaintEngine {
     }
     const info = this.textPaintInfo(cs, frag);
     const tabularDigits = cs.get('font-variant-numeric')?.includes('tabular-nums') && /\d/.test(frag.text);
+    const fillOrientedText = (text: string, x: number, y: number) => {
+      if (frag.verticalOrientation === 'sideways') {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.PI / 2);
+        ctx.fillText(text, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(text, x, y);
+      }
+    };
     const drawText = () => {
-      if (tabularDigits) this.fillTextWithTabularDigits(ctx, frag.text, frag.x, frag.y, {
+      if (tabularDigits && !frag.verticalOrientation) this.fillTextWithTabularDigits(ctx, frag.text, frag.x, frag.y, {
         family: frag.font, size: info.fontSize, weight: cs.fontWeight, style: cs.fontStyle,
         letterSpacing: info.letterSpacing, fontVariantNumeric: cs.get('font-variant-numeric'),
       });
-      else ctx.fillText(frag.text, frag.x, frag.y);
+      else fillOrientedText(frag.text, frag.x, frag.y);
     };
     // Sin save/restore por fragmento: solo se tocan font, fillStyle,
     // letterSpacing y shadow*, y todos se fijan o se restauran explícitamente.
@@ -2328,7 +2339,7 @@ export class PaintEngine {
       applyTextFontProperties(ctx, cs);
       if (info.letterSpacing !== null && 'letterSpacing' in ctx) (ctx as any).letterSpacing = `${info.letterSpacing}px`;
       ctx.fillStyle = selectionStyle ? colorToCss(selectionStyle.color) : '#ffffff';
-      ctx.fillText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle), frag.y);
+      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle), frag.y);
       ctx.restore();
     }
     if (info.letterSpacing !== null && 'letterSpacing' in ctx) {

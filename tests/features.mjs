@@ -164,6 +164,9 @@ const check = (name, ok, info = '') => {
         CSS.supports('grid-column-start', '0'),
         CSS.supports('grid-template-columns', '[auto] 20px'),
         CSS.supports('grid-template-columns', 'subgrid'),
+        CSS.supports('grid-template-rows', 'subgrid [local-line]'),
+        CSS.supports('grid-template-rows', 'subgrid repeat(2, [local-a] [local-b])'),
+        CSS.supports('grid-template-columns', 'subgrid 1fr'),
         CSS.supports('grid-template-columns', 'repeat(auto-fill, minmax(100px, 1fr))'),
         CSS.supports('grid-template-columns', 'repeat(auto-fill, 1fr)')
       ])`)),
@@ -173,7 +176,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid resuelve nombres de línea explícitos y sus índices dentro de repeat()',
-    JSON.stringify(result) === '[20,0,20,20,[110,100],[true,true,false,false,false,true,false]]', JSON.stringify(result));
+    JSON.stringify(result) === '[20,0,20,20,[110,100],[true,true,false,false,true,true,true,false,true,false]]', JSON.stringify(result));
 }
 
 {
@@ -213,7 +216,45 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid resuelve span con nombres de línea desde ambos bordes',
-    JSON.stringify(result) === '{"forward":[0,0,30],"backward":[30,20,40],"support":[true,true,false,true,false,true,false,true,false]}',
+    JSON.stringify(result) === '{"forward":[0,0,30],"backward":[30,20,40],"support":[true,true,false,true,true,true,false,true,false]}',
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const outer = d.createElement('div'); outer.className = 'subgrid-parent';
+    const nested = d.createElement('div'); nested.className = 'subgrid-child';
+    const probe = d.createElement('div'); probe.className = 'subgrid-probe';
+    const first = d.createElement('div'); first.className = 'subgrid-first';
+    const named = d.createElement('div'); named.className = 'subgrid-named';
+    nested.append(first, named); outer.append(nested, probe); d.body.appendChild(outer);
+    const sheet = window.__auroraParseCSS(`
+      .subgrid-parent { display:grid; width:280px; height:90px; margin:20px;
+        grid-template-columns:[outer] 60px [sub-start] 80px [middle] 100px [end];
+        grid-template-rows:[top] 30px [middle-row] 50px [bottom]; gap:10px; }
+      .subgrid-probe { grid-column:1; grid-row:1; height:1px; margin:0; }
+      .subgrid-child { display:grid; margin:0; grid-column:sub-start / end; grid-row:top / bottom;
+        grid-template-columns:subgrid [inner-start]; grid-template-rows:subgrid; }
+      .subgrid-first { grid-column:inner-start / middle; grid-row:1; height:10px; margin:0; }
+      .subgrid-named { grid-column:middle / end; grid-row:middle-row / bottom; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const rect = el => [el._primaryBox.x - outer._primaryBox.contentX, el._primaryBox.y - outer._primaryBox.contentY,
+      el._primaryBox.width, el._primaryBox.height].map(value => Math.round(value * 100) / 100);
+    const actual = { nested: rect(nested), first: rect(first), named: rect(named), probe: rect(probe),
+      support: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('grid-template-columns','subgrid [local]'),
+        CSS.supports('grid-template-rows','subgrid repeat(2, [local])'),
+        CSS.supports('grid-template-columns','subgrid 1fr'),
+        CSS.supports('grid-template-columns','subgrid repeat(0, [local])')
+      ])`)) };
+    outer.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return actual;
+  });
+  check('Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes',
+    JSON.stringify(result) === '{"nested":[70,0,190,90],"first":[70,0,80,30],"named":[160,40,100,50],"probe":[0,0,60,30],"support":[true,true,false,false]}',
     JSON.stringify(result));
 }
 
@@ -483,12 +524,61 @@ const check = (name, ok, info = '') => {
 
 {
   const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const vertical = d.createElement('div');
+    vertical.style.cssText = 'position:fixed;left:1320px;top:560px;width:40px;height:120px;background:white;color:black;' +
+      'font-family:Arial;font-size:20px;line-height:20px;writing-mode:vertical-rl;text-orientation:mixed';
+    vertical.textContent = 'A中B文';
+    const upright = d.createElement('div');
+    upright.style.cssText = 'position:fixed;left:1260px;top:560px;width:40px;height:120px;background:white;color:black;' +
+      'font-family:Arial;font-size:20px;line-height:20px;writing-mode:vertical-lr;text-orientation:upright';
+    upright.textContent = 'AB';
+    d.body.append(vertical, upright);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const ink = (x, y, w, h) => {
+      const image = engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), Math.ceil(w * dpr), Math.ceil(h * dpr)).data;
+      let count = 0;
+      for (let i = 0; i < image.length; i += 4) if (image[i] < 100 && image[i + 1] < 100 && image[i + 2] < 100) count++;
+      return count;
+    };
+    const actual = {
+      vertical: [vertical._primaryBox.width, vertical._primaryBox.height, vertical._primaryBox.lineInfos.map(line => [line.x, line.y]),
+        vertical._primaryBox.fragments.map(fragment => fragment.verticalOrientation), ink(1315, 555, 35, 130)],
+      upright: [upright._primaryBox.lineInfos.map(line => line.x), upright._primaryBox.fragments.map(fragment => fragment.verticalOrientation)],
+      support: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+        CSS.supports('writing-mode','vertical-rl'), CSS.supports('writing-mode','vertical-lr'),
+        CSS.supports('writing-mode','future'), CSS.supports('text-orientation','upright'),
+        CSS.supports('text-orientation','future')
+      ])`)),
+    };
+    vertical.remove(); upright.remove(); engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('writing-mode vertical fluye por columnas y respeta text-orientation mixed/upright',
+    result.vertical[0] === 40 && result.vertical[1] === 120 && result.vertical[2].length === 1 &&
+      JSON.stringify(result.vertical[3]) === '["sideways","upright","sideways","upright"]' && result.vertical[4] > 0 &&
+      result.upright[0].length === 1 && JSON.stringify(result.upright[1]) === '["upright","upright"]' &&
+      JSON.stringify(result.support) === '[true,true,false,true,false]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     const d = engine.document;
     const textColumns = d.createElement('div');
     textColumns.style.cssText = 'position:fixed;left:20px;top:560px;width:220px;font:16px/20px Arial;' +
       'column-count:2;column-gap:20px;column-rule:4px solid red';
     textColumns.textContent = 'Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega.';
+    const paragraphColumns = d.createElement('div');
+    paragraphColumns.style.cssText = 'position:fixed;left:1240px;top:560px;width:220px;height:40px;font:16px/20px Arial;column-count:2;column-gap:20px;column-fill:auto';
+    const paragraph = d.createElement('p');
+    paragraph.style.cssText = 'margin:0;font:16px/20px Arial;white-space:pre-line';
+    paragraph.textContent = 'Alpha\nBravo\nCharlie\nDelta';
+    paragraphColumns.appendChild(paragraph);
+    const overflowColumns = d.createElement('div');
+    overflowColumns.style.cssText = 'position:fixed;left:1240px;top:740px;width:220px;height:40px;font:16px/20px Arial;white-space:pre-line;column-count:2;column-gap:20px;column-fill:auto';
+    overflowColumns.textContent = 'One\nTwo\nThree\nFour\nFive\nSix';
     const blocks = d.createElement('div');
     blocks.style.cssText = 'position:fixed;left:300px;top:560px;width:240px;height:auto;column-count:2;column-gap:20px';
     const makeBlock = (name, color, extra = '') => {
@@ -515,7 +605,7 @@ const check = (name, ok, info = '') => {
     const shorthandColumns = d.createElement('div');
     shorthandColumns.style.cssText = 'position:fixed;left:1000px;top:700px;width:250px;columns:2 100px;column-gap:10px';
     shorthandColumns.textContent = 'short shorthand content fills columns';
-    d.body.append(textColumns, blocks, widthColumns, breakColumns, shorthandColumns);
+    d.body.append(textColumns, paragraphColumns, overflowColumns, blocks, widthColumns, breakColumns, shorthandColumns);
     engine.flushLayout();
     engine.paint();
     const dpr = engine.dpr ?? 1;
@@ -535,6 +625,9 @@ const check = (name, ok, info = '') => {
     const actual = {
       columns: textBox.columns,
       lineColumns: colXs,
+      paragraphLineColumns: [...new Set(paragraph._primaryBox.lineInfos.map(line => Math.round(line.x)))].sort((a, b) => a - b),
+      overflowLineColumns: [...new Set(overflowColumns._primaryBox.lineInfos.map(line => Math.round(line.x)))].sort((a, b) => a - b),
+      overflowActualCount: overflowColumns._primaryBox.columns?.count,
       rule: pixel(130, 570),
       blockPositions: [first, second, span, afterSpan].map(el => [
         Math.round(el._primaryBox.x), Math.round(el._primaryBox.y),
@@ -546,7 +639,7 @@ const check = (name, ok, info = '') => {
       shorthand: [shorthandColumns._computedStyle.get('column-count'), shorthandColumns._primaryBox.columns],
       support,
     };
-    textColumns.remove(); blocks.remove(); widthColumns.remove(); breakColumns.remove(); shorthandColumns.remove();
+    textColumns.remove(); paragraphColumns.remove(); overflowColumns.remove(); blocks.remove(); widthColumns.remove(); breakColumns.remove(); shorthandColumns.remove();
     engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     return actual;
   });
@@ -554,6 +647,8 @@ const check = (name, ok, info = '') => {
   const [first, second, span, afterSpan] = result.blockPositions;
   check('multicol distribuye líneas y bloques, aplica span, columnas por ancho y reglas CSS',
     result.columns?.count === 2 && result.lineColumns.length === 2 && rightColX - leftColX === 120 &&
+      result.paragraphLineColumns.length === 2 && result.paragraphLineColumns[1] - result.paragraphLineColumns[0] === 120 &&
+      JSON.stringify(result.overflowLineColumns) === '[1240,1360,1480]' && result.overflowActualCount === 3 &&
       result.rule[0] > 240 && result.rule[1] < 20 && second[0] - first[0] === 130 &&
       span[2] === 240 && span[1] >= first[1] + first[3] && afterSpan[1] >= span[1] + span[3] &&
       result.widthColumns?.count === 3 && result.forcedBreak[1] - result.forcedBreak[0] === 120 &&
@@ -2556,12 +2651,14 @@ const check = (name, ok, info = '') => {
     paragraph.textContent = 'abcdef'; doc.body.appendChild(paragraph);
     const sheet = window.__auroraParseCSS(`#selection-paint-probe::selection { color:white; background-color:rgb(0,128,0); }`);
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
-    const rangeState = engine.scriptRuntime.evalScript(`
-      var selected = document.querySelector('#selection-paint-probe');
-      var range = document.createRange(); range.setStart(selected.firstChild, 1); range.setEnd(selected.firstChild, 4);
-      var selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
-      JSON.stringify([selection.toString(), document._selectionPaintState.start, document._selectionPaintState.end]);
-    `);
+    const rangeState = engine.scriptRuntime.evalScript(`(() => {
+      try {
+        var selected = document.querySelector('#selection-paint-probe');
+        var range = document.createRange(); range.setStart(selected.firstChild, 1); range.setEnd(selected.firstChild, 4);
+        var selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        return JSON.stringify([selection.toString(), document._selectionPaintState.start, document._selectionPaintState.end]);
+      } catch (error) { return JSON.stringify({ error: String(error), selected: !!selected }); }
+    })()`);
     engine.paint();
     const fragment = paragraph._primaryBox.fragments[0];
     const line = paragraph._primaryBox.lineInfos[fragment.lineIndex];
@@ -3709,6 +3806,31 @@ const check = (name, ok, info = '') => {
   check('white-space:break-spaces conserva espacios consecutivos y permite cortar en ellos',
     result.support === '[true,false]' && result.computed === 'break-spaces' && result.spaces === 5 &&
       result.lineCount >= 2 && result.text === 'A     B', JSON.stringify(result));
+}
+
+// --- logical box properties ----------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const make = (text, lineBreak, top) => {
+      const element = d.createElement('div');
+      element.style.cssText = `position:fixed;left:760px;top:${top}px;width:24px;font-family:serif;font-size:20px;line-height:20px;line-break:${lineBreak}`;
+      element.textContent = text;
+      d.body.appendChild(element);
+      return element;
+    };
+    const punctuation = make('中（文', 'normal', 760);
+    const normalKana = make('あぁ', 'normal', 800);
+    const strictKana = make('あぁ', 'strict', 840);
+    engine.flushLayout();
+    const lines = element => element._primaryBox.lines.map(line => line.items.map(item => item.fragment?.text ?? '').join(''));
+    const result = { punctuation: lines(punctuation), normalKana: lines(normalKana), strictKana: lines(strictKana) };
+    punctuation.remove(); normalKana.remove(); strictKana.remove(); engine.flushLayout();
+    return result;
+  });
+  check('line-break impide iniciar renglones con puntuación de apertura y kana pequeños en strict',
+    result.punctuation.length === 1 && result.normalKana.length === 2 && result.strictKana.length === 1,
+    JSON.stringify(result));
 }
 
 // --- logical box properties ----------------------------------------------

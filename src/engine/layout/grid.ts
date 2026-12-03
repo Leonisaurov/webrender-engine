@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { splitWhitespaceTopLevel } from '../css/values';
 import { Box } from './box';
-import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
+import { LayoutEngine, ContainingBlock, GridSubgridAxis, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
 
 interface TrackDef {
   min: string;             // 'auto' | 'min-content' | 'max-content' | '240px' | '50%' | '1fr'
@@ -132,16 +132,28 @@ export function createGridLayout(engine: LayoutEngine) {
     // --- Pistas ---
     const colsTemplate = cs.get('grid-template-columns');
     const rowsTemplate = cs.get('grid-template-rows');
+    const columnsAreSubgrid = /^subgrid(?:\s|$)/i.test(colsTemplate.trim());
+    const rowsAreSubgrid = /^subgrid(?:\s|$)/i.test(rowsTemplate.trim());
     const autoRowsRaw = cs.get('grid-auto-rows');
     const autoColsRaw = cs.get('grid-auto-columns');
     const autoFlowValue = cs.get('grid-auto-flow').toLowerCase();
     const autoFlow = autoFlowValue.startsWith('column') ? 'column' : 'row';
     const denseAutoFlow = /\bdense\b/.test(autoFlowValue);
 
-    let colTracks = parseTrackList(colsTemplate, gridW, engine, cs);
-    let rowTracks = parseTrackList(rowsTemplate, gridH ?? undefined, engine, cs);
-    const colLineNames = parseGridLineNames(colsTemplate, engine, cs, gridW, colGap, 'x');
-    const rowLineNames = parseGridLineNames(rowsTemplate, engine, cs, gridH ?? undefined, rowGap, 'y');
+    let colTracks = columnsAreSubgrid && cb.subgridColumns
+      ? fixedSubgridTracks(cb.subgridColumns.sizes)
+      : parseTrackList(columnsAreSubgrid ? 'none' : colsTemplate, gridW, engine, cs);
+    let rowTracks = rowsAreSubgrid && cb.subgridRows
+      ? fixedSubgridTracks(cb.subgridRows.sizes)
+      : parseTrackList(rowsAreSubgrid ? 'none' : rowsTemplate, gridH ?? undefined, engine, cs);
+    const colLineNames = columnsAreSubgrid
+      ? cloneLineNames(cb.subgridColumns?.lineNames)
+      : parseGridLineNames(colsTemplate, engine, cs, gridW, colGap, 'x');
+    const rowLineNames = rowsAreSubgrid
+      ? cloneLineNames(cb.subgridRows?.lineNames)
+      : parseGridLineNames(rowsTemplate, engine, cs, gridH ?? undefined, rowGap, 'y');
+    if (columnsAreSubgrid) addSubgridLineNames(colsTemplate, colLineNames);
+    if (rowsAreSubgrid) addSubgridLineNames(rowsTemplate, rowLineNames);
     const areaTemplate = parseGridAreaTemplate(cs.get('grid-template-areas'));
     if (areaTemplate) for (const [name, area] of areaTemplate.areas) {
       addNamedLine(colLineNames, `${name}-start`, area.colStart);
@@ -388,8 +400,10 @@ export function createGridLayout(engine: LayoutEngine) {
         autoFitCollapsed.add(i);
       }
     }
-    const columnGaps = Array.from({ length: Math.max(0, colCount - 1) }, (_, i) =>
-      autoFitCollapsed.has(i) || autoFitCollapsed.has(i + 1) ? 0 : colGap);
+    const columnGaps = columnsAreSubgrid && cb.subgridColumns
+      ? Array.from({ length: Math.max(0, colCount - 1) }, (_, i) => cb.subgridColumns!.gaps[i] ?? 0)
+      : Array.from({ length: Math.max(0, colCount - 1) }, (_, i) =>
+          autoFitCollapsed.has(i) || autoFitCollapsed.has(i + 1) ? 0 : colGap);
     const colSizes: number[] = [];
     let fixedCols = 0;
     for (let i = 0; i < colCount; i++) {
@@ -530,8 +544,10 @@ export function createGridLayout(engine: LayoutEngine) {
         autoFitCollapsedRows.add(i);
       }
     }
-    const rowGaps = Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
-      autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
+    const rowGaps = rowsAreSubgrid && cb.subgridRows
+      ? Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) => cb.subgridRows!.gaps[i] ?? 0)
+      : Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
+          autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
     const rowSizes: number[] = [];
     for (let r = 0; r < rowCount; r++) {
       if (autoFitCollapsedRows.has(r)) { rowSizes.push(0); continue; }
@@ -567,8 +583,10 @@ export function createGridLayout(engine: LayoutEngine) {
       }
       let cellX = cellOffsetsX[c0] ?? 0;
       const itemOuterW = Math.max(0, cellW - item.margins.left - item.margins.right);
+      const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const probe = engine.layoutElement(item.element, item.style, {
         width: itemOuterW, height: null, x: 0, y: 0, box: null, isInitial: false,
+        subgridColumns: itemSubgridColumns,
       }, 0, 0, { isFormattingContextRoot: true });
       item.box = probe;
       const outerH = probe.marginBoxH;
@@ -626,14 +644,19 @@ export function createGridLayout(engine: LayoutEngine) {
         for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) h += rowSizes[r0 + j] + (j > 0 ? rowGaps[r0 + j - 1] ?? 0 : 0);
         return h;
       })();
+      const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
+      const itemSubgridRows = subgridAxisForSpan(rowSizes, rowGaps, rowLineNames, item.rowStart, item.rowSpan);
       // align stretch: re-layout con la altura final de la fila (los items
       // se estiran para llenar la celda, CSS Grid §6.1)
       const aSelfPre = item.style.get('align-self');
       const aAlignPre = aSelfPre === 'auto' || aSelfPre === 'normal' ? alignItems : aSelfPre;
-      if ((aAlignPre === 'stretch' || aAlignPre === 'normal') && cellH > item.box!.marginBoxH + 1) {
+      const needsSubgridRelayout = item.style.get('grid-template-columns').trim().toLowerCase().startsWith('subgrid') ||
+        item.style.get('grid-template-rows').trim().toLowerCase().startsWith('subgrid');
+      const shouldStretch = (aAlignPre === 'stretch' || aAlignPre === 'normal') && cellH > item.box!.marginBoxH + 1;
+      if (needsSubgridRelayout || shouldStretch) {
         const hAvail = Math.max(0, cellH - item.margins.top - item.margins.bottom);
         const longhands = new Map(item.style.longhands);
-        longhands.set('height', `${hAvail}px`);
+        if (shouldStretch) longhands.set('height', `${hAvail}px`);
         const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
@@ -641,6 +664,8 @@ export function createGridLayout(engine: LayoutEngine) {
         const reprobe = engine.layoutElement(item.element, st2, {
           width: Math.max(0, cell.w - item.margins.left - item.margins.right),
           height: hAvail, x: 0, y: 0, box: null, isInitial: false,
+          subgridColumns: itemSubgridColumns,
+          subgridRows: itemSubgridRows,
         }, 0, 0, { isFormattingContextRoot: true });
         item.box = reprobe;
       }
@@ -710,6 +735,62 @@ export function createGridLayout(engine: LayoutEngine) {
       rowSpan: 1, colSpan: 1,
       margins: engine.readMargins(style, undefined),
     };
+  }
+}
+
+function fixedSubgridTracks(sizes: number[]): TrackDef[] {
+  return sizes.map(size => {
+    const fixed = `${Math.max(0, size)}px`;
+    return { min: fixed, max: fixed, isFr: false, frValue: 0 };
+  });
+}
+
+function cloneLineNames(source?: Map<string, number[]>): Map<string, number[]> {
+  return new Map([...(source ?? new Map())].map(([name, lines]) => [name, [...lines]]));
+}
+
+function subgridAxisForSpan(
+  sizes: number[], gaps: number[], names: Map<string, number[]>, startLine: number, span: number,
+): GridSubgridAxis {
+  const startIndex = Math.max(0, startLine - 1);
+  const endIndex = Math.min(sizes.length, startIndex + Math.max(1, span));
+  const lineNames = new Map<string, number[]>();
+  for (const [name, parentLines] of names) {
+    for (const line of parentLines) {
+      if (line < startLine || line > startLine + span) continue;
+      addNamedLine(lineNames, name, line - startLine + 1);
+    }
+  }
+  return {
+    sizes: sizes.slice(startIndex, endIndex),
+    gaps: gaps.slice(startIndex, Math.max(startIndex, endIndex - 1)),
+    lineNames,
+  };
+}
+
+function addSubgridLineNames(source: string, names: Map<string, number[]>): void {
+  const tokens = splitTrackTokens(source.trim());
+  if (tokens[0]?.toLowerCase() !== 'subgrid') return;
+  let line = 1;
+  for (const token of tokens.slice(1)) {
+    const repeated = token.match(/^repeat\(\s*(\d+)\s*,\s*([\s\S]*)\)$/i);
+    const repeatCount = repeated ? Math.min(1000, Number(repeated[1])) : 1;
+    const list = repeated ? repeated[2].trim() : token;
+    const groups: string[][] = [];
+    let rest = list;
+    while (rest) {
+      const group = rest.match(/^\[([^\]]*)\]/);
+      if (!group) break;
+      const lineNames = group[1].trim().split(/\s+/).filter(Boolean);
+      if (lineNames.length) groups.push(lineNames);
+      rest = rest.slice(group[0].length).trim();
+    }
+    for (let repeat = 0; repeat < repeatCount; repeat++) {
+      for (const lineNames of groups) {
+        for (const name of lineNames) addNamedLine(names, name, line);
+        line++;
+      }
+    }
   }
 }
 

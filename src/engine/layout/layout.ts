@@ -10,7 +10,7 @@ import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, Resolve
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
-  WhiteSpaceMode, layoutLines, LayoutItemInput,
+  WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult,
 } from '../text/metrics';
 
 export interface ViewportInfo { width: number; height: number }
@@ -23,6 +23,15 @@ export interface ContainingBlock {
   box: Box | null;            // caja del CB (para buscar contenedores de scroll)
   isInitial: boolean;         // viewport
   floats?: FloatExclusion[]; // floats rectangulares que estrechan las líneas
+  /** Parent grid tracks made available to a direct subgrid item. */
+  subgridColumns?: GridSubgridAxis;
+  subgridRows?: GridSubgridAxis;
+}
+
+export interface GridSubgridAxis {
+  sizes: number[];
+  gaps: number[];
+  lineNames: Map<string, number[]>;
 }
 
 interface FloatExclusion { x: number; y: number; width: number; height: number; side: 'left' | 'right' }
@@ -786,9 +795,6 @@ export class LayoutEngine {
     // la posición absY del borde. No volver a sumarlos al origen del contenido.
     const contentY = absY + (opts?.marginTopApplied ? 0 : box.marginTop) + box.paddingTop + box.borders[0].width;
     const innerW = width;
-    const multiColumns = this.multiColumnGeometry(cs, innerW);
-    const flowWidth = multiColumns?.columnWidth ?? innerW;
-
     const heightRaw = cs.get('height');
     const explicitH = this.resolveLen(cs, heightRaw, undefined, cb.height ?? undefined, 'y');
     const minHeight = this.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
@@ -798,6 +804,13 @@ export class LayoutEngine {
       : null;
 
     const flow = this.flowItemsOf(el);
+    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
+    const hasVerticalWriting = /^(?:vertical|sideways)-(?:rl|lr)$/.test(writingMode);
+    const verticalInlineFlow = hasVerticalWriting && !flow.seq.some(item => item.kind === 'block');
+    const verticalInlineExtent = height0 ?? Math.max(0,
+      (cb.height ?? this.viewport.height) - padH - borderH);
+    const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW);
+    const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
     const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' || !!multiColumns;
     // Registrar hijos absolutos para la segunda fase
     if (flow.absolute.length > 0) {
@@ -821,11 +834,18 @@ export class LayoutEngine {
       });
     } else if (flow.inlineRun.length > 0 || flow.seq.some(s => s.kind === 'inlinerun' && s.run.length > 0)) {
       contentH = this.layoutInlineRun(box, el, cs, flow.inlineRun, {
-        x: contentX, y: contentY, width: flowWidth, cbHeight: ownDefiniteHeight, cb,
-        lineRegion: this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth),
+        x: contentX, y: contentY, width: flowWidth, blockWidth: verticalInlineFlow ? innerW : undefined,
+        cbHeight: ownDefiniteHeight, cb,
+        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth),
       });
     } else {
       contentH = 0;
+    }
+    if (verticalInlineFlow) {
+      // In a vertical inline flow, line wrapping uses the physical height as
+      // the inline axis. The generated column count controls horizontal
+      // overflow; the block keeps its used physical inline-size.
+      contentH = verticalInlineExtent;
     }
     if (multiColumns) {
       contentH = this.distributeMultiColumnContent(box, contentX, contentY, innerW,
@@ -1305,13 +1325,17 @@ export class LayoutEngine {
     const maxUsed = () => Math.max(0, ...used);
     const recordRules = (height: number) => {
       if (!hasRule || height <= 0) return;
-      for (let i = 0; i < count - 1; i++) {
+      for (let i = 0; i < used.length - 1; i++) {
         box.columnRules.push({ x: contentX + (i + 1) * columnWidth + i * gap + gap / 2, y: rowY, height });
       }
     };
     const nextColumn = () => {
-      if (column < count - 1) { column++; return true; }
-      return false;
+      // A definite column height creates additional overflow columns after
+      // the requested count. The count sets the initial fragmentainer group;
+      // it is not a cap on how much content can be laid out horizontally.
+      if (column + 1 >= used.length) used.push(0);
+      column++;
+      return true;
     };
     const columnX = (index: number) => contentX + index * (columnWidth + gap);
 
@@ -1321,7 +1345,7 @@ export class LayoutEngine {
       const originalY = owner.y;
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
       if (used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
-      const linesByColumn = Array<number>(count).fill(0);
+      const linesByColumn = Array<number>(used.length).fill(0);
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
         const info = owner.lineInfos[lineIndex];
         const lineHeight = info.height;
@@ -1329,7 +1353,7 @@ export class LayoutEngine {
         const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
         const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
         const fits = used[column] + lineHeight <= targetHeight + 0.001;
-        if (!fits && column < count - 1) {
+        if (!fits && used[column] > 0) {
           if (lineIndex > 0 && remaining < widows) {
             // Keep the final widow lines together in the current fragmentainer.
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
@@ -1356,6 +1380,7 @@ export class LayoutEngine {
           if (item.box) this.shiftBox(item.box, dx, dy);
         }
         used[column] += lineHeight;
+        while (linesByColumn.length <= column) linesByColumn.push(0);
         linesByColumn[column]++;
         lastEnd = Math.max(lastEnd, rowY + used[column]);
       }
@@ -1375,10 +1400,6 @@ export class LayoutEngine {
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     } else {
       for (const child of box.children) {
-        if (child.isAnonymous && child.lines.length > 0) {
-          moveInlineLines(child);
-          continue;
-        }
         const childStyle = child.style;
         const breakBefore = childStyle.get('break-before');
         if ((breakBefore === 'column' || breakBefore === 'always') && used[column] > 0) nextColumn();
@@ -1397,8 +1418,19 @@ export class LayoutEngine {
           continue;
         }
 
+        // A block that owns inline lines can fragment at line boundaries.
+        // Atomic/replaced descendants remain attached to their line through
+        // moveInlineLines, while blocks with nested block formatting contexts
+        // keep the indivisible fallback below.
+        if (child.lines.length > 0 && child.children.every(atomic => atomic.isAtomicInline)) {
+          moveInlineLines(child);
+          const breakAfter = childStyle.get('break-after');
+          if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+          continue;
+        }
+
         const outerHeight = child.marginTop + child.height + child.marginBottom;
-        if (used[column] > 0 && used[column] + outerHeight > targetHeight && column < count - 1) nextColumn();
+        if (used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
         const targetY = rowY + used[column] + child.marginTop;
         this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
         used[column] += outerHeight;
@@ -1411,7 +1443,7 @@ export class LayoutEngine {
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     }
 
-    box.columns = { count, width: columnWidth, gap };
+    box.columns = { count: used.length, width: columnWidth, gap };
     return Math.max(0, lastEnd - contentY);
   }
 
@@ -1514,6 +1546,7 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   layoutInlineRun(box: Box, containerEl: Element, cs: ComputedStyle, run: FlowInlineItem[], geom: {
     x: number; y: number; width: number; cbHeight: number | null; cb: ContainingBlock;
+    blockWidth?: number;
     suppressInlineReplacedStrut?: boolean;
     lineRegion?: (lineYOffset: number) => { offsetX: number; maxWidth: number };
   }): number {
@@ -1775,6 +1808,10 @@ export class LayoutEngine {
       wrap: cs.get('text-wrap-mode') !== 'nowrap' && !['nowrap', 'pre'].includes(this.whiteSpaceMode(cs)),
     });
 
+    if (/^(?:vertical|sideways)-(?:rl|lr)$/.test(cs.get('writing-mode'))) {
+      return this.layoutVerticalInlineLines(box, cs, lines, geom, indent);
+    }
+
     let y = geom.y;
     let firstLine = true;
     box.lines = [];
@@ -1929,6 +1966,87 @@ export class LayoutEngine {
   }
 
   /** Calcula una caja decorada por línea para inline text, incluida en pintura y CSSOM. */
+  private layoutVerticalInlineLines(
+    box: Box, cs: ComputedStyle, lines: LineResult[],
+    geom: { x: number; y: number; width: number; blockWidth?: number }, indent: number,
+  ): number {
+    const mode = cs.get('writing-mode');
+    const growsLeft = /-(?:rl)$/.test(mode);
+    const blockWidth = geom.blockWidth ?? geom.width;
+    const orientationFor = (text: string, font: FontStyle): 'upright' | 'sideways' => {
+      const writingMode = font.writingMode || cs.get('writing-mode');
+      const forcedOrientation = font.textOrientation || cs.get('text-orientation') || 'mixed';
+      if (forcedOrientation === 'upright') return 'upright';
+      if (forcedOrientation === 'sideways' || writingMode.startsWith('sideways-')) return 'sideways';
+      return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u.test(text)
+        ? 'upright' : 'sideways';
+    };
+    box.lines = [];
+    box.fragments = [];
+    box.lineInfos = [];
+    box.children = [];
+    let blockAdvance = 0;
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+      const line = lines[lineIndex];
+      const columnX = growsLeft
+        ? geom.x + blockWidth - (lineIndex + 1) * line.height
+        : geom.x + lineIndex * line.height;
+      const inlineOffset = (line.offsetX ?? 0) + (lineIndex === 0 ? indent : 0);
+      const lineBox: Box['lines'][0] = {
+        items: [], height: line.height, baseline: line.baseline, x: columnX,
+      };
+      for (const item of line.items) {
+        if (item.kind === 'text' && item.word) {
+          const text = item.word.text;
+          const font = item.style ?? this.fontStyleOf(cs);
+          const metrics = fontMetrics(font);
+          const orientation = orientationFor(text, font);
+          const inlineY = geom.y + inlineOffset + item.x;
+          const shift = (item as any).baselineShift ?? 0;
+          const x = orientation === 'sideways'
+            ? columnX + line.baseline - shift
+            : columnX + Math.max(0, (line.height - font.size) / 2);
+          const y = inlineY + (orientation === 'sideways' ? metrics.ascent : font.size * 0.82);
+          const itemElement = item.element ?? box.element;
+          const paintStyle = (item.paintStyle ?? itemElement._computedStyle) as ComputedStyle;
+          const fragment: InlineFragment = {
+            kind: 'text', text, x, y, width: item.word.width, font: font.family,
+            letterSpacing: font.letterSpacing, style: paintStyle,
+            color: { r: 0, g: 0, b: 0, a: 1 }, decoration: item.decoration ?? 'none',
+            decorationSources: item.decorationSources, element: itemElement,
+            textNode: item.textNode, sourceMap: item.sourceMap, sourceMapEnd: item.sourceMapEnd,
+            leadingSpaceSourceRange: item.leadingSpaceSourceRange,
+            leadingSpaceWidth: item._spaceBefore ?? 0, lineIndex: box.lines.length,
+            verticalOrientation: orientation,
+          };
+          lineBox.items.push({
+            kind: 'text', x, y, width: orientation === 'sideways' ? metrics.ascent + metrics.descent : font.size,
+            height: item.word.width, ascent: metrics.ascent, descent: metrics.descent, fragment,
+          });
+          box.fragments.push(fragment);
+        } else if (item.kind === 'atomic') {
+          const childBox = (item as any)._box as Box | undefined;
+          if (!childBox) continue;
+          const targetX = columnX + Math.max(0, (line.height - childBox.width) / 2);
+          const targetY = geom.y + inlineOffset + item.x;
+          this.shiftBox(childBox, targetX - childBox.x, targetY - childBox.y);
+          lineBox.items.push({
+            kind: 'atomic', x: childBox.x, y: childBox.y, width: childBox.width, height: childBox.height,
+            ascent: item.ascent, descent: item.descent, box: childBox,
+          });
+          box.children.push(childBox);
+        }
+      }
+      box.lines.push(lineBox);
+      box.lineInfos.push({
+        x: columnX, y: geom.y + inlineOffset, baseline: columnX + line.baseline,
+        height: line.height, width: line.width,
+      });
+      blockAdvance += line.height;
+    }
+    return blockAdvance;
+  }
+
   private attachInlineDecorations(box: Box, containingWidth: number) {
     const byElement = new Map<Element, Map<number, InlineFragment[]>>();
     for (const fragment of box.fragments) {
@@ -2142,7 +2260,9 @@ export class LayoutEngine {
     const fontVariantCaps = cs.get('font-variant-caps') || 'normal';
     const textRendering = cs.get('text-rendering') || 'auto';
     const fontVariantNumeric = cs.get('font-variant-numeric') || 'normal';
-    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${fontStretch}|${fontKerning}|${fontVariantCaps}|${textRendering}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${cs.fontFamilyList.join(', ')}`;
+    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
+    const textOrientation = cs.get('text-orientation') || 'mixed';
+    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${fontStretch}|${fontKerning}|${fontVariantCaps}|${textRendering}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${writingMode}|${textOrientation}|${cs.fontFamilyList.join(', ')}`;
     const hit = this.fontStyleCache.get(cs);
     if (hit && hit.key === key) return hit.value;
     const value: FontStyle = {
@@ -2160,6 +2280,8 @@ export class LayoutEngine {
       overflowWrap,
       lineBreak,
       fontVariantNumeric,
+      writingMode,
+      textOrientation,
     };
     this.fontStyleCache.set(cs, { key, value });
     return value;

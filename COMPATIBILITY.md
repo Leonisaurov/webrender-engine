@@ -133,8 +133,9 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
 `grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
-la colocación aún tiene casos del
-algoritmo CSS Grid sin cubrir · ✅ Tablas: filas/celdas/secciones, colspan,
+`subgrid` hereda tamaños, gaps y nombres de línea en los ejes enlazados, pero
+las contribuciones intrínsecas, pistas implícitas y el algoritmo completo de
+colocación/subgrid siguen parciales · ✅ Tablas: filas/celdas/secciones, colspan,
 anchos por contenido, border-spacing, collapse (aprox) · ✅ Position:
 static/relative/absolute/fixed/sticky (top/bottom) con containing block
 correcto · ✅ Overflow: visible/hidden/clip/auto/scroll; `clip` recorta sin crear
@@ -148,11 +149,14 @@ y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` c
 rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
 aún son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
-`columns`, gap, `column-fill`, reglas, `column-span`, `break-before/after:column`
-y balance de líneas; los bloques se distribuyen como unidades completas, así que
-la fragmentación de párrafos/bloques anidados, floats y reglas por cada
-fragmento todavía no coincide con CSS en todos los casos ·
-❌ writing-mode vertical
+`columns`, gap, `column-fill`, reglas, `column-span`, cortes forzados y
+fragmentación de líneas de párrafo; con altura fija el contenido puede continuar
+en columnas de desbordamiento. Los bloques anidados, floats, `break-inside`,
+balanceo completo y fragmentación de reglas siguen parciales ·
+🟡 `writing-mode`/`text-orientation`: flujo de texto inline en horizontal,
+vertical y sideways, con columnas verticales y giro básico de glifos; el flujo de
+bloques, dimensiones lógicas, reemplazados, flex/grid y decoraciones verticales
+aún no comparten el algoritmo de ejes verticales de CSS
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras
@@ -176,8 +180,11 @@ wrap/nowrap` y el shorthand `text-wrap` admiten `auto`, `balance` y `pretty`;
 `font-kerning:auto/normal/none` usa la métrica y el pintado de Canvas · 🟡
 `font-variant-caps` se delega a Canvas; `font-stretch` porcentual se asigna al
 nombre de ancho Canvas más cercano · 🟡 `text-rendering` acepta sus cuatro
-valores y los pasa a Canvas, aunque Chromium puede no cambiar la rasterización · ❌
-Shaping avanzado, ligaduras y line breaking UAX#14 completo (CJK)
+valores y los pasa a Canvas, aunque Chromium puede no cambiar la rasterización ·
+🟡 Canvas hace shaping y ligaduras por fragmento cuando el host lo ofrece; al
+fragmentar el texto puede cambiar el contexto de shaping. Los cortes CJK corrigen
+apertura/cierre de puntuación y algunos kana, pero el shaping OpenType avanzado,
+las corridas bidi complejas y UAX#14 completo siguen sin implementarse
 
 ## Pintura
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,

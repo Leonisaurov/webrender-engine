@@ -122,7 +122,18 @@ function acceptsGridFixedTrack(source: string): boolean {
 
 function acceptsGridTrackList(source: string): boolean {
   const value = source.trim();
-  if (/^(none|subgrid)$/i.test(value)) return value.toLowerCase() === 'none';
+  if (/^none$/i.test(value)) return true;
+  if (/^subgrid\b/i.test(value)) {
+    const tokens = splitWhitespaceTopLevel(value);
+    if (tokens[0]?.toLowerCase() !== 'subgrid') return false;
+    return tokens.slice(1).every(token => {
+      const repeated = token.match(/^repeat\(\s*(\d+)\s*,\s*([\s\S]*)\)$/i);
+      const nameList = repeated ? repeated[2].trim() : token;
+      if (repeated && (!Number.isSafeInteger(Number(repeated[1])) || Number(repeated[1]) < 1)) return false;
+      const groups = parseGridLineNameGroups(nameList);
+      return !!groups?.length;
+    });
+  }
   const tokens = splitWhitespaceTopLevel(value);
   let tracks = 0;
   for (const token of tokens) {
@@ -161,6 +172,20 @@ function acceptsGridTrackList(source: string): boolean {
     tracks++;
   }
   return tracks > 0;
+}
+
+function parseGridLineNameGroups(source: string): string[][] | null {
+  const groups: string[][] = [];
+  let rest = source.trim();
+  while (rest) {
+    const group = rest.match(/^\[([^\]]*)\]/);
+    if (!group) return null;
+    const names = group[1].trim().split(/\s+/).filter(Boolean);
+    if (!names.length || !names.every(acceptsGridLineName)) return null;
+    groups.push(names);
+    rest = rest.slice(group[0].length).trim();
+  }
+  return groups;
 }
 
 function acceptsGridTrackSize(source: string): boolean {
@@ -486,6 +511,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'overflow-wrap':
     case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);
     case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
+    case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
+    case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
     case 'visibility': return /^(visible|hidden|collapse)$/.test(value);
     case 'float': return /^(none|left|right|inline-start|inline-end)$/.test(value);
     case 'clear': return /^(none|left|right|both|inline-start|inline-end)$/.test(value);

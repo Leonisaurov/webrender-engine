@@ -114,6 +114,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'animation-fill-mode': 'none', 'animation-play-state': 'running',
   'outline-style': 'none', 'outline-width': 'medium', 'outline-color': 'invert', 'outline-offset': '0px',
   'resize': 'none', 'user-select': 'auto', 'direction': 'ltr',
+  'writing-mode': 'horizontal-tb', 'text-orientation': 'mixed',
   'float': 'none', 'clear': 'none', 'table-layout': 'auto',
   'text-overflow': 'clip', 'text-align-last': 'auto',
   'aspect-ratio': 'auto', 'gap': 'normal',
@@ -133,6 +134,7 @@ const INHERITED = new Set([
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells',
   'user-select', 'text-align-last', 'table-layout', 'accent-color',
+  'writing-mode', 'text-orientation',
   'image-rendering',
 ]);
 
