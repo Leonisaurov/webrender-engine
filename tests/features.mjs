@@ -2920,6 +2920,64 @@ const check = (name, ok, info = '') => {
     JSON.stringify(result));
 }
 
+// --- CSS font variants routed through Canvas -------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const makeText = (left, variant) => {
+      const element = engine.document.createElement('div');
+      element.setAttribute('style', `position:fixed;left:${left}px;top:470px;width:280px;height:70px;` +
+        `font-family:Arial;font-size:48px;font-weight:400;line-height:58px;white-space:nowrap;` +
+        `${variant};color:#111;z-index:2147483647`);
+      element.appendChild(engine.document.createTextNode('Hello hello'));
+      engine.document.body.appendChild(element);
+      return element;
+    };
+    const normal = makeText(70, 'font-variant-caps:normal;font-stretch:normal;text-rendering:auto');
+    const smallCaps = makeText(430, 'font-variant-caps:all-small-caps;font-stretch:125%;text-rendering:optimizeLegibility');
+    const inheritedParent = engine.document.createElement('div');
+    inheritedParent.setAttribute('style', 'position:fixed;left:0;top:0;font-stretch:condensed;font-variant-caps:small-caps;text-rendering:geometricPrecision');
+    const inheritedChild = engine.document.createElement('span');
+    inheritedParent.appendChild(inheritedChild); engine.document.body.appendChild(inheritedParent);
+    const shorthand = engine.document.createElement('div');
+    shorthand.setAttribute('style', 'font-stretch:expanded;font-variant-caps:all-small-caps;font:condensed 400 16px Arial');
+    engine.document.body.appendChild(shorthand);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const capture = left => engine.ctx2d.getImageData(
+      Math.round(left * dpr), Math.round(470 * dpr), Math.round(280 * dpr), Math.round(70 * dpr),
+    ).data;
+    const normalPixels = capture(70), capsPixels = capture(430);
+    let diffPixels = 0;
+    for (let i = 0; i < normalPixels.length; i += 4) {
+      if (normalPixels[i] !== capsPixels[i] || normalPixels[i + 1] !== capsPixels[i + 1] || normalPixels[i + 2] !== capsPixels[i + 2]) diffPixels++;
+    }
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('font-stretch','normal'), CSS.supports('font-stretch','50%'),
+      CSS.supports('font-stretch','125%'), CSS.supports('font-stretch','201%'),
+      CSS.supports('font-variant-caps','all-small-caps'), CSS.supports('font-variant-caps','titling-caps'),
+      CSS.supports('font-variant-caps','bogus'), CSS.supports('text-rendering','optimizeLegibility'),
+      CSS.supports('text-rendering','geometricPrecision'), CSS.supports('text-rendering','bogus')
+    ])`);
+    const widths = [normal, smallCaps].map(element => element._primaryBox.fragments[0]?.width ?? 0);
+    const inherited = [
+      inheritedChild._computedStyle.get('font-stretch'),
+      inheritedChild._computedStyle.get('font-variant-caps'),
+      inheritedChild._computedStyle.get('text-rendering'),
+    ];
+    const reset = [shorthand._computedStyle.get('font-stretch'), shorthand._computedStyle.get('font-variant-caps')];
+    [normal, smallCaps, inheritedParent, shorthand].forEach(element => element.remove());
+    engine.flushLayout(); engine.paint();
+    return { support, widths, inherited, reset, diffPixels };
+  });
+  check('font-stretch, font-variant-caps y text-rendering llegan a Canvas, heredan y se validan',
+    result.support === '[true,true,true,false,true,true,false,true,true,false]' &&
+      Math.abs(result.widths[0] - result.widths[1]) > 1 && result.diffPixels > 0 &&
+      JSON.stringify(result.inherited) === JSON.stringify(['condensed', 'small-caps', 'geometricPrecision']) &&
+      JSON.stringify(result.reset) === JSON.stringify(['condensed', 'normal']),
+    JSON.stringify(result));
+}
+
 // --- Resumen --------------------------------------------------------------
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nFUNCIONES PORTADAS: ${passed}/${results.length} pasan`);

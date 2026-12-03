@@ -1684,9 +1684,20 @@ export class LayoutEngine {
     const wordWrap = cs.get('word-wrap') || 'normal';
     const overflowWrap = declaredOverflowWrap !== 'normal' ? declaredOverflowWrap : wordWrap;
     const lineBreak = cs.get('line-break') || 'auto';
+    const rawFontStretch = cs.get('font-stretch') || 'normal';
+    const stretchNode = parseLengthValue(rawFontStretch);
+    const fontStretch = stretchNode?.type === 'calc'
+      ? `${resolveLength(stretchNode, {
+          fontSize: cs.fontSizePx, rootFontSize: cs.rootFontSizeRef ?? 16,
+          viewportW: cs.viewportRef?.width ?? 1280, viewportH: cs.viewportRef?.height ?? 800,
+          containerW: 100, containerH: 100,
+        }) ?? 100}%`
+      : rawFontStretch;
     const fontKerning = cs.get('font-kerning') || 'auto';
+    const fontVariantCaps = cs.get('font-variant-caps') || 'normal';
+    const textRendering = cs.get('text-rendering') || 'auto';
     const fontVariantNumeric = cs.get('font-variant-numeric') || 'normal';
-    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${fontKerning}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${cs.fontFamilyList.join(', ')}`;
+    const key = `${cs.fontSizePx}|${cs.fontWeight}|${cs.fontStyle}|${fontStretch}|${fontKerning}|${fontVariantCaps}|${textRendering}|${cs.letterSpacingPx}|${cs.wordSpacingPx}|${fontVariantNumeric}|${wordBreak}|${overflowWrap}|${lineBreak}|${cs.fontFamilyList.join(', ')}`;
     const hit = this.fontStyleCache.get(cs);
     if (hit && hit.key === key) return hit.value;
     const value: FontStyle = {
@@ -1694,7 +1705,10 @@ export class LayoutEngine {
       size: cs.fontSizePx,
       weight: cs.fontWeight,
       style: cs.fontStyle,
+      fontStretch,
       fontKerning,
+      fontVariantCaps,
+      textRendering,
       letterSpacing: cs.letterSpacingPx,
       wordSpacing: cs.wordSpacingPx,
       wordBreak,

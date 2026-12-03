@@ -72,8 +72,9 @@ export const INITIAL_VALUES: Record<string, string> = {
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
   'image-rendering': 'auto',
   'font-family': 'Times New Roman, Times, serif', 'font-size': '16px', 'font-weight': '400',
-  'font-style': 'normal', 'font-kerning': 'auto', 'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal',
-  'font-variant-numeric': 'normal', 'word-wrap': 'normal',
+  'font-style': 'normal', 'font-stretch': 'normal', 'font-kerning': 'auto',
+  'font-variant-caps': 'normal', 'font-variant-numeric': 'normal', 'text-rendering': 'auto',
+  'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal', 'word-wrap': 'normal',
   'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
@@ -116,7 +117,8 @@ export const INITIAL_VALUES: Record<string, string> = {
 };
 
 const INHERITED = new Set([
-  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-kerning', 'font-variant-numeric', 'line-height',
+  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
+  'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
   'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position',
@@ -309,12 +311,19 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       // font: [style]? [weight]? size[/line-height] family
       const tokens = s.split(/\s+/);
       let fontStyle = 'normal', fontWeight = '400', size = '', lineHeight = 'normal';
+      let fontStretch = 'normal';
       let famIdx = 0;
       if (/^(italic|oblique)$/.test(tokens[0])) { fontStyle = tokens[0]; famIdx = 1; }
       else if (/^normal$/.test(tokens[0])) { famIdx = 1; }
+      if (tokens[famIdx] && /^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded|(?:\d+(?:\.\d+)?|\.\d+)%$)/i.test(tokens[famIdx])) {
+        fontStretch = tokens[famIdx++];
+      }
       if (tokens[famIdx] && (/^normal$|^bold$|^[1-9]00$|^bolder$|^lighter$/.test(tokens[famIdx]))) {
         fontWeight = tokens[famIdx] === 'bold' ? '700' : tokens[famIdx] === 'normal' ? '400' : tokens[famIdx];
         famIdx++;
+      }
+      if (fontStretch === 'normal' && tokens[famIdx] && /^(ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded|(?:\d+(?:\.\d+)?|\.\d+)%$)/i.test(tokens[famIdx])) {
+        fontStretch = tokens[famIdx++];
       }
       if (tokens[famIdx]) {
         if (tokens[famIdx].includes('/')) {
@@ -328,6 +337,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const family = tokens.slice(famIdx).join(' ');
       if (size) {
         out.push(['font-style', fontStyle], ['font-weight', fontWeight], ['font-kerning', 'auto'],
+          ['font-stretch', fontStretch], ['font-variant-caps', 'normal'],
           ['font-size', size], ['line-height', lineHeight],
           ['font-family', family || 'inherit']);
       }

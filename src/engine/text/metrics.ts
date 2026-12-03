@@ -8,7 +8,10 @@ export interface FontStyle {
   size: number;          // px
   weight: number;
   style: string;         // normal | italic | oblique
+  fontStretch?: string;
   fontKerning?: string;  // auto | normal | none
+  fontVariantCaps?: string;
+  textRendering?: string;
   letterSpacing: number | null;
   wordSpacing?: number;
   wordBreak?: string;
@@ -16,6 +19,8 @@ export interface FontStyle {
   lineBreak?: string;
   fontVariantNumeric?: string;
 }
+
+export type FontFeatures = Pick<FontStyle, 'fontStretch' | 'fontKerning' | 'fontVariantCaps' | 'textRendering'>;
 
 export interface FontMetrics {
   ascent: number;
@@ -50,12 +55,44 @@ export function fontString(style: FontStyle): string {
 }
 
 function fontCacheKey(style: FontStyle): string {
-  return `${fontString(style)}|kerning:${style.fontKerning ?? 'auto'}`;
+  return `${fontString(style)}|stretch:${style.fontStretch ?? 'normal'}|kerning:${style.fontKerning ?? 'auto'}|caps:${style.fontVariantCaps ?? 'normal'}|rendering:${style.textRendering ?? 'auto'}`;
 }
 
 function setCanvasFont(ctx: CanvasRenderingContext2D, style: FontStyle): void {
   ctx.font = fontString(style);
+  applyCanvasFontProperties(ctx, style);
+}
+
+export function applyCanvasFontProperties(ctx: CanvasRenderingContext2D, style: FontFeatures): void {
+  if ('fontStretch' in ctx) (ctx as any).fontStretch = canvasFontStretch(style.fontStretch ?? 'normal');
   if ('fontKerning' in ctx) (ctx as any).fontKerning = style.fontKerning ?? 'auto';
+  if ('fontVariantCaps' in ctx) (ctx as any).fontVariantCaps = style.fontVariantCaps ?? 'normal';
+  if ('textRendering' in ctx) (ctx as any).textRendering = canvasTextRendering(style.textRendering ?? 'auto');
+}
+
+const CANVAS_FONT_STRETCH: Array<[number, string]> = [
+  [50, 'ultra-condensed'], [62.5, 'extra-condensed'], [75, 'condensed'],
+  [87.5, 'semi-condensed'], [100, 'normal'], [112.5, 'semi-expanded'],
+  [125, 'expanded'], [150, 'extra-expanded'], [200, 'ultra-expanded'],
+];
+
+function canvasFontStretch(value: string): string {
+  const normalized = value.toLowerCase();
+  if (!normalized.endsWith('%')) return normalized;
+  const percentage = Number.parseFloat(normalized);
+  if (!Number.isFinite(percentage)) return 'normal';
+  return CANVAS_FONT_STRETCH.reduce((best, candidate) =>
+    Math.abs(candidate[0] - percentage) < Math.abs(best[0] - percentage) ? candidate : best,
+  CANVAS_FONT_STRETCH[4])[1];
+}
+
+function canvasTextRendering(value: string): string {
+  switch (value.toLowerCase()) {
+    case 'optimizespeed': return 'optimizeSpeed';
+    case 'optimizelegibility': return 'optimizeLegibility';
+    case 'geometricprecision': return 'geometricPrecision';
+    default: return 'auto';
+  }
 }
 
 const measureCache = new Map<string, number>();
@@ -156,7 +193,10 @@ function setProbeFont(element: HTMLElement, style: FontStyle): void {
   element.style.setProperty('font-size', `${style.size}px`, 'important');
   element.style.setProperty('font-weight', String(style.weight), 'important');
   element.style.setProperty('font-style', style.style || 'normal', 'important');
+  element.style.setProperty('font-stretch', style.fontStretch ?? 'normal', 'important');
   element.style.setProperty('font-kerning', style.fontKerning ?? 'auto', 'important');
+  element.style.setProperty('font-variant-caps', style.fontVariantCaps ?? 'normal', 'important');
+  element.style.setProperty('text-rendering', style.textRendering ?? 'auto', 'important');
   element.style.setProperty('letter-spacing', `${style.letterSpacing ?? 0}px`, 'important');
   element.style.setProperty('line-height', 'normal', 'important');
   element.style.setProperty('white-space', 'nowrap', 'important');
@@ -365,7 +405,7 @@ const segmentCache = new Map<string, Word[]>();
 export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
   const ls = style.letterSpacing ?? 0;
   const ws = style.wordSpacing ?? 0;
-  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontKerning ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${text}`;
+  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontStretch ?? 'normal'}|${style.fontKerning ?? 'auto'}|${style.fontVariantCaps ?? 'normal'}|${style.textRendering ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${text}`;
   const hit = segmentCache.get(key);
   if (hit) return hit;
   const words = segmentTextUncached(text, style, mode);

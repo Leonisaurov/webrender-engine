@@ -216,6 +216,15 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'image-rendering':
       return /^(auto|smooth|high-quality|crisp-edges|pixelated)$/.test(value);
     case 'font-kerning': return /^(auto|normal|none)$/.test(value);
+    case 'font-stretch': {
+      if (/^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded)$/.test(value)) return true;
+      const stretch = parseLengthValue(value);
+      return !!stretch && (stretch.type === 'calc' || stretch.type === 'percent' && stretch.num >= 50 && stretch.num <= 200);
+    }
+    case 'font-variant-caps':
+      return /^(normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps)$/.test(value);
+    case 'text-rendering':
+      return /^(auto|optimizespeed|optimizelegibility|geometricprecision)$/.test(value);
     case 'display': return displayValues.has(value);
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
@@ -283,7 +292,8 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
   if (name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
-      name !== 'image-rendering' &&
+      name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
+      name !== 'text-rendering' &&
       !hostAcceptsDeclaration(name, value) &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
   return engineAcceptsValue(name, value);

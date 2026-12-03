@@ -143,7 +143,10 @@ bordes, scroll horizontal y dirección LTR/RTL · ✅
 ✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje) y `text-underline-offset` (auto/longitud/porcentaje) · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
 ✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
 🟡 Alineación de baseline de inline-block con líneas internas (aprox) · 🟡
-`font-kerning:auto/normal/none` usa la métrica y el pintado de Canvas host · ❌
+`font-kerning:auto/normal/none` usa la métrica y el pintado de Canvas · 🟡
+`font-variant-caps` se delega a Canvas; `font-stretch` porcentual se asigna al
+nombre de ancho Canvas más cercano · 🟡 `text-rendering` acepta sus cuatro
+valores y los pasa a Canvas, aunque Chromium puede no cambiar la rasterización · ❌
 Shaping avanzado, ligaduras y line breaking UAX#14 completo (CJK)
 
 ## Pintura
