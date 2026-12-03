@@ -62,7 +62,8 @@ Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
 · ✅ :nth-child/last-child/of-type/last-of-type (an+b, odd, even) · ✅ :not()
 (lista) · ✅ :is()/:where() · ✅ :has() (descendiente, >, +, ~ y listas, con
 recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr y
-escapes CSS hexadecimales) ·
+escapes CSS hexadecimales) · ✅ `::placeholder` aplica color, opacidad y
+propiedades tipográficas de texto a placeholders de input/textarea ·
 🟡 ::first-letter (solo en cascada simple) · 🟡 `::marker` aplica cadenas,
 `attr()` y `counter(list-item)` con estilos integrados, color y tipografía a las
 marcas de lista · ❌ ::selection ::backdrop ·

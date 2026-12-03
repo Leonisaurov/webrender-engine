@@ -1508,7 +1508,7 @@ export class StyleEngine {
    * resolvía herencia, shorthands y valores iniciales) en los elementos que no
    * pueden tenerlos, que en la práctica son casi todos.
    */
-  hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker'): boolean {
+  hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder'): boolean {
     for (const { rule, sel } of this.candidatesFor(el)) {
       const complex = rule.selectors[sel];
       const last = complex.compounds[complex.compounds.length - 1];
@@ -1645,7 +1645,7 @@ export class StyleEngine {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
       return;
     }
-    if (pe !== null && pe !== 'before' && pe !== 'after' && pe !== 'first-letter' && pe !== 'marker') {
+    if (pe !== null && pe !== 'before' && pe !== 'after' && pe !== 'first-letter' && pe !== 'marker' && pe !== 'placeholder') {
       return;
     }
     const spec = rule.specificities[selIndex] ?? [0, 0, 0];
@@ -1668,7 +1668,7 @@ export class StyleEngine {
   }
 
   /** Calcula el estilo computado de un pseudoelemento (::before / ::after). */
-  computePseudoStyle(el: Element, parentCs: ComputedStyle | null, kind: 'before' | 'after' | 'first-letter' | 'marker'): ComputedStyle | null {
+  computePseudoStyle(el: Element, parentCs: ComputedStyle | null, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder'): ComputedStyle | null {
     const decls = this.collectDeclarations(el, kind);
     if (decls.length === 0) return null;
     // cascada igual que computeStyle

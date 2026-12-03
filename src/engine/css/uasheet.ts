@@ -77,6 +77,7 @@ input[type=checkbox i] { margin: 4px 3px 3px 4px; }
 input[type=radio i] { margin: 3px 3px 0 5px; }
 input[type=checkbox i] { width: 13px; height: 13px; }
 input[type=radio i] { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgb(118, 118, 118); background-color: white; }
+input::placeholder, textarea::placeholder { color: rgb(117, 117, 117); opacity: 1; }
 
 button, input[type=button i], input[type=submit i], input[type=reset i] {
   display: inline-block;

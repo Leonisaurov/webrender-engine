@@ -10,7 +10,7 @@ import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
-import { applyCanvasFontProperties, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
+import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 
 function applyTextFontProperties(ctx: CanvasRenderingContext2D, style: ComputedStyle): void {
@@ -1869,12 +1869,15 @@ export class PaintEngine {
     const value = el.value ?? '';
     const hasFocus = el._state.focus;
     const placeholder = el.getAttribute('placeholder');
+    const placeholderStyle = (el as any)._pseudoPlaceholderStyle as ComputedStyle | undefined;
+    const textStyle = !value && placeholder && placeholderStyle ? placeholderStyle : cs;
     ctx.save();
     // contenido de texto del control
-    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSizePx}px ${cs.fontFamilyList.join(', ')}`;
+    const font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${textStyle.fontSizePx}px ${textStyle.fontFamilyList.join(', ')}`;
     ctx.font = font;
-    applyTextFontProperties(ctx, cs);
-    const textY = box.contentY + cs.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - cs.fontSizePx * 1.2) / 2 - 1);
+    applyTextFontProperties(ctx, textStyle);
+    if ('letterSpacing' in ctx) (ctx as any).letterSpacing = textStyle.letterSpacingPx == null ? '0px' : `${textStyle.letterSpacingPx}px`;
+    const textY = box.contentY + textStyle.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - textStyle.fontSizePx * 1.2) / 2 - 1);
     if (value) {
       ctx.fillStyle = el.disabled ? '#999' : colorToCss(cs.color);
       // textarea: multilínea
@@ -1899,8 +1902,10 @@ export class PaintEngine {
         }
       }
     } else if (placeholder) {
-      ctx.fillStyle = '#757575';
-      ctx.fillText(placeholder, box.contentX + 2, textY);
+      ctx.fillStyle = placeholderStyle ? colorToCss(placeholderStyle.color) : '#757575';
+      const opacity = Number.parseFloat(placeholderStyle?.get('opacity') ?? '1');
+      if (Number.isFinite(opacity)) ctx.globalAlpha *= Math.max(0, Math.min(1, opacity));
+      ctx.fillText(applyTextTransform(placeholder, textStyle.textTransform), box.contentX + 2, textY);
     }
     // borde de focus
     if (hasFocus) {

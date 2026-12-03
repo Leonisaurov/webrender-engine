@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T09:57:50.231Z",
-  "total": 131,
-  "passed": 131,
+  "fecha": "2026-12-03T10:05:14.345Z",
+  "total": 132,
+  "passed": 132,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -111,7 +111,7 @@
     {
       "name": "@container conserva el orden de cascada entre hojas de estilo",
       "ok": true,
-      "info": "{\"height\":\"20px\",\"sourceOrders\":[385,387]}"
+      "info": "{\"height\":\"20px\",\"sourceOrders\":[386,388]}"
     },
     {
       "name": "@container resuelve cq* en layout, herencia, efectos, fallback y resize",
@@ -242,6 +242,11 @@
       "name": "list-style-image carga y pinta imágenes con el shorthand y marcador inside",
       "ok": true,
       "info": "{\"shorthand\":[\"url(\\\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%228%22 height=%228%22%3E%3Crect width=%228%22 height=%228%22 fill=%22red%22/%3E%3C/svg%3E\\\")\",\"inside\",\"none\"],\"marker\":{\"imageUrl\":\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%228%22 height=%228%22%3E%3Crect width=%228%22 height=%228%22 fill=%22red%22/%3E%3C/svg%3E\",\"width\":8,\"height\":8,\"text\":\"\"},\"pixel\":[255,0,0,255],\"supports\":[true,true,false]}"
+    },
+    {
+      "name": "::placeholder aplica color y tipografía sin alterar el texto del valor",
+      "ok": true,
+      "info": "{\"selectorSupport\":true,\"style\":[\"rgb(255, 0, 0)\",\"20px\",\"700\",\"2px\"],\"placeholderRed\":489,\"filledRed\":0}"
     },
     {
       "name": ":scope conserva el contexto de querySelector y :empty ignora comentarios, no espacios",

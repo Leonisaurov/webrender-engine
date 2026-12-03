@@ -1858,6 +1858,55 @@ const check = (name, ok, info = '') => {
     JSON.stringify(result));
 }
 
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const input = d.createElement('input');
+    input.setAttribute('type', 'text');
+    input.setAttribute('placeholder', 'Write here');
+    input.className = 'placeholder-style-probe';
+    input.style.cssText = 'position:fixed;left:150px;top:80px;width:220px;height:38px;font:16px Arial;color:black';
+    d.body.appendChild(input);
+    const sheet = window.__auroraParseCSS(`
+      .placeholder-style-probe::placeholder {
+        color: rgb(255, 0, 0); font-size: 20px; font-weight: 700; letter-spacing: 2px;
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const pixels = () => {
+      const dpr = engine.dpr ?? 1;
+      const rect = input._primaryBox;
+      const data = engine.ctx2d.getImageData(
+        Math.floor(rect.contentX * dpr), Math.floor(rect.contentY * dpr),
+        Math.ceil(rect.contentW * dpr), Math.ceil(rect.contentH * dpr),
+      ).data;
+      let red = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 160 && data[i + 1] < 90 && data[i + 2] < 90 && data[i + 3] > 0) red++;
+      return red;
+    };
+    const placeholderRed = pixels();
+    const style = input._pseudoPlaceholderStyle;
+    input.value = 'filled';
+    engine.invalidate('layout'); engine.layoutDocument(); engine.paint();
+    const filledRed = pixels();
+    const actual = {
+      selectorSupport: engine.scriptRuntime.evalScript("CSS.supports('selector(::placeholder)')"),
+      style: style && [style.get('color'), style.get('font-size'), style.get('font-weight'), style.get('letter-spacing')],
+      placeholderRed, filledRed,
+    };
+    input.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return actual;
+  });
+  check('::placeholder aplica color y tipografía sin alterar el texto del valor',
+    (result.selectorSupport === true || result.selectorSupport === 'true') &&
+      JSON.stringify(result.style) === '["rgb(255, 0, 0)","20px","700","2px"]' &&
+      result.placeholderRed > 0 && result.filledRed === 0, JSON.stringify(result));
+}
+
 // --- Selectores -----------------------------------------------------------
 {
   const r = await page.evaluate(() => {
