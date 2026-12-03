@@ -251,6 +251,30 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
+    const grid = d.createElement('div'); grid.className = 'grid-spanning-contribution';
+    const spanning = d.createElement('div'); spanning.className = 'grid-spanning-contribution-item';
+    const probe = d.createElement('div'); probe.className = 'grid-spanning-contribution-probe';
+    grid.append(spanning, probe); d.body.appendChild(grid);
+    const sheet = window.__auroraParseCSS(`
+      .grid-spanning-contribution { display:grid; width:100px; height:30px; margin:0;
+        grid-template-columns:80px auto; grid-template-rows:20px 10px; grid-auto-columns:auto;
+        justify-content:start; }
+      .grid-spanning-contribution-item { grid-column:1 / 3; grid-row:1; width:100px; margin:0; }
+      .grid-spanning-contribution-probe { grid-column:3; grid-row:2; width:1px; height:1px; margin:0; }
+    `);
+    engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const x = Math.round(probe._primaryBox.x - grid._primaryBox.contentX);
+    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return x;
+  });
+  check('Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas',
+    result === 100, JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
     const outer = d.createElement('div'); outer.className = 'subgrid-parent';
     const nested = d.createElement('div'); nested.className = 'subgrid-child';
     const probe = d.createElement('div'); probe.className = 'subgrid-probe';

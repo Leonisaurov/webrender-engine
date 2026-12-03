@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-03T16:30:07.352Z",
-  "total": 154,
-  "passed": 154,
+  "fecha": "2026-12-03T16:34:20.583Z",
+  "total": 155,
+  "passed": 155,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -27,6 +27,11 @@
       "name": "Grid interpreta líneas negativas desde la última línea explícita en ambos ejes",
       "ok": true,
       "info": "[[70,10,50,20],[0,0,120,30]]"
+    },
+    {
+      "name": "Grid resta las pistas fijas antes de repartir aportes de items que abarcan varias pistas",
+      "ok": true,
+      "info": "100"
     },
     {
       "name": "Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes",
@@ -86,7 +91,7 @@
     {
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[10,37,45,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,38,47,255],\"supports\":[true,true,true,true,false,true,true]}"
+      "info": "{\"samples\":[[255,0,0,255],[10,36,44,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,36,45,255],\"supports\":[true,true,true,true,false,true,true]}"
     },
     {
       "name": "mask-image compone capas con add, subtract, intersect y exclude",

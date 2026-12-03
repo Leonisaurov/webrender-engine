@@ -427,26 +427,46 @@ export function createGridLayout(engine: LayoutEngine) {
       colSizes.push(minPx ?? 0);
       fixedCols++;
     }
-    // pistas intrínsecas (auto/min-content/max-content): medir items
+    // Track sizing contributions are constraints over the whole span. Start
+    // with per-track subgrid contributions, then distribute each ordinary
+    // item's remaining max-content size across the intrinsic tracks it spans.
+    const intrinsicColumnSizes = [...colSizes];
+    const hasIntrinsicMax = (index: number) => {
+      const track = sizingColTracks[index];
+      return !track.isFr && !autoFitCollapsed.has(index) &&
+        (['auto', 'min-content', 'max-content'].includes(track.min) || track.max !== track.min);
+    };
+    for (const [item, contributions] of subgridColumnContributions) {
+      const start = item.colStart - 1;
+      for (let local = 0; local < contributions.length; local++) {
+        const index = start + local;
+        if (index >= 0 && index < colCount && hasIntrinsicMax(index)) {
+          intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contributions[local].maxContent);
+        }
+      }
+    }
+    const intrinsicItems = items.filter(item => !subgridColumnContributions.has(item))
+      .sort((a, b) => a.colSpan - b.colSpan);
+    for (const item of intrinsicItems) {
+      const start = Math.max(0, item.colStart - 1);
+      const end = Math.min(colCount, start + item.colSpan);
+      if (sizingColTracks.slice(start, end).some(track => track.isFr)) continue;
+      const eligible = Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset)
+        .filter(hasIntrinsicMax);
+      if (eligible.length === 0) continue;
+      const usedTracks = intrinsicColumnSizes.slice(start, end).reduce((sum, size) => sum + Math.max(0, size), 0);
+      const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
+      const contribution = engine.measureIntrinsicWidth(item.element);
+      const share = Math.max(0, contribution - usedTracks - usedGaps) / eligible.length;
+      for (const index of eligible) intrinsicColumnSizes[index] += share;
+    }
     for (let i = 0; i < colCount; i++) {
       const t = sizingColTracks[i];
-      if (autoFitCollapsed.has(i)) continue;
-      if (t.isFr) continue;
-      const isIntrinsic = ['auto', 'min-content', 'max-content'].includes(t.min) || t.max !== t.min;
-      if (isIntrinsic) {
-        let maxContent = 0;
-        for (const item of items) {
-          if (item.colStart <= i + 1 && item.colStart + item.colSpan - 1 >= i + 1 && item.rowStart !== null) {
-            const trackContribution = subgridColumnContributions.get(item)?.[i - item.colStart + 1];
-            const iw = trackContribution?.maxContent ?? engine.measureIntrinsicWidth(item.element) / (item.colSpan || 1);
-            maxContent = Math.max(maxContent, iw);
-          }
-        }
-        const minPart = resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0;
-        const maxPart = resolveTrackSize(t.max, engine, cs, gridW, undefined);
-        const contentSize = maxPart === null ? maxContent : Math.min(maxContent, maxPart);
-        colSizes[i] = Math.max(colSizes[i] === -1 ? 0 : colSizes[i], contentSize, minPart);
-      }
+      if (!hasIntrinsicMax(i)) continue;
+      const minPart = resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0;
+      const maxPart = resolveTrackSize(t.max, engine, cs, gridW, undefined);
+      const contentSize = maxPart === null ? intrinsicColumnSizes[i] : Math.min(intrinsicColumnSizes[i], maxPart);
+      colSizes[i] = Math.max(colSizes[i], contentSize, minPart);
     }
     // En una medida intrínseca, las pistas fr toman su fracción del mayor
     // max-content contribution que abarcan. Un ancho disponible sentinela no
