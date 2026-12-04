@@ -1061,10 +1061,34 @@ export class RenderEngine {
         if (!stack.length) state.delete(name);
       }
     };
-    const renderContent = (raw: string, owner: Element, state: CounterState): string => {
+    let quoteDepth = 0;
+    const quotePairs = (style: ComputedStyle, owner: Element): string[] => {
+      const raw = style.get('quotes').trim();
+      if (raw === 'none') return [];
+      if (raw !== 'auto') return splitCssWhitespaceTopLevel(raw).map(item => extractContent(item, owner));
+      let language = '';
+      let ancestor: Element | null = owner;
+      while (ancestor && !language) { language = ancestor.getAttribute('lang') ?? ''; ancestor = ancestor.parentElement; }
+      if (/^fr(?:-|$)/i.test(language)) return ['«\u202f', '\u202f»', '‹\u202f', '\u202f›'];
+      if (/^(?:de|nl)(?:-|$)/i.test(language)) return ['„', '“', '‚', '‘'];
+      return ['“', '”', '‘', '’'];
+    };
+    const renderContent = (raw: string, owner: Element, state: CounterState, style: ComputedStyle): string => {
       if (!raw || raw === 'none' || raw === 'normal') return '';
       return splitCssWhitespaceTopLevel(raw).map(item => {
         if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(item)) return extractContent(item, owner);
+        const quotePairsForStyle = quotePairs(style, owner);
+        if (/^(open-quote|close-quote|no-open-quote|no-close-quote)$/i.test(item)) {
+          if (item.toLowerCase() === 'open-quote' || item.toLowerCase() === 'no-open-quote') {
+            const mark = quotePairsForStyle[Math.min(quoteDepth, Math.max(0, quotePairsForStyle.length / 2 - 1)) * 2] ?? '';
+            quoteDepth++;
+            return item.toLowerCase() === 'open-quote' ? mark : '';
+          }
+          if (quoteDepth === 0) return '';
+          quoteDepth--;
+          const mark = quotePairsForStyle[Math.min(quoteDepth, Math.max(0, quotePairsForStyle.length / 2 - 1)) * 2 + 1] ?? '';
+          return item.toLowerCase() === 'close-quote' ? mark : '';
+        }
         const attr = item.match(/^attr\(\s*([\w-]+)\s*\)$/i);
         if (attr) return owner.getAttribute(attr[1]) ?? '';
         const functionMatch = item.match(/^(counter|counters)\(([\s\S]*)\)$/i);
@@ -1078,8 +1102,8 @@ export class RenderEngine {
         }
         if (args.length < 2 || args.length > 3) return '';
         const separator = extractContent(args[1], owner);
-        const style = args[2] || 'decimal';
-        return (state.get(name) ?? []).map(value => formatCounterValue(style, value)).join(separator);
+        const counterStyle = args[2] || 'decimal';
+        return (state.get(name) ?? []).map(value => formatCounterValue(counterStyle, value)).join(separator);
       }).join('');
     };
     const updatePseudo = (owner: Element, kind: 'before' | 'after', state: CounterState) => {
@@ -1087,7 +1111,7 @@ export class RenderEngine {
       const style = pseudo?._computedStyle as ComputedStyle | undefined;
       if (!pseudo || !style) return;
       const resets = applyProperties(style, state);
-      const content = renderContent(style.get('content'), owner, state);
+      const content = renderContent(style.get('content'), owner, state, style);
       if (pseudo.textContent !== content) pseudo.textContent = content;
       pop(state, resets);
     };

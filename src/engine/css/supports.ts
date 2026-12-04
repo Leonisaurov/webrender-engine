@@ -518,6 +518,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'list-style-position': return /^(inside|outside)$/.test(value);
     case 'counter-reset': case 'counter-increment': case 'counter-set':
       return acceptsCounterList(value);
+    case 'quotes': {
+      if (value === 'auto' || value === 'none') return true;
+      const pairs = splitWhitespaceTopLevel(rawValue.trim());
+      return pairs.length >= 2 && pairs.length % 2 === 0 && pairs.every(acceptsCssString);
+    }
     case 'list-style': {
       const tokens = splitWhitespaceTopLevel(rawValue.trim());
       if (!tokens.length || tokens.length > 3) return false;
@@ -699,6 +704,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
+      name !== 'quotes' &&
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;

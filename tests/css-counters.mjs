@@ -19,7 +19,9 @@ try {
     const innerChild = d.createElement('p');
     innerChild.className = 'counter-step';
     inner.appendChild(innerChild);
-    root.append(first, second, inner);
+    const quoted = d.createElement('p');
+    quoted.className = 'counter-quotes';
+    root.append(first, second, inner, quoted);
     d.body.appendChild(root);
 
     const list = d.createElement('ol');
@@ -36,6 +38,7 @@ try {
 
     const sheet = window.__auroraParseCSS(`
       .counter-root { counter-reset: item 4 }
+      .counter-root { quotes: "«" "»" "‹" "›" }
       .counter-root::before { content: "outer=" counter(item) }
       .counter-root::after { content: counter(item) }
       .counter-step { counter-increment: item 2 }
@@ -44,6 +47,7 @@ try {
       .counter-inner { counter-reset: item 7 }
       .counter-inner::before { content: counters(item, ".") }
       .counter-inner::after { content: "|" counter(item) }
+      .counter-quotes::before { content: open-quote "hola " open-quote "adentro" close-quote close-quote }
       .counter-list-item::marker { content: counter(item) "/" counter(list-item) }
     `);
     engine.styleSheets.push(sheet);
@@ -54,7 +58,10 @@ try {
       CSS.supports('counter-reset','none'),
       CSS.supports('counter-reset','chapter 1.5'),
       CSS.supports('counter-increment','chapter -2'),
-      CSS.supports('counter-set','chapter 10')
+      CSS.supports('counter-set','chapter 10'),
+      CSS.supports('quotes','auto'),
+      CSS.supports('quotes','"«" "»"'),
+      CSS.supports('quotes','"a" "b" "c"')
     ])`);
     const result = {
       outer: root._pseudoBefore?.textContent,
@@ -64,6 +71,7 @@ try {
       innerChild: innerChild._pseudoBefore?.textContent,
       innerAfter: inner._pseudoAfter?.textContent,
       outerAfter: root._pseudoAfter?.textContent,
+      quoted: quoted._pseudoBefore?.textContent,
       reversedList: listItems.map(item => item._primaryBox?.listMarker?.text),
       supports,
     };
@@ -75,8 +83,9 @@ try {
 
   const ok = actual.outer === 'outer=4' && actual.first === 'VI' && actual.second === 'X' &&
     actual.inner === '10.7' && actual.innerChild === 'IX' && actual.innerAfter === '|9' &&
-    actual.outerAfter === '10' && JSON.stringify(actual.reversedList) === '["10/5","10/4","10/3"]' &&
-    actual.supports === '[true,true,false,true,true]';
+    actual.outerAfter === '10' && actual.quoted === '«hola ‹adentro›»' &&
+    JSON.stringify(actual.reversedList) === '["10/5","10/4","10/3"]' &&
+    actual.supports === '[true,true,false,true,true,true,true,false]';
   console.log(`${ok ? 'PASS' : 'FAIL'} CSS counters, scopes anidados y contenido generado`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
