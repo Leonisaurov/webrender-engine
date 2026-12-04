@@ -4,7 +4,8 @@
 
 import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
 import { HTMLParser, serializeNode } from './html/parser';
-import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule } from './css/parser';
+import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { CounterStyleDefinition } from './css/counter-styles';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
 import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
 import { UA_CSS_NORMALIZED } from './css/uasheet';
@@ -398,6 +399,7 @@ export class RenderEngine {
   private backdropRevision = 0;
   private fullCascade = true; // invalidate('style') fuerza recascada completa
   private activeFontFaceSignature: string | null = null;
+  private activeCounterStyles = new Map<string, CounterStyleDefinition>();
   private fontFaceLoad: Promise<void> = Promise.resolve();
   /** >0 durante mutaciones multi-op (textContent/innerHTML): suprime
    * invalidaciones intermedias; una única al final. */
@@ -879,6 +881,15 @@ export class RenderEngine {
     for (const child of htmlEl.children) {
       if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
     }
+    this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
+    for (const sheet of this.styleSheets) {
+      for (const rule of sheet.rules) {
+        if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, { ...this.viewport, devicePixelRatio: this.dpr })) {
+          this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
+        }
+      }
+    }
+    this.layoutEngine.counterStyles = this.activeCounterStyles;
     this.updateCounterPseudoContent(htmlEl);
     // keyframes
     const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
@@ -1011,23 +1022,54 @@ export class RenderEngine {
 
   private updateCounterPseudoContent(root: Element) {
     type CounterState = Map<string, number[]>;
-    type CounterOperation = { name: string; value: number };
-    const parseOperations = (raw: string, initial: number): CounterOperation[] => {
+    type CounterOperation = { name: string; value: number; reversed: boolean; hasExplicitValue: boolean };
+    const parseOperations = (raw: string, initial: number, allowReversed = false): CounterOperation[] => {
       const tokens = splitCssWhitespaceTopLevel(raw.trim());
       if (!tokens.length || tokens[0] === 'none') return [];
       const operations: CounterOperation[] = [];
       for (let index = 0; index < tokens.length;) {
-        const name = tokens[index++];
+        const rawName = tokens[index++];
+        const reversed = allowReversed ? rawName.match(/^reversed\(\s*((?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*)\s*\)$/i) : null;
+        const name = reversed?.[1] ?? rawName;
         if (!/^(?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*$/.test(name)) continue;
         let value = initial;
+        let hasExplicitValue = false;
         if (index < tokens.length && /^[+-]?\d+$/.test(tokens[index])) {
           const parsed = Number(tokens[index]);
-          if (Number.isSafeInteger(parsed)) value = parsed;
+          if (Number.isSafeInteger(parsed)) { value = parsed; hasExplicitValue = true; }
           index++;
         }
-        operations.push({ name, value });
+        operations.push({ name, value, reversed: !!reversed, hasExplicitValue });
       }
       return operations;
+    };
+    const reverseCountCache = new WeakMap<Element, Map<string, number>>();
+    const countReversedIncrements = (scope: Element, name: string): number => {
+      const cached = reverseCountCache.get(scope)?.get(name);
+      if (cached !== undefined) return cached;
+      let count = 0;
+      const countOnStyle = (style: ComputedStyle | undefined) => {
+        if (!style) return;
+        count += parseOperations(style.get('counter-increment'), 1).filter(operation => operation.name === name).length;
+      };
+      const walk = (element: Element, isScopeRoot: boolean) => {
+        const style = element._computedStyle as ComputedStyle | undefined;
+        if (!style || style.display === 'none') return;
+        if (!isScopeRoot && parseOperations(style.get('counter-reset'), 0, true).some(operation => operation.name === name)) return;
+        countOnStyle(style);
+        for (const kind of ['before', 'after'] as const) {
+          const pseudo = (element as any)[kind === 'before' ? '_pseudoBefore' : '_pseudoAfter'] as Element | undefined;
+          const pseudoStyle = pseudo?._computedStyle as ComputedStyle | undefined;
+          if (!pseudoStyle || parseOperations(pseudoStyle.get('counter-reset'), 0, true).some(operation => operation.name === name)) continue;
+          countOnStyle(pseudoStyle);
+        }
+        for (const child of element.children) walk(child, false);
+      };
+      walk(scope, true);
+      const counts = reverseCountCache.get(scope) ?? new Map<string, number>();
+      counts.set(name, count);
+      reverseCountCache.set(scope, counts);
+      return count;
     };
     const current = (state: CounterState, name: string) => state.get(name)?.at(-1) ?? 0;
     const push = (state: CounterState, name: string, value: number) => {
@@ -1045,9 +1087,12 @@ export class RenderEngine {
       if (!stack?.length) { stack = [value]; state.set(name, stack); }
       else stack[stack.length - 1] = value;
     };
-    const applyProperties = (style: ComputedStyle, state: CounterState): string[] => {
-      const resets = parseOperations(style.get('counter-reset'), 0);
-      for (const op of resets) push(state, op.name, op.value);
+    const applyProperties = (style: ComputedStyle, state: CounterState, scope: Element): string[] => {
+      const resets = parseOperations(style.get('counter-reset'), 0, true);
+      for (const op of resets) {
+        const value = op.reversed && !op.hasExplicitValue ? countReversedIncrements(scope, op.name) : op.value;
+        push(state, op.name, value);
+      }
       for (const op of parseOperations(style.get('counter-increment'), 1)) increment(state, op.name, op.value);
       for (const op of parseOperations(style.get('counter-set'), 0)) set(state, op.name, op.value);
       return resets.map(op => op.name);
@@ -1098,19 +1143,19 @@ export class RenderEngine {
         if (!name || !/^(?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*$/.test(name)) return '';
         if (functionMatch[1].toLowerCase() === 'counter') {
           if (args.length > 2) return '';
-          return formatCounterValue(args[1] || 'decimal', current(state, name));
+          return formatCounterValue(args[1] || 'decimal', current(state, name), this.activeCounterStyles);
         }
         if (args.length < 2 || args.length > 3) return '';
         const separator = extractContent(args[1], owner);
         const counterStyle = args[2] || 'decimal';
-        return (state.get(name) ?? []).map(value => formatCounterValue(counterStyle, value)).join(separator);
+        return (state.get(name) ?? []).map(value => formatCounterValue(counterStyle, value, this.activeCounterStyles)).join(separator);
       }).join('');
     };
     const updatePseudo = (owner: Element, kind: 'before' | 'after', state: CounterState) => {
       const pseudo = (owner as any)[kind === 'before' ? '_pseudoBefore' : '_pseudoAfter'] as Element | undefined;
       const style = pseudo?._computedStyle as ComputedStyle | undefined;
       if (!pseudo || !style) return;
-      const resets = applyProperties(style, state);
+      const resets = applyProperties(style, state, pseudo);
       const content = renderContent(style.get('content'), owner, state, style);
       if (pseudo.textContent !== content) pseudo.textContent = content;
       pop(state, resets);
@@ -1118,10 +1163,10 @@ export class RenderEngine {
     const visit = (element: Element, state: CounterState) => {
       const style = element._computedStyle as ComputedStyle | undefined;
       if (!style || style.display === 'none') return;
-      const resets = applyProperties(style, state);
+      const resets = applyProperties(style, state, element);
       const listCounterReset: string[] = [];
       if (element.tagName === 'ol' || element.tagName === 'ul') {
-        if (!parseOperations(style.get('counter-reset'), 0).some(op => op.name === 'list-item')) {
+        if (!parseOperations(style.get('counter-reset'), 0, true).some(op => op.name === 'list-item')) {
           const reversed = element.tagName === 'ol' && element.hasAttribute('reversed');
           const items = element.children.filter(child => child.tagName === 'li' && child._computedStyle?.display !== 'none');
           const rawStart = element.getAttribute('start');
@@ -1144,7 +1189,7 @@ export class RenderEngine {
         }
       }
       const markerStyle = (element as any)._pseudoMarkerStyle as ComputedStyle | undefined;
-      const markerResets = markerStyle ? applyProperties(markerStyle, state) : [];
+      const markerResets = markerStyle ? applyProperties(markerStyle, state, element) : [];
       (element as any)._markerCounterValues = new Map([...state].map(([name, values]) => [name, [...values]]));
       pop(state, markerResets);
       updatePseudo(element, 'before', state);

@@ -5,7 +5,7 @@
 
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { formatExtendedCounterStyle } from '../css/counter-styles';
+import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterStyle, formatExtendedCounterStyle } from '../css/counter-styles';
 import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
@@ -136,14 +136,17 @@ function romanCounter(value: number): string | null {
   return result;
 }
 
-function formatListMarker(type: string, counter: number): string {
+function formatListMarker(type: string, counter: number, styles: Map<string, CounterStyleDefinition>): string {
   if (type.startsWith('"') || type.startsWith("'")) {
     const body = type.slice(1, -1);
     return decodeCssStringEscapes(body);
   }
-  const extended = formatExtendedCounterStyle(type, counter);
-  if (extended !== null) return `${extended}${type === 'cjk-earthly-branch' || type === 'cjk-heavenly-stem' ? '、' : '.'}`;
-  switch (type) {
+  const custom = formatCustomCounterMarker(type, counter, styles);
+  if (custom !== null) return custom;
+  const normalizedType = type.toLowerCase();
+  const extended = formatExtendedCounterStyle(normalizedType, counter);
+  if (extended !== null) return `${extended}${normalizedType === 'cjk-earthly-branch' || normalizedType === 'cjk-heavenly-stem' ? '、' : '.'}`;
+  switch (normalizedType) {
     case 'none': return '';
     case 'circle': return '○';
     case 'square': return '▪';
@@ -164,14 +167,24 @@ function formatListMarker(type: string, counter: number): string {
     case 'upper-roman':
       return `${romanCounter(counter) ?? counter}.`;
     case 'decimal': return `${counter}.`;
-    default: return '•';
+    default: return `${counter}.`;
   }
 }
 
-export function formatCounterValue(type: string, counter: number): string {
-  const extended = formatExtendedCounterStyle(type, counter);
+export function formatCounterValue(
+  type: string,
+  counter: number,
+  styles: Map<string, CounterStyleDefinition> = new Map(),
+  seen = new Set<string>(),
+): string {
+  if (styles.has(type)) {
+    return formatCustomCounterStyle(type, counter, styles,
+      (fallback, value, chain) => formatCounterValue(fallback, value, styles, chain), seen) ?? String(counter);
+  }
+  const normalizedType = type.toLowerCase();
+  const extended = formatExtendedCounterStyle(normalizedType, counter);
   if (extended !== null) return extended;
-  switch (type) {
+  switch (normalizedType) {
     case 'none': return '';
     case 'decimal': return String(counter);
     case 'decimal-leading-zero': {
@@ -215,7 +228,7 @@ function splitCssContentItems(value: string): string[] {
   return items;
 }
 
-function markerContentText(content: string, el: Element): string {
+function markerContentText(content: string, el: Element, styles: Map<string, CounterStyleDefinition>): string {
   const counters = ((el as any)._markerCounterValues as Map<string, number[]> | undefined) ?? new Map<string, number[]>();
   const counter = counters.get('list-item')?.at(-1) ?? listItemCounter(el, el.parentElement);
   return splitCssContentItems(content).map(item => {
@@ -227,27 +240,27 @@ function markerContentText(content: string, el: Element): string {
       const args = splitTopLevel(count[1], ',').map(argument => argument.trim());
       if (args.length < 1 || args.length > 2) return '';
       const value = args[0].toLowerCase() === 'list-item' ? counter : counters.get(args[0])?.at(-1) ?? 0;
-      return formatCounterValue(args[1] || 'decimal', value);
+      return formatCounterValue(args[1] || 'decimal', value, styles);
     }
     const counts = item.match(/^counters\(([\s\S]*)\)$/i);
     if (counts) {
       const args = splitTopLevel(counts[1], ',').map(argument => argument.trim());
       if (args.length < 2 || args.length > 3) return '';
       const separator = extractContent(args[1], el);
-      return (counters.get(args[0]) ?? []).map(value => formatCounterValue(args[2] || 'decimal', value)).join(separator);
+      return (counters.get(args[0]) ?? []).map(value => formatCounterValue(args[2] || 'decimal', value, styles)).join(separator);
     }
     return '';
   }).join('');
 }
 
-function markerTextForElement(el: Element, style: ComputedStyle): string {
+function markerTextForElement(el: Element, style: ComputedStyle, styles: Map<string, CounterStyleDefinition>): string {
   const listType = style.get('list-style-type');
   const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;
   const content = markerStyle?.get('content')?.trim() ?? 'normal';
   if (content === 'none') return '';
-  if (content !== 'normal' && content !== '') return markerContentText(content, el);
+  if (content !== 'normal' && content !== '') return markerContentText(content, el, styles);
   if (listType === 'none') return '';
-  return formatListMarker(listType, listItemCounter(el, el.parentElement));
+  return formatListMarker(listType, listItemCounter(el, el.parentElement), styles);
 }
 
 function cssUrlArgument(value: string): string | null {
@@ -341,6 +354,7 @@ export interface FlowItems {
 export class LayoutEngine {
   viewport: ViewportInfo;
   rootFontSize = 16;
+  counterStyles = new Map<string, CounterStyleDefinition>();
   layoutVersion = layoutVersionCounter++;
   private intrinsicVersion = 1;
   private intrinsicCache = new Map<number, { version: number; width: number }>();
@@ -1803,7 +1817,7 @@ export class LayoutEngine {
       ? markerImageForElement(containerEl, cs)
       : null;
     const insideMarker = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
-      ? markerTextForElement(containerEl, cs)
+      ? markerTextForElement(containerEl, cs, this.counterStyles)
       : '';
     const markerStyle = (containerEl as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const markerFontStyle = markerStyle ? this.fontStyleOf(markerStyle) : strutStyle;
@@ -2263,7 +2277,7 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   private layoutListItem(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = this.layoutBlock(el, cs, cb, absX, absY);
-    const markerText = markerTextForElement(el, cs);
+    const markerText = markerTextForElement(el, cs, this.counterStyles);
     const markerImage = markerImageForElement(el, cs);
     if (!markerText && !markerImage) return box;
     const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;

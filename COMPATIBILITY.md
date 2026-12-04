@@ -80,8 +80,16 @@ sigue fuera de soporte ·
 y `counters()` en `::before`, `::after` y `::marker`, con scopes anidados y
 contadores `list-item` normales/invertidos; `quotes` admite pares custom y
 `open-quote`/`close-quote`/`no-open-quote`/`no-close-quote`. `quotes:auto` cubre
-inglés, francés, alemán y neerlandés. `@counter-style` y `reversed(name)` aún
-no están implementados ·
+inglés, francés, alemán y neerlandés · ✅ `@counter-style`: sistemas `cyclic`,
+`numeric`, `alphabetic`, `symbolic`, `additive` y `fixed`, con `symbols`,
+`additive-symbols`, `negative`, `prefix`, `suffix`, `range`, `pad` y `fallback`;
+se usan desde `list-style-type`, `list-style`, `counter()` y `counters()`, y las
+definiciones condicionales respetan `@media` y el orden de la hoja. Los símbolos
+de imagen y `speak-as` no se renderizan; los símbolos textuales con escapes CSS
+complejos siguen limitados · `counter-reset: reversed(name)` calcula su valor
+inicial contando los incrementos dentro del alcance; un entero explícito lo
+reemplaza. Los límites avanzados con alcances entre pseudoelementos aún son
+parciales ·
 ✅ Origen UA/autor/inline · ✅ Importancia con precedencia invertida para UA `!important` · ✅ Especificidad (a,b,c con :not/:is)
 · ✅ Orden de aparición y prioridad por capas · ✅ `revert`/`revert-layer` (rollback en shorthands y custom properties) · ✅ `all` con palabras clave CSS-wide · ✅ Herencia selectiva · ✅ Valores iniciales (UA sheet
 tipo Chrome) · ✅ Variables CSS con cascada, `var()` (incl. dentro de calc()) y registros `@property` tipados · ✅ Shorthand `background` multicapa

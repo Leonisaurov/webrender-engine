@@ -6,6 +6,7 @@ import { supportsCondition } from './supports';
 import { tokenizeCss } from './tokenizer';
 import { parseSelectorList, selectorSpecificity, complexToText, SelectorList, NamespaceBindings } from './selector';
 import { splitDeclarations } from './styledecl';
+import { CounterStyleDefinition, parseCounterStyleRule } from './counter-styles';
 
 export interface Declaration {
   prop: string;         // nombre en kebab-case
@@ -63,6 +64,11 @@ export interface PropertyRule {
   media: MediaCondition | null;
 }
 
+export interface CounterStyleRule extends CounterStyleDefinition {
+  type: 'counter-style';
+  media: MediaCondition | null;
+}
+
 export interface ImportRule {
   type: 'import';
   url: string;
@@ -91,7 +97,7 @@ export interface StyleRule {
   cascadeOrder?: number;
 }
 
-export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | ImportRule;
+export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | CounterStyleRule | ImportRule;
 
 export interface StyleSheet {
   rules: CssRule[];
@@ -528,6 +534,9 @@ export function parseStylesheet(
       } else if (atName === 'property') {
         const registration = parsePropertyRule(atArgs, content);
         if (registration) rules.push(registration);
+      } else if (atName === 'counter-style') {
+        const definition = parseCounterStyleRule(atArgs, parseDeclarations(content));
+        if (definition) rules.push({ ...definition, type: 'counter-style', media: null });
       } else if (atName === 'supports') {
         if (supportsCondition(atArgs, namespaces)) {
           for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,

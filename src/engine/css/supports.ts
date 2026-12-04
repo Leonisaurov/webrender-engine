@@ -1,6 +1,6 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex, NamespaceBindings } from './selector';
-import { BUILTIN_COUNTER_STYLES } from './counter-styles';
+import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -412,12 +412,14 @@ function acceptsOverflowClipMargin(value: string): boolean {
   return true;
 }
 
-function acceptsCounterList(value: string): boolean {
+function acceptsCounterList(value: string, allowReversed = false): boolean {
   if (value === 'none') return true;
   const tokens = splitWhitespaceTopLevel(value);
   if (!tokens.length) return false;
   for (let index = 0; index < tokens.length;) {
-    const name = tokens[index++];
+    const rawName = tokens[index++];
+    const reversed = allowReversed ? rawName.match(/^reversed\(\s*((?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*)\s*\)$/i) : null;
+    const name = reversed?.[1] ?? rawName;
     if (!/^(?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*$/.test(name) ||
         /^(none|initial|inherit|unset|revert|revert-layer|default)$/i.test(name)) return false;
     if (index < tokens.length && /^[+-]?\d+$/.test(tokens[index])) index++;
@@ -513,11 +515,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
     }
     case 'list-style-type':
-      return BUILTIN_COUNTER_STYLES.has(value) || acceptsCssString(rawValue.trim());
+      return BUILTIN_COUNTER_STYLES.has(value) || isCustomCounterStyleName(rawValue.trim()) || acceptsCssString(rawValue.trim());
     case 'list-style-image': return value === 'none' || acceptsUrlImage(rawValue);
     case 'list-style-position': return /^(inside|outside)$/.test(value);
-    case 'counter-reset': case 'counter-increment': case 'counter-set':
-      return acceptsCounterList(value);
+    case 'counter-reset': return acceptsCounterList(value, true);
+    case 'counter-increment': case 'counter-set': return acceptsCounterList(value);
     case 'quotes': {
       if (value === 'auto' || value === 'none') return true;
       const pairs = splitWhitespaceTopLevel(rawValue.trim());
@@ -526,8 +528,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'list-style': {
       const tokens = splitWhitespaceTopLevel(rawValue.trim());
       if (!tokens.length || tokens.length > 3) return false;
-      const types = tokens.filter(token => BUILTIN_COUNTER_STYLES.has(token.toLowerCase()) || acceptsCssString(token));
       const positions = tokens.filter(token => /^(inside|outside)$/i.test(token));
+      const types = tokens.filter(token => !/^(inside|outside)$/i.test(token) &&
+        (BUILTIN_COUNTER_STYLES.has(token.toLowerCase()) || isCustomCounterStyleName(token) || acceptsCssString(token)));
       const imageTokens = tokens.filter(token => acceptsUrlImage(token));
       return types.length <= 1 && positions.length <= 1 && imageTokens.length <= 1 &&
         types.length + positions.length + imageTokens.length === tokens.length;
