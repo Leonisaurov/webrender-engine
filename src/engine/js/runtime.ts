@@ -22,6 +22,14 @@ import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
+type MediaQueryListRecord = {
+  query: string;
+  lastMatches: boolean;
+  object: QuickJSHandle;
+  listeners: Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>;
+  onchange: QuickJSHandle | null;
+};
+
 let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
 
@@ -49,9 +57,11 @@ export class ScriptRuntime {
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
+  private mediaQueryLists = new Set<MediaQueryListRecord>();
   private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
   private listenerEquals: QuickJSHandle | null = null;
   private legacyEventFactory: QuickJSHandle | null = null;
+  private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
   private domProxyFactories: QuickJSHandle | null = null;
@@ -101,10 +111,18 @@ export class ScriptRuntime {
     this.mutationObserverHandles.clear();
     for (const list of this.windowListeners.values()) for (const listener of list) listener.handle.dispose();
     this.windowListeners.clear();
+    for (const record of this.mediaQueryLists) {
+      for (const listener of record.listeners) listener.handle.dispose();
+      record.onchange?.dispose();
+      record.object.dispose();
+    }
+    this.mediaQueryLists.clear();
     this.listenerEquals?.dispose();
     this.listenerEquals = null;
     this.legacyEventFactory?.dispose();
     this.legacyEventFactory = null;
+    this.mediaQueryEventFactory?.dispose();
+    this.mediaQueryEventFactory = null;
     this.mutationRecordFactory?.dispose();
     this.mutationRecordFactory = null;
     try {
@@ -1877,12 +1895,106 @@ export class ScriptRuntime {
     setProp(global, 'matchMedia', ctx.newFunction('matchMedia', (...args) => {
       const query = ctx.getString(args[0]);
       const mq = ctx.newObject();
-      const active = this.engine.evaluateMediaQuery(query);
-      ctx.setProp(mq, 'matches', active ? ctx.true : ctx.false);
-      ctx.setProp(mq, 'media', ctx.newString(query));
-      ctx.setProp(mq, 'addEventListener', ctx.newFunction('addEventListener', () => ctx.undefined));
-      ctx.setProp(mq, 'removeEventListener', ctx.newFunction('removeEventListener', () => ctx.undefined));
-      ctx.setProp(mq, 'addListener', ctx.newFunction('addListener', () => ctx.undefined));
+      let record: MediaQueryListRecord | null = null;
+      const ensureRecord = (target: QuickJSHandle) => {
+        if (!record) {
+          record = {
+            query,
+            lastMatches: this.engine.evaluateMediaQuery(query),
+            object: target.dup(),
+            listeners: [],
+            onchange: null,
+          };
+          this.mediaQueryLists.add(record);
+        }
+        return record;
+      };
+      const releaseRecordIfUnused = () => {
+        if (!record || record.listeners.length || record.onchange) return;
+        this.mediaQueryLists.delete(record);
+        record.object.dispose();
+        record = null;
+      };
+      const listenerOptions = (options: QuickJSHandle | undefined) => {
+        let capture = false, once = false;
+        if (options && ctx.typeof(options) === 'object') {
+          const captureHandle = ctx.getProp(options, 'capture');
+          const onceHandle = ctx.getProp(options, 'once');
+          capture = this.toBoolean(captureHandle);
+          once = this.toBoolean(onceHandle);
+          captureHandle.dispose(); onceHandle.dispose();
+        } else if (options && ctx.typeof(options) === 'boolean') {
+          capture = this.dumpBool(options);
+        }
+        return { capture, once };
+      };
+      const acceptsListener = (listener: QuickJSHandle | undefined) => {
+        if (!listener) return false;
+        const type = ctx.typeof(listener);
+        if (type === 'function') return true;
+        if (type !== 'object') return false;
+        const method = ctx.getProp(listener, 'handleEvent');
+        const valid = ctx.typeof(method) === 'function';
+        method.dispose();
+        return valid;
+      };
+      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
+        if (!acceptsListener(listener)) return;
+        const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);
+        const active = ensureRecord(target);
+        if (active.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return;
+        active.listeners.push({ handle: listener!.dup(), capture, once });
+      };
+      const removeListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
+        if (!listener || !record) return;
+        const capture = legacy ? false : listenerOptions(options).capture;
+        const index = record.listeners.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, listener));
+        if (index >= 0) record.listeners.splice(index, 1)[0].handle.dispose();
+        releaseRecordIfUnused();
+      };
+      ctx.defineProp(mq, 'matches', {
+        get: () => this.engine.evaluateMediaQuery(query) ? ctx.true : ctx.false,
+        set: undefined, enumerable: true, configurable: true,
+      });
+      ctx.defineProp(mq, 'media', {
+        get: () => ctx.newString(query),
+        set: undefined, enumerable: true, configurable: true,
+      });
+      ctx.defineProp(mq, 'onchange', {
+        get: () => record?.onchange?.dup() ?? ctx.null,
+        set: function(this: QuickJSHandle, handler) {
+          if (record?.onchange) {
+            record.onchange.dispose();
+            record.onchange = null;
+          }
+          if (handler && ctx.typeof(handler) === 'function') ensureRecord(this).onchange = handler.dup();
+          releaseRecordIfUnused();
+          return undefined;
+        }, enumerable: true, configurable: true,
+      });
+      const addEventListener = ctx.newFunction('addEventListener', function(this: QuickJSHandle, ...listenerArgs) {
+        if (ctx.getString(listenerArgs[0]) === 'change') addListener(this, listenerArgs[1], listenerArgs[2]);
+        return ctx.undefined;
+      });
+      const removeEventListener = ctx.newFunction('removeEventListener', function(this: QuickJSHandle, ...listenerArgs) {
+        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);
+        return ctx.undefined;
+      });
+      const addLegacyListener = ctx.newFunction('addListener', function(this: QuickJSHandle, ...listenerArgs) {
+        addListener(this, listenerArgs[0], undefined, true);
+        return ctx.undefined;
+      });
+      const removeLegacyListener = ctx.newFunction('removeListener', function(this: QuickJSHandle, ...listenerArgs) {
+        removeListener(listenerArgs[0], undefined, true);
+        return ctx.undefined;
+      });
+      for (const [name, handle] of [
+        ['addEventListener', addEventListener], ['removeEventListener', removeEventListener],
+        ['addListener', addLegacyListener], ['removeListener', removeLegacyListener],
+      ] as const) {
+        ctx.setProp(mq, name, handle);
+        handle.dispose();
+      }
       return mq;
     }));
 
@@ -2031,7 +2143,13 @@ export class ScriptRuntime {
       class FocusEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.relatedTarget = init.relatedTarget ?? null; } }
       class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }
       class ResizeEvent extends Event {}
-      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent });
+      class MediaQueryListEvent extends Event {
+        constructor(type, init = {}) {
+          super(type, init); this.media = String(init.media ?? ''); this.matches = Boolean(init.matches);
+        }
+      }
+      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });
+      globalThis.__auroraCreateMediaQueryEvent = (type, init) => new MediaQueryListEvent(type, init);
       globalThis.__auroraCreateLegacyEvent = function(kind) {
         const name = String(kind).toLowerCase();
         const event = name.includes('mouse') ? new MouseEvent('')
@@ -2048,7 +2166,9 @@ export class ScriptRuntime {
       };
     })()`, '<aurora-event-api>');
     this.legacyEventFactory = ctx.getProp(global, '__auroraCreateLegacyEvent');
+    this.mediaQueryEventFactory = ctx.getProp(global, '__auroraCreateMediaQueryEvent');
     this.evalScript('delete globalThis.__auroraCreateLegacyEvent', '<aurora-event-api-cleanup>');
+    this.evalScript('delete globalThis.__auroraCreateMediaQueryEvent', '<aurora-event-api-cleanup>');
     // Eventos sintéticos creados desde el documento (createEvent).
     step('createEvent', () => {
       const factory = ctx.newFunction('createEvent', (...args) => {
@@ -2637,6 +2757,96 @@ export class ScriptRuntime {
   /** Dispara un evento a los listeners de window registrados por la página. */
   fireWindowEvent(ev: any) {
     this.dispatchWindowEvent(ev);
+  }
+
+  /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */
+  fireMediaQueryChanges() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const record of [...this.mediaQueryLists]) {
+      const matches = this.engine.evaluateMediaQuery(record.query);
+      if (matches === record.lastMatches) continue;
+      record.lastMatches = matches;
+
+      let immediateStopped = false;
+      let event: QuickJSHandle;
+      if (this.mediaQueryEventFactory) {
+        const typeHandle = ctx.newString('change');
+        const init = ctx.newObject();
+        this.setPropD(init, 'media', ctx.newString(record.query));
+        this.setPropD(init, 'matches', matches ? ctx.true.dup() : ctx.false.dup());
+        this.setPropD(init, 'bubbles', ctx.false.dup());
+        this.setPropD(init, 'cancelable', ctx.false.dup());
+        const created = ctx.callFunction(this.mediaQueryEventFactory, ctx.undefined, [typeHandle, init]);
+        typeHandle.dispose(); init.dispose();
+        event = ctx.unwrapResult(created);
+      } else {
+        event = ctx.newObject();
+        this.setPropD(event, 'type', ctx.newString('change'));
+        this.setPropD(event, 'media', ctx.newString(record.query));
+        this.setPropD(event, 'matches', matches ? ctx.true.dup() : ctx.false.dup());
+        this.setPropD(event, 'bubbles', ctx.false.dup());
+        this.setPropD(event, 'cancelable', ctx.false.dup());
+        this.setPropD(event, 'defaultPrevented', ctx.false.dup());
+      }
+      this.setPropD(event, 'isTrusted', ctx.true.dup());
+      this.setPropD(event, 'eventPhase', ctx.newNumber(2));
+      this.setPropD(event, 'target', record.object.dup());
+      this.setPropD(event, 'currentTarget', record.object.dup());
+      const stopImmediatePropagation = ctx.newFunction('stopImmediatePropagation', () => {
+        immediateStopped = true;
+        return ctx.undefined;
+      });
+      this.setPropD(event, 'stopImmediatePropagation', stopImmediatePropagation);
+
+      for (const listener of [...record.listeners]) {
+        if (immediateStopped) break;
+        if (!record.listeners.includes(listener)) continue;
+        this.invokeMediaQueryListener(listener.handle, event, record.object);
+        if (listener.once) {
+          const index = record.listeners.indexOf(listener);
+          if (index >= 0) record.listeners.splice(index, 1)[0].handle.dispose();
+        }
+      }
+      if (!immediateStopped && record.onchange) {
+        this.invokeMediaQueryListener(record.onchange, event, record.object);
+      }
+      ctx.setProp(event, 'currentTarget', ctx.null);
+      ctx.setProp(event, 'eventPhase', ctx.newNumber(0));
+      event.dispose();
+      if (record.listeners.length === 0 && !record.onchange) this.releaseMediaQueryList(record);
+    }
+  }
+
+  private invokeMediaQueryListener(listener: QuickJSHandle, event: QuickJSHandle, target: QuickJSHandle) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    let fn = listener;
+    let thisArg = target.dup();
+    if (ctx.typeof(listener) === 'object') {
+      fn = ctx.getProp(listener, 'handleEvent');
+      thisArg.dispose();
+      thisArg = listener.dup();
+      if (ctx.typeof(fn) !== 'function') {
+        fn.dispose();
+        thisArg.dispose();
+        return;
+      }
+    }
+    const eventArg = event.dup();
+    this.callFunction(fn, thisArg, [eventArg]);
+    eventArg.dispose();
+    thisArg.dispose();
+    if (fn !== listener) fn.dispose();
+  }
+
+  private releaseMediaQueryList(record: MediaQueryListRecord) {
+    if (!this.mediaQueryLists.delete(record)) return;
+    for (const listener of record.listeners) listener.handle.dispose();
+    record.listeners.length = 0;
+    record.onchange?.dispose();
+    record.onchange = null;
+    record.object.dispose();
   }
 
   private dispatchWindowEvent(ev: any): boolean {

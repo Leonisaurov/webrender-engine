@@ -4733,6 +4733,43 @@ const check = (name, ok, info = '') => {
     JSON.stringify(result));
 }
 
+// --- logical sizing properties ------------------------------------------
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const horizontal = d.createElement('div');
+    horizontal.style.cssText = 'position:fixed;left:20px;top:650px;width:120px;' +
+      'inline-size:80px;min-inline-size:100px;block-size:30px;max-block-size:25px';
+    const vertical = d.createElement('div');
+    vertical.style.cssText = 'position:fixed;left:200px;top:650px;writing-mode:vertical-rl;direction:rtl;' +
+      'inline-size:30px;min-inline-size:40px;block-size:80px;max-block-size:60px;' +
+      'margin-block-start:7px;margin-inline-start:5px';
+    d.body.append(horizontal, vertical);
+    engine.flushLayout();
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('inline-size','2em'), CSS.supports('block-size','calc(100% - 2px)'),
+      CSS.supports('min-inline-size','auto'), CSS.supports('max-block-size','none'),
+      CSS.supports('inline-size','bogus'), CSS.supports('min-block-size','-1px')
+    ])`);
+    const result = {
+      support,
+      horizontal: [horizontal._primaryBox.width, horizontal._primaryBox.height,
+        horizontal._computedStyle.get('inline-size'), horizontal._computedStyle.get('block-size')],
+      vertical: [vertical._primaryBox.width, vertical._primaryBox.height,
+        vertical._computedStyle.get('width'), vertical._computedStyle.get('height'),
+        vertical._computedStyle.get('max-width'), vertical._computedStyle.get('min-height'),
+        vertical._computedStyle.get('margin-right'), vertical._computedStyle.get('margin-bottom')],
+    };
+    horizontal.remove(); vertical.remove(); engine.flushLayout();
+    return result;
+  });
+  check('inline-size y block-size aplican límites lógicos y se mapean a width/height en ambos writing-mode',
+    result.support === '[true,true,true,true,false,false]' &&
+      JSON.stringify(result.horizontal) === JSON.stringify([100,25,'80px','30px']) &&
+      JSON.stringify(result.vertical) === JSON.stringify([60,40,'80px','30px','60px','40px','7px','5px']),
+    JSON.stringify(result));
+}
+
 // --- logical float and clear ----------------------------------------------
 {
   const result = await page.evaluate(() => {
@@ -5143,6 +5180,76 @@ const check = (name, ok, info = '') => {
       result.narrow[0] !== 'rgb(255, 0, 0)' && result.narrow[1] === 'rgb(0, 128, 0)' &&
       result.narrow[2] !== 'rgb(0, 0, 255)' && Number(result.narrow[3]) === 1 &&
       JSON.stringify(result.matchMedia) === '[false,true,false]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const { width, height } = engine.viewport;
+    engine.setViewport(600, height);
+    engine.scriptRuntime.evalScript(`
+      globalThis.__mql = matchMedia('(min-width: 700px)');
+      globalThis.__mqlEvents = [];
+      globalThis.__mqlLegacyEvents = [];
+      globalThis.__mqlOnchangeEvents = [];
+      globalThis.__mqlObjectEvents = [];
+      globalThis.__mqlOnceCount = 0;
+      globalThis.__mqlHandler = event => __mqlEvents.push([
+        event.matches, event.media, event.type,
+        event.target === __mql, event.currentTarget === __mql,
+        event instanceof Event, event instanceof MediaQueryListEvent, event.isTrusted
+      ]);
+      globalThis.__mqlLegacyHandler = event => __mqlLegacyEvents.push(event.matches);
+      globalThis.__mqlObjectListener = {
+        handleEvent(event) { __mqlObjectEvents.push([this === __mqlObjectListener, event.matches]); }
+      };
+      __mql.addEventListener('change', __mqlHandler);
+      __mql.addEventListener('change', __mqlHandler);
+      __mql.addEventListener('change', () => __mqlOnceCount++, { once: true });
+      __mql.addEventListener('change', __mqlObjectListener);
+      __mql.addListener(__mqlLegacyHandler);
+      __mql.onchange = event => __mqlOnchangeEvents.push(event.matches);
+    `);
+    const initial = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([__mql.matches, __mql.media])`));
+    engine.setViewport(800, height);
+    engine.setViewport(850, height);
+    engine.setViewport(600, height);
+    const transitions = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({
+      modern: __mqlEvents,
+      legacy: __mqlLegacyEvents,
+      onchange: __mqlOnchangeEvents,
+      objectListener: __mqlObjectEvents,
+      onceCount: __mqlOnceCount,
+      currentMatches: __mql.matches
+    })`));
+    engine.scriptRuntime.evalScript(`
+      __mql.removeEventListener('change', __mqlHandler);
+      __mql.removeEventListener('change', __mqlObjectListener);
+      __mql.removeListener(__mqlLegacyHandler);
+      __mql.onchange = null;
+    `);
+    engine.setViewport(800, height);
+    const afterRemoval = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      __mqlEvents.length, __mqlLegacyEvents.length, __mqlOnchangeEvents.length
+    ])`));
+    engine.scriptRuntime.evalScript(`delete globalThis.__mql; delete globalThis.__mqlEvents;
+      delete globalThis.__mqlLegacyEvents; delete globalThis.__mqlOnchangeEvents;
+      delete globalThis.__mqlObjectEvents; delete globalThis.__mqlObjectListener;
+      delete globalThis.__mqlOnceCount; delete globalThis.__mqlHandler;
+      delete globalThis.__mqlLegacyHandler;`);
+    engine.setViewport(width, height);
+    return { initial, transitions, afterRemoval };
+  });
+  check('matchMedia mantiene matches vivo y dispara change, onchange y aliases al cambiar el viewport',
+    result.initial[0] === false && result.initial[1] === '(min-width: 700px)' &&
+      JSON.stringify(result.transitions.modern) === JSON.stringify([
+        [true, '(min-width: 700px)', 'change', true, true, true, true, true],
+        [false, '(min-width: 700px)', 'change', true, true, true, true, true],
+      ]) && JSON.stringify(result.transitions.legacy) === '[true,false]' &&
+      JSON.stringify(result.transitions.onchange) === '[true,false]' &&
+      JSON.stringify(result.transitions.objectListener) === '[[true,true],[true,false]]' &&
+      result.transitions.onceCount === 1 && result.transitions.currentMatches === false &&
+      JSON.stringify(result.afterRemoval) === '[2,2,2]', JSON.stringify(result));
 }
 
 // --- Resumen --------------------------------------------------------------

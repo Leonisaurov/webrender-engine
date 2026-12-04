@@ -45,6 +45,9 @@ export const INITIAL_VALUES: Record<string, string> = {
   'top': 'auto', 'right': 'auto', 'bottom': 'auto', 'left': 'auto',
   'width': 'auto', 'height': 'auto', 'min-width': 'auto', 'max-width': 'none',
   'min-height': 'auto', 'max-height': 'none',
+  'inline-size': 'auto', 'block-size': 'auto',
+  'min-inline-size': 'auto', 'max-inline-size': 'none',
+  'min-block-size': 'auto', 'max-block-size': 'none',
   'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px',
   'margin-block-start': '0px', 'margin-block-end': '0px',
   'margin-inline-start': '0px', 'margin-inline-end': '0px',
@@ -669,46 +672,68 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
 const CSS_WIDE_KEYWORDS = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
 
 /** Expand CSS-wide keywords before parsing shorthand-specific grammar. */
-function physicalSideForLogical(axis: string, edge: string, direction: string): string {
-  if (axis === 'block') return edge === 'start' ? 'top' : 'bottom';
-  if (direction === 'rtl') return edge === 'start' ? 'right' : 'left';
-  return edge === 'start' ? 'left' : 'right';
+type LogicalFlow = { direction: string; writingMode: string };
+
+function physicalSideForLogical(axis: string, edge: string, flow: LogicalFlow): string {
+  const vertical = flow.writingMode !== 'horizontal-tb';
+  if (axis === 'block') {
+    if (!vertical) return edge === 'start' ? 'top' : 'bottom';
+    const rightToLeft = flow.writingMode === 'vertical-rl' || flow.writingMode === 'sideways-rl';
+    return rightToLeft ? (edge === 'start' ? 'right' : 'left') : (edge === 'start' ? 'left' : 'right');
+  }
+  if (!vertical) {
+    if (flow.direction === 'rtl') return edge === 'start' ? 'right' : 'left';
+    return edge === 'start' ? 'left' : 'right';
+  }
+  if (flow.writingMode === 'sideways-lr') {
+    return edge === 'start' ? 'bottom' : 'top';
+  }
+  if (flow.direction === 'rtl') return edge === 'start' ? 'bottom' : 'top';
+  return edge === 'start' ? 'top' : 'bottom';
 }
 
-function physicalPropertyForLogical(prop: string, direction: string): string | null {
+function physicalPropertyForLogical(prop: string, flow: LogicalFlow): string | null {
+  const size = prop.match(/^(?:(min|max)-)?(inline|block)-size$/);
+  if (size) {
+    const [, limit, axis] = size;
+    const inlineIsHorizontal = flow.writingMode === 'horizontal-tb';
+    const horizontal = axis === 'inline' ? inlineIsHorizontal : !inlineIsHorizontal;
+    return `${limit ? `${limit}-` : ''}${horizontal ? 'width' : 'height'}`;
+  }
   let match = prop.match(/^(margin|padding|inset)-(block|inline)-(start|end)$/);
   if (match) {
-    const side = physicalSideForLogical(match[2], match[3], direction);
+    const side = physicalSideForLogical(match[2], match[3], flow);
     return match[1] === 'inset' ? side : `${match[1]}-${side}`;
   }
   match = prop.match(/^border-(block|inline)-(start|end)-(width|style|color)$/);
-  if (match) return `border-${physicalSideForLogical(match[1], match[2], direction)}-${match[3]}`;
+  if (match) return `border-${physicalSideForLogical(match[1], match[2], flow)}-${match[3]}`;
   match = prop.match(/^border-(start|end)-(start|end)-radius$/);
   if (match) {
-    const blockSide = match[1] === 'start' ? 'top' : 'bottom';
-    const inlineSide = physicalSideForLogical('inline', match[2], direction);
-    const horizontal = inlineSide === 'left' || inlineSide === 'right' ? inlineSide : 'left';
-    return `border-${blockSide}-${horizontal}-radius`;
+    const blockSide = physicalSideForLogical('block', match[1], flow);
+    const inlineSide = physicalSideForLogical('inline', match[2], flow);
+    const vertical = blockSide === 'top' || blockSide === 'bottom' ? blockSide : inlineSide;
+    const horizontal = blockSide === 'left' || blockSide === 'right' ? blockSide : inlineSide;
+    return `border-${vertical}-${horizontal}-radius`;
   }
   return null;
 }
 
-function mapLogicalDeclaration(prop: string, value: string, direction: string): Array<[string, string]> {
-  const physical = physicalPropertyForLogical(prop, direction);
+function mapLogicalDeclaration(prop: string, value: string, flow: LogicalFlow): Array<[string, string]> {
+  const physical = physicalPropertyForLogical(prop, flow);
   return physical ? [[prop, value], [physical, value]] : [[prop, value]];
 }
 
-function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): Array<[string, string]> {
+function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = { direction: 'ltr', writingMode: 'horizontal-tb' }): Array<[string, string]> {
   const keyword = value.trim().toLowerCase();
   if (!CSS_WIDE_KEYWORDS.has(keyword)) {
     return expandShorthandCached(prop, value).flatMap(([longhand, longhandValue]) =>
-      mapLogicalDeclaration(longhand, longhandValue, direction));
+      mapLogicalDeclaration(longhand, longhandValue, flow));
   }
-  if (!isShorthand(prop)) return mapLogicalDeclaration(prop, keyword, direction);
+  if (!isShorthand(prop)) return mapLogicalDeclaration(prop, keyword, flow);
   if (prop === 'all') {
     return Object.keys(INITIAL_VALUES)
       .filter(longhand => longhand !== 'direction' && longhand !== 'unicode-bidi')
-      .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, direction));
+      .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, flow));
   }
   const longhands: Record<string, string[]> = {
     'white-space': ['white-space', 'text-wrap-mode'],
@@ -771,7 +796,7 @@ function expandWideDeclaration(prop: string, value: string, direction = 'ltr'): 
   const properties = longhands[prop];
   const expanded = properties ? properties.map(longhand => [longhand, keyword] as [string, string])
     : expandShorthandCached(prop, value);
-  return expanded.flatMap(([longhand, longhandValue]) => mapLogicalDeclaration(longhand, longhandValue, direction));
+  return expanded.flatMap(([longhand, longhandValue]) => mapLogicalDeclaration(longhand, longhandValue, flow));
 }
 
 function isTimingFunction(t: string): boolean {
@@ -1192,6 +1217,37 @@ export class StyleEngine {
     return inheritedDirection;
   }
 
+  private logicalWritingMode(
+    declarations: CollectedDecl[], parentStyle: ComputedStyle | null, customProps: Map<string, string>,
+  ): string {
+    const inherited = parentStyle?.get('writing-mode') || 'horizontal-tb';
+    const candidates: CascadeCandidate[] = [];
+    for (const declaration of declarations) {
+      if (declaration.prop !== 'writing-mode') continue;
+      candidates.push({
+        value: this.resolveVars(declaration.value, customProps, new Set()).trim().toLowerCase(),
+        important: declaration.important, origin: declaration.origin,
+        spec: declaration.specificity, order: declaration.order,
+        inlineOrder: declaration.inlineOrder, layerIndex: declaration.layerIndex,
+        scopeProximity: declaration.scopeProximity,
+      });
+    }
+    const selected = selectCascadeCandidate(candidates);
+    if (!selected || /^(inherit|unset|revert|revert-layer)$/.test(selected.value)) return inherited;
+    if (selected.value === 'initial') return 'horizontal-tb';
+    if (/^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(selected.value)) return selected.value;
+    return inherited;
+  }
+
+  private logicalFlow(
+    declarations: CollectedDecl[], parentStyle: ComputedStyle | null, customProps: Map<string, string>,
+  ): LogicalFlow {
+    return {
+      direction: this.logicalDirection(declarations, parentStyle, customProps),
+      writingMode: this.logicalWritingMode(declarations, parentStyle, customProps),
+    };
+  }
+
   registerCustomProperty(rule: PropertyRule): boolean {
     this.ruleIndex();
     if (this.registeredProperties.has(rule.name)) return false;
@@ -1216,7 +1272,7 @@ export class StyleEngine {
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
     }
-    const logicalDirection = this.logicalDirection(normalDecls, parentStyle, customProps);
+    const logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
     // 3. Cascada por propiedad
     const winner = new Map<string, CollectedDecl>();
     for (const d of normalDecls) {
@@ -1240,7 +1296,7 @@ export class StyleEngine {
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
         scopeProximity: d.scopeProximity,
       };
-      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalDirection)) {
+      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
         const candidates = expandedCandidates.get(longhand) ?? [];
         candidates.push({ ...base, value: longhandValue });
         expandedCandidates.set(longhand, candidates);
@@ -1789,7 +1845,7 @@ export class StyleEngine {
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
     }
-    const logicalDirection = this.logicalDirection(normalDecls, parentCs, customProps);
+    const logicalFlow = this.logicalFlow(normalDecls, parentCs, customProps);
     if (normalDecls.length === 0) return null;
     const viewport = this.ctx.viewport;
     const rootFs = this.ctx.rootFontSize;
@@ -1804,7 +1860,7 @@ export class StyleEngine {
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
         scopeProximity: d.scopeProximity,
       };
-      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalDirection)) {
+      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
         const candidates = expandedCandidates.get(longhand) ?? [];
         candidates.push({ ...base, value: longhandValue });
         expandedCandidates.set(longhand, candidates);
@@ -2026,6 +2082,7 @@ function winsCascade(a: CascadeCandidate, b: CascadeCandidate): boolean {
 }
 
 const LENGTH_PROPS = new Set([
+  'inline-size', 'block-size', 'min-inline-size', 'max-inline-size', 'min-block-size', 'max-block-size',
   'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
   'margin-block-start', 'margin-block-end', 'margin-inline-start', 'margin-inline-end',
   'padding-top', 'padding-right', 'padding-bottom', 'padding-left',

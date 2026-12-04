@@ -399,6 +399,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
   if (/^(revert|revert-layer)$/.test(value)) return true;
 
   switch (property) {
+    case 'width': case 'height': case 'inline-size': case 'block-size':
+      return value === 'auto' || isNonNegativeLengthOrPercentage(value);
+    case 'min-width': case 'min-height': case 'min-inline-size': case 'min-block-size':
+      return value === 'auto' || isNonNegativeLengthOrPercentage(value);
+    case 'max-width': case 'max-height': case 'max-inline-size': case 'max-block-size':
+      return value === 'none' || isNonNegativeLengthOrPercentage(value);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);

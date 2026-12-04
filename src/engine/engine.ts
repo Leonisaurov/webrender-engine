@@ -1694,6 +1694,7 @@ export class RenderEngine {
     const resizeEv = new EngineEvent('resize', { bubbles: true });
     if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
+    this.scriptRuntime?.fireMediaQueryChanges();
   }
 
   evaluateMediaQuery(query: string): boolean {

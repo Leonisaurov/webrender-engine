@@ -82,9 +82,9 @@ padding, inset, border*, radius, overflow, gap, flex, flex-flow, place-*,
 text-decoration, font, background, transition, animation, outline, list-style
 (type/image/position),
 grid-area/row/column/template, margin/padding/inset-block/inline, border-block/inline
-(incl. start/end, width/style/color) · ✅ Los lados lógicos se resuelven a
-los físicos en escritura horizontal y respetan `direction`; escritura vertical
-sigue fuera de soporte · ✅
+(incl. start/end, width/style/color), `inline-size`/`block-size` y sus límites mínimos y máximos · ✅
+Los lados y tamaños lógicos se mapean a dimensiones físicas según `writing-mode`
+y `direction`; el layout vertical completo sigue parcial · ✅
 calc() (+-*/ con unidades mezcladas) · ✅ min()/max()/clamp() · ✅ Unidades
 px/em/rem/vw/vh/vmin/vmax/svw/svh/svi/svb/svmin/svmax/lvw/lvh/lvi/lvb/lvmin/lvmax/dvw/dvh/dvi/dvb/dvmin/dvmax/%/ex/ch/pt/cm/mm/in · 🟡
 las unidades de viewport pequeñas, grandes y dinámicas comparten las dimensiones
@@ -172,9 +172,10 @@ fragmentación de líneas de párrafo; con altura fija el contenido puede contin
 en columnas de desbordamiento. Los bloques anidados, floats, `break-inside`,
 balanceo completo y fragmentación de reglas siguen parciales ·
 🟡 `writing-mode`/`text-orientation`: flujo de texto inline en horizontal,
-vertical y sideways, con columnas verticales y giro básico de glifos; el flujo de
-bloques, dimensiones lógicas, reemplazados, flex/grid y decoraciones verticales
-aún no comparten el algoritmo de ejes verticales de CSS
+vertical y sideways, con columnas verticales y giro básico de glifos; el mapeo de
+lados y tamaños lógicos sigue los ejes CSS, pero el flujo de bloques, elementos
+reemplazados, flex/grid y decoraciones verticales aún no comparten por completo
+ese algoritmo
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras
@@ -254,7 +255,7 @@ Proxy, JSON, Math, RegExp) · ✅ document/window/location/navigator/console ·
 ✅ Timers + rAF orquestados por el motor · ✅ addEventListener/removeEventListener
 (identidad, capture, once) + window-level · ✅ dispatchEvent con fases, clases
 Event*, preventDefault, stopPropagation y composedPath · ✅
-getComputedStyle (lectura; expone las propiedades longhand y los alias soportados) · ✅ matchMedia (estático) · ✅ getBoundingClientRect
+getComputedStyle (lectura; expone las propiedades longhand y los alias soportados) · ✅ matchMedia con `matches` vivo, eventos `change`, `onchange` y aliases `addListener`/`removeListener` · ✅ getBoundingClientRect
 · ✅ innerHTML/textContent/classList/style (camelCase, CSSOM enumerado desde las propiedades CSS implementadas, shorthands y setProperty) · ✅
 dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (memoria)
 · ✅ FormData (append/set/get/getAll/has/delete/entries/keys/values/forEach y

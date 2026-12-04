@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-04T01:28:25.479Z",
-  "total": 180,
-  "passed": 180,
+  "fecha": "2026-12-04T01:53:09.106Z",
+  "total": 182,
+  "passed": 182,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -171,7 +171,7 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":265,\"unsupported\":[]}"
+      "info": "{\"count\":271,\"unsupported\":[]}"
     },
     {
       "name": "writing-mode vertical fluye por columnas y respeta text-orientation mixed/upright",
@@ -586,17 +586,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[265,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[271,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[265,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[271,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[265,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[271,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",
@@ -859,6 +859,11 @@
       "info": "{\"support\":\"[true,true,true,true]\",\"ltr\":[\"10px\",\"20px\",\"10px\",\"20px\",\"3px\",\"2px\",\"2px\",\"1px\",\"dashed\",\"rgb(0, 0, 255)\"],\"rtl\":[\"12px\",\"20px\",\"20px\",\"12px\",\"3px\",\"3px\",\"dashed\",\"rgb(0, 0, 255)\",\"4px\"]}"
     },
     {
+      "name": "inline-size y block-size aplican límites lógicos y se mapean a width/height en ambos writing-mode",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,true,true,false,false]\",\"horizontal\":[100,25,\"80px\",\"30px\"],\"vertical\":[60,40,\"80px\",\"30px\",\"60px\",\"40px\",\"7px\",\"5px\"]}"
+    },
+    {
       "name": "float/clear inline-start y inline-end operan sobre el lado físico según direction",
       "ok": true,
       "info": "{\"support\":\"[true,true]\",\"float\":[560,40,\"inline-start\"],\"clear\":[680,10,\"inline-start\"],\"parent\":[400,200]}"
@@ -902,6 +907,11 @@
       "name": "Media Queries 4 evalúa rangos, comparaciones encadenadas y or también en matchMedia",
       "ok": true,
       "info": "{\"wide\":[\"rgb(255, 0, 0)\",\"rgba(0, 0, 0, 0)\",\"rgb(0, 0, 255)\",\".5\"],\"narrow\":[\"rgb(32, 33, 34)\",\"rgb(0, 128, 0)\",\"currentColor\",\"1\"],\"matchMedia\":[false,true,false]}"
+    },
+    {
+      "name": "matchMedia mantiene matches vivo y dispara change, onchange y aliases al cambiar el viewport",
+      "ok": true,
+      "info": "{\"initial\":[false,\"(min-width: 700px)\"],\"transitions\":{\"modern\":[[true,\"(min-width: 700px)\",\"change\",true,true,true,true,true],[false,\"(min-width: 700px)\",\"change\",true,true,true,true,true]],\"legacy\":[true,false],\"onchange\":[true,false],\"objectListener\":[[true,true],[true,false]],\"onceCount\":1,\"currentMatches\":false},\"afterRemoval\":[2,2,2]}"
     }
   ],
   "erroresPagina": []
