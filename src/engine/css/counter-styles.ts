@@ -8,7 +8,7 @@ export const BUILTIN_COUNTER_STYLES = new Set([
   'arabic-indic', 'bengali', 'cambodian', 'devanagari', 'gujarati', 'gurmukhi',
   'kannada', 'khmer', 'lao', 'malayalam', 'mongolian', 'myanmar', 'oriya',
   'persian', 'telugu', 'thai', 'tibetan', 'cjk-decimal',
-  'cjk-earthly-branch', 'cjk-heavenly-stem',
+  'cjk-earthly-branch', 'cjk-heavenly-stem', 'armenian',
 ]);
 
 const DECIMAL_ZERO: Record<string, number> = {
@@ -36,10 +36,26 @@ const SYMBOLS: Record<string, string[]> = {
   'cjk-earthly-branch': [...'子丑寅卯辰巳午未申酉戌亥'],
   'cjk-heavenly-stem': [...'甲乙丙丁戊己庚辛壬癸'],
 };
+const ARMENIAN_ADDITIVE: Array<[number, string]> = [
+  [9000, 'Ք'], [8000, 'Փ'], [7000, 'ՈՒ'], [6000, 'Ց'], [5000, 'Ր'],
+  [4000, 'Տ'], [3000, 'Վ'], [2000, 'Ս'], [1000, 'Ռ'],
+  [900, 'Ջ'], [800, 'Պ'], [700, 'Չ'], [600, 'Ո'], [500, 'Շ'], [400, 'Ն'], [300, 'Յ'], [200, 'Մ'], [100, 'Ճ'],
+  [90, 'Ղ'], [80, 'Ձ'], [70, 'Հ'], [60, 'Կ'], [50, 'Ծ'], [40, 'Խ'], [30, 'Լ'], [20, 'Ի'], [10, 'Ժ'],
+  [9, 'Թ'], [8, 'Ը'], [7, 'Է'], [6, 'Զ'], [5, 'Ե'], [4, 'Դ'], [3, 'Գ'], [2, 'Բ'], [1, 'Ա'],
+];
 
 /** Formats a built-in positional or cyclic counter style, or returns null. */
 export function formatExtendedCounterStyle(type: string, value: number): string | null {
   if (!Number.isSafeInteger(value)) return null;
+  if (type === 'armenian') {
+    if (value < 1 || value > 9999) return null;
+    let remaining = value, result = '';
+    for (const [amount, symbol] of ARMENIAN_ADDITIVE) {
+      const count = Math.floor(remaining / amount);
+      if (count) { result += symbol.repeat(count); remaining -= amount * count; }
+    }
+    return remaining === 0 ? result : null;
+  }
   if (type === 'cjk-decimal') {
     const sign = value < 0 ? '-' : '';
     return sign + String(Math.abs(value)).split('').map(digit => CJK_DIGITS[Number(digit)]).join('');

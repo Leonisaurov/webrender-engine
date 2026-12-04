@@ -232,30 +232,46 @@ function isContainerNameMatch(rawNames: string, queryName: string | null): boole
 
 function evaluateContainerSizeQuery(
   source: string,
-  width: number,
-  height: number,
-  style: ComputedStyle,
+  resolveContainer: (query: string) => Element | null,
   viewport: { width: number; height: number },
-  container: Element,
 ): boolean {
-  const query = source.trim();
-  if (!query) return false;
-  if (/^not\s+/i.test(query)) return !evaluateContainerSizeQuery(query.replace(/^not\s+/i, ''), width, height, style, viewport, container);
-  const orParts = splitContainerOperator(query, 'or');
-  if (orParts) return orParts.some(part => evaluateContainerSizeQuery(part, width, height, style, viewport, container));
-  const andParts = splitContainerOperator(query, 'and');
-  if (andParts) return andParts.every(part => evaluateContainerSizeQuery(part, width, height, style, viewport, container));
-  const inner = stripContainerParens(query);
-  if (inner !== null) return evaluateContainerSizeQuery(inner, width, height, style, viewport, container);
+  const evaluate = (raw: string): boolean | null => {
+    const query = raw.trim();
+    if (!query) return null;
+    if (/^not\s+/i.test(query)) {
+      const nested = evaluate(query.replace(/^not\s+/i, ''));
+      return nested === null ? null : !nested;
+    }
+    const orParts = splitContainerOperator(query, 'or');
+    if (orParts) {
+      const results = orParts.map(evaluate);
+      if (results.includes(true)) return true;
+      return results.includes(null) ? null : false;
+    }
+    const andParts = splitContainerOperator(query, 'and');
+    if (andParts) {
+      const results = andParts.map(evaluate);
+      if (results.includes(false)) return false;
+      return results.includes(null) ? null : true;
+    }
+    const inner = stripContainerParens(query);
+    if (inner !== null) return evaluate(inner);
 
-  const condition = query.trim();
-  const scrollState = condition.match(/^scroll-state\s*\(\s*(scrollable|scrolled|snapped|stuck)\s*:\s*([\w-]+)\s*\)$/i);
-  if (scrollState) return scrollStateMatches(container, scrollState[1].toLowerCase(), scrollState[2]);
-  const styleQuery = condition.match(/^style\s*\(([\s\S]*)\)$/i);
-  if (styleQuery) return evaluateContainerStyleQuery(styleQuery[1], style);
-  const orientation = condition.match(/^orientation\s*:\s*(landscape|portrait)$/i);
-  if (orientation) return orientation[1].toLowerCase() === 'landscape' ? width >= height : height > width;
-  const ratio = condition.match(/^(min-|max-)?aspect-ratio\s*:\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?$/i);
+    const condition = query.trim();
+    const container = resolveContainer(condition);
+    if (!container) return null;
+    const style = container._computedStyle as ComputedStyle | undefined;
+    const box = (container as any)._primaryBox as Box | undefined;
+    if (!style) return null;
+    const width = box?.contentW ?? 0;
+    const height = box?.contentH ?? 0;
+    const scrollState = condition.match(/^scroll-state\s*\(\s*(scrollable|scrolled|snapped|stuck)\s*:\s*([\w-]+)\s*\)$/i);
+    if (scrollState) return scrollStateMatches(container, scrollState[1].toLowerCase(), scrollState[2]);
+    const styleQuery = condition.match(/^style\s*\(([\s\S]*)\)$/i);
+    if (styleQuery) return evaluateContainerStyleQuery(styleQuery[1], style);
+    const orientation = condition.match(/^orientation\s*:\s*(landscape|portrait)$/i);
+    if (orientation) return orientation[1].toLowerCase() === 'landscape' ? width >= height : height > width;
+    const ratio = condition.match(/^(min-|max-)?aspect-ratio\s*:\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?$/i);
   if (ratio) {
     const expected = Number(ratio[2]) / Number(ratio[3] ?? '1');
     if (!Number.isFinite(expected) || height <= 0) return false;
@@ -300,7 +316,21 @@ function evaluateContainerSizeQuery(
     const expected = containerLengthPx(reversed[1], style, viewport, width, height);
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
   }
-  return false;
+    return false;
+  };
+  return evaluate(source) ?? false;
+}
+
+function containerQueryParts(source: string): string[] {
+  const query = source.trim();
+  if (/^not\s+/i.test(query)) return containerQueryParts(query.replace(/^not\s+/i, ''));
+  const orParts = splitContainerOperator(query, 'or');
+  if (orParts) return orParts.flatMap(containerQueryParts);
+  const andParts = splitContainerOperator(query, 'and');
+  if (andParts) return andParts.flatMap(containerQueryParts);
+  const inner = stripContainerParens(query);
+  if (inner !== null) return containerQueryParts(inner);
+  return query ? [query] : [];
 }
 
 function evaluateContainerStyleQuery(source: string, style: ComputedStyle): boolean {
@@ -1445,10 +1475,13 @@ export class RenderEngine {
         for (const item of condition.of) recordCondition(item, target);
         return;
       }
-      const container = this.findContainerForQuery(condition, target);
-      let byContainer = groupedStates.get(condition);
-      if (!byContainer) { byContainer = new Map(); groupedStates.set(condition, byContainer); }
-      if (!byContainer.has(container)) byContainer.set(container, this.evaluateContainerCondition(condition, target));
+      for (const part of containerQueryParts(condition.query)) {
+        const container = this.findContainerForQuery(condition, target, part);
+        if (!container) continue;
+        let byContainer = groupedStates.get(condition);
+        if (!byContainer) { byContainer = new Map(); groupedStates.set(condition, byContainer); }
+        if (!byContainer.has(container)) byContainer.set(container, this.evaluateContainerCondition(condition, target));
+      }
     };
     const walk = (el: Element) => {
       for (const condition of this.styleEngine.containerQueriesFor(el)) {
@@ -1469,49 +1502,53 @@ export class RenderEngine {
   private evaluateContainerCondition(condition: ContainerCondition | null, target: Element): boolean {
     if (!condition) return true;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
-    const ancestor = this.findContainerForQuery(condition, target);
-    if (!ancestor) return false;
-    const style = ancestor._computedStyle as ComputedStyle;
-    const box = (ancestor as any)._primaryBox as Box | undefined;
-    const axes = containerQueryAxes(condition.query, style);
-    const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
-    if (!style || (axes.size > 0 && !box)) return false;
+    const parts = containerQueryParts(condition.query);
+    const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
+    const styleQuery = removeContainerStyleFunctions(condition.query).found;
+    const scrollQuery = hasScrollStateQuery(condition.query);
+    const canCache = !!cacheContainer && !styleQuery && !scrollQuery && parts.length === 1;
+    const style = cacheContainer?._computedStyle as ComputedStyle | undefined;
+    const box = (cacheContainer as any)?._primaryBox as Box | undefined;
     let byContainer = this.containerResultCache.get(condition);
     if (!byContainer) { byContainer = new WeakMap(); this.containerResultCache.set(condition, byContainer); }
-    const prior = byContainer.get(ancestor);
-    const hasScrollQuery = hasScrollStateQuery(condition.query);
-    if (!hasStyleQuery && !hasScrollQuery && prior && prior.width === (box?.contentW ?? 0) && prior.height === (box?.contentH ?? 0) &&
+    const prior = canCache && cacheContainer ? byContainer.get(cacheContainer) : undefined;
+    if (canCache && style && prior && prior.width === (box?.contentW ?? 0) && prior.height === (box?.contentH ?? 0) &&
         prior.containerType === style.containerType && prior.names === style.get('container-name') &&
         prior.fontSize === style.fontSizePx && prior.rootFontSize === (style.rootFontSizeRef ?? 16) &&
         prior.viewportWidth === this.viewport.width && prior.viewportHeight === this.viewport.height) {
       return prior.result;
     }
-    const result = evaluateContainerSizeQuery(condition.query, box?.contentW ?? 0, box?.contentH ?? 0, style, this.viewport, ancestor);
-    byContainer.set(ancestor, {
-      width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
-      names: style.get('container-name'), fontSize: style.fontSizePx,
-      rootFontSize: style.rootFontSizeRef ?? 16,
-      viewportWidth: this.viewport.width, viewportHeight: this.viewport.height, result,
-    });
+    const result = evaluateContainerSizeQuery(condition.query,
+      query => this.findContainerForQuery(condition, target, query), this.viewport);
+    if (canCache && cacheContainer && style) {
+      byContainer.set(cacheContainer, {
+        width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
+        names: style.get('container-name'), fontSize: style.fontSizePx,
+        rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportWidth: this.viewport.width, viewportHeight: this.viewport.height, result,
+      });
+    }
     return result;
   }
 
-  private findContainerForQuery(condition: ContainerCondition, target: Element): Element | null {
+  private findContainerForQuery(condition: ContainerCondition, target: Element, query?: string): Element | null {
     if (condition.kind !== 'query') return null;
-    const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
-    const hasScrollQuery = hasScrollStateQuery(condition.query);
+    query ??= condition.query;
+    const hasStyleQuery = removeContainerStyleFunctions(query).found;
+    const hasScrollQuery = hasScrollStateQuery(query);
     const hasSizeQuery = /\b(?:min-|max-)?(?:width|height|inline-size|block-size|aspect-ratio|orientation)\b/i
-      .test(removeContainerStyleFunctions(condition.query).source);
+      .test(removeContainerStyleFunctions(query).source);
     if (!hasSizeQuery && !hasStyleQuery && !hasScrollQuery) return null;
     let ancestor = target.parentElement;
     while (ancestor) {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
-      const axes = style ? containerQueryAxes(condition.query, style) : new Set<'x' | 'y'>();
+      const axes = style ? containerQueryAxes(query, style) : new Set<'x' | 'y'>();
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
           (hasScrollQuery
             ? axes.size === 0 && style.containerType === 'scroll-state'
-            : axes.size === 0 && hasStyleQuery || box && supportsContainerAxes(style.containerType, axes, style))) {
+            : hasSizeQuery ? !!box && supportsContainerAxes(style.containerType, axes, style)
+              : hasStyleQuery)) {
         return ancestor;
       }
       ancestor = ancestor.parentElement;

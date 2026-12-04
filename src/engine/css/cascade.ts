@@ -2263,11 +2263,12 @@ function resolveRuleScope(
   const documentRoot = (el.ownerDocument as any)?.documentElement as Element | undefined;
   let innermostRoot = documentRoot ?? el;
   let innermostDistance = 0;
+  let enclosingRoot: Element | null = null;
   for (const scope of scopes) {
     let root: Element | null = null;
     let distance = 0;
     if (!scope.start) {
-      root = documentRoot ?? el;
+      root = enclosingRoot ?? documentRoot ?? el;
       let node: Element | null = el;
       while (node && node !== root) { distance++; node = node.parentElement; }
       if (node !== root) return null;
@@ -2278,6 +2279,7 @@ function resolveRuleScope(
           root = node;
           break;
         }
+        if (node === enclosingRoot) break;
         distance++;
         node = node.parentElement;
       }
@@ -2291,6 +2293,7 @@ function resolveRuleScope(
         node = node.parentElement;
       }
     }
+    enclosingRoot = root;
     innermostRoot = root;
     innermostDistance = distance;
   }

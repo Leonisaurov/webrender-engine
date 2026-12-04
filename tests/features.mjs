@@ -2776,11 +2776,11 @@ const check = (name, ok, info = '') => {
     const root = engine.document.createElement('section');
     root.className = 'scope-root';
     const direct = engine.document.createElement('div');
-    direct.className = 'scope-direct scope-child scope-proximity';
+    direct.className = 'scope-direct scope-child scope-proximity scope-escape-probe';
     const nestedRoot = engine.document.createElement('section');
     nestedRoot.className = 'scope-inner';
     const nestedTarget = engine.document.createElement('div');
-    nestedTarget.className = 'scope-child scope-proximity';
+    nestedTarget.className = 'scope-child scope-proximity scope-nested-probe';
     nestedRoot.appendChild(nestedTarget);
     const stop = engine.document.createElement('div');
     stop.className = 'scope-stop';
@@ -2799,6 +2799,8 @@ const check = (name, ok, info = '') => {
         .scope-child { padding-left: 4px }
         .scope-proximity { color: blue }
         .scope-parent .scope-boundary-child { background-color: red }
+        @scope (.scope-inner) { .scope-nested-probe { background-color: green } }
+        @scope (.scope-parent) { .scope-escape-probe { background-color: red } }
       }
       .scope-proximity { color: red }
       @scope { .scope-global { letter-spacing: 2px } }
@@ -2823,6 +2825,8 @@ const check = (name, ok, info = '') => {
       stoppedPadding: style(stoppedTarget).get('padding-left'),
       stoppedTargetUnmatched: style(stoppedTarget).get('padding-left') !== '4px',
       boundaryBackground: style(boundaryTarget).get('background-color'),
+      nestedScopeBackground: style(nestedTarget).get('background-color'),
+      escapedNestedScopeBackground: style(direct).get('background-color'),
       outerProximity: style(direct).get('color'),
       innerProximity: style(nestedTarget).get('color'),
       globalRule: style(global).get('letter-spacing'),
@@ -2840,10 +2844,12 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('@scope aplica raíz, :scope, límite, frontera y proximidad de cascada',
-    result.parsedRuleCount === 8 && result.scopedRules === 7 &&
+    result.parsedRuleCount === 10 && result.scopedRules === 9 &&
       result.directBorder === '3px' && result.directPadding === '4px' &&
       result.nestedPadding === '4px' && result.stoppedTargetUnmatched &&
       result.boundaryBackground !== 'rgb(255, 0, 0)' &&
+      result.nestedScopeBackground === 'rgb(0, 128, 0)' &&
+      result.escapedNestedScopeBackground !== 'rgb(255, 0, 0)' &&
       /0,\s*0,\s*255/.test(result.outerProximity) && /0,\s*128,\s*0/.test(result.innerProximity) &&
       result.globalRule === '2px' && result.implicitRootMediaRule &&
       result.implicitRootWordSpacing === '7px' && result.implicitRootLimitStops, JSON.stringify(result));
@@ -3440,6 +3446,8 @@ const check = (name, ok, info = '') => {
     leadingZero.setAttribute('start', '3'); add(leadingZero, null);
     const custom = make('ul', 340, 'list-style:"※ " inside');
     const customItem = add(custom, null, 'custom marker text that wraps after the marker');
+    const armenian = make('ol', 420, 'list-style-type:armenian');
+    armenian.setAttribute('start', '1999'); add(armenian, null);
     engine.flushLayout();
     const support = engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('list-style-type','upper-roman'), CSS.supports('list-style-type','lower-greek'),
@@ -3452,19 +3460,21 @@ const check = (name, ok, info = '') => {
       support,
       roman: markerText(roman), reversed: markerText(reversed),
       alphabetic: markerText(alphabetic), leadingZero: markerText(leadingZero),
+      armenian: markerText(armenian),
       custom: customBox.listMarker?.text,
       insideGap: customBox.fragments[0]?.x - (customBox.listMarker?.x ?? 0) - (customBox.listMarker?.width ?? 0),
       shorthand: [reversed._computedStyle.get('list-style-type'), reversed._computedStyle.get('list-style-position')],
     };
-    roman.remove(); reversed.remove(); alphabetic.remove(); leadingZero.remove(); custom.remove();
+    roman.remove(); reversed.remove(); alphabetic.remove(); leadingZero.remove(); custom.remove(); armenian.remove();
     return actual;
   });
   check('list-style-type pinta estilos romano, alfabético, cero inicial y cadenas CSS',
-    result.support === '[true,true,true,false,true,false]' &&
+    result.support === '[true,true,true,true,true,false]' &&
       JSON.stringify(result.roman) === '["IV.","XII.","XIII."]' &&
       JSON.stringify(result.reversed) === '["3.","8.","7."]' &&
       JSON.stringify(result.alphabetic) === '["aa.","ab."]' &&
-      JSON.stringify(result.leadingZero) === '["03."]' && result.custom === '※ ', JSON.stringify(result));
+      JSON.stringify(result.leadingZero) === '["03."]' &&
+      JSON.stringify(result.armenian) === '["ՌՋՂԹ."]' && result.custom === '※ ', JSON.stringify(result));
   check('list-style-position:inside reserva el ancho del marcador en el primer renglón',
     result.shorthand.join('/') === 'decimal/outside' && result.insideGap >= 3, JSON.stringify(result));
 }

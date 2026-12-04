@@ -22,10 +22,21 @@ try {
     sticky.className = 'scroll-state-sticky';
     const stickyTarget = document.createElement('div');
     stickyTarget.className = 'scroll-state-sticky-target';
+    const mixedSize = document.createElement('div');
+    mixedSize.className = 'mixed-size-container';
+    const mixedScroller = document.createElement('div');
+    mixedScroller.className = 'mixed-scroll-container';
+    const mixedContent = document.createElement('div');
+    mixedContent.className = 'mixed-scroll-content';
+    const mixedTarget = document.createElement('div');
+    mixedTarget.className = 'mixed-query-target';
+    mixedContent.appendChild(mixedTarget);
+    mixedScroller.appendChild(mixedContent);
+    mixedSize.appendChild(mixedScroller);
     sticky.appendChild(stickyTarget);
     content.append(sticky, target);
     scroller.appendChild(content);
-    document.body.appendChild(scroller);
+    document.body.append(scroller, mixedSize);
 
     const sheet = window.__auroraParseCSS(`
       .scroll-state-container {
@@ -42,6 +53,13 @@ try {
         padding-left: 0; padding-right: 0;
       }
       .scroll-state-sticky-target { background-color: red; }
+      .mixed-size-container { width: 200px; height: 200px; container-type: size; }
+      .mixed-scroll-container { width: 100px; height: 60px; overflow: auto; container-type: scroll-state; }
+      .mixed-scroll-content { height: 180px; }
+      .mixed-query-target { color: red; }
+      @container (width > 150px) and scroll-state(scrolled: y) {
+        .mixed-query-target { color: green; }
+      }
       @container state scroll-state(scrollable: bottom) {
         .scroll-state-target { color: green; }
       }
@@ -79,15 +97,19 @@ try {
       maxScroll: ((scroller._primaryBox?.scroll?.contentH ?? 0) - (scroller._primaryBox?.contentH ?? 0)),
     });
     const initial = state();
+    const mixedInitial = mixedTarget._computedStyle.get('color');
     engine.scriptRuntime.evalScript(`document.getElementById('scroll-state-container').scrollTop = 30`);
     engine.flushLayout();
     const vertical = state();
     engine.scriptRuntime.evalScript(`document.getElementById('scroll-state-container').scrollLeft = 30`);
     engine.flushLayout();
     const horizontal = state();
+    engine.scriptRuntime.evalScript(`document.querySelector('.mixed-scroll-container').scrollTop = 30`);
+    engine.flushLayout();
+    const mixedAfterScroll = mixedTarget._computedStyle.get('color');
 
     engine.styleSheets.pop();
-    scroller.remove();
+    scroller.remove(); mixedSize.remove();
     engine.invalidate('style');
     engine.flushLayout();
     return {
@@ -98,6 +120,8 @@ try {
       initial,
       vertical,
       horizontal,
+      mixedInitial,
+      mixedAfterScroll,
     };
   });
 
@@ -111,7 +135,8 @@ try {
     parseFloat(actual.vertical.paddingRight) === 3 && actual.vertical.scrollTop === 30 &&
     actual.vertical.stickyBackground === 'rgb(0, 128, 0)' &&
     parseFloat(actual.horizontal.borderLeft) === 2 && parseFloat(actual.horizontal.borderRight) === 3 &&
-    actual.horizontal.scrollTop === 30;
+    actual.horizontal.scrollTop === 30 && actual.mixedInitial === 'rgb(255, 0, 0)' &&
+    actual.mixedAfterScroll === 'rgb(0, 128, 0)';
   console.log(`${ok ? 'PASS' : 'FAIL'} @container scroll-state tracks x/y scroll, direction and sticky state`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
