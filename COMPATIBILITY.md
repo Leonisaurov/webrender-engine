@@ -152,8 +152,8 @@ grow/shrink con congelación, basis, justify (5), align-items/self (6),
 align-content, gap, order; el mínimo automático conserva min-content si el
 overflow no crea un scroll container y permite encogimiento con `min-width:0`
 o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
-columnas (con colapso de pistas vacías y sus gaps, y límites mínimos)), minmax, fr,
-% / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres
+columnas (con colapso de pistas vacías y sus gaps, y límites mínimos)), minmax,
+`fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres
 de línea con `repeat()`,
 `grid-template-areas` rectangulares, reserva de items con posiciones explícitas,
 colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand

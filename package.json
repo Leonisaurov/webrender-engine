@@ -29,6 +29,7 @@
     "test:css-math-functions": "node tests/css-math-functions.mjs",
     "test:flex-auto-min-size": "node tests/flex-auto-min-size.mjs",
     "test:intrinsic-inline-size": "node tests/intrinsic-inline-size.mjs",
+    "test:grid-fit-content": "node tests/grid-fit-content.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },

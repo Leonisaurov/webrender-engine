@@ -13,6 +13,7 @@ interface TrackDef {
   max: string;
   isFr: boolean;
   frValue: number;
+  fitContentLimit?: string;
   autoFit?: boolean;
 }
 
@@ -511,6 +512,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // with per-track subgrid contributions, then distribute each ordinary
     // item's remaining max-content size across the intrinsic tracks it spans.
     const intrinsicColumnSizes = [...colSizes];
+    const intrinsicColumnMinSizes = [...colSizes];
     const hasIntrinsicMax = (index: number) => {
       const track = sizingColTracks[index];
       return !track.isFr && !autoFitCollapsed.has(index) &&
@@ -526,6 +528,7 @@ export function createGridLayout(engine: LayoutEngine) {
           const contribution = usesMinContentContribution(index)
             ? contributions[local].minContent : contributions[local].maxContent;
           intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contribution);
+          intrinsicColumnMinSizes[index] = Math.max(intrinsicColumnMinSizes[index], contributions[local].minContent);
         }
       }
     }
@@ -541,7 +544,18 @@ export function createGridLayout(engine: LayoutEngine) {
       const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
       const usedTracks = () => intrinsicColumnSizes.slice(start, end)
         .reduce((sum, size) => sum + Math.max(0, size), 0);
-      const minContent = engine.measureMinContentBorderWidth(item.element) + item.margins.left + item.margins.right;
+      const usedMinTracks = () => intrinsicColumnMinSizes.slice(start, end)
+        .reduce((sum, size) => sum + Math.max(0, size), 0);
+      let minContentBorder = engine.measureMinContentBorderWidth(item.element);
+      const explicitMin = engine.resolveInlineSize(item.element, item.style, item.style.get('min-width'), gridW);
+      if (explicitMin !== null) {
+        const padding = engine.resolveSideLengths(item.style, 'padding', gridW);
+        const borders = engine.readBorders(item.style, gridW);
+        const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+        minContentBorder = Math.max(minContentBorder,
+          explicitMin + (item.style.boxSizing === 'border-box' ? 0 : extras));
+      }
+      const minContent = minContentBorder + item.margins.left + item.margins.right;
       const maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
       const minSizedTracks = eligible.filter(index =>
         ['auto', 'min-content'].includes(sizingColTracks[index].min));
@@ -550,8 +564,10 @@ export function createGridLayout(engine: LayoutEngine) {
         // Resolve the minimum contribution before the maximum contribution.
         // The first eligible track holds the current spanning contribution;
         // tracks capped at min-content are excluded from the max-content phase.
-        const minDeficit = Math.max(0, minContent - usedTracks() - usedGaps);
-        intrinsicColumnSizes[minSizedTracks[0]] += minDeficit;
+        const minDeficit = Math.max(0, minContent - usedMinTracks() - usedGaps);
+        intrinsicColumnMinSizes[minSizedTracks[0]] += minDeficit;
+        intrinsicColumnSizes[minSizedTracks[0]] = Math.max(intrinsicColumnSizes[minSizedTracks[0]],
+          intrinsicColumnMinSizes[minSizedTracks[0]]);
         const maxTargets = maxContentMinTracks.length > 0
           ? maxContentMinTracks
           : eligible.filter(index => !usesMinContentContribution(index) &&
@@ -573,7 +589,11 @@ export function createGridLayout(engine: LayoutEngine) {
       if (!hasIntrinsicMax(i)) continue;
       const minPart = resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0;
       const maxPart = resolveTrackSize(t.max, engine, cs, gridW, undefined);
-      const contentSize = maxPart === null ? intrinsicColumnSizes[i] : Math.min(intrinsicColumnSizes[i], maxPart);
+      let contentSize = maxPart === null ? intrinsicColumnSizes[i] : Math.min(intrinsicColumnSizes[i], maxPart);
+      if (t.fitContentLimit !== undefined) {
+        const limit = engine.resolveLen(cs, t.fitContentLimit, gridW, undefined, 'x') ?? 0;
+        contentSize = Math.max(intrinsicColumnMinSizes[i], Math.min(contentSize, limit));
+      }
       colSizes[i] = Math.max(colSizes[i], contentSize, minPart);
     }
     // En una medida intrínseca, las pistas fr toman su fracción del mayor
@@ -727,6 +747,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // posiciones temporales para medir
     const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number }> = [];
     const rowContentHeights = new Array(rowCount).fill(0);
+    const rowMinimumContentHeights = new Array(rowCount).fill(0);
     const spanningRowContributions: Array<{ start: number; end: number; height: number }> = [];
     for (const item of items) {
       const r0 = item.rowStart - 1;
@@ -760,7 +781,16 @@ export function createGridLayout(engine: LayoutEngine) {
       } else if (item.rowSpan > 1) {
         spanningRowContributions.push({ start: r0, end: Math.min(rowCount, r0 + item.rowSpan), height: outerH });
       } else {
-        if (r0 >= 0 && r0 < rowCount) rowContentHeights[r0] = Math.max(rowContentHeights[r0], outerH);
+        if (r0 >= 0 && r0 < rowCount) {
+          rowContentHeights[r0] = Math.max(rowContentHeights[r0], outerH);
+          const explicitBlockSize = engine.resolveLen(item.style, item.style.get('height'), undefined, gridH ?? undefined, 'y');
+          const minBlockSize = engine.resolveLen(item.style, item.style.get('min-height'), undefined, gridH ?? undefined, 'y');
+          const replaced = ['img', 'svg', 'canvas', 'video', 'input', 'textarea', 'select'].includes(item.element.tagName);
+          const scrollableOverflow = ['auto', 'scroll', 'hidden', 'overlay'].includes(item.style.overflowY);
+          if (explicitBlockSize !== null || minBlockSize !== null || replaced || !scrollableOverflow) {
+            rowMinimumContentHeights[r0] = Math.max(rowMinimumContentHeights[r0], outerH);
+          }
+        }
       }
       itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
     }
@@ -800,7 +830,11 @@ export function createGridLayout(engine: LayoutEngine) {
       } else if (track.max !== track.min || ['auto', 'min-content', 'max-content'].includes(track.min)) {
         const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
         const maxTrack = resolveTrackSize(track.max, engine, cs, undefined, gridH ?? undefined, 'y');
-        const contentSize = maxTrack === null ? rowContentHeights[r] ?? 0 : Math.min(rowContentHeights[r] ?? 0, maxTrack);
+        let contentSize = maxTrack === null ? rowContentHeights[r] ?? 0 : Math.min(rowContentHeights[r] ?? 0, maxTrack);
+        if (track.fitContentLimit !== undefined) {
+          const limit = engine.resolveLen(cs, track.fitContentLimit, undefined, gridH ?? undefined, 'y') ?? 0;
+          contentSize = Math.max(rowMinimumContentHeights[r] ?? 0, Math.min(contentSize, limit));
+        }
         rowSizes[r] = Math.max(rowSizes[r], minTrack, contentSize);
       }
     }
@@ -1301,6 +1335,8 @@ function findClosingParen(text: string, openIdx: number): number {
 export function trackFromRaw(raw: string, engine: LayoutEngine, cs: ComputedStyle, availW: number | undefined): TrackDef {
   const s = raw.trim().toLowerCase();
   void engine; void cs;
+  const fitContent = s.match(/^fit-content\((.*)\)$/);
+  if (fitContent) return { min: 'auto', max: 'max-content', isFr: false, frValue: 0, fitContentLimit: fitContent[1] };
   if (s.endsWith('fr')) {
     const factor = parseFloat(s);
     return { min: s, max: s, isFr: true, frValue: Number.isFinite(factor) ? factor : 1 };

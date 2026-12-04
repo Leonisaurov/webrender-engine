@@ -168,6 +168,12 @@ function acceptsGridTrackList(source: string): boolean {
       tracks++;
       continue;
     }
+    const fitContent = token.match(/^fit-content\((.*)\)$/i);
+    if (fitContent) {
+      if (!isNonNegativeLengthOrPercentage(fitContent[1])) return false;
+      tracks++;
+      continue;
+    }
     if (!acceptsGridTrackBreadth(token, true)) return false;
     tracks++;
   }
@@ -201,6 +207,8 @@ function acceptsGridTrackSizeValue(value: string): boolean {
     return comma >= 0 && acceptsGridTrackBreadth(minmax[1].slice(0, comma), false) &&
       acceptsGridTrackBreadth(minmax[1].slice(comma + 1), true);
   }
+  const fitContent = value.match(/^fit-content\((.*)\)$/i);
+  if (fitContent) return isNonNegativeLengthOrPercentage(fitContent[1]);
   return acceptsGridTrackBreadth(value, true);
 }
 
