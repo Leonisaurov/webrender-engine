@@ -141,7 +141,11 @@ half-leading, alineación (left/center/right), text-indent, white-space
 (normal/pre/pre-wrap/nowrap/pre-line), decoraciones heredadas · ✅
 `display:contents` aplana descendientes en bloques, flex, grid y tablas · ✅
 inline-block/inline-flex/inline-grid atómicos con baseline · ✅ Anchos: auto,
-fill, shrink-to-fit, min/max · ✅ Altos: auto, explícitos, porcentajes contra
+fill, shrink-to-fit, min/max; `min-content`, `max-content` y `fit-content` en
+`width`/`min-width`/`max-width` para bloques, flex y posicionamiento absoluto;
+el mismo dimensionado intrínseco de `width` se aplica a contenedores grid,
+tablas y SVG · ✅
+Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),

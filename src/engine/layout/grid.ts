@@ -175,7 +175,7 @@ export function createGridLayout(engine: LayoutEngine) {
     const padW = box.paddingLeft + box.paddingRight;
     const padH = box.paddingTop + box.paddingBottom;
 
-    const explicitW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
+    const explicitW = engine.resolveInlineSize(el, cs, cs.get('width'), containerW);
     const explicitH = engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y');
     const gridH = explicitH !== null ? Math.max(0, cs.boxSizing === 'border-box' ? explicitH - padH - borderH : explicitH) : null;
     let gridW: number;
@@ -635,7 +635,7 @@ export function createGridLayout(engine: LayoutEngine) {
         const padding = engine.resolveSideLengths(style, 'padding', gridW);
         const borders = engine.readBorders(style, gridW);
         const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
-        const explicitMin = engine.resolveLen(style, style.get('min-width'), gridW, undefined, 'x');
+        const explicitMin = engine.resolveInlineSize(item.element, style, style.get('min-width'), gridW);
         if (explicitMin !== null) {
           const minBorderBox = style.boxSizing === 'border-box' ? explicitMin : explicitMin + extras;
           minContent = Math.max(minContent, minBorderBox);

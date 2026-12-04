@@ -41,7 +41,7 @@ export function installReplacedLayout(engine: LayoutEngine) {
     const padH = box.paddingTop + box.paddingBottom;
 
     // Tamaño: CSS width/height → attrs → viewBox → default 300x150
-    const cssW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
+    const cssW = engine.resolveInlineSize(el, cs, cs.get('width'), containerW);
     const cssH = engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y');
     const attrW = parseFloat(el.getAttribute('width') ?? '');
     const attrH = parseFloat(el.getAttribute('height') ?? '');

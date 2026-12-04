@@ -92,7 +92,7 @@ export function createTableLayout(engine: LayoutEngine) {
     const padW = box.paddingLeft + box.paddingRight;
     const padH = box.paddingTop + box.paddingBottom;
 
-    const explicitW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
+    const explicitW = engine.resolveInlineSize(el, cs, cs.get('width'), containerW);
     const autoWidth = explicitW === null;
     const fixedLayout = cs.get('table-layout') === 'fixed' && explicitW !== null;
     box.tableLayoutFixed = fixedLayout;
@@ -357,7 +357,7 @@ export function createTableLayout(engine: LayoutEngine) {
     const columnWidth = (column: Element) => {
       const style = column._computedStyle as ComputedStyle | undefined;
       const basis = explicitW !== null ? tableW : containerW;
-      return style ? engine.resolveLen(style, style.get('width'), basis, undefined, 'x') : null;
+      return style ? engine.resolveInlineSize(column, style, style.get('width'), basis) : null;
     };
     const assignColumnWidth = (start: number, span: number, width: number, override: boolean) => {
       for (let i = start; i < start + span; i++) {
@@ -420,13 +420,13 @@ export function createTableLayout(engine: LayoutEngine) {
           // measureMinContentWidth devuelve solo la contribución del contenido.
           const measuredW = engine.measureIntrinsicWidth(cell.el);
           const computedPads = engine.resolveSideLengths(cell.style, 'padding', undefined);
-          const specifiedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x');
+          const specifiedWidth = engine.resolveInlineSize(cell.el, cell.style, cell.style.get('width'), undefined);
           const paddingDelta = specifiedWidth !== null && cell.style.boxSizing === 'border-box'
             ? 0
             : cellPadW - computedPads[1] - computedPads[3];
           const iw = measuredW + paddingDelta;
           const minW = engine.measureMinContentWidth(cell.el) + cellPadW + cellBorderW;
-          const fixedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x') !== null;
+          const fixedWidth = engine.resolveInlineSize(cell.el, cell.style, cell.style.get('width'), undefined) !== null;
           const activeColumns = Array.from({ length: cell.colspan }, (_, k) => c + k).filter(column => !collapsedColumns[column]);
           for (const column of activeColumns) {
             colIntrinsic[column] = Math.max(colIntrinsic[column], iw / Math.max(1, activeColumns.length));
@@ -465,7 +465,7 @@ export function createTableLayout(engine: LayoutEngine) {
         for (const cell of firstRow.cells) {
           if (cell.style.visibility === 'collapse') continue;
           const column = cell.column;
-          const width = engine.resolveLen(cell.style, cell.style.get('width'), tableW, undefined, 'x');
+          const width = engine.resolveInlineSize(cell.el, cell.style, cell.style.get('width'), tableW);
           if (width !== null) {
             const active = Array.from({ length: cell.colspan }, (_, index) => column + index)
               .filter(index => index < colCount && !collapsedColumns[index]);

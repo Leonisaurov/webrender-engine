@@ -289,9 +289,7 @@ function isNonNegativeLengthOrPercentage(source: string): boolean {
 }
 
 function acceptsIntrinsicSizeValue(value: string): boolean {
-  if (/^(min-content|max-content|fit-content)$/.test(value)) return true;
-  const fitContent = value.match(/^fit-content\((.*)\)$/);
-  return !!fitContent && isNonNegativeLengthOrPercentage(fitContent[1]);
+  return /^(min-content|max-content|fit-content)$/.test(value);
 }
 
 function acceptsScrollMarginValue(source: string): boolean {

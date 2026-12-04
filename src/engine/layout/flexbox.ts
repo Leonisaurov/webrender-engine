@@ -27,6 +27,8 @@ interface FlexItem {
   mainSize: number;
   /** Minimum outer size used by flex shrink (includes CSS automatic minimum). */
   minMain: number;
+  /** Maximum outer size used when the flex target is clamped. */
+  maxMain: number;
   /** containing block que se usó para medir el tamaño del eje cruzado */
   probeWidth: number;
   probeHeight: number | null;
@@ -94,16 +96,16 @@ export function createFlexLayout(engine: LayoutEngine) {
     // dimensión principal en filas; en columnas pertenece al eje cruzado.
     const knownMain = isRow ? (cb as any).knownMain as number | undefined : undefined;
     const explicitMain = knownMain !== undefined ? knownMain : (isRow
-      ? engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x')
+      ? engine.resolveInlineSize(el, cs, cs.get('width'), containerW)
       : engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y'));
     const explicitCross = isRow
       ? engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y')
-      : engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
+      : engine.resolveInlineSize(el, cs, cs.get('width'), containerW);
     const minMain = isRow
-      ? engine.resolveLen(cs, cs.get('min-width'), containerW, undefined, 'x')
+      ? engine.resolveInlineSize(el, cs, cs.get('min-width'), containerW)
       : engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
     const maxMain = isRow
-      ? engine.resolveLen(cs, cs.get('max-width'), containerW, undefined, 'x')
+      ? engine.resolveInlineSize(el, cs, cs.get('max-width'), containerW)
       : engine.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
 
     // Determinar main content size disponible
@@ -175,7 +177,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         margins: engine.readMargins(st, isRow ? mainSize : cb.width),
         itemPadMain: isRow ? itemPadding[1] + itemPadding[3] : itemPadding[0] + itemPadding[2],
         itemBorderMain: isRow ? itemBorders[1].width + itemBorders[3].width : itemBorders[0].width + itemBorders[2].width,
-        outerMain: 0, outerCross: 0, frozen: false, mainSize: 0, minMain: 0,
+        outerMain: 0, outerCross: 0, frozen: false, mainSize: 0, minMain: 0, maxMain: Infinity,
         probeWidth: 0, probeHeight: null,
       });
     }
@@ -188,7 +190,9 @@ export function createFlexLayout(engine: LayoutEngine) {
       const mainLenRaw = isRow ? st.get('width') : st.get('height');
       let base: number | null = null;
       if (basisRaw !== 'auto' && basisRaw !== 'content') {
-        const resolved = engine.resolveLen(st, basisRaw, isRow ? mainSize : undefined, isRow ? undefined : mainSize, isRow ? 'x' : 'y');
+        const resolved = isRow
+          ? engine.resolveInlineSize(item.element, st, basisRaw, mainSize)
+          : engine.resolveLen(st, basisRaw, undefined, mainSize, 'y');
         if (resolved !== null) {
           // El tamaño base flex se distribuye como border-box. `flex-basis`
           // conserva el modelo de caja de width/height: content-box debe sumar
@@ -197,7 +201,9 @@ export function createFlexLayout(engine: LayoutEngine) {
         }
       }
       if (base === null) {
-        const mainLen = engine.resolveLen(st, mainLenRaw, isRow ? mainSize : undefined, isRow ? undefined : mainSize, isRow ? 'x' : 'y');
+        const mainLen = isRow
+          ? engine.resolveInlineSize(item.element, st, mainLenRaw, mainSize)
+          : engine.resolveLen(st, mainLenRaw, undefined, mainSize, 'y');
         if (mainLen !== null) {
           base = mainLen + (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain);
         } else {
@@ -222,10 +228,10 @@ export function createFlexLayout(engine: LayoutEngine) {
       const minRaw = isRow ? st.get('min-width') : st.get('min-height');
       const maxRaw = isRow ? st.get('max-width') : st.get('max-height');
       const minLenCss = isRow
-        ? engine.resolveLen(st, st.get('min-width'), mainSize, undefined, 'x')
+        ? engine.resolveInlineSize(item.element, st, st.get('min-width'), mainSize)
         : engine.resolveLen(st, st.get('min-height'), undefined, undefined, 'y');
       const maxLenCss = isRow
-        ? engine.resolveLen(st, st.get('max-width'), mainSize, undefined, 'x')
+        ? engine.resolveInlineSize(item.element, st, st.get('max-width'), mainSize)
         : engine.resolveLen(st, st.get('max-height'), undefined, undefined, 'y');
       const limitExtras = st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain;
       let minLen = minLenCss === null ? null : minLenCss + limitExtras;
@@ -252,8 +258,6 @@ export function createFlexLayout(engine: LayoutEngine) {
       if (minLen === null && minRaw === 'max-content') minLen = measureContentMax();
       if (maxLen === null && maxRaw === 'min-content') maxLen = measureContentMin();
       if (maxLen === null && maxRaw === 'max-content') maxLen = measureContentMax();
-      if (maxLen !== null) base = Math.min(base, maxLen);
-      if (minLen !== null) base = Math.max(base, minLen);
       let automaticMin = 0;
       if (minRaw === 'auto') {
         const overflowMain = isRow ? st.overflowX : st.overflowY;
@@ -266,8 +270,9 @@ export function createFlexLayout(engine: LayoutEngine) {
         // readable when flex distributes negative free space.
         if (!scrollableOverflow) {
           automaticMin = measureContentMin();
-          const preferred = engine.resolveLen(st, isRow ? st.get('width') : st.get('height'),
-            isRow ? mainSize : undefined, isRow ? undefined : mainSize, isRow ? 'x' : 'y');
+          const preferred = isRow
+            ? engine.resolveInlineSize(item.element, st, st.get('width'), mainSize)
+            : engine.resolveLen(st, st.get('height'), undefined, mainSize, 'y');
           if (preferred !== null) {
             automaticMin = Math.min(automaticMin,
               preferred + (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain));
@@ -276,7 +281,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         }
       }
       item.minMain = minLen ?? automaticMin;
-      base = Math.max(base, item.minMain);
+      item.maxMain = Math.max(item.minMain, maxLen ?? Infinity);
       item.baseSize = base;
       void st;
     }
@@ -329,7 +334,8 @@ export function createFlexLayout(engine: LayoutEngine) {
       let line: FlexItem[] = [];
       let lineSize = 0;
       for (const item of items) {
-        const outer = item.baseSize + item.margins.left + item.margins.right;
+        const hypothetical = Math.max(item.minMain, Math.min(item.maxMain, item.baseSize));
+        const outer = hypothetical + item.margins.left + item.margins.right;
         const gap = line.length > 0 ? mainGap : 0;
         if (line.length > 0 && lineSize + gap + outer > mainSize) {
           lines.push(line);
@@ -366,10 +372,10 @@ export function createFlexLayout(engine: LayoutEngine) {
         const growSum = growable.reduce((sum, item) => sum + item.grow, 0);
         for (const item of growable) {
           const share = freeSpace * item.grow / growSum;
-          item.mainSize = item.baseSize + share;
+          item.mainSize = Math.max(item.minMain, Math.min(item.maxMain, item.baseSize + share));
         }
         for (const item of line) {
-          if (item.grow === 0) item.mainSize = item.baseSize;
+          if (item.grow === 0) item.mainSize = Math.max(item.minMain, Math.min(item.maxMain, item.baseSize));
         }
       } else if (freeSpace < 0 && totalShrink > 0) {
         // encoger (algoritmo con congelación)
@@ -389,8 +395,9 @@ export function createFlexLayout(engine: LayoutEngine) {
             const scaled = item.shrink * item.baseSize / sum;
             const shrinkAmount = deficit * scaled;
             let newSize = item.mainSize - shrinkAmount;
-            const minC = item.minMain;
-            if (newSize < minC) { newSize = minC; frozen.add(item); }
+            const clamped = Math.max(item.minMain, Math.min(item.maxMain, newSize));
+            if (clamped !== newSize) frozen.add(item);
+            newSize = clamped;
             item.mainSize = newSize;
           }
           const freeSpaceAfterShrink = mainSize - line.reduce((s, it) => s + it.mainSize + mainMarginStart(it) + mainMarginEnd(it), 0) - mainGap * (line.length - 1);
@@ -400,7 +407,7 @@ export function createFlexLayout(engine: LayoutEngine) {
           void remainingShrink;
         }
       } else {
-        for (const item of line) item.mainSize = item.baseSize;
+        for (const item of line) item.mainSize = Math.max(item.minMain, Math.min(item.maxMain, item.baseSize));
       }
 
       // Colocar items en main y medir cross
@@ -429,7 +436,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         // mainSize es border-box: el probe recibe ese ancho disponible
         let probeWidth = isRow ? item.mainSize : crossAvailContent;
         if (!isRow && !['stretch', 'normal', 'auto'].includes(item.align) &&
-            engine.resolveLen(item.style, item.style.get('width'), crossAvailContent, undefined, 'x') === null) {
+            engine.resolveInlineSize(item.element, item.style, item.style.get('width'), crossAvailContent) === null) {
           // Los flex items de una columna que no se estiran en el eje cruzado
           // usan fit-content para su ancho auto, también con flex-start y
           // baseline. Sus descendientes con width:% se resuelven contra ese
@@ -677,8 +684,8 @@ export function createFlexLayout(engine: LayoutEngine) {
         crossContent = Math.min(crossContent, mv);
       }
     } else {
-      const minCross = engine.resolveLen(cs, cs.get('min-width'), undefined, undefined, 'x');
-      const maxCross = engine.resolveLen(cs, cs.get('max-width'), undefined, undefined, 'x');
+      const minCross = engine.resolveInlineSize(el, cs, cs.get('min-width'), undefined);
+      const maxCross = engine.resolveInlineSize(el, cs, cs.get('max-width'), undefined);
       if (minCross !== null) {
         const mv = cs.boxSizing === 'border-box' ? Math.max(0, minCross - padW - borderW) : minCross;
         crossContent = Math.max(crossContent, mv);

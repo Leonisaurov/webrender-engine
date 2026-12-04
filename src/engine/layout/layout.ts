@@ -485,6 +485,41 @@ export class LayoutEngine {
     return resolveLength(node, ctx, axis);
   }
 
+  /** Resolve the intrinsic inline-size keywords used by CSS Sizing. The
+   * returned value follows width/box-sizing; intrinsic measurements use the
+   * border box so padding and borders are included exactly once. */
+  resolveInlineSize(el: Element, cs: ComputedStyle, raw: string, availableWidth: number | undefined): number | null {
+    const length = this.resolveLen(cs, raw, availableWidth, undefined, 'x');
+    if (length !== null) return length;
+
+    const value = raw.trim().toLowerCase();
+    if (value !== 'min-content' && value !== 'max-content' && value !== 'fit-content') return null;
+
+    const margins = this.readMargins(cs, availableWidth);
+    const marginWidth = margins.left + margins.right;
+    const padding = this.resolveSideLengths(cs, 'padding', availableWidth);
+    const borders = this.readBorders(cs, availableWidth);
+    const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+    const minBorder = Math.max(0, this.measureMinContentBorderWidth(el));
+    let maxBorder = Math.max(0, this.measureIntrinsicWidth(el));
+    const replacedContent = ['img', 'svg', 'canvas', 'video'].includes(el.tagName);
+    const borderBoxIntrinsic = replacedContent || ['input', 'button', 'select', 'textarea'].includes(el.tagName) ||
+      this.isFlexContainerStyle(cs);
+    if (replacedContent) maxBorder += extras;
+    else if (!borderBoxIntrinsic) maxBorder = Math.max(0, maxBorder - marginWidth);
+    maxBorder = Math.max(minBorder, maxBorder);
+
+    let fitLimit: number;
+    if (value === 'fit-content') {
+      fitLimit = availableWidth === undefined || availableWidth >= INTRINSIC_SENTINEL - 1
+        ? maxBorder : Math.max(0, availableWidth - marginWidth);
+    } else {
+      fitLimit = value === 'min-content' ? minBorder : maxBorder;
+    }
+    const borderSize = Math.max(minBorder, Math.min(maxBorder, fitLimit));
+    return cs.boxSizing === 'border-box' ? borderSize : Math.max(0, borderSize - extras);
+  }
+
   private intrinsicContainmentSize(cs: ComputedStyle, axis: 'x' | 'y', containerW?: number, containerH?: number): number {
     const vertical = /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
     const logical = axis === (vertical ? 'y' : 'x')
@@ -770,9 +805,9 @@ export class LayoutEngine {
       width = opts.knownWidth;
     } else {
       const widthRaw = cs.get('width');
-      const explicitWidth = this.resolveLen(cs, widthRaw, containerW, undefined, 'x');
-      const minWidth = this.resolveLen(cs, cs.get('min-width'), containerW, undefined, 'x');
-      const maxWidth = this.resolveLen(cs, cs.get('max-width'), containerW, undefined, 'x');
+      const explicitWidth = this.resolveInlineSize(el, cs, widthRaw, containerW);
+      const minWidth = this.resolveInlineSize(el, cs, cs.get('min-width'), containerW);
+      const maxWidth = this.resolveInlineSize(el, cs, cs.get('max-width'), containerW);
       if (explicitWidth !== null) {
         width = cs.boxSizing === 'border-box' ? Math.max(0, explicitWidth - borderW - padW) : explicitWidth;
       } else {
@@ -2785,7 +2820,7 @@ export class LayoutEngine {
 
     const availW = containerW;
     const widthRaw = cs.get('width');
-    const explicitW = this.resolveLen(cs, widthRaw, containerW, undefined, 'x');
+    const explicitW = this.resolveInlineSize(el, cs, widthRaw, containerW);
     let width: number;
     let intrinsicWidthIsOuterBox = false;
     if (explicitW !== null) {
@@ -2801,8 +2836,8 @@ export class LayoutEngine {
       width = Math.min(intrinsic, Math.max(0, spaceFor + padW + borderW));
       intrinsicWidthIsOuterBox = true;
     }
-    const minW = this.resolveLen(cs, cs.get('min-width'), containerW, undefined, 'x');
-    const maxW = this.resolveLen(cs, cs.get('max-width'), containerW, undefined, 'x');
+    const minW = this.resolveInlineSize(el, cs, cs.get('min-width'), containerW);
+    const maxW = this.resolveInlineSize(el, cs, cs.get('max-width'), containerW);
     const toWidthSpace = (value: number) => {
       if (intrinsicWidthIsOuterBox) {
         return cs.boxSizing === 'border-box' ? value : value + padW + borderW;
