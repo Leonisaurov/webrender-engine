@@ -93,23 +93,34 @@ function removeContainerStyleFunctions(source: string): { source: string; found:
   return { source: output, found };
 }
 
-function containerQueryAxes(query: string): Set<'x' | 'y'> {
+function containerQueryAxes(query: string, style: ComputedStyle): Set<'x' | 'y'> {
   const axes = new Set<'x' | 'y'>();
   query = removeContainerStyleFunctions(query).source;
   const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
+  const vertical = verticalWritingMode(style);
   for (const match of query.matchAll(featurePattern)) {
     const feature = match[1].toLowerCase();
-    if (feature === 'width' || feature === 'inline-size') axes.add('x');
-    else if (feature === 'height' || feature === 'block-size') axes.add('y');
+    if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
+    else if (feature === 'inline-size') axes.add(vertical ? 'y' : 'x');
+    else if (feature === 'block-size') axes.add(vertical ? 'x' : 'y');
     else { axes.add('x'); axes.add('y'); }
   }
   return axes;
 }
 
-function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>): boolean {
+function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>, style: ComputedStyle): boolean {
   type = type.toLowerCase();
   if (type === 'size') return true;
-  return type === 'inline-size' && axes.size === 1 && axes.has('x');
+  const inlineAxis = verticalWritingMode(style) ? 'y' : 'x';
+  return type === 'inline-size' && axes.size === 1 && axes.has(inlineAxis);
+}
+
+function containerFeatureAxis(feature: string, style: ComputedStyle): 'x' | 'y' {
+  const name = feature.toLowerCase();
+  if (name === 'width') return 'x';
+  if (name === 'height') return 'y';
+  const vertical = verticalWritingMode(style);
+  return name === 'inline-size' ? (vertical ? 'y' : 'x') : (vertical ? 'x' : 'y');
 }
 
 type ScrollDirection = 'top' | 'right' | 'bottom' | 'left' | 'none';
@@ -255,7 +266,7 @@ function evaluateContainerSizeQuery(
 
   const colon = condition.match(/^(min-|max-)?(width|height|inline-size|block-size)\s*:\s*(.+)$/i);
   if (colon) {
-    const axis = /^(height|block-size)$/i.test(colon[2]) ? 'y' : 'x';
+    const axis = containerFeatureAxis(colon[2], style);
     const actual = axis === 'x' ? width : height;
     const expected = containerLengthPx(colon[3], style, viewport, width, height);
     if (expected === null) return false;
@@ -267,7 +278,7 @@ function evaluateContainerSizeQuery(
   const featureNames = '(width|height|inline-size|block-size)';
   const chained = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>)\\s*${featureNames}\\s*(<=|<|>=|>)\\s*(.+)$`, 'i'));
   if (chained) {
-    const axis = /^(height|block-size)$/i.test(chained[3]) ? 'y' : 'x';
+    const axis = containerFeatureAxis(chained[3], style);
     const actual = axis === 'x' ? width : height;
     const left = containerLengthPx(chained[1], style, viewport, width, height);
     const right = containerLengthPx(chained[5], style, viewport, width, height);
@@ -276,14 +287,14 @@ function evaluateContainerSizeQuery(
   }
   const direct = condition.match(new RegExp(`^${featureNames}\\s*(<=|<|>=|>|=)\\s*(.+)$`, 'i'));
   if (direct) {
-    const axis = /^(height|block-size)$/i.test(direct[1]) ? 'y' : 'x';
+    const axis = containerFeatureAxis(direct[1], style);
     const actual = axis === 'x' ? width : height;
     const expected = containerLengthPx(direct[3], style, viewport, width, height);
     return expected !== null && compareContainerDimension(actual, direct[2], expected);
   }
   const reversed = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>|=)\\s*${featureNames}$`, 'i'));
   if (reversed) {
-    const axis = /^(height|block-size)$/i.test(reversed[3]) ? 'y' : 'x';
+    const axis = containerFeatureAxis(reversed[3], style);
     const actual = axis === 'x' ? width : height;
     const expected = containerLengthPx(reversed[1], style, viewport, width, height);
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
@@ -398,7 +409,6 @@ export class RenderEngine {
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
-  private containerAxesCache = new WeakMap<ContainerCondition, Set<'x' | 'y'>>();
   private containerConditionIds = new WeakMap<ContainerCondition, number>();
   private nextContainerConditionId = 1;
   private containerResultCache = new WeakMap<ContainerCondition, WeakMap<Element, {
@@ -1217,7 +1227,7 @@ export class RenderEngine {
     if (!ancestor) return false;
     const style = ancestor._computedStyle as ComputedStyle;
     const box = (ancestor as any)._primaryBox as Box | undefined;
-    const axes = containerQueryAxes(condition.query);
+    const axes = containerQueryAxes(condition.query, style);
     const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
     if (!style || (axes.size > 0 && !box)) return false;
     let byContainer = this.containerResultCache.get(condition);
@@ -1244,20 +1254,18 @@ export class RenderEngine {
     if (condition.kind !== 'query') return null;
     const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
     const hasScrollQuery = hasScrollStateQuery(condition.query);
-    let axes = this.containerAxesCache.get(condition);
-    if (!axes) {
-      axes = containerQueryAxes(condition.query);
-      this.containerAxesCache.set(condition, axes);
-    }
-    if (axes.size === 0 && !hasStyleQuery && !hasScrollQuery) return null;
+    const hasSizeQuery = /\b(?:min-|max-)?(?:width|height|inline-size|block-size|aspect-ratio|orientation)\b/i
+      .test(removeContainerStyleFunctions(condition.query).source);
+    if (!hasSizeQuery && !hasStyleQuery && !hasScrollQuery) return null;
     let ancestor = target.parentElement;
     while (ancestor) {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
+      const axes = style ? containerQueryAxes(condition.query, style) : new Set<'x' | 'y'>();
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
           (hasScrollQuery
             ? axes.size === 0 && style.containerType === 'scroll-state'
-            : axes.size === 0 && hasStyleQuery || box && supportsContainerAxes(style.containerType, axes))) {
+            : axes.size === 0 && hasStyleQuery || box && supportsContainerAxes(style.containerType, axes, style))) {
         return ancestor;
       }
       ancestor = ancestor.parentElement;
