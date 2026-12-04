@@ -320,10 +320,13 @@ Módulos ES con imports · ❌ Workers · ❌ WebGL/WebGL2 · ❌
 localStorage persistente
 
 ## Animaciones
-✅ transition (propiedad/duración/timing con cubic-bezier/delay, colores,
-longitudes, transform, opacity) · ✅ @keyframes (iteraciones, infinite,
-direction, fill-mode, delay, play-state) · 🟡 transition de sombras
-(crossfade) · ❌ Web Animations API · ❌ spring physics
+✅ transition con varias entradas, listas longhand cíclicas, delays negativos y
+curvas `cubic-bezier()`, `steps()` y `linear()`; interpola colores, longitudes,
+transform y opacity. `transition-behavior: allow-discrete` habilita cambios de
+`display` con el salto de entrada/salida definido por CSS; `visibility` usa su
+interpolación discreta especial · ✅ @keyframes permite varias animaciones por
+elemento, listas cíclicas, iteraciones, dirección, fill-mode, delay y play-state · 🟡
+sombras se interpolan con crossfade · ❌ Web Animations API · ❌ spring physics
 
 ## SVG
 ✅ Shapes: rect(rx)/circle/ellipse/line/polyline/polygon/path · ✅
@@ -350,8 +353,8 @@ completa · ❌ srcset, preload/prefetch
 ✅ @keyframes con fill-mode (backwards/forwards/both) — las animaciones
 terminadas conservan su efecto y **no se reinician** aunque el estilo se
 recalcule · ✅ iteration-count/direction (alternate, reverse, alternate-reverse)
-· ✅ play-state paused · ✅ Transiciones CSS (property/duration/delay/timing)
-con detección valor-viejo→valor-nuevo tras la recascada · ✅ Interpolación de
+· ✅ play-state paused · ✅ Transiciones CSS múltiples (property/duration/delay/timing)
+con detección valor-viejo→valor-nuevo antes de invalidar estilos · ✅ Interpolación de
 colores, longitudes, transform (matrix), opacity · ✅ Optimización: las
 propiedades paint-only (transform/opacity/colores/sombras) no provocan
 re-layout; capas blur y sombras cacheadas por versión de estilos.

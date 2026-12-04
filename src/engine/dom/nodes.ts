@@ -162,6 +162,17 @@ export class DomNode {
       let p: DomNode | null = this.parentNode;
       while (p) { if (p._engine) { eng = p._engine; break; } p = p.parentNode; }
     }
+    const affected: Element[] = [];
+    const collectAffected = (n: DomNode) => {
+      if (n.nodeType === ELEMENT_NODE) affected.push(n as Element);
+      for (const c of n.childNodes) collectAffected(c);
+    };
+    collectAffected(node);
+    // anfitrión de hermanos: el padre real del nodo, o this si el nodo ya fue
+    // desmontado (removeChild lo desvincula antes de invalidar)
+    const siblingHost = node.parentNode ?? (this !== node && this.nodeType === ELEMENT_NODE ? (this as unknown as Element) : null);
+    if (siblingHost) collectAffected(siblingHost);
+    eng?.captureTransitionSnapshotsBeforeMutation?.(affected);
     const clearSubtree = (n: DomNode) => {
       if (n.nodeType === ELEMENT_NODE) {
         const el = n as Element;
@@ -172,9 +183,6 @@ export class DomNode {
       for (const c of n.childNodes) clearSubtree(c);
     };
     clearSubtree(node);
-    // anfitrión de hermanos: el padre real del nodo, o this si el nodo ya fue
-    // desmontado (removeChild lo desvincula antes de invalidar)
-    const siblingHost = node.parentNode ?? (this !== node && this.nodeType === ELEMENT_NODE ? (this as unknown as Element) : null);
     if (siblingHost) {
       for (const sib of siblingHost.childNodes) {
         if (sib !== node && sib.nodeType === ELEMENT_NODE) clearSubtree(sib);
@@ -600,6 +608,22 @@ export class Element extends DomNode {
         // Solo se re-sincroniza el valor; el cálculo queda intacto.
         return;
       }
+    }
+    if (engine && this.nodeType === ELEMENT_NODE) {
+      const affected: Element[] = [this];
+      const collectDescendants = (n: DomNode) => {
+        for (const c of n.childNodes) {
+          if (c.nodeType === ELEMENT_NODE) affected.push(c as Element);
+          collectDescendants(c);
+        }
+      };
+      collectDescendants(this);
+      const parent = this.parentNode;
+      if (parent) for (const sibling of parent.childNodes) {
+        if (sibling !== this) collectDescendants(sibling);
+        if (sibling !== this && sibling.nodeType === ELEMENT_NODE) affected.push(sibling as Element);
+      }
+      engine.captureTransitionSnapshotsBeforeMutation?.(affected);
     }
     // recascada acotada: este subárbol + hermanos (`.a + .b` puede cambiar)
     this._computedStyle = undefined;

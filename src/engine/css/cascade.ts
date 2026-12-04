@@ -126,6 +126,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'border-collapse': 'separate', 'border-spacing': '2px', 'empty-cells': 'show', 'caption-side': 'top',
   'box-shadow': 'none', 'text-shadow': 'none',
   'transition-property': 'all', 'transition-duration': '0s', 'transition-timing-function': 'ease', 'transition-delay': '0s',
+  'transition-behavior': 'normal',
   'animation-name': 'none', 'animation-duration': '0s', 'animation-timing-function': 'ease',
   'animation-delay': '0s', 'animation-iteration-count': '1', 'animation-direction': 'normal',
   'animation-fill-mode': 'none', 'animation-play-state': 'running',
@@ -488,35 +489,50 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'transition': {
-      // transition: [property] [duration] [timing] [delay] (una transición, simplificado)
-      const toks = s.split(/\s+/);
-      let property = 'all', duration = '0s', timing = 'ease', delay = '0s';
-      for (const t of toks) {
-        if (/^[\d.]+m?s$/.test(t)) {
-          if (duration === '0s') duration = t; else delay = t;
-        } else if (isTimingFunction(t)) timing = t;
-        else if (t !== ',' ) property = t;
-      }
-      out.push(['transition-property', property], ['transition-duration', duration],
-        ['transition-timing-function', timing], ['transition-delay', delay]);
+      const entries = splitTopLevel(s, ',').map(entry => {
+        let property = 'all', duration = '0s', timing = 'ease', delay = '0s', behavior = 'normal', timeCount = 0;
+        for (const token of splitWhitespaceTopLevel(entry)) {
+          if (isCssTime(token)) {
+            if (timeCount++ === 0) duration = token;
+            else if (timeCount === 2) delay = token;
+          } else if (isTimingFunction(token)) timing = token;
+          else if (/^(normal|allow-discrete)$/i.test(token)) behavior = token;
+          else property = token;
+        }
+        return { property, duration, timing, delay, behavior };
+      });
+      out.push(['transition-property', entries.map(entry => entry.property).join(', ')],
+        ['transition-duration', entries.map(entry => entry.duration).join(', ')],
+        ['transition-timing-function', entries.map(entry => entry.timing).join(', ')],
+        ['transition-delay', entries.map(entry => entry.delay).join(', ')],
+        ['transition-behavior', entries.map(entry => entry.behavior).join(', ')]);
       break;
     }
     case 'animation': {
-      const toks = s.split(/\s+/);
-      let name = 'none', duration = '0s', timing = 'ease', delay = '0s', count = '1', direction = 'normal', fill = 'none';
-      for (const t of toks) {
-        if (/^[\d.]+m?s$/.test(t)) {
-          if (duration === '0s') duration = t; else delay = t;
-        } else if (isTimingFunction(t)) timing = t;
-        else if (/^[\d.]+$/.test(t) || t === 'infinite') count = t;
-        else if (/^(normal|reverse|alternate|alternate-reverse)$/.test(t)) direction = t;
-        else if (/^(none|forwards|backwards|both)$/.test(t)) fill = t;
-        else name = t;
-      }
-      out.push(['animation-name', name], ['animation-duration', duration],
-        ['animation-timing-function', timing], ['animation-delay', delay],
-        ['animation-iteration-count', count], ['animation-direction', direction],
-        ['animation-fill-mode', fill]);
+      const entries = splitTopLevel(s, ',').map(entry => {
+        let name = 'none', duration = '0s', timing = 'ease', delay = '0s';
+        let count = '1', direction = 'normal', fill = 'none', playState = 'running', timeCount = 0;
+        for (const token of splitWhitespaceTopLevel(entry)) {
+          if (isCssTime(token)) {
+            if (timeCount++ === 0) duration = token;
+            else if (timeCount === 2) delay = token;
+          } else if (isTimingFunction(token)) timing = token;
+          else if (/^(?:\d*\.)?\d+$/.test(token) || token === 'infinite') count = token;
+          else if (/^(normal|reverse|alternate|alternate-reverse)$/.test(token)) direction = token;
+          else if (/^(none|forwards|backwards|both)$/.test(token)) fill = token;
+          else if (/^(running|paused)$/.test(token)) playState = token;
+          else name = token;
+        }
+        return { name, duration, timing, delay, count, direction, fill, playState };
+      });
+      out.push(['animation-name', entries.map(entry => entry.name).join(', ')],
+        ['animation-duration', entries.map(entry => entry.duration).join(', ')],
+        ['animation-timing-function', entries.map(entry => entry.timing).join(', ')],
+        ['animation-delay', entries.map(entry => entry.delay).join(', ')],
+        ['animation-iteration-count', entries.map(entry => entry.count).join(', ')],
+        ['animation-direction', entries.map(entry => entry.direction).join(', ')],
+        ['animation-fill-mode', entries.map(entry => entry.fill).join(', ')],
+        ['animation-play-state', entries.map(entry => entry.playState).join(', ')]);
       break;
     }
     case 'outline': {
@@ -808,8 +824,8 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     'text-decoration': ['text-decoration-line', 'text-decoration-color', 'text-decoration-style', 'text-decoration-thickness'],
     font: ['font-style', 'font-weight', 'font-size', 'line-height', 'font-family'],
     background: ['background-color', 'background-image', 'background-repeat', 'background-position', 'background-size', 'background-attachment', 'background-origin', 'background-clip'],
-    transition: ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay'],
-    animation: ['animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode'],
+    transition: ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transition-behavior'],
+    animation: ['animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode', 'animation-play-state'],
     outline: ['outline-style', 'outline-width', 'outline-color'],
     'list-style': ['list-style-type', 'list-style-position', 'list-style-image'],
     'grid-area': ['grid-row-start', 'grid-column-start', 'grid-row-end', 'grid-column-end'],
@@ -837,7 +853,11 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
 }
 
 function isTimingFunction(t: string): boolean {
-  return /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|steps\(|cubic-bezier\()/.test(t);
+  return /^(?:linear|linear\([\s\S]*\)|ease|ease-in|ease-out|ease-in-out|step-start|step-end|steps\([\s\S]*\)|cubic-bezier\([\s\S]*\))$/i.test(t);
+}
+
+function isCssTime(token: string): boolean {
+  return /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i.test(token);
 }
 
 function isColorToken(t: string): boolean {

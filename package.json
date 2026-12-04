@@ -23,6 +23,7 @@
     "test:table-layout-fixed": "node tests/table-layout-fixed.mjs",
     "test:css-counters": "node tests/css-counters.mjs",
     "test:media-features": "node tests/media-features.mjs",
+    "test:css-animations": "node tests/css-animation-lists.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },

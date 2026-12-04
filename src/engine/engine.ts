@@ -19,7 +19,7 @@ import { PaintEngine } from './paint/painter';
 import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
-import { AnimationEngine, parseDuration } from './animation/animation';
+import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
@@ -487,6 +487,8 @@ export class RenderEngine {
   private dirtyStyle = false;
   private dirtyLayout = false;
   private dirtyPaint = false;
+  private pendingTransitionSnapshots: Map<Element, Map<string, string>> | null = null;
+  private pendingTransitionSnapshotsComplete = false;
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
@@ -1588,6 +1590,7 @@ export class RenderEngine {
 
   invalidate(kind: 'style' | 'layout' | 'dom' | 'paint') {
     if (kind === 'dom') {
+      this.captureAllTransitionSnapshotsBeforeMutation();
       this.containerUnitUsage = null;
       this.dirtyStyle = true;
       this.dirtyLayout = true;
@@ -1596,6 +1599,7 @@ export class RenderEngine {
       this.fullCascade = true;
       this.emit('dom-changed', null);
     } else if (kind === 'style') {
+      this.captureAllTransitionSnapshotsBeforeMutation();
       this.containerUnitUsage = null;
       this.dirtyStyle = true;
       this.dirtyLayout = true;
@@ -1609,6 +1613,37 @@ export class RenderEngine {
     this.dirtyPaint = true;
     this.backdropRevision++;
     this.ensureLoop();
+  }
+
+  /** Guarda los valores anteriores a que una mutación local borre los estilos
+   * computados. Solo recorre los nodos afectados por esa mutación. */
+  captureTransitionSnapshotsBeforeMutation(elements: Iterable<Element>): void {
+    if (!this.pendingTransitionSnapshots) this.pendingTransitionSnapshots = new Map();
+    for (const el of elements) {
+      if (this.pendingTransitionSnapshots.has(el)) continue;
+      const style = el._computedStyle as ComputedStyle | undefined;
+      if (!style) continue;
+      const values = new Map<string, string>();
+      for (const [property, value] of style.longhands) {
+        if (AnimationEngine.isInterpolable(property)) {
+          values.set(property, this.animationEngine.transitionTargetValue(el, property) ?? value);
+        }
+      }
+      this.pendingTransitionSnapshots.set(el, values);
+    }
+  }
+
+  private captureAllTransitionSnapshotsBeforeMutation(): void {
+    if (this.pendingTransitionSnapshotsComplete) return;
+    const all = this.collectTransitionSnapshots();
+    if (!this.pendingTransitionSnapshots) {
+      this.pendingTransitionSnapshots = all;
+    } else {
+      for (const [el, values] of all) {
+        if (!this.pendingTransitionSnapshots.has(el)) this.pendingTransitionSnapshots.set(el, values);
+      }
+    }
+    this.pendingTransitionSnapshotsComplete = true;
   }
 
   setSelectionPaintRange(start: number | null, end: number | null) {
@@ -1811,11 +1846,15 @@ export class RenderEngine {
     }
 
     // recascada solo cuando algo invalidó estilos (hover, clases, DOM, viewport)
-    if (this.dirtyStyle) {
-      const oldVals = this.collectTransitionSnapshots();
-      this.computeAllStyles();
-      this.dirtyStyle = false;
-      this.dirtyLayout = true;
+    if (this.dirtyStyle || this.pendingTransitionSnapshots) {
+      const oldVals = this.pendingTransitionSnapshots ?? this.collectTransitionSnapshots();
+      this.pendingTransitionSnapshots = null;
+      this.pendingTransitionSnapshotsComplete = false;
+      if (this.dirtyStyle) {
+        this.computeAllStyles();
+        this.dirtyStyle = false;
+        this.dirtyLayout = true;
+      }
       // detectar transiciones (valor viejo → nuevo) y sincronizar keyframes
       this.animationEngine.detectTransitions(oldVals, this.collectStylesMap(), t);
       this.animationEngine.syncAnimations(this.collectElements(), t);
@@ -1863,10 +1902,12 @@ export class RenderEngine {
     if (!this.document?.documentElement) return out;
     const walk = (el: Element) => {
       const cs = el._computedStyle as ComputedStyle | undefined;
-      if (cs && parseDuration(cs.get('transition-duration')) > 0) {
+      if (cs) {
         const snap = new Map<string, string>();
         for (const [prop, value] of cs.longhands) {
-          if (AnimationEngine.isInterpolable(prop)) snap.set(prop, value);
+          if (AnimationEngine.isInterpolable(prop)) {
+            snap.set(prop, this.animationEngine.transitionTargetValue(el, prop) ?? value);
+          }
         }
         out.set(el, snap);
       }
@@ -2664,4 +2705,3 @@ export class RenderEngine {
 
 void serializeNode;
 void INITIAL_VALUES;
-void parseDuration;

@@ -143,7 +143,9 @@ const clickAt = async (docX, docY) => {
 // 5. Modal: abrir, cerrar con Esc
 // ------------------------------------------------------------------
 {
-  await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.querySelector('#openModal')));
+  await page.evaluate(() => window.__ENGINE__.scrollElementIntoView(
+    window.__ENGINE__.document.querySelector('#openModal'), { block: 'center' },
+  ));
   await page.waitForTimeout(450);
   await clickSel('#openModal');
   await page.waitForTimeout(400);

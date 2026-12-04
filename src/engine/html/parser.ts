@@ -314,7 +314,8 @@ export class HTMLParser {
     const el = elementWithStyle(tag, foreignRoot ?? 'html');
     if (foreignRoot) el.namespace = foreignRoot;
     for (const [k, v] of t.attrs ?? []) {
-      if (foreignRoot) setForeignAttribute(el, k, decodeEntities(v));
+      if (foreignRoot === 'svg') setForeignAttribute(el, adjustSvgAttrName(k.toLowerCase()), decodeEntities(v));
+      else if (foreignRoot) setForeignAttribute(el, k, decodeEntities(v));
       else el.setAttribute(k, decodeEntities(v));
     }
     applyPresentationalHints(el, tag);

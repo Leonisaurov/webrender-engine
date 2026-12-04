@@ -600,6 +600,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
     case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
     case 'visibility': return /^(visible|hidden|collapse)$/.test(value);
+    case 'transition-behavior': return /^(normal|allow-discrete)$/.test(value);
     case 'float': return /^(none|left|right|inline-start|inline-end)$/.test(value);
     case 'clear': return /^(none|left|right|both|inline-start|inline-end)$/.test(value);
     case 'backdrop-filter':

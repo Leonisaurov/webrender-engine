@@ -3,26 +3,96 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { parseColor, Color, parseTransform, Matrix2D, interpolateMatrix, mixColors, parseLengthValue, resolveLength, ResolveContext } from '../css/values';
+import { parseColor, Color, parseTransform, Matrix2D, interpolateMatrix, mixColors, parseLengthValue, resolveLength, ResolveContext, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 
 export interface EasingFn { (t: number): number }
 
 export function easingFor(name: string): EasingFn {
-  switch (name) {
+  const value = name.trim().toLowerCase();
+  switch (value) {
     case 'linear': return t => t;
     case 'ease': return cubicBezier(0.25, 0.1, 0.25, 1);
     case 'ease-in': return cubicBezier(0.42, 0, 1, 1);
     case 'ease-out': return cubicBezier(0, 0, 0.58, 1);
     case 'ease-in-out': return cubicBezier(0.42, 0, 0.58, 1);
+    case 'step-start': return stepsEasing(1, 'jump-start');
+    case 'step-end': return stepsEasing(1, 'jump-end');
     default: {
-      const m = name.match(/cubic-bezier\(([^)]+)\)/);
+      const steps = value.match(/^steps\(\s*(\d+)\s*(?:,\s*(start|end|jump-start|jump-end|jump-none|jump-both)\s*)?\)$/);
+      if (steps) {
+        const count = Number(steps[1]);
+        const position = (steps[2] ?? 'end').replace(/^start$/, 'jump-start').replace(/^end$/, 'jump-end');
+        if (count > 0 && (position !== 'jump-none' || count > 1)) return stepsEasing(count, position);
+      }
+      if (value.startsWith('linear(') && value.endsWith(')')) {
+        const linear = linearEasing(value.slice(7, -1));
+        if (linear) return linear;
+      }
+      const m = value.match(/^cubic-bezier\(([^)]+)\)$/);
       if (m) {
         const parts = m[1].split(',').map(parseFloat);
-        if (parts.length === 4) return cubicBezier(parts[0], parts[1], parts[2], parts[3]);
+        if (parts.length === 4 && parts.every(Number.isFinite) && parts[0] >= 0 && parts[0] <= 1 && parts[2] >= 0 && parts[2] <= 1) {
+          return cubicBezier(parts[0], parts[1], parts[2], parts[3]);
+        }
       }
       return t => t;
     }
   }
+}
+
+function stepsEasing(count: number, position: string): EasingFn {
+  return t => {
+    if (t <= 0) return position === 'jump-start' || position === 'jump-both' ?
+      (position === 'jump-both' ? 1 / (count + 1) : 1 / count) : 0;
+    if (t >= 1) return 1;
+    if (position === 'jump-start') return (Math.floor(t * count) + 1) / count;
+    if (position === 'jump-none') return Math.floor(t * count) / (count - 1);
+    if (position === 'jump-both') return (Math.floor(t * count) + 1) / (count + 1);
+    return Math.floor(t * count) / count;
+  };
+}
+
+function linearEasing(source: string): EasingFn | null {
+  const stops: Array<{ value: number; position: number | null }> = [];
+  for (const raw of splitTopLevel(source, ',')) {
+    const tokens = splitWhitespaceTopLevel(raw.trim());
+    if (!tokens.length || tokens.length > 3) return null;
+    const output = Number(tokens[0]);
+    if (!Number.isFinite(output)) return null;
+    const positions = tokens.slice(1).map(token => token.endsWith('%') ? Number(token.slice(0, -1)) / 100 : NaN);
+    if (positions.some(position => !Number.isFinite(position))) return null;
+    if (!positions.length) stops.push({ value: output, position: null });
+    else for (const position of positions) stops.push({ value: output, position });
+  }
+  if (stops.length < 2) return null;
+  if (stops[0].position === null) stops[0].position = 0;
+  if (stops[stops.length - 1].position === null) stops[stops.length - 1].position = 1;
+  for (let i = 1; i < stops.length; i++) {
+    if (stops[i].position !== null) {
+      stops[i].position = Math.max(stops[i - 1].position!, stops[i].position!);
+      continue;
+    }
+    let end = i + 1;
+    while (end < stops.length && stops[end].position === null) end++;
+    const startPosition = stops[i - 1].position!;
+    const endPosition = stops[end].position!;
+    const span = end - i + 1;
+    for (let j = i; j < end; j++) {
+      stops[j].position = startPosition + (endPosition - startPosition) * (j - i + 1) / span;
+    }
+    i = end - 1;
+  }
+  return t => {
+    if (t <= stops[0].position!) return stops[0].value;
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1], to = stops[i];
+      if (t <= to.position!) {
+        const span = to.position! - from.position!;
+        return span > 0 ? from.value + (to.value - from.value) * ((t - from.position!) / span) : to.value;
+      }
+    }
+    return stops[stops.length - 1].value;
+  };
 }
 
 function cubicBezier(x1: number, y1: number, x2: number, y2: number): EasingFn {
@@ -56,6 +126,16 @@ export function parseDuration(v: string): number {
   return 0;
 }
 
+function cssList(value: string): string[] {
+  const values = splitTopLevel(value ?? '', ',').map(item => item.trim());
+  return values.length ? values : [''];
+}
+
+function cssListAt(value: string, index: number): string {
+  const values = cssList(value);
+  return values[index % values.length];
+}
+
 /** ¿La propiedad se puede interpolar numéricamente? */
 const INTERPOLABLE_PROPS = new Set([
   'opacity', 'color', 'background-color', 'border-top-color', 'border-right-color',
@@ -68,6 +148,9 @@ const INTERPOLABLE_PROPS = new Set([
   'max-height', 'max-width', 'min-height', 'min-width', 'outline-width', 'outline-color',
   'row-gap', 'column-gap', 'flex-basis', 'flex-grow', 'flex-shrink', 'text-shadow',
 ]);
+const DISCRETE_TRANSITION_PROPS = new Set(['display']);
+const VISIBILITY_TRANSITION_PROPS = new Set(['visibility']);
+const TRANSITIONABLE_PROPS = new Set([...INTERPOLABLE_PROPS, ...DISCRETE_TRANSITION_PROPS, ...VISIBILITY_TRANSITION_PROPS]);
 
 interface Transition {
   el: Element;
@@ -78,10 +161,13 @@ interface Transition {
   duration: number;
   delay: number;
   easing: EasingFn;
+  discrete: boolean;
+  currentValue?: string;
 }
 
 interface KeyframeAnim {
   el: Element;
+  key: string;
   name: string;
   frames: Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>;
   startTime: number;
@@ -92,6 +178,7 @@ interface KeyframeAnim {
   fill: string;
   easing: EasingFn;
   playState: string;
+  pausedAt?: number;
   /** 'running' mientras avanza; 'finished' conserva el efecto (fill) sin reiniciar */
   state: 'running' | 'finished';
 }
@@ -111,24 +198,34 @@ export class AnimationEngine {
     for (const [el, olds] of oldValues) {
       const cs = newStyles.get(el);
       if (!cs) continue;
-      const durationRaw = cs.get('transition-duration');
-      const dur = parseDuration(durationRaw);
-      if (dur <= 0) continue;
-      const delay = parseDuration(cs.get('transition-delay'));
-      const easing = easingFor(cs.get('transition-timing-function'));
-      const propsRaw = cs.get('transition-property');
-      const props = propsRaw === 'all'
-        ? [...INTERPOLABLE_PROPS]
-        : propsRaw.split(/[\s,]+/).filter(p => p && p !== 'none');
-      for (const prop of props) {
-        if (!INTERPOLABLE_PROPS.has(prop)) continue;
-        const from = olds.get(prop);
+      const properties = cssList(cs.get('transition-property'));
+      const configs = new Map<string, { duration: number; delay: number; easing: EasingFn; behavior: string }>();
+      for (let i = 0; i < properties.length; i++) {
+        const property = properties[i];
+        if (property === 'none') continue;
+        const config = {
+          duration: parseDuration(cssListAt(cs.get('transition-duration'), i)),
+          delay: parseDuration(cssListAt(cs.get('transition-delay'), i)),
+          easing: easingFor(cssListAt(cs.get('transition-timing-function'), i)),
+          behavior: cssListAt(cs.get('transition-behavior'), i),
+        };
+        const expanded = property === 'all' ? TRANSITIONABLE_PROPS : [property];
+        for (const prop of expanded) configs.set(prop, config);
+      }
+      for (const [prop, from] of olds) {
         const to = cs.get(prop);
-        if (from === undefined || to === undefined) continue;
-        if (from === to) continue;
-        // reemplazar transición activa de la misma prop
+        if (to === undefined || from === to) continue;
+        const active = this.transitions.find(t => t.el === el && t.prop === prop);
+        const displayedFrom = active?.currentValue ?? from;
         this.transitions = this.transitions.filter(t => !(t.el === el && t.prop === prop));
-        this.transitions.push({ el, prop, from, to, start: now + delay, duration: dur, delay, easing });
+        const config = configs.get(prop);
+        const discrete = DISCRETE_TRANSITION_PROPS.has(prop);
+        const visibility = VISIBILITY_TRANSITION_PROPS.has(prop);
+        if (!config || config.duration <= 0 || !TRANSITIONABLE_PROPS.has(prop) ||
+            discrete && config.behavior !== 'allow-discrete') continue;
+        this.transitions.push({ el, prop, from: displayedFrom, to, start: now + config.delay,
+          duration: config.duration, delay: config.delay, easing: config.easing,
+          discrete: discrete || visibility, currentValue: displayedFrom });
       }
     }
   }
@@ -140,34 +237,62 @@ export class AnimationEngine {
    * elemento deja de tener esa animation-name y vuelve a tenerla. */
   syncAnimations(elements: Iterable<Element>, now: number) {
     // quitar animaciones de elementos que ya no la tienen
-    const wanted = new Map<string, { el: Element; cs: ComputedStyle }>();
+    const wanted = new Map<string, { el: Element; cs: ComputedStyle; name: string; index: number }>();
     for (const el of elements) {
       const cs = el._computedStyle;
       if (!cs) continue;
-      const name = cs.get('animation-name');
-      if (name && name !== 'none') {
-        wanted.set(el.uid + '::' + name, { el, cs });
+      const occurrences = new Map<string, number>();
+      const names = cssList(cs.get('animation-name'));
+      for (let index = 0; index < names.length; index++) {
+        const name = names[index];
+        if (!name || name === 'none') continue;
+        const duration = parseDuration(cssListAt(cs.get('animation-duration'), index));
+        const iterationsRaw = cssListAt(cs.get('animation-iteration-count'), index);
+        const iterations = iterationsRaw === 'infinite' ? -1 : Number(iterationsRaw);
+        if (!(duration > 0) || !(iterations > 0 || iterations === -1)) continue;
+        const occurrence = occurrences.get(name) ?? 0;
+        occurrences.set(name, occurrence + 1);
+        const key = `${el.uid}::${name}::${occurrence}`;
+        wanted.set(key, { el, cs, name, index });
       }
     }
-    this.anims = this.anims.filter(a => wanted.has(a.el.uid + '::' + a.name));
-    for (const [key, { el, cs }] of wanted) {
-      if (this.anims.some(a => a.el.uid + '::' + a.name === key)) continue;
-      const frames = this.keyframesLookup.get(cs.get('animation-name'));
+    this.anims = this.anims.filter(a => wanted.has(a.key));
+    for (const [key, { el, cs, name, index }] of wanted) {
+      const duration = parseDuration(cssListAt(cs.get('animation-duration'), index));
+      const iterationsRaw = cssListAt(cs.get('animation-iteration-count'), index);
+      const iterations = iterationsRaw === 'infinite' ? -1 : Number(iterationsRaw);
+      if (!(duration > 0) || !(iterations > 0 || iterations === -1)) continue;
+      const existing = this.anims.find(a => a.key === key);
+      if (existing) {
+        existing.duration = duration;
+        existing.iterations = iterations;
+        existing.direction = cssListAt(cs.get('animation-direction'), index);
+        existing.fill = cssListAt(cs.get('animation-fill-mode'), index);
+        const nextPlayState = cssListAt(cs.get('animation-play-state'), index);
+        if (existing.playState !== nextPlayState) {
+          if (nextPlayState === 'paused') existing.pausedAt = now;
+          else if (existing.pausedAt !== undefined) {
+            existing.startTime += now - existing.pausedAt;
+            existing.pausedAt = undefined;
+          }
+          existing.playState = nextPlayState;
+        }
+        existing.easing = easingFor(cssListAt(cs.get('animation-timing-function'), index));
+        continue;
+      }
+      const frames = this.keyframesLookup.get(name);
       if (!frames || frames.length === 0) continue;
-      const dur = parseDuration(cs.get('animation-duration'));
-      if (dur <= 0) continue;
-      const iterRaw = cs.get('animation-iteration-count');
-      const iterations = iterRaw === 'infinite' ? -1 : (parseFloat(iterRaw) || 1);
-      const delay = parseDuration(cs.get('animation-delay'));
+      const delay = parseDuration(cssListAt(cs.get('animation-delay'), index));
       this.anims.push({
-        el, name: cs.get('animation-name'), frames,
+        el, key, name, frames,
         startTime: now + delay,
-        duration: dur, delay,
+        duration, delay,
         iterations,
-        direction: cs.get('animation-direction'),
-        fill: cs.get('animation-fill-mode'),
-        easing: easingFor(cs.get('animation-timing-function')),
-        playState: cs.get('animation-play-state'),
+        direction: cssListAt(cs.get('animation-direction'), index),
+        fill: cssListAt(cs.get('animation-fill-mode'), index),
+        easing: easingFor(cssListAt(cs.get('animation-timing-function'), index)),
+        playState: cssListAt(cs.get('animation-play-state'), index),
+        pausedAt: cssListAt(cs.get('animation-play-state'), index) === 'paused' ? now : undefined,
         state: 'running',
       });
     }
@@ -187,6 +312,7 @@ export class AnimationEngine {
     for (const t of this.transitions) {
       if (now < t.start) {
         stillActive.push(t);
+        t.currentValue = t.from;
         addOverride(t.el, t.prop, t.from);
         continue;
       }
@@ -197,26 +323,31 @@ export class AnimationEngine {
       }
       stillActive.push(t);
       const p = t.easing(Math.max(0, raw));
-      const value = this.interpolate(t.prop, t.from, t.to, p, t.el);
-      if (value !== null) addOverride(t.el, t.prop, value);
+      const value = t.discrete ? interpolateDiscrete(t.prop, t.from, t.to, raw)
+        : this.interpolate(t.prop, t.from, t.to, p, t.el);
+      if (value !== null) {
+        t.currentValue = value;
+        addOverride(t.el, t.prop, value);
+      }
     }
     this.transitions = stillActive;
 
     // keyframes: las terminadas permanecen (efecto fill) y no se reinician
     for (const a of this.anims) {
-      if (a.state === 'finished' || a.playState === 'paused') {
-        if (a.state === 'finished' && (a.fill === 'forwards' || a.fill === 'both')) {
+      if (a.state === 'finished') {
+        if (a.fill === 'forwards' || a.fill === 'both') {
           this.applyFrame(a, 1, addOverride);
         }
         continue;
       }
-      if (now < a.startTime) {
+      const timelineTime = a.playState === 'paused' ? (a.pausedAt ?? now) : now;
+      if (timelineTime < a.startTime) {
         if (a.fill === 'backwards' || a.fill === 'both') {
           this.applyFrame(a, 0, addOverride);
         }
         continue;
       }
-      const elapsed = now - a.startTime;
+      const elapsed = timelineTime - a.startTime;
       let progress: number;
       if (a.iterations < 0) {
         progress = (elapsed % a.duration) / a.duration;
@@ -282,7 +413,11 @@ export class AnimationEngine {
 
   /** ¿La propiedad se puede interpolar numéricamente? */
   static isInterpolable(prop: string): boolean {
-    return INTERPOLABLE_PROPS.has(prop);
+    return TRANSITIONABLE_PROPS.has(prop);
+  }
+
+  transitionTargetValue(el: Element, prop: string): string | null {
+    return this.transitions.find(transition => transition.el === el && transition.prop === prop)?.to ?? null;
   }
 
   /** Hay objetos de animación/transición registrados (aunque terminados con fill). */
@@ -375,6 +510,17 @@ export class AnimationEngine {
     };
     return resolveLength(node, ctx);
   }
+}
+
+function interpolateDiscrete(prop: string, from: string, to: string, progress: number): string {
+  if (prop === 'display') {
+    if (from === 'none' && to !== 'none') return to;
+    if (to === 'none' && from !== 'none') return from;
+  } else if (prop === 'visibility') {
+    if (from === 'hidden' && to === 'visible') return to;
+    if (to === 'hidden' && from !== 'hidden') return from;
+  }
+  return progress < 0.5 ? from : to;
 }
 
 function round(n: number): number {
