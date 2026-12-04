@@ -7,7 +7,7 @@
 import { Element, Document } from '../dom/nodes';
 import { matchForStyle, matchesComplex } from './matcher';
 import { BUILTIN_COUNTER_STYLES } from './counter-styles';
-import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule } from './parser';
+import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, parseColor, Color, parseTransform, Matrix2D,
   parseGradient, GradientImage, IDENTITY, resolveLength, resolveCalc, ResolveContext,
@@ -2168,8 +2168,89 @@ export function serializeCalcNode(node: any): string {
   return '0px';
 }
 
+type MediaViewport = { width: number; height: number; devicePixelRatio?: number };
+
+function mediaLengthPixels(raw: string, viewport: MediaViewport): number {
+  const match = raw.trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(px|in|cm|mm|q|pt|pc|em|rem|vw|vh|vmin|vmax)?$/i);
+  if (!match) return Number.NaN;
+  const value = Number(match[1]);
+  switch ((match[2] ?? 'px').toLowerCase()) {
+    case 'px': return value;
+    case 'in': return value * 96;
+    case 'cm': return value * 96 / 2.54;
+    case 'mm': return value * 96 / 25.4;
+    case 'q': return value * 96 / 101.6;
+    case 'pt': return value * 96 / 72;
+    case 'pc': return value * 16;
+    case 'em': case 'rem': return value * 16;
+    case 'vw': return value * viewport.width / 100;
+    case 'vh': return value * viewport.height / 100;
+    case 'vmin': return value * Math.min(viewport.width, viewport.height) / 100;
+    case 'vmax': return value * Math.max(viewport.width, viewport.height) / 100;
+    default: return Number.NaN;
+  }
+}
+
+function mediaResolutionDppx(raw: string): number {
+  const match = raw.trim().match(/^([+]?(?:\d+(?:\.\d*)?|\.\d+))(dppx|dpi|dpcm)$/i);
+  if (!match) return Number.NaN;
+  const value = Number(match[1]);
+  switch (match[2].toLowerCase()) {
+    case 'dppx': return value;
+    case 'dpi': return value / 96;
+    case 'dpcm': return value * 2.54 / 96;
+    default: return Number.NaN;
+  }
+}
+
+function mediaAspectRatio(raw: string): number {
+  const parts = raw.trim().match(/^([+]?(?:\d+(?:\.\d*)?|\.\d+))\s*\/\s*([+]?(?:\d+(?:\.\d*)?|\.\d+))$/);
+  if (!parts) return Number.NaN;
+  const numerator = Number(parts[1]), denominator = Number(parts[2]);
+  return denominator > 0 ? numerator / denominator : Number.NaN;
+}
+
+function mediaFeatureNumber(name: string, value: string, viewport: MediaViewport): number {
+  switch (name) {
+    case 'width': case 'device-width': return mediaLengthPixels(value, viewport);
+    case 'height': case 'device-height': return mediaLengthPixels(value, viewport);
+    case 'min-width': case 'max-width': case 'min-device-width': case 'max-device-width':
+      case 'min-height': case 'max-height': case 'min-device-height': case 'max-device-height':
+      return mediaLengthPixels(value, viewport);
+    case 'aspect-ratio': return mediaAspectRatio(value);
+    case 'resolution': return mediaResolutionDppx(value);
+    case 'min-resolution': case 'max-resolution': return mediaResolutionDppx(value);
+    case 'color': case 'color-index': case 'monochrome': return Number(value);
+    default: return Number.NaN;
+  }
+}
+
+function mediaFeatureValue(name: string, viewport: MediaViewport): number {
+  switch (name) {
+    case 'width': case 'device-width': return viewport.width;
+    case 'height': case 'device-height': return viewport.height;
+    case 'aspect-ratio': return viewport.height > 0 ? viewport.width / viewport.height : Number.NaN;
+    case 'resolution': return viewport.devicePixelRatio ?? 1;
+    // El canvas que aloja el motor pinta en un espacio de color sRGB de 24 bits.
+    case 'color': return 24;
+    case 'color-index': case 'monochrome': return 0;
+    default: return Number.NaN;
+  }
+}
+
+function compareMediaValues(actual: number, operator: '<' | '<=' | '=' | '>=' | '>', expected: number): boolean {
+  if (!Number.isFinite(actual) || !Number.isFinite(expected)) return false;
+  switch (operator) {
+    case '<': return actual < expected;
+    case '<=': return actual <= expected;
+    case '=': return actual === expected;
+    case '>=': return actual >= expected;
+    case '>': return actual > expected;
+  }
+}
+
 /** Evalúa una condición @media contra el viewport actual. */
-export function evaluateMedia(cond: MediaCondition | null, viewport: { width: number; height: number }): boolean {
+export function evaluateMedia(cond: MediaCondition | null, viewport: MediaViewport): boolean {
   if (!cond) return true;
   switch (cond.kind) {
     case 'always': return true;
@@ -2177,22 +2258,38 @@ export function evaluateMedia(cond: MediaCondition | null, viewport: { width: nu
     case 'or': return cond.of.some(c => evaluateMedia(c, viewport));
     case 'not': return !evaluateMedia(cond.of, viewport);
     case 'mediaType': return cond.type === 'screen';
+    case 'range': {
+      const actual = mediaFeatureValue(cond.feature, viewport);
+      return cond.comparisons.every(comparison => compareMediaValues(
+        actual, comparison.operator, mediaFeatureNumber(cond.feature, comparison.value, viewport),
+      ));
+    }
     case 'feature': {
       const { name, value } = cond.feature;
-      const num = parseFloat(value);
+      const num = mediaFeatureNumber(name, value, viewport);
       switch (name) {
-        case 'min-width': return viewport.width >= num;
-        case 'max-width': return viewport.width <= num;
-        case 'min-height': return viewport.height >= num;
-        case 'max-height': return viewport.height <= num;
-        case 'width': return viewport.width === num;
-        case 'height': return viewport.height === num;
+        case 'min-width': case 'min-device-width': return viewport.width >= num;
+        case 'max-width': case 'max-device-width': return viewport.width <= num;
+        case 'min-height': case 'min-device-height': return viewport.height >= num;
+        case 'max-height': case 'max-device-height': return viewport.height <= num;
+        case 'width': case 'device-width': return value ? viewport.width === num : viewport.width > 0;
+        case 'height': case 'device-height': return value ? viewport.height === num : viewport.height > 0;
+        case 'aspect-ratio': return value ? mediaFeatureValue(name, viewport) === num : Number.isFinite(mediaFeatureValue(name, viewport));
+        case 'resolution': return value ? (viewport.devicePixelRatio ?? 1) === num : (viewport.devicePixelRatio ?? 1) > 0;
+        case 'min-resolution': return (viewport.devicePixelRatio ?? 1) >= mediaResolutionDppx(value);
+        case 'max-resolution': return (viewport.devicePixelRatio ?? 1) <= mediaResolutionDppx(value);
+        case 'color': case 'color-index': case 'monochrome': return value ? mediaFeatureValue(name, viewport) === num : mediaFeatureValue(name, viewport) > 0;
         case 'orientation': return value === 'landscape' ? viewport.width >= viewport.height : viewport.height > viewport.width;
-        case 'prefers-color-scheme': return true; // light siempre activo
+        case 'prefers-color-scheme': return value === 'light'; // el motor usa el tema claro
         case 'hover': return true;
         case 'pointer': return true;
-        case 'min-resolution': case 'max-resolution': return true;
         case 'display-mode': return value === 'browser';
+        case 'prefers-reduced-motion': return value === 'no-preference';
+        case 'prefers-contrast': return value === 'no-preference';
+        case 'forced-colors': return value === 'none';
+        case 'inverted-colors': return value === 'none';
+        case 'update': return value === 'fast';
+        case 'scripting': return value === 'enabled';
         default: return false;
       }
     }
@@ -2201,52 +2298,10 @@ export function evaluateMedia(cond: MediaCondition | null, viewport: { width: nu
 
 
 /** Parsea y evalúa una condición @media desde string (para matchMedia). */
-export function evaluateMediaQueryString(query: string, viewport: { width: number; height: number }): boolean {
-  const s = query.trim().toLowerCase().replace(/^@media\s*/, '');
-  if (!s || s === 'all' || s === 'screen') return true;
-  // lista separada por comas = OR
-  return s.split(',').some(part => evalMediaAnd(part.trim(), viewport));
-}
-
-function evalMediaAnd(part: string, viewport: { width: number; height: number }): boolean {
-  let negate = false;
-  let body = part.trim();
-  if (body.startsWith('not ')) {
-    negate = true;
-    body = body.slice(4).trim();
-  }
-  // separar por ' and '
-  const features = body.split(/\s+and\s+/);
-  let result = true;
-  for (const f of features) {
-    result = evalMediaFeature(f.trim(), viewport);
-    if (!result) break;
-  }
-  return negate ? !result : result;
-}
-
-function evalMediaFeature(f: string, viewport: { width: number; height: number }): boolean {
-  const m = f.match(/\(\s*([\w-]+)\s*(?::\s*([^)]+))?\s*\)/);
-  if (!m) {
-    // tipo de medio
-    return f === 'screen' || f === 'all';
-  }
-  const name = m[1].toLowerCase();
-  const value = (m[2] ?? '').trim();
-  const num = parseFloat(value);
-  switch (name) {
-    case 'min-width': return viewport.width >= num;
-    case 'max-width': return viewport.width <= num;
-    case 'min-height': return viewport.height >= num;
-    case 'max-height': return viewport.height <= num;
-    case 'orientation': return value === 'landscape' ? viewport.width >= viewport.height : viewport.height > viewport.width;
-    case 'prefers-color-scheme': return value === 'light';
-    case 'hover': case 'pointer': case 'any-hover': case 'any-pointer': return true;
-    case 'min-resolution': case 'max-resolution': case 'resolution': return true;
-    case 'display-mode': return value === 'browser';
-    case 'grid': return false;
-    default: return false;
-  }
+export function evaluateMediaQueryString(query: string, viewport: MediaViewport): boolean {
+  const source = query.trim().replace(/^@media\s*/i, '');
+  if (!source) return false;
+  return evaluateMedia(parseMediaCondition(source), viewport);
 }
 
 export const evaluateMediaQuerySyntax = evaluateMedia;

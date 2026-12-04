@@ -5057,6 +5057,47 @@ const check = (name, ok, info = '') => {
       !result.narrowKeyframe && !result.narrowProperty, JSON.stringify(result));
 }
 
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const probe = engine.document.createElement('div');
+    probe.id = 'media-range-probe'; engine.document.body.appendChild(probe);
+    const sheet = window.__auroraParseCSS(`
+      @media (width >= 1200px) { #media-range-probe { color: red; } }
+      @media (400px < width <= 900px) { #media-range-probe { background-color: green; } }
+      @media ((width < 500px) or (width > 1300px)) {
+        #media-range-probe { border-top: 2px solid blue; }
+      }
+      @media (aspect-ratio >= 8/5) { #media-range-probe { opacity: .5; } }
+    `);
+    const originalWidth = engine.viewport.width;
+    engine.styleSheets.push(sheet);
+    engine.viewport.width = 1440;
+    engine.invalidate('style'); engine.computeAllStyles();
+    const wide = ['color', 'background-color', 'border-top-color', 'opacity']
+      .map(property => probe._computedStyle.get(property));
+    engine.viewport.width = 600;
+    engine.invalidate('style'); engine.computeAllStyles();
+    const narrow = ['color', 'background-color', 'border-top-color', 'opacity']
+      .map(property => probe._computedStyle.get(property));
+    const matchMedia = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      matchMedia('(width >= 1200px)').matches,
+      matchMedia('(400px < width <= 900px)').matches,
+      matchMedia('((width < 500px) or (width > 1300px))').matches
+    ])`));
+    engine.viewport.width = originalWidth;
+    engine.styleSheets.pop(); probe.remove();
+    engine.invalidate('style'); engine.computeAllStyles();
+    return { wide, narrow, matchMedia };
+  });
+  check('Media Queries 4 evalúa rangos, comparaciones encadenadas y or también en matchMedia',
+    result.wide[0] === 'rgb(255, 0, 0)' && result.wide[1] !== 'rgb(0, 128, 0)' &&
+      result.wide[2] === 'rgb(0, 0, 255)' && Number(result.wide[3]) === 0.5 &&
+      result.narrow[0] !== 'rgb(255, 0, 0)' && result.narrow[1] === 'rgb(0, 128, 0)' &&
+      result.narrow[2] !== 'rgb(0, 0, 255)' && Number(result.narrow[3]) === 1 &&
+      JSON.stringify(result.matchMedia) === '[false,true,false]', JSON.stringify(result));
+}
+
 // --- Resumen --------------------------------------------------------------
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nFUNCIONES PORTADAS: ${passed}/${results.length} pasan`);

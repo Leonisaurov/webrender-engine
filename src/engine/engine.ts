@@ -340,7 +340,7 @@ export class RenderEngine {
       rootFontSize: 16,
       sheets: this.styleSheets,
       uaSheet: this.uaSheet,
-      mediaActive: (c) => evaluateMediaQuerySyntax(c, this.viewport),
+      mediaActive: (c) => evaluateMediaQuerySyntax(c, { ...this.viewport, devicePixelRatio: this.dpr }),
       containerActive: (c, el) => this.evaluateContainerCondition(c, el),
       queryContainerSizes: (el) => this.queryContainerSizesForElement(el),
     });
@@ -1697,7 +1697,7 @@ export class RenderEngine {
   }
 
   evaluateMediaQuery(query: string): boolean {
-    return evaluateMediaConditionString(query, this.viewport);
+    return evaluateMediaConditionString(query, { ...this.viewport, devicePixelRatio: this.dpr });
   }
 
   getComputedStyleInfo(el: Element) {

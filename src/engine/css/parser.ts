@@ -14,11 +14,13 @@ export interface Declaration {
 }
 
 export type MediaFeature = { name: string; value: string };
+export type MediaComparison = { operator: '<' | '<=' | '=' | '>=' | '>'; value: string };
 export type MediaCondition =
   | { kind: 'and'; of: MediaCondition[] }
   | { kind: 'or'; of: MediaCondition[] }
   | { kind: 'not'; of: MediaCondition | null }
   | { kind: 'feature'; feature: MediaFeature }
+  | { kind: 'range'; feature: string; comparisons: MediaComparison[] }
   | { kind: 'mediaType'; type: string }
   | { kind: 'always' };
 
@@ -106,6 +108,119 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
+function splitMediaTop(source: string, separator: string): string[] {
+  const out: string[] = [];
+  let depth = 0, quote = '', start = 0;
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') depth++;
+    else if (character === ')') depth--;
+    if (depth === 0 && source.startsWith(separator, index)) {
+      out.push(source.slice(start, index).trim());
+      index += separator.length - 1;
+      start = index + 1;
+    }
+  }
+  out.push(source.slice(start).trim());
+  return out.filter(Boolean);
+}
+
+function unwrapMediaGroup(source: string): string | null {
+  if (!source.startsWith('(') || !source.endsWith(')')) return null;
+  let depth = 0, quote = '';
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') depth++;
+    else if (character === ')' && --depth === 0 && index !== source.length - 1) return null;
+  }
+  return depth === 0 ? source.slice(1, -1).trim() : null;
+}
+
+function parseMediaRange(source: string): MediaCondition | null {
+  const operators: Array<{ index: number; length: number; operator: MediaComparison['operator'] }> = [];
+  let depth = 0, quote = '';
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') { depth++; continue; }
+    if (character === ')') { depth--; continue; }
+    if (depth !== 0 || !'<=>'.includes(character)) continue;
+    const pair = source.slice(index, index + 2);
+    const operator = (pair === '<=' || pair === '>=' ? pair : character) as MediaComparison['operator'];
+    operators.push({ index, length: operator.length, operator });
+    index += operator.length - 1;
+  }
+  if (operators.length < 1 || operators.length > 2) return null;
+  const operands: string[] = [];
+  let start = 0;
+  for (const item of operators) {
+    operands.push(source.slice(start, item.index).trim());
+    start = item.index + item.length;
+  }
+  operands.push(source.slice(start).trim());
+  const isFeature = (value: string) => /^[a-z][\w-]*$/i.test(value);
+  const inverse: Record<MediaComparison['operator'], MediaComparison['operator']> = {
+    '<': '>', '<=': '>=', '=': '=', '>=': '<=', '>': '<',
+  };
+  const invert = (operator: MediaComparison['operator']) => inverse[operator];
+  if (operators.length === 1) {
+    const [left, right] = operands;
+    if (isFeature(left) && right) {
+      return { kind: 'range', feature: left.toLowerCase(), comparisons: [{ operator: operators[0].operator, value: right }] };
+    }
+    if (isFeature(right) && left) {
+      return { kind: 'range', feature: right.toLowerCase(), comparisons: [{ operator: invert(operators[0].operator), value: left }] };
+    }
+    return null;
+  }
+  const [left, feature, right] = operands;
+  if (!isFeature(feature) || !left || !right) return null;
+  return {
+    kind: 'range', feature: feature.toLowerCase(),
+    comparisons: [
+      { operator: invert(operators[0].operator), value: left },
+      { operator: operators[1].operator, value: right },
+    ],
+  };
+}
+
+/** Parses comma lists, boolean media conditions and Media Queries Level 4 ranges. */
+export function parseMediaCondition(condition: string): MediaCondition {
+  let source = condition.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!source) return { kind: 'always' };
+  if (source.startsWith('only ')) source = source.slice(5).trim();
+  const grouped = unwrapMediaGroup(source);
+  if (grouped !== null) return parseMediaCondition(grouped);
+  const commaParts = splitMediaTop(source, ',');
+  if (commaParts.length > 1) return { kind: 'or', of: commaParts.map(parseMediaCondition) };
+  if (source.startsWith('not(')) return { kind: 'not', of: parseMediaCondition(source.slice(4, -1)) };
+  if (source.startsWith('not ')) return { kind: 'not', of: parseMediaCondition(source.slice(4)) };
+  const orParts = splitMediaTop(source, ' or ');
+  if (orParts.length > 1) return { kind: 'or', of: orParts.map(parseMediaCondition) };
+  const andParts = splitMediaTop(source, ' and ');
+  if (andParts.length > 1) return { kind: 'and', of: andParts.map(parseMediaCondition) };
+  const range = parseMediaRange(source);
+  if (range) return range;
+  const feature = source.match(/^([\w-]+)(?::\s*([\s\S]+))?$/);
+  if (feature) {
+    const name = feature[1].trim();
+    const value = (feature[2] ?? '').trim();
+    if (!value && /^(?:all|screen|print|speech)$/.test(name)) {
+      return name === 'all' || name === 'screen' ? { kind: 'always' } : { kind: 'mediaType', type: name };
+    }
+    return { kind: 'feature', feature: { name, value } };
+  }
+  return { kind: 'mediaType', type: '__invalid__' };
+}
+
 export function parseStylesheet(
   cssText: string,
   url: string | null = null,
@@ -151,61 +266,6 @@ export function parseStylesheet(
       if (prop && value) decls.push({ prop, value, important });
     }
     return decls;
-  }
-
-  function parseMediaCondition(cond: string): MediaCondition {
-    // normalizar whitespace: los @media reales suelen partirse en varias
-    // líneas (`only screen\nand (min-width...)`) y el split por ' and '
-    // literal fallaría con saltos de línea
-    const s = cond.trim().toLowerCase().replace(/\s+/g, ' ');
-    if (!s) return { kind: 'always' };
-    // Coma = OR
-    const orParts = splitTop(s, ',');
-    if (orParts.length > 1) {
-      return { kind: 'or', of: orParts.map(parseMediaCondition) };
-    }
-    // not
-    if (s.startsWith('not ') || s.startsWith('not(')) {
-      const inner = s.slice(s.startsWith('not(') ? 3 : 4).trim();
-      return { kind: 'not', of: parseMediaCondition(inner) };
-    }
-    // and
-    const andParts = splitTop(s, ' and ');
-    if (andParts.length > 1) {
-      return { kind: 'and', of: andParts.map(parseMediaCondition) };
-    }
-    // feature (...)
-    const featureMatch = s.match(/^\(([^:]+)(?::\s*(.+))?\)$/);
-    if (featureMatch) {
-      return {
-        kind: 'feature',
-        feature: { name: featureMatch[1].trim(), value: (featureMatch[2] ?? '').trim() },
-      };
-    }
-    // tipo de medio
-    if (/^(all|screen|print|speech)$/.test(s)) {
-      return s === 'all' || s === 'screen' ? { kind: 'always' } : { kind: 'mediaType', type: s };
-    }
-    return { kind: 'always' };
-  }
-
-  function splitTop(text: string, sep: string): string[] {
-    const out: string[] = [];
-    let depth = 0;
-    let buf = '';
-    let i = 0;
-    while (i < text.length) {
-      if (text.startsWith(sep, i) && depth === 0) {
-        out.push(buf); buf = ''; i += sep.length; continue;
-      }
-      const ch = text[i];
-      if (ch === '(') depth++;
-      if (ch === ')') depth--;
-      buf += ch;
-      i++;
-    }
-    if (buf.trim()) out.push(buf);
-    return out.map(s => s.trim()).filter(s => s);
   }
 
   function parseKeyframes(name: string, block: string): KeyframesRule {

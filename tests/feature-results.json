@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-04T01:03:01.130Z",
-  "total": 178,
-  "passed": 178,
+  "fecha": "2026-12-04T01:14:16.033Z",
+  "total": 179,
+  "passed": 179,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -892,6 +892,11 @@
       "name": "@media conserva y activa font-face, keyframes y property con su condición y base CSS",
       "ok": true,
       "info": "{\"ruleTypes\":[\"keyframes\",\"font-face\",\"property\",\"keyframes\",\"font-face\"],\"faceMedia\":\"feature\",\"printFaceMedia\":\"mediaType\",\"fontBase\":\"http://127.0.0.1:3000/styles/imported/theme.css\",\"propertyMedia\":\"feature\",\"screenKeyframe\":true,\"printKeyframe\":false,\"screenProperty\":true,\"narrowKeyframe\":false,\"narrowProperty\":false}"
+    },
+    {
+      "name": "Media Queries 4 evalúa rangos, comparaciones encadenadas y or también en matchMedia",
+      "ok": true,
+      "info": "{\"wide\":[\"rgb(255, 0, 0)\",\"rgba(0, 0, 0, 0)\",\"rgb(0, 0, 255)\",\".5\"],\"narrow\":[\"rgb(32, 33, 34)\",\"rgb(0, 128, 0)\",\"currentColor\",\"1\"],\"matchMedia\":[false,true,false]}"
     }
   ],
   "erroresPagina": []

@@ -48,7 +48,7 @@ no se reajusta el puntero de
 
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`
-(and/or/not/coma,
+(and/or/not/coma, comparaciones y rangos encadenados de Media Queries 4 para width/height/aspect-ratio/resolution,
 min/max-width/height, orientation); conserva reglas `@font-face`, `@keyframes` y `@property` dentro de grupos condicionales y recalcula su activación al cambiar viewport · ✅ @keyframes (from/to/%, múltiples
 selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
 🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; falta la gramática completa de URL/condiciones y el alcance de capas para reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property (registro, sintaxis tipada estándar común, herencia y valor inicial computacionalmente independiente; falta toda la gramática de CSS Properties and Values) · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
