@@ -12,6 +12,8 @@ try {
       'color-mix(in srgb, red 25%, blue 75%)',
       'color-mix(in srgb-linear, red, blue)',
       'color-mix(in display-p3, red 33%, blue 67%)',
+      'color-mix(in display-p3, color(display-p3 1 0 0), color(display-p3 0 1 0))',
+      'color-mix(in oklab, color(display-p3 1 0 0), color(display-p3 0 1 0))',
       'color-mix(in a98-rgb, #f398c1, #2a7744)',
       'color-mix(in prophoto-rgb, #f398c1, #2a7744)',
       'color-mix(in rec2020, #f398c1, #2a7744)',

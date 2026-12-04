@@ -292,7 +292,12 @@ export function parseCalcExpression(src: string): CalcNode | null {
 // ---------------------------------------------------------------------------
 // Colores
 // ---------------------------------------------------------------------------
-export interface Color { r: number; g: number; b: number; a: number; kind?: 'currentColor' | 'system' }
+export interface Color {
+  r: number; g: number; b: number; a: number;
+  /** Unclipped CSS Color 4 coordinates retained until the final sRGB paint. */
+  xyzD65?: [number, number, number];
+  kind?: 'currentColor' | 'system';
+}
 
 const NAMED_COLORS: Record<string, string> = {
   black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff',
@@ -407,7 +412,7 @@ function parseColorUncached(raw: string): Color | null {
       if (v.endsWith('grad')) return n * 0.9;
       return n;
     };
-    let rgb: [number, number, number] | null = null;
+    let xyz: [number, number, number] | null = null;
     if (kind === 'oklab' || kind === 'oklch') {
       const L = number(components[0], 1);
       let a: number, b: number;
@@ -423,11 +428,12 @@ function parseColorUncached(raw: string): Color | null {
       const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
       const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
       const q = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
-      rgb = linearRgbToSrgb(
+      const linearSrgb: [number, number, number] = [
         4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q,
         -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q,
         -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * q,
-      );
+      ];
+      xyz = srgbLinearToXyzD65(...linearSrgb);
     } else {
       const L = number(components[0], 100);
       let a: number, b: number;
@@ -439,9 +445,9 @@ function parseColorUncached(raw: string): Color | null {
         a = C * Math.cos(H); b = C * Math.sin(H);
       }
       if (![L, a, b].every(Number.isFinite)) return null;
-      rgb = labD50ToSrgb(L, a, b);
+      xyz = xyzD50ToD65(...labToXyzD50(L, a, b));
     }
-    return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
+    return xyz ? xyzD65ToColor(...xyz, alpha) : null;
   }
   return null;
 }
@@ -555,14 +561,15 @@ function xyzD65ToColor(x: number, y: number, z: number, alpha: number): Color {
     -0.9692436363 * x + 1.8759675015 * y + 0.0415550574 * z,
     0.0556300797 * x - 0.2039769589 * y + 1.0569715142 * z,
   );
-  return { r, g, b, a: clamp01(alpha) };
+  return { r, g, b, a: clamp01(alpha), xyzD65: [x, y, z] };
 }
 
 /** Convierte un color sRGB a los canales del espacio CSS usado por color-mix(). */
 function colorToMixSpace(color: Color, space: string): [number, number, number] {
-  const encoded: [number, number, number] = [color.r / 255, color.g / 255, color.b / 255];
-  const linear: [number, number, number] = encoded.map(decodeSrgb) as [number, number, number];
-  const xyz = srgbLinearToXyzD65(...linear);
+  const clippedEncoded: [number, number, number] = [color.r / 255, color.g / 255, color.b / 255];
+  const xyz = color.xyzD65 ?? srgbLinearToXyzD65(...clippedEncoded.map(decodeSrgb) as [number, number, number]);
+  const linear = xyzD65ToLinearSrgb(...xyz);
+  const encoded = linear.map(encodeSrgb) as [number, number, number];
   switch (space) {
     case 'srgb': return encoded;
     case 'srgb-linear': return linear;
@@ -595,8 +602,8 @@ function colorToMixSpace(color: Color, space: string): [number, number, number] 
 function colorFromMixSpace(channels: [number, number, number], space: string, alpha: number): Color {
   const [c1, c2, c3] = channels;
   switch (space) {
-    case 'srgb': return { r: clamp255(c1 * 255), g: clamp255(c2 * 255), b: clamp255(c3 * 255), a: clamp01(alpha) };
-    case 'srgb-linear': return colorFromLinearSrgb(c1, c2, c3, alpha);
+    case 'srgb': return colorFromSrgbEncoded(c1, c2, c3, alpha);
+    case 'srgb-linear': return xyzD65ToColor(...srgbLinearToXyzD65(c1, c2, c3), alpha);
     case 'display-p3': return xyzD65ToColor(...displayP3ToXyzD65(...channels.map(decodeSrgb) as [number, number, number]), alpha);
     case 'a98-rgb': return xyzD65ToColor(...a98ToXyzD65(...channels.map(decodeA98) as [number, number, number]), alpha);
     case 'prophoto-rgb': return xyzD65ToColor(...xyzD50ToD65(...prophotoToXyzD50(...channels.map(decodeProphoto) as [number, number, number])), alpha);
@@ -609,17 +616,15 @@ function colorFromMixSpace(channels: [number, number, number], space: string, al
       return xyzD65ToColor(...xyzD50ToD65(...labToXyzD50(c1, c2 * Math.cos(hue), c2 * Math.sin(hue))), alpha);
     }
     case 'oklab': {
-      const [r, g, b] = oklabToSrgb(c1, c2, c3);
-      return { r, g, b, a: clamp01(alpha) };
+      return xyzD65ToColor(...oklabToXyzD65(c1, c2, c3), alpha);
     }
     case 'oklch': {
       const hue = c3 * Math.PI / 180;
-      const [r, g, b] = oklabToSrgb(c1, c2 * Math.cos(hue), c2 * Math.sin(hue));
-      return { r, g, b, a: clamp01(alpha) };
+      return xyzD65ToColor(...oklabToXyzD65(c1, c2 * Math.cos(hue), c2 * Math.sin(hue)), alpha);
     }
     case 'hsl': {
       const [r, g, b] = hslToRgb(c1, c2, c3);
-      return { r, g, b, a: clamp01(alpha) };
+      return colorFromSrgbEncoded(r / 255, g / 255, b / 255, alpha);
     }
     case 'hwb': {
       const whiteness = clamp01(c2), blackness = clamp01(c3);
@@ -632,7 +637,7 @@ function colorFromMixSpace(channels: [number, number, number], space: string, al
         const scale = 1 - whiteness - blackness;
         rgb = base.map(value => (value * scale + whiteness) * 255) as [number, number, number];
       }
-      return { r: clamp255(rgb[0]), g: clamp255(rgb[1]), b: clamp255(rgb[2]), a: clamp01(alpha) };
+      return colorFromSrgbEncoded(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, alpha);
     }
     default: return { r: clamp255(c1 * 255), g: clamp255(c2 * 255), b: clamp255(c3 * 255), a: clamp01(alpha) };
   }
@@ -709,6 +714,28 @@ function srgbLinearToXyzD65(r: number, g: number, b: number): [number, number, n
     0.2126390059 * r + 0.7151686788 * g + 0.0721923154 * b,
     0.0193308187 * r + 0.1191947798 * g + 0.9505321522 * b,
   ];
+}
+
+function xyzD65ToLinearSrgb(x: number, y: number, z: number): [number, number, number] {
+  return [3.2409699419 * x - 1.5373831776 * y - 0.4986107603 * z,
+    -0.9692436363 * x + 1.8759675015 * y + 0.0415550574 * z,
+    0.0556300797 * x - 0.2039769589 * y + 1.0569715142 * z];
+}
+
+function oklabToXyzD65(L: number, a: number, b: number): [number, number, number] {
+  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+  const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+  const s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
+  const [r, g, blue] = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+  return srgbLinearToXyzD65(r, g, blue);
+}
+
+function colorFromSrgbEncoded(r: number, g: number, b: number, alpha: number): Color {
+  return xyzD65ToColor(...srgbLinearToXyzD65(decodeSrgb(r), decodeSrgb(g), decodeSrgb(b)), alpha);
 }
 
 function xyzD65ToD50(x: number, y: number, z: number): [number, number, number] {
@@ -811,7 +838,9 @@ function linearToSrgb(v: number): number {
 }
 
 function srgbToOklab(color: Color): [number, number, number] {
-  const R = srgbToLinear(color.r / 255), G = srgbToLinear(color.g / 255), B = srgbToLinear(color.b / 255);
+  const [R, G, B] = color.xyzD65
+    ? xyzD65ToLinearSrgb(...color.xyzD65)
+    : [srgbToLinear(color.r / 255), srgbToLinear(color.g / 255), srgbToLinear(color.b / 255)];
   const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
   const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
   const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
