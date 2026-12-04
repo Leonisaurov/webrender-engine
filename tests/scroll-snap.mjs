@@ -1,0 +1,93 @@
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  await page.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const actual = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const scroller = d.createElement('div');
+    scroller.id = 'snap-scroller';
+    scroller.className = 'snap-scroller';
+    const content = d.createElement('div');
+    content.className = 'snap-content';
+    const items = [];
+    for (let i = 0; i < 4; i++) {
+      const item = d.createElement('section');
+      item.className = `snap-item${i === 1 || i === 2 ? ' snap-stop-always' : ''}`;
+      item.id = `snap-item-${i}`;
+      const child = d.createElement('span');
+      child.className = 'snap-child';
+      item.appendChild(child);
+      content.appendChild(item);
+      items.push({ item, child });
+    }
+    scroller.appendChild(content);
+    d.body.appendChild(scroller);
+    const sheet = window.__auroraParseCSS(`
+      .snap-scroller {
+        width: 120px; height: 100px; overflow: auto;
+        scroll-snap-type: y mandatory; scroll-padding-top: 10px;
+      }
+      .snap-content { width: 120px; height: 400px; }
+      .snap-item {
+        width: 120px; height: 100px; scroll-snap-align: start;
+        scroll-margin-top: 5px; container-name: snap; container-type: scroll-state;
+      }
+      .snap-stop-always { scroll-snap-stop: always; }
+      .snap-child { color: red; background-color: red; }
+      @container snap scroll-state(snapped: y) {
+        .snap-child { color: green; }
+      }
+      @container snap scroll-state(snapped: none) {
+        .snap-child { background-color: blue; }
+      }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    engine.flushLayout();
+    // Pass two snap areas; `scroll-snap-stop: always` selects the first one crossed.
+    engine.scriptRuntime.evalScript(`document.getElementById('snap-scroller').scrollTop = 250`);
+    engine.flushLayout();
+    const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('scroll-snap-type', 'y mandatory'),
+      CSS.supports('scroll-snap-type', 'both proximity'),
+      CSS.supports('scroll-snap-type', 'diagonal'),
+      CSS.supports('scroll-snap-align', 'start center'),
+      CSS.supports('scroll-snap-align', 'none center'),
+      CSS.supports('scroll-snap-stop', 'always'),
+      CSS.supports('scroll-padding', '10px 20%'),
+      CSS.supports('scroll-padding', '-1px'),
+      CSS.supports('scroll-margin', '-3px'),
+      CSS.supports('scroll-margin', '10%'),
+      CSS.supports('scroll-padding-block', '10px 20%'),
+      CSS.supports('scroll-margin-inline', '-3px 4px'),
+      CSS.supports('scroll-margin', 'calc(1px + 2%)')
+    ])`);
+    const styles = items.map(({ child }) => [child._computedStyle.get('color'), child._computedStyle.get('background-color')]);
+    const result = {
+      supports,
+      scrollTop: engine.scriptRuntime.evalScript(`document.getElementById('snap-scroller').scrollTop`),
+      snappedAxes: [...((items[1].item)._snappedAxes ?? [])],
+      styles,
+    };
+    engine.styleSheets.pop();
+    scroller.remove();
+    engine.invalidate('style'); engine.flushLayout();
+    return result;
+  });
+
+  const ok = actual.supports === '[true,true,false,true,false,true,true,false,true,false,true,true,false]' &&
+    actual.scrollTop === 85 && JSON.stringify(actual.snappedAxes) === '["y"]' &&
+    actual.styles[1][0] === 'rgb(0, 128, 0)' && actual.styles[1][1] === 'rgb(255, 0, 0)' &&
+    actual.styles[2][1] === 'rgb(0, 0, 255)' && actual.styles[0][1] === 'rgb(0, 0, 255)';
+  console.log(`${ok ? 'PASS' : 'FAIL'} CSS Scroll Snap aligns programmatic scrolling and exposes snapped state`);
+  if (!ok) {
+    console.error(JSON.stringify(actual, null, 2));
+    process.exitCode = 1;
+  }
+} finally {
+  await browser.close();
+}

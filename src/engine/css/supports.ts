@@ -288,6 +288,26 @@ function isNonNegativeLengthOrPercentage(source: string): boolean {
   return parsed.type === 'calc' || parsed.type === 'number' && parsed.num === 0;
 }
 
+function acceptsScrollMarginValue(source: string): boolean {
+  const value = source.trim();
+  if (value === '0' || /^[+-]?0+(?:\.0+)?(?:px)?$/i.test(value)) return true;
+  if (value.includes('%')) return false;
+  const parsed = parseLengthValue(value);
+  if (!parsed || parsed.type === 'keyword' || parsed.type === 'percent' || parsed.type === 'number') return false;
+  if (parsed.type === 'calc') return true;
+  return /[a-z]/i.test(value);
+}
+
+function acceptsScrollPaddingValue(source: string): boolean {
+  const value = source.trim();
+  if (value.toLowerCase() === 'auto') return true;
+  const parsed = parseLengthValue(value);
+  if (!parsed || parsed.type === 'keyword') return false;
+  if (parsed.type === 'number') return parsed.num === 0;
+  if (parsed.type === 'length' || parsed.type === 'percent') return parsed.num >= 0;
+  return parsed.type === 'calc';
+}
+
 function acceptsFilter(value: string): boolean {
   if (value === 'none') return true;
   const functions = splitWhitespaceTopLevel(value);
@@ -423,6 +443,33 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'overflow-clip-margin': return acceptsOverflowClipMargin(value);
     case 'overscroll-behavior-x':
     case 'overscroll-behavior-y': return /^(auto|contain|none)$/.test(value);
+    case 'scroll-snap-type': {
+      const parts = splitWhitespaceTopLevel(value.toLowerCase());
+      if (parts[0] === 'none') return parts.length === 1;
+      return parts.length >= 1 && parts.length <= 2 &&
+        /^(x|y|block|inline|both)$/.test(parts[0]) &&
+        (parts.length === 1 || /^(mandatory|proximity)$/.test(parts[1]));
+    }
+    case 'scroll-snap-align': {
+      const parts = splitWhitespaceTopLevel(value.toLowerCase());
+      if (parts[0] === 'none') return parts.length === 1;
+      return parts.length >= 1 && parts.length <= 2 && parts.every(part => /^(start|end|center)$/.test(part));
+    }
+    case 'scroll-snap-stop': return /^(normal|always)$/.test(value);
+    case 'scroll-padding': case 'scroll-padding-block': case 'scroll-padding-inline':
+      return splitWhitespaceTopLevel(value).length >= 1 && splitWhitespaceTopLevel(value).length <= (property === 'scroll-padding' ? 4 : 2) &&
+        splitWhitespaceTopLevel(value).every(acceptsScrollPaddingValue);
+    case 'scroll-margin': case 'scroll-margin-block': case 'scroll-margin-inline':
+      return splitWhitespaceTopLevel(value).length >= 1 && splitWhitespaceTopLevel(value).length <= (property === 'scroll-margin' ? 4 : 2) &&
+        splitWhitespaceTopLevel(value).every(acceptsScrollMarginValue);
+    case 'scroll-padding-top': case 'scroll-padding-right': case 'scroll-padding-bottom': case 'scroll-padding-left':
+    case 'scroll-padding-block-start': case 'scroll-padding-block-end':
+    case 'scroll-padding-inline-start': case 'scroll-padding-inline-end':
+      return acceptsScrollPaddingValue(value);
+    case 'scroll-margin-top': case 'scroll-margin-right': case 'scroll-margin-bottom': case 'scroll-margin-left':
+    case 'scroll-margin-block-start': case 'scroll-margin-block-end':
+    case 'scroll-margin-inline-start': case 'scroll-margin-inline-end':
+      return acceptsScrollMarginValue(value);
     case 'scrollbar-width': return /^(auto|thin|none)$/.test(value);
     case 'scrollbar-color': {
       if (value === 'auto') return true;
@@ -621,7 +668,8 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (!supportedProperties.has(name) && !isShorthand(name)) return false;
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
-  if (name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
+  const scrollSnapValue = name.startsWith('scroll-snap-') || name.startsWith('scroll-padding') || name.startsWith('scroll-margin');
+  if (!scrollSnapValue && name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&

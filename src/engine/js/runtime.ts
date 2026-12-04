@@ -948,13 +948,7 @@ export class ScriptRuntime {
           return;
         }
         if (box?.scroll) {
-          const oldX = box.scroll.x, oldY = box.scroll.y;
-          box.scroll.y = Math.max(0, Math.min(v ? ctx.getNumber(v) : 0, box.scroll.contentH - box.contentH));
-          (node as any)._scrollY = box.scroll.y;
-          if (oldY !== box.scroll.y) {
-            this.engine.notifyScrollStateChanged(node, oldX, oldY, box.scroll.x, box.scroll.y);
-            this.engine.dispatchScrollEvent(node);
-          }
+          this.engine.setElementScroll(node, box.scroll.x, v ? ctx.getNumber(v) : 0);
         } else {
           (node as any)._scrollY = v ? ctx.getNumber(v) : 0;
         }
@@ -976,13 +970,7 @@ export class ScriptRuntime {
           return;
         }
         if (box?.scroll) {
-          const oldX = box.scroll.x, oldY = box.scroll.y;
-          box.scroll.x = Math.max(0, Math.min(v ? ctx.getNumber(v) : 0, box.scroll.contentW - box.contentW));
-          (node as any)._scrollX = box.scroll.x;
-          if (oldX !== box.scroll.x) {
-            this.engine.notifyScrollStateChanged(node, oldX, oldY, box.scroll.x, box.scroll.y);
-            this.engine.dispatchScrollEvent(node);
-          }
+          this.engine.setElementScroll(node, v ? ctx.getNumber(v) : 0, box.scroll.y);
         } else {
           (node as any)._scrollX = v ? ctx.getNumber(v) : 0;
         }

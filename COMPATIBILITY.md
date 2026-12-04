@@ -52,7 +52,7 @@ no se reajusta el puntero de
 min/max-width/height, orientation); conserva reglas `@font-face`, `@keyframes` y `@property` dentro de grupos condicionales y recalcula su activación al cambiar viewport · ✅ @keyframes (from/to/%, múltiples
 selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
 🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; falta la gramática completa de URL/condiciones y el alcance de capas para reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property: registro tipado, los tipos estándar, `+`/`#`, `calc()` y funciones matemáticas de longitud/número, herencia y valor inicial independiente; faltan formas avanzadas de la gramática de valores matemáticos y escapes CSS complejos · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
-🟡 @container: contenedores `size`/`inline-size`, consultas de tamaño, `style()` y `scroll-state()` para `scrollable`, `scrolled` y `stuck`; los cambios por scroll de entrada, `scrollTop`/`scrollLeft` y scroll raíz recalculan consultas. `snapped:none` refleja si no hay un eje marcado como snap target, pero aún no hay selección de snap targets; tampoco se pueden combinar estados con ejes de tamaño. Nombres, lógica `and`/`or`/`not`, tamaños de respaldo `contain-intrinsic-size` y unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` están implementados; las unidades recurren al viewport cuando no existe un contenedor elegible. El recálculo tras layout está limitado a cuatro pasadas. Faltan tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
+🟡 @container: contenedores `size`/`inline-size`, consultas de tamaño, `style()` y `scroll-state()` para `scrollable`, `scrolled`, `stuck` y `snapped`; los cambios por scroll de entrada, `scrollTop`/`scrollLeft`, snap targets y scroll raíz recalculan consultas. El motor selecciona destinos en los ejes activos de Scroll Snap; todavía no combina estados con consultas de tamaño. Nombres, lógica `and`/`or`/`not`, tamaños de respaldo `contain-intrinsic-size` y unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` están implementados; las unidades recurren al viewport cuando no existe un contenedor elegible. El recálculo tras layout está limitado a cuatro pasadas. Faltan tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
 
 🟡 @namespace: prefijos y namespace predeterminado por hoja, selectores de tipo/universal/atributo, reglas condicionales anidadas y APIs DOM `*NS`; los selectores explícitos con prefijo en `matches()`/`querySelector()` no tienen resolver y el parser HTML solo asigna namespaces de atributos extranjeros conocidos (`xml`, `xlink`, `xmlns`)
 
@@ -164,7 +164,14 @@ acepta longitudes no negativas y `border-box`/`padding-box`/`content-box`, y
 conserva radios elípticos por esquina; el escape de descendientes `fixed` y las
 combinaciones de recorte por eje siguen aproximados · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
-auto/contain/none para el encadenamiento · ✅ `scrollbar-width:auto/thin/none`
+auto/contain/none para el encadenamiento · 🟡 CSS Scroll Snap: `scroll-snap-type`,
+`scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
+físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory,
+alineación start/center/end y parada en el primer destino cruzado con `always`;
+funciona al desplazar contenedores o asignar `scrollTop`/`scrollLeft` y expone
+`scroll-state(snapped: ...)`. Falta el algoritmo completo de selección para áreas
+sobredimensionadas, re-snap tras cambios de layout, navegación smooth/fragmento y
+las diferencias detalladas de escritura vertical · ✅ `scrollbar-width:auto/thin/none`
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
 rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC

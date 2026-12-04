@@ -6,7 +6,7 @@ import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes'
 import { HTMLParser, serializeNode } from './html/parser';
 import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule } from './css/parser';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
-import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength } from './css/values';
+import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel } from './css/values';
 import { UA_CSS_NORMALIZED } from './css/uasheet';
 import { LayoutEngine, extractContent } from './layout/layout';
 import { createFlexLayout } from './layout/flexbox';
@@ -197,6 +197,12 @@ function scrollStateMatches(container: Element, descriptor: string, keyword: str
     if (value === 'x') return snappedAxes.has('x');
     if (value === 'y') return snappedAxes.has('y');
     if (value === 'both') return snappedAxes.has('x') && snappedAxes.has('y');
+    if (value === 'block' || value === 'inline') {
+      const sides = physicalScrollSides(value, style);
+      const includesX = sides.some(side => side === 'left' || side === 'right');
+      const includesY = sides.some(side => side === 'top' || side === 'bottom');
+      return includesX && snappedAxes.has('x') || includesY && snappedAxes.has('y');
+    }
     return false; // Scroll snapping does not yet choose and store snap targets.
   }
   return false;
@@ -1648,11 +1654,174 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Scroll
   // -----------------------------------------------------------------------
+  private resolveScrollSnapLength(style: ComputedStyle, raw: string, axis: 'x' | 'y', basis: number): number {
+    if (!raw || raw.trim().toLowerCase() === 'auto') return 0;
+    const parsed = parseLengthValue(raw);
+    if (!parsed) return 0;
+    return resolveLength(parsed, {
+      fontSize: style.fontSizePx,
+      rootFontSize: style.rootFontSizeRef ?? 16,
+      viewportW: this.viewport.width,
+      viewportH: this.viewport.height,
+      containerW: axis === 'x' ? basis : undefined,
+      containerH: axis === 'y' ? basis : undefined,
+    }, axis) ?? 0;
+  }
+
+  private updateSnapTarget(scroller: Box, axis: 'x' | 'y', target: Element | null): boolean {
+    const state = scroller.element as any;
+    const targets = state._snapTargets ?? (state._snapTargets = {});
+    const previous = targets[axis] as Element | null | undefined;
+    if (previous === target) return false;
+    if (previous) {
+      const axes = (previous as any)._snappedAxes as Set<'x' | 'y'> | undefined;
+      axes?.delete(axis);
+    }
+    targets[axis] = target;
+    if (target) {
+      const axes = (target as any)._snappedAxes as Set<'x' | 'y'> | undefined ?? new Set<'x' | 'y'>();
+      axes.add(axis);
+      (target as any)._snappedAxes = axes;
+    }
+    return true;
+  }
+
+  /** Resolve CSS Scroll Snap positions and update the active snap target per axis. */
+  private applyScrollSnap(
+    scroller: Box, oldX: number, oldY: number, wantedX: number, wantedY: number,
+  ): { x: number; y: number; stateChanged: boolean } {
+    const style = scroller.style;
+    const type = splitCssWhitespaceTopLevel(style.get('scroll-snap-type').trim().toLowerCase());
+    const axisValue = type[0] ?? 'none';
+    if (axisValue === 'none') {
+      const changedX = this.updateSnapTarget(scroller, 'x', null);
+      const changedY = this.updateSnapTarget(scroller, 'y', null);
+      return { x: wantedX, y: wantedY, stateChanged: changedX || changedY };
+    }
+    const root = scroller === this.rootBox;
+    const portX = root ? 0 : scroller.paddingBoxX;
+    const portY = root ? 0 : scroller.paddingBoxY;
+    const portW = root ? this.viewport.width : scroller.paddingBoxW;
+    const portH = root ? this.viewport.height : scroller.paddingBoxH;
+    const maxX = root ? Math.max(0, this.documentWidth - portW)
+      : Math.max(0, (scroller.scroll?.contentW ?? scroller.contentW) - scroller.contentW);
+    const maxY = root ? Math.max(0, this.documentHeight - portH)
+      : Math.max(0, (scroller.scroll?.contentH ?? scroller.contentH) - scroller.contentH);
+    const padding = {
+      left: this.resolveScrollSnapLength(style, style.get('scroll-padding-left'), 'x', portW),
+      right: this.resolveScrollSnapLength(style, style.get('scroll-padding-right'), 'x', portW),
+      top: this.resolveScrollSnapLength(style, style.get('scroll-padding-top'), 'y', portH),
+      bottom: this.resolveScrollSnapLength(style, style.get('scroll-padding-bottom'), 'y', portH),
+    };
+    const vertical = verticalWritingMode(style);
+    const blockAxis: 'x' | 'y' = vertical ? 'x' : 'y';
+    const inlineAxis: 'x' | 'y' = vertical ? 'y' : 'x';
+    const activeAxes = new Set<'x' | 'y'>();
+    if (axisValue === 'both') { activeAxes.add('x'); activeAxes.add('y'); }
+    else if (axisValue === 'x' || axisValue === 'y') activeAxes.add(axisValue);
+    else if (axisValue === 'block') activeAxes.add(blockAxis);
+    else if (axisValue === 'inline') activeAxes.add(inlineAxis);
+
+    const candidates: Box[] = [];
+    const walk = (parent: Box) => {
+      for (const child of parent.children) {
+        if (child.style.get('scroll-snap-align').trim().toLowerCase() !== 'none') candidates.push(child);
+        if (child !== scroller && child.scroll && (child.scroll.enabledX || child.scroll.enabledY)) continue;
+        walk(child);
+      }
+    };
+    walk(scroller);
+    if (root) {
+      for (const absolute of (this.rootBox as any)?._rootAbsoluteBoxes ?? []) {
+        if (absolute.positioned !== 'fixed') {
+          if (absolute.style.get('scroll-snap-align').trim().toLowerCase() !== 'none') candidates.push(absolute);
+          walk(absolute);
+        }
+      }
+    }
+
+    const findTarget = (axis: 'x' | 'y', current: number, old: number, portStart: number, portSize: number, startPadding: number, endPadding: number, max: number): { target: Element | null; offset: number } => {
+      const start = portStart + startPadding;
+      const end = portStart + portSize - endPadding;
+      const blockSide = physicalScrollSides('block-start', style)[0];
+      const blockAlignmentAxis: 'x' | 'y' = blockSide === 'left' || blockSide === 'right' ? 'x' : 'y';
+      const strictness = type[1] === 'mandatory' ? 'mandatory' : 'proximity';
+      const positions: Array<{ target: Element; offset: number; stop: boolean }> = [];
+      for (const candidate of candidates) {
+        const alignments = splitCssWhitespaceTopLevel(candidate.style.get('scroll-snap-align').trim().toLowerCase());
+        const blockAlign = alignments[0] ?? 'none';
+        const inlineAlign = alignments[1] ?? blockAlign;
+        const alignment = axis === blockAlignmentAxis ? blockAlign : inlineAlign;
+        if (!/^(start|end|center)$/.test(alignment)) continue;
+        const itemStart = axis === 'x' ? candidate.x : candidate.y;
+        const itemSize = axis === 'x' ? candidate.width : candidate.height;
+        const itemMarginStart = this.resolveScrollSnapLength(candidate.style,
+          candidate.style.get(`scroll-margin-${axis === 'x' ? 'left' : 'top'}`), axis, itemSize);
+        const itemMarginEnd = this.resolveScrollSnapLength(candidate.style,
+          candidate.style.get(`scroll-margin-${axis === 'x' ? 'right' : 'bottom'}`), axis, itemSize);
+        const areaStart = itemStart - itemMarginStart;
+        const areaEnd = itemStart + itemSize + itemMarginEnd;
+        let offset = alignment === 'start' ? areaStart - start
+          : alignment === 'end' ? areaEnd - end
+            : (areaStart + areaEnd - start - end) / 2;
+        offset = Math.max(0, Math.min(offset, max));
+        positions.push({ target: candidate.element, offset, stop: candidate.style.get('scroll-snap-stop') === 'always' });
+      }
+      if (!positions.length) return { target: null, offset: current };
+      const crossedStops = positions.filter(position => position.stop && (position.offset - old) * (current - old) > 0 &&
+        Math.abs(position.offset - old) <= Math.abs(current - old));
+      const selectionPool = crossedStops.length ? crossedStops : positions;
+      let nearest = selectionPool[0];
+      for (const candidate of selectionPool.slice(1)) {
+        const reference = crossedStops.length ? old : current;
+        if (Math.abs(candidate.offset - reference) < Math.abs(nearest.offset - reference)) nearest = candidate;
+      }
+      const proximityLimit = Math.min(portSize * 0.3, 100);
+      if (!crossedStops.length && strictness !== 'mandatory' && Math.abs(nearest.offset - current) > proximityLimit) {
+        return { target: null, offset: current };
+      }
+      return { target: nearest.target, offset: nearest.offset };
+    };
+
+    const currentX = activeAxes.has('x') ? Math.max(0, Math.min(wantedX, maxX)) : wantedX;
+    const currentY = activeAxes.has('y') ? Math.max(0, Math.min(wantedY, maxY)) : wantedY;
+    const snapX = activeAxes.has('x') ? findTarget('x', currentX, oldX, portX, portW, padding.left, padding.right, maxX)
+      : { target: null, offset: currentX };
+    const snapY = activeAxes.has('y') ? findTarget('y', currentY, oldY, portY, portH, padding.top, padding.bottom, maxY)
+      : { target: null, offset: currentY };
+    const changedX = this.updateSnapTarget(scroller, 'x', snapX.target);
+    const changedY = this.updateSnapTarget(scroller, 'y', snapY.target);
+    return {
+      x: snapX.offset, y: snapY.offset,
+      stateChanged: changedX || changedY,
+    };
+  }
+
+  setElementScroll(element: Element, x: number, y: number) {
+    const box = (element as any)._primaryBox as Box | undefined;
+    if (!box?.scroll) return;
+    const oldX = box.scroll.x, oldY = box.scroll.y;
+    const maxX = Math.max(0, box.scroll.contentW - box.contentW);
+    const maxY = Math.max(0, box.scroll.contentH - box.contentH);
+    const snap = this.applyScrollSnap(box, oldX, oldY,
+      Math.max(0, Math.min(x, maxX)), Math.max(0, Math.min(y, maxY)));
+    box.scroll.x = snap.x; box.scroll.y = snap.y;
+    (element as any)._scrollX = snap.x; (element as any)._scrollY = snap.y;
+    this.computeSticky();
+    this.notifyScrollStateChanged(element, oldX, oldY, snap.x, snap.y, false, snap.stateChanged);
+    if (oldX !== snap.x || oldY !== snap.y) this.dispatchScrollEvent(element);
+  }
+
   setRootScroll(x: number, y: number, opts?: { behavior?: string | 'smooth' }) {
     const maxY = Math.max(0, this.documentHeight - this.viewport.height);
     const maxX = Math.max(0, this.documentWidth - this.viewport.width);
-    const nx = Math.max(0, Math.min(x, maxX));
-    const ny = Math.max(0, Math.min(y, maxY));
+    const oldX = this.rootScroll.x, oldY = this.rootScroll.y;
+    const clampedX = Math.max(0, Math.min(x, maxX));
+    const clampedY = Math.max(0, Math.min(y, maxY));
+    const snap = this.rootBox
+      ? this.applyScrollSnap(this.rootBox, oldX, oldY, clampedX, clampedY)
+      : { x: clampedX, y: clampedY, stateChanged: false };
+    const nx = snap.x, ny = snap.y;
     if (opts?.behavior === 'smooth' && Math.abs(ny - this.rootScroll.y) > 2) {
       this.smoothScroll = {
         fromX: this.rootScroll.x, fromY: this.rootScroll.y,
@@ -1660,31 +1829,33 @@ export class RenderEngine {
         start: performance.now(), duration: 300,
       };
       this.ensureLoop();
+      this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, oldX, oldY, false, snap.stateChanged);
     } else {
-      const oldX = this.rootScroll.x, oldY = this.rootScroll.y;
       this.rootScroll.x = nx;
       this.rootScroll.y = ny;
       this.dirtyPaint = true;
       this.backdropRevision++;
-      this.dispatchScrollEvent(this.document?.documentElement ?? null);
+      if (oldX !== nx || oldY !== ny) this.dispatchScrollEvent(this.document?.documentElement ?? null);
       // Los manejadores de scroll pueden alterar estilos o el layout. Calcular
       // sticky después del evento evita conservar offsets basados en cajas ya
       // obsoletas antes del siguiente paint.
       this.computeSticky();
-      this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, nx, ny, false);
+      this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, nx, ny, false, snap.stateChanged);
     }
   }
 
   /** Actualiza el estado observable por @container scroll-state() tras un scroll programático o de entrada. */
-  notifyScrollStateChanged(target: Element | null, oldX: number, oldY: number, newX: number, newY: number, updateSticky = true) {
-    if (!target || (oldX === newX && oldY === newY)) return;
+  notifyScrollStateChanged(target: Element | null, oldX: number, oldY: number, newX: number, newY: number, updateSticky = true, forceStateCheck = false) {
+    if (!target || oldX === newX && oldY === newY && !forceStateCheck) return;
     const dx = newX - oldX, dy = newY - oldY;
-    const direction: ScrollDirection = Math.abs(dy) >= Math.abs(dx)
-      ? (dy > 0 ? 'bottom' : 'top')
-      : (dx > 0 ? 'right' : 'left');
-    const isRoot = target === this.document?.documentElement || target === this.document?.body;
-    if (isRoot) this.rootLastScrollDirection = direction;
-    else (target as any)._lastScrollDirection = direction;
+    if (dx !== 0 || dy !== 0) {
+      const direction: ScrollDirection = Math.abs(dy) >= Math.abs(dx)
+        ? (dy > 0 ? 'bottom' : 'top')
+        : (dx > 0 ? 'right' : 'left');
+      const isRoot = target === this.document?.documentElement || target === this.document?.body;
+      if (isRoot) this.rootLastScrollDirection = direction;
+      else (target as any)._lastScrollDirection = direction;
+    }
     if (updateSticky) this.computeSticky();
     if (this.hasScrollStateContainerQueries()) {
       const signature = this.containerQuerySignature();
@@ -1697,7 +1868,7 @@ export class RenderEngine {
     let remainingX = dx;
     let remainingY = dy;
     let nestedScrollChanged = false;
-    const changedScrollStates: Array<{ element: Element; oldX: number; oldY: number; newX: number; newY: number }> = [];
+    const changedScrollStates: Array<{ element: Element; oldX: number; oldY: number; newX: number; newY: number; force: boolean }> = [];
     const chain = this.input?.findScrollableChainAt(clientX, clientY) ?? [];
     for (const scrollable of chain) {
       const s = scrollable.scroll;
@@ -1705,31 +1876,37 @@ export class RenderEngine {
       const maxY = Math.max(0, s.contentH - scrollable.contentH);
       const maxX = Math.max(0, s.contentW - scrollable.contentW);
       const oldY = s.y, oldX = s.x;
-      s.y = Math.max(0, Math.min(s.y + remainingY, maxY));
-      s.x = Math.max(0, Math.min(s.x + remainingX, maxX));
+      const wantedY = Math.max(0, Math.min(s.y + remainingY, maxY));
+      const wantedX = Math.max(0, Math.min(s.x + remainingX, maxX));
+      const snap = this.applyScrollSnap(scrollable, oldX, oldY, wantedX, wantedY);
+      s.y = snap.y;
+      s.x = snap.x;
       remainingX -= s.x - oldX;
       remainingY -= s.y - oldY;
       (scrollable.element as any)._scrollY = s.y;
       (scrollable.element as any)._scrollX = s.x;
-      if (oldY !== s.y || oldX !== s.x) {
+      if (oldY !== s.y || oldX !== s.x || snap.stateChanged) {
         nestedScrollChanged = true;
-        changedScrollStates.push({ element: scrollable.element, oldX, oldY, newX: s.x, newY: s.y });
-        this.dirtyPaint = true;
-        this.backdropRevision++;
-        this.dispatchScrollEvent(scrollable.element);
+        changedScrollStates.push({ element: scrollable.element, oldX, oldY, newX: s.x, newY: s.y, force: snap.stateChanged });
+        if (oldY !== s.y || oldX !== s.x) {
+          this.dirtyPaint = true;
+          this.backdropRevision++;
+          this.dispatchScrollEvent(scrollable.element);
+        }
       }
       if (Math.abs(remainingX) > 0.01 && scrollable.style.get('overscroll-behavior-x') !== 'auto') remainingX = 0;
       if (Math.abs(remainingY) > 0.01 && scrollable.style.get('overscroll-behavior-y') !== 'auto') remainingY = 0;
       if (Math.abs(remainingX) <= 0.01 && Math.abs(remainingY) <= 0.01) break;
     }
-    if (Math.abs(remainingX) > 0.01 || Math.abs(remainingY) > 0.01) {
-      this.setRootScroll(this.rootScroll.x + remainingX, this.rootScroll.y + remainingY);
-    } else if (nestedScrollChanged) {
+    if (nestedScrollChanged) {
       this.computeSticky();
       for (const changed of changedScrollStates) {
-        this.notifyScrollStateChanged(changed.element, changed.oldX, changed.oldY, changed.newX, changed.newY, false);
+        this.notifyScrollStateChanged(changed.element, changed.oldX, changed.oldY, changed.newX, changed.newY, false, changed.force);
       }
       if (!this.hasScrollStateContainerQueries()) this.requestPaint();
+    }
+    if (Math.abs(remainingX) > 0.01 || Math.abs(remainingY) > 0.01) {
+      this.setRootScroll(this.rootScroll.x + remainingX, this.rootScroll.y + remainingY);
     }
   }
 

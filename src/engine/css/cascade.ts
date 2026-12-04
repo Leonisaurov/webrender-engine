@@ -94,6 +94,13 @@ export const INITIAL_VALUES: Record<string, string> = {
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
   'overflow-x': 'visible', 'overflow-y': 'visible',
   'overscroll-behavior-x': 'auto', 'overscroll-behavior-y': 'auto',
+  'scroll-snap-type': 'none', 'scroll-snap-align': 'none', 'scroll-snap-stop': 'normal',
+  'scroll-padding-top': 'auto', 'scroll-padding-right': 'auto', 'scroll-padding-bottom': 'auto', 'scroll-padding-left': 'auto',
+  'scroll-padding-block-start': 'auto', 'scroll-padding-block-end': 'auto',
+  'scroll-padding-inline-start': 'auto', 'scroll-padding-inline-end': 'auto',
+  'scroll-margin-top': '0px', 'scroll-margin-right': '0px', 'scroll-margin-bottom': '0px', 'scroll-margin-left': '0px',
+  'scroll-margin-block-start': '0px', 'scroll-margin-block-end': '0px',
+  'scroll-margin-inline-start': '0px', 'scroll-margin-inline-end': '0px',
   'scrollbar-width': 'auto', 'scrollbar-color': 'auto',
   'overflow-clip-margin': '0px',
   'justify-content': 'normal', 'align-items': 'normal', 'align-self': 'auto',
@@ -269,6 +276,21 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const parts = splitWhitespaceTopLevel(s);
       out.push(['overscroll-behavior-x', parts[0] ?? 'auto']);
       out.push(['overscroll-behavior-y', parts[1] ?? parts[0] ?? 'auto']);
+      break;
+    }
+    case 'scroll-padding': case 'scroll-margin': {
+      const sides = expandBoxValues(s);
+      for (const [index, side] of ['top', 'right', 'bottom', 'left'].entries()) out.push([`${prop}-${side}`, sides[index]]);
+      break;
+    }
+    case 'scroll-padding-block': case 'scroll-padding-inline':
+    case 'scroll-margin-block': case 'scroll-margin-inline': {
+      const parts = splitWhitespaceTopLevel(s);
+      const separator = prop.lastIndexOf('-');
+      const family = prop.slice(0, separator), axis = prop.slice(separator + 1);
+      const initial = family === 'scroll-padding' ? 'auto' : '0px';
+      out.push([`${family}-${axis}-start`, parts[0] ?? initial]);
+      out.push([`${family}-${axis}-end`, parts[1] ?? parts[0] ?? initial]);
       break;
     }
     case 'gap': {
@@ -708,6 +730,8 @@ function physicalPropertyForLogical(prop: string, flow: LogicalFlow): string | n
     const side = physicalSideForLogical(match[2], match[3], flow);
     return match[1] === 'inset' ? side : `${match[1]}-${side}`;
   }
+  match = prop.match(/^(scroll-(?:padding|margin))-(block|inline)-(start|end)$/);
+  if (match) return `${match[1]}-${physicalSideForLogical(match[2], match[3], flow)}`;
   match = prop.match(/^border-(block|inline)-(start|end)-(width|style|color)$/);
   if (match) return `border-${physicalSideForLogical(match[1], match[2], flow)}-${match[3]}`;
   match = prop.match(/^border-(start|end)-(start|end)-radius$/);
@@ -791,6 +815,12 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     'margin-inline': ['margin-inline-start', 'margin-inline-end'],
     'padding-block': ['padding-block-start', 'padding-block-end'],
     'padding-inline': ['padding-inline-start', 'padding-inline-end'],
+    'scroll-padding': ['scroll-padding-top', 'scroll-padding-right', 'scroll-padding-bottom', 'scroll-padding-left'],
+    'scroll-margin': ['scroll-margin-top', 'scroll-margin-right', 'scroll-margin-bottom', 'scroll-margin-left'],
+    'scroll-padding-block': ['scroll-padding-block-start', 'scroll-padding-block-end'],
+    'scroll-padding-inline': ['scroll-padding-inline-start', 'scroll-padding-inline-end'],
+    'scroll-margin-block': ['scroll-margin-block-start', 'scroll-margin-block-end'],
+    'scroll-margin-inline': ['scroll-margin-inline-start', 'scroll-margin-inline-end'],
     'inset-block': ['inset-block-start', 'inset-block-end'],
     'inset-inline': ['inset-inline-start', 'inset-inline-end'],
     container: ['container-name', 'container-type'],
@@ -2279,6 +2309,8 @@ export const SHORTHANDS = new Set([
   'border-inline-width', 'border-inline-style', 'border-inline-color',
   'border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end',
   'margin-block', 'margin-inline', 'padding-block', 'padding-inline',
+  'scroll-padding', 'scroll-margin', 'scroll-padding-block', 'scroll-padding-inline',
+  'scroll-margin-block', 'scroll-margin-inline',
   'inset-block', 'inset-inline', 'container',
   'contain-intrinsic-size', 'text-wrap', 'white-space',
 ]);
