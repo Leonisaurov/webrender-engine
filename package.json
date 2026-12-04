@@ -25,6 +25,7 @@
     "test:media-features": "node tests/media-features.mjs",
     "test:css-animations": "node tests/css-animation-lists.mjs",
     "test:css-color-mix": "node tests/css-color-mix.mjs",
+    "test:css-named-colors": "node tests/css-named-colors.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },

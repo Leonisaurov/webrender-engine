@@ -112,7 +112,7 @@ imágenes/SVG; Grid transfiere una altura definida al ancho automático y evita
 el stretch normal para items con ratio declarado; flex y casos intrínsecos
 complejos siguen parciales · ✅ Colores hex3/hex6/hex8,
 rgb/rgba (clásica y moderna con /), hsl/hsla, named (~130), transparent,
-currentColor, oklab y oklch · 🟡 `color()` (`srgb`, `srgb-linear`, `display-p3`,
+currentColor, los 148 nombres CSS, oklab y oklch · 🟡 `color()` (`srgb`, `srgb-linear`, `display-p3`,
 `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65`) conserva
 coordenadas XYZ sin recortar hasta el pintado en canvas sRGB · 🟡 color-mix() (`srgb`,
 `srgb-linear`, RGB amplios, XYZ, Lab/LCH, Oklab/Oklch, HSL y HWB; rutas de tono,

@@ -300,6 +300,7 @@ export interface Color {
 }
 
 const NAMED_COLORS: Record<string, string> = {
+  antiquewhite: '#faebd7',
   black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff',
   yellow: '#ffff00', orange: '#ffa500', purple: '#800080', gray: '#808080', grey: '#808080',
   silver: '#c0c0c0', maroon: '#800000', navy: '#000080', olive: '#808000', lime: '#00ff00',
@@ -326,7 +327,17 @@ const NAMED_COLORS: Record<string, string> = {
   mediumturquoise: '#48d1cc', darkturquoise: '#00ced1', cadetblue: '#5f9ea0', lightcyan: '#e0ffff',
   paleturquoise: '#afeeee', deepskyblue: '#00bfff', dodgerblue: '#1e90ff', cornflowerblue: '#6495ed',
   lightsteelblue: '#b0c4de', mediumpurple: '#9370db', blueviolet: '#8a2be2', darkviolet: '#9400d3',
-  darkorchid: '#9932cc', thistle: '#d8bfd8', plum2: '#dda0dd',
+  darkorchid: '#9932cc', thistle: '#d8bfd8',
+  darkblue: '#00008b', darkcyan: '#008b8b', darkmagenta: '#8b008b', darkolivegreen: '#556b2f',
+  darksalmon: '#e9967a', darkseagreen: '#8fbc8f', darkslateblue: '#483d8b', darkslategrey: '#2f4f4f',
+  dimgrey: '#696969', firebrick: '#b22222', gainsboro: '#dcdcdc', greenyellow: '#adff2f',
+  lavenderblush: '#fff0f5', lemonchiffon: '#fffacd', lightgoldenrodyellow: '#fafad2',
+  lightsalmon: '#ffa07a', lightseagreen: '#20b2aa', lightskyblue: '#87cefa',
+  lightslategray: '#778899', lightslategrey: '#778899', lightyellow: '#ffffe0',
+  mediumaquamarine: '#66cdaa', mediumblue: '#0000cd', mediumorchid: '#ba55d3',
+  mediumslateblue: '#7b68ee', mediumspringgreen: '#00fa9a', mediumvioletred: '#c71585',
+  mistyrose: '#ffe4e1', olivedrab: '#6b8e23', orangered: '#ff4500', palegoldenrod: '#eee8aa',
+  palevioletred: '#db7093', saddlebrown: '#8b4513', slateblue: '#6a5acd', slategrey: '#708090',
 };
 
 const colorParseCache = new Map<string, Color | null>();
