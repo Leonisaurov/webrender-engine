@@ -1343,13 +1343,14 @@ export class LayoutEngine {
       return true;
     };
     const columnX = (index: number) => contentX + index * (columnWidth + gap);
+    const avoidsColumnBreak = (value: string) => value === 'avoid' || value === 'avoid-column';
 
-    const moveInlineLines = (owner: Box) => {
+    const moveInlineLines = (owner: Box, avoidBreakBefore = false) => {
       const lineCount = Math.min(owner.lines.length, owner.lineInfos.length);
       if (lineCount === 0) return;
       const originalY = owner.y;
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
-      if (used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
+      if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
       const linesByColumn = Array<number>(used.length).fill(0);
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
         const info = owner.lineInfos[lineIndex];
@@ -1359,7 +1360,9 @@ export class LayoutEngine {
         const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
         const fits = used[column] + lineHeight <= targetHeight + 0.001;
         if (!fits && used[column] > 0) {
-          if (lineIndex > 0 && remaining < widows) {
+          if (lineIndex === 0 && avoidBreakBefore) {
+            // Honor an avoided break before this block even if its first line overfills.
+          } else if (lineIndex > 0 && remaining < widows) {
             // Keep the final widow lines together in the current fragmentainer.
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
             // Keep the minimum orphan lines together; this column may exceed its balance target.
@@ -1404,9 +1407,11 @@ export class LayoutEngine {
       recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     } else {
+      let avoidBreakAfterPrevious = false;
       for (const child of box.children) {
         const childStyle = child.style;
         const breakBefore = childStyle.get('break-before');
+        const avoidBreakAtBoundary = avoidsColumnBreak(breakBefore) || avoidBreakAfterPrevious;
         if ((breakBefore === 'column' || breakBefore === 'always') && used[column] > 0) nextColumn();
 
         if (childStyle.get('column-span') === 'all') {
@@ -1420,6 +1425,21 @@ export class LayoutEngine {
           column = 0;
           rowY = spanY + child.height + child.marginBottom;
           lastEnd = Math.max(lastEnd, rowY);
+          avoidBreakAfterPrevious = false;
+          continue;
+        }
+
+        const breakInside = childStyle.get('break-inside');
+        if (avoidsColumnBreak(breakInside)) {
+          const outerHeight = child.marginTop + child.height + child.marginBottom;
+          if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
+          const targetY = rowY + used[column] + child.marginTop;
+          this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
+          used[column] += outerHeight;
+          lastEnd = Math.max(lastEnd, rowY + used[column]);
+          const breakAfter = childStyle.get('break-after');
+          if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+          avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
           continue;
         }
 
@@ -1428,20 +1448,22 @@ export class LayoutEngine {
         // moveInlineLines, while blocks with nested block formatting contexts
         // keep the indivisible fallback below.
         if (child.lines.length > 0 && child.children.every(atomic => atomic.isAtomicInline)) {
-          moveInlineLines(child);
+          moveInlineLines(child, avoidBreakAtBoundary);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+          avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
           continue;
         }
 
         const outerHeight = child.marginTop + child.height + child.marginBottom;
-        if (used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
+        if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
         const targetY = rowY + used[column] + child.marginTop;
         this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
         used[column] += outerHeight;
         lastEnd = Math.max(lastEnd, rowY + used[column]);
         const breakAfter = childStyle.get('break-after');
         if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+        avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
       }
       const rowHeight = maxUsed();
       recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);

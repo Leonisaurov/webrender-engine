@@ -18,6 +18,7 @@
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
     "test:scroll-behavior": "node tests/scroll-behavior.mjs",
+    "test:multicol-breaks": "node tests/multicol-breaks.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },

@@ -186,8 +186,9 @@ rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
 aún son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
 `columns`, gap, `column-fill`, reglas, `column-span`, cortes forzados y
-fragmentación de líneas de párrafo; con altura fija el contenido puede continuar
-en columnas de desbordamiento. Los bloques anidados, floats, `break-inside`,
+fragmentación de líneas de párrafo; respeta `break-inside:avoid(-column)` y los
+cortes evitados en límites entre bloques; con altura fija el contenido puede
+continuar en columnas de desbordamiento. Los bloques anidados complejos, floats,
 balanceo completo y fragmentación de reglas siguen parciales ·
 🟡 `writing-mode`/`text-orientation`: flujo de texto inline en horizontal,
 vertical y sideways, con columnas verticales y giro básico de glifos; el mapeo de
