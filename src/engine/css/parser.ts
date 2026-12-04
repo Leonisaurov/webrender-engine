@@ -35,6 +35,7 @@ export interface ScopeCondition {
 
 export interface KeyframesRule {
   name: string;
+  media: MediaCondition | null;
   /** offset (0-1) → declaraciones */
   frames: Array<{ offset: number; declarations: Declaration[] }>;
 }
@@ -46,6 +47,8 @@ export interface FontFaceRule {
   style: string;
   display: string;
   sourceUrl?: string;   // URL resuelta
+  sourceBaseUrl?: string | null; // hoja que contiene el @font-face
+  media: MediaCondition | null;
 }
 
 export interface PropertyRule {
@@ -54,6 +57,15 @@ export interface PropertyRule {
   syntax: string;
   inherits: boolean;
   initialValue: string | null;
+  media: MediaCondition | null;
+}
+
+export interface ImportRule {
+  type: 'import';
+  url: string;
+  media: MediaCondition | null;
+  layerOrderIndex: number;
+  layerName: string | null;
 }
 
 export interface StyleRule {
@@ -75,7 +87,7 @@ export interface StyleRule {
   cascadeOrder?: number;
 }
 
-export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | { type: 'import'; url: string; media: MediaCondition | null };
+export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | ImportRule;
 
 export interface StyleSheet {
   rules: CssRule[];
@@ -101,9 +113,11 @@ export function parseStylesheet(
   currentLayer: string | null = null,
   currentContainer: ContainerCondition | null = null,
   currentScopes: ScopeCondition[] = [],
+  allowImports = true,
 ): StyleSheet {
   const rules: CssRule[] = [];
   let order = 0;
+  let importsAllowed = allowImports;
   const text = stripComments(cssText);
 
   function parseBlock(start: number): { content: string; end: number } {
@@ -214,7 +228,7 @@ export function parseStylesheet(
       for (const off of offsets) frames.push({ offset: off, declarations: decls });
       i = end;
     }
-    return { name, frames };
+    return { name, frames, media: null };
   }
 
   function parseBlockAt(text: string, open: number): { content: string; end: number } {
@@ -244,7 +258,7 @@ export function parseStylesheet(
       }
     }
     if (!family || !src) return null;
-    const ff: FontFaceRule = { family, src, weight, style, display };
+    const ff: FontFaceRule = { family, src, weight, style, display, sourceBaseUrl: url, media: null };
     const urlMatch = src.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/);
     if (urlMatch) ff.sourceUrl = urlMatch[1];
     return ff;
@@ -260,7 +274,7 @@ export function parseStylesheet(
     if (!syntax || (syntax !== '*' && !/^<[-\w]+>(?:\s*(?:[+#?])?\s*(?:\|\s*<[-\w]+>(?:\s*[+#?])?)*)?$/.test(syntax))) return null;
     const initialValue = values.get('initial-value') ?? null;
     if (syntax !== '*' && initialValue === null) return null;
-    return { type: 'property', name, syntax, inherits: rawInherits === 'true', initialValue };
+    return { type: 'property', name, syntax, inherits: rawInherits === 'true', initialValue, media: null };
   }
 
   function registerLayer(name: string): string {
@@ -282,6 +296,51 @@ export function parseStylesheet(
     }
   }
 
+  function parseImportRule(statement: string): ImportRule | null {
+    const tail = statement.replace(/^@import\s+/i, '').trim();
+    const urlFunction = tail.match(/^url\(\s*(?:(["'])([\s\S]*?)\1|([^)]*))\s*\)\s*([\s\S]*)$/i);
+    const stringToken = urlFunction ? null : tail.match(/^(["'])([\s\S]*?)\1\s*([\s\S]*)$/);
+    const rawUrl = urlFunction ? (urlFunction[2] ?? urlFunction[3] ?? '').trim() : stringToken?.[2];
+    if (!rawUrl) return null;
+    let mediaText = (urlFunction ? urlFunction[4] : stringToken?.[3])?.trim() ?? '';
+    let layerName: string | null = null;
+    const layer = mediaText.match(/^layer(?:\s*\(([^)]*)\))?(?:\s+|$)/i);
+    if (layer) {
+      if (layer[1] === undefined) {
+        layerName = `__anonymous_import_${anonymousLayerSequence++}`;
+      } else {
+        const name = layer[1].trim();
+        if (!/^[-_a-zA-Z][\w-]*(?:\.[-_a-zA-Z][\w-]*)*$/.test(name)) return null;
+        layerName = name;
+      }
+      mediaText = mediaText.slice(layer[0].length).trim();
+    }
+    if (/^supports\s*\(/i.test(mediaText)) {
+      const open = mediaText.indexOf('(');
+      let depth = 0, quote = '', close = -1;
+      for (let index = open; index < mediaText.length; index++) {
+        const character = mediaText[index];
+        if (character === '\\') { index++; continue; }
+        if (quote) { if (character === quote) quote = ''; continue; }
+        if (character === '"' || character === "'") { quote = character; continue; }
+        if (character === '(') depth++;
+        else if (character === ')' && --depth === 0) { close = index; break; }
+      }
+      const condition = mediaText.slice(open + 1, close).trim();
+      const supportsInput = /^(?:not\s|\(|selector\s*\()/i.test(condition)
+        ? condition : `(${condition})`;
+      if (close < 0 || !supportsCondition(supportsInput)) return null;
+      mediaText = mediaText.slice(close + 1).trim();
+    }
+    if (/^(?:layer(?:\s*\(|\s|$)|supports\s*\()/i.test(mediaText)) return null;
+    return {
+      type: 'import', url: rawUrl,
+      media: mediaText ? parseMediaCondition(mediaText) : null,
+      layerOrderIndex: state.layerOrder.length,
+      layerName,
+    };
+  }
+
   let i = 0;
   while (i < text.length) {
     // Buscar '{' o ';'
@@ -292,7 +351,14 @@ export function parseStylesheet(
       if (text[j] === '}') { break; } // brace sin apertura: error, saltar
     }
     if (semi >= 0 && (open < 0 || semi < open)) {
-      registerLayerStatement(text.slice(i, semi).trim());
+      const statement = text.slice(i, semi).trim();
+      registerLayerStatement(statement);
+      if (/^@import\s/i.test(statement) && importsAllowed) {
+        const imported = parseImportRule(statement);
+        if (imported) rules.push(imported);
+      } else if (!/^@(?:charset\b|layer\b)/i.test(statement)) {
+        importsAllowed = false;
+      }
       i = semi + 1;
       continue;
     }
@@ -300,6 +366,7 @@ export function parseStylesheet(
     const prelude = text.slice(i, open).trim();
     const { content, end } = parseBlock(open);
     i = end;
+    importsAllowed = false;
 
     if (prelude.startsWith('@')) {
       // CSS admite ambas formas: `@media (min-width:640px)` y
@@ -313,15 +380,14 @@ export function parseStylesheet(
         // Recursivo: parsear el bloque interno como hoja con condición de medio.
         // IMPORTANTE: renumerar el orden para que las reglas de @media conserven
         // su posición relativa dentro del documento (cascada correcta).
-        const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes);
+        const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false);
         const media = parseMediaCondition(atArgs);
         for (const r of inner.rules) {
-          if ((r as StyleRule).selectorText !== undefined) {
-            const rule = r as StyleRule;
-            rule.media = rule.media ? { kind: 'and', of: [media, rule.media] } : media;
-            (r as StyleRule).order = order++;
-            rules.push(r);
+          if ('media' in r) {
+            r.media = r.media ? { kind: 'and', of: [media, r.media] } : media;
           }
+          if ('selectorText' in r) r.order = order++;
+          rules.push(r);
         }
       } else if (atName === 'keyframes' || atName === '-webkit-keyframes') {
         const name = atArgs.trim();
@@ -332,14 +398,9 @@ export function parseStylesheet(
       } else if (atName === 'property') {
         const registration = parsePropertyRule(atArgs, content);
         if (registration) rules.push(registration);
-      } else if (atName === 'import') {
-        const urlMatch = content.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)|['"]([^'"]+)['"]/);
-        if (urlMatch) {
-          rules.push({ type: 'import', url: urlMatch[1] ?? urlMatch[2], media: null });
-        }
       } else if (atName === 'supports') {
         if (supportsCondition(atArgs)) {
-          for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes).rules) {
+          for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false).rules) {
             if ('selectorText' in rule) rule.order = order++;
             rules.push(rule);
           }
@@ -347,7 +408,7 @@ export function parseStylesheet(
       } else if (atName === 'layer') {
         const name = atArgs || `__anonymous_${anonymousLayerSequence++}`;
         const layer = registerLayer(name);
-        for (const rule of parseStylesheet(content, url, state, layer, currentContainer, currentScopes).rules) {
+        for (const rule of parseStylesheet(content, url, state, layer, currentContainer, currentScopes, false).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -364,7 +425,7 @@ export function parseStylesheet(
         const combined = currentContainer
           ? { kind: 'and' as const, of: [currentContainer, condition] }
           : condition;
-        for (const rule of parseStylesheet(content, url, state, currentLayer, combined, currentScopes).rules) {
+        for (const rule of parseStylesheet(content, url, state, currentLayer, combined, currentScopes, false).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -372,7 +433,7 @@ export function parseStylesheet(
         const scope = parseScopePrelude(atArgs);
         if (!scope) continue;
         for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer,
-          [...currentScopes, scope]).rules) {
+          [...currentScopes, scope], false).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }

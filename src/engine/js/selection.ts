@@ -48,6 +48,9 @@ export const SELECTION_API_SOURCE = String.raw`(() => {
     ? String(node.data ?? '').length
     : (node?.childNodes ?? []).reduce((length, child) => length + textLength(child), 0);
   const textOffset = (root, container, offset) => {
+    if (root === doc && typeof globalThis.__auroraGetDocumentTextOffset === 'function') {
+      return globalThis.__auroraGetDocumentTextOffset(container, offset);
+    }
     let length = 0, result = null;
     const visit = node => {
       if (node === container) {

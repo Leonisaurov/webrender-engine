@@ -1407,7 +1407,10 @@ const check = (name, ok, info = '') => {
     const image = `data:image/svg+xml,${encodeURIComponent(svg)}`;
     const dpr = engine.dpr ?? 1;
     const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
-    engine.paint();
+    const underlay = engine.document.createElement('div');
+    underlay.style.cssText = 'position:fixed;left:20px;top:140px;width:100px;height:40px;z-index:2147483646;background:rgb(10,36,44)';
+    engine.document.body.appendChild(underlay);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     const baseline = pixel(100, 160);
     const luminance = engine.document.createElement('div');
     luminance.style.cssText = `position:fixed;left:20px;top:140px;width:100px;height:40px;z-index:2147483647;` +
@@ -1426,7 +1429,7 @@ const check = (name, ok, info = '') => {
       CSS.supports('mask-mode', 'lightness'), CSS.supports('mask-mode', 'alpha, luminance'),
       CSS.supports('mask-image', 'url(one.svg), url(two.svg)')
     ])`));
-    luminance.remove(); alpha.remove();
+    luminance.remove(); alpha.remove(); underlay.remove();
     engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     return { samples, baseline, supports };
   });
@@ -4954,6 +4957,104 @@ const check = (name, ok, info = '') => {
       JSON.stringify(result.inherited) === JSON.stringify(['condensed', 'small-caps', 'geometricPrecision']) &&
       JSON.stringify(result.reset) === JSON.stringify(['condensed', 'normal']),
     JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const importedCss = '@layer imported { .imported-only { color: rgb(255, 0, 0); background-color: rgb(0, 128, 0); } .layer-probe { color: rgb(0, 0, 255); } } @media (min-width: 800px) { @keyframes imported-motion { to { opacity: .75; } } }';
+    const importedUrl = `data:text/css,${encodeURIComponent(importedCss)}`;
+    const linkedCss = `@layer early; @import url("${importedUrl}") layer(theme) supports(display: grid) screen and (min-width: 800px); @layer early { .layer-probe { color: rgb(255, 0, 0); } } .imported-only { color: rgb(0, 0, 255); } .order-before { color: rgb(0, 128, 0); } .order-after { color: rgb(0, 128, 0); }`;
+    const linkedUrl = `data:text/css,${encodeURIComponent(linkedCss)}`;
+    const html = `<!doctype html><html><head>
+      <style>.order-before { color: rgb(255, 0, 0); } .order-after { color: rgb(255, 0, 0); }</style>
+      <link rel="stylesheet" href="${linkedUrl}">
+      <style>@import "wiki.css"; .order-after { color: rgb(255, 0, 0); }</style>
+      </head><body><div class="imported-only"></div><div class="layer-probe"></div><div class="order-before"></div><div class="order-after"></div></body></html>`;
+    await engine.loadDocument(html, `${location.origin}/target-sites/wiki.html`);
+    const read = selector => engine.document.querySelector(selector)?._computedStyle?.get('color') ?? '';
+    const unsupportedImportModifiers = window.__auroraParseCSS(
+      '@import "conditional.css" supports(display: bogus);',
+    ).rules.length;
+    const anonymousImportLayer = window.__auroraParseCSS('@import "anonymous.css" layer;')
+      .rules[0]?.layerName?.startsWith('__anonymous_import_') ?? false;
+    const misplacedImports = window.__auroraParseCSS(
+      '@media screen { @import "nested.css"; } @import "late.css";',
+    ).rules.length;
+    return {
+      imported: read('.imported-only'),
+      background: engine.document.querySelector('.imported-only')?._computedStyle?.get('background-color') ?? '',
+      layerOrderColor: read('.layer-probe'),
+      layerOrder: engine.styleSheets[1]?.layerOrder ?? [],
+      before: read('.order-before'),
+      after: read('.order-after'),
+      bodyColor: engine.document.body?._computedStyle?.get('color') ?? '',
+      sheetCount: engine.styleSheets.length,
+      importedKeyframe: engine.animationEngine.keyframesLookup.has('imported-motion'),
+      importRulesRemaining: engine.styleSheets.some(sheet => sheet.rules.some(rule => 'type' in rule && rule.type === 'import')),
+      unsupportedImportModifiers,
+      anonymousImportLayer,
+      misplacedImports,
+    };
+  });
+  check('@import anidado respeta la cascada de la hoja y el orden DOM entre link y style',
+    result.imported === 'rgb(0, 0, 255)' && result.background === 'rgb(0, 128, 0)' &&
+      result.layerOrderColor === 'rgb(0, 0, 255)' &&
+      JSON.stringify(result.layerOrder) === '["early","theme","theme.imported"]' &&
+      result.before === 'rgb(0, 128, 0)' && result.after === 'rgb(255, 0, 0)' &&
+      result.bodyColor === 'rgb(32, 33, 34)' && result.sheetCount === 3 &&
+      result.importedKeyframe && !result.importRulesRemaining && result.unsupportedImportModifiers === 0 &&
+      result.anonymousImportLayer && result.misplacedImports === 0,
+    JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const sheetUrl = `${location.origin}/styles/imported/theme.css`;
+    const sheet = window.__auroraParseCSS(`
+      @media (min-width: 1000px) {
+        @keyframes screen-motion { to { opacity: .5; } }
+        @font-face { font-family: "Conditional Probe"; src: url("fonts/probe.woff2"); }
+        @property --screen-length { syntax: "<length>"; inherits: false; initial-value: 1px; }
+      }
+      @media print {
+        @keyframes print-motion { to { opacity: .25; } }
+        @font-face { font-family: "Print Probe"; src: url("fonts/print.woff2"); }
+      }
+    `, sheetUrl);
+    const face = sheet.rules.find(rule => 'family' in rule);
+    const printFace = sheet.rules.find(rule => 'family' in rule && rule.family === 'Print Probe');
+    const property = sheet.rules.find(rule => 'type' in rule && rule.type === 'property');
+    const runtimeSheet = { ...sheet, rules: sheet.rules.filter(rule => !('family' in rule)) };
+    const originalWidth = engine.viewport.width;
+    engine.viewport.width = 1200;
+    engine.styleSheets.push(runtimeSheet);
+    engine.invalidate('style'); engine.computeAllStyles();
+    const screenKeyframe = engine.animationEngine.keyframesLookup.has('screen-motion');
+    const printKeyframe = engine.animationEngine.keyframesLookup.has('print-motion');
+    const screenProperty = engine.styleEngine.registeredProperties.has('--screen-length');
+    engine.viewport.width = 500;
+    engine.invalidate('style'); engine.computeAllStyles();
+    const narrowKeyframe = engine.animationEngine.keyframesLookup.has('screen-motion');
+    const narrowProperty = engine.styleEngine.registeredProperties.has('--screen-length');
+    engine.viewport.width = originalWidth;
+    engine.styleSheets.pop(); engine.invalidate('style'); engine.computeAllStyles();
+    return {
+      ruleTypes: sheet.rules.map(rule => 'family' in rule ? 'font-face' : 'frames' in rule ? 'keyframes' : rule.type),
+      faceMedia: face?.media?.kind,
+      printFaceMedia: printFace?.media?.kind,
+      fontBase: face?.sourceBaseUrl,
+      propertyMedia: property?.media?.kind,
+      screenKeyframe, printKeyframe, screenProperty, narrowKeyframe, narrowProperty,
+    };
+  });
+  check('@media conserva y activa font-face, keyframes y property con su condición y base CSS',
+    JSON.stringify(result.ruleTypes) === '["keyframes","font-face","property","keyframes","font-face"]' &&
+      result.faceMedia === 'feature' && result.printFaceMedia === 'mediaType' &&
+      typeof result.fontBase === 'string' && result.fontBase.endsWith('/styles/imported/theme.css') && result.propertyMedia === 'feature' &&
+      result.screenKeyframe && !result.printKeyframe && result.screenProperty &&
+      !result.narrowKeyframe && !result.narrowProperty, JSON.stringify(result));
 }
 
 // --- Resumen --------------------------------------------------------------

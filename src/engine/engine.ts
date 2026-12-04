@@ -286,6 +286,8 @@ export class RenderEngine {
   private styleVersion = 0;
   private backdropRevision = 0;
   private fullCascade = true; // invalidate('style') fuerza recascada completa
+  private activeFontFaceSignature: string | null = null;
+  private fontFaceLoad: Promise<void> = Promise.resolve();
   /** >0 durante mutaciones multi-op (textContent/innerHTML): suprime
    * invalidaciones intermedias; una única al final. */
   invalidateGuard = 0;
@@ -435,6 +437,88 @@ export class RenderEngine {
     }
   }
 
+  private async expandStylesheetImports(
+    sheet: StyleSheet, importStack: Set<string>, depth = 0,
+  ): Promise<void> {
+    if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return;
+    if (depth >= 16) {
+      sheet.rules.splice(0, sheet.rules.length,
+        ...sheet.rules.filter(rule => !('type' in rule) || rule.type !== 'import'));
+      return;
+    }
+    const pieces = await Promise.all(sheet.rules.map(async rule => {
+      if (!('type' in rule) || rule.type !== 'import') {
+        return { rules: [rule], layers: [] as string[], layerOrderIndex: null as number | null };
+      }
+      const importedUrl = this.resources.resolveUrl(rule.url, sheet.url ?? this.currentUrl);
+      if (importStack.has(importedUrl)) {
+        return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
+      }
+      const text = await this.resources.loadStylesheetText(importedUrl);
+      if (text === null) {
+        this.log(`[css] no se pudo importar ${rule.url}`, 'warn', 'engine');
+        return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
+      }
+      const imported = parseStylesheet(text, importedUrl);
+      const nestedStack = new Set(importStack);
+      nestedStack.add(importedUrl);
+      await this.expandStylesheetImports(imported, nestedStack, depth + 1);
+      const rules = imported.rules.map(importedRule => {
+        if ('media' in importedRule && rule.media) {
+          importedRule.media = importedRule.media
+            ? { kind: 'and', of: [rule.media, importedRule.media] }
+            : rule.media;
+        }
+        if ('selectorText' in importedRule) {
+          if (rule.layerName) {
+            importedRule.layerName = importedRule.layerName
+              ? `${rule.layerName}.${importedRule.layerName}`
+              : rule.layerName;
+          }
+        }
+        return importedRule;
+      });
+      const layers = rule.layerName
+        ? [rule.layerName, ...imported.layerOrder.map(name => `${rule.layerName}.${name}`)]
+        : imported.layerOrder;
+      return { rules, layers, layerOrderIndex: rule.layerOrderIndex };
+    }));
+    const expanded = pieces.flatMap(piece => piece.rules);
+    sheet.rules.splice(0, sheet.rules.length, ...expanded);
+    const layerOrder = [...sheet.layerOrder];
+    let insertedLayers = 0;
+    for (const piece of pieces) {
+      if (piece.layerOrderIndex === null) continue;
+      const additions = piece.layers.filter((name, index, all) =>
+        !layerOrder.includes(name) && all.indexOf(name) === index);
+      const insertionPoint = Math.min(layerOrder.length, piece.layerOrderIndex + insertedLayers);
+      layerOrder.splice(insertionPoint, 0, ...additions);
+      insertedLayers += additions.length;
+    }
+    sheet.layerOrder = layerOrder;
+  }
+
+  private async loadApplicableFontFaces(): Promise<void> {
+    const fontRules: FontFaceRule[] = [];
+    for (const sheet of this.styleSheets) {
+      for (const rule of sheet.rules) {
+        if ('family' in rule && evaluateMediaQuerySyntax(rule.media, this.viewport)) {
+          fontRules.push(rule);
+        }
+      }
+    }
+    const signature = JSON.stringify(fontRules.map(rule => [
+      rule.family, rule.src, rule.sourceUrl, rule.sourceBaseUrl, rule.weight, rule.style, rule.display,
+    ]));
+    if (this.activeFontFaceSignature === signature) return;
+    this.activeFontFaceSignature = signature;
+    const load = this.fontFaceLoad.then(() => this.resources.loadFontFaces(
+      fontRules, this.currentUrl, (msg) => this.log(msg, 'warn', 'engine'),
+    ));
+    this.fontFaceLoad = load.catch(() => undefined);
+    await load;
+  }
+
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
     this.ready = false;
     this.currentUrl = url;
@@ -445,6 +529,8 @@ export class RenderEngine {
     this.selectionPaintRange = null;
     this.animationEngine.clearAll();
     this.dirtyStyle = this.dirtyLayout = this.dirtyPaint = true;
+    this.fullCascade = true;
+    this.activeFontFaceSignature = null;
     this.status = 'parseando';
 
     // 1. Parse HTML
@@ -462,50 +548,55 @@ export class RenderEngine {
     // IMPORTANTE: vaciar in-place para conservar la referencia del StyleEngine
     console.log('[aurora] fase: stylesheets');
     this.styleSheets.length = 0;
-    const linkJobs: Promise<void>[] = [];
-    const links = this.document.getElementsByTagName('link');
-    for (const link of links) {
-      if ((link.getAttribute('rel') ?? '').toLowerCase().includes('stylesheet')) {
-        const href = link.getAttribute('href');
-        if (href) {
-          const resolved = this.resources.resolveUrl(href, url);
-          linkJobs.push(
-            this.resources.loadStylesheetText(resolved).then((text) => {
-              if (text) {
-                const sheet = parseStylesheet(text, resolved);
-                this.styleSheets.push(sheet);
-              } else {
-                this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
-              }
-            }),
-          );
+    const styleSources: Element[] = [];
+    const collectStyles = (node: DomNode) => {
+      if (node.nodeType === 1) {
+        const element = node as Element;
+        if (element.tagName === 'style' || element.tagName === 'link' &&
+            (element.getAttribute('rel') ?? '').toLowerCase().includes('stylesheet')) {
+          styleSources.push(element);
         }
       }
-    }
-    for (const style of this.document.getElementsByTagName('style')) {
-      this.styleSheets.push(parseStylesheet(style.textContent ?? '', url));
-    }
-    await Promise.all(linkJobs);
-    // orden original: links primero (el orden de aparición importa)
-    // (los push ocurrieron async; reordenar por orden de documento)
-    this.styleSheets.sort((a, b) => {
-      const ai = links.findIndex(l => l.getAttribute('href') && this.resources.resolveUrl(l.getAttribute('href')!, url) === a.url);
-      const bi = links.findIndex(l => l.getAttribute('href') && this.resources.resolveUrl(l.getAttribute('href')!, url) === b.url);
-      const av = ai < 0 ? 9999 : ai;
-      const bv = bi < 0 ? 9999 : bi;
-      return av - bv;
+      for (const child of node.childNodes) collectStyles(child);
+    };
+    collectStyles(this.document);
+    const sheetsBySource = new Map<Element, StyleSheet>();
+    const linkJobs = styleSources.map(async source => {
+      let sheet: StyleSheet | null = null;
+      if (source.tagName === 'style') {
+        sheet = parseStylesheet(source.textContent ?? '', url);
+      } else {
+        const href = source.getAttribute('href');
+        if (!href) return;
+        const resolved = this.resources.resolveUrl(href, url);
+        const text = await this.resources.loadStylesheetText(resolved);
+        if (text === null) {
+          this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
+          return;
+        }
+        sheet = parseStylesheet(text, resolved);
+      }
+      const importStack = new Set<string>();
+      if (sheet.url) importStack.add(sheet.url);
+      await this.expandStylesheetImports(sheet, importStack);
+      sheetsBySource.set(source, sheet);
     });
+    await Promise.all(linkJobs);
+    // La cascada sigue el orden del árbol: links y bloques inline se
+    // intercalan según su posición y los imports se expanden en su sitio.
+    for (const source of styleSources) {
+      const sheet = sheetsBySource.get(source);
+      if (sheet) this.styleSheets.push(sheet);
+    }
+    // The initial dom-changed notification may have consumed the full
+    // cascade before external stylesheets finish loading. Recompute against
+    // the final ordered sheet list before the first layout.
+    this.invalidate('style');
 
     console.log('[aurora] stylesheets ok:', this.styleSheets.length);
     // 3. Fuentes @font-face
-    const fontRules: FontFaceRule[] = [];
-    for (const sheet of this.styleSheets) {
-      for (const rule of sheet.rules) {
-        if ('family' in rule) fontRules.push(rule as FontFaceRule);
-      }
-    }
     this.status = 'cargando fuentes';
-    await this.resources.loadFontFaces(fontRules, url, (msg) => this.log(msg, 'warn', 'engine'));
+    await this.loadApplicableFontFaces();
 
     // 4. Estilos + layout + primer paint
     console.log('[aurora] fuentes ok');
@@ -680,7 +771,9 @@ export class RenderEngine {
       for (const rule of sheet.rules) {
         if ('frames' in rule) {
           const kfr = rule as KeyframesRule;
-          if (!kfLookup.has(kfr.name)) kfLookup.set(kfr.name, kfr.frames);
+          if (evaluateMediaQuerySyntax(kfr.media, this.viewport) && !kfLookup.has(kfr.name)) {
+            kfLookup.set(kfr.name, kfr.frames);
+          }
         }
       }
     }
@@ -1097,6 +1190,46 @@ export class RenderEngine {
   setSelectionPaintRange(start: number | null, end: number | null) {
     this.selectionPaintRange = start !== null && end !== null && end > start ? { start, end } : null;
     this.invalidate('paint');
+  }
+
+  /** Devuelve el offset de texto de un límite Range sin cruzar wrappers QuickJS. */
+  documentTextOffset(container: DomNode, offset: number): number {
+    const doc = this.document;
+    if (!doc || !container) return 0;
+    const subtreeTextLength = (root: DomNode): number => {
+      let length = 0;
+      const pending = [root];
+      while (pending.length) {
+        const node = pending.pop()!;
+        if (node.nodeType === 3) {
+          length += String((node as Text).data ?? '').length;
+        } else {
+          for (let index = node.childNodes.length - 1; index >= 0; index--) {
+            pending.push(node.childNodes[index]);
+          }
+        }
+      }
+      return length;
+    };
+    let total = 0;
+    if (container.nodeType === 3 || container.nodeType === 8) {
+      total = Math.max(0, Math.min(Math.trunc(offset), String((container as Text).data ?? '').length));
+    } else {
+      const end = Math.max(0, Math.min(Math.trunc(offset), container.childNodes.length));
+      for (let index = 0; index < end; index++) total += subtreeTextLength(container.childNodes[index]);
+    }
+    let current: DomNode = container;
+    while (current !== doc) {
+      const parent = current.parentNode;
+      if (!parent) return 0;
+      const index = parent.childNodes.indexOf(current);
+      if (index < 0) return 0;
+      for (let sibling = 0; sibling < index; sibling++) {
+        total += subtreeTextLength(parent.childNodes[sibling]);
+      }
+      current = parent;
+    }
+    return total;
   }
 
   registerCustomProperty(rule: PropertyRule): boolean {
@@ -1554,6 +1687,9 @@ export class RenderEngine {
     this.styleEngine.ctx.viewport = this.viewport;
     this.layoutEngine.viewport = { ...this.viewport };
     this.invalidate('style');
+    if (this.ready) {
+      void this.loadApplicableFontFaces().then(() => this.invalidate('layout'));
+    }
     this.requestPaint();
     const resizeEv = new EngineEvent('resize', { bubbles: true });
     if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);

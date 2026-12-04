@@ -1586,6 +1586,7 @@ export class ScriptRuntime {
         type: 'property', name: name.value, syntax: syntax.value.trim(),
         inherits: inherits.boolean,
         initialValue,
+        media: null,
       });
       if (!registered) return fail('InvalidModificationError', `The property ${name.value} is already registered`);
       return ctx.undefined;
@@ -1609,6 +1610,12 @@ export class ScriptRuntime {
     });
 
     step('range-selection', () => {
+      const getDocumentTextOffset = ctx.newFunction('__auroraGetDocumentTextOffset', (...args) => {
+        const node = this.nodeFromWrapper(args[0]);
+        if (!node) return ctx.newNumber(0);
+        return ctx.newNumber(this.engine.documentTextOffset(node, ctx.getNumber(args[1])));
+      });
+      setProp(global, '__auroraGetDocumentTextOffset', getDocumentTextOffset);
       const setSelectionPaintRange = ctx.newFunction('__auroraSetSelectionPaintRange', (...args) => {
         const readOffset = (handle: QuickJSHandle | undefined) => {
           if (!handle || ctx.typeof(handle) !== 'number') return null;

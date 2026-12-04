@@ -1486,14 +1486,16 @@ export class StyleEngine {
         `${rule.name}:${rule.syntax}:${rule.inherits}:${rule.initialValue ?? ''}`).join(',');
       return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${registrations}`;
     };
-    const key = `${this.registrationVersion}|` + fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
+    const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
+      fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
     const cached = this.ruleIndexCache;
     if (cached && cached.key === key) return cached.byKey;
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
     this.registeredProperties.clear();
     for (const sheet of sheets) {
       for (const rule of sheet.rules) {
-        if ('type' in rule && rule.type === 'property' && !this.registeredProperties.has(rule.name)) {
+        if ('type' in rule && rule.type === 'property' && this.ctx.mediaActive(rule.media) &&
+            !this.registeredProperties.has(rule.name)) {
           if (rule.initialValue !== null &&
               (/^(inherit|initial|unset|revert|revert-layer)$/i.test(rule.initialValue.trim()) ||
                rule.syntax !== '*' && !isComputationallyIndependentInitialValue(rule.initialValue) ||

@@ -126,7 +126,7 @@ export class ResourceLoader {
     const jobs: Promise<void>[] = [];
     for (const rule of rules) {
       if (!rule.sourceUrl) continue;
-      const url = this.resolveUrl(rule.sourceUrl, baseUrl);
+      const url = this.resolveUrl(rule.sourceUrl, rule.sourceBaseUrl ?? baseUrl);
       try {
         const weight = rule.weight === 'normal' ? '400' : rule.weight === 'bold' ? '700' : rule.weight;
         const ff = new FontFace(rule.family, `url(${url})`, {
