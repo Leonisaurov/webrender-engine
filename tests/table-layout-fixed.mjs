@@ -8,8 +8,9 @@ try {
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const actual = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
-    const makeRow = (cells) => {
+    const makeRow = (cells, style = '') => {
       const row = d.createElement('tr');
+      if (style) row.style.cssText = style;
       for (const { text = '', style = '', rowspan = null, colspan = null } of cells) {
         const cell = d.createElement('td');
         cell.textContent = text;
@@ -64,8 +65,12 @@ try {
 
     const collapsedBordersTable = makeTable('table-layout:fixed;width:200px;border-collapse:collapse');
     collapsedBordersTable.body.appendChild(makeRow([
-      { text: 'left', style: 'width:100px;border-right:4px solid red' },
+      { text: 'left', style: 'width:100px;border-right:4px solid red;border-bottom:6px solid red' },
       { text: 'right', style: 'width:100px;border-left:2px solid blue' },
+    ], 'border-bottom:6px solid green'));
+    collapsedBordersTable.body.appendChild(makeRow([
+      { text: 'next left', style: 'border-top:1px solid blue' },
+      { text: 'next right' },
     ]));
 
     const emptyTable = makeTable('table-layout:fixed;empty-cells:hide');
@@ -99,10 +104,17 @@ try {
         zeroSpanSecond.children[0]._primaryBox.x,
         zeroSpanThird.children[0]._primaryBox.x,
       ],
-      collapsedBorders: collapsedBordersTable.table._primaryBox._tableCells.slice(0, 2).map((cell, index) => {
-        const border = cell.box.borders[index === 0 ? 1 : 3];
-        return { adjacentWidth: border.width, adjacentColor: [border.color.r, border.color.g, border.color.b] };
-      }),
+      collapsedBorders: (() => {
+        const cells = collapsedBordersTable.table._primaryBox._tableCells.slice(0, 4);
+        const read = (placed, side) => {
+          const border = placed.box.borders[{ top: 0, right: 1, bottom: 2, left: 3 }[side]];
+          return { width: border.width, color: [border.color.r, border.color.g, border.color.b] };
+        };
+        return {
+          vertical: [read(cells[0], 'right'), read(cells[1], 'left')],
+          horizontal: [read(cells[0], 'bottom'), read(cells[1], 'bottom'), read(cells[2], 'top'), read(cells[3], 'top')],
+        };
+      })(),
       emptyFlags,
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
@@ -120,7 +132,11 @@ try {
     actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
     actual.zeroRowspanColumns[0] === actual.zeroRowspanColumns[1] &&
     actual.zeroRowspanColumns[1] === actual.zeroRowspanColumns[2] &&
-    actual.collapsedBorders.every(border => border.adjacentWidth === 2 && JSON.stringify(border.adjacentColor) === '[255,0,0]') &&
+    actual.collapsedBorders.vertical.every(border => border.width === 2 && border.color[0] === 255) &&
+    actual.collapsedBorders.horizontal[0].width === 3 && actual.collapsedBorders.horizontal[2].width === 3 &&
+    actual.collapsedBorders.horizontal[0].color[0] === 255 && actual.collapsedBorders.horizontal[2].color[0] === 255 &&
+    actual.collapsedBorders.horizontal[1].width === 3 && actual.collapsedBorders.horizontal[3].width === 3 &&
+    actual.collapsedBorders.horizontal[1].color[1] === 128 && actual.collapsedBorders.horizontal[3].color[1] === 128 &&
     JSON.stringify(actual.collapsedEmptyFlags) === '[false,false]' &&
     actual.supports === '[true,true,false,true,false,true,false,false,true,false]';
   console.log(`${ok ? 'PASS' : 'FAIL'} tablas: layout fijo, rowspan, empty-cells y gramática CSS`);

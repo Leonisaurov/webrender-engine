@@ -180,26 +180,49 @@ export function createTableLayout(engine: LayoutEngine) {
     const collapsedCellBorders = new Map<CellDef, [Box['borders'][0], Box['borders'][1], Box['borders'][2], Box['borders'][3]]>();
     if (collapse) {
       type Side = 'top' | 'right' | 'bottom' | 'left';
+      interface BorderCandidate { border: Box['borders'][0]; origin: number }
       const sideIndex: Record<Side, number> = { top: 0, right: 1, bottom: 2, left: 3 };
       const candidates = new Map<CellDef, Box['borders']>();
-      const shared = new Map<CellDef, Partial<Record<Side, Box['borders'][0]>>>();
+      const shared = new Map<CellDef, Partial<Record<Side, BorderCandidate>>>();
+      const rowCandidates = new Map<Element, Box['borders']>();
       const styleRank: Record<string, number> = {
         none: 0, inset: 1, groove: 2, outset: 3, ridge: 4,
         dotted: 5, dashed: 6, solid: 7, double: 8, hidden: 9,
       };
-      const borderWins = (a: Box['borders'][0], b: Box['borders'][0]) => {
-        if (a.style === 'hidden' || b.style === 'hidden') return a.style === 'hidden' ? a : b;
-        if (a.style === 'none' || a.width <= 0) return b;
-        if (b.style === 'none' || b.width <= 0) return a;
-        if (Math.abs(a.width - b.width) > 0.001) return a.width > b.width ? a : b;
-        return (styleRank[a.style] ?? 0) >= (styleRank[b.style] ?? 0) ? a : b;
+      const borderWins = (a: BorderCandidate, b: BorderCandidate): BorderCandidate => {
+        if (a.border.style === 'hidden' || b.border.style === 'hidden') return a.border.style === 'hidden' ? a : b;
+        if (a.border.style === 'none' || a.border.width <= 0) return b;
+        if (b.border.style === 'none' || b.border.width <= 0) return a;
+        if (Math.abs(a.border.width - b.border.width) > 0.001) return a.border.width > b.border.width ? a : b;
+        const styleDifference = (styleRank[a.border.style] ?? 0) - (styleRank[b.border.style] ?? 0);
+        if (styleDifference !== 0) return styleDifference > 0 ? a : b;
+        return a.origin >= b.origin ? a : b;
       };
-      const resolvePair = (a: CellDef, sideA: Side, b: CellDef, sideB: Side) => {
+      const rowBorder = (rowIndex: number, side: Side) => {
+        const element = rows[rowIndex]?.element;
+        if (!element) return null;
+        let borders = rowCandidates.get(element);
+        if (!borders) {
+          const style = element._computedStyle as ComputedStyle | undefined;
+          if (!style) return null;
+          borders = engine.readBorders(style, undefined);
+          rowCandidates.set(element, borders);
+        }
+        return borders[sideIndex[side]];
+      };
+      const groupBorder = (group: Element | null, side: Side) => {
+        if (!group) return null;
+        const style = group._computedStyle as ComputedStyle | undefined;
+        return style ? engine.readBorders(style, undefined)[sideIndex[side]] : null;
+      };
+      const resolvePair = (a: CellDef, sideA: Side, b: CellDef, sideB: Side, extras: BorderCandidate[] = []) => {
         let aBorders = candidates.get(a);
         if (!aBorders) { aBorders = engine.readBorders(a.style, undefined); candidates.set(a, aBorders); }
         let bBorders = candidates.get(b);
         if (!bBorders) { bBorders = engine.readBorders(b.style, undefined); candidates.set(b, bBorders); }
-        const winner = borderWins(aBorders[sideIndex[sideA]], bBorders[sideIndex[sideB]]);
+        let winner = borderWins({ border: aBorders[sideIndex[sideA]], origin: 6 },
+          { border: bBorders[sideIndex[sideB]], origin: 6 });
+        for (const candidate of extras) winner = borderWins(winner, candidate);
         for (const [cell, side] of [[a, sideA], [b, sideB]] as const) {
           let sides = shared.get(cell);
           if (!sides) { sides = {}; shared.set(cell, sides); }
@@ -219,7 +242,20 @@ export function createTableLayout(engine: LayoutEngine) {
           const belowRow = cell.row + cell.rowspan;
           if (row === belowRow - 1) {
             const neighbor = cellGrid[belowRow]?.[column];
-            if (neighbor && neighbor !== cell && neighbor.row === belowRow) resolvePair(cell, 'bottom', neighbor, 'top');
+            if (neighbor && neighbor !== cell && neighbor.row === belowRow) {
+              const extras: BorderCandidate[] = [];
+              const aboveRowBorder = rowBorder(cell.row + cell.rowspan - 1, 'bottom');
+              const belowRowBorder = rowBorder(neighbor.row, 'top');
+              if (aboveRowBorder) extras.push({ border: aboveRowBorder, origin: 5 });
+              if (belowRowBorder) extras.push({ border: belowRowBorder, origin: 5 });
+              if (rows[cell.row + cell.rowspan - 1]?.group !== rows[neighbor.row]?.group) {
+                const aboveGroupBorder = groupBorder(rows[cell.row + cell.rowspan - 1]?.group ?? null, 'bottom');
+                const belowGroupBorder = groupBorder(rows[neighbor.row]?.group ?? null, 'top');
+                if (aboveGroupBorder) extras.push({ border: aboveGroupBorder, origin: 4 });
+                if (belowGroupBorder) extras.push({ border: belowGroupBorder, origin: 4 });
+              }
+              resolvePair(cell, 'bottom', neighbor, 'top', extras);
+            }
           }
         }
       }
@@ -231,8 +267,8 @@ export function createTableLayout(engine: LayoutEngine) {
         if (sides) for (const side of ['top', 'right', 'bottom', 'left'] as const) {
           const winner = sides[side];
           if (winner) effective[sideIndex[side]] = {
-            ...winner,
-            width: winner.style === 'hidden' || winner.style === 'none' ? 0 : winner.width / 2,
+            ...winner.border,
+            width: winner.border.style === 'hidden' || winner.border.style === 'none' ? 0 : winner.border.width / 2,
           };
         }
         collapsedCellBorders.set(cell, effective);
