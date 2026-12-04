@@ -93,6 +93,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
   'overflow-x': 'visible', 'overflow-y': 'visible',
+  'scroll-behavior': 'auto',
   'overscroll-behavior-x': 'auto', 'overscroll-behavior-y': 'auto',
   'scroll-snap-type': 'none', 'scroll-snap-align': 'none', 'scroll-snap-stop': 'normal',
   'scroll-padding-top': 'auto', 'scroll-padding-right': 'auto', 'scroll-padding-bottom': 'auto', 'scroll-padding-left': 'auto',

@@ -443,6 +443,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'overflow-clip-margin': return acceptsOverflowClipMargin(value);
     case 'overscroll-behavior-x':
     case 'overscroll-behavior-y': return /^(auto|contain|none)$/.test(value);
+    case 'scroll-behavior': return /^(auto|smooth)$/.test(value);
     case 'scroll-snap-type': {
       const parts = splitWhitespaceTopLevel(value.toLowerCase());
       if (parts[0] === 'none') return parts.length === 1;

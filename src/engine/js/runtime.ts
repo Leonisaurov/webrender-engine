@@ -606,10 +606,51 @@ export class ScriptRuntime {
         for (const rect of this.clientRectsFor(node)) this.arrayPush(arr, this.rectToJs(node, rect));
         return arr;
       });
+      const readScrollRequest = (args: QuickJSHandle[], currentX: number, currentY: number) => {
+        let left = currentX, top = currentY, behavior = 'auto';
+        const first = args[0];
+        if (first && ctx.typeof(first) === 'object') {
+          const leftHandle = ctx.getProp(first, 'left'), topHandle = ctx.getProp(first, 'top');
+          const behaviorHandle = ctx.getProp(first, 'behavior');
+          if (ctx.typeof(leftHandle) === 'number') left = ctx.getNumber(leftHandle);
+          if (ctx.typeof(topHandle) === 'number') top = ctx.getNumber(topHandle);
+          if (ctx.typeof(behaviorHandle) === 'string') behavior = ctx.getString(behaviorHandle);
+          leftHandle.dispose(); topHandle.dispose(); behaviorHandle.dispose();
+        } else {
+          if (first && ctx.typeof(first) === 'number') left = ctx.getNumber(first);
+          if (args[1] && ctx.typeof(args[1]) === 'number') top = ctx.getNumber(args[1]);
+        }
+        return { left, top, behavior };
+      };
+      const scrollElement = (relative: boolean, args: QuickJSHandle[]) => {
+        const box = (node as any)._primaryBox;
+        if (!box?.scroll) return;
+        const currentX = box.scroll.x, currentY = box.scroll.y;
+        const request = readScrollRequest(args, relative ? 0 : currentX, relative ? 0 : currentY);
+        this.engine.setElementScroll(node, relative ? currentX + request.left : request.left,
+          relative ? currentY + request.top : request.top,
+          { behavior: /^(auto|smooth|instant)$/.test(request.behavior) ? request.behavior as 'auto' | 'smooth' | 'instant' : 'auto' });
+      };
+      method('scrollTo', (...args) => { scrollElement(false, args); return ctx.undefined; });
+      method('scroll', (...args) => { scrollElement(false, args); return ctx.undefined; });
+      method('scrollBy', (...args) => { scrollElement(true, args); return ctx.undefined; });
       method('scrollIntoView', (...args) => {
         const box = (node as any)._primaryBox;
-        if (box) this.engine.scrollElementIntoView(node);
-        void args;
+        if (box) {
+          let block = 'start', inline = 'nearest', behavior = 'auto';
+          const first = args[0];
+          if (first && ctx.typeof(first) === 'boolean') block = this.toBoolean(first) ? 'start' : 'end';
+          else if (first && ctx.typeof(first) === 'object') {
+            const blockHandle = ctx.getProp(first, 'block'), inlineHandle = ctx.getProp(first, 'inline');
+            const behaviorHandle = ctx.getProp(first, 'behavior');
+            if (ctx.typeof(blockHandle) === 'string') block = ctx.getString(blockHandle);
+            if (ctx.typeof(inlineHandle) === 'string') inline = ctx.getString(inlineHandle);
+            if (ctx.typeof(behaviorHandle) === 'string') behavior = ctx.getString(behaviorHandle);
+            blockHandle.dispose(); inlineHandle.dispose(); behaviorHandle.dispose();
+          }
+          this.engine.scrollElementIntoView(node, { block, inline,
+            behavior: /^(auto|smooth|instant)$/.test(behavior) ? behavior as 'auto' | 'smooth' | 'instant' : 'auto' });
+        }
         return ctx.undefined;
       });
 
@@ -2030,34 +2071,35 @@ export class ScriptRuntime {
     viewportGetter('pageYOffset', () => this.engine.rootScroll.y);
     viewportGetter('devicePixelRatio', () => this.engine.dpr ?? 1);
 
-    ctx.setProp(global, 'scrollTo', ctx.newFunction('scrollTo', (...args) => {
-      if (args[0] && ctx.typeof(args[0]) === 'object') {
-        const topH = ctx.getProp(args[0], 'top');
-        const leftH = ctx.getProp(args[0], 'left');
-        const top = ctx.typeof(topH) === 'number' ? ctx.getNumber(topH) : 0;
-        const left = ctx.typeof(leftH) === 'number' ? ctx.getNumber(leftH) : 0;
-        topH.dispose(); leftH.dispose();
-        this.engine.setRootScroll(left, top, { behavior: 'smooth' });
+    const rootScrollRequest = (args: QuickJSHandle[], relative: boolean) => {
+      const current = this.engine.rootScroll;
+      let left = relative ? 0 : current.x, top = relative ? 0 : current.y, behavior = 'auto';
+      const first = args[0];
+      if (first && ctx.typeof(first) === 'object') {
+        const topH = ctx.getProp(first, 'top'), leftH = ctx.getProp(first, 'left');
+        const behaviorH = ctx.getProp(first, 'behavior');
+        if (ctx.typeof(topH) === 'number') top = ctx.getNumber(topH);
+        if (ctx.typeof(leftH) === 'number') left = ctx.getNumber(leftH);
+        if (ctx.typeof(behaviorH) === 'string') behavior = ctx.getString(behaviorH);
+        topH.dispose(); leftH.dispose(); behaviorH.dispose();
       } else {
-        this.engine.setRootScroll(ctx.getNumber(args[0]), ctx.getNumber(args[1]), { behavior: 'smooth' });
+        if (first && ctx.typeof(first) === 'number') left = ctx.getNumber(first);
+        if (args[1] && ctx.typeof(args[1]) === 'number') top = ctx.getNumber(args[1]);
       }
+      if (relative) { left += current.x; top += current.y; }
+      return { left, top, behavior: /^(auto|smooth|instant)$/.test(behavior) ? behavior as 'auto' | 'smooth' | 'instant' : 'auto' };
+    };
+    ctx.setProp(global, 'scrollTo', ctx.newFunction('scrollTo', (...args) => {
+      const request = rootScrollRequest(args, false);
+      this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });
       return ctx.undefined;
     }));
     const scrollDup = ctx.getProp(global, 'scrollTo');
     ctx.setProp(global, 'scroll', scrollDup);
     scrollDup.dispose();
     ctx.setProp(global, 'scrollBy', ctx.newFunction('scrollBy', (...args) => {
-      const s = this.engine.rootScroll;
-      if (args[0] && ctx.typeof(args[0]) === 'object') {
-        const topH = ctx.getProp(args[0], 'top');
-        const leftH = ctx.getProp(args[0], 'left');
-        const top = ctx.typeof(topH) === 'number' ? ctx.getNumber(topH) : 0;
-        const left = ctx.typeof(leftH) === 'number' ? ctx.getNumber(leftH) : 0;
-        topH.dispose(); leftH.dispose();
-        this.engine.setRootScroll(s.x + left, s.y + top, { behavior: 'smooth' });
-      } else {
-        this.engine.setRootScroll(s.x + ctx.getNumber(args[0]), s.y + ctx.getNumber(args[1]), { behavior: 'smooth' });
-      }
+      const request = rootScrollRequest(args, true);
+      this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });
       return ctx.undefined;
     }));
 

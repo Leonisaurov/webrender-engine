@@ -172,8 +172,14 @@ primer destino cruzado y el scroll programático ajusta al destino más cercano.
 El ajuste funciona en rueda/gestos y `scrollTop`/`scrollLeft`; conserva y re-alinea
 el destino activo al cambiar el layout, permite recorrer el intervalo interior de
 áreas sobredimensionadas y expone `scroll-state(snapped: ...)`. Faltan los desempates
-entre áreas solapadas, navegación smooth/fragmento y las diferencias detalladas de
+entre áreas solapadas, navegación por fragmento y las diferencias detalladas de
 escritura vertical · ✅
+🟡 CSSOM View de scroll: `window` y elementos exponen `scroll()`/`scrollTo()`/
+`scrollBy()`; `Element.scrollIntoView()` acepta booleano u opciones `block`, `inline`
+y `behavior`, recorre contenedores anidados y usa `scroll-padding`/`scroll-margin`.
+`scroll-behavior:auto|smooth` se aplica al scroll API y las asignaciones directas
+`scrollTop`/`scrollLeft` interrumpen animaciones; la curva/duración smooth del motor
+es fija y aproximada · ✅
 `scrollbar-width:auto/thin/none`
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
 rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
