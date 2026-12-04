@@ -10,10 +10,12 @@ try {
     const engine = window.__ENGINE__, d = engine.document;
     const makeRow = (cells) => {
       const row = d.createElement('tr');
-      for (const { text = '', style = '' } of cells) {
+      for (const { text = '', style = '', rowspan = null, colspan = null } of cells) {
         const cell = d.createElement('td');
         cell.textContent = text;
         if (style) cell.style.cssText = style;
+        if (rowspan !== null) cell.setAttribute('rowspan', String(rowspan));
+        if (colspan !== null) cell.setAttribute('colspan', String(colspan));
         row.appendChild(cell);
       }
       return row;
@@ -43,6 +45,17 @@ try {
     const autoTable = makeTable('table-layout:fixed;width:auto');
     autoTable.body.appendChild(makeRow([{ text: 'auto width' }]));
 
+    const rowspanTable = makeTable('table-layout:fixed;width:200px');
+    const tallRow = makeRow([{ text: 'tall spanning cell', style: 'height:80px;width:100px', rowspan: 2 }, { text: 'first row', style: 'width:100px' }]);
+    const shortRow = makeRow([{ text: 'second row' }]);
+    rowspanTable.body.append(tallRow, shortRow);
+
+    const zeroRowspanTable = makeTable('table-layout:fixed;width:200px');
+    const zeroSpanFirst = makeRow([{ text: 'group spanning cell', rowspan: 0 }, { text: 'first row' }]);
+    const zeroSpanSecond = makeRow([{ text: 'second row' }]);
+    const zeroSpanThird = makeRow([{ text: 'third row' }]);
+    zeroRowspanTable.body.append(zeroSpanFirst, zeroSpanSecond, zeroSpanThird);
+
     const emptyTable = makeTable('table-layout:fixed;empty-cells:hide');
     emptyTable.body.appendChild(makeRow([{ text: '' }, { text: 'visible' }]));
     const collapsedTable = makeTable('table-layout:fixed;empty-cells:hide;border-collapse:collapse');
@@ -62,11 +75,22 @@ try {
       columns: widths(withCols),
       firstRow: widths(withFirstRow),
       autoWidthUsesAutomaticMode: autoTable.table._primaryBox.tableLayoutFixed === false,
+      rowspan: {
+        firstRowNextCellX: tallRow.children[1]._primaryBox.x,
+        secondRowCellX: shortRow.children[0]._primaryBox.x,
+        cellHeight: tallRow.children[0]._primaryBox.height,
+        rowTrackHeight: tallRow._primaryBox.height + shortRow._primaryBox.height,
+      },
+      zeroRowspanColumns: [
+        zeroSpanFirst.children[1]._primaryBox.x,
+        zeroSpanSecond.children[0]._primaryBox.x,
+        zeroSpanThird.children[0]._primaryBox.x,
+      ],
       emptyFlags,
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoTable, rowspanTable, zeroRowspanTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -74,9 +98,13 @@ try {
   const ok = JSON.stringify(actual.columns) === '[60,240]' &&
     JSON.stringify(actual.firstRow) === '[100,200]' &&
     actual.autoWidthUsesAutomaticMode && JSON.stringify(actual.emptyFlags) === '[true,false]' &&
+    actual.rowspan.firstRowNextCellX === actual.rowspan.secondRowCellX &&
+    actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
+    actual.zeroRowspanColumns[0] === actual.zeroRowspanColumns[1] &&
+    actual.zeroRowspanColumns[1] === actual.zeroRowspanColumns[2] &&
     JSON.stringify(actual.collapsedEmptyFlags) === '[false,false]' &&
     actual.supports === '[true,true,false,true,false,true,false,false,true,false]';
-  console.log(`${ok ? 'PASS' : 'FAIL'} table-layout fixed, empty-cells y validación de propiedades`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} tablas: layout fijo, rowspan, empty-cells y gramática CSS`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
     process.exitCode = 1;

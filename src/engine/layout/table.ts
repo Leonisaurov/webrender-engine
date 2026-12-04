@@ -105,8 +105,9 @@ export function createTableLayout(engine: LayoutEngine) {
     const spacing = collapse ? 0 : (parseFloat(spacingRaw) || 0);
 
     // Recopilar filas: tr directos, secciones (tbody/thead/tfoot), celdas huérfanas
+    interface CellDef { el: Element; style: ComputedStyle; colspan: number; rowspan: number; column: number }
     interface RowDef {
-      cells: Array<{ el: Element; style: ComputedStyle; colspan: number; rowspan: number }>;
+      cells: CellDef[];
       element: Element | null;
       group: Element | null;
     }
@@ -123,7 +124,7 @@ export function createTableLayout(engine: LayoutEngine) {
           collectRows(child, child);
         } else if (['td', 'th'].includes(child.tagName)) {
           // celda huérfana: fila anónima
-          const cells = [{ el: child, style: st, colspan: 1, rowspan: 1 }];
+          const cells = [{ el: child, style: st, colspan: 1, rowspan: 1, column: 0 }];
           rows.push({ cells, element: null, group });
         }
       }
@@ -135,20 +136,39 @@ export function createTableLayout(engine: LayoutEngine) {
         if (!st || st.display === 'none') continue;
         if (st.display === 'contents') { cells.push(...collectCells(cell)); continue; }
         if (!['td', 'th'].includes(cell.tagName)) continue;
-        const colspan = Math.max(1, parseInt(cell.getAttribute('colspan') ?? '1', 10) || 1);
-        const rowspan = Math.max(1, parseInt(cell.getAttribute('rowspan') ?? '1', 10) || 1);
-        cells.push({ el: cell, style: st, colspan, rowspan });
+        const rawColspan = parseInt(cell.getAttribute('colspan') ?? '1', 10);
+        const colspan = Number.isFinite(rawColspan) ? Math.min(1000, Math.max(1, rawColspan)) : 1;
+        const rawRowspan = parseInt(cell.getAttribute('rowspan') ?? '1', 10);
+        const rowspan = Number.isFinite(rawRowspan) && rawRowspan >= 0 ? Math.min(65534, rawRowspan) : 1;
+        cells.push({ el: cell, style: st, colspan, rowspan, column: 0 });
       }
       return cells;
     };
     collectRows(el);
 
-    // Columnas: número total
+    // Construir la cuadrícula de celdas respetando las columnas ocupadas por
+    // rowspans previos. rowspan=0 abarca el resto de su grupo de filas.
     let colCount = 0;
-    for (const row of rows) {
-      let c = 0;
-      for (const cell of row.cells) c += cell.colspan;
-      colCount = Math.max(colCount, c);
+    const occupied: boolean[][] = rows.map(() => []);
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const row = rows[rowIndex];
+      let groupEnd = rowIndex + 1;
+      while (groupEnd < rows.length && rows[groupEnd].group === row.group) groupEnd++;
+      for (const cell of row.cells) {
+        let column = 0;
+        const overlaps = (candidate: number) => {
+          for (let c = candidate; c < candidate + cell.colspan; c++) if (occupied[rowIndex][c]) return true;
+          return false;
+        };
+        while (overlaps(column)) column++;
+        cell.column = column;
+        const span = cell.rowspan === 0 ? groupEnd - rowIndex : Math.min(cell.rowspan, groupEnd - rowIndex);
+        cell.rowspan = Math.max(1, span);
+        for (let r = rowIndex; r < rowIndex + cell.rowspan; r++) {
+          for (let c = column; c < column + cell.colspan; c++) occupied[r][c] = true;
+        }
+        colCount = Math.max(colCount, column + cell.colspan);
+      }
     }
     colCount = Math.max(colCount, 1);
 
@@ -160,8 +180,8 @@ export function createTableLayout(engine: LayoutEngine) {
     const colFixed = new Array(colCount).fill(false);
     if (!fixedLayout) {
       for (const row of rows) {
-        let c = 0;
         for (const cell of row.cells) {
+          const c = cell.column;
           const cellBorders = engine.readBorders(cell.style, undefined);
           const cellPads = cellPadsFor(cell.el, cell.style, undefined);
           const cellPadW = cellPads[1] + cellPads[3];
@@ -182,7 +202,6 @@ export function createTableLayout(engine: LayoutEngine) {
             colMin[c + k] = Math.max(colMin[c + k], minW / cell.colspan);
             colFixed[c + k] ||= fixedWidth;
           }
-          c += cell.colspan;
         }
       }
     }
@@ -204,7 +223,7 @@ export function createTableLayout(engine: LayoutEngine) {
     const colWidths: number[] = [];
     if (fixedLayout) {
       const fixed: Array<number | null> = Array(colCount).fill(null);
-      const columnSpan = (column: Element) => Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1);
+      const columnSpan = (column: Element) => Math.min(1000, Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1));
       const specifiedColumnWidth = (column: Element) => {
         const style = column._computedStyle as ComputedStyle | undefined;
         return style ? engine.resolveLen(style, style.get('width'), tableW, undefined, 'x') : null;
@@ -240,8 +259,8 @@ export function createTableLayout(engine: LayoutEngine) {
       }
       const firstRow = rows[0];
       if (firstRow) {
-        let column = 0;
         for (const cell of firstRow.cells) {
+          const column = cell.column;
           const width = engine.resolveLen(cell.style, cell.style.get('width'), tableW, undefined, 'x');
           if (width !== null) {
             const indices = Array.from({ length: cell.colspan }, (_, index) => column + index)
@@ -251,7 +270,6 @@ export function createTableLayout(engine: LayoutEngine) {
             const share = Math.max(0, width - spacing * Math.max(0, cell.colspan - 1) - known) / Math.max(1, indices.length);
             for (const index of indices) fixed[index] = share;
           }
-          column += cell.colspan;
         }
       }
       const fixedTotal = fixed.reduce<number>((sum, width) => sum + (width ?? 0), 0) + spacing * Math.max(0, colCount - 1);
@@ -301,12 +319,12 @@ export function createTableLayout(engine: LayoutEngine) {
     interface PlacedCell { cell: RowDef['cells'][0]; rowIdx: number; x: number; width: number; box: Box }
     const rowHeights: number[] = [];
     const placedCells: PlacedCell[] = [];
-    // rowspans afectan alturas: simplificación (rowspan>1 se trata como altura distribuida)
+    // Las celdas de filas no abarcadas determinan primero sus alturas mínimas.
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
-      let c = 0;
       let maxH = 0;
       for (const cell of row.cells) {
+        const c = cell.column;
         const cellW = colWidths.slice(c, c + cell.colspan).reduce((a, b) => a + b, 0) + spacing * (cell.colspan - 1);
         const cellX = cellOffsetsX[c] ?? 0;
         const cellStyle = cell.style;
@@ -339,8 +357,7 @@ export function createTableLayout(engine: LayoutEngine) {
         }
         (cell.el as any)._primaryBox = cellBox;
         placedCells.push({ cell, rowIdx: r, x: cellX, width: cellW, box: cellBox });
-        maxH = Math.max(maxH, cellBox.marginBoxH);
-        c += cell.colspan;
+        if (cell.rowspan === 1) maxH = Math.max(maxH, cellBox.marginBoxH);
       }
       // A row's CSS height is a minimum even when its cells have no content.
       // Empty Hacker News spacer rows rely on this to preserve the 5px gap.
@@ -354,12 +371,27 @@ export function createTableLayout(engine: LayoutEngine) {
       rowHeights.push(maxH);
     }
 
+    // Los rowspans no aumentan una única fila: distribuyen su déficit entre
+    // todas las filas que abarcan, manteniendo al menos la altura propia de
+    // cada fila y el espacio entre pistas de border-spacing.
+    for (const placed of placedCells) {
+      const span = Math.min(placed.cell.rowspan, rowHeights.length - placed.rowIdx);
+      if (span <= 1) continue;
+      const current = rowHeights.slice(placed.rowIdx, placed.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * (span - 1);
+      const deficit = placed.box.marginBoxH - current;
+      if (deficit <= 0.01) continue;
+      const share = deficit / span;
+      for (let row = placed.rowIdx; row < placed.rowIdx + span; row++) rowHeights[row] += share;
+    }
+
     // Todas las celdas de una fila comparten la altura de fila. Mantener solo
     // el máximo para avanzar la tabla dejaba cajas cortas en celdas vecinas,
     // incluso cuando el texto de otra columna envolvía más líneas.
     for (const pc of placedCells) {
       const cellBox = pc.box;
-      const extraH = rowHeights[pc.rowIdx] - cellBox.marginBoxH;
+      const span = Math.min(pc.cell.rowspan, rowHeights.length - pc.rowIdx);
+      const targetH = rowHeights.slice(pc.rowIdx, pc.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * (span - 1);
+      const extraH = targetH - cellBox.marginBoxH;
       if (extraH <= 0.01) continue;
       const valign = pc.cell.style.get('vertical-align') || 'middle';
       const contentOffset = valign === 'bottom' ? extraH : valign === 'middle' ? extraH / 2 : 0;

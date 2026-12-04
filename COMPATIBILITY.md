@@ -152,10 +152,11 @@ para descendientes colocados directamente en ambos ejes; las columnas subgrid
 transmiten aportes de texto anónimo incluso junto a elementos. Los spans
 complejos, varias interacciones de colocación y dimensionado con pistas
 implícitas, y el algoritmo completo siguen parciales · ✅
-Tablas: filas/celdas/secciones, colspan, anchos por contenido, modo fijo con
-`table-layout: fixed` (ancho explícito, columnas y primera fila), `empty-cells`,
-`border-spacing`, collapse (aprox); rowspan, grupos de columnas y algoritmo de
-colapso de bordes siguen parciales · ✅ Position:
+Tablas: filas/celdas/secciones, colspan, `rowspan` (incluido `rowspan="0"`
+dentro del grupo), anchos por contenido, modo fijo con `table-layout: fixed`
+(ancho explícito, columnas y primera fila), `empty-cells`, `border-spacing`;
+los anchos declarados en columnas/grupos se aplican al modo fijo. El algoritmo
+de `border-collapse: collapse` sigue aproximado · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones
