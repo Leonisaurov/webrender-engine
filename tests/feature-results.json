@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-04T01:14:16.033Z",
-  "total": 179,
-  "passed": 179,
+  "fecha": "2026-12-04T01:28:25.479Z",
+  "total": 180,
+  "passed": 180,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -171,7 +171,7 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":263,\"unsupported\":[]}"
+      "info": "{\"count\":265,\"unsupported\":[]}"
     },
     {
       "name": "writing-mode vertical fluye por columnas y respeta text-orientation mixed/upright",
@@ -257,6 +257,11 @@
       "name": "background-blend-mode compone capas y actualiza la caché al cambiar el modo",
       "ok": true,
       "info": "{\"support\":\"[true,true,false]\",\"cssom\":[\"multiply\",\"multiply\",\"normal\"],\"cached\":[0,0,0,255],\"direct\":[0,0,0,255],\"cachedAfterChange\":[255,0,0,255],\"computed\":\"normal\"}"
+    },
+    {
+      "name": "mix-blend-mode valida, crea contexto y compone multiply y screen con el backdrop",
+      "ok": true,
+      "info": "{\"support\":\"[true,true,false,true]\",\"modes\":[\"multiply\",\"screen\"],\"contexts\":[true,true],\"isolation\":[\"isolate\",true],\"multiply\":[0,0,0,255],\"screen\":[255,0,255,255],\"isolated\":[255,0,0,255]}"
     },
     {
       "name": "background-attachment fixed queda anclado al viewport y local acompaña el scroll del contenedor",
@@ -581,17 +586,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[263,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[265,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[263,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[265,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[263,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[265,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",

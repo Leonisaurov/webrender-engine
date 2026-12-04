@@ -569,6 +569,10 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));
     case 'background-blend-mode':
       return value.split(',').every(layer => /^(?:normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity)$/.test(layer.trim()));
+    case 'mix-blend-mode':
+      return /^(?:normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity|plus-lighter)$/.test(value);
+    case 'isolation':
+      return /^(?:auto|isolate)$/.test(value);
     case 'font-variant-numeric':
       return /^(normal|tabular-nums)$/.test(value);
     case 'container-type':

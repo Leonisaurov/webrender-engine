@@ -13,6 +13,11 @@ import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 
+const CSS_BLEND_OPERATIONS = new Set([
+  'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
+  'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'plus-lighter',
+]);
+
 function cssImageUrl(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
   return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
@@ -216,6 +221,8 @@ export class PaintEngine {
   private backgroundCache = new Map<string, HTMLCanvasElement>();
   /** Capas enmascaradas: conservamos el árbol completo ya rasterizado para aplicar mask-image. */
   private maskCache = new Map<string, HTMLCanvasElement>();
+  private isolationCanvasPool: HTMLCanvasElement[] = [];
+  private isolationDepth = 0;
   /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
   private overflowClipCache = new WeakMap<Box, {
     x: number; y: number; width: number; height: number;
@@ -357,9 +364,57 @@ export class PaintEngine {
     }
   }
 
+  private paintIsolatedGroup(
+    box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean, mixBlendMode: string,
+  ): boolean {
+    const original = pctx.ctx;
+    const width = original.canvas.width, height = original.canvas.height;
+    if (width <= 0 || height <= 0 || width * height > 32_000_000) return false;
+    let layer = this.isolationCanvasPool[this.isolationDepth];
+    if (!layer) {
+      layer = document.createElement('canvas');
+      this.isolationCanvasPool[this.isolationDepth] = layer;
+    }
+    if (layer.width !== width) layer.width = width;
+    if (layer.height !== height) layer.height = height;
+    const layerCtx = layer.getContext('2d');
+    if (!layerCtx) return false;
+    const transform = original.getTransform();
+    this.isolationDepth++;
+    try {
+      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      layerCtx.globalAlpha = 1;
+      layerCtx.globalCompositeOperation = 'source-over';
+      layerCtx.filter = 'none';
+      layerCtx.clearRect(0, 0, width, height);
+      layerCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
+      try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
+      pctx.ctx = layerCtx;
+      this.paintStackingContext(box, pctx, isRoot, maskAlreadyApplied, true);
+    } finally {
+      pctx.ctx = original;
+      this.isolationDepth--;
+    }
+    original.save();
+    original.setTransform(1, 0, 0, 1, 0, 0);
+    if (CSS_BLEND_OPERATIONS.has(mixBlendMode)) {
+      original.globalCompositeOperation = (mixBlendMode === 'plus-lighter' ? 'lighter' : mixBlendMode) as GlobalCompositeOperation;
+    }
+    original.globalAlpha *= box.opacity;
+    original.drawImage(layer, 0, 0);
+    original.restore();
+    return true;
+  }
+
   /** Pinta un stacking context completo (fases CSS simplificadas). */
-  paintStackingContext(box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied = false) {
+  paintStackingContext(
+    box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied = false, groupAlreadyApplied = false,
+  ) {
     if (!this.paintingTopLayerDialog && box.element.tagName === 'dialog' && box.element._state.modal) return;
+    const mixBlendMode = box.style.get('mix-blend-mode') || 'normal';
+    const needsIsolatedGroup = box.style.get('isolation') === 'isolate' || mixBlendMode !== 'normal';
+    if (!groupAlreadyApplied && needsIsolatedGroup &&
+        this.paintIsolatedGroup(box, pctx, isRoot, maskAlreadyApplied, mixBlendMode)) return;
     const maskRaw = box.style.get('mask-image') ?? box.style.get('-webkit-mask-image') ?? 'none';
     if (!maskAlreadyApplied && maskRaw && maskRaw !== 'none') {
       const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
@@ -407,7 +462,7 @@ export class PaintEngine {
             layerCtx.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr);
             pctx.ctx = layerCtx;
             try {
-              this.paintStackingContext(box, pctx, isRoot, true);
+              this.paintStackingContext(box, pctx, isRoot, true, groupAlreadyApplied);
             } finally {
               pctx.ctx = original;
             }
@@ -485,7 +540,7 @@ export class PaintEngine {
     const clipPath = box.style.get('clip-path');
     if (clipPath && clipPath !== 'none') applyBasicClipPath(ctx, box, clipPath);
 
-    if (box.opacity < 1) {
+    if (!groupAlreadyApplied && box.opacity < 1) {
       ctx.globalAlpha *= box.opacity;
     }
 

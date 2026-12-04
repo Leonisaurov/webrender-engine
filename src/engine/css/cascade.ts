@@ -71,6 +71,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
+  'mix-blend-mode': 'normal', 'isolation': 'auto',
   'mask-image': 'none', 'mask-mode': 'match-source', 'mask-position': '0% 0%',
   'mask-size': 'auto', 'mask-repeat': 'repeat', 'mask-composite': 'add',
   'image-rendering': 'auto',
@@ -944,6 +945,7 @@ export class ComputedStyle {
     if (this.get('transform') !== 'none' && this.get('transform') !== '') return true;
     if (this.get('filter') !== 'none' && this.get('filter') !== '') return true;
     if (this.get('isolation') === 'isolate') return true;
+    if (this.get('mix-blend-mode') !== 'normal') return true;
     if (!['normal', ''].includes(this.containerType)) return true;
     return false;
   }

@@ -2004,6 +2004,53 @@ const check = (name, ok, info = '') => {
 
 {
   const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, doc = engine.document;
+    const underlayMultiply = doc.createElement('div');
+    const multiply = doc.createElement('div');
+    const underlayScreen = doc.createElement('div');
+    const screen = doc.createElement('div');
+    const underlayIsolated = doc.createElement('div');
+    const isolated = doc.createElement('div');
+    const isolatedChild = doc.createElement('div');
+    const underlayStyle = (left) => `position:fixed;left:${left}px;top:220px;width:40px;height:40px;z-index:2147483645;background-color:blue`;
+    underlayMultiply.style.cssText = underlayStyle(20);
+    multiply.style.cssText = 'position:fixed;left:20px;top:220px;width:40px;height:40px;z-index:2147483646;background-color:red;mix-blend-mode:multiply';
+    underlayScreen.style.cssText = underlayStyle(80);
+    screen.style.cssText = 'position:fixed;left:80px;top:220px;width:40px;height:40px;z-index:2147483646;background-color:red;mix-blend-mode:screen';
+    underlayIsolated.style.cssText = underlayStyle(140);
+    isolated.style.cssText = 'position:fixed;left:140px;top:220px;width:40px;height:40px;z-index:2147483646;isolation:isolate';
+    isolatedChild.style.cssText = 'position:absolute;inset:0;background-color:red;mix-blend-mode:multiply';
+    isolated.appendChild(isolatedChild);
+    doc.body.append(underlayMultiply, multiply, underlayScreen, screen, underlayIsolated, isolated);
+    engine.flushLayout(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(240 * dpr), 1, 1).data);
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('mix-blend-mode', 'multiply'), CSS.supports('mix-blend-mode', 'plus-lighter'),
+      CSS.supports('mix-blend-mode', 'unknown'), CSS.supports('isolation', 'isolate')
+    ])`);
+    const actual = {
+      support,
+      modes: [multiply._computedStyle.get('mix-blend-mode'), screen._computedStyle.get('mix-blend-mode')],
+      contexts: [multiply._computedStyle.createsStackingContext, screen._computedStyle.createsStackingContext],
+      isolation: [isolated._computedStyle.get('isolation'), isolated._computedStyle.createsStackingContext],
+      multiply: pixel(40), screen: pixel(100), isolated: pixel(160),
+    };
+    underlayMultiply.remove(); multiply.remove(); underlayScreen.remove(); screen.remove(); underlayIsolated.remove(); isolated.remove();
+    engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return actual;
+  });
+  check('mix-blend-mode valida, crea contexto y compone multiply y screen con el backdrop',
+    result.support === '[true,true,false,true]' && JSON.stringify(result.modes) === '["multiply","screen"]' &&
+      JSON.stringify(result.contexts) === '[true,true]' &&
+      JSON.stringify(result.isolation) === '["isolate",true]' &&
+      JSON.stringify(result.multiply) === '[0,0,0,255]' &&
+      JSON.stringify(result.screen) === '[255,0,255,255]' &&
+      JSON.stringify(result.isolated) === '[255,0,0,255]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     engine.setRootScroll(0, 0);
     const host = engine.document.createElement('div');
