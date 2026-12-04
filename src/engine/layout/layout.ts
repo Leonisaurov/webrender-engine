@@ -475,6 +475,18 @@ export class LayoutEngine {
     return Math.max(0, this.resolveLen(cs, value, containerW, containerH, axis) ?? 0);
   }
 
+  private isSizeContainedOnAxis(cs: ComputedStyle, axis: 'x' | 'y'): boolean {
+    if (cs.containerType === 'size') return true;
+    if (cs.containerType !== 'inline-size') return false;
+    const vertical = /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
+    return axis === (vertical ? 'y' : 'x');
+  }
+
+  private containsAutoHeight(cs: ComputedStyle): boolean {
+    return cs.containerType === 'size' || cs.containerType === 'inline-size' &&
+      /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
+  }
+
   /**
    * Memorización del modelo de caja por estilo computado. Margen, padding,
    * borde y radios solo dependen del ComputedStyle y del contenedor; el layout
@@ -676,15 +688,14 @@ export class LayoutEngine {
         default: box = this.layoutBlock(el, cs, cb, absX, absY, opts); break;
       }
     }
-    if (cs.containerType === 'size' && cs.get('height') === 'auto') {
+    if (this.containsAutoHeight(cs) && cs.get('height') === 'auto') {
       return this.applyContainerSizeContainment(box, cs, cb);
     }
     return box;
   }
 
   private applyContainerSizeContainment(box: Box, cs: ComputedStyle, cb: ContainingBlock): Box {
-    const type = cs.containerType;
-    if (type !== 'size' || cs.get('height') !== 'auto') return box;
+    if (!this.containsAutoHeight(cs) || cs.get('height') !== 'auto') return box;
     const extraH = box.paddingTop + box.paddingBottom + box.borders[0].width + box.borders[2].width;
     let contentH = this.intrinsicContainmentSize(cs, 'y', undefined, cb.height ?? undefined);
     const minH = this.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
@@ -727,7 +738,7 @@ export class LayoutEngine {
     const padW = box.paddingLeft + box.paddingRight;
     const padH = box.paddingTop + box.paddingBottom;
     const containerType = cs.containerType;
-    const inlineSizeContained = containerType === 'size' || containerType === 'inline-size';
+    const inlineSizeContained = this.isSizeContainedOnAxis(cs, 'x');
 
     // Ancho
     let width: number;
@@ -2196,7 +2207,7 @@ export class LayoutEngine {
         box.baseline = box.height + box.marginBottom;
       }
       box.resolveTransform();
-      return cs.containerType === 'size' && cs.get('height') === 'auto'
+      return this.containsAutoHeight(cs) && cs.get('height') === 'auto'
         ? this.applyContainerSizeContainment(box, cs, cb)
         : box;
     }
@@ -2207,7 +2218,7 @@ export class LayoutEngine {
       const borders = this.readBorders(cs, cb.width);
       const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
       const marginExtras = margins.left + margins.right;
-      const inlineSizeContained = cs.containerType === 'size' || cs.containerType === 'inline-size';
+      const inlineSizeContained = this.isSizeContainedOnAxis(cs, 'x');
       // maxContentOfChildren devuelve el border-box propio (incluye padding y
       // borde), pero no los márgenes; mantener esa misma referencia al limitar
       // el ancho disponible evita que una palabra final se parta dentro del
@@ -2231,7 +2242,7 @@ export class LayoutEngine {
     } else {
       box.baseline = box.height + box.marginBottom;
     }
-    if (cs.containerType === 'size' && cs.get('height') === 'auto') {
+    if (this.containsAutoHeight(cs) && cs.get('height') === 'auto') {
       this.applyContainerSizeContainment(box, cs, cb);
     }
     return box;
@@ -2358,7 +2369,7 @@ export class LayoutEngine {
   private measureIntrinsicWidthInner(el: Element, style: ComputedStyle, version: number): number {
     let width = 0;
     const specifiedWidth = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');
-    const inlineSizeContained = style.containerType === 'size' || style.containerType === 'inline-size';
+    const inlineSizeContained = this.isSizeContainedOnAxis(style, 'x');
     if (specifiedWidth !== null) {
       // width explícito participa de la contribución max-content incluso en
       // inline-flex/grid; medir solo sus descendientes devolvía el ancho del
@@ -2444,7 +2455,7 @@ export class LayoutEngine {
     let width = 0;
     const replaced = ['img', 'svg', 'canvas', 'video', 'input', 'textarea', 'select'].includes(el.tagName);
     const explicitWidth = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');
-    const inlineSizeContained = style.containerType === 'size' || style.containerType === 'inline-size';
+    const inlineSizeContained = this.isSizeContainedOnAxis(style, 'x');
     if (explicitWidth !== null && !replaced && !this.isFlexContainerStyle(style)) {
       const padding = this.resolveSideLengths(style, 'padding', undefined);
       const borders = this.readBorders(style, undefined);

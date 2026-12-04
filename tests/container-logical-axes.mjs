@@ -20,7 +20,14 @@ try {
     const horizontalChild = d.createElement('div');
     horizontalChild.className = 'cq-logical-horizontal-child';
     horizontal.appendChild(horizontalChild);
-    d.body.append(vertical, horizontal);
+    const verticalAuto = d.createElement('div');
+    verticalAuto.className = 'cq-logical-vertical-auto';
+    verticalAuto.style.cssText = 'position:fixed;left:420px;top:20px;width:100px;height:auto;writing-mode:vertical-rl;container-type:inline-size;contain-intrinsic-inline-size:80px';
+    const verticalAutoChild = d.createElement('div');
+    verticalAutoChild.className = 'cq-logical-vertical-auto-child';
+    verticalAutoChild.style.cssText = 'height:250px';
+    verticalAuto.appendChild(verticalAutoChild);
+    d.body.append(vertical, horizontal, verticalAuto);
     const sheet = window.__auroraParseCSS(`
       .cq-logical-vertical-child { color:red; background-color:red; border-left:1px solid red; border-right:1px solid red }
       @container (inline-size > 150px) { .cq-logical-vertical-child { color:green } }
@@ -32,6 +39,8 @@ try {
       @container (width > 150px) { .cq-logical-horizontal-child { background-color:blue } }
       @container (height > 50px) { .cq-logical-horizontal-child { border-left-width:5px } }
       @container (block-size > 50px) { .cq-logical-horizontal-child { border-right-width:5px } }
+      .cq-logical-vertical-auto-child { color:red }
+      @container (inline-size = 80px) { .cq-logical-vertical-auto-child { color:green } }
     `);
     engine.styleSheets.push(sheet);
     engine.invalidate('style'); engine.flushLayout();
@@ -41,13 +50,15 @@ try {
         style(verticalChild).get('border-left-width'), style(verticalChild).get('border-right-width')],
       horizontal: [style(horizontalChild).get('color'), style(horizontalChild).get('background-color'),
         style(horizontalChild).get('border-left-width'), style(horizontalChild).get('border-right-width')],
+      verticalAuto: [verticalAuto._primaryBox.contentH, style(verticalAutoChild).get('color')],
     };
-    engine.styleSheets.pop(); vertical.remove(); horizontal.remove();
+    engine.styleSheets.pop(); vertical.remove(); horizontal.remove(); verticalAuto.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
   const ok = JSON.stringify(actual.vertical) === '["rgb(0, 128, 0)","rgb(0, 0, 255)","1px","1px"]' &&
-    JSON.stringify(actual.horizontal) === '["rgb(0, 128, 0)","rgb(0, 0, 255)","1px","1px"]';
+    JSON.stringify(actual.horizontal) === '["rgb(0, 128, 0)","rgb(0, 0, 255)","1px","1px"]' &&
+    actual.verticalAuto[0] === 80 && actual.verticalAuto[1] === 'rgb(0, 128, 0)';
   console.log(`${ok ? 'PASS' : 'FAIL'} @container mapea inline-size y block-size según writing-mode`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
