@@ -105,7 +105,7 @@ export function createTableLayout(engine: LayoutEngine) {
     const spacing = collapse ? 0 : (parseFloat(spacingRaw) || 0);
 
     // Recopilar filas: tr directos, secciones (tbody/thead/tfoot), celdas huérfanas
-    interface CellDef { el: Element; style: ComputedStyle; colspan: number; rowspan: number; column: number }
+    interface CellDef { el: Element; style: ComputedStyle; colspan: number; rowspan: number; column: number; row: number }
     interface RowDef {
       cells: CellDef[];
       element: Element | null;
@@ -124,7 +124,7 @@ export function createTableLayout(engine: LayoutEngine) {
           collectRows(child, child);
         } else if (['td', 'th'].includes(child.tagName)) {
           // celda huérfana: fila anónima
-          const cells = [{ el: child, style: st, colspan: 1, rowspan: 1, column: 0 }];
+          const cells = [{ el: child, style: st, colspan: 1, rowspan: 1, column: 0, row: rows.length }];
           rows.push({ cells, element: null, group });
         }
       }
@@ -140,7 +140,7 @@ export function createTableLayout(engine: LayoutEngine) {
         const colspan = Number.isFinite(rawColspan) ? Math.min(1000, Math.max(1, rawColspan)) : 1;
         const rawRowspan = parseInt(cell.getAttribute('rowspan') ?? '1', 10);
         const rowspan = Number.isFinite(rawRowspan) && rawRowspan >= 0 ? Math.min(65534, rawRowspan) : 1;
-        cells.push({ el: cell, style: st, colspan, rowspan, column: 0 });
+        cells.push({ el: cell, style: st, colspan, rowspan, column: 0, row: 0 });
       }
       return cells;
     };
@@ -150,6 +150,7 @@ export function createTableLayout(engine: LayoutEngine) {
     // rowspans previos. rowspan=0 abarca el resto de su grupo de filas.
     let colCount = 0;
     const occupied: boolean[][] = rows.map(() => []);
+    const cellGrid: Array<Array<CellDef | null>> = rows.map(() => []);
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
       const row = rows[rowIndex];
       let groupEnd = rowIndex + 1;
@@ -162,15 +163,81 @@ export function createTableLayout(engine: LayoutEngine) {
         };
         while (overlaps(column)) column++;
         cell.column = column;
+        cell.row = rowIndex;
         const span = cell.rowspan === 0 ? groupEnd - rowIndex : Math.min(cell.rowspan, groupEnd - rowIndex);
         cell.rowspan = Math.max(1, span);
         for (let r = rowIndex; r < rowIndex + cell.rowspan; r++) {
-          for (let c = column; c < column + cell.colspan; c++) occupied[r][c] = true;
+          for (let c = column; c < column + cell.colspan; c++) {
+            occupied[r][c] = true;
+            cellGrid[r][c] = cell;
+          }
         }
         colCount = Math.max(colCount, column + cell.colspan);
       }
     }
     colCount = Math.max(colCount, 1);
+
+    const collapsedCellBorders = new Map<CellDef, [Box['borders'][0], Box['borders'][1], Box['borders'][2], Box['borders'][3]]>();
+    if (collapse) {
+      type Side = 'top' | 'right' | 'bottom' | 'left';
+      const sideIndex: Record<Side, number> = { top: 0, right: 1, bottom: 2, left: 3 };
+      const candidates = new Map<CellDef, Box['borders']>();
+      const shared = new Map<CellDef, Partial<Record<Side, Box['borders'][0]>>>();
+      const styleRank: Record<string, number> = {
+        none: 0, inset: 1, groove: 2, outset: 3, ridge: 4,
+        dotted: 5, dashed: 6, solid: 7, double: 8, hidden: 9,
+      };
+      const borderWins = (a: Box['borders'][0], b: Box['borders'][0]) => {
+        if (a.style === 'hidden' || b.style === 'hidden') return a.style === 'hidden' ? a : b;
+        if (a.style === 'none' || a.width <= 0) return b;
+        if (b.style === 'none' || b.width <= 0) return a;
+        if (Math.abs(a.width - b.width) > 0.001) return a.width > b.width ? a : b;
+        return (styleRank[a.style] ?? 0) >= (styleRank[b.style] ?? 0) ? a : b;
+      };
+      const resolvePair = (a: CellDef, sideA: Side, b: CellDef, sideB: Side) => {
+        let aBorders = candidates.get(a);
+        if (!aBorders) { aBorders = engine.readBorders(a.style, undefined); candidates.set(a, aBorders); }
+        let bBorders = candidates.get(b);
+        if (!bBorders) { bBorders = engine.readBorders(b.style, undefined); candidates.set(b, bBorders); }
+        const winner = borderWins(aBorders[sideIndex[sideA]], bBorders[sideIndex[sideB]]);
+        for (const [cell, side] of [[a, sideA], [b, sideB]] as const) {
+          let sides = shared.get(cell);
+          if (!sides) { sides = {}; shared.set(cell, sides); }
+          const previous = sides[side];
+          sides[side] = previous ? borderWins(previous, winner) : winner;
+        }
+      };
+      for (let row = 0; row < rows.length; row++) {
+        for (let column = 0; column < colCount; column++) {
+          const cell = cellGrid[row][column];
+          if (!cell) continue;
+          const rightColumn = cell.column + cell.colspan;
+          if (column === rightColumn - 1) {
+            const neighbor = cellGrid[row][rightColumn];
+            if (neighbor && neighbor !== cell && neighbor.column === rightColumn) resolvePair(cell, 'right', neighbor, 'left');
+          }
+          const belowRow = cell.row + cell.rowspan;
+          if (row === belowRow - 1) {
+            const neighbor = cellGrid[belowRow]?.[column];
+            if (neighbor && neighbor !== cell && neighbor.row === belowRow) resolvePair(cell, 'bottom', neighbor, 'top');
+          }
+        }
+      }
+      for (const row of rows) for (const cell of row.cells) {
+        let borders = candidates.get(cell);
+        if (!borders) { borders = engine.readBorders(cell.style, undefined); candidates.set(cell, borders); }
+        const effective = borders.map(border => ({ ...border })) as Box['borders'];
+        const sides = shared.get(cell);
+        if (sides) for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+          const winner = sides[side];
+          if (winner) effective[sideIndex[side]] = {
+            ...winner,
+            width: winner.style === 'hidden' || winner.style === 'none' ? 0 : winner.width / 2,
+          };
+        }
+        collapsedCellBorders.set(cell, effective);
+      }
+    }
 
     // Las declaraciones en <col>/<colgroup> definen límites de ancho para
     // cada pista, incluso cuando la tabla usa el algoritmo automático.
@@ -344,7 +411,7 @@ export function createTableLayout(engine: LayoutEngine) {
         const cellW = colWidths.slice(c, c + cell.colspan).reduce((a, b) => a + b, 0) + spacing * (cell.colspan - 1);
         const cellX = cellOffsetsX[c] ?? 0;
         const cellStyle = cell.style;
-        const cellBorders = engine.readBorders(cellStyle, cellW);
+        const cellBorders = collapsedCellBorders.get(cell) ?? engine.readBorders(cellStyle, cellW);
         const cellPads = cellPadsFor(cell.el, cellStyle, cellW);
         const cellPadW = cellPads[1] + cellPads[3];
         const cellBorderW = cellBorders[1].width + cellBorders[3].width;

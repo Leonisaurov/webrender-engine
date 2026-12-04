@@ -156,7 +156,10 @@ Tablas: filas/celdas/secciones, colspan, `rowspan` (incluido `rowspan="0"`
 dentro del grupo), anchos por contenido, modo fijo con `table-layout: fixed`
 (ancho explícito, columnas y primera fila), `empty-cells`, `border-spacing`;
 los anchos declarados en columnas/grupos limitan las pistas en los modos
-automático y fijo. El algoritmo de `border-collapse: collapse` sigue aproximado · ✅ Position:
+automático y fijo. `border-collapse: collapse` resuelve conflictos entre celdas
+adyacentes por ancho y estilo, y reparte el borde ganador; las prioridades de
+bordes de filas/columnas/tabla y los tramos con ganadores distintos siguen
+aproximados · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones

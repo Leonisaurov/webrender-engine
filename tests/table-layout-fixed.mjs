@@ -62,6 +62,12 @@ try {
     const zeroSpanThird = makeRow([{ text: 'third row' }]);
     zeroRowspanTable.body.append(zeroSpanFirst, zeroSpanSecond, zeroSpanThird);
 
+    const collapsedBordersTable = makeTable('table-layout:fixed;width:200px;border-collapse:collapse');
+    collapsedBordersTable.body.appendChild(makeRow([
+      { text: 'left', style: 'width:100px;border-right:4px solid red' },
+      { text: 'right', style: 'width:100px;border-left:2px solid blue' },
+    ]));
+
     const emptyTable = makeTable('table-layout:fixed;empty-cells:hide');
     emptyTable.body.appendChild(makeRow([{ text: '' }, { text: 'visible' }]));
     const collapsedTable = makeTable('table-layout:fixed;empty-cells:hide;border-collapse:collapse');
@@ -93,11 +99,15 @@ try {
         zeroSpanSecond.children[0]._primaryBox.x,
         zeroSpanThird.children[0]._primaryBox.x,
       ],
+      collapsedBorders: collapsedBordersTable.table._primaryBox._tableCells.slice(0, 2).map((cell, index) => {
+        const border = cell.box.borders[index === 0 ? 1 : 3];
+        return { adjacentWidth: border.width, adjacentColor: [border.color.r, border.color.g, border.color.b] };
+      }),
       emptyFlags,
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, rowspanTable, zeroRowspanTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, rowspanTable, zeroRowspanTable, collapsedBordersTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -110,6 +120,7 @@ try {
     actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
     actual.zeroRowspanColumns[0] === actual.zeroRowspanColumns[1] &&
     actual.zeroRowspanColumns[1] === actual.zeroRowspanColumns[2] &&
+    actual.collapsedBorders.every(border => border.adjacentWidth === 2 && JSON.stringify(border.adjacentColor) === '[255,0,0]') &&
     JSON.stringify(actual.collapsedEmptyFlags) === '[false,false]' &&
     actual.supports === '[true,true,false,true,false,true,false,false,true,false]';
   console.log(`${ok ? 'PASS' : 'FAIL'} tablas: layout fijo, rowspan, empty-cells y gramática CSS`);
