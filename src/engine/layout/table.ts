@@ -176,6 +176,33 @@ export function createTableLayout(engine: LayoutEngine) {
       }
     }
     colCount = Math.max(colCount, 1);
+    const columnSpan = (column: Element) => Math.min(1000, Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1));
+    const columnOwners: Array<{ element: Element | null; group: Element | null } | null> = [];
+    const assignColumnOwners = (start: number, span: number, element: Element | null, group: Element | null) => {
+      while (columnOwners.length < start + span) columnOwners.push(null);
+      for (let column = start; column < start + span; column++) columnOwners[column] = { element, group };
+    };
+    let ownerColumn = 0;
+    for (const child of el.children) {
+      if (child.tagName === 'col') {
+        const span = columnSpan(child);
+        assignColumnOwners(ownerColumn, span, child, null);
+        ownerColumn += span;
+      } else if (child.tagName === 'colgroup') {
+        const columns = child.children.filter(column => column.tagName === 'col');
+        if (columns.length) {
+          for (const column of columns) {
+            const span = columnSpan(column);
+            assignColumnOwners(ownerColumn, span, column, child);
+            ownerColumn += span;
+          }
+        } else {
+          const span = columnSpan(child);
+          assignColumnOwners(ownerColumn, span, null, child);
+          ownerColumn += span;
+        }
+      }
+    }
 
     const collapsedCellBorders = new Map<CellDef, [Box['borders'][0], Box['borders'][1], Box['borders'][2], Box['borders'][3]]>();
     if (collapse) {
@@ -185,6 +212,7 @@ export function createTableLayout(engine: LayoutEngine) {
       const candidates = new Map<CellDef, Box['borders']>();
       const shared = new Map<CellDef, Partial<Record<Side, BorderCandidate>>>();
       const rowCandidates = new Map<Element, Box['borders']>();
+      const columnCandidates = new Map<Element, Box['borders']>();
       const styleRank: Record<string, number> = {
         none: 0, inset: 1, groove: 2, outset: 3, ridge: 4,
         dotted: 5, dashed: 6, solid: 7, double: 8, hidden: 9,
@@ -215,6 +243,17 @@ export function createTableLayout(engine: LayoutEngine) {
         const style = group._computedStyle as ComputedStyle | undefined;
         return style ? engine.readBorders(style, undefined)[sideIndex[side]] : null;
       };
+      const columnBorder = (column: Element | null, side: Side) => {
+        if (!column) return null;
+        let borders = columnCandidates.get(column);
+        if (!borders) {
+          const style = column._computedStyle as ComputedStyle | undefined;
+          if (!style) return null;
+          borders = engine.readBorders(style, undefined);
+          columnCandidates.set(column, borders);
+        }
+        return borders[sideIndex[side]];
+      };
       const resolvePair = (a: CellDef, sideA: Side, b: CellDef, sideB: Side, extras: BorderCandidate[] = []) => {
         let aBorders = candidates.get(a);
         if (!aBorders) { aBorders = engine.readBorders(a.style, undefined); candidates.set(a, aBorders); }
@@ -237,7 +276,22 @@ export function createTableLayout(engine: LayoutEngine) {
           const rightColumn = cell.column + cell.colspan;
           if (column === rightColumn - 1) {
             const neighbor = cellGrid[row][rightColumn];
-            if (neighbor && neighbor !== cell && neighbor.column === rightColumn) resolvePair(cell, 'right', neighbor, 'left');
+            if (neighbor && neighbor !== cell && neighbor.column === rightColumn) {
+              const extras: BorderCandidate[] = [];
+              const leftOwner = columnOwners[rightColumn - 1];
+              const rightOwner = columnOwners[rightColumn];
+              const leftColumnBorder = columnBorder(leftOwner?.element ?? null, 'right');
+              const rightColumnBorder = columnBorder(rightOwner?.element ?? null, 'left');
+              if (leftColumnBorder) extras.push({ border: leftColumnBorder, origin: 3 });
+              if (rightColumnBorder) extras.push({ border: rightColumnBorder, origin: 3 });
+              if (leftOwner?.group !== rightOwner?.group) {
+                const leftGroupBorder = groupBorder(leftOwner?.group ?? null, 'right');
+                const rightGroupBorder = groupBorder(rightOwner?.group ?? null, 'left');
+                if (leftGroupBorder) extras.push({ border: leftGroupBorder, origin: 2 });
+                if (rightGroupBorder) extras.push({ border: rightGroupBorder, origin: 2 });
+              }
+              resolvePair(cell, 'right', neighbor, 'left', extras);
+            }
           }
           const belowRow = cell.row + cell.rowspan;
           if (row === belowRow - 1) {
@@ -278,7 +332,6 @@ export function createTableLayout(engine: LayoutEngine) {
     // Las declaraciones en <col>/<colgroup> definen límites de ancho para
     // cada pista, incluso cuando la tabla usa el algoritmo automático.
     const columnWidths: Array<number | null> = Array(colCount).fill(null);
-    const columnSpan = (column: Element) => Math.min(1000, Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1));
     const columnWidth = (column: Element) => {
       const style = column._computedStyle as ComputedStyle | undefined;
       const basis = explicitW !== null ? tableW : containerW;

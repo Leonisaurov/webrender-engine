@@ -73,6 +73,19 @@ try {
       { text: 'next right' },
     ]));
 
+    const columnBordersTable = makeTable('table-layout:fixed;width:200px;border-collapse:collapse');
+    const columnGroup = d.createElement('colgroup');
+    const borderedColumn = d.createElement('col');
+    borderedColumn.style.cssText = 'width:100px;border-right:6px solid green';
+    const nextColumn = d.createElement('col');
+    nextColumn.style.cssText = 'width:100px';
+    columnGroup.append(borderedColumn, nextColumn);
+    columnBordersTable.table.insertBefore(columnGroup, columnBordersTable.body);
+    columnBordersTable.body.appendChild(makeRow([
+      { text: 'left', style: 'width:100px;border-right:4px solid red' },
+      { text: 'right', style: 'width:100px;border-left:2px solid blue' },
+    ]));
+
     const emptyTable = makeTable('table-layout:fixed;empty-cells:hide');
     emptyTable.body.appendChild(makeRow([{ text: '' }, { text: 'visible' }]));
     const collapsedTable = makeTable('table-layout:fixed;empty-cells:hide;border-collapse:collapse');
@@ -115,11 +128,15 @@ try {
           horizontal: [read(cells[0], 'bottom'), read(cells[1], 'bottom'), read(cells[2], 'top'), read(cells[3], 'top')],
         };
       })(),
+      columnBorders: columnBordersTable.table._primaryBox._tableCells.slice(0, 2).map((cell, index) => {
+        const border = cell.box.borders[index === 0 ? 1 : 3];
+        return { width: border.width, color: [border.color.r, border.color.g, border.color.b] };
+      }),
       emptyFlags,
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, rowspanTable, zeroRowspanTable, collapsedBordersTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, rowspanTable, zeroRowspanTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -137,6 +154,7 @@ try {
     actual.collapsedBorders.horizontal[0].color[0] === 255 && actual.collapsedBorders.horizontal[2].color[0] === 255 &&
     actual.collapsedBorders.horizontal[1].width === 3 && actual.collapsedBorders.horizontal[3].width === 3 &&
     actual.collapsedBorders.horizontal[1].color[1] === 128 && actual.collapsedBorders.horizontal[3].color[1] === 128 &&
+    actual.columnBorders.every(border => border.width === 3 && border.color[1] === 128) &&
     JSON.stringify(actual.collapsedEmptyFlags) === '[false,false]' &&
     actual.supports === '[true,true,false,true,false,true,false,false,true,false]';
   console.log(`${ok ? 'PASS' : 'FAIL'} tablas: layout fijo, rowspan, empty-cells y gramática CSS`);

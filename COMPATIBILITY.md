@@ -157,9 +157,9 @@ dentro del grupo), anchos por contenido, modo fijo con `table-layout: fixed`
 (ancho explícito, columnas y primera fila), `empty-cells`, `border-spacing`;
 los anchos declarados en columnas/grupos limitan las pistas en los modos
 automático y fijo. `border-collapse: collapse` resuelve conflictos de celdas,
-filas y grupos de filas por ancho, estilo y origen, y reparte el borde ganador;
-los bordes de columnas/tabla y los tramos con ganadores distintos siguen
-aproximados · ✅ Position:
+filas, grupos de filas, columnas y grupos de columnas por ancho, estilo y
+origen, y reparte el borde ganador; los bordes exteriores de la tabla y los
+tramos de un mismo borde con ganadores distintos siguen aproximados · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones
