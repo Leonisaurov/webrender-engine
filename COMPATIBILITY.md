@@ -142,10 +142,9 @@ estiramiento descuenta márgenes, padding y bordes según `box-sizing`;
 índices de línea negativos desde el final explícito, pistas implícitas anteriores
 al grid por índices negativos fuera de rango, y spans auto-colocados mayores que
 la plantilla que crean pistas y continúan en la fila siguiente · reparte aportes intrínsecos
-de spans simples descontando tamaños fijos y gaps; las pistas `min-content` usan
-contribuciones min-content independientes de max-content e incluyen márgenes
-exteriores del item; los spans formados solo por pistas `min-content` reservan
-el aporte mínimo indivisible en la primera pista elegible · `subgrid` hereda tamaños,
+de spans simples descontando tamaños fijos y gaps; reparte aportes min-content
+y max-content entre las pistas elegibles según sus funciones de dimensionado,
+e incluye los márgenes exteriores del item · `subgrid` hereda tamaños,
 gaps y nombres de línea, y transmite contribuciones min/max-content por pista
 para descendientes colocados directamente en ambos ejes; las columnas subgrid
 transmiten aportes de texto anónimo incluso junto a elementos. Los spans

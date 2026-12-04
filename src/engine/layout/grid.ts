@@ -538,20 +538,33 @@ export function createGridLayout(engine: LayoutEngine) {
       const eligible = Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset)
         .filter(hasIntrinsicMax);
       if (eligible.length === 0) continue;
-      const usedTracks = intrinsicColumnSizes.slice(start, end).reduce((sum, size) => sum + Math.max(0, size), 0);
       const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
-      const minContentOnly = eligible.every(usesMinContentContribution);
-      const contribution = minContentOnly
-        ? engine.measureMinContentBorderWidth(item.element) + item.margins.left + item.margins.right
-        : engine.measureIntrinsicWidth(item.element);
-      const deficit = Math.max(0, contribution - usedTracks - usedGaps);
-      if (minContentOnly) {
-        // A min-content spanning contribution can be satisfied by the first
-        // min-content track; sharing it across every track made two
-        // min-content columns narrower than the item's unbreakable width.
-        intrinsicColumnSizes[eligible[0]] += deficit;
+      const usedTracks = () => intrinsicColumnSizes.slice(start, end)
+        .reduce((sum, size) => sum + Math.max(0, size), 0);
+      const minContent = engine.measureMinContentBorderWidth(item.element) + item.margins.left + item.margins.right;
+      const maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
+      const minSizedTracks = eligible.filter(index =>
+        ['auto', 'min-content'].includes(sizingColTracks[index].min));
+      const maxContentMinTracks = eligible.filter(index => sizingColTracks[index].min === 'max-content');
+      if (minSizedTracks.length > 0) {
+        // Resolve the minimum contribution before the maximum contribution.
+        // The first eligible track holds the current spanning contribution;
+        // tracks capped at min-content are excluded from the max-content phase.
+        const minDeficit = Math.max(0, minContent - usedTracks() - usedGaps);
+        intrinsicColumnSizes[minSizedTracks[0]] += minDeficit;
+        const maxTargets = maxContentMinTracks.length > 0
+          ? maxContentMinTracks
+          : eligible.filter(index => !usesMinContentContribution(index) &&
+              ['auto', 'max-content'].includes(sizingColTracks[index].max));
+        const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
+        if (maxTargets.length > 0) intrinsicColumnSizes[maxTargets[0]] += maxDeficit;
+      } else if (maxContentMinTracks.length > 0) {
+        const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
+        intrinsicColumnSizes[maxContentMinTracks[0]] += maxDeficit;
       } else {
-        const share = deficit / eligible.length;
+        // A fixed minimum with an intrinsic maximum (such as minmax(40px,
+        // auto)) can still grow to satisfy the spanning max-content size.
+        const share = Math.max(0, maxContent - usedTracks() - usedGaps) / eligible.length;
         for (const index of eligible) intrinsicColumnSizes[index] += share;
       }
     }

@@ -223,27 +223,78 @@ const check = (name, ok, info = '') => {
 {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
-    const grid = d.createElement('div'); grid.className = 'grid-min-content-span-contribution';
-    const spanning = d.createElement('div'); spanning.className = 'grid-min-content-span-item';
-    spanning.textContent = 'MMMMMMMM WWWWWWWW';
-    const probe = d.createElement('i'); probe.className = 'grid-min-content-span-probe';
-    grid.append(spanning, probe); d.body.appendChild(grid);
+    const cases = [
+      ['min-content min-content', 'min'],
+      ['min-content max-content', 'min'],
+      ['auto max-content', 'min'],
+      ['max-content max-content', 'max'],
+      ['auto auto', 'max'],
+      ['minmax(0px,max-content) max-content', 'zero'],
+    ];
+    const grids = cases.map(([tracks], index) => {
+      const grid = d.createElement('div'); grid.className = `grid-span-track-${index}`;
+      const spanning = d.createElement('div'); spanning.className = 'grid-span-track-item';
+      spanning.textContent = 'MMMMMMMM WWWWWWWW';
+      const probe = d.createElement('i'); probe.className = 'grid-span-track-probe';
+      grid.append(spanning, probe); d.body.appendChild(grid);
+      return { grid, spanning, probe };
+    });
+    const trackRules = cases.map(([tracks], index) => `
+      .grid-span-track-${index} { grid-template-columns:${tracks}; }
+    `).join('\n');
     const sheet = window.__auroraParseCSS(`
-      .grid-min-content-span-contribution { display:grid; width:300px; height:40px; margin:0;
-        grid-template-columns:min-content min-content; grid-template-rows:20px 20px;
+      .grid-span-track-0, .grid-span-track-1, .grid-span-track-2,
+      .grid-span-track-3, .grid-span-track-4, .grid-span-track-5 {
+        display:grid; width:300px; height:40px; margin:0; grid-template-rows:20px 20px;
         justify-content:start; align-content:start; }
-      .grid-min-content-span-item { grid-column:1/3; grid-row:1; margin:0; font:16px/20px Arial; }
-      .grid-min-content-span-probe { grid-column:2; grid-row:2; width:1px; height:1px; margin:0; }
+      ${trackRules}
+      .grid-span-track-item { grid-column:1/3; grid-row:1; margin:0; font:16px/20px Arial; }
+      .grid-span-track-probe { grid-column:2; grid-row:2; width:1px; height:1px; margin:0; }
     `);
     engine.styleSheets.push(sheet); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
-    const trackStart = probe._primaryBox.x - grid._primaryBox.contentX;
-    const minContribution = engine.layoutEngine.measureMinContentBorderWidth(spanning);
-    grid.remove(); engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    const actual = grids.map(({ grid, spanning, probe }) => [
+      Math.round((probe._primaryBox.x - grid._primaryBox.contentX) * 100) / 100,
+      Math.round(engine.layoutEngine.measureMinContentBorderWidth(spanning) * 100) / 100,
+      Math.round(engine.layoutEngine.measureIntrinsicWidth(spanning) * 100) / 100,
+    ]);
+    const nativeFrame = document.createElement('iframe');
+    Object.assign(nativeFrame.style, {
+      position: 'fixed', left: '-10000px', top: '0', width: '400px', height: '400px',
+      border: '0', visibility: 'hidden',
+    });
+    document.body.append(nativeFrame);
+    const nativeDocument = nativeFrame.contentDocument;
+    nativeDocument.documentElement.style.margin = '0';
+    nativeDocument.body.style.margin = '0';
+    const native = cases.map(([tracks], index) => {
+      const grid = nativeDocument.createElement('div');
+      Object.assign(grid.style, {
+        display: 'grid', position: 'absolute', left: '0', top: `${index * 50}px`,
+        width: '300px', height: '40px', gridTemplateColumns: tracks,
+        gridTemplateRows: '20px 20px', columnGap: '0', rowGap: '0',
+        justifyContent: 'start', alignContent: 'start', boxSizing: 'content-box',
+        margin: '0', padding: '0', border: '0', font: '16px/20px Arial', visibility: 'hidden',
+      });
+      const spanning = nativeDocument.createElement('div');
+      Object.assign(spanning.style, { gridColumn: '1 / 3', gridRow: '1', margin: '0' });
+      spanning.textContent = 'MMMMMMMM WWWWWWWW';
+      const probe = nativeDocument.createElement('i');
+      Object.assign(probe.style, { gridColumn: '2', gridRow: '2', width: '1px', height: '1px', margin: '0' });
+      grid.append(spanning, probe); nativeDocument.body.append(grid);
+      const position = probe.getBoundingClientRect().x - grid.getBoundingClientRect().x;
+      grid.remove();
+      return Math.round(position * 100) / 100;
+    });
+    nativeFrame.remove();
+    for (const { grid } of grids) grid.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
-    return [Math.round(trackStart * 100) / 100, Math.round(minContribution * 100) / 100];
+    return { actual, native };
   });
-  check('Grid min-content spanning item keeps its unbreakable contribution in the first eligible track',
-    result[0] >= result[1] - 1, JSON.stringify(result));
+  check('Grid spans resuelven mínimo y máximo por separado según sus funciones de pista',
+    result.actual.length === result.native.length && result.actual.every(([position], index) =>
+      Math.abs(position - result.native[index]) < 2),
+    JSON.stringify(result));
 }
 
 {
