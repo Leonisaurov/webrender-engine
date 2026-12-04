@@ -1,5 +1,8 @@
 import { Box } from '../layout/box';
 import { parseLengthValue, resolveLength, splitTopLevel } from './values';
+import { renderSvgClipPathElement } from '../svg/svgrender';
+
+const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasElement }>();
 
 type ClipShape =
   | { kind: 'inset'; x: number; y: number; width: number; height: number; rx: number; ry: number }
@@ -185,4 +188,41 @@ export function pointInsideBasicClip(
     if (crosses) inside = !inside;
   }
   return inside;
+}
+
+/** Raster hit-test for local SVG clip-path references; null means unsupported or unresolved. */
+export function pointInsideSvgClipPath(
+  box: Box,
+  raw: string,
+  absoluteX: number,
+  absoluteY: number,
+  boxX = box.x,
+  boxY = box.y,
+): boolean | null {
+  const urlMatch = raw.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+  const url = (urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3] ?? '').trim();
+  if (!url.startsWith('#') || !box.element.ownerDocument) return null;
+  let id: string;
+  try { id = decodeURIComponent(url.slice(1)); }
+  catch { id = url.slice(1); }
+  const clipPath = box.element.ownerDocument.getElementById(id);
+  if (!clipPath || clipPath.namespace !== 'svg' || clipPath.tagName !== 'clipPath') return null;
+  const x = absoluteX - boxX, y = absoluteY - boxY;
+  const width = Math.ceil(box.width), height = Math.ceil(box.height);
+  if (x < 0 || y < 0 || x >= width || y >= height || width <= 0 || height <= 0) return false;
+  if (width * height > 4_000_000) return null;
+  const key = `${box.width}x${box.height}|${clipPath.outerHTML}`;
+  let cached = svgClipHitCache.get(clipPath);
+  if (!cached || cached.key !== key) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !renderSvgClipPathElement(clipPath, ctx, box.width, box.height)) return null;
+    cached = { key, canvas };
+    svgClipHitCache.set(clipPath, cached);
+  }
+  const ctx = cached.canvas.getContext('2d');
+  if (!ctx) return null;
+  try { return ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 0; }
+  catch { return null; }
 }

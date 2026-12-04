@@ -100,6 +100,33 @@ export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2
   return true;
 }
 
+/** Rasteriza la geometría SVG que aporta el área alfa de un <clipPath>. */
+export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  if (clipPath.namespace !== 'svg' || clipPath.tagName !== 'clipPath' || width <= 0 || height <= 0) return false;
+  let svgRoot: Element | null = clipPath;
+  while (svgRoot && !(svgRoot.namespace === 'svg' && svgRoot.tagName === 'svg')) svgRoot = svgRoot.parentElement;
+  if (!svgRoot) return false;
+
+  const clone = clipPath.cloneNode(true) as Element;
+  const forceClipGeometry = (element: Element) => {
+    // Clip paths use shape geometry, independent of fill/stroke paint and
+    // opacity. Force opaque fills so `fill="none"` still clips to the shape.
+    element.setAttribute('fill', '#000');
+    element.setAttribute('stroke', 'none');
+    element.setAttribute('opacity', '1');
+    element.removeAttribute('style');
+    for (const child of element.children) forceClipGeometry(child);
+  };
+  for (const child of clone.children) forceClipGeometry(child);
+
+  ctx.save();
+  applyTransform(ctx, clipPath.getAttribute('transform'));
+  if ((clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox') ctx.scale(width, height);
+  renderChildren(clone, ctx, collectGradients(svgRoot), 1, svgRoot, new Set());
+  ctx.restore();
+  return true;
+}
+
 function collectGradients(el: Element): Map<string, GradientDef> {
   const map = new Map<string, GradientDef>();
   const walk = (node: Element) => {

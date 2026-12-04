@@ -3,7 +3,7 @@
 // cajas (respeta transforms, scroll y clips aproximados).
 
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
-import { pointInsideBasicClip } from '../css/clip-path';
+import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
 
 export class EngineEvent {
   type: string;
@@ -248,7 +248,10 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
 
   const clipPath = box.style?.get('clip-path');
   if (clipPath && clipPath !== 'none') {
-    if (pointInsideBasicClip(box, clipPath, px, py, bx, by) === false) return null;
+    const svgClipHit = clipPath.trim().toLowerCase().startsWith('url(')
+      ? pointInsideSvgClipPath(box, clipPath, px, py, bx, by)
+      : null;
+    if (svgClipHit === false || svgClipHit === null && pointInsideBasicClip(box, clipPath, px, py, bx, by) === false) return null;
   }
 
   const inSelf = px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;

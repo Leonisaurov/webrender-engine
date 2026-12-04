@@ -546,6 +546,13 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         const image = layer.trim();
         return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null;
       });
+    case 'clip-path': {
+      if (value === 'none') return true;
+      const url = rawValue.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+      const reference = (url?.[1] ?? url?.[2] ?? url?.[3] ?? '').trim();
+      if (url) return reference.startsWith('#') && reference.length > 1;
+      return /^(?:inset|circle|ellipse|polygon)\(/i.test(value);
+    }
     case 'mask-mode':
       return splitTopLevel(value, ',').every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
     case 'mask-type': return /^(alpha|luminance)$/.test(value);

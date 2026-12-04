@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-04T02:11:43.773Z",
-  "total": 184,
-  "passed": 184,
+  "fecha": "2026-12-04T02:24:08.273Z",
+  "total": 185,
+  "passed": 185,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -187,6 +187,11 @@
       "name": "mask-image URL SVG aplica luminance y alpha, con CSS.supports consistente",
       "ok": true,
       "info": "{\"samples\":[[255,0,0,255],[10,36,44,255],[255,0,0,255],[255,0,0,255]],\"baseline\":[10,36,44,255],\"supports\":[true,true,true,true,false,true,true]}"
+    },
+    {
+      "name": "clip-path url(#id) pinta la geometría SVG sobre el subárbol y filtra el hit-test",
+      "ok": true,
+      "info": "{\"samples\":[[255,0,0,255],[0,0,255,255],[10,36,44,255]],\"insideHit\":true,\"childHit\":true,\"outsideHit\":true,\"supports\":\"[true,false,false,true]\"}"
     },
     {
       "name": "mask-image url(#id) rasteriza referencias SVG, objectBoundingBox y match-source luminance",

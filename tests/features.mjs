@@ -1446,6 +1446,49 @@ const check = (name, ok, info = '') => {
     const svg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden';
     const defs = d.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    const clip = d.createElementNS('http://www.w3.org/2000/svg', 'clipPath');
+    clip.setAttribute('id', 'css-svg-clip-half');
+    clip.setAttribute('clipPathUnits', 'objectBoundingBox');
+    const rect = d.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', '0'); rect.setAttribute('y', '0');
+    rect.setAttribute('width', '.5'); rect.setAttribute('height', '1'); rect.setAttribute('fill', 'none');
+    clip.appendChild(rect); defs.appendChild(clip); svg.appendChild(defs);
+    const underlay = d.createElement('div');
+    underlay.style.cssText = 'position:fixed;left:100px;top:140px;width:100px;height:50px;z-index:2147483646;background:rgb(10,36,44)';
+    const target = d.createElement('div');
+    target.style.cssText = 'position:fixed;left:100px;top:140px;width:100px;height:50px;z-index:2147483647;background:red;clip-path:url(#css-svg-clip-half)';
+    const child = d.createElement('div');
+    child.style.cssText = 'position:absolute;left:20px;top:0;width:30px;height:50px;background:blue';
+    target.appendChild(child); d.body.append(svg, underlay, target);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
+    const insideHit = engine.input.hit({ clientX: 110, clientY: 150, docX: 110 + engine.rootScroll.x, docY: 150 + engine.rootScroll.y })?.element === target;
+    const childHit = engine.input.hit({ clientX: 125, clientY: 150, docX: 125 + engine.rootScroll.x, docY: 150 + engine.rootScroll.y })?.element === child;
+    const outsideHit = engine.input.hit({ clientX: 180, clientY: 150, docX: 180 + engine.rootScroll.x, docY: 150 + engine.rootScroll.y })?.element === underlay;
+    const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('clip-path', 'url(#css-svg-clip-half)'),
+      CSS.supports('clip-path', 'url(shape.svg#clip)'),
+      CSS.supports('clip-path', 'path("M0 0")'),
+      CSS.supports('clip-path', 'circle(50%)')
+    ])`);
+    const samples = [pixel(110, 150), pixel(125, 150), pixel(180, 150)];
+    underlay.remove(); target.remove(); svg.remove();
+    engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return { samples, insideHit, childHit, outsideHit, supports };
+  });
+  check('clip-path url(#id) pinta la geometría SVG sobre el subárbol y filtra el hit-test',
+    result.samples[0][0] > 240 && result.samples[0][1] < 10 && result.samples[1][2] > 240 &&
+      JSON.stringify(result.samples[2]) === '[10,36,44,255]' && result.insideHit && result.childHit && result.outsideHit &&
+      result.supports === '[true,false,false,true]', JSON.stringify(result));
+}
+
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const svg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden';
+    const defs = d.createElementNS('http://www.w3.org/2000/svg', 'defs');
     const whiteMask = d.createElementNS('http://www.w3.org/2000/svg', 'mask');
     whiteMask.setAttribute('id', 'css-svg-mask-alpha');
     whiteMask.setAttribute('maskContentUnits', 'objectBoundingBox');

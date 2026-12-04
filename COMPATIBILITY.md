@@ -237,9 +237,11 @@ alpha/luminance/match-source`, repeat, size y position por capa;
 CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SVG
 rasterizan formas SVG básicas, unidades `objectBoundingBox` y el `match-source`
 predeterminado de luminancia; filtros SVG y la integración completa de estilos
-dentro de la máscara siguen parciales · 🟡
-clip-path (inset, circle, ellipse y
-polygon; el hit-test no contempla aún todas las transformaciones)
+dentro de la máscara siguen parciales · 🟡 `clip-path` pinta y filtra el
+hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
+locales `url(#id)` a `<clipPath>` SVG (incluye `clipPathUnits="objectBoundingBox"`);
+faltan `path()`, cajas geométricas, referencias externas, reglas avanzadas de
+recorte y el hit-test transformado
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
@@ -283,8 +285,9 @@ Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
 ✅ Gradientes lineales/radiales con unidades y `stop-opacity` · ✅ text con
 anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
 referencias locales y `symbol` con límites de recursión · ✅
-`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacity · ❌
-clipPath/mask SVG, pattern, filter · ❌ Eventos por shape
+`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacity · 🟡 CSS
+`clip-path:url(#id)` reutiliza geometría de `<clipPath>` SVG; falta la
+presentación SVG `clip-path`, `<mask>`, pattern, filter · ❌ Eventos por shape
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅
