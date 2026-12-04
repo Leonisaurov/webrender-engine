@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-04T02:03:37.295Z",
-  "total": 183,
-  "passed": 183,
+  "fecha": "2026-12-04T02:11:43.773Z",
+  "total": 184,
+  "passed": 184,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -487,6 +487,11 @@
       "name": ":target resuelve fragmentos codificados, prioriza id y conserva el destino <a name>",
       "ok": true,
       "info": "{\"encodedId\":true,\"selectedId\":true,\"escapedClass\":true,\"hexEscapedType\":true,\"escapedAttributeName\":true,\"idWins\":true,\"namedAnchor\":true,\"noFragment\":true,\"support\":\"true\"}"
+    },
+    {
+      "name": ":nth-child() y :nth-last-child() filtran hermanos por of <selector-list>, mantienen :scope y calculan especificidad",
+      "ok": true,
+      "info": "{\"forward\":[true,false],\"reverse\":[true,false],\"scoped\":[true,false],\"colors\":[\"rgb(255, 0, 0)\",\"rgb(0, 128, 0)\"],\"background\":\"rgb(255, 255, 0)\",\"support\":\"[true,true,false,false]\"}"
     },
     {
       "name": ":has(> p) coincide con el padre directo",

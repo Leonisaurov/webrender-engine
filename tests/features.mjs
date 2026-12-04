@@ -3731,6 +3731,48 @@ const check = (name, ok, info = '') => {
 
 {
   const r = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const doc = engine.document;
+    const host = doc.createElement('div');
+    host.className = 'nth-of-list';
+    host.innerHTML = '<p id="nth-pick-1" class="item pick special"></p><p id="nth-skip" class="item"></p><p id="nth-pick-2" class="item pick"></p><p id="nth-pick-3" class="item pick"></p>';
+    doc.body.appendChild(host);
+    const first = host.querySelector('#nth-pick-1');
+    const secondPick = host.querySelector('#nth-pick-2');
+    const thirdPick = host.querySelector('#nth-pick-3');
+    const sheet = window.__auroraParseCSS(`
+      .nth-of-list > .item:nth-child(1 of .pick) { color: red; }
+      .nth-of-list > .item.special { color: blue; }
+      .nth-of-list > .pick:nth-child(2n of .pick) { color: green; }
+      .nth-of-list > .pick:nth-last-child(odd of .pick) { background-color: yellow; }
+    `);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style'); engine.computeAllStyles();
+    const support = engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('selector(:nth-child(2n of .pick))'),
+      CSS.supports('selector(:nth-last-child(odd of .pick, .chosen))'),
+      CSS.supports('selector(:nth-of-type(2n of .pick))'),
+      CSS.supports('selector(:nth-child(2n of))')
+    ])`);
+    const result = {
+      forward: [secondPick.matches(':nth-child(2n of .pick)'), thirdPick.matches(':nth-child(2n of .pick)')],
+      reverse: [thirdPick.matches(':nth-last-child(odd of .pick)'), secondPick.matches(':nth-last-child(odd of .pick)')],
+      scoped: [secondPick.matches(':nth-child(1 of :scope)'), secondPick.matches(':nth-child(2 of :scope)')],
+      colors: [first._computedStyle.get('color'), secondPick._computedStyle.get('color')],
+      background: thirdPick._computedStyle.get('background-color'),
+      support,
+    };
+    engine.styleSheets.pop(); engine.invalidate('style'); engine.computeAllStyles(); host.remove();
+    return result;
+  });
+  check(':nth-child() y :nth-last-child() filtran hermanos por of <selector-list>, mantienen :scope y calculan especificidad',
+    JSON.stringify(r.forward) === '[true,false]' && JSON.stringify(r.reverse) === '[true,false]' &&
+    JSON.stringify(r.scoped) === '[true,false]' && JSON.stringify(r.colors) === '["rgb(255, 0, 0)","rgb(0, 128, 0)"]' &&
+    r.background === 'rgb(255, 255, 0)' && r.support === '[true,true,false,false]', JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
     const d = window.__ENGINE__.document;
     const host = d.createElement('div');
     host.innerHTML = '<section id="h1"><p class="x">a</p></section><section id="h2"><span>b</span></section>';

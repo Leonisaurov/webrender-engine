@@ -3,7 +3,7 @@
 
 import { Element } from '../dom/nodes';
 import {
-  parseSelectorList, parseNth,
+  parseSelectorList, parseNth, parseNthSelectorArgument,
   SelectorList, Complex, SimpleSelector,
 } from './selector';
 export { parseSelectorList };
@@ -34,6 +34,24 @@ function nthMatches(index: number, arg: string | null): boolean {
   const diff = index - b;
   if (diff % a !== 0) return false;
   return diff / a >= 0;
+}
+
+function nthChildMatches(el: Element, arg: string | null, scopeRoot: Element, fromEnd = false): boolean {
+  if (!arg) return false;
+  const nth = parseNthSelectorArgument(arg);
+  if (!nth || !parseNth(nth.formula)) return false;
+  if (!nth.selectors) {
+    return nthMatches(fromEnd ? childIndexReverse(el) : childIndex(el), nth.formula);
+  }
+  const selectorList = parseSelectorList(nth.selectors);
+  const parent = el.parentElement;
+  if (!selectorList || !parent) return false;
+  const matchingSiblings = parent.children.filter(sibling =>
+    selectorList.some(selector => matchesComplex(sibling, selector, scopeRoot)));
+  const position = matchingSiblings.indexOf(el);
+  if (position < 0) return false;
+  const index = fromEnd ? matchingSiblings.length - position : position + 1;
+  return nthMatches(index, nth.formula);
 }
 
 function inheritedLanguage(el: Element): string | null {
@@ -260,8 +278,8 @@ export function matchesSimple(el: Element, s: SimpleSelector, scopeRoot: Element
         case 'first-of-type': return typeIndex(el) === 1;
         case 'last-of-type': return typeIndexReverse(el) === 1;
         case 'only-of-type': return typeCount(el) === 1;
-        case 'nth-child': return nthMatches(childIndex(el), s.args);
-        case 'nth-last-child': return nthMatches(childIndexReverse(el), s.args);
+        case 'nth-child': return nthChildMatches(el, s.args, scopeRoot);
+        case 'nth-last-child': return nthChildMatches(el, s.args, scopeRoot, true);
         case 'nth-of-type': return nthMatches(typeIndex(el), s.args);
         case 'nth-last-of-type': return nthMatches(typeIndexReverse(el), s.args);
         case 'not': {

@@ -1,5 +1,5 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
-import { parseSelectorList, SimpleSelector, Complex } from './selector';
+import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex } from './selector';
 import { BUILTIN_COUNTER_STYLES } from './counter-styles';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
@@ -712,7 +712,10 @@ function supportedComplex(selector: Complex): boolean {
         if (needsArgument !== (simple.args !== null)) return false;
         if (simple.args !== null) {
           if (simple.name.startsWith('nth-')) {
-            if (!/^(?:odd|even|[+-]?\d*n(?:\s*[+-]\s*\d+)?|[+-]?\d+)$/i.test(simple.args)) return false;
+            const nth = parseNthSelectorArgument(simple.args);
+            if (!nth || !parseNth(nth.formula)) return false;
+            if (nth.selectors &&
+                (!['nth-child', 'nth-last-child'].includes(simple.name) || !supportedSelectorList(nth.selectors))) return false;
           } else if (simple.name === 'dir') {
             if (!/^(?:ltr|rtl)$/i.test(simple.args.trim())) return false;
           } else if (simple.name === 'lang') {

@@ -60,7 +60,7 @@ Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
 :checked :disabled :enabled :valid :invalid :user-invalid :required :optional
 :read-only :read-write :placeholder-shown :empty :root :scope :link :any-link
 :target (fragmento de la URL del documento) :defined :modal · ✅ :first/last/only-child · ✅ :first/last/only-of-type
-· ✅ :nth-child/last-child/of-type/last-of-type (an+b, odd, even) · ✅ :not()
+· ✅ :nth-child/last-child/of-type/last-of-type (an+b, odd, even; `of <selector-list>` en `:nth-child()`/`:nth-last-child()`) · ✅ :not()
 (lista) · ✅ :is()/:where() · ✅ :has() (descendiente, >, +, ~ y listas, con
 recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr y
 escapes CSS hexadecimales) · ✅ `::placeholder` aplica color, opacidad y

@@ -33,6 +33,30 @@ export function parseNth(arg: string): ParsedNth | null {
   return null;
 }
 
+export function parseNthSelectorArgument(input: string): { formula: string; selectors: string | null } | null {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < input.length - 1; i++) {
+    const ch = input[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') { depth++; continue; }
+    if (ch === ')' || ch === ']') { depth--; continue; }
+    if (depth === 0 && input.slice(i, i + 2).toLowerCase() === 'of' &&
+        i > 0 && /\s/.test(input[i - 1]) && i + 2 < input.length && /\s/.test(input[i + 2])) {
+      const formula = input.slice(0, i).trim();
+      const selectors = input.slice(i + 2).trim();
+      return formula && selectors ? { formula, selectors } : null;
+    }
+  }
+  const formula = input.trim();
+  return formula ? { formula, selectors: null } : null;
+}
+
 const PSEUDO_ELEMENTS = new Set(['before', 'after', 'first-line', 'first-letter', 'placeholder', 'selection', 'marker', 'backdrop']);
 const COMPOUND_SPLIT = /(?=[.:#\[>~+])|(?<=[>\~+])\s+/;
 
@@ -284,6 +308,22 @@ export function selectorSpecificity(complex: Complex): [number, number, number] 
         case 'id': ids++; break;
         case 'class': case 'attr': classes++; break;
         case 'pseudoClass':
+          if (s.name === 'nth-child' || s.name === 'nth-last-child') {
+            classes++;
+            const nth = s.args ? parseNthSelectorArgument(s.args) : null;
+            const inner = nth?.selectors ? parseSelectorList(nth.selectors) : null;
+            if (inner) {
+              let best: [number, number, number] = [0, 0, 0];
+              for (const c of inner) {
+                const sp = selectorSpecificity(c);
+                if (sp[0] > best[0] || (sp[0] === best[0] && (sp[1] > best[1] || (sp[1] === best[1] && sp[2] > best[2])))) {
+                  best = sp;
+                }
+              }
+              ids += best[0]; classes += best[1]; types += best[2];
+            }
+            break;
+          }
           if (s.name === 'not' || s.name === 'is' || s.name === 'where' || s.name === 'has') {
             // La especificidad de :not/:is es la del argumento más específico
             if (s.args) {
