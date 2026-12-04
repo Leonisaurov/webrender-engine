@@ -103,28 +103,98 @@ export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2
 /** Rasteriza la geometría SVG que aporta el área alfa de un <clipPath>. */
 export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
   if (clipPath.namespace !== 'svg' || clipPath.tagName !== 'clipPath' || width <= 0 || height <= 0) return false;
+  if (isSvgGeometryHidden(clipPath)) return true;
   let svgRoot: Element | null = clipPath;
   while (svgRoot && !(svgRoot.namespace === 'svg' && svgRoot.tagName === 'svg')) svgRoot = svgRoot.parentElement;
   if (!svgRoot) return false;
 
-  const clone = clipPath.cloneNode(true) as Element;
+  let renderRoot = svgRoot;
+  let clone = clipPath.cloneNode(true) as Element;
+  const usesReference = (element: Element): boolean => element.tagName === 'use' || element.children.some(usesReference);
   const forceClipGeometry = (element: Element) => {
     // Clip paths use shape geometry, independent of fill/stroke paint and
     // opacity. Force opaque fills so `fill="none"` still clips to the shape.
     element.setAttribute('fill', '#000');
     element.setAttribute('stroke', 'none');
     element.setAttribute('opacity', '1');
-    element.removeAttribute('style');
+    const clipRule = getInheritedStyleAttr(element, 'clip-rule') ?? getInheritedAttr(element, 'clip-rule');
+    if (clipRule) element.setAttribute('fill-rule', clipRule);
     for (const child of element.children) forceClipGeometry(child);
   };
-  for (const child of clone.children) forceClipGeometry(child);
+  if (usesReference(clipPath)) {
+    const clonedRoot = svgRoot.cloneNode(true) as Element;
+    const id = clipPath.getAttribute('id');
+    const clonedClip = id ? findSvgId(clonedRoot, id) : null;
+    if (clonedClip) {
+      renderRoot = clonedRoot;
+      clone = clonedClip;
+      forceClipGeometry(clonedRoot);
+    } else {
+      for (const child of clone.children) forceClipGeometry(child);
+    }
+  } else {
+    for (const child of clone.children) forceClipGeometry(child);
+  }
+
+  const units = clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse';
+  if (units !== 'userSpaceOnUse' && units !== 'objectBoundingBox') return false;
+  const objectBoundingBox = units === 'objectBoundingBox';
+  for (const child of clone.children) resolveClipPathPercentages(child, width, height, objectBoundingBox);
+  if (renderRoot !== svgRoot) {
+    const resolveReferencedUseGeometry = (element: Element, seen = new Set<Element>()) => {
+      for (const child of element.children) {
+        if (child.tagName === 'use') {
+          const href = child.getAttribute('href') ?? child.getAttribute('xlink:href') ?? '';
+          if (href.startsWith('#')) {
+            const source = findSvgId(renderRoot, href.slice(1));
+            if (source && !seen.has(source)) {
+              seen.add(source);
+              resolveClipPathPercentages(source, width, height, objectBoundingBox);
+              resolveReferencedUseGeometry(source, seen);
+            }
+          }
+        }
+        resolveReferencedUseGeometry(child, seen);
+      }
+    };
+    resolveReferencedUseGeometry(clone);
+  }
 
   ctx.save();
+  // clipPath transform is expressed in the clip path's user coordinate system;
+  // for objectBoundingBox that system is normalized before mapping to the box.
+  if (objectBoundingBox) ctx.scale(width, height);
   applyTransform(ctx, clipPath.getAttribute('transform'));
-  if ((clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox') ctx.scale(width, height);
-  renderChildren(clone, ctx, collectGradients(svgRoot), 1, svgRoot, new Set());
+  renderChildren(clone, ctx, collectGradients(renderRoot), 1, renderRoot, new Set());
   ctx.restore();
   return true;
+}
+
+/** Resolve SVG percentages against the referencing element before rasterizing a clip. */
+function resolveClipPathPercentages(element: Element, width: number, height: number, objectBoundingBox: boolean) {
+  const diagonal = Math.sqrt((width * width + height * height) / 2);
+  const basisFor = (name: string) => /^(?:y|cy|y1|y2|height|ry)$/.test(name) ? height
+    : name === 'r' ? diagonal : width;
+  const convert = (raw: string, basis: number) => {
+    const match = raw.trim().match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)%$/i);
+    if (!match) return raw;
+    const number = Number(match[1]);
+    return String(number * (objectBoundingBox ? 0.01 : basis / 100));
+  };
+  for (const name of ['x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height']) {
+    const raw = element.getAttribute(name);
+    if (raw !== null && raw.includes('%')) element.setAttribute(name, convert(raw, basisFor(name)));
+  }
+  const points = element.getAttribute('points');
+  if (points?.includes('%')) {
+    let index = 0;
+    element.setAttribute('points', points.replace(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?/gi, value => {
+      const converted = convert(value, index % 2 === 0 ? width : height);
+      index++;
+      return converted;
+    }));
+  }
+  for (const child of element.children) resolveClipPathPercentages(child, width, height, objectBoundingBox);
 }
 
 function collectGradients(el: Element): Map<string, GradientDef> {
@@ -414,7 +484,6 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
       case 'Z': case 'z': {
         ctx.closePath();
         p.x = p.startX; p.y = p.startY;
-        i++; // consumir el token del comando
         curCmd = '';
         break;
       }
@@ -553,7 +622,27 @@ function getInheritedAttr(el: Element, attr: string): string | null {
   return null;
 }
 
+function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
+  const style = el.getAttribute('style');
+  if (!style) return null;
+  const match = style.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i'));
+  return match?.[1].replace(/\s*!important\s*$/i, '').trim() ?? null;
+}
+
+function isSvgGeometryHidden(el: Element): boolean {
+  let node: Element | null = el;
+  let visibility: string | null = null;
+  while (node && node.namespace === 'svg') {
+    const display = (getOwnSvgStyleAttr(node, 'display') ?? node.getAttribute('display'))?.toLowerCase();
+    if (display === 'none') return true;
+    visibility ??= (getOwnSvgStyleAttr(node, 'visibility') ?? node.getAttribute('visibility'))?.toLowerCase() ?? null;
+    node = node.parentElement;
+  }
+  return visibility === 'hidden' || visibility === 'collapse';
+}
+
 export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set()) {
+  if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const opacityAttr = el.getAttribute('opacity');
   const opacity = parentOpacity * (opacityAttr !== null ? parseFloat(opacityAttr) || 1 : 1);
@@ -709,7 +798,9 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   // fill y stroke comunes
   if (fill !== 'none') {
     ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000') as any;
-    ctx.fill();
+    const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
+    try { ctx.fill(fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
+    catch { ctx.fill(); }
   }
   if (stroke && stroke !== 'none') {
     ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;

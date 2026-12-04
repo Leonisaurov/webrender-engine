@@ -2399,7 +2399,8 @@ const check = (name, ok, info = '') => {
       CSS.supports('container-type', 'inline-size'),
       CSS.supports('container-name', 'card'),
       CSS.supports('container', 'card / inline-size'),
-      CSS.supports('container-type', 'scroll-state')
+      CSS.supports('container-type', 'scroll-state'),
+      CSS.supports('container', 'card / scroll-state')
     ])`);
     return {
       checks,
@@ -2415,7 +2416,7 @@ const check = (name, ok, info = '') => {
       result.queries[0] === '(min-width: 300px)' && result.queries[2] === '(width > 300px)' &&
       result.queries[3] === 'not (width > 500px)' && result.media === 'feature' &&
       result.order[0] < result.order[1] && result.order[1] < result.order[2] && result.order[2] < result.order[3] &&
-      result.checks === '[true,true,true,false]', JSON.stringify(result));
+      result.checks === '[true,true,true,true,true]', JSON.stringify(result));
 }
 
 {

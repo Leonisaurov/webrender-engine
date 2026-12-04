@@ -377,8 +377,19 @@ export function parseStylesheet(
     const rawSyntax = values.get('syntax');
     const rawInherits = values.get('inherits')?.trim().toLowerCase();
     if (!rawSyntax || (rawInherits !== 'true' && rawInherits !== 'false')) return null;
-    const syntax = rawSyntax.trim().replace(/^(['"])([\s\S]*)\1$/, '$2');
-    if (!syntax || (syntax !== '*' && !/^<[-\w]+>(?:\s*(?:[+#?])?\s*(?:\|\s*<[-\w]+>(?:\s*[+#?])?)*)?$/.test(syntax))) return null;
+    const syntaxToken = rawSyntax.trim();
+    const quote = syntaxToken[0];
+    if ((quote !== '"' && quote !== "'") || syntaxToken.at(-1) !== quote) return null;
+    const syntaxTokens = tokenizeCss(syntaxToken).filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+    if (syntaxTokens.length !== 1 || syntaxTokens[0].type !== 'string') return null;
+    const syntax = syntaxTokens[0].value.trim();
+    const types = new Set([
+      'length', 'number', 'percentage', 'length-percentage', 'color', 'image', 'url', 'string',
+      'integer', 'angle', 'time', 'resolution', 'transform-function', 'transform-list', 'custom-ident',
+    ]);
+    const validSyntax = syntax === '*' || /^<[-\w]+>(?:\s*[+#]?)?(?:\s*\|\s*<[-\w]+>(?:\s*[+#]?)?)*$/.test(syntax) &&
+      [...syntax.matchAll(/<([-\w]+)>/g)].every(match => types.has(match[1]));
+    if (!validSyntax) return null;
     const initialValue = values.get('initial-value') ?? null;
     if (syntax !== '*' && initialValue === null) return null;
     return { type: 'property', name, syntax, inherits: rawInherits === 'true', initialValue, media: null };

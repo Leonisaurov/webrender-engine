@@ -286,7 +286,7 @@ export function parseCalcExpression(src: string): CalcNode | null {
   }
 
   const result = parseAddSub();
-  return result;
+  return result && pos === tokens.length ? result : null;
 }
 
 // ---------------------------------------------------------------------------

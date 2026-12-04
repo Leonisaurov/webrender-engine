@@ -591,7 +591,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'font-variant-numeric':
       return /^(normal|tabular-nums)$/.test(value);
     case 'container-type':
-      return /^(normal|size|inline-size)$/.test(value);
+      return /^(normal|size|inline-size|scroll-state)$/i.test(value);
     case 'container-name':
       return value === 'none' || value.split(',').every(name =>
         /^[_a-zA-Z][\w-]*$/.test(name.trim()) &&
@@ -600,7 +600,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       const parts = value.split('/').map(part => part.trim());
       if (parts.length > 2 || !parts[0]) return false;
       const nameOk = parts[0] === 'none' || /^[_a-zA-Z][\w-]*$/.test(parts[0]);
-      const typeOk = parts.length === 1 || /^(normal|size|inline-size)$/.test(parts[1]);
+      const typeOk = parts.length === 1 || /^(normal|size|inline-size|scroll-state)$/i.test(parts[1]);
       return nameOk && typeOk && !(parts[0] === 'none' && parts[1] && parts[1] !== 'normal');
     }
     case 'contain-intrinsic-size':

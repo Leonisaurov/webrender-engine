@@ -931,7 +931,16 @@ export class ScriptRuntime {
         });
       }
       // Geometría
-      def('scrollTop', () => ctx.newNumber((node as any)._scrollY ?? 0), (v) => {
+      def('scrollTop', () => {
+        if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
+          return ctx.newNumber(this.engine.rootScroll.y);
+        }
+        return ctx.newNumber((node as any)._scrollY ?? 0);
+      }, (v) => {
+        if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
+          this.engine.setRootScroll(this.engine.rootScroll.x, v ? ctx.getNumber(v) : 0);
+          return;
+        }
         const box = (node as any)._primaryBox;
         if ((node as any)._computedStyle?.overflowY === 'clip') {
           (node as any)._scrollY = 0;
@@ -939,15 +948,27 @@ export class ScriptRuntime {
           return;
         }
         if (box?.scroll) {
+          const oldX = box.scroll.x, oldY = box.scroll.y;
           box.scroll.y = Math.max(0, Math.min(v ? ctx.getNumber(v) : 0, box.scroll.contentH - box.contentH));
           (node as any)._scrollY = box.scroll.y;
-          this.engine.dispatchScrollEvent(node);
-          this.engine.requestPaint();
+          if (oldY !== box.scroll.y) {
+            this.engine.notifyScrollStateChanged(node, oldX, oldY, box.scroll.x, box.scroll.y);
+            this.engine.dispatchScrollEvent(node);
+          }
         } else {
           (node as any)._scrollY = v ? ctx.getNumber(v) : 0;
         }
       });
-      def('scrollLeft', () => ctx.newNumber((node as any)._scrollX ?? 0), (v) => {
+      def('scrollLeft', () => {
+        if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
+          return ctx.newNumber(this.engine.rootScroll.x);
+        }
+        return ctx.newNumber((node as any)._scrollX ?? 0);
+      }, (v) => {
+        if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
+          this.engine.setRootScroll(v ? ctx.getNumber(v) : 0, this.engine.rootScroll.y);
+          return;
+        }
         const box = (node as any)._primaryBox;
         if ((node as any)._computedStyle?.overflowX === 'clip') {
           (node as any)._scrollX = 0;
@@ -955,9 +976,13 @@ export class ScriptRuntime {
           return;
         }
         if (box?.scroll) {
+          const oldX = box.scroll.x, oldY = box.scroll.y;
           box.scroll.x = Math.max(0, Math.min(v ? ctx.getNumber(v) : 0, box.scroll.contentW - box.contentW));
           (node as any)._scrollX = box.scroll.x;
-          this.engine.requestPaint();
+          if (oldX !== box.scroll.x) {
+            this.engine.notifyScrollStateChanged(node, oldX, oldY, box.scroll.x, box.scroll.y);
+            this.engine.dispatchScrollEvent(node);
+          }
         } else {
           (node as any)._scrollX = v ? ctx.getNumber(v) : 0;
         }

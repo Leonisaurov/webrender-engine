@@ -51,8 +51,8 @@ no se reajusta el puntero de
 (and/or/not/coma, comparaciones y rangos encadenados de Media Queries 4 para width/height/aspect-ratio/resolution,
 min/max-width/height, orientation); conserva reglas `@font-face`, `@keyframes` y `@property` dentro de grupos condicionales y recalcula su activación al cambiar viewport · ✅ @keyframes (from/to/%, múltiples
 selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
-🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; falta la gramática completa de URL/condiciones y el alcance de capas para reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property (registro, sintaxis tipada estándar común, herencia y valor inicial computacionalmente independiente; falta toda la gramática de CSS Properties and Values) · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
-🟡 @container: contenedores `size`/`inline-size`, nombres, consultas de tamaño y lógica `and`/`or`/`not`; `style()` compara custom properties en contenedores con nombre o anónimos. `contain-intrinsic-size` y sus longhands físicos/lógicos aplican tamaños de respaldo a la contención básica. Las unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` usan el contenedor elegible más cercano y recurren al viewport si no existe; recalcula tamaños tras layout con un límite de cuatro pasadas. Faltan consultas `scroll-state()`, tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
+🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; falta la gramática completa de URL/condiciones y el alcance de capas para reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property: registro tipado, los tipos estándar, `+`/`#`, `calc()` y funciones matemáticas de longitud/número, herencia y valor inicial independiente; faltan formas avanzadas de la gramática de valores matemáticos y escapes CSS complejos · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
+🟡 @container: contenedores `size`/`inline-size`, consultas de tamaño, `style()` y `scroll-state()` para `scrollable`, `scrolled` y `stuck`; los cambios por scroll de entrada, `scrollTop`/`scrollLeft` y scroll raíz recalculan consultas. `snapped:none` refleja si no hay un eje marcado como snap target, pero aún no hay selección de snap targets; tampoco se pueden combinar estados con ejes de tamaño. Nombres, lógica `and`/`or`/`not`, tamaños de respaldo `contain-intrinsic-size` y unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` están implementados; las unidades recurren al viewport cuando no existe un contenedor elegible. El recálculo tras layout está limitado a cuatro pasadas. Faltan tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
 
 🟡 @namespace: prefijos y namespace predeterminado por hoja, selectores de tipo/universal/atributo, reglas condicionales anidadas y APIs DOM `*NS`; los selectores explícitos con prefijo en `matches()`/`querySelector()` no tienen resolver y el parser HTML solo asigna namespaces de atributos extranjeros conocidos (`xml`, `xlink`, `xmlns`)
 
@@ -241,11 +241,12 @@ rasterizan formas SVG básicas, unidades `objectBoundingBox` y el `match-source`
 predeterminado de luminancia; filtros SVG y la integración completa de estilos
 dentro de la máscara siguen parciales · 🟡 `clip-path` pinta y filtra el
 hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
-locales `url(#id)` a `<clipPath>` SVG (incluye `clipPathUnits="objectBoundingBox"`);
-`path()` con datos SVG y reglas `nonzero`/`evenodd`; admite `border-box`,
-`padding-box`, `content-box` y `margin-box`; faltan `fill-box`/`stroke-box`/
-`view-box`, referencias externas, reglas avanzadas de recorte y el hit-test
-transformado
+locales `url(#id)` a `<clipPath>` SVG; unidades `userSpaceOnUse`/
+`objectBoundingBox`, porcentajes, `clip-rule`, transforms, `<use>` y geometría
+`display:none`; `path()` con datos SVG y reglas `nonzero`/`evenodd`; admite
+`border-box`, `padding-box`, `content-box` y `margin-box`; faltan `fill-box`/
+`stroke-box`/`view-box`, referencias externas, integración completa de estilos
+SVG y el hit-test transformado
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
@@ -290,7 +291,8 @@ Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
 anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
 referencias locales y `symbol` con límites de recursión · ✅
 `stroke-dasharray`/`stroke-dashoffset`, cap/join y opacity · 🟡 CSS
-`clip-path:url(#id)` reutiliza geometría de `<clipPath>` SVG; falta la
+`clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
+unidades SVG y filtra pintura/hit-test; falta la
 presentación SVG `clip-path`, `<mask>`, pattern, filter · ❌ Eventos por shape
 
 ## Recursos

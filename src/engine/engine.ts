@@ -112,6 +112,96 @@ function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>): boolean {
   return type === 'inline-size' && axes.size === 1 && axes.has('x');
 }
 
+type ScrollDirection = 'top' | 'right' | 'bottom' | 'left' | 'none';
+
+function hasScrollStateQuery(query: string): boolean {
+  return /\bscroll-state\s*\(/i.test(query);
+}
+
+function physicalScrollSides(keyword: string, style: ComputedStyle): ScrollDirection[] {
+  const value = keyword.trim().toLowerCase();
+  if (['top', 'right', 'bottom', 'left'].includes(value)) return [value as ScrollDirection];
+  const vertical = verticalWritingMode(style);
+  const rtl = style.get('direction') === 'rtl';
+  const writingMode = style.get('writing-mode').toLowerCase();
+  const blockStart: ScrollDirection = vertical ? (writingMode.includes('-rl') ? 'right' : 'left') : 'top';
+  const blockEnd: ScrollDirection = vertical ? (blockStart === 'right' ? 'left' : 'right') : 'bottom';
+  const inlineStart: ScrollDirection = vertical ? (rtl ? 'bottom' : 'top') : (rtl ? 'right' : 'left');
+  const inlineEnd: ScrollDirection = vertical ? (rtl ? 'top' : 'bottom') : (rtl ? 'left' : 'right');
+  switch (value) {
+    case 'block-start': return [blockStart];
+    case 'block-end': return [blockEnd];
+    case 'inline-start': return [inlineStart];
+    case 'inline-end': return [inlineEnd];
+    case 'block': return [blockStart, blockEnd];
+    case 'inline': return [inlineStart, inlineEnd];
+    case 'x': return ['left', 'right'];
+    case 'y': return ['top', 'bottom'];
+    default: return [];
+  }
+}
+
+function scrollStateMatches(container: Element, descriptor: string, keyword: string): boolean {
+  const box = (container as any)._primaryBox as Box | undefined;
+  const doc = container.ownerDocument;
+  const engine = (doc as any)?._engine;
+  const isRoot = container === doc?.documentElement || container === doc?.body;
+  const scrollX = isRoot ? engine?.rootScroll?.x ?? 0 : box?.scroll?.x ?? (container as any)._scrollX ?? 0;
+  const scrollY = isRoot ? engine?.rootScroll?.y ?? 0 : box?.scroll?.y ?? (container as any)._scrollY ?? 0;
+  const maxX = isRoot
+    ? Math.max(0, (engine?.documentWidth ?? 0) - (engine?.viewport?.width ?? 0))
+    : Math.max(0, (box?.scroll?.contentW ?? box?.contentW ?? 0) - (box?.contentW ?? 0));
+  const maxY = isRoot
+    ? Math.max(0, (engine?.documentHeight ?? 0) - (engine?.viewport?.height ?? 0))
+    : Math.max(0, (box?.scroll?.contentH ?? box?.contentH ?? 0) - (box?.contentH ?? 0));
+  const style = container._computedStyle as ComputedStyle | undefined;
+  if (!style) return false;
+  const value = keyword.trim().toLowerCase();
+
+  if (descriptor === 'scrollable') {
+    const canScrollX = style.get('overflow-x') !== 'clip' && maxX > 1;
+    const canScrollY = style.get('overflow-y') !== 'clip' && maxY > 1;
+    if (value === 'x') return canScrollX;
+    if (value === 'y') return canScrollY;
+    const sides = physicalScrollSides(value, style);
+    return sides.some(side => side === 'top' ? scrollY > 0.5
+      : side === 'bottom' ? scrollY < maxY - 0.5
+        : side === 'left' ? scrollX > 0.5
+          : side === 'right' ? scrollX < maxX - 0.5 : false);
+  }
+
+  if (descriptor === 'scrolled') {
+    const direction: ScrollDirection = isRoot
+      ? (engine?.rootLastScrollDirection ?? 'none')
+      : ((container as any)._lastScrollDirection ?? 'none');
+    if (value === 'none') return direction === 'none';
+    if (value === 'x') return direction === 'left' || direction === 'right';
+    if (value === 'y') return direction === 'top' || direction === 'bottom';
+    return physicalScrollSides(value, style).includes(direction);
+  }
+
+  if (descriptor === 'stuck') {
+    const sticky = box?.sticky;
+    const stuckSides: ScrollDirection[] = [];
+    if (sticky?.top !== undefined && sticky.appliedY > 0.5) stuckSides.push('top');
+    if (sticky?.bottom !== undefined && sticky.appliedY < -0.5) stuckSides.push('bottom');
+    if (sticky?.left !== undefined && sticky.appliedX > 0.5) stuckSides.push('left');
+    if (sticky?.right !== undefined && sticky.appliedX < -0.5) stuckSides.push('right');
+    if (value === 'none') return stuckSides.length === 0;
+    return physicalScrollSides(value, style).some(side => stuckSides.includes(side));
+  }
+
+  if (descriptor === 'snapped') {
+    const snappedAxes: Set<'x' | 'y'> = (container as any)._snappedAxes ?? new Set();
+    if (value === 'none') return snappedAxes.size === 0;
+    if (value === 'x') return snappedAxes.has('x');
+    if (value === 'y') return snappedAxes.has('y');
+    if (value === 'both') return snappedAxes.has('x') && snappedAxes.has('y');
+    return false; // Scroll snapping does not yet choose and store snap targets.
+  }
+  return false;
+}
+
 function verticalWritingMode(style: ComputedStyle): boolean {
   return /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
 }
@@ -128,18 +218,21 @@ function evaluateContainerSizeQuery(
   height: number,
   style: ComputedStyle,
   viewport: { width: number; height: number },
+  container: Element,
 ): boolean {
   const query = source.trim();
   if (!query) return false;
-  if (/^not\s+/i.test(query)) return !evaluateContainerSizeQuery(query.replace(/^not\s+/i, ''), width, height, style, viewport);
+  if (/^not\s+/i.test(query)) return !evaluateContainerSizeQuery(query.replace(/^not\s+/i, ''), width, height, style, viewport, container);
   const orParts = splitContainerOperator(query, 'or');
-  if (orParts) return orParts.some(part => evaluateContainerSizeQuery(part, width, height, style, viewport));
+  if (orParts) return orParts.some(part => evaluateContainerSizeQuery(part, width, height, style, viewport, container));
   const andParts = splitContainerOperator(query, 'and');
-  if (andParts) return andParts.every(part => evaluateContainerSizeQuery(part, width, height, style, viewport));
+  if (andParts) return andParts.every(part => evaluateContainerSizeQuery(part, width, height, style, viewport, container));
   const inner = stripContainerParens(query);
-  if (inner !== null) return evaluateContainerSizeQuery(inner, width, height, style, viewport);
+  if (inner !== null) return evaluateContainerSizeQuery(inner, width, height, style, viewport, container);
 
   const condition = query.trim();
+  const scrollState = condition.match(/^scroll-state\s*\(\s*(scrollable|scrolled|snapped|stuck)\s*:\s*([\w-]+)\s*\)$/i);
+  if (scrollState) return scrollStateMatches(container, scrollState[1].toLowerCase(), scrollState[2]);
   const styleQuery = condition.match(/^style\s*\(([\s\S]*)\)$/i);
   if (styleQuery) return evaluateContainerStyleQuery(styleQuery[1], style);
   const orientation = condition.match(/^orientation\s*:\s*(landscape|portrait)$/i);
@@ -263,6 +356,7 @@ export class RenderEngine {
   documentHeight = 0;
   documentWidth = 0;
   rootScroll = { x: 0, y: 0 };
+  rootLastScrollDirection: ScrollDirection = 'none';
   private selectionPaintRange: { start: number; end: number } | null = null;
   styleSheets: StyleSheet[] = [];
   uaSheet: StyleSheet;
@@ -307,6 +401,7 @@ export class RenderEngine {
     result: boolean;
   }>>();
   private containerUnitUsage: boolean | null = null;
+  private lastScrollStateQuerySignature: string | null = null;
   private rafCallbacks = new Map<number, (t: number) => void>();
   private rafSeq = 1;
   private timers = new Map<number, any>();
@@ -524,6 +619,8 @@ export class RenderEngine {
     this.currentUrl = url;
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };
+    this.rootLastScrollDirection = 'none';
+    this.lastScrollStateQuerySignature = null;
     this.consoleEntries = [];
     this.focusedElement = null;
     this.selectionPaintRange = null;
@@ -898,6 +995,7 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   layoutDocument() {
     const hasQueries = this.hasContainerQueries();
+    const hasScrollStates = this.hasScrollStateContainerQueries();
     const hasUnits = this.hasContainerUnits();
     const signature = () => [
       hasQueries ? this.containerQuerySignature() : '',
@@ -905,7 +1003,11 @@ export class RenderEngine {
     ].join('|');
     let state = hasQueries || hasUnits ? signature() : null;
     this.layoutDocumentPass();
-    if (state === null) return;
+    if (hasScrollStates) this.computeSticky();
+    if (state === null) {
+      if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
+      return;
+    }
 
     // Container sizes only become authoritative after layout. If that changes
     // a query result or a cq-unit basis, recascade and relayout until stable.
@@ -919,7 +1021,9 @@ export class RenderEngine {
       this.computeAllStyles();
       this.dirtyStyle = false;
       this.layoutDocumentPass();
+      if (hasScrollStates) this.computeSticky();
     }
+    if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
   }
 
   private layoutDocumentPass() {
@@ -961,6 +1065,15 @@ export class RenderEngine {
 
   private hasContainerQueries(): boolean {
     return this.containerQueryRules().length > 0;
+  }
+
+  private hasScrollStateContainerQueries(): boolean {
+    const containsScrollState = (condition: ContainerCondition | null): boolean => {
+      if (!condition) return false;
+      if (condition.kind === 'and') return condition.of.some(containsScrollState);
+      return hasScrollStateQuery(condition.query);
+    };
+    return this.containerQueryRules().some(rule => containsScrollState(rule.container));
   }
 
   private hasContainerUnits(): boolean {
@@ -1094,13 +1207,14 @@ export class RenderEngine {
     let byContainer = this.containerResultCache.get(condition);
     if (!byContainer) { byContainer = new WeakMap(); this.containerResultCache.set(condition, byContainer); }
     const prior = byContainer.get(ancestor);
-    if (!hasStyleQuery && prior && prior.width === (box?.contentW ?? 0) && prior.height === (box?.contentH ?? 0) &&
+    const hasScrollQuery = hasScrollStateQuery(condition.query);
+    if (!hasStyleQuery && !hasScrollQuery && prior && prior.width === (box?.contentW ?? 0) && prior.height === (box?.contentH ?? 0) &&
         prior.containerType === style.containerType && prior.names === style.get('container-name') &&
         prior.fontSize === style.fontSizePx && prior.rootFontSize === (style.rootFontSizeRef ?? 16) &&
         prior.viewportWidth === this.viewport.width && prior.viewportHeight === this.viewport.height) {
       return prior.result;
     }
-    const result = evaluateContainerSizeQuery(condition.query, box?.contentW ?? 0, box?.contentH ?? 0, style, this.viewport);
+    const result = evaluateContainerSizeQuery(condition.query, box?.contentW ?? 0, box?.contentH ?? 0, style, this.viewport, ancestor);
     byContainer.set(ancestor, {
       width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
       names: style.get('container-name'), fontSize: style.fontSizePx,
@@ -1113,18 +1227,21 @@ export class RenderEngine {
   private findContainerForQuery(condition: ContainerCondition, target: Element): Element | null {
     if (condition.kind !== 'query') return null;
     const hasStyleQuery = removeContainerStyleFunctions(condition.query).found;
+    const hasScrollQuery = hasScrollStateQuery(condition.query);
     let axes = this.containerAxesCache.get(condition);
     if (!axes) {
       axes = containerQueryAxes(condition.query);
       this.containerAxesCache.set(condition, axes);
     }
-    if (axes.size === 0 && !hasStyleQuery) return null;
+    if (axes.size === 0 && !hasStyleQuery && !hasScrollQuery) return null;
     let ancestor = target.parentElement;
     while (ancestor) {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
-          (axes.size === 0 && hasStyleQuery || box && supportsContainerAxes(style.containerType, axes))) {
+          (hasScrollQuery
+            ? axes.size === 0 && style.containerType === 'scroll-state'
+            : axes.size === 0 && hasStyleQuery || box && supportsContainerAxes(style.containerType, axes))) {
         return ancestor;
       }
       ancestor = ancestor.parentElement;
@@ -1341,6 +1458,7 @@ export class RenderEngine {
     // scroll suave
     if (this.smoothScroll) {
       const s = this.smoothScroll;
+      const oldX = this.rootScroll.x, oldY = this.rootScroll.y;
       const p = Math.min(1, (t - s.start) / s.duration);
       const eased = 1 - Math.pow(1 - p, 3);
       this.rootScroll.y = s.fromY + (s.toY - s.fromY) * eased;
@@ -1348,6 +1466,8 @@ export class RenderEngine {
       if (p >= 1) this.smoothScroll = null;
       this.dirtyPaint = true;
       this.backdropRevision++;
+      this.computeSticky();
+      this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, this.rootScroll.x, this.rootScroll.y, false);
       this.dispatchScrollEvent(this.document?.documentElement ?? null);
     }
 
@@ -1539,7 +1659,9 @@ export class RenderEngine {
         toX: nx, toY: ny,
         start: performance.now(), duration: 300,
       };
+      this.ensureLoop();
     } else {
+      const oldX = this.rootScroll.x, oldY = this.rootScroll.y;
       this.rootScroll.x = nx;
       this.rootScroll.y = ny;
       this.dirtyPaint = true;
@@ -1549,13 +1671,33 @@ export class RenderEngine {
       // sticky después del evento evita conservar offsets basados en cajas ya
       // obsoletas antes del siguiente paint.
       this.computeSticky();
+      this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, nx, ny, false);
     }
+  }
+
+  /** Actualiza el estado observable por @container scroll-state() tras un scroll programático o de entrada. */
+  notifyScrollStateChanged(target: Element | null, oldX: number, oldY: number, newX: number, newY: number, updateSticky = true) {
+    if (!target || (oldX === newX && oldY === newY)) return;
+    const dx = newX - oldX, dy = newY - oldY;
+    const direction: ScrollDirection = Math.abs(dy) >= Math.abs(dx)
+      ? (dy > 0 ? 'bottom' : 'top')
+      : (dx > 0 ? 'right' : 'left');
+    const isRoot = target === this.document?.documentElement || target === this.document?.body;
+    if (isRoot) this.rootLastScrollDirection = direction;
+    else (target as any)._lastScrollDirection = direction;
+    if (updateSticky) this.computeSticky();
+    if (this.hasScrollStateContainerQueries()) {
+      const signature = this.containerQuerySignature();
+      if (signature !== this.lastScrollStateQuerySignature) this.invalidate('style');
+      else this.requestPaint();
+    } else this.requestPaint();
   }
 
   scrollAt(clientX: number, clientY: number, dx: number, dy: number) {
     let remainingX = dx;
     let remainingY = dy;
     let nestedScrollChanged = false;
+    const changedScrollStates: Array<{ element: Element; oldX: number; oldY: number; newX: number; newY: number }> = [];
     const chain = this.input?.findScrollableChainAt(clientX, clientY) ?? [];
     for (const scrollable of chain) {
       const s = scrollable.scroll;
@@ -1571,6 +1713,7 @@ export class RenderEngine {
       (scrollable.element as any)._scrollX = s.x;
       if (oldY !== s.y || oldX !== s.x) {
         nestedScrollChanged = true;
+        changedScrollStates.push({ element: scrollable.element, oldX, oldY, newX: s.x, newY: s.y });
         this.dirtyPaint = true;
         this.backdropRevision++;
         this.dispatchScrollEvent(scrollable.element);
@@ -1582,8 +1725,11 @@ export class RenderEngine {
     if (Math.abs(remainingX) > 0.01 || Math.abs(remainingY) > 0.01) {
       this.setRootScroll(this.rootScroll.x + remainingX, this.rootScroll.y + remainingY);
     } else if (nestedScrollChanged) {
-      this.requestPaint();
       this.computeSticky();
+      for (const changed of changedScrollStates) {
+        this.notifyScrollStateChanged(changed.element, changed.oldX, changed.oldY, changed.newX, changed.newY, false);
+      }
+      if (!this.hasScrollStateContainerQueries()) this.requestPaint();
     }
   }
 

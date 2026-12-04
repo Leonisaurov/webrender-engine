@@ -7,10 +7,12 @@
 import { Element, Document } from '../dom/nodes';
 import { matchForStyle, matchesComplex } from './matcher';
 import { BUILTIN_COUNTER_STYLES } from './counter-styles';
+import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
-  parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, parseColor, Color, parseTransform, Matrix2D,
-  parseGradient, GradientImage, IDENTITY, resolveLength, resolveCalc, ResolveContext,
+  parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
+  parseColor, Color, parseTransform, Matrix2D, parseGradient, GradientImage, IDENTITY,
+  resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
 
@@ -2021,19 +2023,19 @@ function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidat
 export function isSupportedPropertySyntax(syntax: string): boolean {
   if (syntax.trim() === '*') return true;
   const types = new Set([
-    'length', 'number', 'percentage', 'length-percentage', 'color', 'image', 'url',
+    'length', 'number', 'percentage', 'length-percentage', 'color', 'image', 'url', 'string',
     'integer', 'angle', 'time', 'resolution', 'transform-function', 'transform-list', 'custom-ident',
   ]);
   const alternatives = syntax.split('|').map(part => part.trim()).filter(Boolean);
   return alternatives.length > 0 && alternatives.every(alternative => {
-    const match = /^<([-\w]+)>(?:\s*([+#?]))?$/.exec(alternative);
+    const match = /^<([-\w]+)>(?:\s*([+#]))?$/.exec(alternative);
     return !!match && types.has(match[1]);
   });
 }
 
 export function isComputationallyIndependentInitialValue(value: string): boolean {
-  return !/\b(?:currentcolor|var\s*\()/i.test(value) &&
-    !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|vw|vh|vi|vb|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
+  return !/\b(?:currentcolor|var|env|attr|anchor-size)\s*\(/i.test(value) &&
+    !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
 }
 
 export function propertySyntaxMatches(syntax: string, rawValue: string): boolean {
@@ -2042,7 +2044,7 @@ export function propertySyntaxMatches(syntax: string, rawValue: string): boolean
   if (syntax === '*') return !/[{};]/.test(value);
   const alternatives = syntax.split('|').map(part => part.trim()).filter(Boolean);
   return alternatives.some(alternative => {
-    const modifier = /([+#?])$/.exec(alternative)?.[1] ?? '';
+    const modifier = /([+#])$/.exec(alternative)?.[1] ?? '';
     const type = modifier ? alternative.slice(0, -1).trim() : alternative;
     const values = modifier === '#'
       ? splitTopLevel(value, ',').map(part => part.trim())
@@ -2050,28 +2052,124 @@ export function propertySyntaxMatches(syntax: string, rawValue: string): boolean
         ? splitCssWhitespaceTopLevel(value)
         : [value];
     if (values.some(part => !part)) return false;
+    type ValueDimension = 'number' | 'length' | 'percentage' | 'length-percentage' | 'angle' | 'time' | 'resolution' | 'invalid';
+    const calcDimension = (node: CalcNode): ValueDimension => {
+      if (node.t === 'num') return 'number';
+      if (node.t === 'pct') return 'percentage';
+      if (node.t === 'len') {
+        const unit = node.unit.toLowerCase();
+        if (/^(?:px|em|rem|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|ex|ch|ic|cap|lh|rlh|pt|pc|in|cm|mm|q)$/i.test(unit)) return 'length';
+        if (/^(?:deg|grad|rad|turn)$/i.test(unit)) return 'angle';
+        if (/^(?:ms|s)$/i.test(unit)) return 'time';
+        if (/^(?:dpi|dpcm|dppx|x)$/i.test(unit)) return 'resolution';
+        return 'invalid';
+      }
+      if (node.t === 'fn') {
+        const dimensions = node.args.map(calcDimension);
+        if (dimensions.some(dimension => dimension === 'invalid')) return 'invalid';
+        return dimensions.slice(1).reduce((combined, dimension) => {
+          if (combined === dimension) return combined;
+          if ([combined, dimension].every(value => value === 'length' || value === 'percentage' || value === 'length-percentage')) return 'length-percentage';
+          return 'invalid';
+        }, dimensions[0] ?? 'invalid' as ValueDimension);
+      }
+      if (node.t !== 'bin') return 'invalid';
+      const left = calcDimension(node.l), right = calcDimension(node.r);
+      if (node.op === '+' || node.op === '-') {
+        if (left === right) return left;
+        if ([left, right].every(dimension => dimension === 'length' || dimension === 'percentage' || dimension === 'length-percentage')) return 'length-percentage';
+        return 'invalid';
+      }
+      if (node.op === '*') {
+        if (left === 'number') return right;
+        if (right === 'number') return left;
+        return 'invalid';
+      }
+      if (right === 'number') return left;
+      if (left === right && left !== 'invalid') return 'number';
+      return 'invalid';
+    };
+    const dimensionOf = (part: string): ValueDimension | 'zero' => {
+      const direct = part.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]+|%)?$/i);
+      if (direct) {
+        const unit = (direct[2] ?? '').toLowerCase();
+        if (!unit) return Number(direct[1]) === 0 ? 'zero' : 'number';
+        if (unit === '%') return 'percentage';
+        if (/^(?:px|em|rem|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|ex|ch|ic|cap|lh|rlh|pt|pc|in|cm|mm|q)$/i.test(unit)) return 'length';
+        if (/^(?:deg|grad|rad|turn)$/i.test(unit)) return 'angle';
+        if (/^(?:ms|s)$/i.test(unit)) return 'time';
+        if (/^(?:dpi|dpcm|dppx|x)$/i.test(unit)) return 'resolution';
+        return 'invalid';
+      }
+      const calc = part.match(/^calc\(([\s\S]*)\)$/i);
+      if (calc) {
+        const expression = parseCalcExpression(calc[1]);
+        return expression ? calcDimension(expression) : 'invalid';
+      }
+      const mathFunction = part.match(/^(min|max|clamp)\(([\s\S]*)\)$/i);
+      if (mathFunction) {
+        const values = splitTopLevel(mathFunction[2], ',').map(value => dimensionOf(value.trim()));
+        if (values.length < (mathFunction[1].toLowerCase() === 'clamp' ? 3 : 2) || values.some(value => value === 'invalid' || value === 'zero')) return 'invalid';
+        return values.slice(1).reduce((combined, dimension) => {
+          if (combined === dimension) return combined;
+          if ([combined, dimension].every(value => value === 'length' || value === 'percentage' || value === 'length-percentage')) return 'length-percentage';
+          return 'invalid';
+        }, values[0] as ValueDimension);
+      }
+      return 'invalid';
+    };
     const matches = (part: string): boolean => {
-      if (type === '<number>') return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(part);
-      if (type === '<integer>') return /^[+-]?\d+$/.test(part);
-      if (type === '<percentage>') return /^[+-]?(?:\d+\.?\d*|\.\d+)%$/.test(part);
+      const dimension = dimensionOf(part);
+      const numericCalculation = (value: string): number | null => {
+        if (value === '0') return 0;
+        const calc = value.match(/^calc\(([\s\S]*)\)$/i);
+        if (calc) {
+          const expression = parseCalcExpression(calc[1]);
+          if (!expression || calcDimension(expression) !== 'number') return null;
+          const result = resolveCalc(expression, { fontSize: 16, rootFontSize: 16, viewportW: 0, viewportH: 0 }, 'x');
+          return Number.isFinite(result) ? result : null;
+        }
+        const math = value.match(/^(min|max|clamp)\(([\s\S]*)\)$/i);
+        if (math) {
+          const args = splitTopLevel(math[2], ',').map(item => numericCalculation(item.trim()));
+          if (args.some(item => item === null)) return null;
+          const numbers = args as number[];
+          if (math[1].toLowerCase() === 'min') return numbers.length >= 2 ? Math.min(...numbers) : null;
+          if (math[1].toLowerCase() === 'max') return numbers.length >= 2 ? Math.max(...numbers) : null;
+          return numbers.length === 3 ? Math.max(numbers[0], Math.min(numbers[1], numbers[2])) : null;
+        }
+        if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return Number(value);
+        return null;
+      };
+      if (type === '<number>') {
+        return (dimension === 'number' || dimension === 'zero') && numericCalculation(part) !== null;
+      }
+      if (type === '<integer>') {
+        if (/^[+-]?\d+$/.test(part)) return true;
+        if (!/^(?:calc|min|max|clamp)\(/i.test(part) || dimension !== 'number') return false;
+        return numericCalculation(part) !== null;
+      }
+      if (type === '<percentage>') return dimension === 'percentage';
       if (type === '<length>' || type === '<length-percentage>') {
-        const parsed = parseLengthValue(part);
-        if (!parsed || parsed.type === 'keyword') return false;
-        return type === '<length-percentage>' || parsed.type !== 'percent';
+        return dimension === 'length' || dimension === 'zero' ||
+          type === '<length-percentage>' && (dimension === 'percentage' || dimension === 'length-percentage');
       }
       if (type === '<color>') return parseColor(part) !== null;
       if (type === '<image>') return parseGradient(part) !== null || /^url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)$/i.test(part);
       if (type === '<url>') return /^url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)$/i.test(part);
-      if (type === '<string>') return /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/.test(part);
-      if (type === '<angle>') return part === '0' || /^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)$/i.test(part);
-      if (type === '<time>') return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/i.test(part);
-      if (type === '<resolution>') return /^[+]?(?:\d+\.?\d*|\.\d+)(?:dpi|dpcm|dppx|x)$/i.test(part);
-      if (type === '<custom-ident>') return /^-?(?:[_a-z]|[^\x00-\x7f])(?:[-_a-z0-9]|[^\x00-\x7f])*$/i.test(part) &&
-        !/^(initial|inherit|unset|revert|revert-layer|default)$/i.test(part);
+      if (type === '<angle>') return dimension === 'angle' || part === '0';
+      if (type === '<time>') return dimension === 'time';
+      if (type === '<resolution>') return dimension === 'resolution';
+      if (type === '<custom-ident>') {
+        const tokens = tokenizeCss(part).filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+        const identifier = tokens.length === 1 && tokens[0].type === 'ident' ? tokens[0].value : '';
+        return !!identifier && !/^(initial|inherit|unset|revert|revert-layer|default)$/i.test(identifier);
+      }
       if (type === '<transform-function>') {
         return part.toLowerCase() !== 'none' && splitCssWhitespaceTopLevel(part).length === 1 && parseTransform(part) !== null;
       }
-      if (type === '<transform-list>') return parseTransform(part) !== null;
+      if (type === '<transform-list>') return part.toLowerCase() === 'none' || parseTransform(part) !== null;
+      if (type === '<string>') return /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/.test(part);
       return false;
     };
     return values.every(matches);
