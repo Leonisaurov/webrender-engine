@@ -203,7 +203,7 @@ function scrollStateMatches(container: Element, descriptor: string, keyword: str
       const includesY = sides.some(side => side === 'top' || side === 'bottom');
       return includesX && snappedAxes.has('x') || includesY && snappedAxes.has('y');
     }
-    return false; // Scroll snapping does not yet choose and store snap targets.
+    return false; // No active snap target is marked on this axis.
   }
   return false;
 }
@@ -1067,6 +1067,7 @@ export class RenderEngine {
     const maxScrollX = Math.max(0, this.documentWidth - this.viewport.width);
     this.rootScroll.x = Math.min(Math.max(0, this.rootScroll.x), maxScrollX);
     this.rootScroll.y = Math.min(Math.max(0, this.rootScroll.y), maxScroll);
+    this.resnapExistingTargetsAfterLayout();
   }
 
   private hasContainerQueries(): boolean {
@@ -1686,9 +1687,47 @@ export class RenderEngine {
     return true;
   }
 
+  /** Keep an established snap target aligned when layout changes its position. */
+  private resnapExistingTargetsAfterLayout() {
+    if (!this.rootBox) return;
+    const visited = new Set<Box>();
+    const visit = (scroller: Box) => {
+      if (visited.has(scroller)) return;
+      visited.add(scroller);
+      const state = scroller.element as any;
+      const targets = state._snapTargets as { x?: Element | null; y?: Element | null } | undefined;
+      if (targets && (targets.x || targets.y)) {
+        const root = scroller === this.rootBox;
+        const oldX = root ? this.rootScroll.x : scroller.scroll?.x ?? 0;
+        const oldY = root ? this.rootScroll.y : scroller.scroll?.y ?? 0;
+        const snap = this.applyScrollSnap(scroller, oldX, oldY, oldX, oldY, true);
+        if (root) {
+          this.rootScroll.x = snap.x;
+          this.rootScroll.y = snap.y;
+        } else if (scroller.scroll) {
+          scroller.scroll.x = snap.x;
+          scroller.scroll.y = snap.y;
+          (scroller.element as any)._scrollX = snap.x;
+          (scroller.element as any)._scrollY = snap.y;
+        }
+        const dx = snap.x - oldX, dy = snap.y - oldY;
+        if (dx !== 0 || dy !== 0) {
+          const direction: ScrollDirection = Math.abs(dy) >= Math.abs(dx)
+            ? (dy > 0 ? 'bottom' : 'top')
+            : (dx > 0 ? 'right' : 'left');
+          if (root) this.rootLastScrollDirection = direction;
+          else state._lastScrollDirection = direction;
+        }
+      }
+      for (const child of scroller.children) visit(child);
+    };
+    visit(this.rootBox);
+    for (const absolute of (this.rootBox as any)._rootAbsoluteBoxes ?? []) visit(absolute);
+  }
+
   /** Resolve CSS Scroll Snap positions and update the active snap target per axis. */
   private applyScrollSnap(
-    scroller: Box, oldX: number, oldY: number, wantedX: number, wantedY: number,
+    scroller: Box, oldX: number, oldY: number, wantedX: number, wantedY: number, preserveTargets = false,
   ): { x: number; y: number; stateChanged: boolean } {
     const style = scroller.style;
     const type = splitCssWhitespaceTopLevel(style.get('scroll-snap-type').trim().toLowerCase());
@@ -1768,6 +1807,11 @@ export class RenderEngine {
         positions.push({ target: candidate.element, offset, stop: candidate.style.get('scroll-snap-stop') === 'always' });
       }
       if (!positions.length) return { target: null, offset: current };
+      if (preserveTargets) {
+        const previous = ((scroller.element as any)._snapTargets as Record<string, Element | null> | undefined)?.[axis];
+        const retained = positions.find(position => position.target === previous);
+        if (retained) return { target: retained.target, offset: retained.offset };
+      }
       const crossedStops = positions.filter(position => position.stop && (position.offset - old) * (current - old) > 0 &&
         Math.abs(position.offset - old) <= Math.abs(current - old));
       const selectionPool = crossedStops.length ? crossedStops : positions;

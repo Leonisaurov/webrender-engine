@@ -168,10 +168,11 @@ auto/contain/none para el encadenamiento · 🟡 CSS Scroll Snap: `scroll-snap-t
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
 físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory,
 alineación start/center/end y parada en el primer destino cruzado con `always`;
-funciona al desplazar contenedores o asignar `scrollTop`/`scrollLeft` y expone
-`scroll-state(snapped: ...)`. Falta el algoritmo completo de selección para áreas
-sobredimensionadas, re-snap tras cambios de layout, navegación smooth/fragmento y
-las diferencias detalladas de escritura vertical · ✅ `scrollbar-width:auto/thin/none`
+funciona al desplazar contenedores o asignar `scrollTop`/`scrollLeft`, conserva y
+re-alinea el destino activo al cambiar el layout, y expone `scroll-state(snapped: ...)`.
+Falta el algoritmo completo de selección para áreas sobredimensionadas, navegación
+smooth/fragmento y las diferencias detalladas de escritura vertical · ✅
+`scrollbar-width:auto/thin/none`
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
 rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
