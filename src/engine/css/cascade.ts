@@ -121,7 +121,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'accent-color': 'auto',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
   'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none',
-  'border-collapse': 'separate', 'border-spacing': '2px',
+  'border-collapse': 'separate', 'border-spacing': '2px', 'empty-cells': 'show',
   'box-shadow': 'none', 'text-shadow': 'none',
   'transition-property': 'all', 'transition-duration': '0s', 'transition-timing-function': 'ease', 'transition-delay': '0s',
   'animation-name': 'none', 'animation-duration': '0s', 'animation-timing-function': 'ease',
@@ -148,7 +148,7 @@ const INHERITED = new Set([
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells',
-  'user-select', 'text-align-last', 'table-layout', 'accent-color',
+  'user-select', 'text-align-last', 'accent-color',
   'writing-mode', 'text-orientation',
   'image-rendering',
 ]);

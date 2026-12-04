@@ -1197,6 +1197,7 @@ export class PaintEngine {
     const cs = box.style;
     const x = box.x, y = box.y, w = box.width, h = box.height;
     if (w <= 0 || h <= 0) return;
+    if ((box as any)._hideEmptyCellPaint) return;
     this.paintBackdropFilter(box, pctx);
 
     // sombra exterior: se renderiza en un canvas fuera de pantalla para no

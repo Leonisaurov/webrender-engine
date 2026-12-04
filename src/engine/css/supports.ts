@@ -526,6 +526,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(value);
     case 'column-rule-color':
       return value === 'currentcolor' || parseColor(value) !== null;
+    case 'table-layout': return /^(auto|fixed)$/.test(value);
+    case 'border-collapse': return /^(separate|collapse)$/.test(value);
+    case 'empty-cells': return /^(show|hide)$/.test(value);
+    case 'border-spacing': {
+      const parts = splitWhitespaceTopLevel(value);
+      return parts.length >= 1 && parts.length <= 2 && parts.every(part =>
+        part === '0' || isNonNegativeLengthOrPercentage(part) && !part.includes('%'));
+    }
     case 'column-span': return /^(none|all)$/.test(value);
     case 'column-fill': return /^(auto|balance)$/.test(value);
     case 'columns': {

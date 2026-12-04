@@ -1,6 +1,5 @@
-// Layout de tablas — display:table/row/cell con algoritmo automático
-// simplificado: mide el max-content de cada celda, distribuye el ancho
-// disponible proporcionalmente, respeta colspan y border-collapse/spacing.
+// Layout de tablas — display:table/row/cell con distribución automática de
+// anchos, modo fijo de primera fila, colspan y border-collapse/spacing.
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
@@ -51,6 +50,23 @@ export function createTableLayout(engine: LayoutEngine) {
     paddedStyle._blockified = style._blockified;
     return layout(paddedStyle);
   };
+  const cellHasVisibleContent = (root: Box): boolean => {
+    const replacedOrVisibleElement = new Set(['br', 'canvas', 'embed', 'iframe', 'img', 'input', 'object', 'select', 'svg', 'textarea', 'video']);
+    const hasPaintedDecoration = (candidate: Box) => {
+      const style = candidate.style;
+      return style.backgroundColor.a > 0 || (style.backgroundImages?.length ?? 0) > 0 ||
+        candidate.borders.some(border => border.width > 0 && border.style !== 'none') ||
+        style.boxShadowList.length > 0 || style.get('outline-style') !== 'none';
+    };
+    const visit = (candidate: Box, isRoot: boolean): boolean => {
+      if (!isRoot && candidate.style.visibility === 'hidden') return false;
+      if (candidate.fragments.some(fragment => /\S/.test(fragment.text) ||
+          fragment.decoration && fragment.decoration !== 'none')) return true;
+      if (candidate.listMarker || !isRoot && (replacedOrVisibleElement.has(candidate.element.tagName) || hasPaintedDecoration(candidate))) return true;
+      return candidate.children.some(child => visit(child, false));
+    };
+    return visit(root, true);
+  };
 
   return function layoutTable(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number): Box {
     const box = new Box(el, cs);
@@ -78,6 +94,8 @@ export function createTableLayout(engine: LayoutEngine) {
 
     const explicitW = engine.resolveLen(cs, cs.get('width'), containerW, undefined, 'x');
     const autoWidth = explicitW === null;
+    const fixedLayout = cs.get('table-layout') === 'fixed' && explicitW !== null;
+    box.tableLayoutFixed = fixedLayout;
     let tableW = explicitW !== null
       ? Math.max(0, cs.boxSizing === 'border-box' ? explicitW - padW - borderW : explicitW)
       : INTRINSIC_SENTINEL;
@@ -140,30 +158,32 @@ export function createTableLayout(engine: LayoutEngine) {
     const colIntrinsic = new Array(colCount).fill(0);
     const colMin = new Array(colCount).fill(0);
     const colFixed = new Array(colCount).fill(false);
-    for (const row of rows) {
-      let c = 0;
-      for (const cell of row.cells) {
-        const cellBorders = engine.readBorders(cell.style, undefined);
-        const cellPads = cellPadsFor(cell.el, cell.style, undefined);
-        const cellPadW = cellPads[1] + cellPads[3];
-        const cellBorderW = cellBorders[1].width + cellBorders[3].width;
-        // measureIntrinsicWidth devuelve ya la caja con padding y bordes;
-        // measureMinContentWidth devuelve solo la contribución del contenido.
-        const measuredW = engine.measureIntrinsicWidth(cell.el);
-        const computedPads = engine.resolveSideLengths(cell.style, 'padding', undefined);
-        const specifiedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x');
-        const paddingDelta = specifiedWidth !== null && cell.style.boxSizing === 'border-box'
-          ? 0
-          : cellPadW - computedPads[1] - computedPads[3];
-        const iw = measuredW + paddingDelta;
-        const minW = engine.measureMinContentWidth(cell.el) + cellPadW + cellBorderW;
-        const fixedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x') !== null;
-        for (let k = 0; k < cell.colspan; k++) {
-          colIntrinsic[c + k] = Math.max(colIntrinsic[c + k], iw / cell.colspan);
-          colMin[c + k] = Math.max(colMin[c + k], minW / cell.colspan);
-          colFixed[c + k] ||= fixedWidth;
+    if (!fixedLayout) {
+      for (const row of rows) {
+        let c = 0;
+        for (const cell of row.cells) {
+          const cellBorders = engine.readBorders(cell.style, undefined);
+          const cellPads = cellPadsFor(cell.el, cell.style, undefined);
+          const cellPadW = cellPads[1] + cellPads[3];
+          const cellBorderW = cellBorders[1].width + cellBorders[3].width;
+          // measureIntrinsicWidth devuelve ya la caja con padding y bordes;
+          // measureMinContentWidth devuelve solo la contribución del contenido.
+          const measuredW = engine.measureIntrinsicWidth(cell.el);
+          const computedPads = engine.resolveSideLengths(cell.style, 'padding', undefined);
+          const specifiedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x');
+          const paddingDelta = specifiedWidth !== null && cell.style.boxSizing === 'border-box'
+            ? 0
+            : cellPadW - computedPads[1] - computedPads[3];
+          const iw = measuredW + paddingDelta;
+          const minW = engine.measureMinContentWidth(cell.el) + cellPadW + cellBorderW;
+          const fixedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x') !== null;
+          for (let k = 0; k < cell.colspan; k++) {
+            colIntrinsic[c + k] = Math.max(colIntrinsic[c + k], iw / cell.colspan);
+            colMin[c + k] = Math.max(colMin[c + k], minW / cell.colspan);
+            colFixed[c + k] ||= fixedWidth;
+          }
+          c += cell.colspan;
         }
-        c += cell.colspan;
       }
     }
 
@@ -182,7 +202,67 @@ export function createTableLayout(engine: LayoutEngine) {
       tableW = Math.max(totalMin, Math.min(totalIntrinsic, available));
     }
     const colWidths: number[] = [];
-    if (tableW >= INTRINSIC_SENTINEL - 1) {
+    if (fixedLayout) {
+      const fixed: Array<number | null> = Array(colCount).fill(null);
+      const columnSpan = (column: Element) => Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1);
+      const specifiedColumnWidth = (column: Element) => {
+        const style = column._computedStyle as ComputedStyle | undefined;
+        return style ? engine.resolveLen(style, style.get('width'), tableW, undefined, 'x') : null;
+      };
+      const assignColumnSpan = (start: number, span: number, width: number) => {
+        for (let i = start; i < Math.min(colCount, start + span); i++) {
+          fixed[i] = Math.max(fixed[i] ?? 0, width);
+        }
+      };
+      let columnIndex = 0;
+      for (const child of el.children) {
+        if (child.tagName === 'col') {
+          const span = columnSpan(child);
+          const width = specifiedColumnWidth(child);
+          if (width !== null) assignColumnSpan(columnIndex, span, width);
+          columnIndex += span;
+        } else if (child.tagName === 'colgroup') {
+          const columns = child.children.filter(column => column.tagName === 'col');
+          if (columns.length) {
+            for (const column of columns) {
+              const span = columnSpan(column);
+              const width = specifiedColumnWidth(column);
+              if (width !== null) assignColumnSpan(columnIndex, span, width);
+              columnIndex += span;
+            }
+          } else {
+            const span = columnSpan(child);
+            const width = specifiedColumnWidth(child);
+            if (width !== null) assignColumnSpan(columnIndex, span, width);
+            columnIndex += span;
+          }
+        }
+      }
+      const firstRow = rows[0];
+      if (firstRow) {
+        let column = 0;
+        for (const cell of firstRow.cells) {
+          const width = engine.resolveLen(cell.style, cell.style.get('width'), tableW, undefined, 'x');
+          if (width !== null) {
+            const indices = Array.from({ length: cell.colspan }, (_, index) => column + index)
+              .filter(index => index < colCount && fixed[index] === null);
+            const known = Array.from({ length: cell.colspan }, (_, index) => fixed[column + index] ?? 0)
+              .reduce((sum, value) => sum + value, 0);
+            const share = Math.max(0, width - spacing * Math.max(0, cell.colspan - 1) - known) / Math.max(1, indices.length);
+            for (const index of indices) fixed[index] = share;
+          }
+          column += cell.colspan;
+        }
+      }
+      const fixedTotal = fixed.reduce<number>((sum, width) => sum + (width ?? 0), 0) + spacing * Math.max(0, colCount - 1);
+      const flexibleCount = fixed.filter(width => width === null).length;
+      const remainder = Math.max(0, tableW - fixedTotal);
+      const extraPerColumn = flexibleCount > 0 ? remainder / flexibleCount
+        : Math.max(0, tableW - fixedTotal) / colCount;
+      for (const width of fixed) {
+        colWidths.push(width === null ? extraPerColumn : width + (flexibleCount === 0 ? extraPerColumn : 0));
+      }
+    } else if (tableW >= INTRINSIC_SENTINEL - 1) {
       // ancho natural: usar max-content
       for (let i = 0; i < colCount; i++) colWidths.push(colIntrinsic[i]);
     } else if (tableW <= constrainedMin) {
@@ -254,6 +334,9 @@ export function createTableLayout(engine: LayoutEngine) {
         cellBox.width = cellW;
         cellBox.contentW = innerW;
         cellBox.x = 0; cellBox.y = 0;
+        if (!collapse && cs.get('empty-cells') === 'hide' && !cellHasVisibleContent(cellBox)) {
+          (cellBox as any)._hideEmptyCellPaint = true;
+        }
         (cell.el as any)._primaryBox = cellBox;
         placedCells.push({ cell, rowIdx: r, x: cellX, width: cellW, box: cellBox });
         maxH = Math.max(maxH, cellBox.marginBoxH);
