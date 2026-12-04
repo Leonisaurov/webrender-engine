@@ -166,10 +166,11 @@ combinaciones de recorte por eje siguen aproximados · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
 auto/contain/none para el encadenamiento · 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
-físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory,
-alineación start/center/end y parada en el primer destino cruzado con `always`;
-funciona al desplazar contenedores o asignar `scrollTop`/`scrollLeft`, conserva y
-re-alinea el destino activo al cambiar el layout, y expone `scroll-state(snapped: ...)`.
+físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory y
+alineación start/center/end; `always` detiene la entrada de rueda/gesto en el
+primer destino cruzado y el scroll programático ajusta al destino más cercano.
+El ajuste funciona en rueda/gestos y `scrollTop`/`scrollLeft`; conserva y re-alinea
+el destino activo al cambiar el layout, y expone `scroll-state(snapped: ...)`.
 Falta el algoritmo completo de selección para áreas sobredimensionadas, navegación
 smooth/fragmento y las diferencias detalladas de escritura vertical · ✅
 `scrollbar-width:auto/thin/none`

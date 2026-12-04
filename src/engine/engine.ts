@@ -1727,15 +1727,16 @@ export class RenderEngine {
 
   /** Resolve CSS Scroll Snap positions and update the active snap target per axis. */
   private applyScrollSnap(
-    scroller: Box, oldX: number, oldY: number, wantedX: number, wantedY: number, preserveTargets = false,
-  ): { x: number; y: number; stateChanged: boolean } {
+    scroller: Box, oldX: number, oldY: number, wantedX: number, wantedY: number,
+    preserveTargets = false, respectStopAlways = false,
+  ): { x: number; y: number; stateChanged: boolean; blockedX: boolean; blockedY: boolean } {
     const style = scroller.style;
     const type = splitCssWhitespaceTopLevel(style.get('scroll-snap-type').trim().toLowerCase());
     const axisValue = type[0] ?? 'none';
     if (axisValue === 'none') {
       const changedX = this.updateSnapTarget(scroller, 'x', null);
       const changedY = this.updateSnapTarget(scroller, 'y', null);
-      return { x: wantedX, y: wantedY, stateChanged: changedX || changedY };
+      return { x: wantedX, y: wantedY, stateChanged: changedX || changedY, blockedX: false, blockedY: false };
     }
     const root = scroller === this.rootBox;
     const portX = root ? 0 : scroller.paddingBoxX;
@@ -1779,7 +1780,7 @@ export class RenderEngine {
       }
     }
 
-    const findTarget = (axis: 'x' | 'y', current: number, old: number, portStart: number, portSize: number, startPadding: number, endPadding: number, max: number): { target: Element | null; offset: number } => {
+    const findTarget = (axis: 'x' | 'y', current: number, old: number, portStart: number, portSize: number, startPadding: number, endPadding: number, max: number): { target: Element | null; offset: number; blocked: boolean } => {
       const start = portStart + startPadding;
       const end = portStart + portSize - endPadding;
       const blockSide = physicalScrollSides('block-start', style)[0];
@@ -1806,14 +1807,16 @@ export class RenderEngine {
         offset = Math.max(0, Math.min(offset, max));
         positions.push({ target: candidate.element, offset, stop: candidate.style.get('scroll-snap-stop') === 'always' });
       }
-      if (!positions.length) return { target: null, offset: current };
+      if (!positions.length) return { target: null, offset: current, blocked: false };
       if (preserveTargets) {
         const previous = ((scroller.element as any)._snapTargets as Record<string, Element | null> | undefined)?.[axis];
         const retained = positions.find(position => position.target === previous);
-        if (retained) return { target: retained.target, offset: retained.offset };
+        if (retained) return { target: retained.target, offset: retained.offset, blocked: false };
       }
-      const crossedStops = positions.filter(position => position.stop && (position.offset - old) * (current - old) > 0 &&
-        Math.abs(position.offset - old) <= Math.abs(current - old));
+      const crossedStops = respectStopAlways
+        ? positions.filter(position => position.stop && (position.offset - old) * (current - old) > 0 &&
+          Math.abs(position.offset - old) <= Math.abs(current - old))
+        : [];
       const selectionPool = crossedStops.length ? crossedStops : positions;
       let nearest = selectionPool[0];
       for (const candidate of selectionPool.slice(1)) {
@@ -1822,22 +1825,24 @@ export class RenderEngine {
       }
       const proximityLimit = Math.min(portSize * 0.3, 100);
       if (!crossedStops.length && strictness !== 'mandatory' && Math.abs(nearest.offset - current) > proximityLimit) {
-        return { target: null, offset: current };
+        return { target: null, offset: current, blocked: false };
       }
-      return { target: nearest.target, offset: nearest.offset };
+      return { target: nearest.target, offset: nearest.offset, blocked: crossedStops.length > 0 };
     };
 
     const currentX = activeAxes.has('x') ? Math.max(0, Math.min(wantedX, maxX)) : wantedX;
     const currentY = activeAxes.has('y') ? Math.max(0, Math.min(wantedY, maxY)) : wantedY;
     const snapX = activeAxes.has('x') ? findTarget('x', currentX, oldX, portX, portW, padding.left, padding.right, maxX)
-      : { target: null, offset: currentX };
+      : { target: null, offset: currentX, blocked: false };
     const snapY = activeAxes.has('y') ? findTarget('y', currentY, oldY, portY, portH, padding.top, padding.bottom, maxY)
-      : { target: null, offset: currentY };
+      : { target: null, offset: currentY, blocked: false };
+    const snapNoX = activeAxes.has('x') ? snapX : { target: null, offset: currentX, blocked: false };
     const changedX = this.updateSnapTarget(scroller, 'x', snapX.target);
     const changedY = this.updateSnapTarget(scroller, 'y', snapY.target);
     return {
       x: snapX.offset, y: snapY.offset,
       stateChanged: changedX || changedY,
+      blockedX: snapNoX.blocked, blockedY: snapY.blocked,
     };
   }
 
@@ -1922,11 +1927,13 @@ export class RenderEngine {
       const oldY = s.y, oldX = s.x;
       const wantedY = Math.max(0, Math.min(s.y + remainingY, maxY));
       const wantedX = Math.max(0, Math.min(s.x + remainingX, maxX));
-      const snap = this.applyScrollSnap(scrollable, oldX, oldY, wantedX, wantedY);
+      const snap = this.applyScrollSnap(scrollable, oldX, oldY, wantedX, wantedY, false, true);
       s.y = snap.y;
       s.x = snap.x;
       remainingX -= s.x - oldX;
       remainingY -= s.y - oldY;
+      if (snap.blockedX) remainingX = 0;
+      if (snap.blockedY) remainingY = 0;
       (scrollable.element as any)._scrollY = s.y;
       (scrollable.element as any)._scrollX = s.x;
       if (oldY !== s.y || oldX !== s.x || snap.stateChanged) {

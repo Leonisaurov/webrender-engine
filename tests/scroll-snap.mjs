@@ -48,11 +48,22 @@ try {
     engine.styleSheets.push(sheet);
     engine.invalidate('style');
     engine.flushLayout();
-    // Pass two snap areas; `scroll-snap-stop: always` selects the first one crossed.
+    // Programmatic offsets snap to the nearest point; stop:always governs input gestures.
     engine.scriptRuntime.evalScript(`document.getElementById('snap-scroller').scrollTop = 250`);
     // The established target stays selected and is re-aligned if preceding content moves.
     items[0].item.style.setProperty('height', '140px');
     engine.invalidate('style');
+    engine.flushLayout();
+    const programmaticSnapTop = engine.scriptRuntime.evalScript(`document.getElementById('snap-scroller').scrollTop`);
+    const programmaticTargetAxes = [...((items[3].item)._snappedAxes ?? [])];
+    engine.scriptRuntime.evalScript(`document.getElementById('snap-scroller').scrollTop = 0`);
+    const rootBeforeInput = Math.max(0, scroller._primaryBox.y - 50);
+    engine.setRootScroll(engine.rootScroll.x, rootBeforeInput);
+    const inputRootStart = engine.rootScroll.y;
+    const inputClientY = scroller._primaryBox.y - engine.rootScroll.y + 5;
+    const inputChain = engine.input.findScrollableChainAt(scroller._primaryBox.x + 5, inputClientY)
+      .map(box => box.element.getAttribute('id'));
+    engine.scrollAt(scroller._primaryBox.x + 5, inputClientY, 0, 250);
     engine.flushLayout();
     const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('scroll-snap-type', 'y mandatory'),
@@ -73,6 +84,11 @@ try {
     const result = {
       supports,
       scrollTop: engine.scriptRuntime.evalScript(`document.getElementById('snap-scroller').scrollTop`),
+      programmaticSnapTop,
+      programmaticTargetAxes,
+      inputRootStart,
+      inputRootEnd: engine.rootScroll.y,
+      inputChain,
       snappedAxes: [...((items[1].item)._snappedAxes ?? [])],
       styles,
     };
@@ -84,6 +100,9 @@ try {
 
   const ok = actual.supports === '[true,true,false,true,false,true,true,false,true,false,true,true,false]' &&
     actual.scrollTop === 125 && JSON.stringify(actual.snappedAxes) === '["y"]' &&
+    actual.programmaticSnapTop === 325 && JSON.stringify(actual.programmaticTargetAxes) === '["y"]' &&
+    actual.inputChain.includes('snap-scroller') &&
+    actual.inputRootStart === actual.inputRootEnd &&
     actual.styles[1][0] === 'rgb(0, 128, 0)' && actual.styles[1][1] === 'rgb(255, 0, 0)' &&
     actual.styles[2][1] === 'rgb(0, 0, 255)' && actual.styles[0][1] === 'rgb(0, 0, 255)';
   console.log(`${ok ? 'PASS' : 'FAIL'} CSS Scroll Snap aligns programmatic scrolling and exposes snapped state`);
