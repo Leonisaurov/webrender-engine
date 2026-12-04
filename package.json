@@ -21,6 +21,7 @@
     "test:multicol-breaks": "node tests/multicol-breaks.mjs",
     "test:container-logical-axes": "node tests/container-logical-axes.mjs",
     "test:table-layout-fixed": "node tests/table-layout-fixed.mjs",
+    "test:css-counters": "node tests/css-counters.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },

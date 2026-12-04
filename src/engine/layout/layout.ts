@@ -6,7 +6,7 @@
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { formatExtendedCounterStyle } from '../css/counter-styles';
-import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel } from '../css/values';
+import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
@@ -168,10 +168,11 @@ function formatListMarker(type: string, counter: number): string {
   }
 }
 
-function formatCounterValue(type: string, counter: number): string {
+export function formatCounterValue(type: string, counter: number): string {
   const extended = formatExtendedCounterStyle(type, counter);
   if (extended !== null) return extended;
   switch (type) {
+    case 'none': return '';
     case 'decimal': return String(counter);
     case 'decimal-leading-zero': {
       const abs = Math.abs(counter).toString().padStart(2, '0');
@@ -185,7 +186,6 @@ function formatCounterValue(type: string, counter: number): string {
     case 'disc': return '•';
     case 'circle': return '◦';
     case 'square': return '▪';
-    case 'none': return '';
     default: return String(counter);
   }
 }
@@ -216,15 +216,25 @@ function splitCssContentItems(value: string): string[] {
 }
 
 function markerContentText(content: string, el: Element): string {
-  const counter = listItemCounter(el, el.parentElement);
+  const counters = ((el as any)._markerCounterValues as Map<string, number[]> | undefined) ?? new Map<string, number[]>();
+  const counter = counters.get('list-item')?.at(-1) ?? listItemCounter(el, el.parentElement);
   return splitCssContentItems(content).map(item => {
     if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(item)) return extractContent(item, el);
     const attr = item.match(/^attr\(\s*([\w-]+)\s*\)$/i);
     if (attr) return el.getAttribute(attr[1]) ?? '';
-    const count = item.match(/^counter\(\s*([\w-]+)\s*(?:,\s*([\w-]+)\s*)?\)$/i);
-    if (count?.[1].toLowerCase() === 'list-item') {
-      const type = count[2]?.toLowerCase() ?? 'decimal';
-      return formatCounterValue(type, counter);
+    const count = item.match(/^counter\(([\s\S]*)\)$/i);
+    if (count) {
+      const args = splitTopLevel(count[1], ',').map(argument => argument.trim());
+      if (args.length < 1 || args.length > 2) return '';
+      const value = args[0].toLowerCase() === 'list-item' ? counter : counters.get(args[0])?.at(-1) ?? 0;
+      return formatCounterValue(args[1] || 'decimal', value);
+    }
+    const counts = item.match(/^counters\(([\s\S]*)\)$/i);
+    if (counts) {
+      const args = splitTopLevel(counts[1], ',').map(argument => argument.trim());
+      if (args.length < 2 || args.length > 3) return '';
+      const separator = extractContent(args[1], el);
+      return (counters.get(args[0]) ?? []).map(value => formatCounterValue(args[2] || 'decimal', value)).join(separator);
     }
     return '';
   }).join('');

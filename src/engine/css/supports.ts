@@ -412,6 +412,19 @@ function acceptsOverflowClipMargin(value: string): boolean {
   return true;
 }
 
+function acceptsCounterList(value: string): boolean {
+  if (value === 'none') return true;
+  const tokens = splitWhitespaceTopLevel(value);
+  if (!tokens.length) return false;
+  for (let index = 0; index < tokens.length;) {
+    const name = tokens[index++];
+    if (!/^(?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*$/.test(name) ||
+        /^(none|initial|inherit|unset|revert|revert-layer|default)$/i.test(name)) return false;
+    if (index < tokens.length && /^[+-]?\d+$/.test(tokens[index])) index++;
+  }
+  return true;
+}
+
 function engineAcceptsValue(property: string, rawValue: string): boolean {
   const value = rawValue.trim().toLowerCase();
   if (!value || !balancedValue(value)) return false;
@@ -503,6 +516,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return BUILTIN_COUNTER_STYLES.has(value) || acceptsCssString(rawValue.trim());
     case 'list-style-image': return value === 'none' || acceptsUrlImage(rawValue);
     case 'list-style-position': return /^(inside|outside)$/.test(value);
+    case 'counter-reset': case 'counter-increment': case 'counter-set':
+      return acceptsCounterList(value);
     case 'list-style': {
       const tokens = splitWhitespaceTopLevel(rawValue.trim());
       if (!tokens.length || tokens.length > 3) return false;
@@ -683,6 +698,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
+      name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;

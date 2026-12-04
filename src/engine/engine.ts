@@ -6,9 +6,9 @@ import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes'
 import { HTMLParser, serializeNode } from './html/parser';
 import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule } from './css/parser';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
-import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel } from './css/values';
+import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
 import { UA_CSS_NORMALIZED } from './css/uasheet';
-import { LayoutEngine, extractContent } from './layout/layout';
+import { LayoutEngine, extractContent, formatCounterValue } from './layout/layout';
 import { createFlexLayout } from './layout/flexbox';
 import { createGridLayout } from './layout/grid';
 import { createTableLayout } from './layout/table';
@@ -879,6 +879,7 @@ export class RenderEngine {
     for (const child of htmlEl.children) {
       if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
     }
+    this.updateCounterPseudoContent(htmlEl);
     // keyframes
     const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
     for (const sheet of this.styleSheets) {
@@ -908,7 +909,8 @@ export class RenderEngine {
       if (cs) {
         const content = cs.get('content');
         if (content !== 'none' && content !== 'normal' && content !== '' &&
-            (content.startsWith('"') || content.startsWith("'") || content.startsWith('attr(') || content.startsWith('counter('))) {
+            (content.startsWith('"') || content.startsWith("'") || content.startsWith('attr(') ||
+              content.startsWith('counter(') || content.startsWith('counters('))) {
           pseudo = elementWithStyle('#' + kind);
           pseudo.ownerDocument = this.document;
           (pseudo as any)._pseudoOwner = el;
@@ -1005,6 +1007,129 @@ export class RenderEngine {
 
   private extractPseudoContent(content: string, el: Element): string {
     return extractContent(content, el);
+  }
+
+  private updateCounterPseudoContent(root: Element) {
+    type CounterState = Map<string, number[]>;
+    type CounterOperation = { name: string; value: number };
+    const parseOperations = (raw: string, initial: number): CounterOperation[] => {
+      const tokens = splitCssWhitespaceTopLevel(raw.trim());
+      if (!tokens.length || tokens[0] === 'none') return [];
+      const operations: CounterOperation[] = [];
+      for (let index = 0; index < tokens.length;) {
+        const name = tokens[index++];
+        if (!/^(?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*$/.test(name)) continue;
+        let value = initial;
+        if (index < tokens.length && /^[+-]?\d+$/.test(tokens[index])) {
+          const parsed = Number(tokens[index]);
+          if (Number.isSafeInteger(parsed)) value = parsed;
+          index++;
+        }
+        operations.push({ name, value });
+      }
+      return operations;
+    };
+    const current = (state: CounterState, name: string) => state.get(name)?.at(-1) ?? 0;
+    const push = (state: CounterState, name: string, value: number) => {
+      const stack = state.get(name) ?? [];
+      stack.push(value);
+      state.set(name, stack);
+    };
+    const increment = (state: CounterState, name: string, amount: number) => {
+      let stack = state.get(name);
+      if (!stack?.length) { stack = [0]; state.set(name, stack); }
+      stack[stack.length - 1] += amount;
+    };
+    const set = (state: CounterState, name: string, value: number) => {
+      let stack = state.get(name);
+      if (!stack?.length) { stack = [value]; state.set(name, stack); }
+      else stack[stack.length - 1] = value;
+    };
+    const applyProperties = (style: ComputedStyle, state: CounterState): string[] => {
+      const resets = parseOperations(style.get('counter-reset'), 0);
+      for (const op of resets) push(state, op.name, op.value);
+      for (const op of parseOperations(style.get('counter-increment'), 1)) increment(state, op.name, op.value);
+      for (const op of parseOperations(style.get('counter-set'), 0)) set(state, op.name, op.value);
+      return resets.map(op => op.name);
+    };
+    const pop = (state: CounterState, names: string[]) => {
+      for (let index = names.length - 1; index >= 0; index--) {
+        const name = names[index];
+        const stack = state.get(name);
+        if (!stack) continue;
+        stack.pop();
+        if (!stack.length) state.delete(name);
+      }
+    };
+    const renderContent = (raw: string, owner: Element, state: CounterState): string => {
+      if (!raw || raw === 'none' || raw === 'normal') return '';
+      return splitCssWhitespaceTopLevel(raw).map(item => {
+        if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.test(item)) return extractContent(item, owner);
+        const attr = item.match(/^attr\(\s*([\w-]+)\s*\)$/i);
+        if (attr) return owner.getAttribute(attr[1]) ?? '';
+        const functionMatch = item.match(/^(counter|counters)\(([\s\S]*)\)$/i);
+        if (!functionMatch) return '';
+        const args = splitTopLevel(functionMatch[2], ',').map(argument => argument.trim());
+        const name = args[0];
+        if (!name || !/^(?:--|[-_a-zA-Z])[-_a-zA-Z0-9]*$/.test(name)) return '';
+        if (functionMatch[1].toLowerCase() === 'counter') {
+          if (args.length > 2) return '';
+          return formatCounterValue(args[1] || 'decimal', current(state, name));
+        }
+        if (args.length < 2 || args.length > 3) return '';
+        const separator = extractContent(args[1], owner);
+        const style = args[2] || 'decimal';
+        return (state.get(name) ?? []).map(value => formatCounterValue(style, value)).join(separator);
+      }).join('');
+    };
+    const updatePseudo = (owner: Element, kind: 'before' | 'after', state: CounterState) => {
+      const pseudo = (owner as any)[kind === 'before' ? '_pseudoBefore' : '_pseudoAfter'] as Element | undefined;
+      const style = pseudo?._computedStyle as ComputedStyle | undefined;
+      if (!pseudo || !style) return;
+      const resets = applyProperties(style, state);
+      const content = renderContent(style.get('content'), owner, state);
+      if (pseudo.textContent !== content) pseudo.textContent = content;
+      pop(state, resets);
+    };
+    const visit = (element: Element, state: CounterState) => {
+      const style = element._computedStyle as ComputedStyle | undefined;
+      if (!style || style.display === 'none') return;
+      const resets = applyProperties(style, state);
+      const listCounterReset: string[] = [];
+      if (element.tagName === 'ol' || element.tagName === 'ul') {
+        if (!parseOperations(style.get('counter-reset'), 0).some(op => op.name === 'list-item')) {
+          const reversed = element.tagName === 'ol' && element.hasAttribute('reversed');
+          const items = element.children.filter(child => child.tagName === 'li' && child._computedStyle?.display !== 'none');
+          const rawStart = element.getAttribute('start');
+          const parsedStart = rawStart !== null && /^[+-]?\d+$/.test(rawStart.trim()) ? Number(rawStart) : null;
+          const initial = element.tagName === 'ol'
+            ? (parsedStart !== null && Number.isSafeInteger(parsedStart) ? parsedStart : reversed ? items.length : 1) - (reversed ? -1 : 1)
+            : 0;
+          push(state, 'list-item', initial);
+          listCounterReset.push('list-item');
+        }
+      }
+      if (element.tagName === 'li' || style.display === 'list-item') {
+        const parent = element.parentElement;
+        const reversed = parent?.tagName === 'ol' && parent.hasAttribute('reversed');
+        const explicitValue = element.getAttribute('value');
+        if (explicitValue !== null && /^[+-]?\d+$/.test(explicitValue.trim()) && Number.isSafeInteger(Number(explicitValue))) {
+          set(state, 'list-item', Number(explicitValue));
+        } else {
+          increment(state, 'list-item', reversed ? -1 : 1);
+        }
+      }
+      const markerStyle = (element as any)._pseudoMarkerStyle as ComputedStyle | undefined;
+      const markerResets = markerStyle ? applyProperties(markerStyle, state) : [];
+      (element as any)._markerCounterValues = new Map([...state].map(([name, values]) => [name, [...values]]));
+      pop(state, markerResets);
+      updatePseudo(element, 'before', state);
+      for (const child of element.children) visit(child, state);
+      updatePseudo(element, 'after', state);
+      pop(state, listCounterReset);
+      pop(state, resets);
+    };
+    visit(root, new Map());
   }
 
   // -----------------------------------------------------------------------

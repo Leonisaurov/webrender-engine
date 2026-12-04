@@ -68,14 +68,18 @@ recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr 
 escapes CSS hexadecimales) · ✅ `::placeholder` aplica color, opacidad y
 propiedades tipográficas de texto a placeholders de input/textarea ·
 🟡 ::first-letter (solo en cascada simple) · 🟡 `::marker` aplica cadenas,
-`attr()` y `counter(list-item)` con estilos integrados, color y tipografía a las
-marcas de lista · 🟡 `::selection` pinta rangos `Selection` con color y fondo;
+`attr()`, `counter()` y `counters()` con estilos integrados, color y tipografía;
+la composición avanzada del marcador sigue parcial · 🟡 `::selection` pinta rangos `Selection` con color y fondo;
 el resaltado nativo por interacción de ratón/teclado aún no existe · 🟡 `::backdrop`
 pinta el fondo de diálogos modales y cubre el hit-test; el top layer general
 sigue fuera de soporte ·
 🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte)
 
 ## Cascada y valores
+✅ CSS counters: `counter-reset`, `counter-increment`, `counter-set`, `counter()`
+y `counters()` en `::before`, `::after` y `::marker`, con scopes anidados y
+contadores `list-item` normales/invertidos; `@counter-style` y
+`reversed(name)` aún no están implementados ·
 ✅ Origen UA/autor/inline · ✅ Importancia con precedencia invertida para UA `!important` · ✅ Especificidad (a,b,c con :not/:is)
 · ✅ Orden de aparición y prioridad por capas · ✅ `revert`/`revert-layer` (rollback en shorthands y custom properties) · ✅ `all` con palabras clave CSS-wide · ✅ Herencia selectiva · ✅ Valores iniciales (UA sheet
 tipo Chrome) · ✅ Variables CSS con cascada, `var()` (incl. dentro de calc()) y registros `@property` tipados · ✅ Shorthand `background` multicapa

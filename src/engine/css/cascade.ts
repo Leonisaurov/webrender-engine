@@ -121,6 +121,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'accent-color': 'auto',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
   'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none',
+  'counter-reset': 'none', 'counter-increment': 'none', 'counter-set': 'none',
   'border-collapse': 'separate', 'border-spacing': '2px', 'empty-cells': 'show', 'caption-side': 'top',
   'box-shadow': 'none', 'text-shadow': 'none',
   'transition-property': 'all', 'transition-duration': '0s', 'transition-timing-function': 'ease', 'transition-delay': '0s',
