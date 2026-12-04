@@ -391,6 +391,8 @@ export class ClassList {
 // ---------------------------------------------------------------------------
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
+  private _namespaceURIOverride: string | null | undefined;
+  _attributeNamespaces = new Map<string, string | null>();
   tagName: string;
   _attrs: Map<string, string>;
   _settingStyleAttribute = false;
@@ -421,19 +423,27 @@ export class Element extends DomNode {
   }
 
   get localName(): string { return this.tagName; }
-  get nodeName(): string { return this.namespace === 'html' ? this.tagName.toUpperCase() : this.tagName; }
+  get nodeName(): string { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.tagName.toUpperCase() : this.tagName; }
+  get namespaceURI(): string | null {
+    if (this._namespaceURIOverride !== undefined) return this._namespaceURIOverride;
+    if (this.namespace === 'svg') return 'http://www.w3.org/2000/svg';
+    if (this.namespace === 'math') return 'http://www.w3.org/1998/Math/MathML';
+    return 'http://www.w3.org/1999/xhtml';
+  }
+  _setNamespaceURI(value: string | null): void { this._namespaceURIOverride = value; }
 
   // --- Atributos ---
   getAttribute(name: string): string | null {
     // lookup exacto para SVG (case-preserving) con fallback minúsculas
-    const v = this._attrs.get(name) ?? this._attrs.get(name.toLowerCase());
+    const v = this._attrs.get(name) ?? (this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this._attrs.get(name.toLowerCase()) : undefined);
     return v === undefined ? null : v;
   }
   setAttribute(name: string, value: string): void {
     // los elementos SVG conservan la capitalización de sus atributos
     // (viewBox, gradientUnits…); HTML los minúsculiza
-    const norm = this.namespace === 'svg' || this.namespace === 'math' ? name : name.toLowerCase();
+    const norm = this.namespaceURI !== 'http://www.w3.org/1999/xhtml' ? name : name.toLowerCase();
     const oldValue = this._attrs.get(norm) ?? null;
+    this._attributeNamespaces.delete(norm);
     // style="..." en el markup → InlineStyleDeclaration (los estilos inline
     // estáticos de páginas reales deben llegar a la cascada)
     if (norm === 'style' && this.style) {
@@ -444,10 +454,22 @@ export class Element extends DomNode {
     this._attrs.set(norm, String(value));
     this._onAttrsChanged(norm, { oldValue });
   }
-  setAttributeNS(_ns: string, name: string, value: string): void { this.setAttribute(name, value); }
+  setAttributeNS(ns: string | null, name: string, value: string): void {
+    const norm = this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name;
+    const oldValue = this._attrs.get(norm) ?? null;
+    if ((!ns || ns === 'http://www.w3.org/1999/xhtml') && norm.toLowerCase() === 'style' && this.style) {
+      this._settingStyleAttribute = true;
+      try { (this.style as any).cssText = String(value); } catch { /* decl inválida */ }
+      this._settingStyleAttribute = false;
+    }
+    this._attrs.set(norm, String(value));
+    this._attributeNamespaces.set(norm, ns || null);
+    this._onAttrsChanged(norm, { oldValue }, ns || null);
+  }
   removeAttribute(name: string): void {
-    const norm = name.toLowerCase();
+    const norm = this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name;
     const oldValue = this._attrs.get(norm);
+    this._attributeNamespaces.delete(norm);
     if (norm === 'style' && this.style) {
       this._settingStyleAttribute = true;
       try { (this.style as any).cssText = ''; } catch { /* noop */ }
@@ -456,7 +478,48 @@ export class Element extends DomNode {
     this._attrs.delete(norm);
     this._onAttrsChanged(norm, oldValue === undefined ? undefined : { oldValue });
   }
-  hasAttribute(name: string): boolean { return this._attrs.has(name.toLowerCase()); }
+  hasAttribute(name: string): boolean {
+    return this._attrs.has(this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name);
+  }
+  getAttributeNS(ns: string | null, localName: string): string | null {
+    const expected = ns || null;
+    for (const [qualifiedName, value] of this._attrs) {
+      const colon = qualifiedName.indexOf(':');
+      const local = colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+      const namespace = this._attributeNamespaces.get(qualifiedName) ?? null;
+      const localMatches = this.namespaceURI === 'http://www.w3.org/1999/xhtml'
+        ? local.toLowerCase() === localName.toLowerCase()
+        : local === localName;
+      if (namespace === expected && localMatches) return value;
+    }
+    return null;
+  }
+  hasAttributeNS(ns: string | null, localName: string): boolean {
+    return this.getAttributeNS(ns, localName) !== null;
+  }
+  removeAttributeNS(ns: string | null, localName: string): void {
+    const expected = ns || null;
+    for (const [qualifiedName] of this._attrs) {
+      const colon = qualifiedName.indexOf(':');
+      const local = colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+      const namespace = this._attributeNamespaces.get(qualifiedName) ?? null;
+      const localMatches = this.namespaceURI === 'http://www.w3.org/1999/xhtml'
+        ? local.toLowerCase() === localName.toLowerCase()
+        : local === localName;
+      if (namespace === expected && localMatches) {
+        const oldValue = this._attrs.get(qualifiedName) ?? null;
+        this._attrs.delete(qualifiedName);
+        this._attributeNamespaces.delete(qualifiedName);
+        if (expected === null && qualifiedName.toLowerCase() === 'style' && this.style) {
+          this._settingStyleAttribute = true;
+          try { (this.style as any).cssText = ''; } catch { /* noop */ }
+          this._settingStyleAttribute = false;
+        }
+        this._onAttrsChanged(qualifiedName, { oldValue }, expected);
+        return;
+      }
+    }
+  }
   /** toggleAttribute(name, force?) — alterna el atributo; devuelve su presencia final. */
   toggleAttribute(name: string, force?: boolean): boolean {
     const present = this.hasAttribute(name);
@@ -502,9 +565,11 @@ export class Element extends DomNode {
     return proxy;
   }
 
-  _onAttrsChanged(name?: string, mutation?: { oldValue: string | null }): void {
+  _onAttrsChanged(name?: string, mutation?: { oldValue: string | null }, attributeNamespace: string | null = null): void {
+    const unprefixed = !!name && !name.includes(':');
+    const localName = name?.includes(':') ? name.slice(name.indexOf(':') + 1) : name;
     if (name && mutation) {
-      queueMutationRecord({ type: 'attributes', target: this, attributeName: name, attributeNamespace: null, oldValue: mutation.oldValue });
+      queueMutationRecord({ type: 'attributes', target: this, attributeName: name, attributeNamespace, oldValue: mutation.oldValue });
     }
     // Un atributo open escrito directamente abre un diálogo no modal. El
     // estado modal solo lo establecen showModal() y su acción de teclado.
@@ -512,17 +577,26 @@ export class Element extends DomNode {
     // classList debe reflejar el atributo class (parse externo o setAttribute)
     const cls = this._attrs.get('class');
     const current = this.classList.value;
-    if (cls !== current) {
+    if (name === 'class' && cls !== current) {
       // re-sincronizar el set interno sin reescribir el atributo
       (this.classList as any)._set.clear();
       if (cls) for (const t of cls.split(/\s+/)) if (t) (this.classList as any)._set.add(t);
     }
+    let engine = this._engine;
+    if (!engine) {
+      let parent = this.parentNode;
+      while (parent) {
+        if (parent._engine) { engine = parent._engine; break; }
+        parent = parent.parentNode;
+      }
+    }
+    if (!engine) engine = (this.ownerDocument as any)?._engine;
     // Muchos atributos no participan en la cascada (href, src, alt, data-*,
     // aria-*, title…). Con un selector de atributo [attr] sí pueden hacerlo, así
     // que solo se evita la recascada cuando NINGUNA regla usa ese atributo.
     // `hidden` es especial: la hoja del UA lo oculta siempre.
-    if (name && !CASCADE_ATTRS.has(name) && name !== 'hidden' && name !== 'style' && name !== 'class') {
-      if (!this._engine || !(this._engine as any).usesAttributeSelector?.(name)) {
+    if (name && !CASCADE_ATTRS.has(name) && !(unprefixed && (name === 'hidden' || name === 'style' || name === 'class'))) {
+      if (!(engine as any)?.styleEngine?.usesAttributeSelector?.(localName ?? name)) {
         // Solo se re-sincroniza el valor; el cálculo queda intacto.
         return;
       }
@@ -545,14 +619,6 @@ export class Element extends DomNode {
     if (p) {
       for (const sib of p.childNodes) {
         if (sib !== this && sib.nodeType === ELEMENT_NODE) clearSubtree(sib);
-      }
-    }
-    let engine = this._engine;
-    if (!engine) {
-      let parent = this.parentNode;
-      while (parent) {
-        if (parent._engine) { engine = parent._engine; break; }
-        parent = parent.parentNode;
       }
     }
     if (engine) {
@@ -738,7 +804,9 @@ export class Element extends DomNode {
 
   cloneNode(deep = false): DomNode {
     const clone = new Element(this.tagName, this.namespace);
+    clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._attrs = new Map(this._attrs);
+    clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);
     if (this.style) clone.style = this.style.cloneFor(clone);
     if (!deep) return clone;
@@ -825,7 +893,7 @@ export class Document extends DomNode {
     this.ownerDocument = this;
   }
 
-  createElement(tag: string, namespace?: 'html' | 'svg'): Element {
+  createElement(tag: string, namespace?: 'html' | 'svg' | 'math'): Element {
     const lower = tag.toLowerCase();
     const ns = namespace ?? (lower === 'svg' || lower.startsWith('svg:') ? 'svg' : 'html');
     const el = elementWithStyle(ns === 'svg' ? tag : lower, ns);
@@ -833,8 +901,16 @@ export class Document extends DomNode {
     el.ownerDocument = this;
     return el;
   }
-  createElementNS(ns: string, tag: string): Element {
-    return this.createElement(tag, ns.includes('svg') ? 'svg' : 'html');
+  createElementNS(ns: string | null, qualifiedName: string): Element {
+    const localName = qualifiedName.includes(':') ? qualifiedName.slice(qualifiedName.indexOf(':') + 1) : qualifiedName;
+    const namespace = ns === 'http://www.w3.org/2000/svg' ? 'svg'
+      : ns === 'http://www.w3.org/1998/Math/MathML' ? 'math'
+        : ns === 'http://www.w3.org/1999/xhtml' ? 'html' : 'html';
+    const el = elementWithStyle(namespace === 'html' && ns && ns !== 'http://www.w3.org/1999/xhtml' ? localName :
+      namespace === 'html' ? localName.toLowerCase() : localName, namespace);
+    el._setNamespaceURI(ns);
+    el.ownerDocument = this;
+    return el;
   }
   createTextNode(data: string): Text { return new Text(data); }
   createComment(data: string): Comment { return new Comment(data); }

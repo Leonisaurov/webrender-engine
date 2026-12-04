@@ -1,12 +1,17 @@
 {
-  "fecha": "2026-12-04T02:44:02.846Z",
-  "total": 185,
-  "passed": 185,
+  "fecha": "2026-12-04T03:23:13.190Z",
+  "total": 186,
+  "passed": 186,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
       "ok": true,
-      "info": "[true,false,true,true,true,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]"
+      "info": "[true,false,true,true,true,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true,true,true,false]"
+    },
+    {
+      "name": "CSS @namespace resuelve elementos, atributos y contextos anidados por hoja",
+      "ok": true,
+      "info": "{\"beforeMutation\":{\"svgRect\":{\"width\":\"11px\",\"height\":\"5px\",\"min-width\":\"7px\",\"max-width\":\"none\",\"max-height\":\"16px\",\"opacity\":\"1\",\"z-index\":\"auto\",\"background-color\":\"rgba(0, 0, 0, 0)\",\"margin-top\":\"0px\",\"padding-top\":\"3px\",\"padding-left\":\"0px\",\"border-top-width\":\"0px\",\"border-left-width\":\"0px\",\"outline-offset\":\"0px\",\"outline-width\":\"6px\"},\"htmlRect\":{\"width\":\"auto\",\"height\":\"5px\",\"min-width\":\"7px\",\"max-width\":\"none\",\"max-height\":\"none\",\"opacity\":\"1\",\"z-index\":\"auto\",\"background-color\":\"rgba(0, 0, 0, 0)\",\"margin-top\":\"0px\",\"padding-top\":\"0px\",\"padding-left\":\"0px\",\"border-top-width\":\"0px\",\"border-left-width\":\"0px\",\"outline-offset\":\"0px\",\"outline-width\":\"medium\"},\"noNamespaceRect\":{\"width\":\"auto\",\"height\":\"5px\",\"min-width\":\"7px\",\"max-width\":\"none\",\"max-height\":\"none\",\"opacity\":\"1\",\"z-index\":\"auto\",\"background-color\":\"rgba(0, 0, 0, 0)\",\"margin-top\":\"0px\",\"padding-top\":\"0px\",\"padding-left\":\"0px\",\"border-top-width\":\"0px\",\"border-left-width\":\"4px\",\"outline-offset\":\"2px\",\"outline-width\":\"medium\"},\"mathWidth\":\"12px\",\"circle\":{\"width\":\"auto\",\"height\":\"auto\",\"min-width\":\"auto\",\"max-width\":\"none\",\"max-height\":\"none\",\"opacity\":\"1\",\"z-index\":\"auto\",\"background-color\":\"rgba(0, 0, 0, 0)\",\"margin-top\":\"13px\",\"padding-top\":\"3px\",\"padding-left\":\"14px\",\"border-top-width\":\"15px\",\"border-left-width\":\"0px\",\"outline-offset\":\"0px\",\"outline-width\":\"6px\"},\"link\":{\"width\":\"auto\",\"height\":\"auto\",\"min-width\":\"auto\",\"max-width\":\"none\",\"max-height\":\"none\",\"opacity\":\".4\",\"z-index\":\"auto\",\"background-color\":\"rgb(0, 128, 0)\",\"margin-top\":\"0px\",\"padding-top\":\"3px\",\"padding-left\":\"0px\",\"border-top-width\":\"0px\",\"border-left-width\":\"0px\",\"outline-offset\":\"0px\",\"outline-width\":\"6px\"},\"queryWithUnknownPrefix\":0},\"opacityAfterRemoval\":\"1\"}"
     },
     {
       "name": "Grid ubica áreas nombradas y resuelve líneas name-start/name-end",
@@ -191,7 +196,7 @@
     {
       "name": "clip-path url(#id) pinta la geometría SVG sobre el subárbol y filtra el hit-test",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[0,0,255,255],[10,36,44,255],[0,128,0,255],[10,36,44,255],[10,36,44,255],[128,0,128,255],[10,36,44,255]],\"insideHit\":true,\"childHit\":true,\"outsideHit\":true,\"pathInsideHit\":true,\"pathHoleHit\":true,\"pathOutsideHit\":true,\"supports\":\"[true,false,true,true,true,true]\",\"contentInsideHit\":true,\"contentOutsideHit\":true}"
+      "info": "{\"samples\":[[255,0,0,255],[0,0,255,255],[10,36,44,255],[0,128,0,255],[10,36,44,255],[10,36,44,255],[128,0,128,255],[10,36,44,255]],\"insideHit\":true,\"childHit\":true,\"outsideHit\":true,\"pathInsideHit\":true,\"pathHoleHit\":true,\"pathOutsideHit\":true,\"contentInsideHit\":true,\"contentOutsideHit\":true,\"supports\":\"[true,false,true,true,true,true]\"}"
     },
     {
       "name": "mask-image url(#id) rasteriza referencias SVG, objectBoundingBox y match-source luminance",

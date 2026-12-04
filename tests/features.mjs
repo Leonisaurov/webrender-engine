@@ -51,13 +51,94 @@ const check = (name, ok, info = '') => {
         CSS.escape('a b') === 'a' + String.fromCharCode(92) + ' b',
         CSS.supports('color', 'revert-layer'),
         CSS.supports('--custom-color', 'revert-layer'),
-        CSS.supports('all', 'revert-layer')
+        CSS.supports('all', 'revert-layer'),
+        CSS.supports('selector(*|rect)'),
+        CSS.supports('selector(|rect)'),
+        CSS.supports('selector(svg|rect)')
       ]);
     `);
   });
   check('CSS.supports y CSS.escape están disponibles en el runtime',
-    actual === '[true,false,true,true,true,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true]',
+    actual === '[true,false,true,true,true,false,true,true,false,true,true,true,true,true,true,true,true,true,false,false,false,true,true,true,true,true,true,false]',
     actual);
+}
+
+// CSS namespace declarations resolve qualified element and attribute selectors
+// in stylesheet scope, including selectors inside conditional and scoped rules.
+{
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const d = engine.document;
+    const svgURI = 'http://www.w3.org/2000/svg';
+    const mathURI = 'http://www.w3.org/1998/Math/MathML';
+    const xlinkURI = 'http://www.w3.org/1999/xlink';
+    const svg = d.createElementNS(svgURI, 'svg');
+    const svgRect = d.createElementNS(svgURI, 'rect');
+    const circle = d.createElementNS(svgURI, 'circle');
+    const link = d.createElementNS(svgURI, 'a');
+    link.setAttributeNS(xlinkURI, 'xlink:href', '#target');
+    svg.appendChild(svgRect); svg.appendChild(circle); svg.appendChild(link);
+    const htmlRect = d.createElement('rect');
+    const noNamespaceRect = d.createElementNS(null, 'rect');
+    const math = d.createElementNS(mathURI, 'math');
+    const mi = d.createElementNS(mathURI, 'mi');
+    math.appendChild(mi);
+    d.body.appendChild(svg); d.body.appendChild(htmlRect); d.body.appendChild(noNamespaceRect); d.body.appendChild(math);
+    const sheet = window.__auroraParseCSS(`
+      @namespace svg url("${svgURI}");
+      @namespace math "${mathURI}";
+      @namespace xlink url("${xlinkURI}");
+      svg|rect { width: 11px; }
+      rect { height: 5px; }
+      *|rect { min-width: 7px; }
+      svg|* { padding-top: 3px; }
+      |rect { border-left-width: 4px; }
+      |* { outline-offset: 2px; }
+      math|mi { width: 12px; }
+      missing|rect { max-width: 99px; }
+      svg|a[xlink|href] { opacity: .4; }
+      svg|a[*|href] { background-color: rgb(0, 128, 0); }
+      svg|a[|href] { z-index: 8; }
+      @media all { svg|circle { margin-top: 13px; } }
+      @supports selector(svg|circle) { svg|circle { padding-left: 14px; } }
+      @scope (svg|svg) { svg|circle { border-top-width: 15px; } }
+    `);
+    const defaultSheet = window.__auroraParseCSS(`
+      @namespace url("${svgURI}");
+      rect { max-height: 16px; }
+      * { outline-width: 6px; }
+    `);
+    engine.styleSheets.push(sheet, defaultSheet);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    const values = el => Object.fromEntries([
+      'width', 'height', 'min-width', 'max-width', 'max-height', 'opacity', 'z-index', 'background-color',
+      'margin-top', 'padding-top', 'padding-left', 'border-top-width', 'border-left-width', 'outline-offset', 'outline-width',
+    ].map(property => [property, el._computedStyle.get(property)]));
+    const beforeMutation = {
+      svgRect: values(svgRect), htmlRect: values(htmlRect), noNamespaceRect: values(noNamespaceRect), mathWidth: mi._computedStyle.get('width'),
+      circle: values(circle), link: values(link),
+      queryWithUnknownPrefix: svg.querySelectorAll('svg|rect').length,
+    };
+    link.removeAttributeNS(xlinkURI, 'href');
+    engine.computeAllStyles();
+    const opacityAfterRemoval = link._computedStyle.get('opacity');
+    svg.remove(); htmlRect.remove(); noNamespaceRect.remove(); math.remove();
+    engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
+    engine.styleSheets.splice(engine.styleSheets.indexOf(defaultSheet), 1);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
+    return { beforeMutation, opacityAfterRemoval };
+  });
+  const b = result.beforeMutation;
+  check('CSS @namespace resuelve elementos, atributos y contextos anidados por hoja',
+    b.svgRect.width === '11px' && b.svgRect.height === '5px' && b.svgRect['min-width'] === '7px' && b.svgRect['max-height'] === '16px' &&
+    b.htmlRect.width === 'auto' && b.htmlRect.height === '5px' && b.htmlRect['max-height'] === 'none' &&
+    b.svgRect['padding-top'] === '3px' && b.svgRect['outline-width'] === '6px' &&
+    b.noNamespaceRect['border-left-width'] === '4px' && b.noNamespaceRect['outline-offset'] === '2px' &&
+    result.beforeMutation.mathWidth === '12px' && b.svgRect['max-width'] === 'none' &&
+    b.circle['margin-top'] === '13px' && b.circle['padding-left'] === '14px' && b.circle['border-top-width'] === '15px' &&
+    b.link.opacity === '.4' && b.link['background-color'] === 'rgb(0, 128, 0)' &&
+    b.link['z-index'] === 'auto' && b.queryWithUnknownPrefix === 0 &&
+    result.opacityAfterRemoval === '1', JSON.stringify(result));
 }
 
 {

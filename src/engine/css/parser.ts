@@ -4,7 +4,7 @@ import { supportsCondition } from './supports';
 // @keyframes, @font-face, @import. Maneja comentarios y errores de sintaxis.
 
 import { tokenizeCss } from './tokenizer';
-import { parseSelectorList, selectorSpecificity, complexToText, SelectorList } from './selector';
+import { parseSelectorList, selectorSpecificity, complexToText, SelectorList, NamespaceBindings } from './selector';
 import { splitDeclarations } from './styledecl';
 
 export interface Declaration {
@@ -33,6 +33,7 @@ export interface ScopeCondition {
   start: SelectorList | null;
   /** Selector list que detiene el alcance antes de incluir el elemento coincidente. */
   limit: SelectorList | null;
+  namespaces?: NamespaceBindings;
 }
 
 export interface KeyframesRule {
@@ -73,6 +74,7 @@ export interface ImportRule {
 export interface StyleRule {
   selectorText: string;
   selectors: SelectorList;
+  namespaces: NamespaceBindings;
   specificities: Array<[number, number, number]>;
   declarations: Declaration[];
   media: MediaCondition | null;
@@ -106,6 +108,48 @@ let anonymousLayerSequence = 0;
 
 function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+function cloneNamespaces(namespaces: NamespaceBindings): NamespaceBindings {
+  return {
+    ...(namespaces.defaultNamespace !== undefined ? { defaultNamespace: namespaces.defaultNamespace } : {}),
+    prefixes: Object.assign(Object.create(null), namespaces.prefixes),
+  };
+}
+
+function decodeCssEscapes(value: string): string {
+  return value.replace(/\\([0-9a-fA-F]{1,6})\s?|\\([^\r\n\f])/g, (_match, hex: string | undefined, escaped: string | undefined) => {
+    if (hex) {
+      let codePoint = Number.parseInt(hex, 16);
+      if (!codePoint || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) codePoint = 0xfffd;
+      return String.fromCodePoint(codePoint);
+    }
+    return escaped ?? '';
+  });
+}
+
+function parseNamespaceStatement(statement: string, baseUrl: string | null): { prefix: string; uri: string } | null {
+  const match = statement.match(/^@namespace\s+([\s\S]+)$/i);
+  if (!match) return null;
+  const tail = match[1].trim();
+  let prefix = '';
+  let source = tail;
+  if (!/^(?:url\s*\(|"|')/i.test(source)) {
+    const prefixed = source.match(/^([^\s]+)\s+([\s\S]+)$/);
+    if (!prefixed) return null;
+    prefix = prefixed[1];
+    source = prefixed[2].trim();
+  }
+  const uriToken = /^(?:url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)])*))\s*\)|"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')$/i.exec(source);
+  if (!uriToken) return null;
+  const uriPart = uriToken[1] ?? uriToken[2] ?? uriToken[3] ?? uriToken[4] ?? uriToken[5];
+  if (uriPart === undefined) return null;
+  if (prefix && !/^[-_a-zA-Z\u0080-\uFFFF][\w-\u0080-\uFFFF]*$/.test(prefix)) return null;
+  let uri = decodeCssEscapes(uriPart.trim());
+  if (baseUrl) {
+    try { uri = new URL(uri, baseUrl).href; } catch { /* Mantiene URI no resoluble como token literal. */ }
+  }
+  return { prefix, uri };
 }
 
 function splitMediaTop(source: string, separator: string): string[] {
@@ -229,10 +273,13 @@ export function parseStylesheet(
   currentContainer: ContainerCondition | null = null,
   currentScopes: ScopeCondition[] = [],
   allowImports = true,
+  namespaces: NamespaceBindings = { prefixes: Object.create(null) },
+  allowNamespaceRules = true,
 ): StyleSheet {
   const rules: CssRule[] = [];
   let order = 0;
   let importsAllowed = allowImports;
+  let namespaceRulesAllowed = allowNamespaceRules;
   const text = stripComments(cssText);
 
   function parseBlock(start: number): { content: string; end: number } {
@@ -389,7 +436,7 @@ export function parseStylesheet(
       const condition = mediaText.slice(open + 1, close).trim();
       const supportsInput = /^(?:not\s|\(|selector\s*\()/i.test(condition)
         ? condition : `(${condition})`;
-      if (close < 0 || !supportsCondition(supportsInput)) return null;
+      if (close < 0 || !supportsCondition(supportsInput, namespaces)) return null;
       mediaText = mediaText.slice(close + 1).trim();
     }
     if (/^(?:layer(?:\s*\(|\s|$)|supports\s*\()/i.test(mediaText)) return null;
@@ -416,9 +463,19 @@ export function parseStylesheet(
       if (/^@import\s/i.test(statement) && importsAllowed) {
         const imported = parseImportRule(statement);
         if (imported) rules.push(imported);
+      } else if (/^@namespace\s/i.test(statement)) {
+        const parsedNamespace = namespaceRulesAllowed
+          ? parseNamespaceStatement(statement, url)
+          : null;
+        if (parsedNamespace) {
+          if (parsedNamespace.prefix) namespaces.prefixes[parsedNamespace.prefix] = parsedNamespace.uri;
+          else namespaces.defaultNamespace = parsedNamespace.uri;
+          importsAllowed = false;
+        }
       } else if (!/^@(?:charset\b|layer\b)/i.test(statement)) {
         importsAllowed = false;
       }
+      if (/^@layer\b/i.test(statement)) namespaceRulesAllowed = false;
       i = semi + 1;
       continue;
     }
@@ -427,6 +484,7 @@ export function parseStylesheet(
     const { content, end } = parseBlock(open);
     i = end;
     importsAllowed = false;
+    namespaceRulesAllowed = false;
 
     if (prelude.startsWith('@')) {
       // CSS admite ambas formas: `@media (min-width:640px)` y
@@ -440,7 +498,8 @@ export function parseStylesheet(
         // Recursivo: parsear el bloque interno como hoja con condición de medio.
         // IMPORTANTE: renumerar el orden para que las reglas de @media conserven
         // su posición relativa dentro del documento (cascada correcta).
-        const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false);
+        const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
+          cloneNamespaces(namespaces), false);
         const media = parseMediaCondition(atArgs);
         for (const r of inner.rules) {
           if ('media' in r) {
@@ -459,8 +518,9 @@ export function parseStylesheet(
         const registration = parsePropertyRule(atArgs, content);
         if (registration) rules.push(registration);
       } else if (atName === 'supports') {
-        if (supportsCondition(atArgs)) {
-          for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false).rules) {
+        if (supportsCondition(atArgs, namespaces)) {
+          for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
+            cloneNamespaces(namespaces), false).rules) {
             if ('selectorText' in rule) rule.order = order++;
             rules.push(rule);
           }
@@ -468,7 +528,8 @@ export function parseStylesheet(
       } else if (atName === 'layer') {
         const name = atArgs || `__anonymous_${anonymousLayerSequence++}`;
         const layer = registerLayer(name);
-        for (const rule of parseStylesheet(content, url, state, layer, currentContainer, currentScopes, false).rules) {
+        for (const rule of parseStylesheet(content, url, state, layer, currentContainer, currentScopes, false,
+          cloneNamespaces(namespaces), false).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -485,15 +546,16 @@ export function parseStylesheet(
         const combined = currentContainer
           ? { kind: 'and' as const, of: [currentContainer, condition] }
           : condition;
-        for (const rule of parseStylesheet(content, url, state, currentLayer, combined, currentScopes, false).rules) {
+        for (const rule of parseStylesheet(content, url, state, currentLayer, combined, currentScopes, false,
+          cloneNamespaces(namespaces), false).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
       } else if (atName === 'scope') {
-        const scope = parseScopePrelude(atArgs);
+        const scope = parseScopePrelude(atArgs, cloneNamespaces(namespaces));
         if (!scope) continue;
         for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer,
-          [...currentScopes, scope], false).rules) {
+          [...currentScopes, scope], false, cloneNamespaces(namespaces), false).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -511,6 +573,7 @@ export function parseStylesheet(
     const rule: StyleRule = {
       selectorText: prelude,
       selectors,
+      namespaces: cloneNamespaces(namespaces),
       specificities: selectors.map(selectorSpecificity),
       declarations,
       media: null,
@@ -527,7 +590,7 @@ export function parseStylesheet(
 }
 
 /** Parse the optional start selector and `to (limit)` in an @scope prelude. */
-function parseScopePrelude(source: string): ScopeCondition | null {
+function parseScopePrelude(source: string, namespaces: NamespaceBindings): ScopeCondition | null {
   let rest = source.trim();
   let start: SelectorList | null = null;
   let limit: SelectorList | null = null;
@@ -547,7 +610,7 @@ function parseScopePrelude(source: string): ScopeCondition | null {
     limit = parseSelectorList(group.value);
     if (!limit) return null;
   }
-  return { start, limit };
+  return { start, limit, namespaces };
 }
 
 function readScopeGroup(source: string): { value: string; end: number } | null {

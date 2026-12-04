@@ -314,7 +314,8 @@ export class HTMLParser {
     const el = elementWithStyle(tag, foreignRoot ?? 'html');
     if (foreignRoot) el.namespace = foreignRoot;
     for (const [k, v] of t.attrs ?? []) {
-      el.setAttribute(k, decodeEntities(v));
+      if (foreignRoot) setForeignAttribute(el, k, decodeEntities(v));
+      else el.setAttribute(k, decodeEntities(v));
     }
     applyPresentationalHints(el, tag);
     this.insertNode(el);
@@ -337,7 +338,7 @@ export class HTMLParser {
     if (isSvg) el.namespace = 'svg';
     for (const [k, v] of t.attrs ?? []) {
       const key = isSvg ? adjustSvgAttrName(k.toLowerCase()) : k;
-      el.setAttribute(key, decodeEntities(v));
+      setForeignAttribute(el, key, decodeEntities(v));
     }
     this.insertNode(el);
     if (!isSelfClosing) {
@@ -504,6 +505,16 @@ const SVG_ATTR_ADJUST: Record<string, string> = {
 function adjustSvgTagName(lower: string): string {
   return SVG_TAG_ADJUST[lower] ?? lower;
 }
+function setForeignAttribute(el: Element, name: string, value: string): void {
+  const colon = name.indexOf(':');
+  if (colon < 0) { el.setAttribute(name, value); return; }
+  const prefix = name.slice(0, colon);
+  const namespace = prefix === 'xlink' ? 'http://www.w3.org/1999/xlink'
+    : prefix === 'xml' ? 'http://www.w3.org/XML/1998/namespace'
+      : prefix === 'xmlns' ? 'http://www.w3.org/2000/xmlns/' : null;
+  el.setAttributeNS(namespace, name, value);
+}
+
 function adjustSvgAttrName(lower: string): string {
   return SVG_ATTR_ADJUST[lower] ?? lower;
 }

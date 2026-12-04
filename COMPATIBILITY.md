@@ -54,6 +54,8 @@ selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
 🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; falta la gramática completa de URL/condiciones y el alcance de capas para reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property (registro, sintaxis tipada estándar común, herencia y valor inicial computacionalmente independiente; falta toda la gramática de CSS Properties and Values) · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
 🟡 @container: contenedores `size`/`inline-size`, nombres, consultas de tamaño y lógica `and`/`or`/`not`; `style()` compara custom properties en contenedores con nombre o anónimos. `contain-intrinsic-size` y sus longhands físicos/lógicos aplican tamaños de respaldo a la contención básica. Las unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` usan el contenedor elegible más cercano y recurren al viewport si no existe; recalcula tamaños tras layout con un límite de cuatro pasadas. Faltan consultas `scroll-state()`, tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
 
+🟡 @namespace: prefijos y namespace predeterminado por hoja, selectores de tipo/universal/atributo, reglas condicionales anidadas y APIs DOM `*NS`; los selectores explícitos con prefijo en `matches()`/`querySelector()` no tienen resolver y el parser HTML solo asigna namespaces de atributos extranjeros conocidos (`xml`, `xlink`, `xmlns`)
+
 ## Selectores
 ✅ Tipo/universal · ✅ .clase #id (con escapes CSS) · ✅ Atributos = ^= $= *= ~= |= · ✅
 Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
@@ -71,7 +73,7 @@ marcas de lista · 🟡 `::selection` pinta rangos `Selection` con color y fondo
 el resaltado nativo por interacción de ratón/teclado aún no existe · 🟡 `::backdrop`
 pinta el fondo de diálogos modales y cubre el hit-test; el top layer general
 sigue fuera de soporte ·
-🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte) · ❌ namespaces
+🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte)
 
 ## Cascada y valores
 ✅ Origen UA/autor/inline · ✅ Importancia con precedencia invertida para UA `!important` · ✅ Especificidad (a,b,c con :not/:is)

@@ -1,5 +1,5 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
-import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex } from './selector';
+import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex, NamespaceBindings } from './selector';
 import { BUILTIN_COUNTER_STYLES } from './counter-styles';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
@@ -703,15 +703,19 @@ function topLevelColon(source: string): number {
   return -1;
 }
 
-function supportedSelectorList(source: string): boolean {
+function supportedSelectorList(source: string, namespaces?: NamespaceBindings): boolean {
   const selectors = parseSelectorList(source);
   if (!selectors) return false;
-  return selectors.every(supportedComplex);
+  return selectors.every(selector => supportedComplex(selector, namespaces));
 }
 
-function supportedComplex(selector: Complex): boolean {
+function supportedComplex(selector: Complex, namespaces?: NamespaceBindings): boolean {
   for (const compound of selector.compounds) {
     for (const simple of compound.simples) {
+      if ((simple.kind === 'type' || simple.kind === 'universal' || simple.kind === 'attr') &&
+          simple.namespacePrefix !== undefined && simple.namespacePrefix !== null &&
+          simple.namespacePrefix !== '' && simple.namespacePrefix !== '*' &&
+          namespaces?.prefixes[simple.namespacePrefix] === undefined) return false;
       if (simple.kind === 'pseudoElement') {
         if (!selectorPseudoElements.has(simple.name) || simple.args !== null) return false;
       } else if (simple.kind === 'pseudoClass') {
@@ -723,7 +727,7 @@ function supportedComplex(selector: Complex): boolean {
             const nth = parseNthSelectorArgument(simple.args);
             if (!nth || !parseNth(nth.formula)) return false;
             if (nth.selectors &&
-                (!['nth-child', 'nth-last-child'].includes(simple.name) || !supportedSelectorList(nth.selectors))) return false;
+                (!['nth-child', 'nth-last-child'].includes(simple.name) || !supportedSelectorList(nth.selectors, namespaces))) return false;
           } else if (simple.name === 'dir') {
             if (!/^(?:ltr|rtl)$/i.test(simple.args.trim())) return false;
           } else if (simple.name === 'lang') {
@@ -735,8 +739,8 @@ function supportedComplex(selector: Complex): boolean {
           } else if (simple.name === 'has') {
             const branches = splitSelectorList(simple.args);
             if (!branches?.length || !branches.every(branch =>
-              supportedSelectorList(/^[>+~]/.test(branch) ? ':scope' + branch : ':scope ' + branch))) return false;
-          } else if (!supportedSelectorList(simple.args)) return false;
+              supportedSelectorList(/^[>+~]/.test(branch) ? ':scope' + branch : ':scope ' + branch, namespaces))) return false;
+          } else if (!supportedSelectorList(simple.args, namespaces)) return false;
         }
       }
     }
@@ -770,12 +774,12 @@ function splitSelectorList(source: string): string[] | null {
   return parts.every(Boolean) ? parts : null;
 }
 
-function supportsInParens(source: string): boolean {
+function supportsInParens(source: string, namespaces?: NamespaceBindings): boolean {
   const query = source.trim();
   const directFunction = query.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
   if (directFunction) {
     return directFunction[1].toLowerCase() === 'selector' &&
-      supportedSelectorList(directFunction[2].trim());
+      supportedSelectorList(directFunction[2].trim(), namespaces);
   }
   const inner = stripOuterParens(query);
   if (inner === null) return false;
@@ -787,24 +791,24 @@ function supportsInParens(source: string): boolean {
   }
   const functionMatch = inner.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
   if (functionMatch && functionMatch[1].toLowerCase() === 'selector') {
-    return supportedSelectorList(functionMatch[2].trim());
+    return supportedSelectorList(functionMatch[2].trim(), namespaces);
   }
   if (functionMatch) return false;
-  return supportsCondition(inner);
+  return supportsCondition(inner, namespaces);
 }
 
 /** Implements the CSS Supports boolean grammar without delegating its logic to
  * the host. Declaration and selector atoms are checked against Aurora's own
  * implemented capability set. */
-export function supportsCondition(source: string): boolean {
+export function supportsCondition(source: string, namespaces?: NamespaceBindings): boolean {
   const value = source.trim();
   if (!value || !balancedValue(value)) return false;
   const notMatch = value.match(/^not\s+([\s\S]+)$/i);
-  if (notMatch) return !supportsInParens(notMatch[1]);
+  if (notMatch) return !supportsInParens(notMatch[1], namespaces);
   const andParts = splitTopLevelOperator(value, 'and');
   const orParts = splitTopLevelOperator(value, 'or');
   if (andParts && orParts) return false;
-  if (andParts) return andParts.every(supportsInParens);
-  if (orParts) return orParts.some(supportsInParens);
-  return supportsInParens(value);
+  if (andParts) return andParts.every(part => supportsInParens(part, namespaces));
+  if (orParts) return orParts.some(part => supportsInParens(part, namespaces));
+  return supportsInParens(value, namespaces);
 }

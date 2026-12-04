@@ -1543,7 +1543,11 @@ export class StyleEngine {
       const registrations = s.rules.filter((rule): rule is PropertyRule =>
         'type' in rule && rule.type === 'property').map(rule =>
         `${rule.name}:${rule.syntax}:${rule.inherits}:${rule.initialValue ?? ''}`).join(',');
-      return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${registrations}`;
+      const namespaceRules = s.rules
+        .filter((rule): rule is StyleRule => 'selectorText' in rule)
+        .map(rule => `${rule.selectorText}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
+        .join(';');
+      return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
     };
     const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
       fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
@@ -1661,11 +1665,11 @@ export class StyleEngine {
   /** ¿Alguna regla del documento usa un selector de atributo [name]? */
   usesAttributeSelector(name: string): boolean {
     const byKey = this.ruleIndex();
-    const token = '[' + name.toLowerCase();
+    const escapedName = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const token = new RegExp(`\\[\\s*(?:\\*|[-_a-zA-Z\\u0080-\\uFFFF][-_\\w\\u0080-\\uFFFF]*)?\\s*\\|?\\s*${escapedName}(?=\\s|[~|^$*!=\\]])`);
     for (const bucket of byKey.values()) {
       for (const { rule } of bucket) {
-        const txt = rule.selectorText.toLowerCase();
-        if (txt.includes(token)) return true;
+        if (token.test(rule.selectorText.toLowerCase())) return true;
       }
     }
     return false;
@@ -1701,7 +1705,7 @@ export class StyleEngine {
       const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
       if (scopes?.length && !scope) continue;
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
-      const res = matchForStyle(el, complex, scopeRoot, !!scopes?.length);
+      const res = matchForStyle(el, complex, scopeRoot, !!scopes?.length, rule.namespaces);
       if (res === kind) return true;
     }
     return false;
@@ -1808,7 +1812,7 @@ export class StyleEngine {
     wantedPseudo: string | null, scopeRoot: Element, scopeProximity: number,
   ) {
     const complex = rule.selectors[selIndex];
-    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length);
+    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces);
     if (pe === false) return; // el selector no coincide con este elemento
     if (pe !== wantedPseudo) {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
@@ -2138,7 +2142,7 @@ function resolveRuleScope(
     } else {
       let node: Element | null = el;
       while (node) {
-        if (scope.start.some(selector => matchesComplex(node!, selector, node!))) {
+        if (scope.start.some(selector => matchesComplex(node!, selector, node!, false, scope.namespaces))) {
           root = node;
           break;
         }
@@ -2151,7 +2155,7 @@ function resolveRuleScope(
     if (scope.limit) {
       let node: Element | null = el;
       while (node && node !== root) {
-        if (scope.limit.some(selector => matchesComplex(node!, selector, root!, true))) return null;
+        if (scope.limit.some(selector => matchesComplex(node!, selector, root!, true, scope.namespaces))) return null;
         node = node.parentElement;
       }
     }

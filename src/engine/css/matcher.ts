@@ -4,7 +4,7 @@
 import { Element } from '../dom/nodes';
 import {
   parseSelectorList, parseNth, parseNthSelectorArgument,
-  SelectorList, Complex, SimpleSelector,
+  SelectorList, Complex, SimpleSelector, NamespaceBindings,
 } from './selector';
 export { parseSelectorList };
 
@@ -36,7 +36,13 @@ function nthMatches(index: number, arg: string | null): boolean {
   return diff / a >= 0;
 }
 
-function nthChildMatches(el: Element, arg: string | null, scopeRoot: Element, fromEnd = false): boolean {
+function nthChildMatches(
+  el: Element,
+  arg: string | null,
+  scopeRoot: Element,
+  fromEnd = false,
+  namespaces?: NamespaceBindings,
+): boolean {
   if (!arg) return false;
   const nth = parseNthSelectorArgument(arg);
   if (!nth || !parseNth(nth.formula)) return false;
@@ -47,7 +53,7 @@ function nthChildMatches(el: Element, arg: string | null, scopeRoot: Element, fr
   const parent = el.parentElement;
   if (!selectorList || !parent) return false;
   const matchingSiblings = parent.children.filter(sibling =>
-    selectorList.some(selector => matchesComplex(sibling, selector, scopeRoot)));
+    selectorList.some(selector => matchesComplex(sibling, selector, scopeRoot, false, namespaces)));
   const position = matchingSiblings.indexOf(el);
   if (position < 0) return false;
   const index = fromEnd ? matchingSiblings.length - position : position + 1;
@@ -157,10 +163,6 @@ function typeCount(el: Element): number {
   return count;
 }
 
-function attrValue(el: Element, name: string): string | null {
-  return el.getAttribute(name);
-}
-
 /** Separa una lista de selectores por comas de nivel superior. */
 function splitTopLevel(input: string): string[] {
   const out: string[] = [];
@@ -206,27 +208,77 @@ function isFormControl(el: Element): boolean {
 }
 
 /** ¿Coincide un selector simple con el elemento? */
-export function matchesSimple(el: Element, s: SimpleSelector, scopeRoot: Element = el): boolean {
+function namespaceMatches(
+  el: Element,
+  prefix: string | null | undefined,
+  namespaces: NamespaceBindings | undefined,
+): boolean {
+  if (prefix === '*') return true;
+  if (prefix === '') return el.namespaceURI === null;
+  if (prefix !== undefined && prefix !== null) {
+    const uri = namespaces?.prefixes[prefix];
+    return uri !== undefined && el.namespaceURI === (uri || null);
+  }
+  const defaultNamespace = namespaces?.defaultNamespace;
+  return defaultNamespace === undefined || el.namespaceURI === (defaultNamespace || null);
+}
+
+function namespaceForAttribute(
+  prefix: string | null | undefined,
+  namespaces: NamespaceBindings | undefined,
+): string | null | undefined {
+  if (prefix === undefined || prefix === null || prefix === '') return null;
+  if (prefix === '*') return undefined; // all namespaces: checked by scanning attributes
+  return namespaces?.prefixes[prefix];
+}
+
+export function matchesSimple(
+  el: Element,
+  s: SimpleSelector,
+  scopeRoot: Element = el,
+  namespaces?: NamespaceBindings,
+): boolean {
   switch (s.kind) {
-    case 'universal': return true;
-    case 'type': return el.tagName === s.name;
+    case 'universal': return namespaceMatches(el, s.namespacePrefix, namespaces);
+    case 'type': {
+      if (!namespaceMatches(el, s.namespacePrefix, namespaces)) return false;
+      return el.namespaceURI === 'http://www.w3.org/1999/xhtml'
+        ? el.tagName.toLowerCase() === s.name.toLowerCase()
+        : el.tagName === s.name;
+    }
     case 'id': return el.getAttribute('id') === s.name;
     case 'class': return el.classList.contains(s.name);
     case 'attr': {
-      const value = attrValue(el, s.name);
-      if (value === null) return false;
-      if (s.op === null || s.value === null) return true;
-      const actual = s.flag === 'i' ? value.toLowerCase() : value;
-      const expected = s.flag === 'i' ? s.value.toLowerCase() : s.value;
-      switch (s.op) {
-        case '=': return actual === expected;
-        case '^=': return expected !== '' && actual.startsWith(expected);
-        case '$=': return expected !== '' && actual.endsWith(expected);
-        case '*=': return expected !== '' && actual.includes(expected);
-        case '~=': return actual.split(/\s+/).includes(expected);
-        case '|=': return actual === expected || actual.startsWith(expected + '-');
+      const attributeNamespace = namespaceForAttribute(s.namespacePrefix, namespaces);
+      const values: string[] = [];
+      if (s.namespacePrefix === '*') {
+        for (const name of el.getAttributeNames()) {
+          const colon = name.indexOf(':');
+          const localName = colon < 0 ? name : name.slice(colon + 1);
+          if ((el.namespaceURI === 'http://www.w3.org/1999/xhtml' ? localName.toLowerCase() === s.name.toLowerCase() : localName === s.name)) {
+            const value = el.getAttribute(name);
+            if (value !== null) values.push(value);
+          }
+        }
+      } else if (attributeNamespace !== undefined) {
+        const value = el.getAttributeNS(attributeNamespace, s.name);
+        if (value !== null) values.push(value);
       }
-      return false;
+      if (values.length === 0) return false;
+      if (s.op === null || s.value === null) return true;
+      return values.some(value => {
+        const actual = s.flag === 'i' ? value.toLowerCase() : value;
+        const expected = s.flag === 'i' ? s.value!.toLowerCase() : s.value!;
+        switch (s.op) {
+          case '=': return actual === expected;
+          case '^=': return expected !== '' && actual.startsWith(expected);
+          case '$=': return expected !== '' && actual.endsWith(expected);
+          case '*=': return expected !== '' && actual.includes(expected);
+          case '~=': return actual.split(/\s+/).includes(expected);
+          case '|=': return actual === expected || actual.startsWith(expected + '-');
+        }
+        return false;
+      });
     }
     case 'pseudoElement': return false; // los pseudoelementos se gestionan en la cascada
     case 'pseudoClass': {
@@ -278,21 +330,21 @@ export function matchesSimple(el: Element, s: SimpleSelector, scopeRoot: Element
         case 'first-of-type': return typeIndex(el) === 1;
         case 'last-of-type': return typeIndexReverse(el) === 1;
         case 'only-of-type': return typeCount(el) === 1;
-        case 'nth-child': return nthChildMatches(el, s.args, scopeRoot);
-        case 'nth-last-child': return nthChildMatches(el, s.args, scopeRoot, true);
+        case 'nth-child': return nthChildMatches(el, s.args, scopeRoot, false, namespaces);
+        case 'nth-last-child': return nthChildMatches(el, s.args, scopeRoot, true, namespaces);
         case 'nth-of-type': return nthMatches(typeIndex(el), s.args);
         case 'nth-last-of-type': return nthMatches(typeIndexReverse(el), s.args);
         case 'not': {
           if (!s.args) return false;
           const inner = parseSelectorList(s.args);
           if (!inner) return false;
-          return !inner.some(c => matchesComplex(el, c, scopeRoot));
+          return !inner.some(c => matchesComplex(el, c, scopeRoot, false, namespaces));
         }
         case 'is': case 'where': {
           if (!s.args) return false;
           const inner = parseSelectorList(s.args);
           if (!inner) return false;
-          return inner.some(c => matchesComplex(el, c, scopeRoot));
+          return inner.some(c => matchesComplex(el, c, scopeRoot, false, namespaces));
         }
         case 'has': {
           // :has(rel) — verdadero si existe un descendiente/secuencial que
@@ -312,7 +364,7 @@ export function matchesSimple(el: Element, s: SimpleSelector, scopeRoot: Element
             const list = parseSelectorList(rest);
             if (!list) return false;
             return candidatesFor(el, combinator).some((candidate) =>
-              list.some((complex) => matchesComplex(candidate, complex, el)));
+              list.some((complex) => matchesComplex(candidate, complex, el, false, namespaces)));
           });
         }
         case 'link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');
@@ -346,11 +398,12 @@ export function matchesComplex(
   complex: Complex,
   scopeRoot: Element = el,
   enforceScopeBoundary = false,
+  namespaces?: NamespaceBindings,
 ): boolean {
   const { compounds, combinators } = complex;
   const last = compounds.length - 1;
-  if (!matchesCompound(el, compounds[last], scopeRoot)) return false;
-  return matchRest(el, compounds, combinators, last - 1, scopeRoot, enforceScopeBoundary);
+  if (!matchesCompound(el, compounds[last], scopeRoot, namespaces)) return false;
+  return matchRest(el, compounds, combinators, last - 1, scopeRoot, enforceScopeBoundary, namespaces);
 }
 
 function matchRest(
@@ -360,6 +413,7 @@ function matchRest(
   idx: number,
   scopeRoot: Element,
   enforceScopeBoundary = false,
+  namespaces?: NamespaceBindings,
 ): boolean {
   if (idx < 0) return true;
   // A scoped selector may use the scope root as its leftmost compound, but it
@@ -371,7 +425,7 @@ function matchRest(
     case 'descendant': {
       let p = el.parentElement;
       while (p) {
-        if (matchesCompound(p, compound, scopeRoot) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary)) return true;
+        if (matchesCompound(p, compound, scopeRoot, namespaces) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces)) return true;
         if (enforceScopeBoundary && p === scopeRoot) break;
         p = p.parentElement;
       }
@@ -379,13 +433,13 @@ function matchRest(
     }
     case 'child': {
       const p = el.parentElement;
-      return !!p && matchesCompound(p, compound, scopeRoot) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary);
+      return !!p && matchesCompound(p, compound, scopeRoot, namespaces) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces);
     }
     case 'nextSibling': {
       if (enforceScopeBoundary && el === scopeRoot) return false;
       const prev = el.previousElementSibling;
-      if (prev && matchesCompound(prev, compound, scopeRoot)) {
-        return matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary);
+      if (prev && matchesCompound(prev, compound, scopeRoot, namespaces)) {
+        return matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces);
       }
       return false;
     }
@@ -393,7 +447,7 @@ function matchRest(
       if (enforceScopeBoundary && el === scopeRoot) return false;
       let prev = el.previousElementSibling;
       while (prev) {
-        if (matchesCompound(prev, compound, scopeRoot) && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary)) return true;
+        if (matchesCompound(prev, compound, scopeRoot, namespaces) && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces)) return true;
         prev = prev.previousElementSibling;
       }
       return false;
@@ -401,19 +455,30 @@ function matchRest(
   }
 }
 
-export function matchesCompound(el: Element, compound: { simples: SimpleSelector[] }, scopeRoot: Element = el): boolean {
+export function matchesCompound(
+  el: Element,
+  compound: { simples: SimpleSelector[] },
+  scopeRoot: Element = el,
+  namespaces?: NamespaceBindings,
+): boolean {
   for (const s of compound.simples) {
     if (s.kind === 'pseudoElement') continue;
-    if (!matchesSimple(el, s, scopeRoot)) return false;
+    if (!matchesSimple(el, s, scopeRoot, namespaces)) return false;
   }
   return true;
 }
 
 /** API pública: ¿coincide el elemento con el selector (lista)? */
-export function matchesSelector(el: Element, selector: string, ast?: SelectorList | null, scopeRoot: Element = el): boolean {
+export function matchesSelector(
+  el: Element,
+  selector: string,
+  ast?: SelectorList | null,
+  scopeRoot: Element = el,
+  namespaces?: NamespaceBindings,
+): boolean {
   const list = ast ?? parseSelectorList(selector);
   if (!list) return false;
-  return list.some(c => matchesComplex(el, c, scopeRoot));
+  return list.some(c => matchesComplex(el, c, scopeRoot, false, namespaces));
 }
 
 /**
@@ -425,6 +490,7 @@ export function matchForStyle(
   complex: Complex,
   scopeRoot: Element = (el.ownerDocument as any)?.documentElement ?? el,
   enforceScopeBoundary = false,
+  namespaces?: NamespaceBindings,
 ): string | null | false {
   // false = no coincide; null = coincide sin pseudoelemento; 'before'/'after' = pseudoelemento
   const last = complex.compounds[complex.compounds.length - 1];
@@ -434,9 +500,9 @@ export function matchForStyle(
     // Solo pseudoelemento, p.ej. ::before
     return peSimple?.name ?? null;
   }
-  if (!matchesCompound(el, compoundWithoutPe, scopeRoot)) return false;
+  if (!matchesCompound(el, compoundWithoutPe, scopeRoot, namespaces)) return false;
   if (!matchRest(el, complex.compounds.map(c => c === last ? compoundWithoutPe : c), complex.combinators,
-    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary)) {
+    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces)) {
     return false;
   }
   return peSimple?.name ?? null;

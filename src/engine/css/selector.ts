@@ -4,17 +4,24 @@
 export type Combinator = 'descendant' | 'child' | 'sibling' | 'nextSibling';
 
 export type SimpleSelector =
-  | { kind: 'type'; name: string }
-  | { kind: 'universal' }
+  | { kind: 'type'; name: string; namespacePrefix?: string | null }
+  | { kind: 'universal'; namespacePrefix?: string | null }
   | { kind: 'id'; name: string }
   | { kind: 'class'; name: string }
-  | { kind: 'attr'; name: string; op: null | '=' | '^=' | '$=' | '*=' | '~=' | '|='; value: string | null; flag: 'i' | 's' | null }
+  | { kind: 'attr'; name: string; namespacePrefix?: string | null; op: null | '=' | '^=' | '$=' | '*=' | '~=' | '|='; value: string | null; flag: 'i' | 's' | null }
   | { kind: 'pseudoClass'; name: string; args: string | null }
   | { kind: 'pseudoElement'; name: string; args: string | null };
 
 export interface Compound { simples: SimpleSelector[] }
 export interface Complex { compounds: Compound[]; combinators: Combinator[] }
 export type SelectorList = Complex[];
+
+/** Namespace resolution attached to a stylesheet's selector matching context. */
+export interface NamespaceBindings {
+  /** Undefined means no default namespace was declared. */
+  defaultNamespace?: string;
+  prefixes: Record<string, string>;
+}
 
 export interface ParsedNth { a: number; b: number }
 export function parseNth(arg: string): ParsedNth | null {
@@ -137,7 +144,15 @@ function parseCompound(input: string, start: number): { compound: Compound; next
   let matchedAny = false;
   while (i < n) {
     const ch = input[i];
-    if (ch === '*') { simples.push({ kind: 'universal' }); i++; matchedAny = true; continue; }
+    if (ch === '*' || ch === '|' || /[-_\w\u00A0-\uFFFF\\]/.test(ch)) {
+      const qualified = readQualifiedName(input, i, true);
+      if (!qualified) return null;
+      if (qualified.name === '*') simples.push({ kind: 'universal', namespacePrefix: qualified.namespacePrefix });
+      else simples.push({ kind: 'type', name: qualified.name, namespacePrefix: qualified.namespacePrefix });
+      i = qualified.next;
+      matchedAny = true;
+      continue;
+    }
     if (ch === '.') {
       const ident = readIdentifier(input, i + 1);
       if (!ident) return null;
@@ -196,14 +211,6 @@ function parseCompound(input: string, start: number): { compound: Compound; next
       matchedAny = true;
       continue;
     }
-    if (/[-_\w\u00A0-\uFFFF\\]/.test(ch)) {
-      const ident = readIdentifier(input, i);
-      if (!ident) return null;
-      simples.push({ kind: 'type', name: ident.value.toLowerCase() });
-      i = ident.next;
-      matchedAny = true;
-      continue;
-    }
     break; // espacio o combinador: fin del compuesto
   }
   if (!matchedAny) return null;
@@ -239,6 +246,36 @@ function readIdentifier(input: string, start: number): { value: string; next: nu
   return value ? { value, next: i } : null;
 }
 
+/** Reads E, *, prefix|E, prefix|*, |E or |*. */
+function readQualifiedName(
+  input: string,
+  start: number,
+  allowUniversalLocal: boolean,
+): { name: string; namespacePrefix?: string | null; next: number } | null {
+  let prefix: string | undefined;
+  let localStart = start;
+  if (input[start] === '|') {
+    prefix = '';
+    localStart = start + 1;
+  } else if (input[start] === '*') {
+    if (input[start + 1] !== '|') return { name: '*', next: start + 1 };
+    prefix = '*';
+    localStart = start + 2;
+  } else {
+    const first = readIdentifier(input, start);
+    if (!first) return null;
+    if (input[first.next] !== '|') return { name: first.value, next: first.next };
+    if (input[first.next + 1] === '|') return null;
+    prefix = first.value;
+    localStart = first.next + 1;
+  }
+  if (allowUniversalLocal && input[localStart] === '*') {
+    return { name: '*', namespacePrefix: prefix, next: localStart + 1 };
+  }
+  const local = readIdentifier(input, localStart);
+  return local ? { name: local.value, namespacePrefix: prefix, next: local.next } : null;
+}
+
 function findAttributeClose(input: string, start: number): number {
   let quote = '';
   for (let i = start + 1; i < input.length; i++) {
@@ -254,9 +291,10 @@ function parseAttr(inner: string): SimpleSelector | null {
   // [nombre], [nombre op valor] y su modificador i/s opcional.
   let i = 0;
   while (i < inner.length && /\s/.test(inner[i])) i++;
-  const attrName = readIdentifier(inner, i);
+  const attrName = readQualifiedName(inner, i, false);
   if (!attrName) return null;
-  const name = attrName.value.toLowerCase();
+  if (attrName.name === '*') return null;
+  const name = attrName.name;
   i = attrName.next;
   while (i < inner.length && /\s/.test(inner[i])) i++;
   const operator = (inner.slice(i).match(/^(~=|\|=|\^=|\$=|\*=|=)/)?.[0] ?? null) as
@@ -297,7 +335,7 @@ function parseAttr(inner: string): SimpleSelector | null {
     }
   }
   if (i !== inner.length) return null;
-  return { kind: 'attr', name, op: operator, value, flag };
+  return { kind: 'attr', name, namespacePrefix: attrName.namespacePrefix, op: operator, value, flag };
 }
 
 export function selectorSpecificity(complex: Complex): [number, number, number] {
@@ -364,15 +402,20 @@ export function complexToText(complex: Complex): string {
     }
     for (const s of complex.compounds[i].simples) {
       switch (s.kind) {
-        case 'type': out += s.name; break;
-        case 'universal': out += '*'; break;
+        case 'type': out += `${serializeNamespacePrefix(s.namespacePrefix)}${s.name}`; break;
+        case 'universal': out += `${serializeNamespacePrefix(s.namespacePrefix)}*`; break;
         case 'id': out += `#${s.name}`; break;
         case 'class': out += `.${s.name}`; break;
-        case 'attr': out += `[${s.name}${s.op ?? ''}${s.value !== null ? `"${s.value}"` : ''}${s.flag ? ` ${s.flag}` : ''}]`; break;
+        case 'attr': out += `[${serializeNamespacePrefix(s.namespacePrefix)}${s.name}${s.op ?? ''}${s.value !== null ? `"${s.value}"` : ''}${s.flag ? ` ${s.flag}` : ''}]`; break;
         case 'pseudoClass': out += `:${s.name}${s.args ? `(${s.args})` : ''}`; break;
         case 'pseudoElement': out += `::${s.name}${s.args ? `(${s.args})` : ''}`; break;
       }
     }
   }
   return out;
+}
+
+function serializeNamespacePrefix(prefix: string | null | undefined): string {
+  if (prefix === undefined || prefix === null) return '';
+  return `${prefix}|`;
 }
