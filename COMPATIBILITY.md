@@ -160,7 +160,8 @@ los anchos declarados en columnas/grupos limitan las pistas en los modos
 automático y fijo. `border-collapse: collapse` resuelve conflictos de celdas,
 filas, grupos de filas, columnas y grupos de columnas por ancho, estilo y
 origen, y reparte el borde ganador; los bordes exteriores de la tabla y los
-tramos de un mismo borde con ganadores distintos siguen aproximados · ✅ Position:
+tramos de un mismo borde con ganadores distintos siguen aproximados. `visibility: collapse`
+colapsa filas y secciones; columnas colapsadas aún no reducen las pistas · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones

@@ -75,6 +75,12 @@ try {
     const zeroSpanThird = makeRow([{ text: 'third row' }]);
     zeroRowspanTable.body.append(zeroSpanFirst, zeroSpanSecond, zeroSpanThird);
 
+    const collapsedRowTable = makeTable('table-layout:fixed;width:100px;border-spacing:0');
+    const visibleRowBefore = makeRow([{ text: 'before' }]);
+    const collapsedRow = makeRow([{ text: 'hidden row' }], 'visibility:collapse;height:100px');
+    const visibleRowAfter = makeRow([{ text: 'after' }]);
+    collapsedRowTable.body.append(visibleRowBefore, collapsedRow, visibleRowAfter);
+
     const collapsedBordersTable = makeTable('table-layout:fixed;width:200px;border-collapse:collapse');
     collapsedBordersTable.body.appendChild(makeRow([
       { text: 'left', style: 'width:100px;border-right:4px solid red;border-bottom:6px solid red' },
@@ -136,6 +142,12 @@ try {
         zeroSpanSecond.children[0]._primaryBox.x,
         zeroSpanThird.children[0]._primaryBox.x,
       ],
+      collapsedRow: {
+        height: collapsedRow._primaryBox.height,
+        tableHeight: collapsedRowTable.table._primaryBox.contentH,
+        visibleRowsHeight: visibleRowBefore._primaryBox.height + visibleRowAfter._primaryBox.height,
+        cellVisibility: collapsedRow.children[0]._primaryBox.style.visibility,
+      },
       collapsedBorders: (() => {
         const cells = collapsedBordersTable.table._primaryBox._tableCells.slice(0, 4);
         const read = (placed, side) => {
@@ -155,7 +167,7 @@ try {
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, captionTable, rowspanTable, zeroRowspanTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, captionTable, rowspanTable, zeroRowspanTable, collapsedRowTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -169,6 +181,8 @@ try {
     actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
     actual.zeroRowspanColumns[0] === actual.zeroRowspanColumns[1] &&
     actual.zeroRowspanColumns[1] === actual.zeroRowspanColumns[2] &&
+    actual.collapsedRow.height === 0 && actual.collapsedRow.tableHeight === actual.collapsedRow.visibleRowsHeight &&
+    actual.collapsedRow.cellVisibility === 'collapse' &&
     actual.collapsedBorders.vertical.every(border => border.width === 2 && border.color[0] === 255) &&
     actual.collapsedBorders.horizontal[0].width === 3 && actual.collapsedBorders.horizontal[2].width === 3 &&
     actual.collapsedBorders.horizontal[0].color[0] === 255 && actual.collapsedBorders.horizontal[2].color[0] === 255 &&

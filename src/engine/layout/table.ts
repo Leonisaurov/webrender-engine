@@ -502,6 +502,7 @@ export function createTableLayout(engine: LayoutEngine) {
     // Las celdas de filas no abarcadas determinan primero sus alturas mínimas.
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
+      const rowCollapsed = !!row.element && (row.element._computedStyle as ComputedStyle | undefined)?.visibility === 'collapse';
       let maxH = 0;
       for (const cell of row.cells) {
         const c = cell.column;
@@ -537,13 +538,13 @@ export function createTableLayout(engine: LayoutEngine) {
         }
         (cell.el as any)._primaryBox = cellBox;
         placedCells.push({ cell, rowIdx: r, x: cellX, width: cellW, box: cellBox });
-        if (cell.rowspan === 1) maxH = Math.max(maxH, cellBox.marginBoxH);
+        if (cell.rowspan === 1 && !rowCollapsed) maxH = Math.max(maxH, cellBox.marginBoxH);
       }
       // A row's CSS height is a minimum even when its cells have no content.
       // Empty Hacker News spacer rows rely on this to preserve the 5px gap.
       if (row.element) {
         const rowStyle = row.element._computedStyle as ComputedStyle | undefined;
-        const specifiedHeight = rowStyle
+        const specifiedHeight = rowStyle && rowStyle.visibility !== 'collapse'
           ? engine.resolveLen(rowStyle, rowStyle.get('height'), containerW, undefined, 'y')
           : null;
         if (specifiedHeight !== null) maxH = Math.max(maxH, specifiedHeight);
@@ -555,6 +556,8 @@ export function createTableLayout(engine: LayoutEngine) {
     // todas las filas que abarcan, manteniendo al menos la altura propia de
     // cada fila y el espacio entre pistas de border-spacing.
     for (const placed of placedCells) {
+      if (rows[placed.rowIdx].element &&
+          (rows[placed.rowIdx].element!._computedStyle as ComputedStyle | undefined)?.visibility === 'collapse') continue;
       const span = Math.min(placed.cell.rowspan, rowHeights.length - placed.rowIdx);
       if (span <= 1) continue;
       const current = rowHeights.slice(placed.rowIdx, placed.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * (span - 1);

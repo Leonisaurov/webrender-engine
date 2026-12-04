@@ -697,7 +697,7 @@ export class PaintEngine {
     const positive: Array<{ box: Box; z: number }> = [];
     for (const child of box.children) {
       if (child.display === 'none') continue;
-      if (child.style.visibility === 'hidden') continue;
+      if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
       const z = typeof child.zIndex === 'number' ? child.zIndex : 0;
       if (child.zIndex !== 'auto' && z < 0) negative.push(child);
       else if (child.zIndex !== 'auto' && z > 0) positive.push({ box: child, z });
@@ -922,7 +922,7 @@ export class PaintEngine {
       const overflowClip = this.overflowClipGeometry(box);
       let hasFixed = box.positioned === 'fixed';
       for (const child of box.children) {
-        if (child.style.display === 'none' || child.style.visibility === 'hidden') continue;
+        if (child.style.display === 'none' || child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
         walk(child);
         const cp = (child as any)._paintBounds as { x: number; y: number; w: number; h: number };
         if (child.positioned === 'fixed') {
@@ -1043,7 +1043,7 @@ export class PaintEngine {
 
   private paintChild(child: Box, pctx: PaintCtx) {
     if (child.style.display === 'none') return;
-    if (child.style.visibility === 'hidden') return;
+    if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
     // culling por viewport: usa _paintBounds (incluye overflow visual de
     // transforms/fragments). Los fixed se miden en coords de viewport; un
     // subárbol con fixed pegado no se recorta nunca (escapa del scroll).
