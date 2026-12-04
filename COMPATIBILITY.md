@@ -234,7 +234,10 @@ cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
 gradientes, `url()` a imágenes raster/SVG y capas `none`; `mask-mode:
 alpha/luminance/match-source`, repeat, size y position por capa;
 `mask-composite: add/subtract/intersect/exclude`; en recursos cross-origin sin
-CORS, luminance cae a alpha; faltan referencias `url(#mask)` a `<mask>` SVG · 🟡
+CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SVG
+rasterizan formas SVG básicas, unidades `objectBoundingBox` y el `match-source`
+predeterminado de luminancia; filtros SVG y la integración completa de estilos
+dentro de la máscara siguen parciales · 🟡
 clip-path (inset, circle, ellipse y
 polygon; el hit-test no contempla aún todas las transformaciones)
 

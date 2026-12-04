@@ -8,7 +8,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
-import { renderSvgElement, svgNaturalSize } from '../svg/svgrender';
+import { renderSvgElement, renderSvgMaskElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
@@ -364,6 +364,15 @@ export class PaintEngine {
     }
   }
 
+  private svgMaskReference(element: Element, url: string): Element | null {
+    if (!url.startsWith('#') || !element.ownerDocument) return null;
+    let id: string;
+    try { id = decodeURIComponent(url.slice(1)); }
+    catch { id = url.slice(1); }
+    const target = element.ownerDocument.getElementById(id);
+    return target?.namespace === 'svg' && target.tagName === 'mask' ? target : null;
+  }
+
   private paintIsolatedGroup(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean, mixBlendMode: string,
   ): boolean {
@@ -437,6 +446,7 @@ export class PaintEngine {
       const maskComposites = splitTopLevel(box.style.get('mask-composite') || 'add', ',');
       const listValue = (values: string[], index: number) => values[index % values.length]?.trim() ?? '';
       const ready = maskImages.every(image => !image || image.type !== 'url' || (() => {
+        if (image.url.startsWith('#')) return !!this.svgMaskReference(box.element, image.url);
         const resource = this.imageResolver(image.url);
         return !!resource?.complete && resource.naturalWidth > 0;
       })());
@@ -451,7 +461,8 @@ export class PaintEngine {
         const maskPosition = box.style.get('mask-position') || '0% 0%';
         const maskComposite = box.style.get('mask-composite') || 'add';
         const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${maskMode}|${maskSize}|${maskRepeat}|${maskPosition}|${maskComposite}|${(box.element as any)?._styleVersion ?? 0}`;
-        const cacheable = box.children.length === 0 && ((box as any).fragments?.length ?? 0) === 0 &&
+        const hasSvgMaskReference = maskImages.some(image => image?.type === 'url' && image.url.startsWith('#'));
+        const cacheable = !hasSvgMaskReference && box.children.length === 0 && ((box as any).fragments?.length ?? 0) === 0 &&
           box.style.get('animation-name') === 'none' && box.element.tagName !== 'img' && box.element.tagName !== 'svg';
         let layer = cacheable ? this.maskCache.get(cacheKey) : undefined;
         if (!layer) {
@@ -481,9 +492,20 @@ export class PaintEngine {
                 if (!sourceCtx) continue;
                 if (image) {
                   sourceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                  this.paintBackgroundLayer(box, image, area,
-                    listValue(maskSizes, i), listValue(maskRepeats, i), listValue(maskPositions, i), sourceCtx);
-                  if (listValue(maskModes, i) === 'luminance') applyLuminanceToMask(sourceCtx, pw, ph);
+                  const svgMask = image.type === 'url' ? this.svgMaskReference(box.element, image.url) : null;
+                  if (svgMask) {
+                    renderSvgMaskElement(svgMask, sourceCtx, w, h);
+                    const mode = listValue(maskModes, i);
+                    const maskType = (svgMask._computedStyle?.get('mask-type') ??
+                      svgMask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
+                    if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
+                      applyLuminanceToMask(sourceCtx, pw, ph);
+                    }
+                  } else {
+                    this.paintBackgroundLayer(box, image, area,
+                      listValue(maskSizes, i), listValue(maskRepeats, i), listValue(maskPositions, i), sourceCtx);
+                    if (listValue(maskModes, i) === 'luminance') applyLuminanceToMask(sourceCtx, pw, ph);
+                  }
                 }
                 if (i < maskImages.length - 1) {
                   const composite = listValue(maskComposites, i);

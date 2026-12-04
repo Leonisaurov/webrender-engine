@@ -1441,6 +1441,56 @@ const check = (name, ok, info = '') => {
 }
 
 {
+  const result = await page.evaluate(() => {
+    const engine = window.__ENGINE__, d = engine.document;
+    const svg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden';
+    const defs = d.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    const whiteMask = d.createElementNS('http://www.w3.org/2000/svg', 'mask');
+    whiteMask.setAttribute('id', 'css-svg-mask-alpha');
+    whiteMask.setAttribute('maskContentUnits', 'objectBoundingBox');
+    whiteMask.setAttribute('style', 'mask-type:alpha');
+    const circle = d.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', '.5'); circle.setAttribute('cy', '.5');
+    circle.setAttribute('r', '.5'); circle.setAttribute('fill', 'white');
+    whiteMask.appendChild(circle);
+    const blackMask = d.createElementNS('http://www.w3.org/2000/svg', 'mask');
+    blackMask.setAttribute('id', 'css-svg-mask-default-luminance');
+    blackMask.setAttribute('maskContentUnits', 'objectBoundingBox');
+    const blackRect = d.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    blackRect.setAttribute('width', '1'); blackRect.setAttribute('height', '1');
+    blackRect.setAttribute('fill', 'black');
+    blackMask.appendChild(blackRect);
+    defs.append(whiteMask, blackMask); svg.appendChild(defs); d.body.appendChild(svg);
+
+    const underlay = d.createElement('div');
+    underlay.style.cssText = 'position:fixed;left:20px;top:140px;width:220px;height:40px;z-index:2147483646;background:rgb(10,36,44)';
+    const alphaTarget = d.createElement('div');
+    alphaTarget.style.cssText = 'position:fixed;left:20px;top:140px;width:100px;height:40px;z-index:2147483647;background:red;mask-image:url(#css-svg-mask-alpha);mask-mode:alpha';
+    const luminanceTarget = d.createElement('div');
+    luminanceTarget.style.cssText = 'position:fixed;left:140px;top:140px;width:100px;height:40px;z-index:2147483647;background:red;mask-image:url(#css-svg-mask-default-luminance)';
+    d.body.append(underlay, alphaTarget, luminanceTarget);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    const dpr = engine.dpr ?? 1;
+    const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
+    const samples = [pixel(70, 160), pixel(21, 141), pixel(190, 160)];
+    const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('mask-image','url(#css-svg-mask-alpha)'),
+      CSS.supports('mask-image','url(#missing-svg-mask)'),
+      CSS.supports('mask-type','alpha'), CSS.supports('mask-type','match-source')
+    ])`));
+    [svg, underlay, alphaTarget, luminanceTarget].forEach(element => element.remove());
+    engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+    return { samples, supports };
+  });
+  check('mask-image url(#id) rasteriza referencias SVG, objectBoundingBox y match-source luminance',
+    result.samples[0][0] > 240 && result.samples[0][1] < 10 &&
+      result.samples[1][0] === 10 && result.samples[1][1] === 36 && result.samples[1][2] === 44 &&
+      result.samples[2][0] === 10 && result.samples[2][1] === 36 && result.samples[2][2] === 44 &&
+      JSON.stringify(result.supports) === '[true,true,true,false]', JSON.stringify(result));
+}
+
+{
   const result = await page.evaluate(async () => {
     const engine = window.__ENGINE__;
     const left = '<rect width="30" height="20" fill="white"/>';

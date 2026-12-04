@@ -548,6 +548,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       });
     case 'mask-mode':
       return splitTopLevel(value, ',').every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
+    case 'mask-type': return /^(alpha|luminance)$/.test(value);
     case 'mask-composite':
       return splitTopLevel(value, ',').every(mode => /^(add|subtract|intersect|exclude)$/.test(mode.trim()));
     case 'mask-repeat': {

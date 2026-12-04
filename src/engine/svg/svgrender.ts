@@ -67,6 +67,39 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
   ctx.restore();
 }
 
+/** Rasteriza los hijos de una referencia SVG <mask> sobre la caja enmascarada. */
+export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  if (mask.namespace !== 'svg' || mask.tagName !== 'mask' || width <= 0 || height <= 0) return false;
+  let svgRoot: Element | null = mask;
+  while (svgRoot && !(svgRoot.namespace === 'svg' && svgRoot.tagName === 'svg')) svgRoot = svgRoot.parentElement;
+  if (!svgRoot) return false;
+
+  const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+  const objectBoundingContent = (mask.getAttribute('maskContentUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox';
+  const coordinate = (raw: string | null, basis: number, fallback: number) => {
+    if (raw === null || !raw.trim()) return fallback;
+    const value = raw.trim();
+    const number = parseFloat(value);
+    if (!Number.isFinite(number)) return fallback;
+    if (value.endsWith('%')) return basis * number / 100;
+    return objectBoundingBox ? basis * number : number;
+  };
+  const x = coordinate(mask.getAttribute('x'), width, -width * 0.1);
+  const y = coordinate(mask.getAttribute('y'), height, -height * 0.1);
+  const w = coordinate(mask.getAttribute('width'), width, width * 1.2);
+  const h = coordinate(mask.getAttribute('height'), height, height * 1.2);
+  if (w <= 0 || h <= 0) return true;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  if (objectBoundingContent) ctx.scale(width, height);
+  renderChildren(mask, ctx, collectGradients(svgRoot), 1, svgRoot, new Set());
+  ctx.restore();
+  return true;
+}
+
 function collectGradients(el: Element): Map<string, GradientDef> {
   const map = new Map<string, GradientDef>();
   const walk = (node: Element) => {

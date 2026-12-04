@@ -77,6 +77,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'mix-blend-mode': 'normal', 'isolation': 'auto',
   'mask-image': 'none', 'mask-mode': 'match-source', 'mask-position': '0% 0%',
   'mask-size': 'auto', 'mask-repeat': 'repeat', 'mask-composite': 'add',
+  'mask-type': 'luminance',
   'image-rendering': 'auto',
   'font-family': 'Times New Roman, Times, serif', 'font-size': '16px', 'font-weight': '400',
   'font-style': 'normal', 'font-stretch': 'normal', 'font-kerning': 'auto',
