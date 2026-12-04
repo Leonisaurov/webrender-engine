@@ -1044,6 +1044,7 @@ export class PaintEngine {
   private paintChild(child: Box, pctx: PaintCtx) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
+    if ((child as any)._collapseCellPaint) return;
     // culling por viewport: usa _paintBounds (incluye overflow visual de
     // transforms/fragments). Los fixed se miden en coords de viewport; un
     // subárbol con fixed pegado no se recorta nunca (escapa del scroll).

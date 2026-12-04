@@ -165,7 +165,8 @@ automático y fijo. `border-collapse: collapse` resuelve conflictos de celdas,
 filas, grupos de filas, columnas y grupos de columnas por ancho, estilo y
 origen, y reparte el borde ganador; los bordes exteriores de la tabla y los
 tramos de un mismo borde con ganadores distintos siguen aproximados. `visibility: collapse`
-colapsa filas y secciones; columnas colapsadas aún no reducen las pistas · ✅ Position:
+elimina filas/secciones y pistas de columnas; las celdas que abarcan a la vez
+pistas colapsadas y visibles aún reenvuelven su contenido · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones

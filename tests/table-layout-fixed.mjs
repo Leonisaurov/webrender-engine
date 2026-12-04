@@ -81,6 +81,34 @@ try {
     const visibleRowAfter = makeRow([{ text: 'after' }]);
     collapsedRowTable.body.append(visibleRowBefore, collapsedRow, visibleRowAfter);
 
+    collapsedRowTable.table.style.setProperty('border-spacing', '5px');
+
+    const collapsedColumnTable = makeTable('table-layout:fixed;width:300px;border-spacing:10px');
+    const collapsedColumnGroup = d.createElement('colgroup');
+    for (let i = 0; i < 3; i++) {
+      const column = d.createElement('col');
+      column.style.cssText = `width:100px${i === 1 ? ';visibility:collapse' : ''}`;
+      collapsedColumnGroup.appendChild(column);
+    }
+    collapsedColumnTable.table.insertBefore(collapsedColumnGroup, collapsedColumnTable.body);
+    collapsedColumnTable.body.appendChild(makeRow([{ text: 'left', style: 'width:100px' }, { text: 'hidden' }, { text: 'right' }]));
+
+    const collapsedCellColumnTable = makeTable('table-layout:fixed;width:200px;border-spacing:0');
+    collapsedCellColumnTable.body.appendChild(makeRow([
+      { text: 'visible', style: 'width:100px' }, { text: 'collapse this column', style: 'visibility:collapse' },
+    ]));
+    collapsedCellColumnTable.body.appendChild(makeRow([{ text: 'visible below' }, { text: 'also collapsed' }]));
+
+    const collapsedColumnGroupTable = makeTable('table-layout:fixed;width:200px;border-spacing:0');
+    const hiddenColumnGroup = d.createElement('colgroup');
+    hiddenColumnGroup.setAttribute('span', '1');
+    hiddenColumnGroup.style.cssText = 'visibility:collapse';
+    const visibleGroupColumn = d.createElement('col');
+    visibleGroupColumn.style.cssText = 'width:100px';
+    collapsedColumnGroupTable.table.insertBefore(hiddenColumnGroup, collapsedColumnGroupTable.body);
+    collapsedColumnGroupTable.table.insertBefore(visibleGroupColumn, collapsedColumnGroupTable.body);
+    collapsedColumnGroupTable.body.appendChild(makeRow([{ text: 'hidden group track' }, { text: 'remaining track' }]));
+
     const collapsedBordersTable = makeTable('table-layout:fixed;width:200px;border-collapse:collapse');
     collapsedBordersTable.body.appendChild(makeRow([
       { text: 'left', style: 'width:100px;border-right:4px solid red;border-bottom:6px solid red' },
@@ -148,6 +176,11 @@ try {
         visibleRowsHeight: visibleRowBefore._primaryBox.height + visibleRowAfter._primaryBox.height,
         cellVisibility: collapsedRow.children[0]._primaryBox.style.visibility,
       },
+      collapsedColumnWidths: collapsedColumnTable.table._primaryBox._tableCells.slice(0, 3).map(cell => Math.round(cell.width)),
+      collapsedColumnPaint: collapsedColumnTable.table._primaryBox._tableCells.slice(0, 3).map(cell => !!cell.box._collapseCellPaint),
+      collapsedCellColumnWidths: collapsedCellColumnTable.table._primaryBox._tableCells.map(cell => Math.round(cell.width)),
+      collapsedColumnGroupWidths: collapsedColumnGroupTable.table._primaryBox._tableCells.slice(0, 2).map(cell => Math.round(cell.width)),
+      collapsedColumnGroupPaint: collapsedColumnGroupTable.table._primaryBox._tableCells.slice(0, 2).map(cell => !!cell.box._collapseCellPaint),
       collapsedBorders: (() => {
         const cells = collapsedBordersTable.table._primaryBox._tableCells.slice(0, 4);
         const read = (placed, side) => {
@@ -167,7 +200,7 @@ try {
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, captionTable, rowspanTable, zeroRowspanTable, collapsedRowTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, captionTable, rowspanTable, zeroRowspanTable, collapsedRowTable, collapsedColumnTable, collapsedCellColumnTable, collapsedColumnGroupTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -181,8 +214,13 @@ try {
     actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
     actual.zeroRowspanColumns[0] === actual.zeroRowspanColumns[1] &&
     actual.zeroRowspanColumns[1] === actual.zeroRowspanColumns[2] &&
-    actual.collapsedRow.height === 0 && actual.collapsedRow.tableHeight === actual.collapsedRow.visibleRowsHeight &&
+    actual.collapsedRow.height === 0 && actual.collapsedRow.tableHeight === actual.collapsedRow.visibleRowsHeight + 5 &&
     actual.collapsedRow.cellVisibility === 'collapse' &&
+    JSON.stringify(actual.collapsedColumnWidths) === '[145,0,145]' &&
+    JSON.stringify(actual.collapsedColumnPaint) === '[false,true,false]' &&
+    JSON.stringify(actual.collapsedCellColumnWidths) === '[200,0,200,0]' &&
+    JSON.stringify(actual.collapsedColumnGroupWidths) === '[0,200]' &&
+    JSON.stringify(actual.collapsedColumnGroupPaint) === '[true,false]' &&
     actual.collapsedBorders.vertical.every(border => border.width === 2 && border.color[0] === 255) &&
     actual.collapsedBorders.horizontal[0].width === 3 && actual.collapsedBorders.horizontal[2].width === 3 &&
     actual.collapsedBorders.horizontal[0].color[0] === 255 && actual.collapsedBorders.horizontal[2].color[0] === 255 &&

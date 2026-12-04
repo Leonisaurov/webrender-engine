@@ -209,6 +209,22 @@ export function createTableLayout(engine: LayoutEngine) {
         }
       }
     }
+    const collapsedRows = rows.map(row => !!row.element &&
+      (row.element._computedStyle as ComputedStyle | undefined)?.visibility === 'collapse');
+    const collapsedColumns = Array<boolean>(colCount).fill(false);
+    for (let column = 0; column < columnOwners.length; column++) {
+      const owner = columnOwners[column];
+      const columnStyle = owner?.element?._computedStyle as ComputedStyle | undefined;
+      const groupStyle = owner?.group?._computedStyle as ComputedStyle | undefined;
+      collapsedColumns[column] = columnStyle?.visibility === 'collapse' || groupStyle?.visibility === 'collapse';
+    }
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      if (collapsedRows[rowIndex]) continue;
+      for (const cell of rows[rowIndex].cells) {
+        if (cell.style.visibility !== 'collapse') continue;
+        for (let column = cell.column; column < cell.column + cell.colspan; column++) collapsedColumns[column] = true;
+      }
+    }
 
     const collapsedCellBorders = new Map<CellDef, [Box['borders'][0], Box['borders'][1], Box['borders'][2], Box['borders'][3]]>();
     if (collapse) {
@@ -384,6 +400,7 @@ export function createTableLayout(engine: LayoutEngine) {
     const colMin = new Array(colCount).fill(0);
     const colFixed = new Array(colCount).fill(false);
     for (let column = 0; column < colCount; column++) {
+      if (collapsedColumns[column]) continue;
       const width = columnWidths[column];
       if (width === null) continue;
       colIntrinsic[column] = Math.max(colIntrinsic[column], width);
@@ -393,6 +410,7 @@ export function createTableLayout(engine: LayoutEngine) {
     if (!fixedLayout) {
       for (const row of rows) {
         for (const cell of row.cells) {
+          if (cell.style.visibility === 'collapse' || collapsedRows[cell.row]) continue;
           const c = cell.column;
           const cellBorders = engine.readBorders(cell.style, undefined);
           const cellPads = cellPadsFor(cell.el, cell.style, undefined);
@@ -409,19 +427,24 @@ export function createTableLayout(engine: LayoutEngine) {
           const iw = measuredW + paddingDelta;
           const minW = engine.measureMinContentWidth(cell.el) + cellPadW + cellBorderW;
           const fixedWidth = engine.resolveLen(cell.style, cell.style.get('width'), undefined, undefined, 'x') !== null;
-          for (let k = 0; k < cell.colspan; k++) {
-            colIntrinsic[c + k] = Math.max(colIntrinsic[c + k], iw / cell.colspan);
-            colMin[c + k] = Math.max(colMin[c + k], minW / cell.colspan);
-            colFixed[c + k] ||= fixedWidth;
+          const activeColumns = Array.from({ length: cell.colspan }, (_, k) => c + k).filter(column => !collapsedColumns[column]);
+          for (const column of activeColumns) {
+            colIntrinsic[column] = Math.max(colIntrinsic[column], iw / Math.max(1, activeColumns.length));
+            colMin[column] = Math.max(colMin[column], minW / Math.max(1, activeColumns.length));
+            colFixed[column] ||= fixedWidth;
           }
         }
       }
     }
 
     // Distribuir ancho
-    const totalIntrinsic = colIntrinsic.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
-    const totalMin = colMin.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
-    const constrainedMin = colMin.reduce((sum, width, i) => sum + (colFixed[i] ? colIntrinsic[i] : width), 0) + spacing * Math.max(0, colCount - 1);
+    const activeColumnCount = collapsedColumns.filter(collapsed => !collapsed).length;
+    const columnSpacing = spacing * Math.max(0, activeColumnCount - 1);
+    const activeRowCount = collapsedRows.filter(collapsed => !collapsed).length;
+    const rowSpacing = spacing * Math.max(0, activeRowCount - 1);
+    const totalIntrinsic = colIntrinsic.reduce((a, b) => a + b, 0) + columnSpacing;
+    const totalMin = colMin.reduce((a, b) => a + b, 0) + columnSpacing;
+    const constrainedMin = colMin.reduce((sum, width, i) => sum + (colFixed[i] ? colIntrinsic[i] : width), 0) + columnSpacing;
     // An auto-sized table uses the table-specific shrink-to-fit rule: prefer
     // its max-content width, but stop at the available width; if even
     // min-content is wider, let the table overflow instead of compressing it.
@@ -436,29 +459,32 @@ export function createTableLayout(engine: LayoutEngine) {
     }
     const colWidths: number[] = [];
     if (fixedLayout) {
-      const fixed = columnWidths.slice(0, colCount);
+      const fixed = columnWidths.slice(0, colCount).map((width, column) => collapsedColumns[column] ? 0 : width);
       const firstRow = rows[0];
-      if (firstRow) {
+      if (firstRow && !collapsedRows[0]) {
         for (const cell of firstRow.cells) {
+          if (cell.style.visibility === 'collapse') continue;
           const column = cell.column;
           const width = engine.resolveLen(cell.style, cell.style.get('width'), tableW, undefined, 'x');
           if (width !== null) {
-            const indices = Array.from({ length: cell.colspan }, (_, index) => column + index)
-              .filter(index => index < colCount && fixed[index] === null);
-            const known = Array.from({ length: cell.colspan }, (_, index) => fixed[column + index] ?? 0)
-              .reduce((sum, value) => sum + value, 0);
-            const share = Math.max(0, width - spacing * Math.max(0, cell.colspan - 1) - known) / Math.max(1, indices.length);
+            const active = Array.from({ length: cell.colspan }, (_, index) => column + index)
+              .filter(index => index < colCount && !collapsedColumns[index]);
+            const indices = active.filter(index => fixed[index] === null);
+            const known = active.reduce((sum, index) => sum + (fixed[index] ?? 0), 0);
+            const share = Math.max(0, width - spacing * Math.max(0, active.length - 1) - known) / Math.max(1, indices.length);
             for (const index of indices) fixed[index] = share;
           }
         }
       }
-      const fixedTotal = fixed.reduce<number>((sum, width) => sum + (width ?? 0), 0) + spacing * Math.max(0, colCount - 1);
-      const flexibleCount = fixed.filter(width => width === null).length;
+      const fixedTotal = fixed.reduce<number>((sum, width) => sum + (width ?? 0), 0) + columnSpacing;
+      const flexibleCount = fixed.filter((width, column) => width === null && !collapsedColumns[column]).length;
       const remainder = Math.max(0, tableW - fixedTotal);
       const extraPerColumn = flexibleCount > 0 ? remainder / flexibleCount
-        : Math.max(0, tableW - fixedTotal) / colCount;
-      for (const width of fixed) {
-        colWidths.push(width === null ? extraPerColumn : width + (flexibleCount === 0 ? extraPerColumn : 0));
+        : activeColumnCount > 0 ? remainder / activeColumnCount : 0;
+      for (let column = 0; column < fixed.length; column++) {
+        const width = fixed[column];
+        colWidths.push(collapsedColumns[column] ? 0
+          : width === null ? extraPerColumn : width + (flexibleCount === 0 ? extraPerColumn : 0));
       }
     } else if (tableW >= INTRINSIC_SENTINEL - 1) {
       // ancho natural: usar max-content
@@ -482,17 +508,22 @@ export function createTableLayout(engine: LayoutEngine) {
       const flexibleIntrinsic = colIntrinsic.reduce((sum, width, i) => sum + (colFixed[i] ? 0 : width), 0);
       const distributableIntrinsic = flexibleIntrinsic > 0 ? flexibleIntrinsic : totalIntrinsic;
       for (let i = 0; i < colCount; i++) {
+        if (collapsedColumns[i]) { colWidths.push(0); continue; }
         const share = flexibleIntrinsic > 0 && colFixed[i] ? 0
-          : distributableIntrinsic > 0 ? colIntrinsic[i] / distributableIntrinsic : 1 / colCount;
+          : distributableIntrinsic > 0 ? colIntrinsic[i] / distributableIntrinsic : 1 / Math.max(1, activeColumnCount);
         colWidths.push(colIntrinsic[i] + extra * share);
       }
     }
 
     const cellOffsetsX: number[] = [];
     let accX = 0;
+    let activeColumnsRemaining = activeColumnCount;
     for (let i = 0; i < colCount; i++) {
       cellOffsetsX.push(accX);
-      accX += colWidths[i] + spacing;
+      if (collapsedColumns[i]) continue;
+      accX += colWidths[i];
+      activeColumnsRemaining--;
+      if (activeColumnsRemaining > 0) accX += spacing;
     }
 
     // Layout de celdas por fila → medir alturas
@@ -502,12 +533,13 @@ export function createTableLayout(engine: LayoutEngine) {
     // Las celdas de filas no abarcadas determinan primero sus alturas mínimas.
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
-      const rowCollapsed = !!row.element && (row.element._computedStyle as ComputedStyle | undefined)?.visibility === 'collapse';
+      const rowCollapsed = collapsedRows[r];
       let maxH = 0;
       for (const cell of row.cells) {
         const c = cell.column;
-        const cellW = colWidths.slice(c, c + cell.colspan).reduce((a, b) => a + b, 0) + spacing * (cell.colspan - 1);
-        const cellX = cellOffsetsX[c] ?? 0;
+        const activeCellColumns = Array.from({ length: cell.colspan }, (_, k) => c + k).filter(column => !collapsedColumns[column]);
+        const cellW = activeCellColumns.reduce((sum, column) => sum + colWidths[column], 0) + spacing * Math.max(0, activeCellColumns.length - 1);
+        const cellX = cellOffsetsX[activeCellColumns[0] ?? c] ?? 0;
         const cellStyle = cell.style;
         const cellBorders = collapsedCellBorders.get(cell) ?? engine.readBorders(cellStyle, cellW);
         const cellPads = cellPadsFor(cell.el, cellStyle, cellW);
@@ -533,12 +565,16 @@ export function createTableLayout(engine: LayoutEngine) {
         cellBox.width = cellW;
         cellBox.contentW = innerW;
         cellBox.x = 0; cellBox.y = 0;
+        const cellColumnsCollapsed = activeCellColumns.length === 0;
+        if (cellColumnsCollapsed) (cellBox as any)._collapseCellPaint = true;
         if (!collapse && cs.get('empty-cells') === 'hide' && !cellHasVisibleContent(cellBox)) {
           (cellBox as any)._hideEmptyCellPaint = true;
         }
         (cell.el as any)._primaryBox = cellBox;
         placedCells.push({ cell, rowIdx: r, x: cellX, width: cellW, box: cellBox });
-        if (cell.rowspan === 1 && !rowCollapsed) maxH = Math.max(maxH, cellBox.marginBoxH);
+        if (cell.rowspan === 1 && !rowCollapsed && !cellColumnsCollapsed && cell.style.visibility !== 'collapse') {
+          maxH = Math.max(maxH, cellBox.marginBoxH);
+        }
       }
       // A row's CSS height is a minimum even when its cells have no content.
       // Empty Hacker News spacer rows rely on this to preserve the 5px gap.
@@ -556,11 +592,11 @@ export function createTableLayout(engine: LayoutEngine) {
     // todas las filas que abarcan, manteniendo al menos la altura propia de
     // cada fila y el espacio entre pistas de border-spacing.
     for (const placed of placedCells) {
-      if (rows[placed.rowIdx].element &&
-          (rows[placed.rowIdx].element!._computedStyle as ComputedStyle | undefined)?.visibility === 'collapse') continue;
+      if (collapsedRows[placed.rowIdx] || (placed.box as any)._collapseCellPaint || placed.cell.style.visibility === 'collapse') continue;
       const span = Math.min(placed.cell.rowspan, rowHeights.length - placed.rowIdx);
       if (span <= 1) continue;
-      const current = rowHeights.slice(placed.rowIdx, placed.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * (span - 1);
+      const visibleRowsInSpan = collapsedRows.slice(placed.rowIdx, placed.rowIdx + span).filter(collapsed => !collapsed).length;
+      const current = rowHeights.slice(placed.rowIdx, placed.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * Math.max(0, visibleRowsInSpan - 1);
       const deficit = placed.box.marginBoxH - current;
       if (deficit <= 0.01) continue;
       const share = deficit / span;
@@ -573,7 +609,8 @@ export function createTableLayout(engine: LayoutEngine) {
     for (const pc of placedCells) {
       const cellBox = pc.box;
       const span = Math.min(pc.cell.rowspan, rowHeights.length - pc.rowIdx);
-      const targetH = rowHeights.slice(pc.rowIdx, pc.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * (span - 1);
+      const visibleRowsInSpan = collapsedRows.slice(pc.rowIdx, pc.rowIdx + span).filter(collapsed => !collapsed).length;
+      const targetH = rowHeights.slice(pc.rowIdx, pc.rowIdx + span).reduce((sum, height) => sum + height, 0) + spacing * Math.max(0, visibleRowsInSpan - 1);
       const extraH = targetH - cellBox.marginBoxH;
       if (extraH <= 0.01) continue;
       const valign = pc.cell.style.get('vertical-align') || 'middle';
@@ -585,12 +622,18 @@ export function createTableLayout(engine: LayoutEngine) {
 
     const cellOffsetsY: number[] = [];
     let accY = 0;
+    let visibleRowsRemaining = activeRowCount;
     for (let r = 0; r < rows.length; r++) {
       cellOffsetsY.push(accY);
-      accY += rowHeights[r] + spacing;
+      if (collapsedRows[r]) continue;
+      accY += rowHeights[r];
+      visibleRowsRemaining--;
+      if (visibleRowsRemaining > 0) accY += spacing;
     }
-    const tableH = accY - (rows.length > 0 ? spacing : 0);
-    const tableContentW = colWidths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
+    const tableH = accY;
+    const tableContentW = activeColumnCount === 0 && explicitW !== null
+      ? tableW
+      : colWidths.reduce((a, b) => a + b, 0) + columnSpacing;
 
     const topCaptionBoxes: Array<{ element: Element; box: Box }> = [];
     const bottomCaptionBoxes: Array<{ element: Element; box: Box }> = [];
