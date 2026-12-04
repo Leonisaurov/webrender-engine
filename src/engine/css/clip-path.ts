@@ -5,19 +5,35 @@ import { renderSvgClipPathElement, traceSvgPathData } from '../svg/svgrender';
 const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasElement }>();
 let pathHitContext: CanvasRenderingContext2D | null = null;
 
+type ClipFrame = { originX: number; originY: number };
 type ClipShape =
-  | { kind: 'inset'; x: number; y: number; width: number; height: number; rx: number; ry: number }
-  | { kind: 'circle'; x: number; y: number; radius: number }
-  | { kind: 'ellipse'; x: number; y: number; rx: number; ry: number }
-  | { kind: 'polygon'; points: Array<[number, number]>; rule: 'nonzero' | 'evenodd' }
-  | { kind: 'path'; data: string; rule: 'nonzero' | 'evenodd' };
+  | ({ kind: 'inset'; x: number; y: number; width: number; height: number; rx: number; ry: number } & ClipFrame)
+  | ({ kind: 'circle'; x: number; y: number; radius: number } & ClipFrame)
+  | ({ kind: 'ellipse'; x: number; y: number; rx: number; ry: number } & ClipFrame)
+  | ({ kind: 'polygon'; points: Array<[number, number]>; rule: 'nonzero' | 'evenodd' } & ClipFrame)
+  | ({ kind: 'path'; data: string; rule: 'nonzero' | 'evenodd' } & ClipFrame);
 
-/** Analiza las formas básicas de clip-path sobre el border-box. */
+/** Analiza las formas de clip-path sobre la caja CSS indicada. */
 function parseBasicClip(raw: string, box: Box): ClipShape | null {
-  const match = raw.trim().match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+border-box)?$/i);
+  const match = raw.trim().match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box))?$/i);
   if (!match) return null;
   const kind = match[1].toLowerCase();
   const body = match[2].trim();
+  const geometryBox = (match[3] ?? 'border-box').toLowerCase();
+  const topBorder = box.borders[0].width, rightBorder = box.borders[1].width;
+  const bottomBorder = box.borders[2].width, leftBorder = box.borders[3].width;
+  const originX = geometryBox === 'margin-box' ? -box.marginLeft
+    : geometryBox === 'padding-box' ? leftBorder
+    : geometryBox === 'content-box' ? leftBorder + box.paddingLeft : 0;
+  const originY = geometryBox === 'margin-box' ? -box.marginTop
+    : geometryBox === 'padding-box' ? topBorder
+    : geometryBox === 'content-box' ? topBorder + box.paddingTop : 0;
+  const width = geometryBox === 'margin-box' ? box.width + box.marginLeft + box.marginRight
+    : geometryBox === 'padding-box' ? box.width - leftBorder - rightBorder
+    : geometryBox === 'content-box' ? box.contentW : box.width;
+  const height = geometryBox === 'margin-box' ? box.height + box.marginTop + box.marginBottom
+    : geometryBox === 'padding-box' ? box.height - topBorder - bottomBorder
+    : geometryBox === 'content-box' ? box.contentH : box.height;
   if (kind === 'path') {
     const args = splitTopLevel(body, ',').map(part => part.trim());
     let rule: 'nonzero' | 'evenodd' = 'nonzero';
@@ -51,9 +67,8 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
         data += source[++i];
       }
     }
-    return { kind: 'path', data, rule };
+    return { kind: 'path', data, rule, originX, originY };
   }
-  const width = box.width, height = box.height;
   const style = box.style;
   const context = {
     fontSize: style.fontSizePx,
@@ -111,7 +126,7 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
       rx = Math.max(0, ...x as number[]);
       ry = Math.max(0, ...y as number[]);
     }
-    return { kind: 'inset', x: left, y: top, width: width - left - right, height: height - top - bottom, rx, ry };
+    return { kind: 'inset', x: left, y: top, width: width - left - right, height: height - top - bottom, rx, ry, originX, originY };
   }
 
   if (kind === 'circle' || kind === 'ellipse') {
@@ -138,7 +153,7 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
         : token === 'farthest-corner' ? farthestCorner
         : token.endsWith('%') ? (parseFloat(token) / 100) * diagonal
         : len(token, 'x', width);
-      return radius === null || radius === undefined || !Number.isFinite(radius) ? null : { kind: 'circle', x, y, radius: Math.max(0, radius) };
+      return radius === null || radius === undefined || !Number.isFinite(radius) ? null : { kind: 'circle', x, y, radius: Math.max(0, radius), originX, originY };
     }
     const defaults = sizes.length === 0 ? ['closest-side', 'closest-side'] : sizes.length === 1 ? [sizes[0], sizes[0]] : sizes;
     if (defaults.length !== 2) return null;
@@ -147,7 +162,7 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
     const ry = defaults[1] === 'closest-side' ? Math.min(y, height - y)
       : defaults[1] === 'farthest-side' ? Math.max(y, height - y) : len(defaults[1], 'y', height);
     return rx === null || ry === null || !Number.isFinite(rx) || !Number.isFinite(ry)
-      ? null : { kind: 'ellipse', x, y, rx: Math.max(0, rx), ry: Math.max(0, ry) };
+      ? null : { kind: 'ellipse', x, y, rx: Math.max(0, rx), ry: Math.max(0, ry), originX, originY };
   }
 
   const points = splitTopLevel(body, ',');
@@ -161,16 +176,17 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
     return x === null || y === null ? null : [x, y] as [number, number];
   });
   if (parsed.length < 3 || parsed.some(point => point === null)) return null;
-  return { kind: 'polygon', points: parsed as Array<[number, number]>, rule };
+  return { kind: 'polygon', points: parsed as Array<[number, number]>, rule, originX, originY };
 }
 
 /** Clip de pintura; false indica que el valor no es una forma implementada. */
 export function applyBasicClipPath(ctx: CanvasRenderingContext2D, box: Box, raw: string): boolean {
   const shape = parseBasicClip(raw, box);
   if (!shape) return false;
+  const originX = box.x + shape.originX, originY = box.y + shape.originY;
   ctx.beginPath();
   if (shape.kind === 'inset') {
-    const x = box.x + shape.x, y = box.y + shape.y;
+    const x = originX + shape.x, y = originY + shape.y;
     const w = shape.width, h = shape.height;
     const rx = Math.min(shape.rx, Math.max(0, w / 2)), ry = Math.min(shape.ry, Math.max(0, h / 2));
     ctx.moveTo(x + rx, y);
@@ -179,29 +195,29 @@ export function applyBasicClipPath(ctx: CanvasRenderingContext2D, box: Box, raw:
     ctx.lineTo(x + rx, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - ry);
     ctx.lineTo(x, y + ry); ctx.quadraticCurveTo(x, y, x + rx, y); ctx.closePath();
   } else if (shape.kind === 'circle') {
-    ctx.arc(box.x + shape.x, box.y + shape.y, shape.radius, 0, Math.PI * 2);
+    ctx.arc(originX + shape.x, originY + shape.y, shape.radius, 0, Math.PI * 2);
   } else if (shape.kind === 'ellipse') {
-    ctx.ellipse(box.x + shape.x, box.y + shape.y, shape.rx, shape.ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(originX + shape.x, originY + shape.y, shape.rx, shape.ry, 0, 0, Math.PI * 2);
   } else if (shape.kind === 'path') {
     let path: Path2D | null = null;
     try {
       path = new Path2D(shape.data);
     } catch { /* use the engine's SVG path parser where Path2D is unavailable */ }
     if (path) {
-      ctx.translate(box.x, box.y);
+      ctx.translate(originX, originY);
       try { ctx.clip(path, shape.rule); }
-      catch { ctx.translate(-box.x, -box.y); return false; }
-      ctx.translate(-box.x, -box.y);
+      catch { ctx.translate(-originX, -originY); return false; }
+      ctx.translate(-originX, -originY);
       return true;
     }
-    ctx.translate(box.x, box.y);
+    ctx.translate(originX, originY);
     const valid = traceSvgPathData(ctx, shape.data);
     if (valid) ctx.clip(shape.rule);
-    ctx.translate(-box.x, -box.y);
+    ctx.translate(-originX, -originY);
     return valid;
   } else {
-    ctx.moveTo(box.x + shape.points[0][0], box.y + shape.points[0][1]);
-    for (let i = 1; i < shape.points.length; i++) ctx.lineTo(box.x + shape.points[i][0], box.y + shape.points[i][1]);
+    ctx.moveTo(originX + shape.points[0][0], originY + shape.points[0][1]);
+    for (let i = 1; i < shape.points.length; i++) ctx.lineTo(originX + shape.points[i][0], originY + shape.points[i][1]);
     ctx.closePath();
   }
   if (shape.kind === 'polygon' && shape.rule === 'evenodd') ctx.clip('evenodd');
@@ -220,7 +236,7 @@ export function pointInsideBasicClip(
 ): boolean | null {
   const shape = parseBasicClip(raw, box);
   if (!shape) return null;
-  const x = absoluteX - boxX, y = absoluteY - boxY;
+  const x = absoluteX - boxX - shape.originX, y = absoluteY - boxY - shape.originY;
   if (shape.kind === 'path') {
     if (!pathHitContext) pathHitContext = document.createElement('canvas').getContext('2d');
     if (!pathHitContext) return false;
