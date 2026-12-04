@@ -155,8 +155,8 @@ implícitas, y el algoritmo completo siguen parciales · ✅
 Tablas: filas/celdas/secciones, colspan, `rowspan` (incluido `rowspan="0"`
 dentro del grupo), anchos por contenido, modo fijo con `table-layout: fixed`
 (ancho explícito, columnas y primera fila), `empty-cells`, `border-spacing`;
-los anchos declarados en columnas/grupos se aplican al modo fijo. El algoritmo
-de `border-collapse: collapse` sigue aproximado · ✅ Position:
+los anchos declarados en columnas/grupos limitan las pistas en los modos
+automático y fijo. El algoritmo de `border-collapse: collapse` sigue aproximado · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones

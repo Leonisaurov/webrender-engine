@@ -172,12 +172,62 @@ export function createTableLayout(engine: LayoutEngine) {
     }
     colCount = Math.max(colCount, 1);
 
+    // Las declaraciones en <col>/<colgroup> definen límites de ancho para
+    // cada pista, incluso cuando la tabla usa el algoritmo automático.
+    const columnWidths: Array<number | null> = Array(colCount).fill(null);
+    const columnSpan = (column: Element) => Math.min(1000, Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1));
+    const columnWidth = (column: Element) => {
+      const style = column._computedStyle as ComputedStyle | undefined;
+      const basis = explicitW !== null ? tableW : containerW;
+      return style ? engine.resolveLen(style, style.get('width'), basis, undefined, 'x') : null;
+    };
+    const assignColumnWidth = (start: number, span: number, width: number, override: boolean) => {
+      for (let i = start; i < start + span; i++) {
+        if (i >= columnWidths.length) columnWidths.push(...Array(i - columnWidths.length + 1).fill(null));
+        columnWidths[i] = override || columnWidths[i] === null ? width : Math.max(columnWidths[i]!, width);
+      }
+    };
+    let declaredColumnCount = 0;
+    for (const child of el.children) {
+      if (child.tagName === 'col') {
+        const span = columnSpan(child);
+        const width = columnWidth(child);
+        if (width !== null) assignColumnWidth(declaredColumnCount, span, width, true);
+        declaredColumnCount += span;
+      } else if (child.tagName === 'colgroup') {
+        const columns = child.children.filter(column => column.tagName === 'col');
+        const groupWidth = columnWidth(child);
+        if (columns.length) {
+          for (const column of columns) {
+            const span = columnSpan(column);
+            if (groupWidth !== null) assignColumnWidth(declaredColumnCount, span, groupWidth, false);
+            const width = columnWidth(column);
+            if (width !== null) assignColumnWidth(declaredColumnCount, span, width, true);
+            declaredColumnCount += span;
+          }
+        } else {
+          const span = columnSpan(child);
+          if (groupWidth !== null) assignColumnWidth(declaredColumnCount, span, groupWidth, true);
+          declaredColumnCount += span;
+        }
+      }
+    }
+    colCount = Math.max(colCount, declaredColumnCount, columnWidths.length);
+    while (columnWidths.length < colCount) columnWidths.push(null);
+
     // Medir límites min-content y max-content por columna. Una tabla con
     // width:100% puede desbordarse hasta min-content, pero no debe crecer a
     // max-content solo porque sus celdas tengan palabras que pueden envolver.
     const colIntrinsic = new Array(colCount).fill(0);
     const colMin = new Array(colCount).fill(0);
     const colFixed = new Array(colCount).fill(false);
+    for (let column = 0; column < colCount; column++) {
+      const width = columnWidths[column];
+      if (width === null) continue;
+      colIntrinsic[column] = Math.max(colIntrinsic[column], width);
+      colMin[column] = Math.max(colMin[column], width);
+      colFixed[column] = true;
+    }
     if (!fixedLayout) {
       for (const row of rows) {
         for (const cell of row.cells) {
@@ -222,41 +272,7 @@ export function createTableLayout(engine: LayoutEngine) {
     }
     const colWidths: number[] = [];
     if (fixedLayout) {
-      const fixed: Array<number | null> = Array(colCount).fill(null);
-      const columnSpan = (column: Element) => Math.min(1000, Math.max(1, Number.parseInt(column.getAttribute('span') ?? '1', 10) || 1));
-      const specifiedColumnWidth = (column: Element) => {
-        const style = column._computedStyle as ComputedStyle | undefined;
-        return style ? engine.resolveLen(style, style.get('width'), tableW, undefined, 'x') : null;
-      };
-      const assignColumnSpan = (start: number, span: number, width: number) => {
-        for (let i = start; i < Math.min(colCount, start + span); i++) {
-          fixed[i] = Math.max(fixed[i] ?? 0, width);
-        }
-      };
-      let columnIndex = 0;
-      for (const child of el.children) {
-        if (child.tagName === 'col') {
-          const span = columnSpan(child);
-          const width = specifiedColumnWidth(child);
-          if (width !== null) assignColumnSpan(columnIndex, span, width);
-          columnIndex += span;
-        } else if (child.tagName === 'colgroup') {
-          const columns = child.children.filter(column => column.tagName === 'col');
-          if (columns.length) {
-            for (const column of columns) {
-              const span = columnSpan(column);
-              const width = specifiedColumnWidth(column);
-              if (width !== null) assignColumnSpan(columnIndex, span, width);
-              columnIndex += span;
-            }
-          } else {
-            const span = columnSpan(child);
-            const width = specifiedColumnWidth(child);
-            if (width !== null) assignColumnSpan(columnIndex, span, width);
-            columnIndex += span;
-          }
-        }
-      }
+      const fixed = columnWidths.slice(0, colCount);
       const firstRow = rows[0];
       if (firstRow) {
         for (const cell of firstRow.cells) {

@@ -42,6 +42,12 @@ try {
     withFirstRow.body.appendChild(makeRow([{ text: 'first', style: 'width:100px' }, { text: 'auto' }]));
     withFirstRow.body.appendChild(makeRow([{ text: 'long later content', style: 'width:280px' }, { text: 'later' }]));
 
+    const autoColumnTable = makeTable('table-layout:auto;width:auto');
+    const autoColumn = d.createElement('col');
+    autoColumn.style.cssText = 'width:120px';
+    autoColumnTable.table.insertBefore(autoColumn, autoColumnTable.body);
+    autoColumnTable.body.appendChild(makeRow([{ text: 'x' }]));
+
     const autoTable = makeTable('table-layout:fixed;width:auto');
     autoTable.body.appendChild(makeRow([{ text: 'auto width' }]));
 
@@ -74,6 +80,7 @@ try {
     const result = {
       columns: widths(withCols),
       firstRow: widths(withFirstRow),
+      autoColumnWidth: Math.round(autoColumnTable.table._primaryBox._tableCells[0].width),
       autoWidthUsesAutomaticMode: autoTable.table._primaryBox.tableLayoutFixed === false,
       rowspan: {
         firstRowNextCellX: tallRow.children[1]._primaryBox.x,
@@ -90,13 +97,14 @@ try {
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoTable, rowspanTable, zeroRowspanTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, rowspanTable, zeroRowspanTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
 
   const ok = JSON.stringify(actual.columns) === '[60,240]' &&
     JSON.stringify(actual.firstRow) === '[100,200]' &&
+    actual.autoColumnWidth === 120 &&
     actual.autoWidthUsesAutomaticMode && JSON.stringify(actual.emptyFlags) === '[true,false]' &&
     actual.rowspan.firstRowNextCellX === actual.rowspan.secondRowCellX &&
     actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
