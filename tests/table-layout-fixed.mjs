@@ -52,6 +52,18 @@ try {
     const autoTable = makeTable('table-layout:fixed;width:auto');
     autoTable.body.appendChild(makeRow([{ text: 'auto width' }]));
 
+    const captionTable = makeTable('table-layout:auto;width:auto');
+    const topCaption = d.createElement('caption');
+    topCaption.textContent = 'A caption that sets the intrinsic width of its table';
+    topCaption.style.cssText = 'caption-side:top;padding:3px 0';
+    const bottomCaption = d.createElement('caption');
+    bottomCaption.textContent = 'Bottom caption';
+    bottomCaption.style.cssText = 'caption-side:bottom;padding:2px 0';
+    captionTable.table.insertBefore(topCaption, captionTable.body);
+    captionTable.table.appendChild(bottomCaption);
+    const captionRow = makeRow([{ text: 'short' }]);
+    captionTable.body.appendChild(captionRow);
+
     const rowspanTable = makeTable('table-layout:fixed;width:200px');
     const tallRow = makeRow([{ text: 'tall spanning cell', style: 'height:80px;width:100px', rowspan: 2 }, { text: 'first row', style: 'width:100px' }]);
     const shortRow = makeRow([{ text: 'second row' }]);
@@ -99,13 +111,20 @@ try {
       CSS.supports('table-layout','fixed'), CSS.supports('table-layout','auto'), CSS.supports('table-layout','balanced'),
       CSS.supports('border-collapse','collapse'), CSS.supports('border-collapse','grid'),
       CSS.supports('border-spacing','2px 4px'), CSS.supports('border-spacing','-1px'), CSS.supports('border-spacing','10%'),
-      CSS.supports('empty-cells','hide'), CSS.supports('empty-cells','collapse')
+      CSS.supports('empty-cells','hide'), CSS.supports('empty-cells','collapse'),
+      CSS.supports('caption-side','block-start'), CSS.supports('caption-side','inline-start')
     ])`);
     const result = {
       columns: widths(withCols),
       firstRow: widths(withFirstRow),
       autoColumnWidth: Math.round(autoColumnTable.table._primaryBox._tableCells[0].width),
       autoWidthUsesAutomaticMode: autoTable.table._primaryBox.tableLayoutFixed === false,
+      captions: {
+        topBeforeRows: topCaption._primaryBox.y < captionRow._primaryBox.y,
+        bottomAfterRows: bottomCaption._primaryBox.y >= captionRow._primaryBox.y + captionRow._primaryBox.height,
+        tableWidth: captionTable.table._primaryBox.width,
+        captionWidth: topCaption._primaryBox.width,
+      },
       rowspan: {
         firstRowNextCellX: tallRow.children[1]._primaryBox.x,
         secondRowCellX: shortRow.children[0]._primaryBox.x,
@@ -136,7 +155,7 @@ try {
       collapsedEmptyFlags: collapsedTable.table._primaryBox._tableCells.map(cell => !!cell.box._hideEmptyCellPaint),
       supports,
     };
-    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, rowspanTable, zeroRowspanTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
+    for (const item of [withCols, withFirstRow, autoColumnTable, autoTable, captionTable, rowspanTable, zeroRowspanTable, collapsedBordersTable, columnBordersTable, emptyTable, collapsedTable]) item.table.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -145,6 +164,7 @@ try {
     JSON.stringify(actual.firstRow) === '[100,200]' &&
     actual.autoColumnWidth === 120 &&
     actual.autoWidthUsesAutomaticMode && JSON.stringify(actual.emptyFlags) === '[true,false]' &&
+    actual.captions.topBeforeRows && actual.captions.bottomAfterRows && actual.captions.tableWidth >= actual.captions.captionWidth &&
     actual.rowspan.firstRowNextCellX === actual.rowspan.secondRowCellX &&
     actual.rowspan.cellHeight >= actual.rowspan.rowTrackHeight - 1 &&
     actual.zeroRowspanColumns[0] === actual.zeroRowspanColumns[1] &&
@@ -156,7 +176,7 @@ try {
     actual.collapsedBorders.horizontal[1].color[1] === 128 && actual.collapsedBorders.horizontal[3].color[1] === 128 &&
     actual.columnBorders.every(border => border.width === 3 && border.color[1] === 128) &&
     JSON.stringify(actual.collapsedEmptyFlags) === '[false,false]' &&
-    actual.supports === '[true,true,false,true,false,true,false,false,true,false]';
+    actual.supports === '[true,true,false,true,false,true,false,false,true,false,true,false]';
   console.log(`${ok ? 'PASS' : 'FAIL'} tablas: layout fijo, rowspan, empty-cells y gramática CSS`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));

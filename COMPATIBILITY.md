@@ -152,8 +152,9 @@ para descendientes colocados directamente en ambos ejes; las columnas subgrid
 transmiten aportes de texto anónimo incluso junto a elementos. Los spans
 complejos, varias interacciones de colocación y dimensionado con pistas
 implícitas, y el algoritmo completo siguen parciales · ✅
-Tablas: filas/celdas/secciones, colspan, `rowspan` (incluido `rowspan="0"`
-dentro del grupo), anchos por contenido, modo fijo con `table-layout: fixed`
+Tablas: captions superior/inferior con `caption-side` e influencia intrínseca
+en el ancho automático; filas/celdas/secciones, colspan, `rowspan` (incluido
+`rowspan="0"` dentro del grupo), anchos por contenido, modo fijo con `table-layout: fixed`
 (ancho explícito, columnas y primera fila), `empty-cells`, `border-spacing`;
 los anchos declarados en columnas/grupos limitan las pistas en los modos
 automático y fijo. `border-collapse: collapse` resuelve conflictos de celdas,

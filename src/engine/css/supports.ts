@@ -529,6 +529,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'table-layout': return /^(auto|fixed)$/.test(value);
     case 'border-collapse': return /^(separate|collapse)$/.test(value);
     case 'empty-cells': return /^(show|hide)$/.test(value);
+    case 'caption-side': return /^(top|bottom|block-start|block-end)$/.test(value);
     case 'border-spacing': {
       const parts = splitWhitespaceTopLevel(value);
       return parts.length >= 1 && parts.length <= 2 && parts.every(part =>
@@ -683,6 +684,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       !hostAcceptsDeclaration(name, value) &&
+      name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
   return engineAcceptsValue(name, value);
 }

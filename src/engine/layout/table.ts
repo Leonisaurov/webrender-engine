@@ -103,6 +103,12 @@ export function createTableLayout(engine: LayoutEngine) {
     const collapse = cs.get('border-collapse') === 'collapse';
     const spacingRaw = cs.get('border-spacing');
     const spacing = collapse ? 0 : (parseFloat(spacingRaw) || 0);
+    const captions = el.children.flatMap(child => {
+      const style = child._computedStyle as ComputedStyle | undefined;
+      return style?.display === 'table-caption' ? [{ el: child, style }] : [];
+    });
+    const captionMaxWidth = captions.reduce((max, caption) => Math.max(max, engine.measureIntrinsicWidth(caption.el)), 0);
+    const captionMinWidth = captions.reduce((max, caption) => Math.max(max, engine.measureMinContentWidth(caption.el)), 0);
 
     // Recopilar filas: tr directos, secciones (tbody/thead/tfoot), celdas huérfanas
     interface CellDef { el: Element; style: ComputedStyle; colspan: number; rowspan: number; column: number; row: number }
@@ -424,7 +430,9 @@ export function createTableLayout(engine: LayoutEngine) {
     // entire containing cell.
     if (autoWidth && containerW < INTRINSIC_SENTINEL - 1) {
       const available = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
-      tableW = Math.max(totalMin, Math.min(totalIntrinsic, available));
+      const minWidth = Math.max(totalMin, captionMinWidth);
+      const maxWidth = Math.max(totalIntrinsic, captionMaxWidth);
+      tableW = Math.max(minWidth, Math.min(maxWidth, available));
     }
     const colWidths: number[] = [];
     if (fixedLayout) {
@@ -579,16 +587,42 @@ export function createTableLayout(engine: LayoutEngine) {
       accY += rowHeights[r] + spacing;
     }
     const tableH = accY - (rows.length > 0 ? spacing : 0);
+    const tableContentW = colWidths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
+
+    const topCaptionBoxes: Array<{ element: Element; box: Box }> = [];
+    const bottomCaptionBoxes: Array<{ element: Element; box: Box }> = [];
+    const captionBoxFor = (caption: typeof captions[number]) => engine.layoutElement(caption.el, caption.style, {
+      width: tableContentW, height: null, x: 0, y: 0, box: null, isInitial: false,
+    }, 0, 0);
+    for (const caption of captions) {
+      const captionBox = captionBoxFor(caption);
+      (caption.el as any)._primaryBox = captionBox;
+      const side = caption.style.get('caption-side');
+      (side === 'bottom' || side === 'block-end' ? bottomCaptionBoxes : topCaptionBoxes).push({ element: caption.el, box: captionBox });
+    }
+    const topCaptionH = topCaptionBoxes.reduce((sum, caption) => sum + caption.box.marginBoxH, 0);
+    const bottomCaptionH = bottomCaptionBoxes.reduce((sum, caption) => sum + caption.box.marginBoxH, 0);
+    let captionOffset = 0;
+    for (const caption of topCaptionBoxes) {
+      const targetY = box.contentY + captionOffset + caption.box.marginTop;
+      engine.shiftBox(caption.box, box.contentX - caption.box.x, targetY - caption.box.y);
+      captionOffset += caption.box.marginBoxH;
+    }
+    captionOffset = 0;
+    for (const caption of bottomCaptionBoxes) {
+      const targetY = box.contentY + topCaptionH + tableH + captionOffset + caption.box.marginTop;
+      engine.shiftBox(caption.box, box.contentX - caption.box.x, targetY - caption.box.y);
+      captionOffset += caption.box.marginBoxH;
+    }
 
     // Filas y grupos de filas también generan cajas CSSOM, además de las
     // celdas que se pintan en ellas.
-    const tableContentW = colWidths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, colCount - 1);
     const rowBoxes: Array<Box | null> = rows.map((row, rowIdx) => {
       if (!row.element) return null;
       const rowStyle = row.element._computedStyle as ComputedStyle;
       const rowBox = new Box(row.element, rowStyle);
       rowBox.x = box.contentX;
-      rowBox.y = box.contentY + (cellOffsetsY[rowIdx] ?? 0);
+      rowBox.y = box.contentY + topCaptionH + (cellOffsetsY[rowIdx] ?? 0);
       rowBox.width = tableContentW;
       rowBox.height = rowHeights[rowIdx] ?? 0;
       rowBox.contentW = rowBox.width;
@@ -609,7 +643,7 @@ export function createTableLayout(engine: LayoutEngine) {
       const groupStyle = group._computedStyle as ComputedStyle;
       const groupBox = new Box(group, groupStyle);
       groupBox.x = box.contentX;
-      groupBox.y = box.contentY + (cellOffsetsY[first] ?? 0);
+      groupBox.y = box.contentY + topCaptionH + (cellOffsetsY[first] ?? 0);
       groupBox.width = tableContentW;
       groupBox.height = (cellOffsetsY[last] ?? 0) + (rowHeights[last] ?? 0) - (cellOffsetsY[first] ?? 0);
       groupBox.contentW = groupBox.width;
@@ -624,7 +658,7 @@ export function createTableLayout(engine: LayoutEngine) {
     // Colocar celdas
     for (const pc of placedCells) {
       const targetX = box.contentX + pc.x;
-      const targetY = box.contentY + cellOffsetsY[pc.rowIdx];
+      const targetY = box.contentY + topCaptionH + cellOffsetsY[pc.rowIdx];
       engine.shiftBox(pc.box, targetX - pc.box.x, targetY - pc.box.y);
       pc.box.cellRow = pc.rowIdx;
       const rowBox = rowBoxes[pc.rowIdx];
@@ -655,8 +689,11 @@ export function createTableLayout(engine: LayoutEngine) {
       }
     }
 
-    box.contentW = tableContentW;
-    box.contentH = tableH;
+    box.children.unshift(...topCaptionBoxes.map(caption => caption.box));
+    for (const caption of bottomCaptionBoxes) box.children.push(caption.box);
+
+    box.contentW = Math.max(tableContentW, ...[...topCaptionBoxes, ...bottomCaptionBoxes].map(caption => caption.box.marginBoxW));
+    box.contentH = topCaptionH + tableH + bottomCaptionH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
     (box as any)._tableRows = rows;
