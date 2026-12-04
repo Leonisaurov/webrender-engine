@@ -26,6 +26,13 @@ try {
     }
     scroller.appendChild(content);
     d.body.appendChild(scroller);
+    const oversizedScroller = d.createElement('div');
+    oversizedScroller.id = 'snap-oversized-scroller';
+    oversizedScroller.className = 'snap-oversized-scroller';
+    const oversizedTarget = d.createElement('div');
+    oversizedTarget.className = 'snap-oversized-target';
+    oversizedScroller.appendChild(oversizedTarget);
+    d.body.appendChild(oversizedScroller);
     const sheet = window.__auroraParseCSS(`
       .snap-scroller {
         width: 120px; height: 100px; overflow: auto;
@@ -37,6 +44,8 @@ try {
         scroll-margin-top: 5px; container-name: snap; container-type: scroll-state;
       }
       .snap-stop-always { scroll-snap-stop: always; }
+      .snap-oversized-scroller { width: 120px; height: 100px; overflow: auto; scroll-snap-type: y mandatory; }
+      .snap-oversized-target { height: 250px; scroll-snap-align: start; }
       .snap-child { color: red; background-color: red; }
       @container snap scroll-state(snapped: y) {
         .snap-child { color: green; }
@@ -65,6 +74,8 @@ try {
       .map(box => box.element.getAttribute('id'));
     engine.scrollAt(scroller._primaryBox.x + 5, inputClientY, 0, 250);
     engine.flushLayout();
+    engine.scriptRuntime.evalScript(`document.getElementById('snap-oversized-scroller').scrollTop = 125`);
+    const oversizedOffset = engine.scriptRuntime.evalScript(`document.getElementById('snap-oversized-scroller').scrollTop`);
     const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('scroll-snap-type', 'y mandatory'),
       CSS.supports('scroll-snap-type', 'both proximity'),
@@ -89,11 +100,14 @@ try {
       inputRootStart,
       inputRootEnd: engine.rootScroll.y,
       inputChain,
+      oversizedOffset,
+      oversizedSnapAxes: [...(oversizedTarget._snappedAxes ?? [])],
       snappedAxes: [...((items[1].item)._snappedAxes ?? [])],
       styles,
     };
     engine.styleSheets.pop();
     scroller.remove();
+    oversizedScroller.remove();
     engine.invalidate('style'); engine.flushLayout();
     return result;
   });
@@ -101,6 +115,7 @@ try {
   const ok = actual.supports === '[true,true,false,true,false,true,true,false,true,false,true,true,false]' &&
     actual.scrollTop === 125 && JSON.stringify(actual.snappedAxes) === '["y"]' &&
     actual.programmaticSnapTop === 325 && JSON.stringify(actual.programmaticTargetAxes) === '["y"]' &&
+    actual.oversizedOffset === 125 && JSON.stringify(actual.oversizedSnapAxes) === '["y"]' &&
     actual.inputChain.includes('snap-scroller') &&
     actual.inputRootStart === actual.inputRootEnd &&
     actual.styles[1][0] === 'rgb(0, 128, 0)' && actual.styles[1][1] === 'rgb(255, 0, 0)' &&

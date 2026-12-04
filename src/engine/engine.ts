@@ -1786,7 +1786,7 @@ export class RenderEngine {
       const blockSide = physicalScrollSides('block-start', style)[0];
       const blockAlignmentAxis: 'x' | 'y' = blockSide === 'left' || blockSide === 'right' ? 'x' : 'y';
       const strictness = type[1] === 'mandatory' ? 'mandatory' : 'proximity';
-      const positions: Array<{ target: Element; offset: number; stop: boolean }> = [];
+      const positions: Array<{ target: Element; offset: number; stop: boolean; range?: [number, number] }> = [];
       for (const candidate of candidates) {
         const alignments = splitCssWhitespaceTopLevel(candidate.style.get('scroll-snap-align').trim().toLowerCase());
         const blockAlign = alignments[0] ?? 'none';
@@ -1801,11 +1801,25 @@ export class RenderEngine {
           candidate.style.get(`scroll-margin-${axis === 'x' ? 'right' : 'bottom'}`), axis, itemSize);
         const areaStart = itemStart - itemMarginStart;
         const areaEnd = itemStart + itemSize + itemMarginEnd;
+        const stop = candidate.style.get('scroll-snap-stop') === 'always';
+        if (areaEnd - areaStart > end - start + 0.01) {
+          const rangeStart = Math.max(0, Math.min(max, areaStart - start));
+          const rangeEnd = Math.max(0, Math.min(max, areaEnd - end));
+          if (rangeEnd > rangeStart) {
+            positions.push({
+              target: candidate.element,
+              offset: Math.max(rangeStart, Math.min(current, rangeEnd)),
+              stop,
+              range: [rangeStart, rangeEnd],
+            });
+            continue;
+          }
+        }
         let offset = alignment === 'start' ? areaStart - start
           : alignment === 'end' ? areaEnd - end
             : (areaStart + areaEnd - start - end) / 2;
         offset = Math.max(0, Math.min(offset, max));
-        positions.push({ target: candidate.element, offset, stop: candidate.style.get('scroll-snap-stop') === 'always' });
+        positions.push({ target: candidate.element, offset, stop });
       }
       if (!positions.length) return { target: null, offset: current, blocked: false };
       if (preserveTargets) {
@@ -1814,8 +1828,17 @@ export class RenderEngine {
         if (retained) return { target: retained.target, offset: retained.offset, blocked: false };
       }
       const crossedStops = respectStopAlways
-        ? positions.filter(position => position.stop && (position.offset - old) * (current - old) > 0 &&
-          Math.abs(position.offset - old) <= Math.abs(current - old))
+        ? positions.flatMap(position => {
+          if (!position.stop) return [];
+          let stopOffset = position.offset;
+          if (position.range) {
+            const [rangeStart, rangeEnd] = position.range;
+            if (old >= rangeStart && old <= rangeEnd) return [];
+            stopOffset = current > old ? rangeStart : rangeEnd;
+          }
+          if ((stopOffset - old) * (current - old) <= 0 || Math.abs(stopOffset - old) > Math.abs(current - old)) return [];
+          return [{ ...position, offset: stopOffset }];
+        })
         : [];
       const selectionPool = crossedStops.length ? crossedStops : positions;
       let nearest = selectionPool[0];

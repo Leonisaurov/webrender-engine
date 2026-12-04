@@ -170,9 +170,10 @@ físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory y
 alineación start/center/end; `always` detiene la entrada de rueda/gesto en el
 primer destino cruzado y el scroll programático ajusta al destino más cercano.
 El ajuste funciona en rueda/gestos y `scrollTop`/`scrollLeft`; conserva y re-alinea
-el destino activo al cambiar el layout, y expone `scroll-state(snapped: ...)`.
-Falta el algoritmo completo de selección para áreas sobredimensionadas, navegación
-smooth/fragmento y las diferencias detalladas de escritura vertical · ✅
+el destino activo al cambiar el layout, permite recorrer el intervalo interior de
+áreas sobredimensionadas y expone `scroll-state(snapped: ...)`. Faltan los desempates
+entre áreas solapadas, navegación smooth/fragmento y las diferencias detalladas de
+escritura vertical · ✅
 `scrollbar-width:auto/thin/none`
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
 rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
