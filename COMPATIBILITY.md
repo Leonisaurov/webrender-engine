@@ -121,7 +121,7 @@ coordenadas XYZ sin recortar hasta el pintado en canvas sRGB · 🟡 color-mix()
 colores anidados, pesos y alfa; conserva color amplio en los cálculos y recorta
 al pintar en canvas sRGB) · ✅ Gradientes
 linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
-Transforms 2D (translate/scale/rotate/skew/matrix + variantes, 3D aplanado) ·
+Transforms 2D (translate/scale/rotate/skew/matrix + variantes) y propiedades independientes `translate`/`rotate`/`scale`, incluido el origen compartido y orden de composición CSS; rotaciones 3D se proyectan sin perspectiva, pero `perspective` y las matrices 3D proyectivas siguen sin renderizarse ·
 ✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · ✅ box-shadow exterior (blur/spread) ·
 🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
 🟡 box-shadow inset (capas con blur/spread y recorte interior; radios complejos

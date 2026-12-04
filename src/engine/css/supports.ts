@@ -603,6 +603,31 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'grid-column-start': case 'grid-column-end': case 'grid-row-start': case 'grid-row-end':
       return acceptsGridLine(rawValue);
     case 'display': return displayValues.has(value);
+    case 'translate': {
+      if (value === 'none') return true;
+      const parts = splitWhitespaceTopLevel(rawValue.trim());
+      return parts.length >= 1 && parts.length <= 3 &&
+        parts.slice(0, 2).every(isLengthOrPercentage) &&
+        (parts.length < 3 || isLengthOrPercentage(parts[2]) && !parts[2].includes('%'));
+    }
+    case 'rotate': {
+      if (value === 'none') return true;
+      const parts = splitWhitespaceTopLevel(value);
+      const angle = (raw: string) => /^(?:0|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:deg|grad|rad|turn))$/i.test(raw);
+      if (parts.length === 1) return angle(parts[0]);
+      if (parts.length === 2 && /^(x|y|z)$/.test(parts[0])) return angle(parts[1]);
+      if (parts.length === 4) {
+        const axis = parts.slice(0, 3).map(Number);
+        return axis.every(Number.isFinite) && axis.some(component => component !== 0) && angle(parts[3]);
+      }
+      return false;
+    }
+    case 'scale': {
+      if (value === 'none') return true;
+      const parts = splitWhitespaceTopLevel(value);
+      const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+      return parts.length >= 1 && parts.length <= 3 && parts.every(part => number.test(part));
+    }
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
     case 'word-break': return /^(normal|break-all|keep-all|break-word)$/.test(value);
@@ -721,6 +746,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
       name !== 'quotes' &&
+      name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;

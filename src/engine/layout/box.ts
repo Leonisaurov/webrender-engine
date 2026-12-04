@@ -1,7 +1,7 @@
 // Estructura de cajas del layout — resultado del cálculo de geometría.
 
 import { Element, Text } from '../dom/nodes';
-import { Matrix2D, Color, parseTransform } from '../css/values';
+import { Matrix2D, Color } from '../css/values';
 import { ComputedStyle } from '../css/cascade';
 
 export interface BorderEdge { width: number; style: string; color: Color }
@@ -144,7 +144,10 @@ export class Box {
 
   /** Resolve percentage translations after the border-box size is known. */
   resolveTransform() {
-    this.transform = parseTransform(this.style.get('transform'), this.width, this.height);
+    const matrix = this.style.transformMatrixForSize(this.width, this.height);
+    this.transform = matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1 || matrix.e !== 0 || matrix.f !== 0
+      ? matrix
+      : null;
   }
 
   /** content-box origin */

@@ -11,7 +11,7 @@ import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, Color, parseTransform, Matrix2D, parseGradient, GradientImage, IDENTITY,
+  parseColor, Color, parseTransform, parseTransformProperties, Matrix2D, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
@@ -92,6 +92,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
+  'translate': 'none', 'rotate': 'none', 'scale': 'none',
   'overflow-x': 'visible', 'overflow-y': 'visible',
   'scroll-behavior': 'auto',
   'overscroll-behavior-x': 'auto', 'overscroll-behavior-y': 'auto',
@@ -1025,6 +1026,7 @@ export class ComputedStyle {
     if (this.position !== 'static' && this.zIndex !== 'auto') return true;
     if (this.opacity < 1) return true;
     if (this.get('transform') !== 'none' && this.get('transform') !== '') return true;
+    if (this.get('translate') !== 'none' || this.get('rotate') !== 'none' || this.get('scale') !== 'none') return true;
     if (this.get('filter') !== 'none' && this.get('filter') !== '') return true;
     if (this.get('isolation') === 'isolate') return true;
     if (this.get('mix-blend-mode') !== 'normal') return true;
@@ -1037,17 +1039,25 @@ export class ComputedStyle {
   }
   get transformMatrix(): Matrix2D {
     return this._cache('transform', () => {
-      const context: ResolveContext = {
-        fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
-        viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
-        ...queryContainerResolveContext(this.queryContainerSizes),
-      };
-      const matrix = parseTransform(this.get('transform'), 0, 0, (raw, axis) => {
-        const node = parseLengthValue(raw);
-        return node?.type === 'length' ? resolveLength(node, context, axis) : null;
-      });
-      return matrix ?? { ...IDENTITY };
+      return this.transformMatrixForSize(0, 0);
     });
+  }
+  transformMatrixForSize(width: number, height: number): Matrix2D {
+    const context: ResolveContext = {
+      fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+      viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+      ...queryContainerResolveContext(this.queryContainerSizes),
+      containerW: width, containerH: height,
+    };
+    return parseTransformProperties(
+      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), width, height,
+      (raw, axis) => {
+        const node = parseLengthValue(raw);
+        return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+          ? resolveLength(node, context, axis)
+          : null;
+      },
+    );
   }
 
   /** background-image → lista de gradientes/urls */

@@ -1323,6 +1323,86 @@ export function parseTransform(
   return result;
 }
 
+/** Compose the independent CSS transform properties before `transform`.
+ * The 2D projection preserves rotation about the X/Y axes when no perspective
+ * is present; Z translation/scale has no visible effect in a 2D rendering
+ * context. */
+export function parseTransformProperties(
+  transform: string,
+  translate: string,
+  rotate: string,
+  scale: string,
+  referenceWidth = 0,
+  referenceHeight = 0,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y') => number | null,
+): Matrix2D {
+  const translation = parseIndependentTranslate(translate, referenceWidth, referenceHeight, resolveLengthUnit);
+  const rotation = parseIndependentRotate(rotate);
+  const scaling = parseIndependentScale(scale);
+  const transformMatrix = parseTransform(transform, referenceWidth, referenceHeight, resolveLengthUnit) ?? { ...IDENTITY };
+  return matrixMultiply(translation, matrixMultiply(rotation, matrixMultiply(scaling, transformMatrix)));
+}
+
+function parseIndependentTranslate(
+  raw: string,
+  width: number,
+  height: number,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y') => number | null,
+): Matrix2D {
+  const values = splitWhitespaceTopLevel(raw.trim());
+  if (!values.length || values[0].toLowerCase() === 'none') return { ...IDENTITY };
+  const resolve = (value: string, basis: number, axis: 'x' | 'y') => {
+    if (value.endsWith('%')) return (parseFloat(value) || 0) * basis / 100;
+    return resolveLengthUnit?.(value, axis) ?? (parseFloat(value) || 0);
+  };
+  return { ...IDENTITY, e: resolve(values[0], width, 'x'), f: values[1] ? resolve(values[1], height, 'y') : 0 };
+}
+
+function parseIndependentRotate(raw: string): Matrix2D {
+  const values = splitWhitespaceTopLevel(raw.trim());
+  if (!values.length || values[0].toLowerCase() === 'none') return { ...IDENTITY };
+  let axis = [0, 0, 1];
+  let angleRaw = values[0];
+  if (/^[xyz]$/i.test(values[0])) {
+    axis = values[0].toLowerCase() === 'x' ? [1, 0, 0] : values[0].toLowerCase() === 'y' ? [0, 1, 0] : [0, 0, 1];
+    angleRaw = values[1] ?? '0';
+  } else if (values.length >= 4) {
+    axis = values.slice(0, 3).map(value => Number(value));
+    angleRaw = values[3];
+  }
+  const length = Math.hypot(axis[0], axis[1], axis[2]);
+  if (!length || !Number.isFinite(length)) return { ...IDENTITY };
+  const [x, y, z] = axis.map(value => value / length);
+  const angle = parseAngleRadians(angleRaw);
+  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  return {
+    a: c + x * x * t,
+    b: x * y * t + z * s,
+    c: x * y * t - z * s,
+    d: c + y * y * t,
+    e: 0,
+    f: 0,
+  };
+}
+
+function parseIndependentScale(raw: string): Matrix2D {
+  const values = splitWhitespaceTopLevel(raw.trim());
+  if (!values.length || values[0].toLowerCase() === 'none') return { ...IDENTITY };
+  const x = Number(values[0]);
+  const y = values[1] === undefined ? x : Number(values[1]);
+  return { a: Number.isFinite(x) ? x : 1, b: 0, c: 0, d: Number.isFinite(y) ? y : 1, e: 0, f: 0 };
+}
+
+function parseAngleRadians(raw: string): number {
+  const value = raw.trim().toLowerCase();
+  const number = parseFloat(value);
+  if (!Number.isFinite(number)) return 0;
+  if (value.endsWith('turn')) return number * Math.PI * 2;
+  if (value.endsWith('rad')) return number;
+  if (value.endsWith('grad')) return number * Math.PI / 200;
+  return number * Math.PI / 180;
+}
+
 export function interpolateMatrix(from: Matrix2D, to: Matrix2D, t: number): Matrix2D {
   return {
     a: from.a + (to.a - from.a) * t,
