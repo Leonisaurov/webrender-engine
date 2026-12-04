@@ -326,6 +326,11 @@ const NAMED_COLORS: Record<string, string> = {
 
 const colorParseCache = new Map<string, Color | null>();
 const CSS_COLOR_SPACES = new Set(['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'xyz', 'xyz-d50', 'xyz-d65']);
+const COLOR_MIX_SPACES = new Set([
+  'srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020',
+  'xyz', 'xyz-d50', 'xyz-d65', 'lab', 'lch', 'oklab', 'oklch', 'hsl', 'hwb',
+]);
+const POLAR_COLOR_SPACES = new Set(['hsl', 'hwb', 'lch', 'oklch']);
 
 export function parseColor(raw: string): Color | null {
   // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
@@ -553,13 +558,94 @@ function xyzD65ToColor(x: number, y: number, z: number, alpha: number): Color {
   return { r, g, b, a: clamp01(alpha) };
 }
 
-/** Implementa color-mix() para los espacios de interpolación más comunes. */
+/** Convierte un color sRGB a los canales del espacio CSS usado por color-mix(). */
+function colorToMixSpace(color: Color, space: string): [number, number, number] {
+  const encoded: [number, number, number] = [color.r / 255, color.g / 255, color.b / 255];
+  const linear: [number, number, number] = encoded.map(decodeSrgb) as [number, number, number];
+  const xyz = srgbLinearToXyzD65(...linear);
+  switch (space) {
+    case 'srgb': return encoded;
+    case 'srgb-linear': return linear;
+    case 'display-p3': return xyzD65ToDisplayP3(...xyz).map(encodeSrgb) as [number, number, number];
+    case 'a98-rgb': return xyzD65ToA98(...xyz).map(encodeA98) as [number, number, number];
+    case 'prophoto-rgb': return xyzD50ToProphoto(...xyzD65ToD50(...xyz)).map(encodeProphoto) as [number, number, number];
+    case 'rec2020': return xyzD65ToRec2020(...xyz).map(encodeRec2020) as [number, number, number];
+    case 'xyz': case 'xyz-d65': return xyz;
+    case 'xyz-d50': return xyzD65ToD50(...xyz);
+    case 'lab': return xyzD50ToLab(...xyzD65ToD50(...xyz));
+    case 'lch': {
+      const [L, a, b] = xyzD50ToLab(...xyzD65ToD50(...xyz));
+      return [L, Math.hypot(a, b), normalizeHue(Math.atan2(b, a) * 180 / Math.PI)];
+    }
+    case 'oklab': return srgbToOklab(color);
+    case 'oklch': {
+      const [L, a, b] = srgbToOklab(color);
+      return [L, Math.hypot(a, b), normalizeHue(Math.atan2(b, a) * 180 / Math.PI)];
+    }
+    case 'hsl': return srgbToHsl(color);
+    case 'hwb': {
+      const [h] = srgbToHsl(color);
+      return [h, Math.min(...encoded), 1 - Math.max(...encoded)];
+    }
+    default: return encoded;
+  }
+}
+
+/** Converts channels from a CSS color interpolation space back to sRGB. */
+function colorFromMixSpace(channels: [number, number, number], space: string, alpha: number): Color {
+  const [c1, c2, c3] = channels;
+  switch (space) {
+    case 'srgb': return { r: clamp255(c1 * 255), g: clamp255(c2 * 255), b: clamp255(c3 * 255), a: clamp01(alpha) };
+    case 'srgb-linear': return colorFromLinearSrgb(c1, c2, c3, alpha);
+    case 'display-p3': return xyzD65ToColor(...displayP3ToXyzD65(...channels.map(decodeSrgb) as [number, number, number]), alpha);
+    case 'a98-rgb': return xyzD65ToColor(...a98ToXyzD65(...channels.map(decodeA98) as [number, number, number]), alpha);
+    case 'prophoto-rgb': return xyzD65ToColor(...xyzD50ToD65(...prophotoToXyzD50(...channels.map(decodeProphoto) as [number, number, number])), alpha);
+    case 'rec2020': return xyzD65ToColor(...rec2020ToXyzD65(...channels.map(decodeRec2020) as [number, number, number]), alpha);
+    case 'xyz': case 'xyz-d65': return xyzD65ToColor(c1, c2, c3, alpha);
+    case 'xyz-d50': return xyzD65ToColor(...xyzD50ToD65(c1, c2, c3), alpha);
+    case 'lab': return xyzD65ToColor(...xyzD50ToD65(...labToXyzD50(c1, c2, c3)), alpha);
+    case 'lch': {
+      const hue = c3 * Math.PI / 180;
+      return xyzD65ToColor(...xyzD50ToD65(...labToXyzD50(c1, c2 * Math.cos(hue), c2 * Math.sin(hue))), alpha);
+    }
+    case 'oklab': {
+      const [r, g, b] = oklabToSrgb(c1, c2, c3);
+      return { r, g, b, a: clamp01(alpha) };
+    }
+    case 'oklch': {
+      const hue = c3 * Math.PI / 180;
+      const [r, g, b] = oklabToSrgb(c1, c2 * Math.cos(hue), c2 * Math.sin(hue));
+      return { r, g, b, a: clamp01(alpha) };
+    }
+    case 'hsl': {
+      const [r, g, b] = hslToRgb(c1, c2, c3);
+      return { r, g, b, a: clamp01(alpha) };
+    }
+    case 'hwb': {
+      const whiteness = clamp01(c2), blackness = clamp01(c3);
+      let rgb: [number, number, number];
+      if (whiteness + blackness >= 1) {
+        const gray = whiteness / (whiteness + blackness);
+        rgb = [gray * 255, gray * 255, gray * 255];
+      } else {
+        const base = hslToRgb(c1, 1, 0.5).map(value => value / 255);
+        const scale = 1 - whiteness - blackness;
+        rgb = base.map(value => (value * scale + whiteness) * 255) as [number, number, number];
+      }
+      return { r: clamp255(rgb[0]), g: clamp255(rgb[1]), b: clamp255(rgb[2]), a: clamp01(alpha) };
+    }
+    default: return { r: clamp255(c1 * 255), g: clamp255(c2 * 255), b: clamp255(c3 * 255), a: clamp01(alpha) };
+  }
+}
+
+/** Implements color-mix() with CSS Color 4 rectangular and polar spaces. */
 function parseColorMix(body: string): Color | null {
   const parts = splitTopLevel(body, ',');
   if (parts.length !== 3) return null;
-  const method = parts[0].trim().toLowerCase().match(/^in\s+(srgb|srgb-linear|oklab|hsl)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/);
-  if (!method) return null;
+  const method = parts[0].trim().toLowerCase().match(/^in\s+([a-z0-9-]+)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/);
+  if (!method || !COLOR_MIX_SPACES.has(method[1])) return null;
   const space = method[1];
+  if (method[2] && !POLAR_COLOR_SPACES.has(space)) return null;
   const hueMethod = method[2] ?? 'shorter';
 
   const parseWeighted = (raw: string): { color: Color; weight: number | null } | null => {
@@ -585,52 +671,134 @@ function parseColorMix(body: string): Color | null {
   const alpha = alphaMix * Math.min(1, sum / 100);
   if (alphaMix <= 0) return { r: 0, g: 0, b: 0, a: 0 };
 
-  let channels1: number[], channels2: number[];
-  if (space === 'srgb') {
-    channels1 = [first.color.r, first.color.g, first.color.b];
-    channels2 = [second.color.r, second.color.g, second.color.b];
-  } else if (space === 'srgb-linear') {
-    channels1 = [first.color.r, first.color.g, first.color.b].map(v => srgbToLinear(v / 255));
-    channels2 = [second.color.r, second.color.g, second.color.b].map(v => srgbToLinear(v / 255));
-  } else if (space === 'oklab') {
-    channels1 = srgbToOklab(first.color);
-    channels2 = srgbToOklab(second.color);
-  } else {
-    const a = srgbToHsl(first.color), b = srgbToHsl(second.color);
-    if (a[1] < 1e-6) a[0] = b[0];
-    if (b[1] < 1e-6) b[0] = a[0];
-    let delta = ((b[0] - a[0]) % 360 + 360) % 360;
+  let channels1 = colorToMixSpace(first.color, space);
+  let channels2 = colorToMixSpace(second.color, space);
+  if (POLAR_COLOR_SPACES.has(space)) {
+    const hueIndex = space === 'lch' || space === 'oklch' ? 2 : 0;
+    const neutral1 = space === 'hwb' ? channels1[1] + channels1[2] >= 1 - 1e-6 : channels1[1] < 1e-6;
+    const neutral2 = space === 'hwb' ? channels2[1] + channels2[2] >= 1 - 1e-6 : channels2[1] < 1e-6;
+    if (neutral1) channels1[hueIndex] = channels2[hueIndex];
+    if (neutral2) channels2[hueIndex] = channels1[hueIndex];
+    let delta = ((channels2[hueIndex] - channels1[hueIndex]) % 360 + 360) % 360;
     if (hueMethod === 'shorter') {
       if (delta > 180) delta -= 360;
     } else if (hueMethod === 'longer') {
-      if (delta > 0 && delta < 180) delta -= 360;
-      else if (delta < 0 && delta > -180) delta += 360;
+      if (delta === 0) delta = 360;
+      else if (delta < 180) delta -= 360;
     } else if (hueMethod === 'decreasing' && delta > 0) delta -= 360;
-    else if (hueMethod === 'increasing' && delta < 0) delta += 360;
-    const t = (second.color.a * n2) / alphaMix;
-    const h = ((a[0] + delta * t) % 360 + 360) % 360;
-    const sat = (a[1] * first.color.a * n1 + b[1] * second.color.a * n2) / alphaMix;
-    const light = (a[2] * first.color.a * n1 + b[2] * second.color.a * n2) / alphaMix;
-    const [r, g, bl] = hslToRgb(h, sat, light);
-    return { r, g, b: bl, a: clamp01(alpha) };
+    const hueProgress = (second.color.a * n2) / alphaMix;
+    const mixedHue = normalizeHue(channels1[hueIndex] + delta * hueProgress);
+    const mixed = channels1.map((value, index) => index === hueIndex ? mixedHue
+      : (value * first.color.a * n1 + channels2[index] * second.color.a * n2) / alphaMix) as [number, number, number];
+    return colorFromMixSpace(mixed, space, alpha);
   }
 
-  const mixed = channels1.map((v, i) =>
-    (v * first.color.a * n1 + channels2[i] * second.color.a * n2) / alphaMix,
-  );
-  if (space === 'srgb') {
-    return { r: clamp255(mixed[0]), g: clamp255(mixed[1]), b: clamp255(mixed[2]), a: clamp01(alpha) };
-  }
-  if (space === 'srgb-linear') {
-    return {
-      r: clamp255(linearToSrgb(mixed[0]) * 255),
-      g: clamp255(linearToSrgb(mixed[1]) * 255),
-      b: clamp255(linearToSrgb(mixed[2]) * 255),
-      a: clamp01(alpha),
-    };
-  }
-  const [r, g, b] = oklabToSrgb(mixed[0], mixed[1], mixed[2]);
-  return { r, g, b, a: clamp01(alpha) };
+  const mixed = channels1.map((value, index) =>
+    (value * first.color.a * n1 + channels2[index] * second.color.a * n2) / alphaMix,
+  ) as [number, number, number];
+  return colorFromMixSpace(mixed, space, alpha);
+}
+
+function normalizeHue(value: number): number {
+  return ((value % 360) + 360) % 360;
+}
+
+function srgbLinearToXyzD65(r: number, g: number, b: number): [number, number, number] {
+  return [
+    0.4123907993 * r + 0.3575843394 * g + 0.1804807884 * b,
+    0.2126390059 * r + 0.7151686788 * g + 0.0721923154 * b,
+    0.0193308187 * r + 0.1191947798 * g + 0.9505321522 * b,
+  ];
+}
+
+function xyzD65ToD50(x: number, y: number, z: number): [number, number, number] {
+  return [
+    1.0478112 * x + 0.0228866 * y - 0.0501270 * z,
+    0.0295424 * x + 0.9904844 * y - 0.0170491 * z,
+    -0.0092345 * x + 0.0150436 * y + 0.7521316 * z,
+  ];
+}
+
+function xyzD65ToDisplayP3(x: number, y: number, z: number): [number, number, number] {
+  return [2.4934969119 * x - 0.9313836179 * y - 0.4027107845 * z,
+    -0.8294889696 * x + 1.7626640603 * y + 0.0236246858 * z,
+    0.0358458302 * x - 0.0761723893 * y + 0.9568845240 * z];
+}
+
+function displayP3ToXyzD65(r: number, g: number, b: number): [number, number, number] {
+  return [0.4865709486 * r + 0.2656676932 * g + 0.1982172852 * b,
+    0.2289745641 * r + 0.6917385218 * g + 0.0792869141 * b,
+    0.0451133819 * g + 1.0439443689 * b];
+}
+
+function xyzD65ToA98(x: number, y: number, z: number): [number, number, number] {
+  return [2.0415879038 * x - 0.5650069743 * y - 0.3447313508 * z,
+    -0.9692436363 * x + 1.8759675015 * y + 0.0415550574 * z,
+    0.0134442806 * x - 0.1183623922 * y + 1.0151749944 * z];
+}
+
+function a98ToXyzD65(r: number, g: number, b: number): [number, number, number] {
+  return [0.5767309 * r + 0.1855540 * g + 0.1881852 * b,
+    0.2973769 * r + 0.6273491 * g + 0.0752741 * b,
+    0.0270343 * r + 0.0706872 * g + 0.9911085 * b];
+}
+
+function xyzD50ToProphoto(x: number, y: number, z: number): [number, number, number] {
+  return [1.3457868816 * x - 0.2555720874 * y - 0.0511018649 * z,
+    -0.5446307051 * x + 1.5082477428 * y + 0.0205274474 * z,
+    0.0000000000 * x + 0.0000000000 * y + 1.2119675456 * z];
+}
+
+function prophotoToXyzD50(r: number, g: number, b: number): [number, number, number] {
+  return [0.7977666449 * r + 0.1351812974 * g + 0.0313477341 * b,
+    0.2880748288 * r + 0.7118352342 * g + 0.0000899369 * b,
+    0.0000000000 * r + 0.0000000000 * g + 0.8251046025 * b];
+}
+
+function xyzD65ToRec2020(x: number, y: number, z: number): [number, number, number] {
+  return [1.7166511880 * x - 0.3556707838 * y - 0.2533662814 * z,
+    -0.6666843518 * x + 1.6164812366 * y + 0.0157685458 * z,
+    0.0176398574 * x - 0.0427706133 * y + 0.9421031212 * z];
+}
+
+function rec2020ToXyzD65(r: number, g: number, b: number): [number, number, number] {
+  return [0.6369580483 * r + 0.1446169036 * g + 0.1688809752 * b,
+    0.2627002120 * r + 0.6779980715 * g + 0.0593017165 * b,
+    0.0280726930 * g + 1.0609850577 * b];
+}
+
+function decodeA98(value: number): number { return Math.sign(value) * Math.pow(Math.abs(value), 563 / 256); }
+function encodeA98(value: number): number { return Math.sign(value) * Math.pow(Math.abs(value), 256 / 563); }
+function decodeProphoto(value: number): number { return Math.abs(value) < 16 / 512 ? value / 16 : Math.sign(value) * Math.pow(Math.abs(value), 1.8); }
+function encodeProphoto(value: number): number { return Math.abs(value) < 1 / 512 ? value * 16 : Math.sign(value) * Math.pow(Math.abs(value), 1 / 1.8); }
+function encodeSrgb(value: number): number {
+  const absolute = Math.abs(value);
+  return Math.sign(value) * (absolute <= 0.0031308 ? 12.92 * absolute : 1.055 * Math.pow(absolute, 1 / 2.4) - 0.055);
+}
+function encodeRec2020(value: number): number {
+  const alpha = 1.09929682680944, beta = 0.018053968510807;
+  const absolute = Math.abs(value);
+  return Math.sign(value) * (absolute < beta ? absolute * 4.5 : alpha * Math.pow(absolute, 0.45) - (alpha - 1));
+}
+
+function xyzD50ToLab(x: number, y: number, z: number): [number, number, number] {
+  const f = (value: number) => value > 216 / 24389 ? Math.cbrt(value) : (24389 / 27 * value + 16) / 116;
+  const fx = f(x / 0.96422), fy = f(y), fz = f(z / 0.82521);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+function labToXyzD50(L: number, a: number, b: number): [number, number, number] {
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+  const fInv = (value: number) => {
+    const cube = value * value * value;
+    return cube > 216 / 24389 ? cube : (116 * value - 16) / (24389 / 27);
+  };
+  return [0.96422 * fInv(fx), fInv(fy), 0.82521 * fInv(fz)];
+}
+
+function colorFromLinearSrgb(r: number, g: number, b: number, alpha: number): Color {
+  const [red, green, blue] = linearRgbToSrgb(r, g, b);
+  return { r: red, g: green, b: blue, a: clamp01(alpha) };
 }
 
 function srgbToLinear(v: number): number {

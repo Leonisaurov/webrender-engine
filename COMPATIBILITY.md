@@ -115,8 +115,8 @@ rgb/rgba (clásica y moderna con /), hsl/hsla, named (~130), transparent,
 currentColor, oklab y oklch · 🟡 `color()` (`srgb`, `srgb-linear`, `display-p3`,
 `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65`) convierte
 al canvas sRGB y recorta colores fuera de gama · 🟡 color-mix() (`srgb`,
-`srgb-linear`, `oklab`,
-`hsl`; colores anidados, pesos y alfa) · ✅ Gradientes
+`srgb-linear`, RGB amplios, XYZ, Lab/LCH, Oklab/Oklch, HSL y HWB; rutas de tono,
+colores anidados, pesos y alfa; los colores amplios se recortan al parsearlos) · ✅ Gradientes
 linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
 Transforms 2D (translate/scale/rotate/skew/matrix + variantes, 3D aplanado) ·
 ✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · ✅ box-shadow exterior (blur/spread) ·
