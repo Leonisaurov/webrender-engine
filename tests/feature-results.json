@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-04T02:24:08.273Z",
+  "fecha": "2026-12-04T02:38:16.215Z",
   "total": 185,
   "passed": 185,
   "casos": [
@@ -191,7 +191,7 @@
     {
       "name": "clip-path url(#id) pinta la geometría SVG sobre el subárbol y filtra el hit-test",
       "ok": true,
-      "info": "{\"samples\":[[255,0,0,255],[0,0,255,255],[10,36,44,255]],\"insideHit\":true,\"childHit\":true,\"outsideHit\":true,\"supports\":\"[true,false,false,true]\"}"
+      "info": "{\"samples\":[[255,0,0,255],[0,0,255,255],[10,36,44,255],[0,128,0,255],[10,36,44,255],[10,36,44,255]],\"insideHit\":true,\"childHit\":true,\"outsideHit\":true,\"pathInsideHit\":true,\"pathHoleHit\":true,\"pathOutsideHit\":true,\"supports\":\"[true,false,true,true,false]\"}"
     },
     {
       "name": "mask-image url(#id) rasteriza referencias SVG, objectBoundingBox y match-source luminance",

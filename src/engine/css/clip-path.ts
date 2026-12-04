@@ -1,21 +1,58 @@
 import { Box } from '../layout/box';
 import { parseLengthValue, resolveLength, splitTopLevel } from './values';
-import { renderSvgClipPathElement } from '../svg/svgrender';
+import { renderSvgClipPathElement, traceSvgPathData } from '../svg/svgrender';
 
 const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasElement }>();
+let pathHitContext: CanvasRenderingContext2D | null = null;
 
 type ClipShape =
   | { kind: 'inset'; x: number; y: number; width: number; height: number; rx: number; ry: number }
   | { kind: 'circle'; x: number; y: number; radius: number }
   | { kind: 'ellipse'; x: number; y: number; rx: number; ry: number }
-  | { kind: 'polygon'; points: Array<[number, number]>; rule: 'nonzero' | 'evenodd' };
+  | { kind: 'polygon'; points: Array<[number, number]>; rule: 'nonzero' | 'evenodd' }
+  | { kind: 'path'; data: string; rule: 'nonzero' | 'evenodd' };
 
 /** Analiza las formas básicas de clip-path sobre el border-box. */
 function parseBasicClip(raw: string, box: Box): ClipShape | null {
-  const match = raw.trim().match(/^(inset|circle|ellipse|polygon)\((.*)\)(?:\s+(?:border-box|padding-box|content-box))?$/i);
+  const match = raw.trim().match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+border-box)?$/i);
   if (!match) return null;
   const kind = match[1].toLowerCase();
   const body = match[2].trim();
+  if (kind === 'path') {
+    const args = splitTopLevel(body, ',').map(part => part.trim());
+    let rule: 'nonzero' | 'evenodd' = 'nonzero';
+    let source = args[0] ?? '';
+    if (args.length === 2) {
+      if (!/^(nonzero|evenodd)$/i.test(args[0])) return null;
+      rule = args[0].toLowerCase() as 'nonzero' | 'evenodd';
+      source = args[1];
+    } else if (args.length !== 1) return null;
+    const quote = source[0];
+    if ((quote !== '"' && quote !== "'") || source[source.length - 1] !== quote) return null;
+    let data = '';
+    for (let i = 1; i < source.length - 1; i++) {
+      const ch = source[i];
+      if (ch === quote) return null;
+      if (ch !== '\\') { data += ch; continue; }
+      if (i + 1 >= source.length - 1) return null;
+      if (source[i + 1] === '\n' || source[i + 1] === '\f') { i++; continue; }
+      if (source[i + 1] === '\r') {
+        i += source[i + 2] === '\n' ? 2 : 1;
+        continue;
+      }
+      const hex = source.slice(i + 1).match(/^[0-9a-fA-F]{1,6}/)?.[0];
+      if (hex) {
+        let point = Number.parseInt(hex, 16);
+        if (point === 0 || point > 0x10ffff || point >= 0xd800 && point <= 0xdfff) point = 0xfffd;
+        data += String.fromCodePoint(point);
+        i += hex.length;
+        if (i + 1 < source.length - 1 && /[ \t\r\n\f]/.test(source[i + 1])) i++;
+      } else {
+        data += source[++i];
+      }
+    }
+    return { kind: 'path', data, rule };
+  }
   const width = box.width, height = box.height;
   const style = box.style;
   const context = {
@@ -145,6 +182,23 @@ export function applyBasicClipPath(ctx: CanvasRenderingContext2D, box: Box, raw:
     ctx.arc(box.x + shape.x, box.y + shape.y, shape.radius, 0, Math.PI * 2);
   } else if (shape.kind === 'ellipse') {
     ctx.ellipse(box.x + shape.x, box.y + shape.y, shape.rx, shape.ry, 0, 0, Math.PI * 2);
+  } else if (shape.kind === 'path') {
+    let path: Path2D | null = null;
+    try {
+      path = new Path2D(shape.data);
+    } catch { /* use the engine's SVG path parser where Path2D is unavailable */ }
+    if (path) {
+      ctx.translate(box.x, box.y);
+      try { ctx.clip(path, shape.rule); }
+      catch { ctx.translate(-box.x, -box.y); return false; }
+      ctx.translate(-box.x, -box.y);
+      return true;
+    }
+    ctx.translate(box.x, box.y);
+    const valid = traceSvgPathData(ctx, shape.data);
+    if (valid) ctx.clip(shape.rule);
+    ctx.translate(-box.x, -box.y);
+    return valid;
   } else {
     ctx.moveTo(box.x + shape.points[0][0], box.y + shape.points[0][1]);
     for (let i = 1; i < shape.points.length; i++) ctx.lineTo(box.x + shape.points[i][0], box.y + shape.points[i][1]);
@@ -167,6 +221,16 @@ export function pointInsideBasicClip(
   const shape = parseBasicClip(raw, box);
   if (!shape) return null;
   const x = absoluteX - boxX, y = absoluteY - boxY;
+  if (shape.kind === 'path') {
+    if (!pathHitContext) pathHitContext = document.createElement('canvas').getContext('2d');
+    if (!pathHitContext) return false;
+    try { return pathHitContext.isPointInPath(new Path2D(shape.data), x, y, shape.rule); }
+    catch {
+      if (!traceSvgPathData(pathHitContext, shape.data)) return false;
+      try { return pathHitContext.isPointInPath(x, y, shape.rule); }
+      catch { return false; }
+    }
+  }
   if (shape.kind === 'inset') {
     const left = shape.x, top = shape.y, right = left + shape.width, bottom = top + shape.height;
     if (x < left || x > right || y < top || y > bottom) return false;

@@ -431,6 +431,11 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
+/** Añade un path de SVG al current path del canvas para CSS clip-path:path(). */
+export function traceSvgPathData(ctx: CanvasRenderingContext2D, data: string): boolean {
+  return pathD(ctx, data) !== null || data.trim() === '';
+}
+
 function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: number, ry: number, angleDeg: number, largeArc: boolean, sweep: boolean, x2: number, y2: number) {
   if (rx === 0 || ry === 0 || (x1 === x2 && y1 === y2)) {
     ctx.lineTo(x2, y2);

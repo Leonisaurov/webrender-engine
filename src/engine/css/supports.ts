@@ -548,10 +548,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       });
     case 'clip-path': {
       if (value === 'none') return true;
+      if (/\s+(?:margin|padding|content|fill|stroke|view)-box$/i.test(rawValue.trim())) return false;
       const url = rawValue.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
       const reference = (url?.[1] ?? url?.[2] ?? url?.[3] ?? '').trim();
       if (url) return reference.startsWith('#') && reference.length > 1;
-      return /^(?:inset|circle|ellipse|polygon)\(/i.test(value);
+      return /^(?:inset|circle|ellipse|polygon|path)\(/i.test(value);
     }
     case 'mask-mode':
       return splitTopLevel(value, ',').every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));

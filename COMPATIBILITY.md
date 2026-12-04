@@ -240,8 +240,8 @@ predeterminado de luminancia; filtros SVG y la integración completa de estilos
 dentro de la máscara siguen parciales · 🟡 `clip-path` pinta y filtra el
 hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
 locales `url(#id)` a `<clipPath>` SVG (incluye `clipPathUnits="objectBoundingBox"`);
-faltan `path()`, cajas geométricas, referencias externas, reglas avanzadas de
-recorte y el hit-test transformado
+`path()` con datos SVG y reglas `nonzero`/`evenodd`; faltan cajas geométricas,
+referencias externas, reglas avanzadas de recorte y el hit-test transformado
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
