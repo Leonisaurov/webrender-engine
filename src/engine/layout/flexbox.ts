@@ -25,6 +25,8 @@ interface FlexItem {
   outerCross: number;
   frozen: boolean;
   mainSize: number;
+  /** Minimum outer size used by flex shrink (includes CSS automatic minimum). */
+  minMain: number;
   /** containing block que se usó para medir el tamaño del eje cruzado */
   probeWidth: number;
   probeHeight: number | null;
@@ -173,7 +175,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         margins: engine.readMargins(st, isRow ? mainSize : cb.width),
         itemPadMain: isRow ? itemPadding[1] + itemPadding[3] : itemPadding[0] + itemPadding[2],
         itemBorderMain: isRow ? itemBorders[1].width + itemBorders[3].width : itemBorders[0].width + itemBorders[2].width,
-        outerMain: 0, outerCross: 0, frozen: false, mainSize: 0,
+        outerMain: 0, outerCross: 0, frozen: false, mainSize: 0, minMain: 0,
         probeWidth: 0, probeHeight: null,
       });
     }
@@ -217,6 +219,8 @@ export function createFlexLayout(engine: LayoutEngine) {
         }
       }
       // min/max del main axis
+      const minRaw = isRow ? st.get('min-width') : st.get('min-height');
+      const maxRaw = isRow ? st.get('max-width') : st.get('max-height');
       const minLenCss = isRow
         ? engine.resolveLen(st, st.get('min-width'), mainSize, undefined, 'x')
         : engine.resolveLen(st, st.get('min-height'), undefined, undefined, 'y');
@@ -224,14 +228,55 @@ export function createFlexLayout(engine: LayoutEngine) {
         ? engine.resolveLen(st, st.get('max-width'), mainSize, undefined, 'x')
         : engine.resolveLen(st, st.get('max-height'), undefined, undefined, 'y');
       const limitExtras = st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain;
-      const minLen = minLenCss === null ? null : minLenCss + limitExtras;
-      const maxLen = maxLenCss === null ? null : maxLenCss + limitExtras;
+      let minLen = minLenCss === null ? null : minLenCss + limitExtras;
+      let maxLen = maxLenCss === null ? null : maxLenCss + limitExtras;
+      const measureContentMin = () => {
+        if (isRow) return engine.measureMinContentBorderWidth(item.element);
+        const cross = explicitCross !== null
+          ? Math.max(0, st.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
+          : Math.max(0, cb.width - padW - borderW);
+        return engine.layoutElement(item.element, st, {
+          width: cross, height: null, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+      };
+      const measureContentMax = () => {
+        if (isRow) return Math.max(0, engine.measureIntrinsicWidth(item.element) - item.margins.left - item.margins.right);
+        const cross = explicitCross !== null
+          ? Math.max(0, st.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
+          : Math.max(0, cb.width - padW - borderW);
+        return engine.layoutElement(item.element, st, {
+          width: cross, height: null, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+      };
+      if (minLen === null && minRaw === 'min-content') minLen = measureContentMin();
+      if (minLen === null && minRaw === 'max-content') minLen = measureContentMax();
+      if (maxLen === null && maxRaw === 'min-content') maxLen = measureContentMin();
+      if (maxLen === null && maxRaw === 'max-content') maxLen = measureContentMax();
       if (maxLen !== null) base = Math.min(base, maxLen);
       if (minLen !== null) base = Math.max(base, minLen);
-      // min-width:auto → floor min-content (row)
-      if (minLen === null && isRow && st.get('min-width') === 'auto') {
-        base = Math.max(base, 0);
+      let automaticMin = 0;
+      if (minRaw === 'auto') {
+        const overflowMain = isRow ? st.overflowX : st.overflowY;
+        const overflowCross = isRow ? st.overflowY : st.overflowX;
+        const scrollableOverflow = ['auto', 'scroll', 'hidden', 'overlay'].includes(overflowMain) ||
+          ['auto', 'scroll', 'hidden', 'overlay'].includes(overflowCross) &&
+          ['visible', 'clip'].includes(overflowMain);
+        // A scroll container has a zero automatic minimum; visible/clip keep
+        // the content-based minimum so long words and replaced content remain
+        // readable when flex distributes negative free space.
+        if (!scrollableOverflow) {
+          automaticMin = measureContentMin();
+          const preferred = engine.resolveLen(st, isRow ? st.get('width') : st.get('height'),
+            isRow ? mainSize : undefined, isRow ? undefined : mainSize, isRow ? 'x' : 'y');
+          if (preferred !== null) {
+            automaticMin = Math.min(automaticMin,
+              preferred + (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain));
+          }
+          if (maxLen !== null) automaticMin = Math.min(automaticMin, maxLen);
+        }
       }
+      item.minMain = minLen ?? automaticMin;
+      base = Math.max(base, item.minMain);
       item.baseSize = base;
       void st;
     }
@@ -344,8 +389,7 @@ export function createFlexLayout(engine: LayoutEngine) {
             const scaled = item.shrink * item.baseSize / sum;
             const shrinkAmount = deficit * scaled;
             let newSize = item.mainSize - shrinkAmount;
-            // floor: min-content aproximado
-            const minC = isRow ? engine.measureMinContentBorderWidth(item.element) : 0;
+            const minC = item.minMain;
             if (newSize < minC) { newSize = minC; frozen.add(item); }
             item.mainSize = newSize;
           }

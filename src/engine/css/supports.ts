@@ -288,6 +288,12 @@ function isNonNegativeLengthOrPercentage(source: string): boolean {
   return parsed.type === 'calc' || parsed.type === 'number' && parsed.num === 0;
 }
 
+function acceptsIntrinsicSizeValue(value: string): boolean {
+  if (/^(min-content|max-content|fit-content)$/.test(value)) return true;
+  const fitContent = value.match(/^fit-content\((.*)\)$/);
+  return !!fitContent && isNonNegativeLengthOrPercentage(fitContent[1]);
+}
+
 function acceptsScrollMarginValue(source: string): boolean {
   const value = source.trim();
   if (value === '0' || /^[+-]?0+(?:\.0+)?(?:px)?$/i.test(value)) return true;
@@ -435,11 +441,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
 
   switch (property) {
     case 'width': case 'height': case 'inline-size': case 'block-size':
-      return value === 'auto' || isNonNegativeLengthOrPercentage(value);
+      return value === 'auto' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
     case 'min-width': case 'min-height': case 'min-inline-size': case 'min-block-size':
-      return value === 'auto' || isNonNegativeLengthOrPercentage(value);
+      return value === 'auto' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
     case 'max-width': case 'max-height': case 'max-inline-size': case 'max-block-size':
-      return value === 'none' || isNonNegativeLengthOrPercentage(value);
+      return value === 'none' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);

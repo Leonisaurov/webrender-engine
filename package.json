@@ -27,6 +27,7 @@
     "test:css-color-mix": "node tests/css-color-mix.mjs",
     "test:css-named-colors": "node tests/css-named-colors.mjs",
     "test:css-math-functions": "node tests/css-math-functions.mjs",
+    "test:flex-auto-min-size": "node tests/flex-auto-min-size.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },
