@@ -2366,7 +2366,23 @@ export function serializeCalcNode(node: any): string {
   return '0px';
 }
 
-type MediaViewport = { width: number; height: number; devicePixelRatio?: number };
+type MediaViewport = {
+  width: number;
+  height: number;
+  devicePixelRatio?: number;
+  colorScheme?: 'light' | 'dark';
+  reducedMotion?: 'no-preference' | 'reduce';
+  prefersContrast?: 'no-preference' | 'more' | 'less' | 'custom';
+  forcedColors?: 'none' | 'active';
+  invertedColors?: 'none' | 'inverted';
+  pointer?: 'none' | 'coarse' | 'fine';
+  anyPointer?: Array<'coarse' | 'fine'>;
+  hover?: 'none' | 'hover';
+  anyHover?: 'none' | 'hover';
+  displayMode?: 'browser' | 'fullscreen' | 'minimal-ui' | 'standalone';
+  update?: 'none' | 'slow' | 'fast';
+  scripting?: 'none' | 'initial-only' | 'enabled';
+};
 
 function mediaLengthPixels(raw: string, viewport: MediaViewport): number {
   const match = raw.trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(px|in|cm|mm|q|pt|pc|em|rem|vw|vh|vmin|vmax)?$/i);
@@ -2477,17 +2493,24 @@ export function evaluateMedia(cond: MediaCondition | null, viewport: MediaViewpo
         case 'min-resolution': return (viewport.devicePixelRatio ?? 1) >= mediaResolutionDppx(value);
         case 'max-resolution': return (viewport.devicePixelRatio ?? 1) <= mediaResolutionDppx(value);
         case 'color': case 'color-index': case 'monochrome': return value ? mediaFeatureValue(name, viewport) === num : mediaFeatureValue(name, viewport) > 0;
-        case 'orientation': return value === 'landscape' ? viewport.width >= viewport.height : viewport.height > viewport.width;
-        case 'prefers-color-scheme': return value === 'light'; // el motor usa el tema claro
-        case 'hover': return true;
-        case 'pointer': return true;
-        case 'display-mode': return value === 'browser';
-        case 'prefers-reduced-motion': return value === 'no-preference';
-        case 'prefers-contrast': return value === 'no-preference';
-        case 'forced-colors': return value === 'none';
-        case 'inverted-colors': return value === 'none';
-        case 'update': return value === 'fast';
-        case 'scripting': return value === 'enabled';
+        case 'orientation': return value === 'landscape' ? viewport.width >= viewport.height
+          : value === 'portrait' && viewport.height > viewport.width;
+        case 'prefers-color-scheme': return value === (viewport.colorScheme ?? 'light');
+        case 'hover': return value ? value === (viewport.hover ?? 'hover') : (viewport.hover ?? 'hover') !== 'none';
+        case 'any-hover': return value ? value === (viewport.anyHover ?? 'hover') : (viewport.anyHover ?? 'hover') !== 'none';
+        case 'pointer': return value ? value === (viewport.pointer ?? 'fine') : (viewport.pointer ?? 'fine') !== 'none';
+        case 'any-pointer': {
+          const available = viewport.anyPointer ?? ['fine'];
+          return value === 'none' ? available.length === 0
+            : value ? available.includes(value as 'coarse' | 'fine') : available.length > 0;
+        }
+        case 'display-mode': return value === (viewport.displayMode ?? 'browser');
+        case 'prefers-reduced-motion': return value === (viewport.reducedMotion ?? 'no-preference');
+        case 'prefers-contrast': return value === (viewport.prefersContrast ?? 'no-preference');
+        case 'forced-colors': return value === (viewport.forcedColors ?? 'none');
+        case 'inverted-colors': return value === (viewport.invertedColors ?? 'none');
+        case 'update': return value === (viewport.update ?? 'fast');
+        case 'scripting': return value === (viewport.scripting ?? 'enabled');
         default: return false;
       }
     }

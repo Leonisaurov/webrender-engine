@@ -354,6 +354,52 @@ export interface EngineOptions {
   viewport: { width: number; height: number };
   dpr?: number;
   showScrollbars?: boolean;
+  mediaFeatures?: Partial<MediaFeatures>;
+}
+
+export interface MediaFeatures {
+  colorScheme: 'light' | 'dark';
+  reducedMotion: 'no-preference' | 'reduce';
+  prefersContrast: 'no-preference' | 'more' | 'less' | 'custom';
+  forcedColors: 'none' | 'active';
+  invertedColors: 'none' | 'inverted';
+  pointer: 'none' | 'coarse' | 'fine';
+  anyPointer: Array<'coarse' | 'fine'>;
+  hover: 'none' | 'hover';
+  anyHover: 'none' | 'hover';
+  displayMode: 'browser' | 'fullscreen' | 'minimal-ui' | 'standalone';
+  update: 'none' | 'slow' | 'fast';
+  scripting: 'none' | 'initial-only' | 'enabled';
+}
+
+function detectMediaFeatures(): MediaFeatures {
+  const matches = (query: string): boolean => {
+    try { return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches; }
+    catch { return false; }
+  };
+  const pointer = matches('(pointer: coarse)') ? 'coarse' : matches('(pointer: fine)') ? 'fine' : 'none';
+  const anyPointer: Array<'coarse' | 'fine'> = [];
+  if (matches('(any-pointer: coarse)')) anyPointer.push('coarse');
+  if (matches('(any-pointer: fine)')) anyPointer.push('fine');
+  const displayMode = matches('(display-mode: fullscreen)') ? 'fullscreen'
+    : matches('(display-mode: standalone)') ? 'standalone'
+      : matches('(display-mode: minimal-ui)') ? 'minimal-ui' : 'browser';
+  return {
+    colorScheme: matches('(prefers-color-scheme: dark)') ? 'dark' : 'light',
+    reducedMotion: matches('(prefers-reduced-motion: reduce)') ? 'reduce' : 'no-preference',
+    prefersContrast: matches('(prefers-contrast: more)') ? 'more'
+      : matches('(prefers-contrast: less)') ? 'less'
+        : matches('(prefers-contrast: custom)') ? 'custom' : 'no-preference',
+    forcedColors: matches('(forced-colors: active)') ? 'active' : 'none',
+    invertedColors: matches('(inverted-colors: inverted)') ? 'inverted' : 'none',
+    pointer,
+    anyPointer,
+    hover: matches('(hover: hover)') ? 'hover' : 'none',
+    anyHover: matches('(any-hover: hover)') ? 'hover' : 'none',
+    displayMode,
+    update: matches('(update: none)') ? 'none' : matches('(update: slow)') ? 'slow' : 'fast',
+    scripting: 'enabled',
+  };
 }
 
 export interface ConsoleEntry {
@@ -369,6 +415,9 @@ export class RenderEngine {
   dpr: number;
   showScrollbars: boolean;
   viewport: { width: number; height: number };
+  mediaFeatures: MediaFeatures;
+  private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
+  private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
   document: Document | null = null;
   rootBox: Box | null = null;
   documentHeight = 0;
@@ -444,6 +493,8 @@ export class RenderEngine {
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
+    for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
@@ -454,7 +505,7 @@ export class RenderEngine {
       rootFontSize: 16,
       sheets: this.styleSheets,
       uaSheet: this.uaSheet,
-      mediaActive: (c) => evaluateMediaQuerySyntax(c, { ...this.viewport, devicePixelRatio: this.dpr }),
+      mediaActive: (c) => evaluateMediaQuerySyntax(c, this.mediaViewport()),
       containerActive: (c, el) => this.evaluateContainerCondition(c, el),
       queryContainerSizes: (el) => this.queryContainerSizesForElement(el),
     });
@@ -491,6 +542,7 @@ export class RenderEngine {
     (this.layoutEngine as any).viewportRef = this.viewport;
     this.animationEngine.engine = this;
     this.connectModules();
+    this.listenForHostMediaFeatureChanges();
   }
 
   private connectModules() {
@@ -616,7 +668,7 @@ export class RenderEngine {
     const fontRules: FontFaceRule[] = [];
     for (const sheet of this.styleSheets) {
       for (const rule of sheet.rules) {
-        if ('family' in rule && evaluateMediaQuerySyntax(rule.media, this.viewport)) {
+        if ('family' in rule && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           fontRules.push(rule);
         }
       }
@@ -884,7 +936,7 @@ export class RenderEngine {
     this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
     for (const sheet of this.styleSheets) {
       for (const rule of sheet.rules) {
-        if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, { ...this.viewport, devicePixelRatio: this.dpr })) {
+        if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
         }
       }
@@ -897,7 +949,7 @@ export class RenderEngine {
       for (const rule of sheet.rules) {
         if ('frames' in rule) {
           const kfr = rule as KeyframesRule;
-          if (evaluateMediaQuerySyntax(kfr.media, this.viewport) && !kfLookup.has(kfr.name)) {
+          if (evaluateMediaQuerySyntax(kfr.media, this.mediaViewport()) && !kfLookup.has(kfr.name)) {
             kfLookup.set(kfr.name, kfr.frames);
           }
         }
@@ -2463,8 +2515,53 @@ export class RenderEngine {
     this.scriptRuntime?.fireMediaQueryChanges();
   }
 
+  setMediaFeatures(features: Partial<MediaFeatures>) {
+    for (const key of Object.keys(features) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
+    this.applyMediaFeatures(features);
+  }
+
+  private applyMediaFeatures(features: Partial<MediaFeatures>) {
+    const next = { ...this.mediaFeatures, ...features };
+    if (JSON.stringify(next) === JSON.stringify(this.mediaFeatures)) return;
+    this.mediaFeatures = next;
+    this.invalidate('style');
+    this.scriptRuntime?.fireMediaQueryChanges();
+  }
+
+  private listenForHostMediaFeatureChanges() {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const queries = [
+      '(prefers-color-scheme: dark)', '(prefers-reduced-motion: reduce)',
+      '(prefers-contrast: more)', '(prefers-contrast: less)', '(prefers-contrast: custom)',
+      '(forced-colors: active)', '(inverted-colors: inverted)', '(pointer: coarse)',
+      '(pointer: fine)', '(any-pointer: coarse)', '(any-pointer: fine)', '(hover: hover)',
+      '(any-hover: hover)', '(display-mode: fullscreen)', '(display-mode: standalone)',
+      '(display-mode: minimal-ui)', '(update: none)', '(update: slow)',
+    ];
+    for (const text of queries) {
+      try {
+        const query = window.matchMedia(text);
+        const listener = () => {
+          const detected = detectMediaFeatures();
+          const updates: Partial<MediaFeatures> = {};
+          for (const key of Object.keys(detected) as Array<keyof MediaFeatures>) {
+            if (!this.mediaFeatureOverrides.has(key)) (updates as any)[key] = detected[key];
+          }
+          this.applyMediaFeatures(updates);
+        };
+        query.addEventListener?.('change', listener);
+        if (!query.addEventListener) query.addListener(listener);
+        this.hostMediaFeatureListeners.push({ query, listener });
+      } catch { /* Unsupported host features retain their defaults. */ }
+    }
+  }
+
+  private mediaViewport() {
+    return { ...this.viewport, devicePixelRatio: this.dpr, ...this.mediaFeatures };
+  }
+
   evaluateMediaQuery(query: string): boolean {
-    return evaluateMediaConditionString(query, { ...this.viewport, devicePixelRatio: this.dpr });
+    return evaluateMediaConditionString(query, this.mediaViewport());
   }
 
   getComputedStyleInfo(el: Element) {
@@ -2520,6 +2617,11 @@ export class RenderEngine {
     this.smoothElementScrolls.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    for (const { query, listener } of this.hostMediaFeatureListeners) {
+      query.removeEventListener?.('change', listener);
+      if (!query.removeEventListener) query.removeListener(listener);
+    }
+    this.hostMediaFeatureListeners = [];
   }
 }
 
