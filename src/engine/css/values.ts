@@ -18,7 +18,14 @@ export type CalcNode =
   | { t: 'num'; num: number }
   | { t: 'pct'; num: number }
   | { t: 'bin'; op: '+' | '-' | '*' | '/'; l: CalcNode; r: CalcNode }
-  | { t: 'fn'; kind: 'min' | 'max' | 'clamp'; args: CalcNode[] };
+  | {
+      t: 'fn';
+      kind: 'min' | 'max' | 'clamp' | 'round' | 'mod' | 'rem' | 'abs' | 'sign' |
+        'sin' | 'cos' | 'tan' | 'asin' | 'acos' | 'atan' | 'atan2' | 'pow' |
+        'sqrt' | 'hypot' | 'log' | 'exp';
+      args: CalcNode[];
+      strategy?: 'nearest' | 'up' | 'down' | 'to-zero';
+    };
 
 export interface ResolveContext {
   fontSize: number;      // em basis
@@ -72,7 +79,7 @@ function parseLengthValueUncached(raw: string): LengthNode | null {
   if (s === '0') return { type: 'length', num: 0, unit: 'px' };
   if (/^auto$/i.test(s)) return { type: 'keyword', value: 'auto' };
   if (/^none$/i.test(s)) return { type: 'keyword', value: 'none' };
-  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(px|em|rem|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|%|ex|ch|pt|cm|mm|in|pc|q)?$/i.test(s)) {
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(px|em|rem|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|dvw|dvh|dvi|dvb|dvmin|dvmax|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|%|ex|ch|pt|cm|mm|in|pc|q)?$/i.test(s)) {
     const m = s.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(.*)$/)!;
     const unit = (m[2] || 'px').toLowerCase();
     if (unit === '%') return { type: 'percent', num: parseFloat(m[1]) };
@@ -81,28 +88,9 @@ function parseLengthValueUncached(raw: string): LengthNode | null {
   if (/^(min-content|max-content|fit-content|fit-content\(.+\)|intrinsic)$/i.test(s)) {
     return { type: 'keyword', value: s.replace(/\s+/g, '').toLowerCase() };
   }
-  if (/^calc\(/i.test(s)) {
-    const expr = parseCalcExpression(s.slice(s.indexOf('(') + 1, s.lastIndexOf(')')));
-    if (expr) return { type: 'calc', expr };
-    return null;
-  }
-  if (/^min\(|^max\(|^clamp\(/i.test(s)) {
-    const fn = s.slice(0, s.indexOf('(')).toLowerCase();
-    const argText = s.slice(s.indexOf('(') + 1, s.lastIndexOf(')'));
-    const args = splitTopLevel(argText, ',');
-    const nodes: CalcNode[] = [];
-    for (const a of args) {
-      const n = parseLengthValue(a);
-      if (!n) return null;
-      nodes.push(toCalcNode(n));
-    }
-    if (fn === 'clamp' && nodes.length === 3) {
-      return { type: 'calc', expr: { t: 'fn', kind: 'clamp', args: nodes } };
-    }
-    if ((fn === 'min' || fn === 'max') && nodes.length >= 2) {
-      return { type: 'calc', expr: { t: 'fn', kind: fn, args: nodes } };
-    }
-    return null;
+  if (/^(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan|atan2|pow|sqrt|hypot|log|exp)\(/i.test(s)) {
+    const expr = parseCalcExpression(s);
+    return expr ? { type: 'calc', expr } : null;
   }
   return null;
 }
@@ -162,6 +150,10 @@ export function resolveLength(node: LengthNode, ctx: ResolveContext, axis: 'x' |
         case 'in': return node.num * 96;
         case 'pc': return node.num * 16;
         case 'q': return node.num * 96 / 25.4 / 4;
+        case 'deg': return node.num;
+        case 'rad': return node.num * 180 / Math.PI;
+        case 'grad': return node.num * 0.9;
+        case 'turn': return node.num * 360;
         case '': return node.num;
         default: return node.num;
       }
@@ -196,10 +188,57 @@ export function resolveCalc(node: CalcNode, ctx: ResolveContext, axis: 'x' | 'y'
       const vals = node.args.map(a => resolveCalc(a, ctx, axis));
       if (node.kind === 'min') return Math.min(...vals);
       if (node.kind === 'max') return Math.max(...vals);
-      const [mn, v, mx] = vals;
-      return Math.max(mn, Math.min(v, mx));
+      if (node.kind === 'clamp') {
+        const [mn, v, mx] = vals;
+        return Math.max(mn, Math.min(v, mx));
+      }
+      const [a = 0, b = 0] = vals;
+      switch (node.kind) {
+        case 'round': {
+          const step = Math.abs(b);
+          if (step === 0) return a;
+          const ratio = a / step;
+          const rounded = node.strategy === 'up' ? Math.ceil(ratio)
+            : node.strategy === 'down' ? Math.floor(ratio)
+              : node.strategy === 'to-zero' ? Math.trunc(ratio) : Math.floor(ratio + 0.5);
+          return rounded * step;
+        }
+        case 'mod': return b === 0 ? 0 : ((a % b) + b) % b;
+        case 'rem': return b === 0 ? 0 : a % b;
+        case 'abs': return Math.abs(a);
+        case 'sign': return Math.sign(a);
+        case 'sin': return Math.sin(resolveCalcAngle(node.args[0], vals[0], ctx, axis));
+        case 'cos': return Math.cos(resolveCalcAngle(node.args[0], vals[0], ctx, axis));
+        case 'tan': return Math.tan(resolveCalcAngle(node.args[0], vals[0], ctx, axis));
+        case 'asin': return Math.asin(a) * 180 / Math.PI;
+        case 'acos': return Math.acos(a) * 180 / Math.PI;
+        case 'atan': return Math.atan(a) * 180 / Math.PI;
+        case 'atan2': return Math.atan2(a, b) * 180 / Math.PI;
+        case 'pow': return Math.pow(a, b);
+        case 'sqrt': return Math.sqrt(a);
+        case 'hypot': return Math.hypot(...vals);
+        case 'log': return node.args.length === 1 ? Math.log(a) : Math.log(a) / Math.log(b);
+        case 'exp': return Math.exp(a);
+      }
+      return 0;
     }
   }
+}
+
+function resolveCalcAngle(node: CalcNode | undefined, value: number, ctx: ResolveContext, axis: 'x' | 'y'): number {
+  return isCalcAngle(node) ? value * Math.PI / 180 : value;
+}
+
+function isCalcAngle(node: CalcNode | undefined): boolean {
+  if (!node) return false;
+  if (node.t === 'len') return ['deg', 'rad', 'grad', 'turn'].includes(node.unit);
+  if (node.t === 'bin') return isCalcAngle(node.l) || isCalcAngle(node.r);
+  if (node.t !== 'fn') return false;
+  if (['asin', 'acos', 'atan', 'atan2'].includes(node.kind)) return true;
+  if (['min', 'max', 'clamp', 'round', 'mod', 'rem', 'abs', 'hypot'].includes(node.kind)) {
+    return node.args.some(isCalcAngle);
+  }
+  return false;
 }
 
 /** Clampa una longitud con min/max si están definidos. */
@@ -239,17 +278,41 @@ export function parseCalcExpression(src: string): CalcNode | null {
       return { t: 'bin', op: t.value as '+' | '-', l: { t: 'num', num: 0 }, r: operand };
     }
     if (t.type === 'function') {
-      // calc anidado u otras funciones
-      if (t.value.toLowerCase() === 'calc') {
-        next();
-        // saltar parenOpen
-        next();
-        const e = parseAddSub();
-        const close = next();
-        if (close?.type !== 'parenClose') return null;
-        return e;
+      const name = t.value.toLowerCase();
+      next();
+      if (next()?.type !== 'parenOpen') return null;
+      if (name === 'calc') {
+        const expression = parseAddSub();
+        return expression && next()?.type === 'parenClose' ? expression : null;
       }
-      return null;
+      const supported = new Set([
+        'min', 'max', 'clamp', 'round', 'mod', 'rem', 'abs', 'sign', 'sin', 'cos', 'tan',
+        'asin', 'acos', 'atan', 'atan2', 'pow', 'sqrt', 'hypot', 'log', 'exp',
+      ]);
+      if (!supported.has(name)) return null;
+      let strategy: 'nearest' | 'up' | 'down' | 'to-zero' | undefined;
+      if (name === 'round' && peek()?.type === 'ident' && ['nearest', 'up', 'down', 'to-zero'].includes(peek()!.value.toLowerCase())) {
+        strategy = next()!.value.toLowerCase() as typeof strategy;
+        if (next()?.type !== 'comma') return null;
+      }
+      const args: CalcNode[] = [];
+      while (peek() && peek()?.type !== 'parenClose') {
+        const argument = parseAddSub();
+        if (!argument) return null;
+        args.push(argument);
+        if (peek()?.type === 'comma') { next(); continue; }
+        break;
+      }
+      if (next()?.type !== 'parenClose') return null;
+      const validCount = name === 'min' || name === 'max' || name === 'hypot'
+        ? args.length >= 1
+        : name === 'clamp' ? args.length === 3
+          : name === 'round' || name === 'mod' || name === 'rem' || name === 'atan2' || name === 'pow'
+          ? args.length === 2
+          : name === 'log' ? args.length === 1 || args.length === 2 : args.length === 1;
+      return validCount
+        ? { t: 'fn', kind: name as Extract<CalcNode, { t: 'fn' }>['kind'], args, strategy }
+        : null;
     }
     if (t.type === 'parenOpen') {
       next();
