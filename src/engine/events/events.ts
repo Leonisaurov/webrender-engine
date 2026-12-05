@@ -451,9 +451,19 @@ function hitWalk(
     px >= paddingBox.left && px <= paddingBox.right && py >= paddingBox.top && py <= paddingBox.bottom;
   const children: any[] = hiddenContents || !insidePaintClip ? [] : box.children ?? [];
   const preserve3D = preserves3D(box);
+  let preserve3DWorld: Matrix4 | null = null;
+  if (preserve3D) {
+    let world = [...IDENTITY4] as Matrix4;
+    for (const matrix of ancestorTransforms) world = matrix4Multiply(world, matrix);
+    if (ownTransform) world = matrix4Multiply(world, ownTransform);
+    else if (parentPerspective) world = matrix4Multiply(world, parentPerspective);
+    if (childPerspective) world = matrix4Multiply(world, childPerspective);
+    preserve3DWorld = world;
+  }
   const depth = (child: any) => {
-    const matrix = boxTransformMatrix(child, perspectiveForBox(box));
-    return matrix ? projectedDepth(matrix, child.x + child.width / 2, child.y + child.height / 2) : 0;
+    const local = boxTransformMatrix(child, null);
+    const world = local && preserve3DWorld ? matrix4Multiply(preserve3DWorld, local) : local ?? preserve3DWorld;
+    return world ? projectedDepth(world, child.x + child.width / 2, child.y + child.height / 2) : 0;
   };
   const positives = children.filter(c => c.zIndex !== 'auto' && typeof c.zIndex === 'number' && c.zIndex > 0)
     .sort((a, b) => b.zIndex - a.zIndex || (preserve3D ? depth(b) - depth(a) : 0));

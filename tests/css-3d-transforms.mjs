@@ -85,7 +85,7 @@ try {
     };
     makePreserveTree(false); makePreserveTree(true);
     const nestedParentStyle = 'position:fixed;left:725px;top:365px;width:165px;height:175px;margin:0;padding:0;border:0;perspective:320px;transform-style:preserve-3d;';
-    const nestedWrapperStyle = 'position:absolute;left:15px;top:20px;width:135px;height:130px;transform:rotateY(-12deg);transform-style:preserve-3d;';
+    const nestedWrapperStyle = 'position:absolute;left:15px;top:20px;width:135px;height:130px;transform:rotateX(180deg) rotateY(-12deg);transform-style:preserve-3d;';
     const nestedFacesMarkup = `<div style="${nestedParentStyle}"><div style="${nestedWrapperStyle}"><div style="position:absolute;left:15px;top:20px;width:100px;height:80px;background:#345bdb;transform:translateZ(50px) rotateY(-12deg)"></div><div style="position:absolute;left:15px;top:20px;width:100px;height:80px;background:#f7b731;transform:translateZ(-50px) rotateY(12deg)"></div></div></div>`;
     const staticPerspectiveStyle = 'margin:500px 0 0 350px;width:120px;height:150px;padding:0;border:0;perspective:280px;perspective-origin:20% 40%;';
     const staticPerspectiveMarkup = `<div style="${staticPerspectiveStyle}"><div id="native-static-perspective-child" style="position:absolute;left:10px;top:20px;width:100px;height:80px;background:#345bdb;transform:rotateY(42deg)"></div><div id="native-static-perspective-fixed" style="position:fixed;left:20px;top:95px;width:90px;height:40px;background:#f7b731;transform:rotateX(18deg) rotateY(28deg)"></div></div>`;
@@ -351,7 +351,7 @@ try {
   const hitPass = result.clickTarget === 'engine-click-3d';
   const childHitPass = result.childClickTarget === 'engine-parent-perspective-child';
   const preserveHitPass = result.preserveClickTarget === 'engine-preserve-near';
-  const nestedHitPass = result.nestedClickTarget === 'engine-nested-near';
+  const nestedHitPass = result.nestedClickTarget === 'engine-nested-far';
   const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
   const staticPerspectiveHitPass = result.staticPerspectiveClickTarget === 'engine-static-perspective-child';
   const staticPerspectiveFixedHitPass = result.staticPerspectiveFixedClickTarget === 'engine-static-perspective-fixed';
