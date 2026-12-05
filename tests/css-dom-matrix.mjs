@@ -22,6 +22,7 @@ const probe = String.raw`(() => {
   const identityAfterInverse = invertible.multiply(inverse);
   const mutable = new DOMMatrix(); mutable.a = 2; mutable.b = 3; mutable.c = 4; mutable.d = 5; mutable.e = 6; mutable.f = 7;
   const readonly = new DOMMatrixReadOnly([1, 0, 0, 1, 10, 20]).translate(3, 4);
+  const readonlyNonUniformScale = new DOMMatrixReadOnly([1, 0, 0, 1, 10, 20]).scaleNonUniform(2, 3);
   const fromInit = DOMMatrix.fromMatrix({ m11: 2, m22: 3, m33: 4, m44: 1 });
   const fromFloat = DOMMatrix.fromFloat64Array(matrix3d.toFloat64Array());
   const setMatrix = new DOMMatrix(); const setMatrixReturn = setMatrix.setMatrixValue('translateX(10px)');
@@ -30,7 +31,13 @@ const probe = String.raw`(() => {
   const flags = new DOMMatrix(); const initialFlag = flags.is2D; flags.m13 = 0; const defaultComponent = flags.is2D;
   flags.m13 = 1; const after3DComponent = flags.is2D; flags.m13 = 0;
   const init2DFlag = DOMMatrix.fromMatrix({ m11: 1, is2D: false });
+  const prototypeSurface = [DOMPointReadOnly, DOMPoint, DOMMatrixReadOnly, DOMMatrix]
+    .map(constructor => Object.getOwnPropertyNames(constructor.prototype).sort());
+  const instanceSurface = [new DOMPointReadOnly(), new DOMPoint(), new DOMMatrixReadOnly(), new DOMMatrix()]
+    .map(instance => [Object.keys(instance).length, Object.getOwnPropertyNames(instance).length]);
   return {
+    prototypeSurface,
+    instanceSurface,
     constructors: {
       matrix2d: array(matrix2d.toFloat64Array()), aliases: [matrix2d.a, matrix2d.b, matrix2d.c, matrix2d.d, matrix2d.e, matrix2d.f],
       string2d: matrix2d.toString(), is2D: matrix2d.is2D, isIdentity: matrix2d.isIdentity,
@@ -45,6 +52,7 @@ const probe = String.raw`(() => {
     operations: {
       multiply: operation(m => m.translateSelf(3, 4, 5).multiplySelf(new DOMMatrix().scaleSelf(2, 3, 4))),
       preMultiply: operation(m => m.translateSelf(3, 4, 5).preMultiplySelf(new DOMMatrix().scaleSelf(2, 3, 4))),
+      scale3dSelf: operation(m => m.scale3dSelf(2, 5, 6, 7)),
       translate: operation(m => m.translateSelf(10, 20, 30)),
       scaleOrigin: operation(m => m.scaleSelf(2, 3, 4, 5, 6, 7)),
       rotate2d: operation(m => m.rotateSelf(30)),
@@ -58,10 +66,12 @@ const probe = String.raw`(() => {
       dictionaryMatrixPoint: point(dictionaryMatrixPoint), nullMatrixPoint: pointInput.matrixTransform(null).toJSON(),
       inverse: array(inverse.toFloat64Array()), identityAfterInverse: array(identityAfterInverse.toFloat64Array()),
       readonlyTranslate: array(readonly.toFloat64Array()), readonlyInstance: readonly instanceof DOMMatrixReadOnly,
+      readonlyNonUniformScale: array(readonlyNonUniformScale.toFloat64Array()),
       mutableAliases: array(mutable.toFloat64Array()),
       float32Length: matrix3d.toFloat32Array().length, float64Length: matrix3d.toFloat64Array().length,
       nonInvertibleIsNaN: array(nonInvertible.toFloat64Array()).every(Number.isNaN),
       is2DFlagMutation: [initialFlag, defaultComponent, after3DComponent, flags.is2D],
+      apiMethods: [typeof DOMMatrix.prototype.scale3dSelf, typeof DOMMatrixReadOnly.prototype.scaleNonUniform],
     },
     points: {
       readOnly: point(new DOMPointReadOnly(1, 2, 3, 4)),

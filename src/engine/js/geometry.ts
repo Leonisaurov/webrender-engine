@@ -19,6 +19,10 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     matrix[8] === 0 && matrix[9] === 0 && matrix[11] === 0 && matrix[14] === 0 &&
     matrix[10] === 1 && matrix[15] === 1;
   const isIdentityMatrix = matrix => matrix.every((value, index) => value === IDENTITY[index]);
+  const matrixData = new WeakMap();
+  const pointData = new WeakMap();
+  const matrixValues = matrix => matrixData.get(matrix).values;
+  const matrixIs2D = matrix => matrixData.get(matrix).is2D;
   const multiplyMatrices = (left, right) => {
     const output = new Array(16).fill(0);
     for (let column = 0; column < 4; column++) for (let row = 0; row < 4; row++) {
@@ -105,12 +109,12 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
       if (values.length === 16) return values;
       throw new TypeError('A matrix sequence must contain 6 or 16 numbers');
     }
-    if (typeof DOMMatrixReadOnly !== 'undefined' && initializer instanceof DOMMatrixReadOnly) return initializer._m.slice();
+    if (typeof DOMMatrixReadOnly !== 'undefined' && initializer instanceof DOMMatrixReadOnly) return matrixValues(initializer).slice();
     throw new TypeError('Unsupported matrix initializer');
   };
   const matrixFromInit = initializer => {
     if (initializer === null || initializer === undefined) return IDENTITY.slice();
-    if (initializer instanceof DOMMatrixReadOnly) return initializer._m.slice();
+    if (initializer instanceof DOMMatrixReadOnly) return matrixValues(initializer).slice();
     if (!initializer || typeof initializer !== 'object') throw new TypeError('A matrix initializer must be an object');
     const matrix = IDENTITY.slice();
     for (const name of MATRIX_NAMES) if (initializer[name] !== undefined) matrix[indexOf(name)] = number(initializer[name]);
@@ -127,7 +131,7 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     return matrix;
   };
   const initialIs2D = (initializer, matrix) => {
-    if (initializer instanceof DOMMatrixReadOnly) return initializer._is2D;
+    if (initializer instanceof DOMMatrixReadOnly) return matrixIs2D(initializer);
     if (typeof initializer === 'string') {
       if (initializer.trim() === '' || initializer.trim().toLowerCase() === 'none') return true;
       if (/(?:^|[^a-z])(matrix3d|translate3d|translatez|scale3d|scalez|rotate3d|rotatex|rotatey|rotatez|perspective)\s*\(/i.test(initializer)) return false;
@@ -137,7 +141,7 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     return true;
   };
   const initIs2D = (initializer, matrix) => {
-    if (initializer instanceof DOMMatrixReadOnly) return initializer._is2D;
+    if (initializer instanceof DOMMatrixReadOnly) return matrixIs2D(initializer);
     if (initializer?.is2D !== undefined) return Boolean(initializer.is2D);
     return is2DMatrix(matrix);
   };
@@ -147,13 +151,14 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     return new DOMPoint(initializer.x ?? 0, initializer.y ?? 0, initializer.z ?? 0, initializer.w ?? 1);
   };
   const cloneMatrix = matrix => {
-    const clone = new DOMMatrix(matrix._m);
-    clone._is2D = matrix._is2D;
+    const clone = new DOMMatrix(matrixValues(matrix));
+    matrixData.get(clone).is2D = matrixIs2D(matrix);
     return clone;
   };
   const replaceMatrix = (target, matrix, otherIs2D = true) => {
-    target._m = matrix;
-    target._is2D = target._is2D && otherIs2D && is2DMatrix(matrix);
+    const data = matrixData.get(target);
+    data.values = matrix;
+    data.is2D = data.is2D && otherIs2D && is2DMatrix(matrix);
     return target;
   };
   const canonicalNumber = value => Object.is(value, -0) ? '0' : String(value);
@@ -166,17 +171,16 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
 
   class DOMPointReadOnly {
     constructor(x, y, z, w) {
-      this._x = number(x ?? 0);
-      this._y = number(y ?? 0);
-      this._z = number(z ?? 0);
-      this._w = number(w ?? 1);
+      pointData.set(this, {
+        x: number(x ?? 0), y: number(y ?? 0), z: number(z ?? 0), w: number(w ?? 1),
+      });
     }
-    get x() { return this._x; } get y() { return this._y; }
-    get z() { return this._z; } get w() { return this._w; }
+    get x() { return pointData.get(this).x; } get y() { return pointData.get(this).y; }
+    get z() { return pointData.get(this).z; } get w() { return pointData.get(this).w; }
     matrixTransform(matrix) {
       if (!(matrix instanceof DOMMatrixReadOnly)) {
         const values = matrixFromInit(matrix), converted = new DOMMatrix(values);
-        converted._is2D = initIs2D(matrix, values);
+        matrixData.get(converted).is2D = initIs2D(matrix, values);
         matrix = converted;
       }
       return matrix.transformPoint(this);
@@ -188,23 +192,27 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     }
   }
   class DOMPoint extends DOMPointReadOnly {
-    set x(value) { this._x = number(value); } get x() { return this._x; }
-    set y(value) { this._y = number(value); } get y() { return this._y; }
-    set z(value) { this._z = number(value); } get z() { return this._z; }
-    set w(value) { this._w = number(value); } get w() { return this._w; }
+    set x(value) { pointData.get(this).x = number(value); } get x() { return pointData.get(this).x; }
+    set y(value) { pointData.get(this).y = number(value); } get y() { return pointData.get(this).y; }
+    set z(value) { pointData.get(this).z = number(value); } get z() { return pointData.get(this).z; }
+    set w(value) { pointData.get(this).w = number(value); } get w() { return pointData.get(this).w; }
     static fromPoint(point) {
       return pointFromInit(point);
     }
   }
 
   class DOMMatrixReadOnly {
-    constructor(initializer) { this._m = matrixFrom(initializer); this._is2D = initialIs2D(initializer, this._m); }
-    get is2D() { return this._is2D; }
-    get isIdentity() { return isIdentityMatrix(this._m); }
+    constructor(initializer) {
+      const values = matrixFrom(initializer);
+      matrixData.set(this, { values, is2D: initialIs2D(initializer, values) });
+    }
+    get is2D() { return matrixIs2D(this); }
+    get isIdentity() { return isIdentityMatrix(matrixValues(this)); }
     multiply(other) { return cloneMatrix(this).multiplySelf(other); }
     translate(tx, ty, tz) { return cloneMatrix(this).translateSelf(tx, ty, tz); }
     scale(scaleX, scaleY, scaleZ, originX, originY, originZ) { return cloneMatrix(this).scaleSelf(scaleX, scaleY, scaleZ, originX, originY, originZ); }
     scale3d(scale, originX, originY, originZ) { return cloneMatrix(this).scaleSelf(scale, scale, scale, originX, originY, originZ); }
+    scaleNonUniform(scaleX, scaleY) { return this.scale(scaleX, scaleY); }
     rotate(rotX, rotY, rotZ) { return cloneMatrix(this).rotateSelf(rotX, rotY, rotZ); }
     rotateFromVector(x, y) { return cloneMatrix(this).rotateFromVectorSelf(x, y); }
     rotateAxisAngle(x, y, z, angle) { return cloneMatrix(this).rotateAxisAngleSelf(x, y, z, angle); }
@@ -215,7 +223,7 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     inverse() { return cloneMatrix(this).invertSelf(); }
     transformPoint(point) {
       point = point instanceof DOMPointReadOnly ? point : pointFromInit(point);
-      const m = this._m, x = point.x, y = point.y, z = point.z, w = point.w;
+      const m = matrixValues(this), x = point.x, y = point.y, z = point.z, w = point.w;
       return new DOMPoint(
         x * m[0] + y * m[4] + z * m[8] + w * m[12],
         x * m[1] + y * m[5] + z * m[9] + w * m[13],
@@ -223,8 +231,8 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
         x * m[3] + y * m[7] + z * m[11] + w * m[15],
       );
     }
-    toFloat32Array() { return new Float32Array(this._m); }
-    toFloat64Array() { return new Float64Array(this._m); }
+    toFloat32Array() { return new Float32Array(matrixValues(this)); }
+    toFloat64Array() { return new Float64Array(matrixValues(this)); }
     toJSON() {
       const result = {
         a: this.a, b: this.b, c: this.c, d: this.d, e: this.e, f: this.f,
@@ -234,10 +242,10 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
       result.isIdentity = this.isIdentity;
       return result;
     }
-    toString() { return matrixString(this._m, this._is2D); }
+    toString() { return matrixString(matrixValues(this), matrixIs2D(this)); }
     static fromMatrix(other) {
       const matrix = matrixFromInit(other), result = new DOMMatrixReadOnly(matrix);
-      result._is2D = initIs2D(other, matrix);
+      matrixData.get(result).is2D = initIs2D(other, matrix);
       return result;
     }
     static fromFloat32Array(values) { return new DOMMatrixReadOnly(values); }
@@ -247,56 +255,60 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
   class DOMMatrix extends DOMMatrixReadOnly {
     constructor(initializer) { super(initializer); }
     multiplySelf(other) {
-      const otherMatrix = other instanceof DOMMatrixReadOnly ? other._m : matrixFromInit(other);
-      const otherIs2D = other instanceof DOMMatrixReadOnly ? other._is2D : initIs2D(other, otherMatrix);
+      const otherMatrix = other instanceof DOMMatrixReadOnly ? matrixValues(other) : matrixFromInit(other);
+      const otherIs2D = other instanceof DOMMatrixReadOnly ? matrixIs2D(other) : initIs2D(other, otherMatrix);
       other = otherMatrix;
-      return replaceMatrix(this, multiplyMatrices(this._m, other), otherIs2D);
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), other), otherIs2D);
     }
     preMultiplySelf(other) {
-      const otherMatrix = other instanceof DOMMatrixReadOnly ? other._m : matrixFromInit(other);
-      const otherIs2D = other instanceof DOMMatrixReadOnly ? other._is2D : initIs2D(other, otherMatrix);
+      const otherMatrix = other instanceof DOMMatrixReadOnly ? matrixValues(other) : matrixFromInit(other);
+      const otherIs2D = other instanceof DOMMatrixReadOnly ? matrixIs2D(other) : initIs2D(other, otherMatrix);
       other = otherMatrix;
-      return replaceMatrix(this, multiplyMatrices(other, this._m), otherIs2D);
+      return replaceMatrix(this, multiplyMatrices(other, matrixValues(this)), otherIs2D);
     }
     translateSelf(tx, ty, tz) {
-      return replaceMatrix(this, multiplyMatrices(this._m, translation(number(tx ?? 0), number(ty ?? 0), number(tz ?? 0))));
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), translation(number(tx ?? 0), number(ty ?? 0), number(tz ?? 0))));
     }
     scaleSelf(scaleX, scaleY, scaleZ, originX, originY, originZ) {
       scaleX = number(scaleX ?? 1); scaleY = number(scaleY ?? scaleX); scaleZ = number(scaleZ ?? 1);
       originX = number(originX ?? 0); originY = number(originY ?? 0); originZ = number(originZ ?? 0);
       const around = multiplyMatrices(translation(originX, originY, originZ),
         multiplyMatrices(scaling(scaleX, scaleY, scaleZ), translation(-originX, -originY, -originZ)));
-      return replaceMatrix(this, multiplyMatrices(this._m, around));
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), around));
+    }
+    scale3dSelf(scale, originX, originY, originZ) {
+      return this.scaleSelf(scale, scale, scale, originX, originY, originZ);
     }
     rotateSelf(rotX, rotY, rotZ) {
       if (rotY === undefined && rotZ === undefined) { rotZ = rotX ?? 0; rotX = 0; rotY = 0; }
       rotX = number(rotX ?? 0); rotY = number(rotY ?? 0); rotZ = number(rotZ ?? 0);
-      return replaceMatrix(this, multiplyMatrices(this._m, multiplyMatrices(rotationZ(rotZ), multiplyMatrices(rotationY(rotY), rotationX(rotX)))));
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), multiplyMatrices(rotationZ(rotZ), multiplyMatrices(rotationY(rotY), rotationX(rotX)))));
     }
     rotateFromVectorSelf(x, y) {
       x = number(x ?? 0); y = number(y ?? 0);
-      if (x || y) replaceMatrix(this, multiplyMatrices(this._m, rotationZ(Math.atan2(y, x) * 180 / Math.PI)));
+      if (x || y) replaceMatrix(this, multiplyMatrices(matrixValues(this), rotationZ(Math.atan2(y, x) * 180 / Math.PI)));
       return this;
     }
     rotateAxisAngleSelf(x, y, z, angle) {
-      return replaceMatrix(this, multiplyMatrices(this._m, rotationAxis(number(x ?? 0), number(y ?? 0), number(z ?? 1), number(angle ?? 0))));
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), rotationAxis(number(x ?? 0), number(y ?? 0), number(z ?? 1), number(angle ?? 0))));
     }
     skewXSelf(angle) {
       const matrix = IDENTITY.slice(); matrix[4] = Math.tan(number(angle) * Math.PI / 180);
-      return replaceMatrix(this, multiplyMatrices(this._m, matrix));
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), matrix));
     }
     skewYSelf(angle) {
       const matrix = IDENTITY.slice(); matrix[1] = Math.tan(number(angle) * Math.PI / 180);
-      return replaceMatrix(this, multiplyMatrices(this._m, matrix));
+      return replaceMatrix(this, multiplyMatrices(matrixValues(this), matrix));
     }
-    invertSelf() { return replaceMatrix(this, inverseMatrix(this._m)); }
+    invertSelf() { return replaceMatrix(this, inverseMatrix(matrixValues(this))); }
     setMatrixValue(value) {
       const matrix = matrixFrom(String(value));
-      this._m = matrix; this._is2D = initialIs2D(String(value), matrix); return this;
+      const data = matrixData.get(this);
+      data.values = matrix; data.is2D = initialIs2D(String(value), matrix); return this;
     }
     static fromMatrix(other) {
       const matrix = matrixFromInit(other), result = new DOMMatrix(matrix);
-      result._is2D = initIs2D(other, matrix);
+      matrixData.get(result).is2D = initIs2D(other, matrix);
       return result;
     }
     static fromFloat32Array(values) { return new DOMMatrix(values); }
@@ -305,21 +317,23 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
 
   for (const name of MATRIX_NAMES) {
     const index = indexOf(name);
-    Object.defineProperty(DOMMatrixReadOnly.prototype, name, { get() { return this._m[index]; }, enumerable: true, configurable: true });
+    Object.defineProperty(DOMMatrixReadOnly.prototype, name, { get() { return matrixValues(this)[index]; }, enumerable: true, configurable: true });
     Object.defineProperty(DOMMatrix.prototype, name, {
-      get() { return this._m[index]; }, set(value) {
-        this._m[index] = number(value);
-        if (this._is2D && !is2DMatrix(this._m)) this._is2D = false;
+      get() { return matrixValues(this)[index]; }, set(value) {
+        const data = matrixData.get(this);
+        data.values[index] = number(value);
+        if (data.is2D && !is2DMatrix(data.values)) data.is2D = false;
       }, enumerable: true, configurable: true,
     });
   }
   for (const alias in ALIASES) {
     const name = ALIASES[alias], index = indexOf(name);
-    Object.defineProperty(DOMMatrixReadOnly.prototype, alias, { get() { return this._m[index]; }, enumerable: true, configurable: true });
+    Object.defineProperty(DOMMatrixReadOnly.prototype, alias, { get() { return matrixValues(this)[index]; }, enumerable: true, configurable: true });
     Object.defineProperty(DOMMatrix.prototype, alias, {
-      get() { return this._m[index]; }, set(value) {
-        this._m[index] = number(value);
-        if (this._is2D && !is2DMatrix(this._m)) this._is2D = false;
+      get() { return matrixValues(this)[index]; }, set(value) {
+        const data = matrixData.get(this);
+        data.values[index] = number(value);
+        if (data.is2D && !is2DMatrix(data.values)) data.is2D = false;
       }, enumerable: true, configurable: true,
     });
   }
