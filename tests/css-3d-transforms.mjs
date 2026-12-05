@@ -269,6 +269,14 @@ try {
     const transformIncompatiblePair3D = engine.animationEngine.interpolate('transform',
       'rotateY(0deg) translateZ(0px)', 'rotateY(90deg) scaleZ(2)', 0.5,
       engine.document.createElement('div'));
+    const transformPerspectiveInterpolation = engine.animationEngine.interpolate('transform',
+      'perspective(100px)', 'perspective(500px)', 0.5, engine.document.createElement('div'));
+    const transformPerspectiveRotateInterpolation = engine.animationEngine.interpolate('transform',
+      'perspective(100px) rotateY(0deg)', 'perspective(500px) rotateY(90deg)', 0.5,
+      engine.document.createElement('div'));
+    const transformRotate3DAxisInterpolation = engine.animationEngine.interpolate('transform',
+      'rotate3d(1,0,0,30deg)', 'rotate3d(0,1,0,90deg)', 0.5,
+      engine.document.createElement('div'));
     const geometryRaw = engine.scriptRuntime.evalScript(`JSON.stringify(['engine-parent-perspective-child','engine-parent-perspective-z-child','engine-static-perspective-child','engine-static-perspective-fixed','engine-transform-origin-offset','engine-transform-box-content'].map(id => { const rect = document.getElementById(id).getBoundingClientRect(); return [rect.left, rect.top, rect.width, rect.height]; }))`);
     const apiRects = geometryRaw ? JSON.parse(geometryRaw) : null;
     const markup = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:900px;height:700px;overflow:hidden;background:rgb(${backgroundPixel[0]},${backgroundPixel[1]},${backgroundPixel[2]})}*{box-sizing:border-box}</style>` +
@@ -288,6 +296,8 @@ try {
       nestedClickTarget: nestedHit?.element?.id ?? null,
       opacityClickTarget: opacityHit?.element?.id ?? null,
       transformInterpolation, transform2DInterpolation, transformIncompatible3D, transformIncompatiblePair3D, apiRects,
+      transformPerspectiveInterpolation, transformPerspectiveRotateInterpolation,
+      transformRotate3DAxisInterpolation,
       clickableRect: { left: r.left, top: r.top, width: r.width, height: r.height }, backfacePixel,
       regions: [
         { name: 'rotate-y', x: 25, y: 30, w: 150, h: 115, color: 'red' },
@@ -374,6 +384,40 @@ try {
     const value = getComputedStyle(element).transform;
     animation.cancel();
     element.remove();
+    return value;
+  });
+  result.nativeTransformPerspectiveInterpolation = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'perspective(100px)' }, { transform: 'perspective(500px)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause(); animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel(); element.remove();
+    return value;
+  });
+  result.nativeTransformPerspectiveRotateInterpolation = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'perspective(100px) rotateY(0deg)' },
+      { transform: 'perspective(500px) rotateY(90deg)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause(); animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel(); element.remove();
+    return value;
+  });
+  result.nativeTransformRotate3DAxisInterpolation = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'rotate3d(1,0,0,30deg)' }, { transform: 'rotate3d(0,1,0,90deg)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause(); animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel(); element.remove();
     return value;
   });
   result.nativeApiRects = await referencePage.evaluate(() =>
@@ -473,6 +517,21 @@ try {
   const incompatiblePair3DDelta = incompatiblePair3DEngineValues && incompatiblePair3DNativeValues
     ? Math.max(...incompatiblePair3DEngineValues.map((value, index) => Math.abs(value - incompatiblePair3DNativeValues[index])))
     : Infinity;
+  const enginePerspectiveValues = matrixValues(result.transformPerspectiveInterpolation);
+  const nativePerspectiveValues = matrixValues(result.nativeTransformPerspectiveInterpolation);
+  const perspectiveInterpolationDelta = enginePerspectiveValues && nativePerspectiveValues
+    ? Math.max(...enginePerspectiveValues.map((value, index) => Math.abs(value - nativePerspectiveValues[index])))
+    : Infinity;
+  const enginePerspectiveRotateValues = matrixValues(result.transformPerspectiveRotateInterpolation);
+  const nativePerspectiveRotateValues = matrixValues(result.nativeTransformPerspectiveRotateInterpolation);
+  const perspectiveRotateInterpolationDelta = enginePerspectiveRotateValues && nativePerspectiveRotateValues
+    ? Math.max(...enginePerspectiveRotateValues.map((value, index) => Math.abs(value - nativePerspectiveRotateValues[index])))
+    : Infinity;
+  const engineRotate3DAxisValues = matrixValues(result.transformRotate3DAxisInterpolation);
+  const nativeRotate3DAxisValues = matrixValues(result.nativeTransformRotate3DAxisInterpolation);
+  const rotate3DAxisInterpolationDelta = engineRotate3DAxisValues && nativeRotate3DAxisValues
+    ? Math.max(...engineRotate3DAxisValues.map((value, index) => Math.abs(value - nativeRotate3DAxisValues[index])))
+    : Infinity;
   const apiRectDeltas = result.apiRects && result.nativeApiRects
     ? result.apiRects.map((rect, i) => Math.max(...rect.map((value, j) => Math.abs(value - result.nativeApiRects[i][j]))))
     : [];
@@ -492,9 +551,9 @@ try {
   const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
   const staticPerspectiveHitPass = result.staticPerspectiveClickTarget === 'engine-static-perspective-child';
   const staticPerspectiveFixedHitPass = result.staticPerspectiveFixedClickTarget === 'engine-static-perspective-fixed';
-  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && originHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass && interpolation2DPass && incompatible3DDelta < 0.002 && incompatiblePair3DDelta < 0.002 && geometryPass;
+  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && originHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass && interpolation2DPass && incompatible3DDelta < 0.002 && incompatiblePair3DDelta < 0.002 && perspectiveInterpolationDelta < 0.002 && perspectiveRotateInterpolationDelta < 0.002 && rotate3DAxisInterpolationDelta < 0.002 && geometryPass;
   console.log(`${pass ? 'PASS' : 'FAIL'} 3D transforms: projection, perspective-origin, geometry APIs, animation, CSS.supports and hit testing`);
-  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, transformOriginClickTarget: result.transformOriginClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta, transform2DInterpolation: result.transform2DInterpolation, nativeTransform2DInterpolation: result.nativeTransform2DInterpolation, interpolation2DDelta, transformIncompatible3D: result.transformIncompatible3D, nativeTransformIncompatible3D: result.nativeTransformIncompatible3D, incompatible3DDelta, transformIncompatiblePair3D: result.transformIncompatiblePair3D, nativeTransformIncompatiblePair3D: result.nativeTransformIncompatiblePair3D, incompatiblePair3DDelta, apiRects: result.apiRects, nativeApiRects: result.nativeApiRects, apiRectDeltas }));
+  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, transformOriginClickTarget: result.transformOriginClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta, transform2DInterpolation: result.transform2DInterpolation, nativeTransform2DInterpolation: result.nativeTransform2DInterpolation, interpolation2DDelta, transformIncompatible3D: result.transformIncompatible3D, nativeTransformIncompatible3D: result.nativeTransformIncompatible3D, incompatible3DDelta, transformIncompatiblePair3D: result.transformIncompatiblePair3D, nativeTransformIncompatiblePair3D: result.nativeTransformIncompatiblePair3D, incompatiblePair3DDelta, transformPerspectiveInterpolation: result.transformPerspectiveInterpolation, nativeTransformPerspectiveInterpolation: result.nativeTransformPerspectiveInterpolation, perspectiveInterpolationDelta, transformPerspectiveRotateInterpolation: result.transformPerspectiveRotateInterpolation, nativeTransformPerspectiveRotateInterpolation: result.nativeTransformPerspectiveRotateInterpolation, perspectiveRotateInterpolationDelta, transformRotate3DAxisInterpolation: result.transformRotate3DAxisInterpolation, nativeTransformRotate3DAxisInterpolation: result.nativeTransformRotate3DAxisInterpolation, rotate3DAxisInterpolationDelta, apiRects: result.apiRects, nativeApiRects: result.nativeApiRects, apiRectDeltas }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

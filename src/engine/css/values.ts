@@ -1798,7 +1798,9 @@ function interpolateTransformFunctionMatrix4(
     if (argsA.length !== 1) return null;
     const av = resolveLength(argsA[0], 'z'), bv = resolveLength(argsB[0], 'z');
     if (av === null || bv === null || av <= 0 || bv <= 0) return null;
-    interpolated = [`${mix(av, bv)}px`];
+    const inverseDistance = mix(1 / av, 1 / bv);
+    if (inverseDistance <= 0) return null;
+    interpolated = [`${1 / inverseDistance}px`];
   } else {
     return null;
   }
