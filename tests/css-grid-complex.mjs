@@ -48,6 +48,12 @@ try {
       'grid-column:1/3;grid-row:1;width:auto;height:10px;justify-self:start', 'a a a a a a', 2);
     makePair('width:300px;grid-template-columns:fit-content(30px) auto;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
       'grid-column:1/3;grid-row:1;width:auto;height:10px;justify-self:start', 'a a a a a a a a a a a', 2);
+    makePair('width:300px;grid-template-columns:auto 1fr;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
+      'grid-column:1/3;grid-row:1;width:auto;height:10px;justify-self:start', 'alpha beta gamma', 2);
+    makePair('width:300px;grid-template-columns:auto 1fr;grid-template-rows:80px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
+      'grid-column:1/3;grid-row:1;width:auto;height:auto;justify-self:start', 'alpha beta gamma', 2);
+    makePair('width:300px;grid-template-columns:auto 1fr;grid-template-rows:80px;column-gap:0;row-gap:0;justify-content:start;justify-items:start;align-content:start;font:16px/20px Arial',
+      'grid-column:1/3;grid-row:1;width:auto;height:auto', 'alpha beta gamma', 2);
     makePair('width:240px;grid-template-columns:[edge] 40px [edge] 50px [edge] 60px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
       'grid-column-start:4 edge;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
     makePair('width:240px;grid-template-columns:[edge] 40px [edge] 50px [edge] 60px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
@@ -60,20 +66,22 @@ try {
       'grid-column-start:my\\20 name 2;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
 
     const edgeCases = [];
-    const makeEdgeCase = (gridStyle, itemStyles) => {
+    const makeEdgeCase = (gridStyle, itemStyles, texts = []) => {
       const grid = engine.document.createElement('div');
       grid.setAttribute('style', `position:fixed;left:0;top:0;display:grid;margin:0;padding:0;visibility:hidden;${gridStyle}`);
-      const items = itemStyles.map(style => {
+      const items = itemStyles.map((style, index) => {
         const item = engine.document.createElement('div');
         item.setAttribute('style', `margin:0;padding:0;border:0;${style}`);
+        item.textContent = texts[index] ?? '';
         grid.appendChild(item);
         return item;
       });
       engine.document.body.appendChild(grid);
       const nativeGrid = document.createElement('div');
       nativeGrid.style.cssText = `position:fixed;left:0;top:0;display:grid;margin:0;padding:0;visibility:hidden;${gridStyle}`;
-      const nativeItems = itemStyles.map(style => {
+      const nativeItems = itemStyles.map((style, index) => {
         const item = document.createElement('div'); item.style.cssText = `margin:0;padding:0;border:0;${style}`;
+        item.textContent = texts[index] ?? '';
         nativeGrid.appendChild(item); return item;
       });
       document.body.appendChild(nativeGrid);
@@ -116,6 +124,14 @@ try {
       'grid-column:1;grid-row:3;width:10px;height:10px;align-self:start',
       'grid-column:1;grid-row:4;width:10px;height:10px;align-self:start',
     ]);
+    makeEdgeCase('width:200px;height:100px;grid-template-columns:100px 100px;grid-template-rows:80px;column-gap:0;row-gap:0;justify-content:start;justify-items:start;align-items:baseline;align-content:start', [
+      'grid-column:1;grid-row:1;font:20px/1 Arial;width:auto;height:auto',
+      'grid-column:2;grid-row:1;font:40px/1 Arial;width:auto;height:auto',
+    ], ['small', 'Large']);
+    makeEdgeCase('width:200px;height:100px;grid-template-columns:100px 100px;grid-template-rows:80px;column-gap:0;row-gap:0;justify-content:start;justify-items:start;align-items:last baseline;align-content:start', [
+      'grid-column:1;grid-row:1;font:20px/1 Arial;width:auto;height:auto',
+      'grid-column:2;grid-row:1;font:40px/1 Arial;width:auto;height:auto',
+    ], ['small', 'Large']);
 
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     const measure = (grid, item) => ({

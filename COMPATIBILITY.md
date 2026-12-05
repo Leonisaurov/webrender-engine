@@ -166,6 +166,9 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`,
 factores `fr` fraccionarios y congelamiento de filas flexibles por mínimos; align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
+`align-items`/`align-self` con primera o última baseline agrupa elementos de una
+misma fila horizontal y usa su aporte para dimensionar la pista; los ejes inline
+y writing-modes verticales siguen parciales;
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 los items de texto anónimos conservan su orden entre elementos hermanos;

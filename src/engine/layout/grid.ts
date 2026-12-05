@@ -51,6 +51,24 @@ function gridLineNames(source: string): string[] {
     .filter(value => !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value));
 }
 
+function gridItemStyleWithWidth(style: ComputedStyle, width: string): ComputedStyle {
+  const adjusted = new ComputedStyle(style.element, new Map(style.longhands), style.customProps);
+  adjusted.longhands.set('width', width);
+  adjusted.parentFontSize = style.parentFontSize;
+  adjusted.viewportRef = style.viewportRef;
+  adjusted.rootFontSizeRef = style.rootFontSizeRef;
+  adjusted.queryContainerSizes = style.queryContainerSizes;
+  adjusted._blockified = style._blockified;
+  return adjusted;
+}
+
+function gridItemBaseline(item: PlacedItem, position: 'first' | 'last'): number {
+  const box = item.box!;
+  const line = position === 'last' ? box.lineInfos[box.lineInfos.length - 1] : box.lineInfos[0];
+  if (line) return line.baseline - box.y;
+  return box.baseline > 0 ? box.baseline : box.height;
+}
+
 function parseGridAspectRatio(raw: string): number | null {
   const parts = splitWhitespaceTopLevel(raw.trim()).filter(part => part.toLowerCase() !== 'auto');
   if (!parts.length) return null;
@@ -803,10 +821,16 @@ export function createGridLayout(engine: LayoutEngine) {
     const gridTotalW = colSizes.reduce((sum, size) => sum + size, 0) + columnGaps.reduce((sum, gap) => sum + gap, 0);
 
     // posiciones temporales para medir
-    const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number }> = [];
+    const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number; fitContentWidth: boolean }> = [];
     const rowContentHeights = new Array(rowCount).fill(0);
     const rowMinimumContentHeights = new Array(rowCount).fill(0);
     const spanningRowContributions: Array<{ start: number; end: number; height: number }> = [];
+    const baselineCandidates = new Map<string, Array<{
+      row: number; position: 'first' | 'last'; item: PlacedItem; baseline: number; ascent: number; descent: number;
+    }>>();
+    const baselineItems = new Map<PlacedItem, {
+      baseline: number; groupAscent: number; groupDescent: number; position: 'first' | 'last';
+    }>();
     for (const item of items) {
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
@@ -823,8 +847,14 @@ export function createGridLayout(engine: LayoutEngine) {
         (justifySelf === 'auto' || justifySelf === 'normal') && justifyItemsNormal
         ? gridWidthFromDefiniteAspectRatio(item, engine, cellW, aspectRatio)
         : null;
+      const effectiveJustify = justifySelf === 'auto' || justifySelf === 'normal'
+        ? aspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
+        : justifySelf;
+      const fitContentWidth = item.style.get('width').trim().toLowerCase() === 'auto' &&
+        ratioTransferredWidth === null && effectiveJustify !== 'stretch';
+      const probeStyle = fitContentWidth ? gridItemStyleWithWidth(item.style, 'fit-content') : item.style;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
-      const probe = engine.layoutElement(item.element, item.style, {
+      const probe = engine.layoutElement(item.element, probeStyle, {
         width: ratioTransferredWidth ?? cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
         subgridColumns: itemSubgridColumns,
       }, 0, 0, { isFormattingContextRoot: true });
@@ -850,7 +880,39 @@ export function createGridLayout(engine: LayoutEngine) {
           }
         }
       }
-      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
+      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0, fitContentWidth });
+
+      const itemAlign = item.style.get('align-self');
+      const itemAspectRatio = gridPreferredAspectRatio(item);
+      const effectiveAlign = itemAlign === 'auto' || itemAlign === 'normal'
+        ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
+        : itemAlign;
+      const baselinePosition: 'first' | 'last' | null = effectiveAlign === 'last baseline' ? 'last'
+        : effectiveAlign === 'baseline' || effectiveAlign === 'first baseline' ? 'first' : null;
+      if (item.rowSpan === 1 && !/^(?:vertical|sideways)/i.test(cs.get('writing-mode')) && baselinePosition) {
+        const baseline = Math.max(0, Math.min(item.box!.height, gridItemBaseline(item, baselinePosition)));
+        const candidate = {
+          row: r0, position: baselinePosition, item, baseline,
+          ascent: item.margins.top + baseline,
+          descent: item.box!.height - baseline + item.margins.bottom,
+        };
+        const key = `${r0}:${baselinePosition}`;
+        const row = baselineCandidates.get(key) ?? [];
+        row.push(candidate);
+        baselineCandidates.set(key, row);
+      }
+    }
+
+    for (const candidates of baselineCandidates.values()) {
+      const row = candidates[0].row;
+      const ascent = Math.max(...candidates.map(candidate => candidate.ascent));
+      const descent = Math.max(...candidates.map(candidate => candidate.descent));
+      const requiredSize = ascent + descent;
+      rowContentHeights[row] = Math.max(rowContentHeights[row], requiredSize);
+      rowMinimumContentHeights[row] = Math.max(rowMinimumContentHeights[row], requiredSize);
+      for (const candidate of candidates) baselineItems.set(candidate.item, {
+        baseline: candidate.baseline, groupAscent: ascent, groupDescent: descent, position: candidate.position,
+      });
     }
 
     // A spanning item's contribution constrains the total size of its rows.
@@ -950,7 +1012,7 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // Posicionar items
     for (const cell of itemCells) {
-      const { item } = cell;
+      const { item, fitContentWidth } = cell;
       const itemAspectRatio = gridPreferredAspectRatio(item);
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
@@ -981,11 +1043,13 @@ export function createGridLayout(engine: LayoutEngine) {
         const stretchHeight = borderBoxHeight ? stretchBorderBoxHeight : Math.max(0,
           stretchBorderBoxHeight - padding[0] - padding[2] - borderHeight);
         const longhands = new Map(item.style.longhands);
+        if (fitContentWidth) longhands.set('width', 'fit-content');
         if (shouldStretch) longhands.set('height', `${stretchHeight}px`);
         const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
         st2.rootFontSizeRef = item.style.rootFontSizeRef;
+        st2.queryContainerSizes = item.style.queryContainerSizes;
         const reprobe = engine.layoutElement(item.element, st2, {
           width: Math.max(0, cell.w),
           height: shouldStretch ? stretchBorderBoxHeight : cellH, x: 0, y: 0, box: null, isInitial: false,
@@ -1010,7 +1074,12 @@ export function createGridLayout(engine: LayoutEngine) {
       const aAlign = aSelf === 'auto' || aSelf === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
         : aSelf;
-      if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
+      const baselineAlignment = baselineItems.get(item);
+      if (baselineAlignment?.position === 'last') {
+        dy = cellH - baselineAlignment.groupDescent - baselineAlignment.baseline - item.margins.top;
+      } else if (baselineAlignment) {
+        dy = baselineAlignment.groupAscent - baselineAlignment.baseline - item.margins.top;
+      } else if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
       else if (aAlign === 'end') dy = cellH - itemOuterH - item.margins.bottom;
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
       (item.element as any)._primaryBox = item.box;
