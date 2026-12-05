@@ -837,6 +837,19 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'outline-color':
       return value === 'currentcolor' || value === 'transparent' ||
         property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
+    case 'fill': case 'stroke':
+      return value === 'none' || value === 'currentcolor' || parseColor(value) !== null || acceptsUrlImage(value);
+    case 'fill-rule': case 'clip-rule': return /^(nonzero|evenodd)$/.test(value);
+    case 'stroke-width': return isNonNegativeLengthOrPercentage(value);
+    case 'stroke-dashoffset': return isLengthOrPercentage(value);
+    case 'stroke-dasharray': {
+      if (value === 'none') return true;
+      const parts = splitWhitespaceTopLevel(value.replace(/,/g, ' '));
+      return parts.length > 0 && parts.every(isNonNegativeLengthOrPercentage);
+    }
+    case 'stroke-linecap': return /^(butt|round|square)$/.test(value);
+    case 'stroke-linejoin': return /^(bevel|miter|round)$/.test(value);
+    case 'stroke-miterlimit': return Number.isFinite(Number(value)) && Number(value) >= 1;
     case 'background-image': {
       if (value === 'none') return true;
       const layers = splitNonEmptyCommaList(value);

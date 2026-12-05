@@ -79,6 +79,10 @@ export const INITIAL_VALUES: Record<string, string> = {
   'border-image-source': 'none', 'border-image-slice': '100%', 'border-image-width': '1',
   'border-image-outset': '0', 'border-image-repeat': 'stretch',
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
+  'fill': 'black', 'fill-rule': 'nonzero',
+  'stroke': 'none', 'stroke-width': '1px',
+  'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
+  'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
@@ -154,7 +158,10 @@ export const INITIAL_VALUES: Record<string, string> = {
 };
 
 const INHERITED = new Set([
-  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
+  'color', 'fill', 'fill-rule', 'stroke', 'stroke-width',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
+  'clip-rule',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
   'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break', 'quotes',
@@ -925,6 +932,7 @@ export class ComputedStyle {
   queryContainerSizes: QueryContainerSizes | null = null;
   _parsed: Map<string, any> = new Map();
   _rulesUsed: Array<{ rule: StyleRule; declarations: Array<[string, string]>; pseudo: string | null }> = [];
+  _declaredProperties = new Set<string>();
   _source: 'normal' = 'normal';
   _startingValues: Map<string, string> = new Map();
   /** Derivado de un estilo inline blockificado (layout flex/grid). */
@@ -1457,6 +1465,7 @@ export class StyleEngine {
     }
     // 4b. Resolver el resto
     const selfCs = new ComputedStyle(el, computed, customProps);
+    selfCs._declaredProperties = new Set(decls.map(declaration => declaration.prop));
     selfCs.parentFontSize = parentFontSize;
     selfCs.parentWeight = parentWeight;
     selfCs.viewportRef = viewport;
@@ -1981,6 +1990,25 @@ export class StyleEngine {
         out.push({
           prop, value, important: false, origin: 'presentational',
           specificity: [0, 0, 0], order: -1000 + hintOrder++, inlineOrder: 0, layerIndex: null, pseudo: null,
+        });
+      }
+    }
+    // SVG presentation attributes participate in the cascade below author
+    // stylesheet declarations and inherited values, just like CSS presentational hints.
+    if (!startingStyleOnly && pseudo === null && el.namespace === 'svg') {
+      const svgProperties = [
+        'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+        'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
+        'clip-rule', 'paint-order', 'vector-effect', 'color-interpolation',
+        'font-family', 'font-size', 'font-style', 'font-weight', 'visibility',
+      ];
+      let hintOrder = 0;
+      for (const prop of svgProperties) {
+        const value = el.getAttribute(prop);
+        if (value === null) continue;
+        out.push({
+          prop, value, important: false, origin: 'presentational',
+          specificity: [0, 0, 0], order: -2000 + hintOrder++, inlineOrder: 0, layerIndex: null, pseudo: null,
         });
       }
     }

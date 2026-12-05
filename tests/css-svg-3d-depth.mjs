@@ -15,6 +15,11 @@ try {
     while (engine.document.body.firstChild) engine.document.body.removeChild(engine.document.body.firstChild);
     engine.document.documentElement.setAttribute('style', 'margin:0;background:#fff');
     engine.document.body.setAttribute('style', 'margin:0;background:#fff');
+    engine.styleSheets.push(window.__auroraParseCSS(`.svg-css-paint {
+      fill:#17a673; stroke:#f08c00; stroke-width:12px;
+      transform-box:fill-box; transform-origin:50% 50%;
+      transform:translateZ(35px) rotateX(20deg);
+    }`));
     const svg = engine.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 200 160');
     svg.style.cssText = 'position:fixed;left:20px;top:20px;width:200px;height:160px';
@@ -50,8 +55,7 @@ try {
     const ellipse = engine.document.createElementNS(svg.namespaceURI, 'ellipse');
     ellipse.setAttribute('cx', '80'); ellipse.setAttribute('cy', '70');
     ellipse.setAttribute('rx', '60'); ellipse.setAttribute('ry', '40');
-    ellipse.setAttribute('fill', '#17a673');
-    ellipse.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)';
+    ellipse.setAttribute('class', 'svg-css-paint');
     ellipseGroup.appendChild(ellipse); ellipseSvg.appendChild(ellipseGroup);
     engine.document.body.appendChild(ellipseSvg);
     const polygonSvg = engine.document.createElementNS(svg.namespaceURI, 'svg');
@@ -116,11 +120,12 @@ try {
       apiHit: engine.scriptRuntime.evalScript("document.elementFromPoint(460, 230)?.id === 'api-hit'"),
       outsideHit: engine.scriptRuntime.evalScript('document.elementFromPoint(-1, 230) === null'),
       apiStack: engine.scriptRuntime.evalScript("document.elementsFromPoint(460, 270).slice(0, 2).map(el => el.id).join(',')"),
+      cssPaintSupport: engine.scriptRuntime.evalScript("CSS.supports('fill','rebeccapurple') && CSS.supports('stroke-width','12px') && CSS.supports('stroke-linecap','round') && CSS.supports('fill-rule','evenodd')"),
     };
   });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
   await reference.goto('about:blank');
-  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div style="position:fixed;left:250px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:18px / 12px;background:#7cba00;transform-origin:50% 50%;transform:translateZ(-20px) rotateY(-8deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#6930c3;clip-path:path('M 0 40 C 0 0 40 0 60 20 A 30 20 0 0 1 120 40 L 120 80 L 0 80 L 0 0 Z');transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)"></div></div><div style="position:fixed;left:20px;top:420px;width:200px;height:160px;perspective:100px;perspective-origin:100px 100px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e83e8c;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
+  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:14px;top:24px;width:132px;height:92px;box-sizing:border-box;border:12px solid #f08c00;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div style="position:fixed;left:250px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:18px / 12px;background:#7cba00;transform-origin:50% 50%;transform:translateZ(-20px) rotateY(-8deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#6930c3;clip-path:path('M 0 40 C 0 0 40 0 60 20 A 30 20 0 0 1 120 40 L 120 80 L 0 80 L 0 0 Z');transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)"></div></div><div style="position:fixed;left:20px;top:420px;width:200px;height:160px;perspective:100px;perspective-origin:100px 100px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e83e8c;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
   const crossingPathReference = '<div style="position:absolute;left:25px;top:30px;width:115px;height:80px;background:#1b9aaa;clip-path:polygon(0 0,100% 50%,4.347826% 100%);transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)"></div>';
   const referenceWithCrossingPath = referenceMarkup.replace('</div></div><div id="api-hit"', `</div>${crossingPathReference}</div><div id="api-hit"`);
   await reference.evaluate(markup => {
@@ -164,6 +169,16 @@ try {
     }
     return count;
   };
+  const ellipseStrokeCount = image => {
+    let count = 0;
+    for (let y = Math.round(20 * scale); y < Math.round(180 * scale); y++) {
+      for (let x = Math.round(250 * scale); x < Math.round(450 * scale); x++) {
+        const offset = (y * image.width + x) * 4;
+        if (image.data[offset] > 170 && image.data[offset + 1] > 60 && image.data[offset + 2] < 70) count++;
+      }
+    }
+    return count;
+  };
   const crossingPinkCount = image => {
     let count = 0;
     for (let y = Math.round(420 * scale); y < Math.round(580 * scale); y++) {
@@ -189,6 +204,7 @@ try {
   const polygonCenter = { engine: pixel(engineImage, 83, 290), chromium: pixel(nativeImage, 83, 290) };
   const pathCenter = { engine: pixel(engineImage, 330, 290), chromium: pixel(nativeImage, 330, 290) };
   const roundedArea = { engine: roundedGreenCount(engineImage), chromium: roundedGreenCount(nativeImage) };
+  const ellipseStroke = { engine: ellipseStrokeCount(engineImage), chromium: ellipseStrokeCount(nativeImage) };
   const cameraCrossingArea = { engine: crossingPinkCount(engineImage), chromium: crossingPinkCount(nativeImage) };
   const crossingPathArea = { engine: crossingTealCount(engineImage), chromium: crossingTealCount(nativeImage) };
   const bounds = { engine: scan(engineImage), chromium: scan(nativeImage) };
@@ -196,6 +212,7 @@ try {
   const diffPercent = +(100 * diffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
   const boundsMatch = ['left', 'top', 'width', 'height'].every(key => Math.abs(bounds.engine[key] - bounds.chromium[key]) <= 5);
   const roundedAreaRatio = Math.min(roundedArea.engine, roundedArea.chromium) / Math.max(1, roundedArea.engine, roundedArea.chromium);
+  const ellipseStrokeRatio = Math.min(ellipseStroke.engine, ellipseStroke.chromium) / Math.max(1, ellipseStroke.engine, ellipseStroke.chromium);
   const cameraCrossingRatio = Math.min(cameraCrossingArea.engine, cameraCrossingArea.chromium) / Math.max(1, cameraCrossingArea.engine, cameraCrossingArea.chromium);
   const crossingPathRatio = Math.min(crossingPathArea.engine, crossingPathArea.chromium) / Math.max(1, crossingPathArea.engine, crossingPathArea.chromium);
   const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 0.3 &&
@@ -203,12 +220,13 @@ try {
     polygonCenter.engine[0] > 150 && polygonCenter.chromium[0] > 150 &&
     pathCenter.engine[0] > 80 && pathCenter.chromium[0] > 80 &&
     roundedArea.engine > 100 && roundedArea.chromium > 100 && roundedAreaRatio > 0.9 &&
+    ellipseStroke.engine > 100 && ellipseStroke.chromium > 100 && ellipseStrokeRatio > 0.9 &&
     cameraCrossingArea.engine > 100 && cameraCrossingArea.chromium > 100 && cameraCrossingRatio > 0.95 &&
     crossingPathArea.engine > 100 && crossingPathArea.chromium > 100 && crossingPathRatio > 0.9 &&
     result.apiHit === true && referenceHit === 'api-hit' && result.outsideHit === true &&
-    result.apiStack === 'stack-top,stack-bottom' && referenceStack === 'stack-top,stack-bottom';
+    result.apiStack === 'stack-top,stack-bottom' && referenceStack === 'stack-top,stack-bottom' && result.cssPaintSupport === true;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG nested preserve-3d rendering and CSSOM View point hit-testing`);
-  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, roundedArea, roundedAreaRatio, cameraCrossingArea, cameraCrossingRatio, crossingPathArea, crossingPathRatio, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, apiStack: result.apiStack, referenceStack, diffPercent }));
+  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, roundedArea, roundedAreaRatio, ellipseStroke, ellipseStrokeRatio, cameraCrossingArea, cameraCrossingRatio, crossingPathArea, crossingPathRatio, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, apiStack: result.apiStack, referenceStack, cssPaintSupport: result.cssPaintSupport, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

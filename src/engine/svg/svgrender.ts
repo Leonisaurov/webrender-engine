@@ -4,6 +4,7 @@
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { INITIAL_VALUES } from '../css/cascade';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
@@ -366,8 +367,7 @@ function hasSvgCssProperty(el: Element, ...properties: string[]): boolean {
   const style = el.getAttribute('style') ?? '';
   if (properties.some(property => new RegExp(`(?:^|;)\\s*${property}\\s*:`, 'i').test(style))) return true;
   const computed = el._computedStyle;
-  return computed?._rulesUsed?.some(({ declarations }: { declarations: Array<[string, string]> }) =>
-    declarations.some(([property]) => properties.includes(property.toLowerCase()))) ?? false;
+  return properties.some(property => computed?._declaredProperties?.has(property) ?? false);
 }
 
 function svgAttributeTransformMatrix(raw: string): Matrix4 {
@@ -543,6 +543,7 @@ interface SvgProjectedGeometry {
   points: Array<[number, number]>;
   close: boolean;
   subpaths?: Array<{ points: Array<[number, number]>; close: boolean }>;
+  strokeContours?: Array<Array<[number, number]>>;
 }
 
 function projectSvgPoints(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> | null {
@@ -671,10 +672,11 @@ function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: numbe
   return Math.max(16, Math.min(256, Math.ceil(Math.PI / Math.max(angle, 1e-4))));
 }
 
-function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry | null {
+function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: string | null = null): SvgProjectedGeometry | null {
   const tag = el.tagName;
   let points: Array<[number, number]>;
   let close = false;
+  let strokeSourceContours: Array<Array<[number, number]>> = [];
   if (tag === 'rect') {
     const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
     const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
@@ -714,6 +716,15 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry
       const angle = i * Math.PI * 2 / segments;
       return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
     });
+    if (hasStroke && strokeWidth > 0 && (!dashArray || dashArray.trim().toLowerCase() === 'none')) {
+      const half = strokeWidth / 2;
+      const radii = [[rx + half, ry + half], [Math.max(0, rx - half), Math.max(0, ry - half)]];
+      strokeSourceContours = radii.filter(([sx, sy]) => sx > 0 && sy > 0).map(([sx, sy]) =>
+        Array.from({ length: segments }, (_, i) => {
+          const angle = i * Math.PI * 2 / segments;
+          return [cx + Math.cos(angle) * sx, cy + Math.sin(angle) * sy] as [number, number];
+        }));
+    }
     close = true;
   } else if (tag === 'line') {
     points = [[num(el.getAttribute('x1')), num(el.getAttribute('y1'))],
@@ -734,7 +745,9 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry
     : tag === 'line'
       ? projectSvgSegmentClipped(matrix, points[0], points[1])
       : projectSvgPoints(matrix, points);
-  return projected ? { points: projected, close } : null;
+  const strokeContours = strokeSourceContours.map(contour => projectSvgClosedPolygon(matrix, contour))
+    .filter(contour => contour.length >= 3);
+  return projected ? { points: projected, close, strokeContours: strokeContours.length ? strokeContours : undefined } : null;
 }
 
 function svgProjectedBounds(points: Array<[number, number]>): { x: number; y: number; w: number; h: number } {
@@ -1129,31 +1142,16 @@ function copyUseInheritance(source: Element, use: Element, clone: Element) {
 }
 
 function getInheritedFill(el: Element): string | null {
-  let node: Element | null = el;
-  while (node) {
-    const f = node.getAttribute('fill');
-    if (f !== null) return f;
-    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
-  }
-  return null;
+  const fill = getInheritedAttr(el, 'fill');
+  return fill?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : fill;
 }
 function getInheritedStroke(el: Element): string | null {
-  let node: Element | null = el;
-  while (node) {
-    const s = node.getAttribute('stroke');
-    if (s !== null) return s;
-    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
-  }
-  return null;
+  const stroke = getInheritedAttr(el, 'stroke');
+  return stroke?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : stroke;
 }
 function getInheritedStrokeWidth(el: Element): number {
-  let node: Element | null = el;
-  while (node) {
-    const s = node.getAttribute('stroke-width');
-    if (s !== null) return parseFloat(s) || 1;
-    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
-  }
-  return 1;
+  const width = Number.parseFloat(getInheritedAttr(el, 'stroke-width') ?? '1');
+  return Number.isFinite(width) && width >= 0 ? width : 1;
 }
 
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
@@ -1172,11 +1170,13 @@ function getInheritedStyleAttr(el: Element, prop: string): string | null {
 function getInheritedAttr(el: Element, attr: string): string | null {
   let node: Element | null = el;
   while (node) {
+    if (node._computedStyle?._declaredProperties?.has(attr)) return node._computedStyle.get(attr);
     const v = node.getAttribute(attr);
     if (v !== null) return v;
     node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
   }
-  return null;
+  const computed = el._computedStyle?.get(attr);
+  return computed && computed !== INITIAL_VALUES[attr] ? computed : null;
 }
 
 function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
@@ -1221,7 +1221,13 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
     if (!applySvgMatrix2D(ctx, projected)) {
       if (tag === 'path') projectedPathMatrix = projected;
-      else projectedGeometry = projectSvgPrimitive(el, projected);
+      else {
+        const strokeWidth = getInheritedStrokeWidth(el);
+        const stroke = getInheritedStroke(el);
+        const dashArray = getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray');
+        projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
+          stroke !== null && stroke !== 'none', dashArray);
+      }
       if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
     }
   } else applySvgElementTransform(ctx, el);
@@ -1415,13 +1421,26 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     catch { ctx.fill(); }
   }
   if (stroke && stroke !== 'none') {
-    ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
-    ctx.lineWidth = strokeWidth;
-    const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? 'miter';
-    ctx.lineJoin = linejoin as CanvasLineJoin;
-    const linecap = getInheritedAttr(el, 'stroke-linecap') ?? 'butt';
-    ctx.lineCap = linecap as CanvasLineCap;
-    ctx.stroke();
+    const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
+    if (projectedGeometry?.strokeContours?.length) {
+      ctx.fillStyle = strokePaint;
+      ctx.beginPath();
+      for (const contour of projectedGeometry.strokeContours) {
+        ctx.moveTo(contour[0][0], contour[0][1]);
+        for (let i = 1; i < contour.length; i++) ctx.lineTo(contour[i][0], contour[i][1]);
+        ctx.closePath();
+      }
+      try { ctx.fill('evenodd'); } catch { ctx.fill(); }
+    } else {
+      ctx.strokeStyle = strokePaint;
+      ctx.lineWidth = strokeWidth;
+      const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? 'miter';
+      ctx.lineJoin = linejoin as CanvasLineJoin;
+      ctx.miterLimit = Math.max(1, Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4);
+      const linecap = getInheritedAttr(el, 'stroke-linecap') ?? 'butt';
+      ctx.lineCap = linecap as CanvasLineCap;
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }

@@ -32,8 +32,7 @@ function attributeOrStyle(el: Element, name: string): string | null {
   const declaration = el.getAttribute('style');
   const inline = declaration?.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i'));
   const computed = el._computedStyle?.get?.(name);
-  const hasRule = el._computedStyle?._rulesUsed?.some(({ declarations: entries }: { declarations: Array<[string, string]> }) =>
-    entries.some(([property]) => property.toLowerCase() === name));
+  const hasRule = el._computedStyle?._declaredProperties?.has(name) ?? false;
   if ((inline || hasRule) && typeof computed === 'string' && computed !== '') return computed;
   const attr = el.getAttribute(name);
   if (attr !== null) return attr;
