@@ -208,12 +208,11 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
   if (isSvgGeometryHidden(clipPath)) return applyEmptyClip();
   const shapes = clipPath.children.filter(child => !isSvgGeometryHidden(child));
   if (shapes.length === 0) return applyEmptyClip();
-  if (shapes.length !== 1) return false;
+  if (typeof Path2D === 'undefined') return false;
 
   const objectBoundingBox = (clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox';
   const bounds = objectBoundingBox ? svgGeometryBounds(element) : null;
   if (objectBoundingBox && (!bounds || bounds.width <= 0 || bounds.height <= 0)) return false;
-  const child = shapes[0];
   const viewport = (() => {
     let node: Element | null = element;
     while (node && !(node.namespace === 'svg' && node.tagName === 'svg')) node = node.parentElement;
@@ -222,8 +221,8 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
   const viewBox = viewport?.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
   const userWidth = viewBox?.length === 4 && viewBox[2] > 0 ? viewBox[2] : num(viewport?.getAttribute('width'), 300);
   const userHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(viewport?.getAttribute('height'), 150);
-  const coord = (name: string, basis: number, fallback = 0): number => {
-    const rawValue = child.getAttribute(name);
+  const coord = (element: Element, name: string, basis: number, fallback = 0): number => {
+    const rawValue = element.getAttribute(name);
     if (rawValue === null) return fallback;
     const value = rawValue.trim();
     const parsed = Number.parseFloat(value);
@@ -236,61 +235,99 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
     ctx.scale(bounds.width, bounds.height);
   }
   applyTransform(ctx, clipPath.getAttribute('transform'));
-  applySvgElementTransform(ctx, child);
-  ctx.beginPath();
-  let traced = true;
-  switch (child.tagName) {
-    case 'rect': {
-      const x = coord('x', userWidth), y = coord('y', userHeight);
-      const width = coord('width', userWidth), height = coord('height', userHeight);
-      if (width < 0 || height < 0) { traced = false; break; }
-      const rx = Math.min(width / 2, Math.max(0, coord('rx', userWidth, coord('ry', userHeight))));
-      const ry = Math.min(height / 2, Math.max(0, coord('ry', userHeight, coord('rx', userWidth))));
-      if (rx > 0 && ry > 0) {
-        ctx.moveTo(x + rx, y); ctx.lineTo(x + width - rx, y); ctx.quadraticCurveTo(x + width, y, x + width, y + ry);
-        ctx.lineTo(x + width, y + height - ry); ctx.quadraticCurveTo(x + width, y + height, x + width - rx, y + height);
-        ctx.lineTo(x + rx, y + height); ctx.quadraticCurveTo(x, y + height, x, y + height - ry);
-        ctx.lineTo(x, y + ry); ctx.quadraticCurveTo(x, y, x + rx, y); ctx.closePath();
-      } else ctx.rect(x, y, width, height);
-      break;
+  const combined = new Path2D();
+  const rules: string[] = [];
+  let traced = false;
+  const visit = (node: Element, useStack = new Set<string>()) => {
+    if (isSvgGeometryHidden(node)) return;
+    const before = ctx.getTransform();
+    applySvgElementTransform(ctx, node);
+    if (node.tagName === 'g') {
+      for (const child of node.children) visit(child, useStack);
+      ctx.setTransform(before);
+      return;
     }
-    case 'circle': {
-      const cx = coord('cx', userWidth), cy = coord('cy', userHeight);
-      const radius = coord('r', Math.hypot(userWidth, userHeight) / Math.SQRT2);
-      if (radius < 0) traced = false;
-      else ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      break;
-    }
-    case 'ellipse': {
-      const rx = coord('rx', userWidth), ry = coord('ry', userHeight);
-      if (rx < 0 || ry < 0) traced = false;
-      else ctx.ellipse(coord('cx', userWidth), coord('cy', userHeight), rx, ry, 0, 0, Math.PI * 2);
-      break;
-    }
-    case 'polygon': case 'polyline': {
-      const values = (child.getAttribute('points') ?? '').trim().split(/[\s,]+/).filter(Boolean);
-      if (values.length < 4 || values.length % 2 !== 0) { traced = false; break; }
-      for (let index = 0; index < values.length; index += 2) {
-        const convert = (value: string, basis: number) => {
-          const parsed = Number.parseFloat(value);
-          return Number.isFinite(parsed) ? value.endsWith('%')
-            ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed : NaN;
-        };
-        const x = convert(values[index], userWidth), y = convert(values[index + 1], userHeight);
-        if (!Number.isFinite(x + y)) { traced = false; break; }
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    if (node.tagName === 'use') {
+      const href = node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? '';
+      let ref = '';
+      if (href.startsWith('#')) {
+        try { ref = decodeURIComponent(href.slice(1)); }
+        catch { ref = href.slice(1); }
       }
-      if (traced && child.tagName === 'polygon') ctx.closePath();
-      break;
+      const source = ref && !useStack.has(ref) ? findSvgId(svgRoot, ref) : null;
+      if (source) {
+        ctx.translate(num(node.getAttribute('x')), num(node.getAttribute('y')));
+        const nextStack = new Set(useStack); nextStack.add(ref);
+        visit(source, nextStack);
+      }
+      ctx.setTransform(before);
+      return;
     }
-    case 'path': traced = traceSvgPathData(ctx, child.getAttribute('d') ?? ''); break;
-    default: traced = false;
-  }
+    const path = new Path2D();
+    let valid = true;
+    switch (node.tagName) {
+      case 'rect': {
+        const x = coord(node, 'x', userWidth), y = coord(node, 'y', userHeight);
+        const width = coord(node, 'width', userWidth), height = coord(node, 'height', userHeight);
+        if (width < 0 || height < 0) { valid = false; break; }
+        const rx = Math.min(width / 2, Math.max(0, coord(node, 'rx', userWidth, coord(node, 'ry', userHeight))));
+        const ry = Math.min(height / 2, Math.max(0, coord(node, 'ry', userHeight, coord(node, 'rx', userWidth))));
+        if (rx > 0 && ry > 0) {
+          path.moveTo(x + rx, y); path.lineTo(x + width - rx, y); path.quadraticCurveTo(x + width, y, x + width, y + ry);
+          path.lineTo(x + width, y + height - ry); path.quadraticCurveTo(x + width, y + height, x + width - rx, y + height);
+          path.lineTo(x + rx, y + height); path.quadraticCurveTo(x, y + height, x, y + height - ry);
+          path.lineTo(x, y + ry); path.quadraticCurveTo(x, y, x + rx, y); path.closePath();
+        } else path.rect(x, y, width, height);
+        break;
+      }
+      case 'circle': {
+        const radius = coord(node, 'r', Math.hypot(userWidth, userHeight) / Math.SQRT2);
+        if (radius < 0) valid = false;
+        else path.arc(coord(node, 'cx', userWidth), coord(node, 'cy', userHeight), radius, 0, Math.PI * 2);
+        break;
+      }
+      case 'ellipse': {
+        const rx = coord(node, 'rx', userWidth), ry = coord(node, 'ry', userHeight);
+        if (rx < 0 || ry < 0) valid = false;
+        else path.ellipse(coord(node, 'cx', userWidth), coord(node, 'cy', userHeight), rx, ry, 0, 0, Math.PI * 2);
+        break;
+      }
+      case 'polygon': case 'polyline': {
+        const values = (node.getAttribute('points') ?? '').trim().split(/[\s,]+/).filter(Boolean);
+        if (values.length < 4 || values.length % 2 !== 0) { valid = false; break; }
+        for (let index = 0; index < values.length; index += 2) {
+          const convert = (value: string, basis: number) => {
+            const parsed = Number.parseFloat(value);
+            return Number.isFinite(parsed) ? value.endsWith('%')
+              ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed : NaN;
+          };
+          const x = convert(values[index], userWidth), y = convert(values[index + 1], userHeight);
+          if (!Number.isFinite(x + y)) { valid = false; break; }
+          if (index === 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        if (valid && node.tagName === 'polygon') path.closePath();
+        break;
+      }
+      case 'path': {
+        try { const parsed = new Path2D(node.getAttribute('d') ?? ''); combined.addPath(parsed, ctx.getTransform()); }
+        catch { valid = false; }
+        break;
+      }
+      default: valid = false;
+    }
+    if (valid) {
+      if (node.tagName !== 'path') combined.addPath(path, ctx.getTransform());
+      rules.push((getInheritedAttr(node, 'clip-rule') ?? getInheritedStyleAttr(node, 'clip-rule') ?? 'nonzero').toLowerCase());
+      traced = true;
+    }
+    ctx.setTransform(before);
+  };
+  for (const shape of shapes) visit(shape);
+  ctx.setTransform(original);
   if (traced) {
-    const rule = (getInheritedAttr(child, 'clip-rule') ?? getInheritedStyleAttr(child, 'clip-rule') ?? 'nonzero').toLowerCase();
-    try { ctx.clip(rule === 'evenodd' ? 'evenodd' : 'nonzero'); }
-    catch { ctx.clip(); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    try { ctx.clip(combined, rules.length && rules.every(rule => rule === 'evenodd') ? 'evenodd' : 'nonzero'); }
+    catch { ctx.clip(combined); }
   }
   ctx.setTransform(original);
   return traced;

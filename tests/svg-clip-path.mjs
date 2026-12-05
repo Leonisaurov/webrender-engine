@@ -75,7 +75,10 @@ try {
     const inlineClipRect = d.createElementNS(inlineSvg.namespaceURI, 'rect');
     inlineClipRect.setAttribute('x', '0'); inlineClipRect.setAttribute('y', '0');
     inlineClipRect.setAttribute('width', '50'); inlineClipRect.setAttribute('height', '50');
-    inlineClip.appendChild(inlineClipRect); inlineDefs.appendChild(inlineClip);
+    const inlineClipRightRect = d.createElementNS(inlineSvg.namespaceURI, 'rect');
+    inlineClipRightRect.setAttribute('x', '75'); inlineClipRightRect.setAttribute('y', '0');
+    inlineClipRightRect.setAttribute('width', '25'); inlineClipRightRect.setAttribute('height', '50');
+    inlineClip.append(inlineClipRect, inlineClipRightRect); inlineDefs.appendChild(inlineClip);
     const inlineGroup = d.createElementNS(inlineSvg.namespaceURI, 'g');
     inlineGroup.setAttribute('style', 'clip-path:url(#clip-svg-child-half)');
     const inlineRect = d.createElementNS(inlineSvg.namespaceURI, 'rect');
@@ -110,7 +113,7 @@ try {
       pixel(560, 150), pixel(630, 150), pixel(710, 150),
       pixel(860, 150), pixel(930, 150),
     ];
-    const inlineSvgClipSamples = [pixel(110, 260), pixel(180, 260), pixel(260, 260), pixel(330, 260)];
+    const inlineSvgClipSamples = [pixel(110, 260), pixel(160, 260), pixel(180, 260), pixel(260, 260), pixel(330, 260)];
     const hits = [
       hit(110, 150) === targets[0], hit(180, 150) === underlays[0],
       hit(260, 150) === targets[1], hit(290, 165) === underlays[1],
@@ -131,7 +134,8 @@ try {
     actual.samples[7][0] > 90 && actual.samples[7][2] > 90 && dark(actual.samples[8]) && dark(actual.samples[9]) &&
     actual.samples[10][0] > 240 && actual.samples[10][1] > 240 && dark(actual.samples[11]) &&
     actual.inlineSvgClipSamples[0][0] > 240 && actual.inlineSvgClipSamples[0][2] > 240 && dark(actual.inlineSvgClipSamples[1]) &&
-    actual.inlineSvgClipSamples[2][1] > 150 && dark(actual.inlineSvgClipSamples[3]) &&
+    actual.inlineSvgClipSamples[2][0] > 240 && actual.inlineSvgClipSamples[2][2] > 240 &&
+    actual.inlineSvgClipSamples[3][1] > 150 && dark(actual.inlineSvgClipSamples[4]) &&
     actual.hits.every(Boolean);
   console.log(`${ok ? 'PASS' : 'FAIL'} SVG clip-path supports percentage units, clip-rule, transforms, hidden geometry and CSS clipping on inline SVG groups`);
   if (!ok) {
