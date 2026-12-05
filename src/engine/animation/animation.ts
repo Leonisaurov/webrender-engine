@@ -464,7 +464,8 @@ export class AnimationEngine {
     if (prop === 'transform') {
       if (/\b(?:matrix3d|translate3d|translatez|scale3d|scalez|rotate3d|rotatex|rotatey|perspective)\s*\(/i.test(from + ' ' + to)) {
         const box = (el as any)._primaryBox;
-        const width = box?.width ?? 0, height = box?.height ?? 0;
+        const reference = box?.transformReferenceBox?.();
+        const width = reference?.width ?? box?.width ?? 0, height = reference?.height ?? box?.height ?? 0;
         const style = el._computedStyle;
         const viewport = engine.viewport ?? { width: 1280, height: 800 };
         const context: ResolveContext = {
@@ -487,12 +488,32 @@ export class AnimationEngine {
         const compatible = interpolateTransformMatrix4(from, to, t, width, height, resolveTransformLength);
         return `matrix3d(${(compatible ?? interpolateMatrix4(m1, m2, t)).map(round).join(', ')})`;
       }
-      const resolveTransformLength = (raw: string) => {
-        const node = parseLengthValue(raw);
-        return node?.type === 'length' ? this.resolveLen(node, el, 'transform') : null;
+      const box = (el as any)._primaryBox;
+      const reference = box?.transformReferenceBox?.();
+      const width = reference?.width ?? box?.width ?? 0, height = reference?.height ?? box?.height ?? 0;
+      const style = el._computedStyle;
+      const viewport = engine.viewport ?? { width: 1280, height: 800 };
+      const context: ResolveContext = {
+        fontSize: style?.fontSizePx ?? 16,
+        rootFontSize: engine.rootFontSize ?? 16,
+        viewportW: viewport.width, viewportH: viewport.height,
+        containerW: width, containerH: height,
+        queryContainerW: style?.queryContainerSizes?.width,
+        queryContainerH: style?.queryContainerSizes?.height,
+        queryContainerI: style?.queryContainerSizes?.inline,
+        queryContainerB: style?.queryContainerSizes?.block,
       };
-      const m1 = parseTransform(from, 0, 0, resolveTransformLength) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-      const m2 = parseTransform(to, 0, 0, resolveTransformLength) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      const resolveTransformLength = (raw: string, axis: 'x' | 'y' | 'z' = 'x') => {
+        const node = parseLengthValue(raw);
+        if (node?.type === 'length') return this.resolveLen(node, el, 'transform');
+        if (node?.type === 'calc') return resolveLength(node, context, axis === 'y' ? 'y' : 'x');
+        return null;
+      };
+      const compatible = interpolateTransformMatrix4(from, to, t, width, height, resolveTransformLength);
+      if (compatible) return `matrix(${round(compatible[0])}, ${round(compatible[1])}, ${round(compatible[4])}, ${round(compatible[5])}, ${round(compatible[12])}, ${round(compatible[13])})`;
+      const resolveLength2D = (raw: string) => resolveTransformLength(raw, 'x');
+      const m1 = parseTransform(from, width, height, resolveLength2D) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      const m2 = parseTransform(to, width, height, resolveLength2D) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
       const m = interpolateMatrix(m1, m2, t);
       return `matrix(${round(m.a)}, ${round(m.b)}, ${round(m.c)}, ${round(m.d)}, ${round(m.e)}, ${round(m.f)})`;
     }

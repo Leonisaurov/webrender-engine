@@ -247,6 +247,15 @@ try {
     const transformInterpolation = engine.animationEngine.interpolate('transform',
       'rotateY(0deg) translateZ(0px)', 'rotateY(90deg) translateZ(100px)', 0.5,
       engine.document.createElement('div'));
+    const transform2DInterpolation = engine.animationEngine.interpolate('transform',
+      'rotate(0deg) translateX(0px)', 'rotate(90deg) translateX(100px)', 0.5,
+      engine.document.createElement('div'));
+    const transformIncompatible3D = engine.animationEngine.interpolate('transform',
+      'rotateY(0deg) translateZ(0px)', 'rotateY(90deg) translateZ(100px) scale3d(2, 1, 1)', 0.5,
+      engine.document.createElement('div'));
+    const transformIncompatiblePair3D = engine.animationEngine.interpolate('transform',
+      'rotateY(0deg) translateZ(0px)', 'rotateY(90deg) scaleZ(2)', 0.5,
+      engine.document.createElement('div'));
     const geometryRaw = engine.scriptRuntime.evalScript(`JSON.stringify(['engine-parent-perspective-child','engine-parent-perspective-z-child','engine-static-perspective-child','engine-static-perspective-fixed','engine-transform-box-content'].map(id => { const rect = document.getElementById(id).getBoundingClientRect(); return [rect.left, rect.top, rect.width, rect.height]; }))`);
     const apiRects = geometryRaw ? JSON.parse(geometryRaw) : null;
     const markup = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:900px;height:700px;overflow:hidden;background:rgb(${backgroundPixel[0]},${backgroundPixel[1]},${backgroundPixel[2]})}*{box-sizing:border-box}</style>` +
@@ -264,7 +273,7 @@ try {
       preserveClickTarget: preserveHit?.element?.id ?? null,
       nestedClickTarget: nestedHit?.element?.id ?? null,
       opacityClickTarget: opacityHit?.element?.id ?? null,
-      transformInterpolation, apiRects,
+      transformInterpolation, transform2DInterpolation, transformIncompatible3D, transformIncompatiblePair3D, apiRects,
       clickableRect: { left: r.left, top: r.top, width: r.width, height: r.height }, backfacePixel,
       regions: [
         { name: 'rotate-y', x: 25, y: 30, w: 150, h: 115, color: 'red' },
@@ -302,6 +311,48 @@ try {
     const animation = element.animate([
       { transform: 'rotateY(0deg) translateZ(0px)' },
       { transform: 'rotateY(90deg) translateZ(100px)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause();
+    animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel();
+    element.remove();
+    return value;
+  });
+  result.nativeTransform2DInterpolation = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'rotate(0deg) translateX(0px)' },
+      { transform: 'rotate(90deg) translateX(100px)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause();
+    animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel();
+    element.remove();
+    return value;
+  });
+  result.nativeTransformIncompatible3D = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'rotateY(0deg) translateZ(0px)' },
+      { transform: 'rotateY(90deg) translateZ(100px) scale3d(2, 1, 1)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause();
+    animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel();
+    element.remove();
+    return value;
+  });
+  result.nativeTransformIncompatiblePair3D = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'rotateY(0deg) translateZ(0px)' },
+      { transform: 'rotateY(90deg) scaleZ(2)' },
     ], { duration: 1000, easing: 'linear', fill: 'both' });
     animation.pause();
     animation.currentTime = 500;
@@ -390,6 +441,23 @@ try {
     ? Math.max(...engineInterpolationValues.map((value, index) => Math.abs(value - nativeInterpolationValues[index])))
     : Infinity;
   const interpolationPass = interpolationDelta < 0.002;
+  const matrix2DValues = value => value?.match(/matrix\(([^)]+)\)/)?.[1].split(',').map(Number) ?? null;
+  const engine2DInterpolationValues = matrix2DValues(result.transform2DInterpolation);
+  const native2DInterpolationValues = matrix2DValues(result.nativeTransform2DInterpolation);
+  const interpolation2DDelta = engine2DInterpolationValues && native2DInterpolationValues
+    ? Math.max(...engine2DInterpolationValues.map((value, index) => Math.abs(value - native2DInterpolationValues[index])))
+    : Infinity;
+  const interpolation2DPass = interpolation2DDelta < 0.002;
+  const incompatible3DEngineValues = matrixValues(result.transformIncompatible3D);
+  const incompatible3DNativeValues = matrixValues(result.nativeTransformIncompatible3D);
+  const incompatible3DDelta = incompatible3DEngineValues && incompatible3DNativeValues
+    ? Math.max(...incompatible3DEngineValues.map((value, index) => Math.abs(value - incompatible3DNativeValues[index])))
+    : Infinity;
+  const incompatiblePair3DEngineValues = matrixValues(result.transformIncompatiblePair3D);
+  const incompatiblePair3DNativeValues = matrixValues(result.nativeTransformIncompatiblePair3D);
+  const incompatiblePair3DDelta = incompatiblePair3DEngineValues && incompatiblePair3DNativeValues
+    ? Math.max(...incompatiblePair3DEngineValues.map((value, index) => Math.abs(value - incompatiblePair3DNativeValues[index])))
+    : Infinity;
   const apiRectDeltas = result.apiRects && result.nativeApiRects
     ? result.apiRects.map((rect, i) => Math.max(...rect.map((value, j) => Math.abs(value - result.nativeApiRects[i][j]))))
     : [];
@@ -408,9 +476,9 @@ try {
   const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
   const staticPerspectiveHitPass = result.staticPerspectiveClickTarget === 'engine-static-perspective-child';
   const staticPerspectiveFixedHitPass = result.staticPerspectiveFixedClickTarget === 'engine-static-perspective-fixed';
-  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass && geometryPass;
+  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass && interpolation2DPass && incompatible3DDelta < 0.002 && incompatiblePair3DDelta < 0.002 && geometryPass;
   console.log(`${pass ? 'PASS' : 'FAIL'} 3D transforms: projection, perspective-origin, geometry APIs, animation, CSS.supports and hit testing`);
-  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta, apiRects: result.apiRects, nativeApiRects: result.nativeApiRects, apiRectDeltas }));
+  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta, transform2DInterpolation: result.transform2DInterpolation, nativeTransform2DInterpolation: result.nativeTransform2DInterpolation, interpolation2DDelta, transformIncompatible3D: result.transformIncompatible3D, nativeTransformIncompatible3D: result.nativeTransformIncompatible3D, incompatible3DDelta, transformIncompatiblePair3D: result.transformIncompatiblePair3D, nativeTransformIncompatiblePair3D: result.nativeTransformIncompatiblePair3D, incompatiblePair3DDelta, apiRects: result.apiRects, nativeApiRects: result.nativeApiRects, apiRectDeltas }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
