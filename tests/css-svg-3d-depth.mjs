@@ -20,14 +20,17 @@ try {
     svg.style.cssText = 'position:fixed;left:20px;top:20px;width:200px;height:160px';
     const group = engine.document.createElementNS(svg.namespaceURI, 'g');
     group.style.cssText = 'perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d';
+    const nested = engine.document.createElementNS(svg.namespaceURI, 'g');
+    nested.style.cssText = 'transform-style:preserve-3d;transform:translateZ(12px)';
     for (const [color, z] of [['#345bdb', 60], ['#f7b731', -60]]) {
       const rect = engine.document.createElementNS(svg.namespaceURI, 'rect');
       rect.setAttribute('x', '20'); rect.setAttribute('y', '30');
       rect.setAttribute('width', '120'); rect.setAttribute('height', '80');
       rect.setAttribute('fill', color);
       rect.style.setProperty('transform', `translateZ(${z}px)`);
-      group.appendChild(rect);
+      nested.appendChild(rect);
     }
+    group.appendChild(nested);
     svg.appendChild(group);
     engine.document.body.appendChild(svg);
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
@@ -35,7 +38,7 @@ try {
   });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
   await reference.goto('about:blank');
-  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform:translateZ(60px)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div>`;
+  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform:translateZ(60px)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div></div>`;
   await reference.evaluate(markup => {
     document.open();
     document.write(markup);
@@ -62,7 +65,7 @@ try {
   const diffPercent = +(100 * diffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
   const boundsMatch = ['left', 'top', 'width', 'height'].every(key => Math.abs(bounds.engine[key] - bounds.chromium[key]) <= 3);
   const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 2;
-  console.log(`${pass ? 'PASS' : 'FAIL'} SVG preserve-3d depth order and perspective projection`);
+  console.log(`${pass ? 'PASS' : 'FAIL'} SVG nested preserve-3d depth order and perspective projection`);
   console.log(JSON.stringify({ dpr: deviceScaleFactor, center, bounds, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {

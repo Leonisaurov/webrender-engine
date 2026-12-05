@@ -740,11 +740,12 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   ctx.restore();
 }
 
-function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>) {
+function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null) {
   const children = el.childNodes.filter(child => child.nodeType === ELEMENT_NODE) as Element[];
   const preserve3D = hasPreserved3DContext({ style: el._computedStyle, opacity });
   const perspective = svgPerspectiveMatrix(el);
-  const childProjection = perspective ?? (preserve3D ? IDENTITY4 : null);
+  let childProjection = perspective ?? (preserve3D ? IDENTITY4 : null);
+  if (inheritedProjection) childProjection = matrix4Multiply(inheritedProjection, childProjection ?? IDENTITY4);
   // SVG graphics children share the parent's 3D rendering context. CSS paints
   // farther planes first, then nearer planes; DOM order breaks equal-depth ties.
   if (preserve3D) {
@@ -852,10 +853,17 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const opacity = parentOpacity * (opacityAttr !== null ? parseFloat(opacityAttr) || 1 : 1);
   const styleOpacity = getInheritedStyleAttr(el, 'opacity');
   const finalOpacity = opacity * (styleOpacity ? parseFloat(styleOpacity) || 1 : 1);
+  const extends3DContext = tag === 'g' && parentProjection !== null && hasPreserved3DContext({ style: el._computedStyle, opacity: finalOpacity });
+  const childProjection = extends3DContext
+    ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
+    : null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
-  if (parentProjection) {
+  if (extends3DContext) {
+    // Keep nested preserve-3d groups in the shared projection; their local
+    // transform is composed into the matrix passed to descendant graphics.
+  } else if (parentProjection) {
     const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
     if (!applySvgMatrix2D(ctx, projected)) applySvgElementTransform(ctx, el);
   } else applySvgElementTransform(ctx, el);
@@ -888,7 +896,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       return;
     }
     case 'g': {
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, childProjection);
       ctx.restore();
       return;
     }
