@@ -14,6 +14,7 @@ import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNa
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
+import { hasPreserved3DContext } from '../css/preserve-3d';
 
 const CSS_BLEND_OPERATIONS = new Set([
   'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
@@ -607,18 +608,7 @@ export class PaintEngine {
   }
 
   private canPropagatePreserve3D(box: Box): boolean {
-    const style = box.style;
-    return box.opacity >= 1 &&
-      (style.get('filter') || 'none') === 'none' &&
-      (style.get('backdrop-filter') || style.get('-webkit-backdrop-filter') || 'none') === 'none' &&
-      (style.get('clip-path') || 'none') === 'none' &&
-      (style.get('mask-image') || style.get('-webkit-mask-image') || 'none') === 'none' &&
-      (style.get('mix-blend-mode') || 'normal') === 'normal' &&
-      (style.get('isolation') || 'auto') !== 'isolate' &&
-      (style.get('mask-border-source') || 'none') === 'none' &&
-      (style.get('clip') || 'auto') === 'auto' &&
-      style.get('content-visibility') !== 'hidden' &&
-      style.overflowX === 'visible' && style.overflowY === 'visible' && !style.hasContainment('paint') && !box.scroll;
+    return hasPreserved3DContext(box);
   }
 
   private perspectiveForBox(box: Box): Matrix4 | null {

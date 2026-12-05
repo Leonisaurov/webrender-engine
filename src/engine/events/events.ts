@@ -5,6 +5,7 @@
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
+import { hasPreserved3DContext } from '../css/preserve-3d';
 
 export class EngineEvent {
   type: string;
@@ -246,15 +247,35 @@ function perspectiveForBox(box: any): Matrix4 | null {
   return matrix4Multiply(matrix4Translation(ox, oy, 0), matrix4Multiply(matrix, matrix4Translation(-ox, -oy, 0)));
 }
 
-function boxTransformMatrix(box: any, parentPerspective: Matrix4 | null): Matrix4 | null {
+const FLATTEN_3D: Matrix4 = (() => {
+  const matrix = [...IDENTITY4] as Matrix4;
+  matrix[10] = 0;
+  return matrix;
+})();
+
+function boxTransformMatrix(box: any, parentPerspective: Matrix4 | null, flattenAtParent = false): Matrix4 | null {
   const local = box.transform3D as Matrix4 | null;
-  if (!local) return null;
-  const origin = transformOrigin(box);
-  const around = matrix4Multiply(
-    matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
-    matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
-  );
-  return parentPerspective ? matrix4Multiply(parentPerspective, around) : around;
+  if (!local && !parentPerspective && !flattenAtParent) return null;
+  let around = [...IDENTITY4] as Matrix4;
+  if (local) {
+    const origin = transformOrigin(box);
+    around = matrix4Multiply(
+      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+      matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+    );
+  }
+  let result = parentPerspective ? matrix4Multiply(parentPerspective, around) : around;
+  if (flattenAtParent) result = matrix4Multiply(FLATTEN_3D, result);
+  return result;
+}
+
+function transformHomogeneousPoint(matrix: Matrix4, point: { x: number; y: number; z: number; w: number }) {
+  return {
+    x: matrix[0] * point.x + matrix[4] * point.y + matrix[8] * point.z + matrix[12] * point.w,
+    y: matrix[1] * point.x + matrix[5] * point.y + matrix[9] * point.z + matrix[13] * point.w,
+    z: matrix[2] * point.x + matrix[6] * point.y + matrix[10] * point.z + matrix[14] * point.w,
+    w: matrix[3] * point.x + matrix[7] * point.y + matrix[11] * point.z + matrix[15] * point.w,
+  };
 }
 
 function inverseProjectedPoint(matrix: Matrix4, x: number, y: number): { x: number; y: number } | null {
@@ -280,20 +301,7 @@ function projectedDepth(matrix: Matrix4, x: number, y: number): number {
 }
 
 function preserves3D(box: any): boolean {
-  const style = box.style;
-  if (!style || style.get('transform-style') !== 'preserve-3d') return false;
-  return (box.opacity ?? style.opacity ?? 1) >= 1 &&
-    (style.get('filter') || 'none') === 'none' &&
-    (style.get('backdrop-filter') || style.get('-webkit-backdrop-filter') || 'none') === 'none' &&
-    (style.get('clip-path') || 'none') === 'none' &&
-    (style.get('mask-image') || style.get('-webkit-mask-image') || 'none') === 'none' &&
-    (style.get('mask-border-source') || 'none') === 'none' &&
-    (style.get('mix-blend-mode') || 'normal') === 'normal' &&
-    (style.get('isolation') || 'auto') !== 'isolate' &&
-    (style.get('clip') || 'auto') === 'auto' &&
-    style.get('content-visibility') !== 'hidden' &&
-    style.overflowX === 'visible' && style.overflowY === 'visible' &&
-    !style.hasContainment('paint') && !box.scroll;
+  return hasPreserved3DContext(box);
 }
 
 function establishesFixedContainingBlock(box: any): boolean {
@@ -336,7 +344,7 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
 function hitWalk(
   box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx,
   fixedContext = false, ancestorTransforms: Matrix4[] = [], parentPerspective: Matrix4 | null = null,
-  fixedToViewport = false,
+  fixedToViewport = false, flattenAtParent = false,
 ): HitResult | null {
   // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
   // con visibility visible SÍ, pero este motor no los separa aún)
@@ -365,41 +373,37 @@ function hitWalk(
     px = docX + offX; py = docY + offY;
   }
 
-  // Undo ancestor transforms from outermost to innermost so hit testing uses
-  // the same untransformed coordinate plane as the layout boxes.
-  for (const matrix of ancestorTransforms) {
-    const point = inverseProjectedPoint(matrix, px, py);
-    if (!point) return null;
-    // A projective transform maps points behind the camera back onto the
-    // viewport as well. Those points remain in the inverse homography, but
-    // CSS clips the rendered surface at the camera plane and they cannot hit.
-    const cameraW = matrix[3] * point.x + matrix[7] * point.y + matrix[15];
-    if (!Number.isFinite(cameraW) || cameraW <= 1e-8) return null;
-    px = point.x; py = point.y;
+  const ownTransform = boxTransformMatrix(box, parentPerspective, flattenAtParent);
+  const childTransforms = ownTransform ? [...ancestorTransforms, ownTransform] : ancestorTransforms;
+  let worldHitTransform: Matrix4 | null = null;
+  for (const matrix of childTransforms) {
+    worldHitTransform = worldHitTransform
+      ? matrix4Multiply(worldHitTransform, matrix)
+      : matrix;
   }
-  const ownTransform = boxTransformMatrix(box, parentPerspective);
-  if (ownTransform) {
-    const point = inverseProjectedPoint(ownTransform, px, py);
+  if (worldHitTransform) {
+    // Invert the complete planar mapping in one step. In preserve-3d chains,
+    // an intermediate ancestor can carry nonzero Z into the next transform;
+    // inverting each ancestor as a separate 2D homography incorrectly drops
+    // that depth. Flattening boundaries are already part of the composed map.
+    const point = inverseProjectedPoint(worldHitTransform, px, py);
     if (!point) return null;
-    const cameraW = ownTransform[3] * point.x + ownTransform[7] * point.y + ownTransform[15];
-    if (!Number.isFinite(cameraW) || cameraW <= 1e-8) return null;
+    let cameraPoint = { x: point.x, y: point.y, z: 0, w: 1 };
+    for (const matrix of childTransforms) {
+      cameraPoint = transformHomogeneousPoint(matrix, cameraPoint);
+      // The inverse projective map also contains the back half of the plane;
+      // CSS clips it at every camera plane in the transform chain.
+      if (!Number.isFinite(cameraPoint.x + cameraPoint.y + cameraPoint.z + cameraPoint.w) || cameraPoint.w <= 1e-8) return null;
+    }
     if (box.style?.get('backface-visibility') === 'hidden') {
-      const origin = transformOrigin(box);
-      const projected = [
+      const screen = [
         [box.x, box.y], [box.x + box.width, box.y],
         [box.x + box.width, box.y + box.height], [box.x, box.y + box.height],
       ].map(([x, y]) => {
-        const ax = x - box.x - origin.x, ay = y - box.y - origin.y;
-        const { x: ox, y: oy, z: oz } = origin;
-        const px0 = box.x + ox + ax, py0 = box.y + oy + ay;
-        return { x: px0, y: py0 };
-      });
-      const screen = projected.map(({ x, y }) => {
-        const p = ownTransform;
-        const w = p[3] * x + p[7] * y + p[15];
-        return Math.abs(w) < 1e-8 ? null : {
-          x: (p[0] * x + p[4] * y + p[12]) / w,
-          y: (p[1] * x + p[5] * y + p[13]) / w,
+        const projected = transformHomogeneousPoint(worldHitTransform!, { x, y, z: 0, w: 1 });
+        return Math.abs(projected.w) < 1e-8 ? null : {
+          x: projected.x / projected.w,
+          y: projected.y / projected.w,
         };
       });
       if (screen.every(Boolean)) {
@@ -413,8 +417,8 @@ function hitWalk(
     }
     px = point.x; py = point.y;
   }
-  const childTransforms = ownTransform ? [...ancestorTransforms, ownTransform] : ancestorTransforms;
   const childPerspective = perspectiveForBox(box);
+  const childFlattenAtParent = !preserves3D(box);
 
   const clipPath = box.style?.get('clip-path');
   if (clipPath && clipPath !== 'none') {
@@ -486,7 +490,7 @@ function hitWalk(
   // 1) positivos por z (encima)
   for (const child of positives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
     exitScroll();
     if (r) return r;
   }
@@ -494,7 +498,7 @@ function hitWalk(
   const atomics = preserve3D ? flow.filter(c => c.isAtomicInline) : flow.filter(c => c.isAtomicInline).reverse();
   for (const child of atomics) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
     exitScroll();
     if (r) return r;
   }
@@ -511,14 +515,14 @@ function hitWalk(
   const rest = preserve3D ? flow.filter(c => !c.isAtomicInline) : flow.filter(c => !c.isAtomicInline).reverse();
   for (const child of rest) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
     exitScroll();
     if (r) return r;
   }
   // 5) negativos
   for (const child of negatives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
     exitScroll();
     if (r) return r;
   }

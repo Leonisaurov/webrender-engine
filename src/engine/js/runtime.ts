@@ -1,4 +1,5 @@
 import { supportsCondition, supportsDeclaration } from '../css/supports';
+import { hasPreserved3DContext } from '../css/preserve-3d';
 import {
   INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue,
   isSupportedPropertySyntax, propertySyntaxMatches,
@@ -1164,6 +1165,10 @@ export class ScriptRuntime {
         if (index > 0) {
           const perspective = this.perspectiveMatrixForBox(box);
           if (perspective) apply(perspective);
+          // Descendant transforms are flattened into this element's plane
+          // before the element's own transform unless preserve-3d survives
+          // the CSS grouping-property rules.
+          if (!hasPreserved3DContext(box)) point.z = 0;
         }
         const local = (box.transform3D as Matrix4 | null) ?? (box.transform ? [
           box.transform.a, box.transform.b, 0, 0,
