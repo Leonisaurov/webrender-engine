@@ -168,13 +168,15 @@ el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 los items de texto anónimos conservan su orden entre elementos hermanos;
 los anchos automáticos y porcentuales usan el área completa de celda, y el
-estiramiento descuenta márgenes, padding y bordes según `box-sizing`;
-índices de línea negativos desde el final explícito, pistas implícitas anteriores
-al grid por índices negativos fuera de rango, y spans auto-colocados mayores que
-la plantilla que crean pistas y continúan en la fila siguiente · reparte aportes intrínsecos
-de spans simples descontando tamaños fijos y gaps; reparte aportes min-content
-y max-content entre las pistas elegibles según sus funciones de dimensionado,
-e incluye los márgenes exteriores del item · `subgrid` hereda tamaños,
+estiramiento de filas solo reemplaza alturas `auto`, descontando márgenes,
+padding y bordes según `box-sizing`;
+índices de línea negativos desde el final explícito, referencias a ocurrencias de
+líneas nombradas fuera de la plantilla que extienden la cuadrícula implícita,
+incluidas las formas `name 4` y `4 name`, y spans nombrados desde ambos bordes;
+spans auto-colocados mayores que la plantilla que crean pistas y continúan en
+la fila siguiente · dimensiona aportes min-content y max-content de spans según
+la función de cada pista, sus mínimos intrínsecos, gaps y topes de crecimiento;
+incluye los márgenes exteriores del item · `subgrid` hereda tamaños,
 gaps y nombres de línea, y transmite contribuciones min/max-content por pista
 para descendientes colocados directamente en ambos ejes; las columnas subgrid
 transmiten aportes de texto anónimo incluso junto a elementos. Los spans

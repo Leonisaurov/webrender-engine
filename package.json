@@ -30,6 +30,8 @@
     "test:flex-auto-min-size": "node tests/flex-auto-min-size.mjs",
     "test:intrinsic-inline-size": "node tests/intrinsic-inline-size.mjs",
     "test:grid-fit-content": "node tests/grid-fit-content.mjs",
+    "test:grid-complex": "node tests/css-grid-complex.mjs",
+    "test:scope-complex": "node tests/css-scope-complex.mjs",
     "test:css-individual-transforms": "node tests/css-individual-transforms.mjs",
     "test:css-containment": "node tests/css-containment.mjs",
     "test:css-border-image": "node tests/css-border-image.mjs",

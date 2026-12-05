@@ -46,6 +46,29 @@ function acceptsUrlImage(value: string): boolean {
   return /^url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s()][^)]*)\s*\)$/is.test(value.trim());
 }
 
+function splitNonEmptyCommaList(source: string): string[] | null {
+  let depth = 0;
+  let quote = '';
+  let itemStart = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') { depth++; continue; }
+    if (ch === ')' || ch === ']') { depth--; continue; }
+    if (ch === ',' && depth === 0) {
+      if (!source.slice(itemStart, i).trim()) return null;
+      itemStart = i + 1;
+    }
+  }
+  if (!source.slice(itemStart).trim()) return null;
+  return splitTopLevel(source, ',');
+}
+
 const borderImageRepeatModes = new Set(['stretch', 'repeat', 'round', 'space']);
 const cssNumberToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
@@ -174,7 +197,10 @@ function acceptsGridLine(source: string): boolean {
       integers.every(token => Number(token) > 0) && names.every(acceptsGridLineName);
   }
   if (tokens.length === 1) return acceptsGridLineName(tokens[0]);
-  return tokens.length === 2 && acceptsGridLineName(tokens[0]) && /^-?\d+$/.test(tokens[1]) && Number(tokens[1]) !== 0;
+  if (tokens.length !== 2) return false;
+  const name = tokens.find(acceptsGridLineName);
+  const integer = tokens.find(token => /^-?\d+$/.test(token));
+  return !!name && !!integer && Number(integer) !== 0 && name !== integer;
 }
 
 function acceptsGridTrackBreadth(source: string, allowFlex: boolean): boolean {
@@ -779,16 +805,19 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
     case 'background-image': {
       if (value === 'none') return true;
-      return splitTopLevel(value, ',').every(part =>
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(part =>
         acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseImageSet(part.trim()) !== null ||
         parseBorderImageCrossFade(part.trim()) !== null);
     }
-    case 'mask-image':
-      return splitTopLevel(value, ',').every(layer => {
+    case 'mask-image': {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const image = layer.trim();
         return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
           parseImageSet(image) !== null || parseBorderImageCrossFade(image) !== null;
       });
+    }
     case 'clip-path': {
       if (value === 'none') return true;
       if (/\s+(?:fill|stroke|view)-box$/i.test(rawValue.trim())) return false;
@@ -797,27 +826,34 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       if (url) return reference.startsWith('#') && reference.length > 1;
       return /^(?:inset|circle|ellipse|polygon|path)\(/i.test(value);
     }
-    case 'mask-mode':
-      return splitTopLevel(value, ',').every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
+    case 'mask-mode': {
+      const modes = splitNonEmptyCommaList(value);
+      return !!modes && modes.every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
+    }
     case 'mask-type': return /^(alpha|luminance)$/.test(value);
-    case 'mask-composite':
-      return splitTopLevel(value, ',').every(mode => /^(add|subtract|intersect|exclude)$/.test(mode.trim()));
+    case 'mask-composite': {
+      const modes = splitNonEmptyCommaList(value);
+      return !!modes && modes.every(mode => /^(add|subtract|intersect|exclude)$/.test(mode.trim()));
+    }
     case 'mask-repeat': {
-      return splitTopLevel(value, ',').every(layer => {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const tokens = splitWhitespaceTopLevel(layer.trim());
         return tokens.length >= 1 && tokens.length <= 2 &&
           tokens.every(token => /^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(token));
       });
     }
     case 'mask-size': {
-      return splitTopLevel(value, ',').every(layer => {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const tokens = splitWhitespaceTopLevel(layer.trim());
         return tokens.length >= 1 && tokens.length <= 2 && tokens.every(token =>
           /^(auto|cover|contain)$/.test(token) || isLengthOrPercentage(token));
       });
     }
     case 'mask-position': {
-      return splitTopLevel(value, ',').every(layer => {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const tokens = splitWhitespaceTopLevel(layer.trim());
         return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
           /^(left|right|top|bottom|center)$/.test(token) || isLengthOrPercentage(token));
