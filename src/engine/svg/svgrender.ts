@@ -695,6 +695,147 @@ function svgStrokeContours(points: Array<[number, number]>, width: number, close
   return contours;
 }
 
+function splitSvgDashValues(raw: string): string[] {
+  const values: string[] = [];
+  let start = 0, depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '(') depth++;
+    else if (raw[i] === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (raw[i] === ',' || /\s/.test(raw[i]))) {
+      const value = raw.slice(start, i).trim();
+      if (value) values.push(value);
+      start = i + 1;
+    }
+  }
+  const last = raw.slice(start).trim();
+  if (last) values.push(last);
+  return values;
+}
+
+function svgDashLengthContext(el: Element) {
+  const style = el._computedStyle;
+  let viewportW = style?.viewportRef?.width ?? 1280;
+  let viewportH = style?.viewportRef?.height ?? 800;
+  let svg: Element | null = el;
+  while (svg && !(svg.namespace === 'svg' && svg.tagName === 'svg')) svg = svg.parentElement;
+  if (svg) {
+    const viewBox = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    if (viewBox?.length === 4 && viewBox[2] > 0 && viewBox[3] > 0) {
+      viewportW = viewBox[2];
+      viewportH = viewBox[3];
+    } else {
+      const width = Number.parseFloat(svg.getAttribute('width') ?? '');
+      const height = Number.parseFloat(svg.getAttribute('height') ?? '');
+      if (Number.isFinite(width) && width > 0) viewportW = width;
+      if (Number.isFinite(height) && height > 0) viewportH = height;
+    }
+  }
+  const normalizedDiagonal = Math.hypot(viewportW, viewportH) / Math.SQRT2;
+  return {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? 1280,
+    viewportH: style?.viewportRef?.height ?? 800,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+    // SVG dash percentages are based on the normalized diagonal of the
+    // current SVG viewport rather than the CSS layout viewport.
+    containerW: normalizedDiagonal,
+    containerH: normalizedDiagonal,
+  };
+}
+
+function resolveSvgDashValue(raw: string, el: Element): number | null {
+  const node = parseLengthValue(raw);
+  return node ? resolveLength(node, svgDashLengthContext(el), 'x') : null;
+}
+
+function svgDashPattern(raw: string | null, el: Element): number[] | null {
+  if (!raw || raw.trim().toLowerCase() === 'none') return null;
+  const resolved = splitSvgDashValues(raw).map(value => resolveSvgDashValue(value, el));
+  if (!resolved.length || resolved.some(value => value === null)) return null;
+  let pattern = resolved as number[];
+  if (pattern.some(value => !Number.isFinite(value) || value < 0)) return null;
+  if (!pattern.some(value => value > 0)) return null;
+  if (pattern.length % 2) pattern = pattern.concat(pattern);
+  return pattern;
+}
+
+function svgDashOffset(raw: string | null, el: Element): number {
+  if (!raw) return 0;
+  const value = resolveSvgDashValue(raw, el);
+  return value !== null && Number.isFinite(value) ? value : 0;
+}
+
+function splitSvgDashedPath(points: Array<[number, number]>, closed: boolean, pattern: number[], offset: number): Array<{ points: Array<[number, number]>; closed: boolean }> {
+  if (points.length < 2) return [];
+  const path = points.map(point => [point[0], point[1]] as [number, number]);
+  if (closed && (path[0][0] !== path[path.length - 1][0] || path[0][1] !== path[path.length - 1][1])) path.push(path[0]);
+  const cumulative = [0];
+  for (let i = 1; i < path.length; i++) cumulative.push(cumulative[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  const totalLength = cumulative[cumulative.length - 1];
+  const patternLength = pattern.reduce((sum, value) => sum + value, 0);
+  if (totalLength <= 1e-10 || patternLength <= 1e-10) return [];
+  const pointAt = (distance: number): [number, number] => {
+    if (distance <= 0) return path[0];
+    if (distance >= totalLength) return path[path.length - 1];
+    let segment = 1;
+    while (segment < cumulative.length - 1 && cumulative[segment] < distance) segment++;
+    const start = path[segment - 1], end = path[segment];
+    const length = cumulative[segment] - cumulative[segment - 1];
+    const ratio = length > 0 ? (distance - cumulative[segment - 1]) / length : 0;
+    return [start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio];
+  };
+  const intervals: Array<[number, number]> = [];
+  let phase = ((offset % patternLength) + patternLength) % patternLength;
+  let patternIndex = 0;
+  let guard = 0;
+  while (guard++ < pattern.length && phase >= pattern[patternIndex] && pattern[patternIndex] >= 0) {
+    if (pattern[patternIndex] > 0) phase -= pattern[patternIndex];
+    patternIndex = (patternIndex + 1) % pattern.length;
+    if (pattern[patternIndex] === 0 && pattern.every(value => value === 0)) break;
+  }
+  let remaining = Math.max(0, pattern[patternIndex] - phase);
+  let distance = 0;
+  guard = 0;
+  while (distance < totalLength - 1e-10 && guard++ < 100000) {
+    if (remaining <= 1e-10) {
+      patternIndex = (patternIndex + 1) % pattern.length;
+      remaining = pattern[patternIndex];
+      continue;
+    }
+    const length = Math.min(remaining, totalLength - distance);
+    if (patternIndex % 2 === 0 && length > 1e-10) intervals.push([distance, distance + length]);
+    distance += length;
+    remaining -= length;
+  }
+  const paths = intervals.map(([start, end]) => {
+    const result: Array<[number, number]> = [pointAt(start)];
+    for (let i = 1; i < cumulative.length - 1; i++) {
+      if (cumulative[i] > start + 1e-10 && cumulative[i] < end - 1e-10) result.push(path[i]);
+    }
+    result.push(pointAt(end));
+    return { points: result, closed: false };
+  });
+  if (closed && paths.length === 1 && intervals[0][0] <= 1e-10 && intervals[0][1] >= totalLength - 1e-10) {
+    paths[0].closed = true;
+  } else if (closed && paths.length > 1 && intervals[0][0] <= 1e-10 && intervals.at(-1)![1] >= totalLength - 1e-10) {
+    const merged = { points: [...paths.at(-1)!.points, ...paths[0].points.slice(1)], closed: false };
+    paths.splice(paths.length - 1, 1);
+    paths.splice(0, 1, merged);
+  }
+  return paths;
+}
+
+function projectedSvgStrokeContours(points: Array<[number, number]>, width: number, closed: boolean,
+  linecap: string, linejoin: string, miterLimit: number, dashArray: number[] | null, dashOffset: number, projection: Matrix4): Array<Array<[number, number]>> {
+  const pattern = dashArray;
+  const paths = pattern ? splitSvgDashedPath(points, closed, pattern, dashOffset) : [{ points, closed }];
+  return paths.flatMap(path => svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection));
+}
+
 function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: number): number {
   const center = projectSvgPoint(matrix, cx, cy);
   const alongX = projectSvgPoint(matrix, cx + 1, cy);
@@ -710,8 +851,8 @@ function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: numbe
   return Math.max(16, Math.min(256, Math.ceil(Math.PI / Math.max(angle, 1e-4))));
 }
 
-function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: string | null = null,
-  linecap = 'butt', linejoin = 'miter', miterLimit = 4): SvgProjectedGeometry | null {
+function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: number[] | null = null,
+  linecap = 'butt', linejoin = 'miter', miterLimit = 4, dashOffset = 0): SvgProjectedGeometry | null {
   const tag = el.tagName;
   let points: Array<[number, number]>;
   let close = false;
@@ -755,7 +896,7 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
       const angle = i * Math.PI * 2 / segments;
       return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
     });
-    if (hasStroke && strokeWidth > 0 && (!dashArray || dashArray.trim().toLowerCase() === 'none')) {
+    if (hasStroke && strokeWidth > 0 && !dashArray) {
       const half = strokeWidth / 2;
       const radii = [[rx + half, ry + half], [Math.max(0, rx - half), Math.max(0, ry - half)]];
       strokeSourceContours = radii.filter(([sx, sy]) => sx > 0 && sy > 0).map(([sx, sy]) =>
@@ -775,11 +916,10 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
     for (let i = 0; i < values.length; i += 2) points.push([values[i], values[i + 1]]);
     close = tag === 'polygon';
   } else return null;
-  const hasSolidProjectedStroke = hasStroke && strokeWidth > 0 &&
-    (!dashArray || dashArray.trim().toLowerCase() === 'none') &&
+  const hasProjectedStroke = hasStroke && strokeWidth > 0 &&
     (tag === 'line' || tag === 'polyline' || tag === 'polygon');
-  const solidStrokeContours = hasSolidProjectedStroke
-    ? svgStrokeContours(points, strokeWidth, tag === 'polygon', linecap, linejoin, miterLimit, matrix)
+  const solidStrokeContours = hasProjectedStroke
+    ? projectedSvgStrokeContours(points, strokeWidth, tag === 'polygon', linecap, linejoin, miterLimit, dashArray, dashOffset, matrix)
     : [];
   if (tag === 'polyline') {
     const subpaths = projectSvgPolylineClipped(matrix, points).map(path => ({ points: path, close: false }));
@@ -1289,12 +1429,13 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       else {
         const strokeWidth = getInheritedStrokeWidth(el);
         const stroke = getInheritedStroke(el);
-        const dashArray = getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray');
+        const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
         const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
         const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
         const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+        const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
         projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
-          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit);
+          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset);
       }
       if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
     }
@@ -1308,17 +1449,10 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const fill = getInheritedFill(el) ?? '#000';
   const stroke = getInheritedStroke(el);
   const strokeWidth = getInheritedStrokeWidth(el);
-  const dashArray = getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray');
-  const dashOffset = getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset');
-  if (dashArray !== null) {
-    if (dashArray.trim().toLowerCase() === 'none') {
-      ctx.setLineDash([]);
-    } else {
-      const pattern = dashArray.split(/[\s,]+/).map(parseFloat).filter(value => Number.isFinite(value) && value >= 0);
-      ctx.setLineDash(pattern.some(value => value > 0) ? pattern : []);
-    }
-  }
-  if (dashOffset !== null) ctx.lineDashOffset = parseFloat(dashOffset) || 0;
+  const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
+  const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
+  ctx.setLineDash(dashArray ?? []);
+  ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
 
   switch (tag) {
