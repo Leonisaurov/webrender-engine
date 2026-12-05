@@ -190,6 +190,112 @@ export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRendering
   return true;
 }
 
+/** Applies a local CSS `clip-path: url(#...)` to one SVG graphics element. */
+function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element): boolean {
+  const raw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
+  const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+  const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+  if (!reference.startsWith('#')) return false;
+  let id: string;
+  try { id = decodeURIComponent(reference.slice(1)); }
+  catch { id = reference.slice(1); }
+  const clipPath = findSvgId(svgRoot, id);
+  if (!clipPath || clipPath.tagName !== 'clipPath') return false;
+  const applyEmptyClip = () => {
+    ctx.beginPath(); ctx.rect(0, 0, 0, 0); ctx.clip();
+    return true;
+  };
+  if (isSvgGeometryHidden(clipPath)) return applyEmptyClip();
+  const shapes = clipPath.children.filter(child => !isSvgGeometryHidden(child));
+  if (shapes.length === 0) return applyEmptyClip();
+  if (shapes.length !== 1) return false;
+
+  const objectBoundingBox = (clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox';
+  const bounds = objectBoundingBox ? svgGeometryBounds(element) : null;
+  if (objectBoundingBox && (!bounds || bounds.width <= 0 || bounds.height <= 0)) return false;
+  const child = shapes[0];
+  const viewport = (() => {
+    let node: Element | null = element;
+    while (node && !(node.namespace === 'svg' && node.tagName === 'svg')) node = node.parentElement;
+    return node;
+  })();
+  const viewBox = viewport?.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+  const userWidth = viewBox?.length === 4 && viewBox[2] > 0 ? viewBox[2] : num(viewport?.getAttribute('width'), 300);
+  const userHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(viewport?.getAttribute('height'), 150);
+  const coord = (name: string, basis: number, fallback = 0): number => {
+    const rawValue = child.getAttribute(name);
+    if (rawValue === null) return fallback;
+    const value = rawValue.trim();
+    const parsed = Number.parseFloat(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return value.endsWith('%') ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed;
+  };
+  const original = ctx.getTransform();
+  if (objectBoundingBox && bounds) {
+    ctx.translate(bounds.x, bounds.y);
+    ctx.scale(bounds.width, bounds.height);
+  }
+  applyTransform(ctx, clipPath.getAttribute('transform'));
+  applySvgElementTransform(ctx, child);
+  ctx.beginPath();
+  let traced = true;
+  switch (child.tagName) {
+    case 'rect': {
+      const x = coord('x', userWidth), y = coord('y', userHeight);
+      const width = coord('width', userWidth), height = coord('height', userHeight);
+      if (width < 0 || height < 0) { traced = false; break; }
+      const rx = Math.min(width / 2, Math.max(0, coord('rx', userWidth, coord('ry', userHeight))));
+      const ry = Math.min(height / 2, Math.max(0, coord('ry', userHeight, coord('rx', userWidth))));
+      if (rx > 0 && ry > 0) {
+        ctx.moveTo(x + rx, y); ctx.lineTo(x + width - rx, y); ctx.quadraticCurveTo(x + width, y, x + width, y + ry);
+        ctx.lineTo(x + width, y + height - ry); ctx.quadraticCurveTo(x + width, y + height, x + width - rx, y + height);
+        ctx.lineTo(x + rx, y + height); ctx.quadraticCurveTo(x, y + height, x, y + height - ry);
+        ctx.lineTo(x, y + ry); ctx.quadraticCurveTo(x, y, x + rx, y); ctx.closePath();
+      } else ctx.rect(x, y, width, height);
+      break;
+    }
+    case 'circle': {
+      const cx = coord('cx', userWidth), cy = coord('cy', userHeight);
+      const radius = coord('r', Math.hypot(userWidth, userHeight) / Math.SQRT2);
+      if (radius < 0) traced = false;
+      else ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      break;
+    }
+    case 'ellipse': {
+      const rx = coord('rx', userWidth), ry = coord('ry', userHeight);
+      if (rx < 0 || ry < 0) traced = false;
+      else ctx.ellipse(coord('cx', userWidth), coord('cy', userHeight), rx, ry, 0, 0, Math.PI * 2);
+      break;
+    }
+    case 'polygon': case 'polyline': {
+      const values = (child.getAttribute('points') ?? '').trim().split(/[\s,]+/).filter(Boolean);
+      if (values.length < 4 || values.length % 2 !== 0) { traced = false; break; }
+      for (let index = 0; index < values.length; index += 2) {
+        const convert = (value: string, basis: number) => {
+          const parsed = Number.parseFloat(value);
+          return Number.isFinite(parsed) ? value.endsWith('%')
+            ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed : NaN;
+        };
+        const x = convert(values[index], userWidth), y = convert(values[index + 1], userHeight);
+        if (!Number.isFinite(x + y)) { traced = false; break; }
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      if (traced && child.tagName === 'polygon') ctx.closePath();
+      break;
+    }
+    case 'path': traced = traceSvgPathData(ctx, child.getAttribute('d') ?? ''); break;
+    default: traced = false;
+  }
+  if (traced) {
+    const rule = (getInheritedAttr(child, 'clip-rule') ?? getInheritedStyleAttr(child, 'clip-rule') ?? 'nonzero').toLowerCase();
+    try { ctx.clip(rule === 'evenodd' ? 'evenodd' : 'nonzero'); }
+    catch { ctx.clip(); }
+  }
+  ctx.setTransform(original);
+  return traced;
+}
+
 /** Resolve SVG percentages against the referencing element before rasterizing a clip. */
 function resolveClipPathPercentages(element: Element, width: number, height: number, objectBoundingBox: boolean) {
   const diagonal = Math.sqrt((width * width + height * height) / 2);
@@ -1527,6 +1633,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   ctx.setLineDash(dashArray ?? []);
   ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
+  if (!projectedElementMatrix && !extends3DContext && tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
 
   switch (tag) {
     case 'defs': case 'linearGradient': case 'radialGradient': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':

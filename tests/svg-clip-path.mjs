@@ -64,6 +64,41 @@ try {
       d.body.append(underlay, target);
       underlays.push(underlay); targets.push(target);
     }
+    const svgClipUnderlay = d.createElement('div');
+    svgClipUnderlay.style.cssText = 'position:fixed;left:100px;top:250px;width:100px;height:50px;background:#0a242c;z-index:2147483646';
+    const inlineSvg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    inlineSvg.setAttribute('viewBox', '0 0 100 50');
+    inlineSvg.style.cssText = 'position:fixed;left:100px;top:250px;width:100px;height:50px;z-index:2147483647';
+    const inlineDefs = d.createElementNS(inlineSvg.namespaceURI, 'defs');
+    const inlineClip = d.createElementNS(inlineSvg.namespaceURI, 'clipPath');
+    inlineClip.setAttribute('id', 'clip-svg-child-half');
+    const inlineClipRect = d.createElementNS(inlineSvg.namespaceURI, 'rect');
+    inlineClipRect.setAttribute('x', '0'); inlineClipRect.setAttribute('y', '0');
+    inlineClipRect.setAttribute('width', '50'); inlineClipRect.setAttribute('height', '50');
+    inlineClip.appendChild(inlineClipRect); inlineDefs.appendChild(inlineClip);
+    const inlineGroup = d.createElementNS(inlineSvg.namespaceURI, 'g');
+    inlineGroup.setAttribute('style', 'clip-path:url(#clip-svg-child-half)');
+    const inlineRect = d.createElementNS(inlineSvg.namespaceURI, 'rect');
+    inlineRect.setAttribute('width', '100'); inlineRect.setAttribute('height', '50');
+    inlineRect.setAttribute('fill', '#ff00ff');
+    inlineGroup.appendChild(inlineRect); inlineSvg.append(inlineDefs, inlineGroup);
+    d.body.append(svgClipUnderlay, inlineSvg);
+    const svgObjectClipUnderlay = d.createElement('div');
+    svgObjectClipUnderlay.style.cssText = 'position:fixed;left:250px;top:250px;width:100px;height:50px;background:#0a242c;z-index:2147483646';
+    const objectInlineSvg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    objectInlineSvg.setAttribute('viewBox', '0 0 100 50');
+    objectInlineSvg.style.cssText = 'position:fixed;left:250px;top:250px;width:100px;height:50px;z-index:2147483647';
+    const objectDefs = d.createElementNS(objectInlineSvg.namespaceURI, 'defs');
+    const objectClip = d.createElementNS(objectInlineSvg.namespaceURI, 'clipPath');
+    objectClip.setAttribute('id', 'clip-svg-child-object-half'); objectClip.setAttribute('clipPathUnits', 'objectBoundingBox');
+    const objectClipRect = d.createElementNS(objectInlineSvg.namespaceURI, 'rect');
+    objectClipRect.setAttribute('width', '50%'); objectClipRect.setAttribute('height', '100%');
+    objectClip.appendChild(objectClipRect); objectDefs.appendChild(objectClip);
+    const objectRect = d.createElementNS(objectInlineSvg.namespaceURI, 'rect');
+    objectRect.setAttribute('width', '100'); objectRect.setAttribute('height', '50'); objectRect.setAttribute('fill', '#20c997');
+    objectRect.setAttribute('style', 'clip-path:url(#clip-svg-child-object-half)');
+    objectInlineSvg.append(objectDefs, objectRect);
+    d.body.append(svgObjectClipUnderlay, objectInlineSvg);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     const dpr = engine.dpr ?? 1;
     const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
@@ -75,6 +110,7 @@ try {
       pixel(560, 150), pixel(630, 150), pixel(710, 150),
       pixel(860, 150), pixel(930, 150),
     ];
+    const inlineSvgClipSamples = [pixel(110, 260), pixel(180, 260), pixel(260, 260), pixel(330, 260)];
     const hits = [
       hit(110, 150) === targets[0], hit(180, 150) === underlays[0],
       hit(260, 150) === targets[1], hit(290, 165) === underlays[1],
@@ -83,9 +119,9 @@ try {
       hit(710, 150) === underlays[4],
       hit(860, 150) === targets[5], hit(930, 150) === underlays[5],
     ];
-    for (const node of [...underlays, ...targets, svg]) node.remove();
+    for (const node of [...underlays, ...targets, svgClipUnderlay, inlineSvg, svgObjectClipUnderlay, objectInlineSvg, svg]) node.remove();
     engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
-    return { samples, hits };
+    return { samples, hits, inlineSvgClipSamples };
   });
 
   const dark = (pixel) => pixel[0] === 10 && pixel[1] === 36 && pixel[2] === 44;
@@ -94,8 +130,10 @@ try {
     dark(actual.samples[4]) && actual.samples[5][2] > 240 && dark(actual.samples[6]) &&
     actual.samples[7][0] > 90 && actual.samples[7][2] > 90 && dark(actual.samples[8]) && dark(actual.samples[9]) &&
     actual.samples[10][0] > 240 && actual.samples[10][1] > 240 && dark(actual.samples[11]) &&
+    actual.inlineSvgClipSamples[0][0] > 240 && actual.inlineSvgClipSamples[0][2] > 240 && dark(actual.inlineSvgClipSamples[1]) &&
+    actual.inlineSvgClipSamples[2][1] > 150 && dark(actual.inlineSvgClipSamples[3]) &&
     actual.hits.every(Boolean);
-  console.log(`${ok ? 'PASS' : 'FAIL'} SVG clip-path supports percentage units, clip-rule, transforms and hidden geometry`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} SVG clip-path supports percentage units, clip-rule, transforms, hidden geometry and CSS clipping on inline SVG groups`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
     process.exitCode = 1;

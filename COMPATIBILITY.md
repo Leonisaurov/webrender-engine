@@ -307,9 +307,10 @@ hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
 locales `url(#id)` a `<clipPath>` SVG; unidades `userSpaceOnUse`/
 `objectBoundingBox`, porcentajes, `clip-rule`, transforms, `<use>` y geometría
 `display:none`; `path()` con datos SVG y reglas `nonzero`/`evenodd`; admite
-`border-box`, `padding-box`, `content-box` y `margin-box`; faltan `fill-box`/
-`stroke-box`/`view-box`, referencias externas, integración completa de estilos
-SVG y el hit-test transformado
+`border-box`, `padding-box`, `content-box` y `margin-box`; `url(#id)` también
+recorta grupos y formas SVG con un único hijo geométrico local; faltan
+`fill-box`/`stroke-box`/`view-box`, referencias externas, clips SVG con varios
+hijos y el hit-test SVG transformado
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
@@ -361,8 +362,8 @@ anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
 referencias locales y `symbol` con límites de recursión · ✅
 `stroke-dasharray`/`stroke-dashoffset`, cap/join y opacidad por forma · CSS `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; las propiedades heredables llegan a los descendientes y `CSS.supports` valida los valores alpha y dash · trazos sólidos y discontinuos de `<rect>`, `<line>`, `<polyline>`, `<polygon>` y `<path>`, además de dash en `<circle>` y `<ellipse>`, se construyen en coordenadas SVG antes de proyectar las transformaciones 3D; las curvas de `<path>` se aplanan con error proyectado acotado; `em`, `calc()` y porcentajes de ancho y dash se resuelven según el tamaño de fuente y la diagonal normalizada del `viewBox` · las transformaciones CSS de clases y `opacity` de formas se aplican a SVG · 🟡 la opacidad de grupos aún necesita composición aislada cuando sus hijos se superponen · 🟡 CSS
 `clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
-unidades SVG y filtra pintura/hit-test; falta la
-presentación SVG `clip-path`, `<mask>`, pattern, filter · ❌ Eventos por shape
+unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta a `<g>` y formas con un único hijo geométrico local; `<mask>`, pattern, filter y
+clips SVG con varios hijos siguen pendientes · ❌ Eventos por shape
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅
