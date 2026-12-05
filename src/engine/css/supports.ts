@@ -751,7 +751,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'mask-image':
       return splitTopLevel(value, ',').every(layer => {
         const image = layer.trim();
-        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null;
+        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null || parseUrlImageSet(image) !== null;
       });
     case 'clip-path': {
       if (value === 'none') return true;

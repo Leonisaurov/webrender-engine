@@ -7,6 +7,7 @@ import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
 import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
 import { parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
+import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
@@ -212,9 +213,16 @@ export class ResourceLoader {
           else if (image.type === 'image-set') queueImageSet(image.candidates);
         }
         const maskValue = cs.get('mask-image') ?? 'none';
-        for (const match of maskValue.matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi)) {
-          const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
-          if (raw && !raw.startsWith('#')) bgUrls.add(raw);
+        for (const layer of splitTopLevel(maskValue, ',')) {
+          const imageSet = parseUrlImageSet(layer.trim());
+          if (imageSet) {
+            queueImageSet(imageSet);
+            continue;
+          }
+          for (const match of layer.matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi)) {
+            const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+            if (raw && !raw.startsWith('#')) bgUrls.add(raw);
+          }
         }
         const borderImageSource = cs.get('border-image-source') ?? 'none';
         const borderImage = parseBorderImageComponent(borderImageSource);

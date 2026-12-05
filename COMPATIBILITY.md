@@ -285,7 +285,7 @@ cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
 `list-style-position` inside/outside); `<ol start>`,
 `reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados ·
 🟡 box-shadow inset · 🟡 `mix-blend-mode` aplica los modos estándar al grupo rasterizado y `isolation:isolate` contiene las mezclas descendientes; reutiliza superficies del tamaño del canvas. Filtros dentro del grupo aún se aplican por dibujo y grupos de más de 32 MP caen a `normal` · 🟡 `mask-image` con listas de
-gradientes, `url()` a imágenes raster/SVG y capas `none`; `mask-mode:
+gradientes, `url()` a imágenes raster/SVG, `image-set()` URL por densidad y capas `none`; `mask-mode:
 alpha/luminance/match-source`, repeat, size y position por capa;
 `mask-composite: add/subtract/intersect/exclude`; en recursos cross-origin sin
 CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SVG

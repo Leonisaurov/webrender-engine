@@ -528,6 +528,8 @@ export class PaintEngine {
         if (value === 'none') return null;
         const gradient = parseGradient(value);
         if (gradient) return gradient;
+        const imageSet = parseUrlImageSet(value);
+        if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
         const url = cssImageUrl(value);
         return url ? { type: 'url' as const, url } : null;
       });
@@ -542,11 +544,19 @@ export class PaintEngine {
       const maskPositions = splitTopLevel(box.style.get('mask-position') || '0% 0%', ',');
       const maskComposites = splitTopLevel(box.style.get('mask-composite') || 'add', ',');
       const listValue = (values: string[], index: number) => values[index % values.length]?.trim() ?? '';
-      const ready = maskImages.every(image => !image || image.type !== 'url' || (() => {
-        if (image.url.startsWith('#')) return !!this.svgMaskReference(box.element, image.url);
-        const resource = this.imageResolver(image.url);
-        return !!resource?.complete && resource.naturalWidth > 0;
-      })());
+      const ready = maskImages.every(image => {
+        if (!image) return true;
+        if (image.type === 'url') {
+          if (image.url.startsWith('#')) return !!this.svgMaskReference(box.element, image.url);
+          const resource = this.imageResolver(image.url);
+          return !!resource?.complete && resource.naturalWidth > 0;
+        }
+        if (image.type === 'image-set') return orderImageSetCandidates(image.candidates, dpr).some(candidate => {
+          const resource = this.imageResolver(candidate.url);
+          return !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
+        });
+        return true;
+      });
       // Los grupos muy grandes pueden exceder el límite práctico de un canvas.
       // En ese caso se conserva la pintura normal en vez de fallar toda la página.
       if (maskImages.length > 0 && maskImages.some(Boolean) && ready &&
