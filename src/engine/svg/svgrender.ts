@@ -539,18 +539,79 @@ function applySvgMatrix2D(ctx: CanvasRenderingContext2D, matrix: Matrix4): boole
   return true;
 }
 
-function projectSvgRect(matrix: Matrix4, x: number, y: number, width: number, height: number): Array<[number, number]> | null {
-  const corners: Array<[number, number]> = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+interface SvgProjectedGeometry { points: Array<[number, number]>; close: boolean }
+
+function projectSvgPoints(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> | null {
   const projected: Array<[number, number]> = [];
-  for (const [px, py] of corners) {
-    const w = matrix[3] * px + matrix[7] * py + matrix[15];
-    if (!Number.isFinite(w) || w <= 1e-8) return null;
-    const sx = (matrix[0] * px + matrix[4] * py + matrix[12]) / w;
-    const sy = (matrix[1] * px + matrix[5] * py + matrix[13]) / w;
-    if (!Number.isFinite(sx + sy)) return null;
-    projected.push([sx, sy]);
+  for (const [x, y] of points) {
+    const point = projectSvgPoint(matrix, x, y);
+    if (!point) return null;
+    projected.push(point);
   }
   return projected;
+}
+
+function projectSvgPoint(matrix: Matrix4, x: number, y: number): [number, number] | null {
+  const w = matrix[3] * x + matrix[7] * y + matrix[15];
+  if (!Number.isFinite(w) || w <= 1e-8) return null;
+  const px = (matrix[0] * x + matrix[4] * y + matrix[12]) / w;
+  const py = (matrix[1] * x + matrix[5] * y + matrix[13]) / w;
+  return Number.isFinite(px + py) ? [px, py] : null;
+}
+
+function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: number): number {
+  const center = projectSvgPoint(matrix, cx, cy);
+  const alongX = projectSvgPoint(matrix, cx + 1, cy);
+  const alongY = projectSvgPoint(matrix, cx, cy + 1);
+  if (!center || !alongX || !alongY) return 128;
+  // Bound the projected curve error to about 0.2 CSS px. The Frobenius norm
+  // overestimates the largest local scale, keeping this adaptive mesh safe.
+  const scale = Math.hypot(Math.hypot(alongX[0] - center[0], alongX[1] - center[1]),
+    Math.hypot(alongY[0] - center[0], alongY[1] - center[1]));
+  const projectedRadius = radius * scale;
+  if (!Number.isFinite(projectedRadius) || projectedRadius <= 0.2) return 16;
+  const angle = Math.acos(Math.max(-1, Math.min(1, 1 - 0.2 / projectedRadius)));
+  return Math.max(16, Math.min(256, Math.ceil(Math.PI / Math.max(angle, 1e-4))));
+}
+
+function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry | null {
+  const tag = el.tagName;
+  let points: Array<[number, number]>;
+  let close = false;
+  if (tag === 'rect') {
+    if (num(el.getAttribute('rx'), num(el.getAttribute('ry'))) > 0) return null;
+    const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+    const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
+    points = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+    close = true;
+  } else if (tag === 'circle' || tag === 'ellipse') {
+    const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+    const rx = tag === 'circle' ? num(el.getAttribute('r')) : num(el.getAttribute('rx'));
+    const ry = tag === 'circle' ? rx : num(el.getAttribute('ry'));
+    if (rx < 0 || ry < 0) return null;
+    const segments = svgCurveSegments(matrix, cx, cy, Math.max(rx, ry));
+    points = Array.from({ length: segments }, (_, i) => {
+      const angle = i * Math.PI * 2 / segments;
+      return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
+    });
+    close = true;
+  } else if (tag === 'line') {
+    points = [[num(el.getAttribute('x1')), num(el.getAttribute('y1'))],
+      [num(el.getAttribute('x2')), num(el.getAttribute('y2'))]];
+  } else if (tag === 'polyline' || tag === 'polygon') {
+    const values = (el.getAttribute('points') ?? '').trim().split(/[\s,]+/).map(Number);
+    if (values.length < 4 || values.length % 2 !== 0 || !values.every(Number.isFinite)) return null;
+    points = [];
+    for (let i = 0; i < values.length; i += 2) points.push([values[i], values[i + 1]]);
+    close = tag === 'polygon';
+  } else return null;
+  const projected = projectSvgPoints(matrix, points);
+  return projected ? { points: projected, close } : null;
+}
+
+function svgProjectedBounds(points: Array<[number, number]>): { x: number; y: number; w: number; h: number } {
+  const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
 /** Apply CSS transforms to SVG graphics in SVG user coordinates. */
@@ -903,7 +964,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const childProjection = extends3DContext
     ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
     : null;
-  let projectedRect: Array<[number, number]> | null = null;
+  let projectedGeometry: SvgProjectedGeometry | null = null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
@@ -913,11 +974,8 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   } else if (parentProjection) {
     const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
     if (!applySvgMatrix2D(ctx, projected)) {
-      if (tag === 'rect' && num(el.getAttribute('rx'), num(el.getAttribute('ry'))) <= 0) {
-        const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
-        projectedRect = projectSvgRect(projected, x, y, num(el.getAttribute('width')), num(el.getAttribute('height')));
-      }
-      if (!projectedRect) applySvgElementTransform(ctx, el);
+      projectedGeometry = projectSvgPrimitive(el, projected);
+      if (!projectedGeometry) applySvgElementTransform(ctx, el);
     }
   } else applySvgElementTransform(ctx, el);
 
@@ -958,11 +1016,10 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
       const rx = num(el.getAttribute('rx'), num(el.getAttribute('ry'), 0));
       ctx.beginPath();
-      if (projectedRect) {
-        const xs = projectedRect.map(point => point[0]), ys = projectedRect.map(point => point[1]);
-        bbox = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-        ctx.moveTo(projectedRect[0][0], projectedRect[0][1]);
-        for (let i = 1; i < projectedRect.length; i++) ctx.lineTo(projectedRect[i][0], projectedRect[i][1]);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        for (let i = 1; i < projectedGeometry.points.length; i++) ctx.lineTo(projectedGeometry.points[i][0], projectedGeometry.points[i][1]);
         ctx.closePath();
       } else {
         bbox = { x, y, w, h };
@@ -972,34 +1029,58 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     }
     case 'circle': {
       const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), r = num(el.getAttribute('r'));
-      bbox = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        for (let i = 1; i < projectedGeometry.points.length; i++) ctx.lineTo(projectedGeometry.points[i][0], projectedGeometry.points[i][1]);
+        ctx.closePath();
+      } else {
+        bbox = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
+        ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+      }
       break;
     }
     case 'ellipse': {
       const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
       const rx = num(el.getAttribute('rx')), ry = num(el.getAttribute('ry'));
-      bbox = { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 };
       ctx.beginPath();
-      ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        for (let i = 1; i < projectedGeometry.points.length; i++) ctx.lineTo(projectedGeometry.points[i][0], projectedGeometry.points[i][1]);
+        ctx.closePath();
+      } else {
+        bbox = { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 };
+        ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      }
       break;
     }
     case 'line': {
       ctx.beginPath();
-      ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
-      ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+      if (projectedGeometry) {
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        ctx.lineTo(projectedGeometry.points[1][0], projectedGeometry.points[1][1]);
+      } else {
+        ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
+        ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+      }
       break;
     }
     case 'polyline': case 'polygon': {
       const points = (el.getAttribute('points') ?? '').split(/[\s,]+/).map(parseFloat).filter(n => !isNaN(n));
       ctx.beginPath();
-      for (let i = 0; i + 1 < points.length; i += 2) {
-        if (i === 0) ctx.moveTo(points[i], points[i + 1]);
-        else ctx.lineTo(points[i], points[i + 1]);
-        trackPoint(points[i], points[i + 1]);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        projectedGeometry.points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+      } else {
+        for (let i = 0; i + 1 < points.length; i += 2) {
+          if (i === 0) ctx.moveTo(points[i], points[i + 1]);
+          else ctx.lineTo(points[i], points[i + 1]);
+          trackPoint(points[i], points[i + 1]);
+        }
       }
-      if (tag === 'polygon') ctx.closePath();
+      if (projectedGeometry ? projectedGeometry.close : tag === 'polygon') ctx.closePath();
       break;
     }
     case 'path': {

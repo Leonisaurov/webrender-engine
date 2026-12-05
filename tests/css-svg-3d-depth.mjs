@@ -4,7 +4,7 @@ import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
-const width = 240, height = 200;
+const width = 500, height = 420;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
@@ -42,26 +42,49 @@ try {
     group.appendChild(middle);
     svg.appendChild(group);
     engine.document.body.appendChild(svg);
+    const ellipseSvg = engine.document.createElementNS(svg.namespaceURI, 'svg');
+    ellipseSvg.setAttribute('viewBox', '0 0 200 160');
+    ellipseSvg.style.cssText = 'position:fixed;left:250px;top:20px;width:200px;height:160px';
+    const ellipseGroup = engine.document.createElementNS(svg.namespaceURI, 'g');
+    ellipseGroup.style.cssText = 'perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d';
+    const ellipse = engine.document.createElementNS(svg.namespaceURI, 'ellipse');
+    ellipse.setAttribute('cx', '80'); ellipse.setAttribute('cy', '70');
+    ellipse.setAttribute('rx', '60'); ellipse.setAttribute('ry', '40');
+    ellipse.setAttribute('fill', '#17a673');
+    ellipse.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)';
+    ellipseGroup.appendChild(ellipse); ellipseSvg.appendChild(ellipseGroup);
+    engine.document.body.appendChild(ellipseSvg);
+    const polygonSvg = engine.document.createElementNS(svg.namespaceURI, 'svg');
+    polygonSvg.setAttribute('viewBox', '0 0 200 160');
+    polygonSvg.style.cssText = 'position:fixed;left:20px;top:220px;width:200px;height:160px';
+    const polygonGroup = engine.document.createElementNS(svg.namespaceURI, 'g');
+    polygonGroup.style.cssText = 'perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d';
+    const polygon = engine.document.createElementNS(svg.namespaceURI, 'polygon');
+    polygon.setAttribute('points', '20,30 140,70 30,110');
+    polygon.setAttribute('fill', '#f08c00');
+    polygon.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)';
+    polygonGroup.appendChild(polygon); polygonSvg.appendChild(polygonGroup);
+    engine.document.body.appendChild(polygonSvg);
     const hitTarget = engine.document.createElement('div');
     hitTarget.id = 'api-hit';
-    hitTarget.style.cssText = 'position:fixed;left:180px;top:170px;width:30px;height:25px;background:transparent;transform:rotate(12deg)';
+    hitTarget.style.cssText = 'position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)';
     engine.document.body.appendChild(hitTarget);
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return {
       image: engine.canvas.toDataURL('image/png'),
-      apiHit: engine.scriptRuntime.evalScript("document.elementFromPoint(190, 180)?.id === 'api-hit'"),
-      outsideHit: engine.scriptRuntime.evalScript('document.elementFromPoint(-1, 180) === null'),
+      apiHit: engine.scriptRuntime.evalScript("document.elementFromPoint(460, 230)?.id === 'api-hit'"),
+      outsideHit: engine.scriptRuntime.evalScript('document.elementFromPoint(-1, 230) === null'),
     };
   });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
   await reference.goto('about:blank');
-  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div id="api-hit" style="position:fixed;left:180px;top:170px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
+  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
   await reference.evaluate(markup => {
     document.open();
     document.write(markup);
     document.close();
   }, referenceMarkup);
-  const referenceHit = await reference.evaluate(() => document.elementFromPoint(190, 180)?.id ?? null);
+  const referenceHit = await reference.evaluate(() => document.elementFromPoint(460, 230)?.id ?? null);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const scale = nativeImage.width / width;
@@ -78,14 +101,18 @@ try {
     return { left: left / scale, top: top / scale, width: (right - left) / scale, height: (bottom - top) / scale, count };
   };
   const center = { engine: pixel(engineImage, 100, 100), chromium: pixel(nativeImage, 100, 100) };
+  const ellipseCenter = { engine: pixel(engineImage, 330, 90), chromium: pixel(nativeImage, 330, 90) };
+  const polygonCenter = { engine: pixel(engineImage, 83, 290), chromium: pixel(nativeImage, 83, 290) };
   const bounds = { engine: scan(engineImage), chromium: scan(nativeImage) };
   const diffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
   const diffPercent = +(100 * diffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
   const boundsMatch = ['left', 'top', 'width', 'height'].every(key => Math.abs(bounds.engine[key] - bounds.chromium[key]) <= 3);
   const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 2 &&
+    ellipseCenter.engine[1] > ellipseCenter.engine[0] && ellipseCenter.chromium[1] > ellipseCenter.chromium[0] &&
+    polygonCenter.engine[0] > 150 && polygonCenter.chromium[0] > 150 &&
     result.apiHit === true && referenceHit === 'api-hit' && result.outsideHit === true;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG nested preserve-3d rendering and CSSOM View point hit-testing`);
-  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, diffPercent }));
+  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
