@@ -1355,8 +1355,8 @@ function getInheritedStroke(el: Element): string | null {
   return stroke?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : stroke;
 }
 function getInheritedStrokeWidth(el: Element): number {
-  const width = Number.parseFloat(getInheritedAttr(el, 'stroke-width') ?? '1');
-  return Number.isFinite(width) && width >= 0 ? width : 1;
+  const width = resolveSvgDashValue(getInheritedAttr(el, 'stroke-width') ?? '1', el);
+  return width !== null && Number.isFinite(width) && width >= 0 ? width : 1;
 }
 
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
