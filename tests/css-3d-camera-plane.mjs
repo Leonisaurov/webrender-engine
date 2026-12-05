@@ -41,7 +41,22 @@ try {
       engine.document.body.innerHTML = markup;
       engine.invalidate('dom'); engine.flushLayout(); engine.paint();
       const rectRaw = engine.scriptRuntime.evalScript(`(()=>{const r=document.getElementById('camera-plane-probe').getBoundingClientRect();return JSON.stringify([r.left,r.top,r.width,r.height])})()`);
-      return { image: engine.canvas.toDataURL('image/png'), rect: rectRaw ? JSON.parse(rectRaw) : null };
+      const scale = engine.canvas.width / 700;
+      const points = [], missed = [];
+      const pixels = engine.ctx2d.getImageData(0, 0, engine.canvas.width, engine.canvas.height).data;
+      const visiblyPainted = (x, y) => {
+        if (x < 0 || y < 0 || x >= 700 || y >= 500) return false;
+        const pixel = (Math.floor(y * scale) * engine.canvas.width + Math.floor(x * scale)) * 4;
+        return 765 - pixels[pixel] - pixels[pixel + 1] - pixels[pixel + 2] >= 90;
+      };
+      for (let y = 5; y < 500; y += 10) for (let x = 5; x < 700; x += 10) {
+        if (![[-2, 0], [2, 0], [0, -2], [0, 2]].every(([dx, dy]) => visiblyPainted(x + dx, y + dy))) continue;
+        points.push([x, y]);
+        let hit = engine.input.hit({ clientX: x, clientY: y, docX: x, docY: y })?.element ?? null;
+        while (hit && hit.id !== 'camera-plane-probe') hit = hit.parentElement;
+        if (!hit) missed.push([x, y]);
+      }
+      return { image: engine.canvas.toDataURL('image/png'), rect: rectRaw ? JSON.parse(rectRaw) : null, points, missed };
     }, testCase.markup);
     const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${viewport.width}px;height:${viewport.height}px;overflow:hidden;background:#fff}</style>${testCase.markup}`;
     await referencePage.evaluate(markup => { document.open(); document.write(markup); document.close(); }, referenceMarkup);
@@ -49,6 +64,11 @@ try {
       const rect = document.getElementById('camera-plane-probe').getBoundingClientRect();
       return [rect.left, rect.top, rect.width, rect.height];
     });
+    const nativeHits = await referencePage.evaluate(points => points.filter(([x, y]) => {
+      let hit = document.elementFromPoint(x, y);
+      while (hit && hit.id !== 'camera-plane-probe') hit = hit.parentElement;
+      return !!hit;
+    }).length, engineDataUrl.points);
     const engineImage = PNG.sync.read(Buffer.from(engineDataUrl.image.split(',')[1], 'base64'));
     const nativeImage = PNG.sync.read(await referencePage.screenshot());
     const diff = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
@@ -56,11 +76,19 @@ try {
     const rectDelta = engineDataUrl.rect && nativeApi
       ? Math.max(...engineDataUrl.rect.map((value, index) => Math.abs(value - nativeApi[index])))
       : Infinity;
-    results.push({ name: testCase.name, diffPercent: +diffPercent.toFixed(3), rectDelta: +rectDelta.toFixed(4) });
+    results.push({
+      name: testCase.name,
+      diffPercent: +diffPercent.toFixed(3),
+      rectDelta: +rectDelta.toFixed(4),
+      visibleSamples: engineDataUrl.points.length,
+      engineVisibleHits: engineDataUrl.points.length - engineDataUrl.missed.length,
+      engineMissExamples: engineDataUrl.missed.slice(0, 6),
+      chromiumVisibleHits: nativeHits,
+    });
   }
 
-  const pass = results.every(result => result.diffPercent < 2 && result.rectDelta < 0.05);
-  console.log(`${pass ? 'PASS' : 'FAIL'} 3D camera-plane paint and bounding geometry`);
+  const pass = results.every(result => result.diffPercent < 2 && result.rectDelta < 0.05 && result.engineVisibleHits === result.visibleSamples);
+  console.log(`${pass ? 'PASS' : 'FAIL'} 3D camera-plane paint, API geometry and visible-surface hit testing`);
   console.log(JSON.stringify(results));
   if (!pass) process.exitCode = 1;
   await referencePage.close();
