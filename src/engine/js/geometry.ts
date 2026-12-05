@@ -91,6 +91,9 @@ export const DOM_MATRIX_API_SOURCE = String.raw`
     if (initializer === null) initializer = 'null';
     if (typeof initializer === 'string') {
       if (initializer.trim().toLowerCase() === 'none' || initializer.trim() === '') return IDENTITY.slice();
+      if (/[+-]?(?:\d+\.?\d*|\.\d+)\s*(?:%|em|rem|ex|rex|ch|rch|cap|rcap|ic|ric|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax)(?![a-z-])/i.test(initializer)) {
+        throw new SyntaxError('Context-dependent lengths cannot be resolved in a DOMMatrix string');
+      }
       const parsed = globalThis.__auroraParseDOMMatrixString(initializer);
       const matrix = parsed === 'null' ? null : JSON.parse(parsed);
       if (!matrix || matrix.length !== 16) throw new SyntaxError('The transform string could not be parsed');

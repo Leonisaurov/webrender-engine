@@ -9,6 +9,7 @@ const probe = String.raw`(() => {
   const matrix2d = new DOMMatrix([1, 2, 3, 4, 5, 6]);
   const matrix3d = new DOMMatrix('perspective(300px) rotateY(35deg) translate3d(10px,20px,30px)');
   const cssString = new DOMMatrix('translate(10px,20px) rotate(30deg) scale(2)');
+  const calcString = new DOMMatrix('translateX(calc(10px + 2px)) rotate(1turn)');
   const pointInput = new DOMPoint(2, 3, 4, 1);
   const thrown = callback => { try { callback(); return ''; } catch (error) { return error.name; } };
   const transformedPoint = matrix3d.transformPoint(pointInput);
@@ -36,6 +37,7 @@ const probe = String.raw`(() => {
       json: matrix2d.toJSON(),
       matrix3d: array(matrix3d.toFloat64Array()), string3d: matrix3d.toString(),
       cssString: array(cssString.toFloat64Array()),
+      calcString: array(calcString.toFloat64Array()),
       fromInit: array(fromInit.toFloat64Array()), fromFloat: array(fromFloat.toFloat64Array()),
       matrix3dIs2D: matrix3d.is2D, explicit3DInitIs2D: init2DFlag.is2D,
       setMatrixValue: [setMatrixReturn === setMatrix, setMatrix.toString(), invalidSet, setMatrix.toString() === beforeInvalidSet],
@@ -74,6 +76,9 @@ const probe = String.raw`(() => {
       infinity: String(new DOMMatrix([Infinity, 0, 0, 1, 0, 0]).a),
       bigint: thrown(() => new DOMPoint(1n)),
       invalidPointInit: thrown(() => DOMPoint.fromPoint(42)),
+      contextDependentLengths: ['translateX(10vw)', 'translateX(1em)', 'translateX(50%)', 'translateX(calc(1em + 2px))']
+        .map(value => thrown(() => new DOMMatrix(value))),
+      invalid3dSpacing: thrown(() => new DOMMatrix('translate3d(10px 20px 30px)')),
     },
   };
 })()`;

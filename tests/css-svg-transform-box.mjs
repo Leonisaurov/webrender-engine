@@ -1,5 +1,6 @@
 import pw from './cdp.mjs';
 import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
@@ -55,6 +56,8 @@ try {
   await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:1200px;overflow:hidden}</style>${markup}`); document.close(); }, result.markup);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
+  const pageDiffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
+  const pageDiffPercent = +(100 * pageDiffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
   const scan = (image, index) => {
     const dpr = image.width / 900;
     const top = (40 + index * 120 - 20) * dpr;
@@ -71,9 +74,10 @@ try {
   const mismatches = measurements.filter(({ engine, chromium }) =>
     !Number.isFinite(engine.left) || !Number.isFinite(chromium.left) ||
     ['left', 'top', 'width', 'height'].some(key => Math.abs(engine[key] - chromium[key]) > 3));
-  const pass = mismatches.length === 0;
+  const pass = mismatches.length === 0 && pageDiffPercent < 2;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG 2D/3D CSS transforms match Chromium geometry-box rendering`);
-  if (!pass) { console.error(JSON.stringify({ measurements, mismatches }, null, 2)); process.exitCode = 1; }
+  console.log(JSON.stringify({ pageDiffPercent, measurements }));
+  if (!pass) { console.error(JSON.stringify({ mismatches }, null, 2)); process.exitCode = 1; }
 } finally {
   await browser.close();
 }
