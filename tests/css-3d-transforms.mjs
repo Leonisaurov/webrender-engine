@@ -19,6 +19,7 @@ try {
       { id: 'inline-perspective', x: 380, y: 45, w: 120, h: 80, style: 'transform:perspective(260px) rotateY(48deg);' },
       { id: 'individual-rotate', x: 550, y: 45, w: 120, h: 80, style: 'rotate:y 46deg;transform-origin:right center;' },
       { id: 'backface', x: 720, y: 45, w: 120, h: 80, style: 'transform:rotateY(180deg);backface-visibility:hidden;' },
+      { id: 'behind-camera', x: 300, y: 350, w: 120, h: 80, style: 'transform:perspective(80px) translateZ(120px);' },
       { id: 'rotate-3d-vector', x: 40, y: 145, w: 120, h: 70, style: 'transform:rotate3d(0,1,0,42deg);' },
       { id: 'matrix-3d', x: 210, y: 145, w: 120, h: 70, style: 'transform:matrix3d(.743145,0,-.669131,0,0,1,0,0,.669131,0,.743145,0,0,0,0,1);' },
       { id: 'scale-z', x: 380, y: 145, w: 120, h: 70, style: 'transform:perspective(300px) scaleZ(1.6) rotateX(35deg);' },
@@ -243,6 +244,7 @@ try {
     const childRect = document.querySelector('#native-parent-perspective > div').getBoundingClientRect();
     const childX = childRect.left + childRect.width / 2, childY = childRect.top + childRect.height / 2;
     const childHit = engine.input.hit({ clientX: childX, clientY: childY, docX: childX, docY: childY });
+    const behindCameraHit = engine.input.hit({ clientX: 350, clientY: 390, docX: 350, docY: 390 });
     const originOffsetRect = document.getElementById('native-transform-origin-offset').getBoundingClientRect();
     const originOffsetX = originOffsetRect.left + originOffsetRect.width / 2;
     const originOffsetY = originOffsetRect.top + originOffsetRect.height / 2;
@@ -291,6 +293,7 @@ try {
       paintMs: engine.paintEngine?.stats.timeMs ?? null,
       paintedBoxes: engine.paintEngine?.stats.boxes ?? null,
       clickTarget: hit?.element?.id ?? null, childClickTarget: childHit?.element?.id ?? null,
+      behindCameraHit: behindCameraHit?.element?.id === 'engine-behind-camera',
       transformOriginClickTarget: originOffsetHit?.element?.id ?? null,
       preserveClickTarget: preserveHit?.element?.id ?? null,
       nestedClickTarget: nestedHit?.element?.id ?? null,
@@ -305,6 +308,7 @@ try {
         { name: 'inline-perspective', x: 365, y: 30, w: 150, h: 115, color: 'red' },
         { name: 'individual-rotate', x: 535, y: 30, w: 150, h: 115, color: 'red' },
         { name: 'backface', x: 705, y: 30, w: 150, h: 115, color: 'red' },
+        { name: 'behind-camera', x: 280, y: 330, w: 160, h: 120, color: 'red' },
         { name: 'rotate-3d-vector', x: 25, y: 135, w: 150, h: 90, color: 'red' },
         { name: 'matrix-3d', x: 195, y: 135, w: 150, h: 90, color: 'red' },
         { name: 'scale-z', x: 365, y: 135, w: 150, h: 90, color: 'red' },
@@ -426,6 +430,8 @@ try {
         const rect = document.getElementById(id).getBoundingClientRect();
         return [rect.left, rect.top, rect.width, rect.height];
       }));
+  result.nativeBehindCameraHit = await referencePage.evaluate(() =>
+    document.elementFromPoint(350, 390)?.id === 'native-behind-camera');
   const nativeImage = PNG.sync.read(await referencePage.screenshot());
   const staticPerspectiveRect = await referencePage.evaluate(() => {
     const rect = document.getElementById('native-static-perspective-child').getBoundingClientRect();
@@ -544,6 +550,7 @@ try {
       : region.diffPercent < 3 && region.meanColorError < 2);
   const backfacePass = regionDiffs.find(region => region.name === 'backface').enginePixels < 20;
   const hitPass = result.clickTarget === 'engine-click-3d';
+  const behindCameraHitPass = !result.behindCameraHit && !result.nativeBehindCameraHit;
   const childHitPass = result.childClickTarget === 'engine-parent-perspective-child';
   const originHitPass = result.transformOriginClickTarget === 'engine-transform-origin-offset';
   const preserveHitPass = result.preserveClickTarget === 'engine-preserve-near';
@@ -551,9 +558,9 @@ try {
   const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
   const staticPerspectiveHitPass = result.staticPerspectiveClickTarget === 'engine-static-perspective-child';
   const staticPerspectiveFixedHitPass = result.staticPerspectiveFixedClickTarget === 'engine-static-perspective-fixed';
-  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && originHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass && interpolation2DPass && incompatible3DDelta < 0.002 && incompatiblePair3DDelta < 0.002 && perspectiveInterpolationDelta < 0.002 && perspectiveRotateInterpolationDelta < 0.002 && rotate3DAxisInterpolationDelta < 0.002 && geometryPass;
+  const pass = supportPass && visualPass && backfacePass && hitPass && behindCameraHitPass && childHitPass && originHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass && interpolation2DPass && incompatible3DDelta < 0.002 && incompatiblePair3DDelta < 0.002 && perspectiveInterpolationDelta < 0.002 && perspectiveRotateInterpolationDelta < 0.002 && rotate3DAxisInterpolationDelta < 0.002 && geometryPass;
   console.log(`${pass ? 'PASS' : 'FAIL'} 3D transforms: projection, perspective-origin, geometry APIs, animation, CSS.supports and hit testing`);
-  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, transformOriginClickTarget: result.transformOriginClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta, transform2DInterpolation: result.transform2DInterpolation, nativeTransform2DInterpolation: result.nativeTransform2DInterpolation, interpolation2DDelta, transformIncompatible3D: result.transformIncompatible3D, nativeTransformIncompatible3D: result.nativeTransformIncompatible3D, incompatible3DDelta, transformIncompatiblePair3D: result.transformIncompatiblePair3D, nativeTransformIncompatiblePair3D: result.nativeTransformIncompatiblePair3D, incompatiblePair3DDelta, transformPerspectiveInterpolation: result.transformPerspectiveInterpolation, nativeTransformPerspectiveInterpolation: result.nativeTransformPerspectiveInterpolation, perspectiveInterpolationDelta, transformPerspectiveRotateInterpolation: result.transformPerspectiveRotateInterpolation, nativeTransformPerspectiveRotateInterpolation: result.nativeTransformPerspectiveRotateInterpolation, perspectiveRotateInterpolationDelta, transformRotate3DAxisInterpolation: result.transformRotate3DAxisInterpolation, nativeTransformRotate3DAxisInterpolation: result.nativeTransformRotate3DAxisInterpolation, rotate3DAxisInterpolationDelta, apiRects: result.apiRects, nativeApiRects: result.nativeApiRects, apiRectDeltas }));
+  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, behindCameraHit: result.behindCameraHit, nativeBehindCameraHit: result.nativeBehindCameraHit, childClickTarget: result.childClickTarget, transformOriginClickTarget: result.transformOriginClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta, transform2DInterpolation: result.transform2DInterpolation, nativeTransform2DInterpolation: result.nativeTransform2DInterpolation, interpolation2DDelta, transformIncompatible3D: result.transformIncompatible3D, nativeTransformIncompatible3D: result.nativeTransformIncompatible3D, incompatible3DDelta, transformIncompatiblePair3D: result.transformIncompatiblePair3D, nativeTransformIncompatiblePair3D: result.nativeTransformIncompatiblePair3D, incompatiblePair3DDelta, transformPerspectiveInterpolation: result.transformPerspectiveInterpolation, nativeTransformPerspectiveInterpolation: result.nativeTransformPerspectiveInterpolation, perspectiveInterpolationDelta, transformPerspectiveRotateInterpolation: result.transformPerspectiveRotateInterpolation, nativeTransformPerspectiveRotateInterpolation: result.nativeTransformPerspectiveRotateInterpolation, perspectiveRotateInterpolationDelta, transformRotate3DAxisInterpolation: result.transformRotate3DAxisInterpolation, nativeTransformRotate3DAxisInterpolation: result.nativeTransformRotate3DAxisInterpolation, rotate3DAxisInterpolationDelta, apiRects: result.apiRects, nativeApiRects: result.nativeApiRects, apiRectDeltas }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

@@ -370,12 +370,19 @@ function hitWalk(
   for (const matrix of ancestorTransforms) {
     const point = inverseProjectedPoint(matrix, px, py);
     if (!point) return null;
+    // A projective transform maps points behind the camera back onto the
+    // viewport as well. Those points remain in the inverse homography, but
+    // CSS clips the rendered surface at the camera plane and they cannot hit.
+    const cameraW = matrix[3] * point.x + matrix[7] * point.y + matrix[15];
+    if (!Number.isFinite(cameraW) || cameraW <= 1e-8) return null;
     px = point.x; py = point.y;
   }
   const ownTransform = boxTransformMatrix(box, parentPerspective);
   if (ownTransform) {
     const point = inverseProjectedPoint(ownTransform, px, py);
     if (!point) return null;
+    const cameraW = ownTransform[3] * point.x + ownTransform[7] * point.y + ownTransform[15];
+    if (!Number.isFinite(cameraW) || cameraW <= 1e-8) return null;
     if (box.style?.get('backface-visibility') === 'hidden') {
       const origin = transformOrigin(box);
       const projected = [
