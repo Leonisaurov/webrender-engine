@@ -336,7 +336,10 @@ localStorage persistente
 curvas `cubic-bezier()`, `steps()` y `linear()`; interpola colores, longitudes,
 transform y opacity. `transition-behavior: allow-discrete` habilita cambios de
 `display` con el salto de entrada/salida definido por CSS; `visibility` usa su
-interpolación discreta especial · ✅ @keyframes permite varias animaciones por
+interpolación discreta especial · 🟡 `@starting-style` anidado y superior proporciona
+valores iniciales para elementos insertados o que pasan de `display:none` a visibles;
+opacidad y `display` con `allow-discrete` verificados, faltan casos avanzados de
+valores computados · ✅ @keyframes permite varias animaciones por
 elemento, listas cíclicas, iteraciones, dirección, fill-mode, delay y play-state · 🟡
 sombras se interpolan con crossfade · ❌ Web Animations API · ❌ spring physics
 

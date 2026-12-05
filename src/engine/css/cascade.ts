@@ -922,6 +922,7 @@ export class ComputedStyle {
   _parsed: Map<string, any> = new Map();
   _rulesUsed: Array<{ rule: StyleRule; declarations: Array<[string, string]>; pseudo: string | null }> = [];
   _source: 'normal' = 'normal';
+  _startingValues: Map<string, string> = new Map();
   /** Derivado de un estilo inline blockificado (layout flex/grid). */
   _blockified = false;
 
@@ -1494,8 +1495,45 @@ export class StyleEngine {
 
     selfCs.longhands = computed;
     selfCs.containerType = (computed.get('container-type') ?? 'normal').toLowerCase();
+    selfCs._startingValues = this.collectStartingValues(el, parentStyle);
     (selfCs as any)._winner = winner;
     return selfCs;
+  }
+
+  private collectStartingValues(el: Element, parentStyle: ComputedStyle | null): Map<string, string> {
+    if (!this.hasStartingStyleRules || !this.candidatesFor(el).some(candidate => candidate.rule.startingStyle)) return new Map();
+    const declarations = this.collectDeclarations(el, null, true);
+    if (declarations.length === 0) return new Map();
+    const customProps = this.computeCustomProperties(declarations, parentStyle?.customProps ?? new Map());
+    const normal = declarations.filter(declaration => !declaration.prop.startsWith('--'));
+    const flow = this.logicalFlow(normal, parentStyle, customProps);
+    const candidates = new Map<string, CascadeCandidate[]>();
+    for (const declaration of normal) {
+      const value = this.resolveVars(declaration.value, customProps, new Set()).trim();
+      const base: CascadeCandidate = {
+        value: '', important: declaration.important, origin: declaration.origin,
+        spec: declaration.specificity, order: declaration.order,
+        inlineOrder: declaration.inlineOrder, layerIndex: declaration.layerIndex,
+        scopeProximity: declaration.scopeProximity,
+      };
+      for (const [property, expandedValue] of expandWideDeclaration(declaration.prop, value, flow)) {
+        const stack = candidates.get(property) ?? [];
+        stack.push({ ...base, value: expandedValue });
+        candidates.set(property, stack);
+      }
+    }
+    const values = new Map<string, string>();
+    for (const [property, stack] of candidates) {
+      const winner = selectCascadeCandidate(stack);
+      if (!winner) continue;
+      const value = winner.value.trim();
+      if (value === 'initial' || value === 'unset' && !INHERITED.has(property)) {
+        values.set(property, INITIAL_VALUES[property] ?? '');
+      } else if (value === 'inherit' || value === 'unset') {
+        values.set(property, parentStyle?.get(property) ?? INITIAL_VALUES[property] ?? '');
+      } else values.set(property, value);
+    }
+    return values;
   }
 
   /** Resuelve font-size con unidades relativas. */
@@ -1643,6 +1681,7 @@ export class StyleEngine {
     key: string;
     byKey: Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>;
   } | null = null;
+  private hasStartingStyleRules = false;
   private sheetIds = new WeakMap<StyleSheet, number>();
   private nextSheetId = 1;
 
@@ -1660,7 +1699,7 @@ export class StyleEngine {
         `${rule.name}:${rule.syntax}:${rule.inherits}:${rule.initialValue ?? ''}`).join(',');
       const namespaceRules = s.rules
         .filter((rule): rule is StyleRule => 'selectorText' in rule)
-        .map(rule => `${rule.selectorText}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
+        .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
         .join(';');
       return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
     };
@@ -1686,6 +1725,7 @@ export class StyleEngine {
       if (!this.registeredProperties.has(name)) this.registeredProperties.set(name, rule);
     }
     const children = new Map<string, string[]>();
+    this.hasStartingStyleRules = false;
     for (const sheet of sheets) {
       for (const name of sheet.layerOrder ?? []) {
         const parts = name.split('.');
@@ -1712,6 +1752,7 @@ export class StyleEngine {
     const addSheet = (sheet: StyleSheet, origin: 'ua' | 'author') => {
       for (const rule of sheet.rules as StyleRule[]) {
         if (rule.selectorText === undefined) continue; // keyframes/fontface/import
+        if (rule.startingStyle) this.hasStartingStyleRules = true;
         rule.cascadeOrder = cascadeOrder++;
         rule.layerOrder = origin === 'author' && rule.layerName !== null
           ? (this.layerRanks.get(rule.layerName) ?? null)
@@ -1798,6 +1839,7 @@ export class StyleEngine {
    */
   hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
     for (const { rule, sel } of this.candidatesFor(el)) {
+      if (rule.startingStyle) continue;
       const complex = rule.selectors[sel];
       const last = complex.compounds[complex.compounds.length - 1];
       const pe = last?.simples.find(s => s.kind === 'pseudoElement');
@@ -1826,11 +1868,14 @@ export class StyleEngine {
     return false;
   }
 
-  private collectDeclarations(el: Element, pseudo: string | null): Array<CollectedDecl & { pseudo: string | null }> {
+  private collectDeclarations(
+    el: Element, pseudo: string | null, startingStyleOnly = false,
+  ): Array<CollectedDecl & { pseudo: string | null }> {
     const out: Array<CollectedDecl & { pseudo: string | null }> = [];
     // Reglas candidatas: UA primero y luego autor (el orden real de la cascada
     // lo fija `origin` + `order`, no el recorrido).
     for (const { rule, sel, origin } of this.candidatesFor(el)) {
+      if (!!rule.startingStyle !== startingStyleOnly) continue;
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
       if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
       const scopes = rule.scopes;
@@ -1843,7 +1888,7 @@ export class StyleEngine {
     // En modo quirks, Chromium conserva un margen inferior de 1em en form.
     // El UA estándar deja ese margen en cero; mantenerlo contextual evita
     // contaminar documentos modernos con el comportamiento heredado.
-    if (pseudo === null && el.tagName === 'form' && el.ownerDocument?.compatMode === 'BackCompat') {
+    if (!startingStyleOnly && pseudo === null && el.tagName === 'form' && el.ownerDocument?.compatMode === 'BackCompat') {
       out.push({
         prop: 'margin-bottom', value: '1em', important: false, origin: 'ua',
         specificity: [0, 0, 1], order: Number.MAX_SAFE_INTEGER, inlineOrder: 0, layerIndex: null, pseudo: null,
@@ -1852,7 +1897,7 @@ export class StyleEngine {
     // Pistas de presentación del HTML (width/height en <img>, bgcolor, align…).
     // Van por debajo del CSS del autor, así una regla como `img { width: 100% }`
     // gana al atributo `width="560"`, como en un navegador real.
-    if (pseudo === null && (el as any)._presHints) {
+    if (!startingStyleOnly && pseudo === null && (el as any)._presHints) {
       let hintOrder = 0;
       for (const [prop, value] of (el as any)._presHints as Map<string, string>) {
         out.push({
@@ -1862,7 +1907,7 @@ export class StyleEngine {
       }
     }
     // Inline (solo para el elemento real)
-    if (pseudo === null && el.style) {
+    if (!startingStyleOnly && pseudo === null && el.style) {
       let inlineOrder = 0;
       for (const [prop, value] of (el.style as any).entries()) {
         out.push({

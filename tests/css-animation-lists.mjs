@@ -18,7 +18,9 @@ try {
     discrete.className = 'display-transition-probe';
     const discreteDefault = document.createElement('div');
     discreteDefault.className = 'display-normal-probe';
-    document.body.append(animation, transition, discrete, discreteDefault);
+    const startingHidden = document.createElement('div');
+    startingHidden.className = 'starting-style-probe';
+    document.body.append(animation, transition, discrete, discreteDefault, startingHidden);
 
     const sheet = window.__auroraParseCSS(`
       @keyframes list-fade { from { opacity: 0 } to { opacity: 1 } }
@@ -37,6 +39,20 @@ try {
       .display-transition-probe.hidden { display: none; }
       .display-normal-probe { display: block; transition: display 200ms linear; }
       .display-normal-probe.hidden { display: none; }
+      .starting-style-probe {
+        display: none; opacity: 1;
+        transition: opacity 500ms linear, display 500ms linear allow-discrete;
+      }
+      .starting-style-probe.visible {
+        display: block;
+        @starting-style { opacity: 0; }
+      }
+      .starting-top-probe {
+        display: none; opacity: 1;
+        transition: opacity 500ms linear, display 500ms linear allow-discrete;
+      }
+      .starting-top-probe.visible { display: block; }
+      @starting-style { .starting-top-probe.visible { opacity: 0; } }
     `);
     engine.styleSheets.push(sheet);
     engine.invalidate('style');
@@ -75,6 +91,20 @@ try {
       CSS.supports('transition-behavior', 'bogus'),
       CSS.supports('transition', 'display 1s allow-discrete')
     ])`));
+    const startingHiddenOpacity = startingHidden._computedStyle.get('opacity');
+    const startingHiddenBase = Math.max(performance.now(), engine.lastFrameTime) + 1;
+    startingHidden.classList.add('visible');
+    engine.tick(startingHiddenBase);
+    const hiddenStartingTransition = engine.animationEngine.transitions.find(item => item.el === startingHidden && item.prop === 'opacity');
+    if (hiddenStartingTransition) engine.tick(hiddenStartingTransition.start + 250);
+    const hiddenStartingOpacity = startingHidden._computedStyle.get('opacity');
+    const startingInserted = document.createElement('div');
+    startingInserted.className = 'starting-top-probe visible';
+    document.body.appendChild(startingInserted);
+    engine.tick(Math.max(performance.now(), engine.lastFrameTime) + 1);
+    const insertedStartingTransition = engine.animationEngine.transitions.find(item => item.el === startingInserted && item.prop === 'opacity');
+    if (insertedStartingTransition) engine.tick(insertedStartingTransition.start + 250);
+    const insertedStartingOpacity = startingInserted._computedStyle.get('opacity');
     return {
       computed: [
         style.get('animation-name'), style.get('animation-duration'),
@@ -93,6 +123,12 @@ try {
       displayTransitionBehavior: discrete._computedStyle.get('transition-behavior'),
       defaultDisplay,
       defaultDisplayTransitionCount: defaultDisplayTransitions.length,
+      startingHiddenOpacity, hiddenStartingOpacity,
+      hiddenStartingFrom: hiddenStartingTransition?.from,
+      hiddenStartingDisplay: startingHidden._computedStyle.get('display'),
+      insertedStartingOpacity,
+      insertedStartingFrom: insertedStartingTransition?.from,
+      insertedStartingDisplay: startingInserted._computedStyle.get('display'),
       support,
     };
   });
@@ -112,9 +148,13 @@ try {
     Math.abs(actual.opacityAtRetarget - 0.5) < 0.02 && Math.abs(Number(actual.retargetedFrom) - actual.opacityAtRetarget) < 0.02 &&
     actual.retargetedTo === '0' &&
     actual.displayTransitionBehavior === 'allow-discrete' && actual.defaultDisplay === 'none' &&
-    actual.defaultDisplayTransitionCount === 0 && JSON.stringify(actual.support) === '[true,true,true,true,true,false,true]';
+    actual.defaultDisplayTransitionCount === 0 && actual.startingHiddenOpacity === '1' &&
+    actual.hiddenStartingFrom === '0' && Math.abs(Number(actual.hiddenStartingOpacity) - 0.5) < 0.02 &&
+    actual.hiddenStartingDisplay === 'block' && actual.insertedStartingFrom === '0' &&
+    Math.abs(Number(actual.insertedStartingOpacity) - 0.5) < 0.02 && actual.insertedStartingDisplay === 'block' &&
+    JSON.stringify(actual.support) === '[true,true,true,true,true,false,true]';
 
-  console.log(`${ok ? 'PASS' : 'FAIL'} CSS transition and animation lists, easing functions, and discrete display transitions`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} CSS animation lists, discrete transitions, and starting styles`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
     process.exitCode = 1;

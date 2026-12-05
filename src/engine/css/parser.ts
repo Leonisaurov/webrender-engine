@@ -95,6 +95,8 @@ export interface StyleRule {
   layerOrder?: number | null;
   /** Orden de fuente entre hojas, asignado por StyleEngine. */
   cascadeOrder?: number;
+  /** Regla de origen usada como estilo inicial de una transición. */
+  startingStyle?: boolean;
 }
 
 export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | CounterStyleRule | ImportRule;
@@ -703,6 +705,15 @@ export function parseStylesheet(
             if ('selectorText' in rule) rule.order = order++;
             rules.push(rule);
           }
+        }
+      } else if (atName === 'starting-style') {
+        for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
+          cloneNamespaces(namespaces), false, parentSelectorText).rules) {
+          if ('selectorText' in rule) {
+            rule.startingStyle = true;
+            rule.order = order++;
+          }
+          rules.push(rule);
         }
       } else if (atName === 'layer') {
         const name = atArgs || `__anonymous_${anonymousLayerSequence++}`;

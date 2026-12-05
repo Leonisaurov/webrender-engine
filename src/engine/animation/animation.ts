@@ -195,9 +195,17 @@ export class AnimationEngine {
 
   /** Llamado tras recalcular estilos: detecta cambios transicionables. */
   detectTransitions(oldValues: Map<Element, Map<string, string>>, newStyles: Map<Element, ComputedStyle>, now: number) {
-    for (const [el, olds] of oldValues) {
+    const elements = new Set<Element>([...oldValues.keys(), ...newStyles.keys()]);
+    for (const el of elements) {
       const cs = newStyles.get(el);
       if (!cs) continue;
+      const previousValues = oldValues.get(el);
+      const wasUnrendered = !previousValues || previousValues.get('display') === 'none';
+      const olds = new Map(previousValues ?? []);
+      if (wasUnrendered && cs._startingValues.size > 0) {
+        if (!previousValues) olds.set('display', 'none');
+        for (const [property, value] of cs._startingValues) olds.set(property, value);
+      }
       const properties = cssList(cs.get('transition-property'));
       const configs = new Map<string, { duration: number; delay: number; easing: EasingFn; behavior: string }>();
       for (let i = 0; i < properties.length; i++) {
