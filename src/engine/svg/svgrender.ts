@@ -852,8 +852,14 @@ function projectedSvgStrokeContours(points: Array<[number, number]>, width: numb
   return paths.flatMap(path => {
     if (!nonScalingStroke) return svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection);
     const projected = path.points.map(point => projectSvgPoint(projection, point[0], point[1]));
-    if (projected.some(point => point === null)) return svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection);
-    return svgStrokeContours(projected as Array<[number, number]>, width, path.closed, linecap, linejoin, miterLimit, IDENTITY4);
+    if (projected.every((point): point is [number, number] => point !== null)) {
+      return svgStrokeContours(projected, width, path.closed, linecap, linejoin, miterLimit, IDENTITY4);
+    }
+    const clippedCenterline = path.closed && (path.points[0][0] !== path.points.at(-1)?.[0] || path.points[0][1] !== path.points.at(-1)?.[1])
+      ? [...path.points, path.points[0]]
+      : path.points;
+    return projectSvgPolylineClipped(projection, clippedCenterline).flatMap(points =>
+      svgStrokeContours(points, width, false, linecap, linejoin, miterLimit, IDENTITY4));
   });
 }
 
@@ -1457,6 +1463,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     : null;
   let projectedGeometry: SvgProjectedGeometry | null = null;
   let projectedPathMatrix: Matrix4 | null = null;
+  let projectedElementMatrix: Matrix4 | null = null;
   let projectedPathStrokeContours: Array<Array<[number, number]>> | null = null;
   let vectorEffectStrokeContours: Array<Array<[number, number]>> | null = null;
 
@@ -1468,6 +1475,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   } else if (parentProjection) {
     const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
     if (!applySvgMatrix2D(ctx, projected)) {
+      projectedElementMatrix = projected;
       if (tag === 'path') projectedPathMatrix = projected;
       else {
         const strokeWidth = getInheritedStrokeWidth(el);
@@ -1494,8 +1502,11 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const strokeWidth = getInheritedStrokeWidth(el);
   const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
   const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
-  if (nonScalingStroke && !parentProjection && stroke && stroke !== 'none' && strokeWidth > 0) {
-    const deviceProjection = svgCanvasTransformMatrix(ctx);
+  if (nonScalingStroke && stroke && stroke !== 'none' && strokeWidth > 0) {
+    const canvasProjection = svgCanvasTransformMatrix(ctx);
+    const deviceProjection = projectedElementMatrix
+      ? matrix4Multiply(canvasProjection, projectedElementMatrix)
+      : canvasProjection;
     const deviceStrokeWidth = strokeWidth * svgCanvasPixelRatio(ctx);
     const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
     const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
