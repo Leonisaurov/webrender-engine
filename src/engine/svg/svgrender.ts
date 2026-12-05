@@ -917,9 +917,10 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
     close = tag === 'polygon';
   } else return null;
   const hasProjectedStroke = hasStroke && strokeWidth > 0 &&
-    (tag === 'line' || tag === 'polyline' || tag === 'polygon');
+    (tag === 'rect' || tag === 'line' || tag === 'polyline' || tag === 'polygon' ||
+      ((tag === 'circle' || tag === 'ellipse') && dashArray !== null));
   const solidStrokeContours = hasProjectedStroke
-    ? projectedSvgStrokeContours(points, strokeWidth, tag === 'polygon', linecap, linejoin, miterLimit, dashArray, dashOffset, matrix)
+    ? projectedSvgStrokeContours(points, strokeWidth, tag === 'rect' || tag === 'polygon' || tag === 'circle' || tag === 'ellipse', linecap, linejoin, miterLimit, dashArray, dashOffset, matrix)
     : [];
   if (tag === 'polyline') {
     const subpaths = projectSvgPolylineClipped(matrix, points).map(path => ({ points: path, close: false }));
