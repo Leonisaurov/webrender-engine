@@ -17,6 +17,21 @@ export interface SvgRenderContext {
 }
 
 const SVG_NS = 'svg';
+let vectorEffectPathContext: CanvasRenderingContext2D | null = null;
+
+function svgCanvasTransformMatrix(ctx: CanvasRenderingContext2D): Matrix4 {
+  const transform = ctx.getTransform();
+  const matrix = [...IDENTITY4] as Matrix4;
+  matrix[0] = transform.a; matrix[1] = transform.b;
+  matrix[4] = transform.c; matrix[5] = transform.d;
+  matrix[12] = transform.e; matrix[13] = transform.f;
+  return matrix;
+}
+
+function svgCanvasPixelRatio(ctx: CanvasRenderingContext2D): number {
+  const cssWidth = ctx.canvas.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
+  return cssWidth > 0 ? ctx.canvas.width / cssWidth : 1;
+}
 
 function num(v: string | null | undefined, def = 0): number {
   if (v === null || v === undefined) return def;
@@ -1443,6 +1458,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   let projectedGeometry: SvgProjectedGeometry | null = null;
   let projectedPathMatrix: Matrix4 | null = null;
   let projectedPathStrokeContours: Array<Array<[number, number]>> | null = null;
+  let vectorEffectStrokeContours: Array<Array<[number, number]>> | null = null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
@@ -1478,6 +1494,25 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const strokeWidth = getInheritedStrokeWidth(el);
   const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
   const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
+  if (nonScalingStroke && !parentProjection && stroke && stroke !== 'none' && strokeWidth > 0) {
+    const deviceProjection = svgCanvasTransformMatrix(ctx);
+    const deviceStrokeWidth = strokeWidth * svgCanvasPixelRatio(ctx);
+    const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+    const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+    const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+    if (tag === 'path') {
+      if (!vectorEffectPathContext) vectorEffectPathContext = document.createElement('canvas').getContext('2d');
+      const pathGeometry = vectorEffectPathContext
+        ? pathD(vectorEffectPathContext, el.getAttribute('d') ?? '', deviceProjection,
+          { width: deviceStrokeWidth, linecap, linejoin, miterLimit, dashArray, dashOffset, nonScalingStroke: true })
+        : null;
+      vectorEffectStrokeContours = pathGeometry?.strokeContours ?? null;
+    } else {
+      const geometry = projectSvgPrimitive(el, deviceProjection, deviceStrokeWidth, true, dashArray,
+        linecap, linejoin, miterLimit, dashOffset, true);
+      vectorEffectStrokeContours = geometry?.strokeContours ?? null;
+    }
+  }
   ctx.setLineDash(dashArray ?? []);
   ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
@@ -1669,8 +1704,11 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
-    const strokeContours = projectedGeometry?.strokeContours ?? projectedPathStrokeContours;
+    const deviceStrokeContours = vectorEffectStrokeContours?.length ? vectorEffectStrokeContours : null;
+    const strokeContours = deviceStrokeContours ?? projectedGeometry?.strokeContours ?? projectedPathStrokeContours;
     if (strokeContours?.length) {
+      const previousTransform = deviceStrokeContours ? ctx.getTransform() : null;
+      if (previousTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = strokePaint;
       ctx.beginPath();
       for (const contour of strokeContours) {
@@ -1680,6 +1718,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       }
       const fillRule = projectedGeometry?.strokeFillRule ?? 'nonzero';
       try { ctx.fill(fillRule); } catch { ctx.fill(); }
+      if (previousTransform) ctx.setTransform(previousTransform);
     } else {
       ctx.strokeStyle = strokePaint;
       ctx.lineWidth = strokeWidth;

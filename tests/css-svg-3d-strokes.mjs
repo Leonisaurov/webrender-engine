@@ -21,6 +21,8 @@ try {
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(35px) rotateY(25deg); }
       .projected-vector-line { stroke:#ff006e; stroke-width:6px; stroke-linecap:square; vector-effect:non-scaling-stroke;
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(35px) rotateY(25deg); }
+      .projected-vector-line-2d { stroke:#00d4ff; stroke-width:6px; stroke-linecap:butt; vector-effect:non-scaling-stroke;
+        transform-box:fill-box; transform-origin:50% 50%; transform:scaleX(2); }
       .projected-dash { font-size:16px; stroke:#7b2cbf; stroke-width:8px; stroke-linecap:butt; stroke-dasharray:calc(.75em) calc(.5em); stroke-dashoffset:calc(.3125em);
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(10px) rotateY(20deg); }
       .projected-dash-percent { stroke:#7b2cbf; stroke-width:8px; stroke-linecap:butt; stroke-dasharray:5% 3%; stroke-dashoffset:2%;
@@ -68,6 +70,12 @@ try {
     polygon.setAttribute('points', '20,90 120,90 120,140 20,140');
     polygon.setAttribute('class', 'projected-polygon');
     group.append(line, vectorLine, dashedLine, percentageDashedLine, dashedCircle, polygon, rect, dashedPath); svg.appendChild(group); engine.document.body.appendChild(svg);
+    const flatGroup = engine.document.createElementNS(svg.namespaceURI, 'g');
+    const flatVectorLine = engine.document.createElementNS(svg.namespaceURI, 'line');
+    flatVectorLine.setAttribute('x1', '40'); flatVectorLine.setAttribute('y1', '150');
+    flatVectorLine.setAttribute('x2', '90'); flatVectorLine.setAttribute('y2', '150');
+    flatVectorLine.setAttribute('class', 'projected-vector-line-2d');
+    flatGroup.appendChild(flatVectorLine); svg.appendChild(flatGroup);
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return {
       image: engine.canvas.toDataURL('image/png'),
@@ -145,7 +153,7 @@ try {
   const vectorAngle = Math.atan2(vectorEnd[1] - vectorStart[1], vectorEnd[0] - vectorStart[0]) * 180 / Math.PI;
   const vectorMidX = (vectorStart[0] + vectorEnd[0]) / 2, vectorMidY = (vectorStart[1] + vectorEnd[1]) / 2;
   const vectorMarkup = `<div style="position:absolute;left:${vectorMidX - (vectorLength + 6) / 2}px;top:${vectorMidY - 3}px;width:${vectorLength + 6}px;height:6px;background:#ff006e;transform-origin:50% 50%;transform:rotateZ(${vectorAngle}deg)"></div>`;
-  const markup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}.scene{position:fixed;left:10px;top:10px;width:200px;height:160px;perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d}.line{position:absolute;left:14px;top:24px;width:132px;height:12px;background:#d63384;transform-origin:50% 50%;transform:translateZ(35px) rotateY(25deg)}.polygon{position:absolute;left:16px;top:86px;width:108px;height:58px;box-sizing:border-box;border:8px solid #12ba73;transform-origin:50% 50%;transform:translateZ(25px) rotateX(15deg)}.rect{position:absolute;left:142px;top:27px;width:36px;height:24px;box-sizing:border-box;border:6px solid #0084a8;transform-origin:50% 50%;transform:translateZ(15px) rotateY(20deg)}</style><div class="scene"><div class="line"></div>${vectorMarkup}${dashMarkup}${percentageDashMarkup}<div class="polygon"></div>${circleDashMarkup}<div class="rect"></div>${pathMarkup}</div>`;
+  const markup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}.scene{position:fixed;left:10px;top:10px;width:200px;height:160px;perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d}.line{position:absolute;left:14px;top:24px;width:132px;height:12px;background:#d63384;transform-origin:50% 50%;transform:translateZ(35px) rotateY(25deg)}.polygon{position:absolute;left:16px;top:86px;width:108px;height:58px;box-sizing:border-box;border:8px solid #12ba73;transform-origin:50% 50%;transform:translateZ(25px) rotateX(15deg)}.rect{position:absolute;left:142px;top:27px;width:36px;height:24px;box-sizing:border-box;border:6px solid #0084a8;transform-origin:50% 50%;transform:translateZ(15px) rotateY(20deg)}</style><div class="scene"><div class="line"></div>${vectorMarkup}${dashMarkup}${percentageDashMarkup}<div class="polygon"></div>${circleDashMarkup}<div class="rect"></div>${pathMarkup}<div style="position:absolute;left:15px;top:147px;width:100px;height:6px;background:#00d4ff"></div></div>`;
   await nativePage.evaluate(markup => {
     document.open(); document.write(markup); document.close();
   }, markup);
@@ -171,6 +179,7 @@ try {
   };
   const lineColor = (r, g, b) => r > g + 40 && b > g + 35;
   const vectorColor = (r, g, b) => r > 150 && r > b * 1.7 && b > 60 && b < 125 && g < 100;
+  const vector2dColor = (r, g, b) => r < 60 && g > 150 && b > 180 && b > g;
   const dashColor = (r, g, b) => r > 80 && b > 130 && g < 100;
   const circleDashColor = (r, g, b) => r > 170 && r > g * 1.7 && g > 45 && g < 150 && b < 80;
   const rectStrokeColor = (r, g, b) => g > 90 && b > 110 && b > r * 1.1 && r < 80;
@@ -183,6 +192,10 @@ try {
   const vectorArea = {
     engine: countColor(engineImage, vectorColor, 15, 35, 155, 70),
     chromium: countColor(nativeImage, vectorColor, 15, 35, 155, 70),
+  };
+  const vector2dArea = {
+    engine: countColor(engineImage, vector2dColor, 10, 150, 125, 175),
+    chromium: countColor(nativeImage, vector2dColor, 10, 150, 125, 175),
   };
   const polygonArea = {
     engine: countColor(engineImage, polygonColor, 15, 80, 160, 170),
@@ -213,6 +226,7 @@ try {
   const diffPercent = +(100 * diffCount / (engineImage.width * engineImage.height)).toFixed(3);
   const pass = engineResult.supports === true && lineArea.engine > 100 && lineArea.chromium > 100 && ratio(lineArea) > 0.9 &&
     vectorArea.engine > 100 && vectorArea.chromium > 100 && ratio(vectorArea) > 0.9 &&
+    vector2dArea.engine > 100 && vector2dArea.chromium > 100 && ratio(vector2dArea) > 0.9 &&
     dashArea.engine > 100 && dashArea.chromium > 100 && ratio(dashArea) > 0.9 &&
     percentageDashArea.engine > 100 && percentageDashArea.chromium > 100 && ratio(percentageDashArea) > 0.9 &&
     circleDashArea.engine > 100 && circleDashArea.chromium > 100 && ratio(circleDashArea) > 0.85 &&
@@ -220,7 +234,7 @@ try {
     pathDashArea.engine > 75 && pathDashArea.chromium > 75 && ratio(pathDashArea) > 0.85 &&
     polygonArea.engine > 100 && polygonArea.chromium > 100 && ratio(polygonArea) > 0.9 && diffPercent < 1;
   console.log(`${pass ? 'PASS' : 'FAIL'} projected SVG strokes, non-scaling-stroke, dashes and polygon joins match native CSS geometry`);
-  console.log(JSON.stringify({ dpr, lineArea, lineRatio: ratio(lineArea), vectorArea, vectorRatio: ratio(vectorArea), dashArea, dashRatio: ratio(dashArea), percentageDashArea, percentageDashRatio: ratio(percentageDashArea), circleDashArea, circleDashRatio: ratio(circleDashArea), rectStrokeArea, rectStrokeRatio: ratio(rectStrokeArea), pathDashArea, pathDashRatio: ratio(pathDashArea), polygonArea, polygonRatio: ratio(polygonArea), supports: engineResult.supports, diffPercent }));
+  console.log(JSON.stringify({ dpr, lineArea, lineRatio: ratio(lineArea), vectorArea, vectorRatio: ratio(vectorArea), vector2dArea, vector2dRatio: ratio(vector2dArea), dashArea, dashRatio: ratio(dashArea), percentageDashArea, percentageDashRatio: ratio(percentageDashArea), circleDashArea, circleDashRatio: ratio(circleDashArea), rectStrokeArea, rectStrokeRatio: ratio(rectStrokeArea), pathDashArea, pathDashRatio: ratio(pathDashArea), polygonArea, polygonRatio: ratio(polygonArea), supports: engineResult.supports, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
