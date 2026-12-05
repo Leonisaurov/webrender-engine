@@ -359,7 +359,7 @@ Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
 ✅ Gradientes lineales/radiales con unidades y `stop-opacity` · ✅ text con
 anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
 referencias locales y `symbol` con límites de recursión · ✅
-`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacity · CSS `fill`/`stroke`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; se validan con `CSS.supports`, y las transformaciones CSS de clases se aplican a formas SVG · 🟡 CSS
+`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacidad por forma · CSS `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; las propiedades heredables llegan a los descendientes y `CSS.supports` valida ambos valores alpha · las transformaciones CSS de clases y `opacity` de formas se aplican a SVG · 🟡 la opacidad de grupos aún necesita composición aislada cuando sus hijos se superponen · 🟡 CSS
 `clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
 unidades SVG y filtra pintura/hit-test; falta la
 presentación SVG `clip-path`, `<mask>`, pattern, filter · ❌ Eventos por shape

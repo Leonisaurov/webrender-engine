@@ -513,8 +513,7 @@ interface SvgDepthItem {
 function collectSvgDepthItems(el: Element, projection: Matrix4, output: SvgDepthItem[], nextOrder: { value: number }): void {
   if (isSvgGeometryHidden(el)) return;
   const style = el._computedStyle;
-  const rawOpacity = getOwnSvgStyleAttr(el, 'opacity') ?? el.getAttribute('opacity') ?? style?.get('opacity') ?? '1';
-  const opacity = Number.parseFloat(rawOpacity);
+  const opacity = svgElementOpacity(el);
   const preservesDepth = el.tagName === 'g' && hasPreserved3DContext({
     style,
     opacity: Number.isFinite(opacity) ? opacity : 1,
@@ -1186,6 +1185,25 @@ function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
   return match?.[1].replace(/\s*!important\s*$/i, '').trim() ?? null;
 }
 
+function getOwnSvgProperty(el: Element, prop: string): string | null {
+  const style = el._computedStyle;
+  if (style?._declaredProperties?.has(prop)) return style.get(prop);
+  return getOwnSvgStyleAttr(el, prop) ?? el.getAttribute(prop) ?? null;
+}
+
+function svgAlpha(raw: string | null | undefined): number {
+  if (raw === null || raw === undefined) return 1;
+  const value = raw.trim();
+  const number = Number.parseFloat(value);
+  if (!Number.isFinite(number)) return 1;
+  const alpha = value.endsWith('%') ? number / 100 : number;
+  return Math.max(0, Math.min(1, alpha));
+}
+
+function svgElementOpacity(el: Element): number {
+  return svgAlpha(getOwnSvgProperty(el, 'opacity'));
+}
+
 function isSvgGeometryHidden(el: Element): boolean {
   let node: Element | null = el;
   let visibility: string | null = null;
@@ -1201,10 +1219,7 @@ function isSvgGeometryHidden(el: Element): boolean {
 export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
-  const opacityAttr = el.getAttribute('opacity');
-  const opacity = parentOpacity * (opacityAttr !== null ? parseFloat(opacityAttr) || 1 : 1);
-  const styleOpacity = getInheritedStyleAttr(el, 'opacity');
-  const finalOpacity = opacity * (styleOpacity ? parseFloat(styleOpacity) || 1 : 1);
+  const finalOpacity = parentOpacity * svgElementOpacity(el);
   const extends3DContext = tag === 'g' && parentProjection !== null && hasPreserved3DContext({ style: el._computedStyle, opacity: finalOpacity });
   const childProjection = extends3DContext
     ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
@@ -1364,11 +1379,16 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       ctx.textBaseline = 'alphabetic';
       const paintF = applyPaint(ctx, fill, gradients, null, '#000');
       ctx.fillStyle = paintF as string;
+      const textAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
       ctx.fillText(text, tx, y);
+      ctx.globalAlpha = textAlpha;
       if (stroke && stroke !== 'none') {
         ctx.strokeStyle = applyPaint(ctx, stroke, gradients, null, '#000') as string;
         ctx.lineWidth = strokeWidth;
+        ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
         ctx.strokeText(text, tx, y);
+        ctx.globalAlpha = textAlpha;
       }
       ctx.restore();
       return;
@@ -1417,11 +1437,16 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   if (fill !== 'none') {
     ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000') as any;
     const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
+    const paintAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
     try { ctx.fill(fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
     catch { ctx.fill(); }
+    ctx.globalAlpha = paintAlpha;
   }
   if (stroke && stroke !== 'none') {
     const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
+    const paintAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
     if (projectedGeometry?.strokeContours?.length) {
       ctx.fillStyle = strokePaint;
       ctx.beginPath();
@@ -1441,6 +1466,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       ctx.lineCap = linecap as CanvasLineCap;
       ctx.stroke();
     }
+    ctx.globalAlpha = paintAlpha;
   }
   ctx.restore();
 }

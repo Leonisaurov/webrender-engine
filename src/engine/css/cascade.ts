@@ -79,8 +79,8 @@ export const INITIAL_VALUES: Record<string, string> = {
   'border-image-source': 'none', 'border-image-slice': '100%', 'border-image-width': '1',
   'border-image-outset': '0', 'border-image-repeat': 'stretch',
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
-  'fill': 'black', 'fill-rule': 'nonzero',
-  'stroke': 'none', 'stroke-width': '1px',
+  'fill': 'black', 'fill-opacity': '1', 'fill-rule': 'nonzero',
+  'stroke': 'none', 'stroke-opacity': '1', 'stroke-width': '1px',
   'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
   'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
@@ -158,7 +158,7 @@ export const INITIAL_VALUES: Record<string, string> = {
 };
 
 const INHERITED = new Set([
-  'color', 'fill', 'fill-rule', 'stroke', 'stroke-width',
+  'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
   'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
   'clip-rule',
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
@@ -2000,7 +2000,7 @@ export class StyleEngine {
         'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
         'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
         'clip-rule', 'paint-order', 'vector-effect', 'color-interpolation',
-        'font-family', 'font-size', 'font-style', 'font-weight', 'visibility',
+        'font-family', 'font-size', 'font-style', 'font-weight', 'visibility', 'opacity',
       ];
       let hintOrder = 0;
       for (const prop of svgProperties) {
