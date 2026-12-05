@@ -830,10 +830,16 @@ function splitSvgDashedPath(points: Array<[number, number]>, closed: boolean, pa
 }
 
 function projectedSvgStrokeContours(points: Array<[number, number]>, width: number, closed: boolean,
-  linecap: string, linejoin: string, miterLimit: number, dashArray: number[] | null, dashOffset: number, projection: Matrix4): Array<Array<[number, number]>> {
+  linecap: string, linejoin: string, miterLimit: number, dashArray: number[] | null, dashOffset: number, projection: Matrix4,
+  nonScalingStroke = false): Array<Array<[number, number]>> {
   const pattern = dashArray;
   const paths = pattern ? splitSvgDashedPath(points, closed, pattern, dashOffset) : [{ points, closed }];
-  return paths.flatMap(path => svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection));
+  return paths.flatMap(path => {
+    if (!nonScalingStroke) return svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection);
+    const projected = path.points.map(point => projectSvgPoint(projection, point[0], point[1]));
+    if (projected.some(point => point === null)) return svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection);
+    return svgStrokeContours(projected as Array<[number, number]>, width, path.closed, linecap, linejoin, miterLimit, IDENTITY4);
+  });
 }
 
 function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: number): number {
@@ -852,7 +858,7 @@ function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: numbe
 }
 
 function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: number[] | null = null,
-  linecap = 'butt', linejoin = 'miter', miterLimit = 4, dashOffset = 0): SvgProjectedGeometry | null {
+  linecap = 'butt', linejoin = 'miter', miterLimit = 4, dashOffset = 0, nonScalingStroke = false): SvgProjectedGeometry | null {
   const tag = el.tagName;
   let points: Array<[number, number]>;
   let close = false;
@@ -896,7 +902,7 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
       const angle = i * Math.PI * 2 / segments;
       return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
     });
-    if (hasStroke && strokeWidth > 0 && !dashArray) {
+    if (hasStroke && strokeWidth > 0 && !dashArray && !nonScalingStroke) {
       const half = strokeWidth / 2;
       const radii = [[rx + half, ry + half], [Math.max(0, rx - half), Math.max(0, ry - half)]];
       strokeSourceContours = radii.filter(([sx, sy]) => sx > 0 && sy > 0).map(([sx, sy]) =>
@@ -918,9 +924,10 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
   } else return null;
   const hasProjectedStroke = hasStroke && strokeWidth > 0 &&
     (tag === 'rect' || tag === 'line' || tag === 'polyline' || tag === 'polygon' ||
-      ((tag === 'circle' || tag === 'ellipse') && dashArray !== null));
+      ((tag === 'circle' || tag === 'ellipse') && (dashArray !== null || nonScalingStroke)));
   const solidStrokeContours = hasProjectedStroke
-    ? projectedSvgStrokeContours(points, strokeWidth, tag === 'rect' || tag === 'polygon' || tag === 'circle' || tag === 'ellipse', linecap, linejoin, miterLimit, dashArray, dashOffset, matrix)
+    ? projectedSvgStrokeContours(points, strokeWidth, tag === 'rect' || tag === 'polygon' || tag === 'circle' || tag === 'ellipse',
+      linecap, linejoin, miterLimit, dashArray, dashOffset, matrix, nonScalingStroke)
     : [];
   if (tag === 'polyline') {
     const subpaths = projectSvgPolylineClipped(matrix, points).map(path => ({ points: path, close: false }));
@@ -965,6 +972,7 @@ interface SvgPathStrokeOptions {
   miterLimit: number;
   dashArray: number[] | null;
   dashOffset: number;
+  nonScalingStroke: boolean;
 }
 
 function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions):
@@ -1217,7 +1225,8 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, s
     if (minX === Infinity) return null;
     const strokeContours = strokeOptions && strokeOptions.width > 0
       ? projectedSourcePaths.flatMap(path => projectedSvgStrokeContours(path.points, strokeOptions.width, path.close,
-        strokeOptions.linecap, strokeOptions.linejoin, strokeOptions.miterLimit, strokeOptions.dashArray, strokeOptions.dashOffset, projection))
+        strokeOptions.linecap, strokeOptions.linejoin, strokeOptions.miterLimit, strokeOptions.dashArray, strokeOptions.dashOffset,
+        projection, strokeOptions.nonScalingStroke))
       : [];
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY,
       strokeContours: strokeContours.length ? strokeContours : undefined };
@@ -1425,6 +1434,7 @@ function isSvgGeometryHidden(el: Element): boolean {
 export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
+  const nonScalingStroke = (getOwnSvgProperty(el, 'vector-effect') ?? 'none').trim().toLowerCase() === 'non-scaling-stroke';
   const finalOpacity = parentOpacity * svgElementOpacity(el);
   const extends3DContext = tag === 'g' && parentProjection !== null && hasPreserved3DContext({ style: el._computedStyle, opacity: finalOpacity });
   const childProjection = extends3DContext
@@ -1452,7 +1462,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
         const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
         const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
         projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
-          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset);
+          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
       }
       if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
     }
@@ -1569,7 +1579,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
       const pathGeometry = pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix ?? undefined,
         projectedPathMatrix && stroke && stroke !== 'none'
-          ? { width: strokeWidth, linecap, linejoin, miterLimit, dashArray, dashOffset }
+          ? { width: strokeWidth, linecap, linejoin, miterLimit, dashArray, dashOffset, nonScalingStroke }
           : undefined);
       bbox = pathGeometry;
       projectedPathStrokeContours = pathGeometry?.strokeContours ?? null;

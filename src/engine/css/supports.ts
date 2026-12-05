@@ -856,6 +856,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'stroke-linecap': return /^(butt|round|square)$/.test(value);
     case 'stroke-linejoin': return /^(bevel|miter|round)$/.test(value);
     case 'stroke-miterlimit': return Number.isFinite(Number(value)) && Number(value) >= 1;
+    case 'vector-effect': return /^(none|non-scaling-stroke|non-scaling-size|non-rotation|fixed-position)$/.test(value);
     case 'background-image': {
       if (value === 'none') return true;
       const layers = splitNonEmptyCommaList(value);

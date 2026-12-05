@@ -84,6 +84,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'stop-color': 'black', 'stop-opacity': '1',
   'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
   'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
+  'vector-effect': 'none',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
