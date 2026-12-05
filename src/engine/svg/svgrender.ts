@@ -958,7 +958,17 @@ function applySvgElementTransform(ctx: CanvasRenderingContext2D, el: Element): b
 
 interface PathBuilder { x: number; y: number; startX: number; startY: number; lastCp: { x: number; y: number } | null; lastCpType: 'cubic' | 'quadratic' | null }
 
-function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): { x: number; y: number; w: number; h: number } | null {
+interface SvgPathStrokeOptions {
+  width: number;
+  linecap: string;
+  linejoin: string;
+  miterLimit: number;
+  dashArray: number[] | null;
+  dashOffset: number;
+}
+
+function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions):
+  { x: number; y: number; w: number; h: number; strokeContours?: Array<Array<[number, number]>> } | null {
   const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
   let i = 0;
   const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null, lastCpType: null };
@@ -1205,7 +1215,12 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): 
       }
     }
     if (minX === Infinity) return null;
-    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    const strokeContours = strokeOptions && strokeOptions.width > 0
+      ? projectedSourcePaths.flatMap(path => projectedSvgStrokeContours(path.points, strokeOptions.width, path.close,
+        strokeOptions.linecap, strokeOptions.linejoin, strokeOptions.miterLimit, strokeOptions.dashArray, strokeOptions.dashOffset, projection))
+      : [];
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY,
+      strokeContours: strokeContours.length ? strokeContours : undefined };
   }
   const precise = svgPathBounds(d);
   if (precise) return { x: precise.x, y: precise.y, w: precise.width, h: precise.height };
@@ -1417,6 +1432,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     : null;
   let projectedGeometry: SvgProjectedGeometry | null = null;
   let projectedPathMatrix: Matrix4 | null = null;
+  let projectedPathStrokeContours: Array<Array<[number, number]>> | null = null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
@@ -1548,7 +1564,15 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       break;
     }
     case 'path': {
-      bbox = pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix ?? undefined);
+      const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+      const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+      const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+      const pathGeometry = pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix ?? undefined,
+        projectedPathMatrix && stroke && stroke !== 'none'
+          ? { width: strokeWidth, linecap, linejoin, miterLimit, dashArray, dashOffset }
+          : undefined);
+      bbox = pathGeometry;
+      projectedPathStrokeContours = pathGeometry?.strokeContours ?? null;
       break;
     }
     case 'text': {
@@ -1635,15 +1659,16 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
-    if (projectedGeometry?.strokeContours?.length) {
+    const strokeContours = projectedGeometry?.strokeContours ?? projectedPathStrokeContours;
+    if (strokeContours?.length) {
       ctx.fillStyle = strokePaint;
       ctx.beginPath();
-      for (const contour of projectedGeometry.strokeContours) {
+      for (const contour of strokeContours) {
         ctx.moveTo(contour[0][0], contour[0][1]);
         for (let i = 1; i < contour.length; i++) ctx.lineTo(contour[i][0], contour[i][1]);
         ctx.closePath();
       }
-      const fillRule = projectedGeometry.strokeFillRule ?? 'evenodd';
+      const fillRule = projectedGeometry?.strokeFillRule ?? 'nonzero';
       try { ctx.fill(fillRule); } catch { ctx.fill(); }
     } else {
       ctx.strokeStyle = strokePaint;
