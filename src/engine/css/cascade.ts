@@ -97,7 +97,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
   'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
-  'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
+  'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%', 'transform-box': 'view-box',
   'perspective': 'none', 'perspective-origin': '50% 50%',
   'transform-style': 'flat', 'backface-visibility': 'visible',
   'translate': 'none', 'rotate': 'none', 'scale': 'none',
@@ -1093,15 +1093,15 @@ export class ComputedStyle {
       return this.transformMatrixForSize(0, 0);
     });
   }
-  transformMatrixForSize(width: number, height: number): Matrix2D {
+  transformMatrixForSize(width: number, height: number, referenceWidth = width, referenceHeight = height): Matrix2D {
     const context: ResolveContext = {
       fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
       viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
       ...queryContainerResolveContext(this.queryContainerSizes),
-      containerW: width, containerH: height,
+      containerW: referenceWidth, containerH: referenceHeight,
     };
     return parseTransformProperties(
-      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), width, height,
+      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), referenceWidth, referenceHeight,
       (raw, axis) => {
         const node = parseLengthValue(raw);
         return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
@@ -1110,15 +1110,15 @@ export class ComputedStyle {
       },
     );
   }
-  transformMatrix4ForSize(width: number, height: number): Matrix4 {
+  transformMatrix4ForSize(width: number, height: number, referenceWidth = width, referenceHeight = height): Matrix4 {
     const context: ResolveContext = {
       fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
       viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
       ...queryContainerResolveContext(this.queryContainerSizes),
-      containerW: width, containerH: height,
+      containerW: referenceWidth, containerH: referenceHeight,
     };
     return parseTransformProperties4D(
-      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), width, height,
+      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), referenceWidth, referenceHeight,
       (raw, axis) => {
         const node = parseLengthValue(raw);
         return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')

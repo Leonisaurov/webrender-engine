@@ -827,6 +827,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
     case 'backface-visibility': return /^(visible|hidden)$/.test(value);
+    case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
     case 'transform-origin': case 'perspective-origin': {
       const parts = splitWhitespaceTopLevel(value);
       if (parts.length < 1 || parts.length > 3) return false;

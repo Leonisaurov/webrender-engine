@@ -1200,6 +1200,7 @@ export class ScriptRuntime {
 
   private transformOrigin3D(box: any): { x: number; y: number; z: number } {
     const parts = splitWhitespaceTopLevel(box.style?.get('transform-origin') ?? '50% 50%');
+    const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
     let xToken = '50%', yToken = '50%', zToken = '0px';
     const horizontal = (value: string) => /^(left|right)$/i.test(value);
     const vertical = (value: string) => /^(top|bottom)$/i.test(value);
@@ -1226,10 +1227,14 @@ export class ScriptRuntime {
         queryContainerH: box.style?.queryContainerSizes?.height,
         queryContainerI: box.style?.queryContainerSizes?.inline,
         queryContainerB: box.style?.queryContainerSizes?.block,
-        containerW: box.width, containerH: box.height,
+        containerW: reference.width, containerH: reference.height,
       }, axis === 'y' ? 'y' : 'x') ?? 0;
     };
-    return { x: resolve(xToken, 'x', box.width), y: resolve(yToken, 'y', box.height), z: resolve(zToken, 'z', 0) };
+    return {
+      x: reference.x + resolve(xToken, 'x', reference.width),
+      y: reference.y + resolve(yToken, 'y', reference.height),
+      z: resolve(zToken, 'z', 0),
+    };
   }
 
   private perspectiveMatrixForBox(box: any): Matrix4 | null {

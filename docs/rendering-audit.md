@@ -241,8 +241,8 @@ miden arranque, memoria, batería, red ni hardware Android.
 1. Cerrar la cobertura CSS de extremo a extremo. Las transformaciones 3D ya
    cubren proyección, perspectiva, preserve-3d, caras traseras, geometría JS,
    hit-testing y animación compatible, comparadas con Chromium a DPR 1 y 2.
-   Siguen pendientes `transform-box` y referencias SVG, además de filtros CSS
-   compuestos y referencias `url()`, multi-columna, escritura vertical, casos
+   Siguen pendientes las cajas geométricas de referencia SVG para transforms,
+   además de filtros CSS compuestos y referencias `url()`, multi-columna, escritura vertical, casos
    avanzados de `@container`/`@scope` y más sintaxis y valores del estándar. La
    matriz debe comprobar parseo, cascada, estilo computado, layout, pintura e
    interacción para cada función. La suite actual no demuestra soporte completo

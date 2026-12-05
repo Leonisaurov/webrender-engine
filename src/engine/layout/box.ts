@@ -145,10 +145,11 @@ export class Box {
 
   /** Resolve percentage translations after the border-box size is known. */
   resolveTransform() {
-    const matrix3D = this.style.transformMatrix4ForSize(this.width, this.height);
+    const reference = this.transformReferenceBox();
+    const matrix3D = this.style.transformMatrix4ForSize(this.width, this.height, reference.width, reference.height);
     this.transform3D = matrix3D.some((value, index) => value !== IDENTITY4[index])
       ? matrix3D : null;
-    const matrix = this.style.transformMatrixForSize(this.width, this.height);
+    const matrix = this.style.transformMatrixForSize(this.width, this.height, reference.width, reference.height);
     const w = matrix3D[15];
     const affine3D = matrix3D[3] === 0 && matrix3D[7] === 0 && matrix3D[11] === 0 && w !== 0
       ? { a: matrix3D[0] / w, b: matrix3D[1] / w, c: matrix3D[4] / w, d: matrix3D[5] / w,
@@ -157,6 +158,20 @@ export class Box {
     this.transform = affine3D.a !== 1 || affine3D.b !== 0 || affine3D.c !== 0 || affine3D.d !== 1 || affine3D.e !== 0 || affine3D.f !== 0
       ? affine3D
       : null;
+  }
+
+  /** Reference box used by CSS transforms. SVG geometry boxes fall back to the CSS border box. */
+  transformReferenceBox(): { x: number; y: number; width: number; height: number } {
+    if (this.style.get('transform-box') !== 'content-box') {
+      return { x: 0, y: 0, width: this.width, height: this.height };
+    }
+    const x = this.borders[3].width + this.paddingLeft;
+    const y = this.borders[0].width + this.paddingTop;
+    return {
+      x, y,
+      width: Math.max(0, this.width - x - this.paddingRight - this.borders[1].width),
+      height: Math.max(0, this.height - y - this.paddingBottom - this.borders[2].width),
+    };
   }
 
   /** content-box origin */

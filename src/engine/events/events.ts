@@ -201,6 +201,7 @@ interface HitCtx {
 
 function transformOrigin(box: any): { x: number; y: number; z: number } {
   const parts = splitWhitespaceTopLevel(box.style?.get('transform-origin') || '50% 50%');
+  const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
   let x = parts[0] ?? '50%', y = parts[1] ?? '50%', z = parts[2] ?? '0px';
   if (parts.length === 1) {
     if (/^(top|bottom)$/i.test(x)) { y = x; x = '50%'; }
@@ -222,10 +223,14 @@ function transformOrigin(box: any): { x: number; y: number; z: number } {
       queryContainerH: box.style.queryContainerSizes?.height,
       queryContainerI: box.style.queryContainerSizes?.inline,
       queryContainerB: box.style.queryContainerSizes?.block,
-      containerW: box.width, containerH: box.height,
+      containerW: reference.width, containerH: reference.height,
     }, axis === 'y' ? 'y' : 'x') ?? 0 : 0;
   };
-  return { x: resolve(x, 'x', box.width), y: resolve(y, 'y', box.height), z: resolve(z, 'z', 0) };
+  return {
+    x: reference.x + resolve(x, 'x', reference.width),
+    y: reference.y + resolve(y, 'y', reference.height),
+    z: resolve(z, 'z', 0),
+  };
 }
 
 function perspectiveForBox(box: any): Matrix4 | null {

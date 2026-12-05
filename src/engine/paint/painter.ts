@@ -548,6 +548,7 @@ export class PaintEngine {
 
   private transformOrigin3D(box: Box): { x: number; y: number; z: number } {
     const parts = splitWhitespaceTopLevel(box.style.get('transform-origin') || '50% 50%');
+    const reference = box.transformReferenceBox();
     let xToken = '50%', yToken = '50%', zToken = '0px';
     if (parts.length === 1) {
       if (/^(top|bottom)$/i.test(parts[0])) yToken = parts[0];
@@ -579,11 +580,15 @@ export class PaintEngine {
         queryContainerH: box.style.queryContainerSizes?.height,
         queryContainerI: box.style.queryContainerSizes?.inline,
         queryContainerB: box.style.queryContainerSizes?.block,
-        containerW: box.width,
-        containerH: box.height,
+        containerW: reference.width,
+        containerH: reference.height,
       }, axis === 'y' ? 'y' : 'x') ?? 0;
     };
-    return { x: resolve(xToken, 'x', box.width), y: resolve(yToken, 'y', box.height), z: resolve(zToken, 'z', 0) };
+    return {
+      x: reference.x + resolve(xToken, 'x', reference.width),
+      y: reference.y + resolve(yToken, 'y', reference.height),
+      z: resolve(zToken, 'z', 0),
+    };
   }
 
   private subtreeNeedsAlphaCorrectWarp(box: Box): boolean {
