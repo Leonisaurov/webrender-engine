@@ -2938,6 +2938,7 @@ export class ScriptRuntime {
 
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
   private computedStyleValue(style: any, property: string): string {
+    if (property.startsWith('--')) return style.customProps.get(property) ?? '';
     const side = /^border-(top|right|bottom|left)-width$/.exec(property);
     if (side) return `${style.borderWidthPx(side[1])}px`;
     if (property === 'border-width') {

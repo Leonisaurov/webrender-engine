@@ -123,6 +123,61 @@ function cloneNamespaces(namespaces: NamespaceBindings): NamespaceBindings {
   };
 }
 
+/** Expand a nested selector using the parent selector list as :is(). */
+function expandNestedSelectors(parent: string, child: string): string {
+  const parentGroup = `:is(${parent})`;
+  const selectors: string[] = [];
+  let start = 0, depth = 0, quote = '';
+  for (let index = 0; index < child.length; index++) {
+    const character = child[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) {
+      if (character === quote) quote = '';
+      continue;
+    }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(' || character === '[') depth++;
+    else if (character === ')' || character === ']') depth = Math.max(0, depth - 1);
+    else if (character === ',' && depth === 0) {
+      selectors.push(child.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  selectors.push(child.slice(start).trim());
+
+  return selectors.filter(Boolean).map(selector => {
+    let quote = '', brackets = 0, foundNestingSelector = false, expanded = '';
+    for (let index = 0; index < selector.length; index++) {
+      const character = selector[index];
+      if (character === '\\' && index + 1 < selector.length) {
+        expanded += character + selector[++index];
+        continue;
+      }
+      if (quote) {
+        expanded += character;
+        if (character === quote) quote = '';
+        continue;
+      }
+      if (character === '"' || character === "'") { quote = character; expanded += character; continue; }
+      if (character === '[') brackets++;
+      else if (character === ']') brackets = Math.max(0, brackets - 1);
+      if (character === '&' && brackets === 0) {
+        expanded += parentGroup;
+        foundNestingSelector = true;
+      } else expanded += character;
+    }
+    if (foundNestingSelector) return expanded;
+    return `${parentGroup} ${selector}`;
+  }).join(', ');
+}
+
+function isCustomPropertyValuePrelude(prelude: string): boolean {
+  const colon = prelude.indexOf(':');
+  if (colon < 0) return false;
+  const name = prelude.slice(0, colon).trim();
+  return /^--(?:\\.|[^\s:])+$/.test(name) && prelude.slice(colon + 1).trim() === '';
+}
+
 function decodeCssEscapes(value: string): string {
   return value.replace(/\\([0-9a-fA-F]{1,6})\s?|\\([^\r\n\f])/g, (_match, hex: string | undefined, escaped: string | undefined) => {
     if (hex) {
@@ -281,6 +336,7 @@ export function parseStylesheet(
   allowImports = true,
   namespaces: NamespaceBindings = { prefixes: Object.create(null) },
   allowNamespaceRules = true,
+  parentSelectorText: string | null = null,
 ): StyleSheet {
   const rules: CssRule[] = [];
   let order = 0;
@@ -319,6 +375,91 @@ export function parseStylesheet(
       if (prop && value) decls.push({ prop, value, important });
     }
     return decls;
+  }
+
+  function addStyleRule(selectorText: string, declarationBlock: string): void {
+    const selectors = parseSelectorList(selectorText);
+    if (!selectors) return;
+    const declarations = parseDeclarations(declarationBlock);
+    if (declarations.length === 0) return;
+    rules.push({
+      selectorText,
+      selectors,
+      namespaces: cloneNamespaces(namespaces),
+      specificities: selectors.map(selectorSpecificity),
+      declarations,
+      media: null,
+      container: currentContainer,
+      scopes: currentScopes,
+      order: order++,
+      sheetUrl: url,
+      layerName: currentLayer,
+    });
+  }
+
+  function parseNestedBlock(selectorText: string, block: string): void {
+    let cursor = 0;
+    let declarationBuffer = '';
+    const flushDeclarations = () => {
+      if (declarationBuffer.trim()) addStyleRule(selectorText, declarationBuffer);
+      declarationBuffer = '';
+    };
+
+    while (cursor < block.length) {
+      let open = -1, semi = -1;
+      let parens = 0, brackets = 0, quote = '';
+      for (let index = cursor; index < block.length; index++) {
+        const character = block[index];
+        if (character === '\\') { index++; continue; }
+        if (quote) {
+          if (character === quote) quote = '';
+          continue;
+        }
+        if (character === '"' || character === "'") { quote = character; continue; }
+        if (character === '(') parens++;
+        else if (character === ')') parens = Math.max(0, parens - 1);
+        else if (character === '[') brackets++;
+        else if (character === ']') brackets = Math.max(0, brackets - 1);
+        else if (parens === 0 && brackets === 0 && character === '{') { open = index; break; }
+        else if (parens === 0 && brackets === 0 && character === ';') { semi = index; break; }
+      }
+
+      if (semi >= 0 && (open < 0 || semi < open)) {
+        declarationBuffer += block.slice(cursor, semi + 1);
+        cursor = semi + 1;
+        continue;
+      }
+      if (open >= 0) {
+        const rawPrelude = block.slice(cursor, open);
+        if (isCustomPropertyValuePrelude(rawPrelude)) {
+          const valueBlock = parseBlockAt(block, open);
+          const valueSemicolon = block.indexOf(';', valueBlock.end);
+          const end = valueSemicolon >= 0 ? valueSemicolon + 1 : valueBlock.end;
+          declarationBuffer += block.slice(cursor, end);
+          cursor = end;
+          continue;
+        }
+        const prelude = block.slice(cursor, open).trim();
+        const nested = parseBlockAt(block, open);
+        flushDeclarations();
+        if (prelude.startsWith('@')) {
+          const nestedSheet = parseStylesheet(`${prelude}{${nested.content}}`, url, state, currentLayer,
+            currentContainer, currentScopes, false, cloneNamespaces(namespaces), false, selectorText);
+          for (const rule of nestedSheet.rules) {
+            if ('selectorText' in rule) rule.order = order++;
+            rules.push(rule);
+          }
+        } else if (prelude) {
+          const nestedSelectors = expandNestedSelectors(selectorText, prelude);
+          if (parseSelectorList(nestedSelectors)) parseNestedBlock(nestedSelectors, nested.content);
+        }
+        cursor = nested.end;
+        continue;
+      }
+      declarationBuffer += block.slice(cursor);
+      cursor = block.length;
+    }
+    flushDeclarations();
   }
 
   function parseKeyframes(name: string, block: string): KeyframesRule {
@@ -477,6 +618,12 @@ export function parseStylesheet(
     if (semi >= 0 && (open < 0 || semi < open)) {
       const statement = text.slice(i, semi).trim();
       registerLayerStatement(statement);
+      if (parentSelectorText && statement && !statement.startsWith('@')) {
+        addStyleRule(parentSelectorText, `${statement};`);
+        importsAllowed = false;
+        i = semi + 1;
+        continue;
+      }
       if (/^@import\s/i.test(statement) && importsAllowed) {
         const imported = parseImportRule(statement);
         if (imported) rules.push(imported);
@@ -497,6 +644,18 @@ export function parseStylesheet(
       continue;
     }
     if (open < 0) break;
+    if (parentSelectorText) {
+      const rawPrelude = text.slice(i, open);
+      if (isCustomPropertyValuePrelude(rawPrelude)) {
+        const valueBlock = parseBlock(open);
+        const valueSemicolon = text.indexOf(';', valueBlock.end);
+        const end = valueSemicolon >= 0 ? valueSemicolon + 1 : valueBlock.end;
+        addStyleRule(parentSelectorText, text.slice(i, end));
+        i = end;
+        importsAllowed = false;
+        continue;
+      }
+    }
     const prelude = text.slice(i, open).trim();
     const { content, end } = parseBlock(open);
     i = end;
@@ -516,7 +675,7 @@ export function parseStylesheet(
         // IMPORTANTE: renumerar el orden para que las reglas de @media conserven
         // su posición relativa dentro del documento (cascada correcta).
         const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
-          cloneNamespaces(namespaces), false);
+          cloneNamespaces(namespaces), false, parentSelectorText);
         const media = parseMediaCondition(atArgs);
         for (const r of inner.rules) {
           if ('media' in r) {
@@ -540,7 +699,7 @@ export function parseStylesheet(
       } else if (atName === 'supports') {
         if (supportsCondition(atArgs, namespaces)) {
           for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
-            cloneNamespaces(namespaces), false).rules) {
+            cloneNamespaces(namespaces), false, parentSelectorText).rules) {
             if ('selectorText' in rule) rule.order = order++;
             rules.push(rule);
           }
@@ -549,7 +708,7 @@ export function parseStylesheet(
         const name = atArgs || `__anonymous_${anonymousLayerSequence++}`;
         const layer = registerLayer(name);
         for (const rule of parseStylesheet(content, url, state, layer, currentContainer, currentScopes, false,
-          cloneNamespaces(namespaces), false).rules) {
+          cloneNamespaces(namespaces), false, parentSelectorText).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -567,7 +726,7 @@ export function parseStylesheet(
           ? { kind: 'and' as const, of: [currentContainer, condition] }
           : condition;
         for (const rule of parseStylesheet(content, url, state, currentLayer, combined, currentScopes, false,
-          cloneNamespaces(namespaces), false).rules) {
+          cloneNamespaces(namespaces), false, parentSelectorText).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -575,7 +734,7 @@ export function parseStylesheet(
         const scope = parseScopePrelude(atArgs, cloneNamespaces(namespaces));
         if (!scope) continue;
         for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer,
-          [...currentScopes, scope], false, cloneNamespaces(namespaces), false).rules) {
+          [...currentScopes, scope], false, cloneNamespaces(namespaces), false, parentSelectorText).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -583,27 +742,11 @@ export function parseStylesheet(
       continue;
     }
 
-    // Regla de estilo normal
-    const selectors = parseSelectorList(prelude);
-    if (!selectors) {
-      continue;
-    }
-    const declarations = parseDeclarations(content);
-    if (declarations.length === 0) continue;
-    const rule: StyleRule = {
-      selectorText: prelude,
-      selectors,
-      namespaces: cloneNamespaces(namespaces),
-      specificities: selectors.map(selectorSpecificity),
-      declarations,
-      media: null,
-      container: currentContainer,
-      scopes: currentScopes,
-      order: order++,
-      sheetUrl: url,
-      layerName: currentLayer,
-    };
-    rules.push(rule);
+    // Regla normal o anidada; el bloque separa declaraciones y reglas hijas
+    // para conservar el orden de la cascada entre ambas.
+    const selectorText = parentSelectorText ? expandNestedSelectors(parentSelectorText, prelude) : prelude;
+    if (!parseSelectorList(selectorText)) continue;
+    parseNestedBlock(selectorText, content);
   }
 
   return { rules, url, layerOrder: state.layerOrder };

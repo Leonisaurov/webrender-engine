@@ -33,6 +33,7 @@
     "test:css-individual-transforms": "node tests/css-individual-transforms.mjs",
     "test:css-containment": "node tests/css-containment.mjs",
     "test:css-border-image": "node tests/css-border-image.mjs",
+    "test:css-nesting": "node tests/css-nesting.mjs",
     "test:css-image-set-background": "node tests/css-image-set-background.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"

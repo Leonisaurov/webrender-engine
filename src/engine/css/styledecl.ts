@@ -92,10 +92,10 @@ export class InlineStyleDeclaration {
   }
 }
 
-/** Divide un bloque de declaraciones por ';' respetando paréntesis y comillas. */
+/** Divide un bloque de declaraciones por ';' respetando funciones, bloques y cadenas. */
 export function splitDeclarations(text: string): string[] {
   const out: string[] = [];
-  let depth = 0;
+  let parenDepth = 0, braceDepth = 0;
   let quote: string | null = null;
   let buf = '';
   for (let i = 0; i < text.length; i++) {
@@ -106,9 +106,11 @@ export function splitDeclarations(text: string): string[] {
       continue;
     }
     if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue; }
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ';' && depth === 0) { out.push(buf); buf = ''; continue; }
+    if (ch === '(') parenDepth++;
+    if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
+    if (ch === '{') braceDepth++;
+    if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
+    if (ch === ';' && parenDepth === 0 && braceDepth === 0) { out.push(buf); buf = ''; continue; }
     buf += ch;
   }
   if (buf.trim()) out.push(buf);
