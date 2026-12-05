@@ -334,7 +334,7 @@ dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (memor
 · ✅ FormData (append/set/get/getAll/has/delete/entries/keys/values/forEach y
 constructor desde <form>) y URLSearchParams · ✅ document.write/writeln ·
 ✅ createEvent · ✅ propiedades booleanas del DOM como true/false
-· ✅ Límites: memoria, stack, tiempo por tarea; errores aislados a la consola ·
+· ✅ `DOMMatrix`/`DOMMatrixReadOnly` y `DOMPoint`/`DOMPointReadOnly`: constructores 2D/3D, secuencias y matrices CSS, banderas `is2D`/`isIdentity`, aliases `a`–`f`, multiplicación, transformaciones, inversión, proyección de puntos, arreglos Float32/Float64, `fromMatrix()`/`fromPoint()`, `toJSON()` y `WebKitCSSMatrix` · ✅ Límites: memoria, stack, tiempo por tarea; errores aislados a la consola ·
 ✅ fetch + Headers/Request/Response (texto, CORS/red del host y límites de
 tamaño) · 🟡 XMLHttpRequest (texto/JSON asíncrono, estados, headers y eventos
 básicos; sin sync, upload ni tipos binarios completos) · ✅ CSS.supports/CSS.escape/CSS.registerProperty · ❌ WebSocket · ❌

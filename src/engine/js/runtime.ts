@@ -21,6 +21,7 @@ import {
 } from '../dom/mutation';
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
+import { DOM_MATRIX_API_SOURCE } from './geometry';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -1721,6 +1722,22 @@ export class ScriptRuntime {
       return ctx.undefined;
     }));
     setProp(global, 'CSS', css);
+
+    step('geometry-matrix', () => {
+      const parseMatrix = ctx.newFunction('__auroraParseDOMMatrixString', (...args) => {
+        const source = ctx.getString(args[0]);
+        const fontSize = 16;
+        const matrix = parseTransformMatrix4(source, 0, 0, (value, axis) => {
+          const node = parseLengthValue(value);
+          return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+            ? resolveLength(node, { fontSize, rootFontSize: 16, viewportW: 1280, viewportH: 800 }, axis === 'y' ? 'y' : 'x')
+            : null;
+        });
+        return ctx.newString(matrix ? JSON.stringify(matrix) : 'null');
+      });
+      setProp(global, '__auroraParseDOMMatrixString', parseMatrix);
+      this.evalScript(DOM_MATRIX_API_SOURCE, '<aurora-dom-matrix>');
+    });
 
     // document
     step('document', () => {
