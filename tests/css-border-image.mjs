@@ -48,6 +48,20 @@ try {
     const outsetElement = engine.document.createElement('div');
     outsetElement.setAttribute('style', `position:fixed;left:100px;top:320px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image:url("${url}") 10 / 1 / 5px stretch`);
     engine.document.body.appendChild(outsetElement);
+    const gradientCases = [
+      'linear-gradient(90deg, red, blue)',
+      'radial-gradient(circle, red 0%, blue 100%)',
+      'conic-gradient(red, blue)',
+    ];
+    gradientCases.forEach((gradient, index) => {
+      const item = engine.document.createElement('div');
+      item.id = `border-image-gradient-${index}`;
+      const imageStyle = index === 0
+        ? `border-image:${gradient} 10 fill / 10px / 0 stretch`
+        : `border-image-source:${gradient};border-image-slice:10 fill;border-image-width:10px;border-image-outset:0;border-image-repeat:stretch`;
+      item.setAttribute('style', `position:fixed;left:${400 + index * 90}px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;${imageStyle}`);
+      engine.document.body.appendChild(item);
+    });
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     const dpr = engine.canvas.width / 900;
     const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
@@ -57,8 +71,13 @@ try {
     const repeatOffsets = [2, 8, 14, 20, 23];
     const repeatPixels = modes.map((_, index) => repeatOffsets.map(offset => pixel(100 + index * 80 + 10 + offset, 225)));
     const outsetPixel = pixel(96, 320);
+    const gradientOffsets = [5, 20, 35];
+    const gradientPixels = gradientCases.map((_, index) => gradientOffsets.flatMap(y => gradientOffsets.map(x => pixel(400 + index * 90 + x, 100 + y))));
     const cssSupports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('border-image-source','url("data:image/png;base64,AA==")'),
+      CSS.supports('border-image-source','linear-gradient(red, blue)'),
+      CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
+      CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
       CSS.supports('border-image-slice','10 20% 30 40% fill'),
       CSS.supports('border-image-slice','fill'), CSS.supports('border-image-slice','-1'),
       CSS.supports('border-image-width','1 auto 2px 3%'), CSS.supports('border-image-width','1 -1'),
@@ -69,6 +88,9 @@ try {
     ])`));
     const nativeSupports = [
       CSS.supports('border-image-source','url("data:image/png;base64,AA==")'),
+      CSS.supports('border-image-source','linear-gradient(red, blue)'),
+      CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
+      CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
       CSS.supports('border-image-slice','10 20% 30 40% fill'), CSS.supports('border-image-slice','fill'), CSS.supports('border-image-slice','-1'),
       CSS.supports('border-image-width','1 auto 2px 3%'), CSS.supports('border-image-width','1 -1'),
       CSS.supports('border-image-outset','1 2px 3 4px'), CSS.supports('border-image-outset','10%'),
@@ -98,12 +120,21 @@ try {
     const nativeOutset = document.createElement('div');
     nativeOutset.style.cssText = `position:fixed;left:1000px;top:320px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image:url("${url}") 10 / 1 / 5px stretch`;
     document.body.appendChild(nativeOutset);
+    gradientCases.forEach((gradient, index) => {
+      const item = document.createElement('div');
+      item.id = `native-border-image-gradient-${index}`;
+      const imageStyle = index === 0
+        ? `border-image:${gradient} 10 fill / 10px / 0 stretch`
+        : `border-image-source:${gradient};border-image-slice:10 fill;border-image-width:10px;border-image-outset:0;border-image-repeat:stretch`;
+      item.style.cssText = `position:fixed;left:${1080 + index * 90}px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;${imageStyle}`;
+      document.body.appendChild(item);
+    });
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const nativeLayout = JSON.stringify(modes.map(mode => {
       const item = document.getElementById(`native-border-image-${mode}`), style = getComputedStyle(item), rect = item.getBoundingClientRect();
       return { mode, repeat: style.borderImageRepeat, width: style.borderImageWidth, slice: style.borderImageSlice, rect: [rect.left, rect.top, rect.width, rect.height] };
     }));
-    return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, cssSupports, nativeSupports, computed, nativeLayout };
+    return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, gradientPixels, cssSupports, nativeSupports, computed, nativeLayout };
   });
 
   if (report.error) throw new Error(report.error);
@@ -116,6 +147,11 @@ try {
     return Array.from(screenshot.data.slice((y * screenshot.width + x) * 4, (y * screenshot.width + x) * 4 + 4));
   }));
   const chromiumOutsetPixel = Array.from(screenshot.data.slice((320 * screenshot.width + 996) * 4, (320 * screenshot.width + 996) * 4 + 4));
+  const gradientOffsets = [5, 20, 35];
+  const chromiumGradientPixels = [0, 1, 2].map(index => gradientOffsets.flatMap(y => gradientOffsets.map(x => {
+    const px = 1080 + index * 90 + x, py = 100 + y;
+    return Array.from(screenshot.data.slice((py * screenshot.width + px) * 4, (py * screenshot.width + px) * 4 + 4));
+  })));
   const profile = (start) => Array.from({length:24}, (_,i) => {
     const p = screenshot.data.slice((225 * screenshot.width + start + i) * 4, (225 * screenshot.width + start + i) * 4 + 3);
     return p[1] > 200 ? 'G' : p[0] > 240 && p[1] > 200 ? 'W' : p[0] > 200 && p[1] > 50 ? 'O' : '?';
@@ -144,6 +180,11 @@ try {
   }
   if (report.outsetPixel.slice(0, 3).some((channel, component) => Math.abs(channel - chromiumOutsetPixel[component]) > 3) || report.outsetPixel[0] < 240) {
     failures.push(`border-image-outset differs: Aurora [${report.outsetPixel}], Chromium [${chromiumOutsetPixel}]`);
+  }
+  for (let gradient = 0; gradient < report.gradientPixels.length; gradient++) for (let index = 0; index < 9; index++) {
+    if (report.gradientPixels[gradient][index].some((channel, component) => Math.abs(channel - chromiumGradientPixels[gradient][index][component]) > 5)) {
+      failures.push(`border-image gradient ${gradient} pixel ${index} differs: Aurora [${report.gradientPixels[gradient][index]}], Chromium [${chromiumGradientPixels[gradient][index]}]`);
+    }
   }
   if (JSON.stringify(report.cssSupports) !== JSON.stringify(report.nativeSupports)) {
     failures.push(`CSS.supports differs: Aurora ${JSON.stringify(report.cssSupports)}, Chromium ${JSON.stringify(report.nativeSupports)}`);

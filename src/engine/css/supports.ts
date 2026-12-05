@@ -81,7 +81,7 @@ function acceptsBorderImageRepeat(source: string): boolean {
 
 function acceptsBorderImageSource(source: string): boolean {
   const value = source.trim();
-  return value.toLowerCase() === 'none' || acceptsUrlImage(value);
+  return value.toLowerCase() === 'none' || acceptsUrlImage(value) || parseGradient(value) !== null;
 }
 
 function acceptsBorderImageShorthand(source: string): boolean {
@@ -89,12 +89,13 @@ function acceptsBorderImageShorthand(source: string): boolean {
   if (sections.length > 3) return false;
   const first = splitWhitespaceTopLevel(sections[0] ?? '');
   if (!first.length) return false;
-  const sourceTokens = first.filter(token => /^(?:none|url\()/i.test(token));
+  const isSourceToken = (token: string) => /^(?:none|url\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
+  const sourceTokens = first.filter(isSourceToken);
   if (sourceTokens.length > 1) return false;
   const sourceValue = sourceTokens[0] ?? 'none';
   const slice: string[] = [], repeat: string[] = [];
   for (const token of first) {
-    if (/^(?:none|url\()/i.test(token)) continue;
+    if (isSourceToken(token)) continue;
     if (borderImageRepeatModes.has(token.toLowerCase())) repeat.push(token);
     else slice.push(token);
   }

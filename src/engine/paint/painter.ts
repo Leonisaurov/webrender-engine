@@ -224,6 +224,10 @@ export class PaintEngine {
   private paintVersion = 0;
   /** fondos estáticos (color + gradientes) rasterizados una vez */
   private backgroundCache = new Map<string, HTMLCanvasElement>();
+  /** Fuentes gradient de border-image rasterizadas según el área de nueve cortes. */
+  private borderImageGradientCache = new Map<string, {
+    canvas: HTMLCanvasElement; width: number; height: number; scaleX: number; scaleY: number;
+  }>();
   /** Capas enmascaradas: conservamos el árbol completo ya rasterizado para aplicar mask-image. */
   private maskCache = new Map<string, HTMLCanvasElement>();
   private isolationCanvasPool: HTMLCanvasElement[] = [];
@@ -1992,7 +1996,8 @@ export class PaintEngine {
   }
 
   private borderImageOutsets(box: Box): [number, number, number, number] {
-    if ((window as any).__noBorders || !cssImageUrl(box.style.get('border-image-source') || 'none')) return [0, 0, 0, 0];
+    const source = box.style.get('border-image-source') || 'none';
+    if ((window as any).__noBorders || !cssImageUrl(source) && !parseGradient(source)) return [0, 0, 0, 0];
     const values = splitWhitespaceTopLevel(box.style.get('border-image-outset') || '0');
     const sides = expandFourSides(values, '0');
     return sides.map((value, index) => this.borderImageLength(
@@ -2005,12 +2010,56 @@ export class PaintEngine {
     if ((window as any).__noBorders) return false;
     const source = box.style.get('border-image-source') || 'none';
     const url = cssImageUrl(source);
-    if (!url) return false;
-    const image = this.imageResolver(url);
-    if (!image?.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) return false;
+    const gradient = url ? null : parseGradient(source);
+    if (!url && !gradient) return false;
+    let image: CanvasImageSource;
+    let imageWidth: number, imageHeight: number, sourceScaleX = 1, sourceScaleY = 1;
+    if (url) {
+      const loaded = this.imageResolver(url);
+      if (!loaded?.complete || loaded.naturalWidth <= 0 || loaded.naturalHeight <= 0) return false;
+      image = loaded;
+      imageWidth = loaded.naturalWidth;
+      imageHeight = loaded.naturalHeight;
+    } else {
+      const [top, right, bottom, left] = this.borderImageOutsets(box);
+      imageWidth = box.width + left + right;
+      imageHeight = box.height + top + bottom;
+      const dpr = Math.max(0.1, pctx.opts.dpr || 1);
+      const pixelWidth = Math.max(1, Math.ceil(imageWidth * dpr));
+      const pixelHeight = Math.max(1, Math.ceil(imageHeight * dpr));
+      if (!(imageWidth > 0 && imageHeight > 0 && pixelWidth <= 8192 && pixelHeight <= 8192 &&
+          pixelWidth * pixelHeight <= 32_000_000)) return false;
+      const style = box.style;
+      const cacheKey = `${source}|${imageWidth}x${imageHeight}|${pixelWidth}x${pixelHeight}|${this.paintVersion}|` +
+        `${colorToCss(style.color)}|${style.fontSizePx}|${style.rootFontSizeRef ?? 16}|${style.viewportRef?.width ?? 1280},${style.viewportRef?.height ?? 800}|` +
+        `${style.queryContainerSizes?.width ?? ''},${style.queryContainerSizes?.height ?? ''},${style.queryContainerSizes?.inline ?? ''},${style.queryContainerSizes?.block ?? ''}`;
+      let raster = this.borderImageGradientCache.get(cacheKey);
+      if (!raster) {
+        const canvas = document.createElement('canvas');
+        canvas.width = pixelWidth; canvas.height = pixelHeight;
+        const gradientCtx = canvas.getContext('2d');
+        if (!gradientCtx) return false;
+        sourceScaleX = pixelWidth / imageWidth;
+        sourceScaleY = pixelHeight / imageHeight;
+        gradientCtx.setTransform(sourceScaleX, 0, 0, sourceScaleY, 0, 0);
+        const area = {
+          clipX: 0, clipY: 0, clipW: imageWidth, clipH: imageHeight,
+          originX: 0, originY: 0, originW: imageWidth, originH: imageHeight,
+        };
+        this.paintBackgroundLayer(box, gradient!, area, 'auto', 'no-repeat', '0% 0%', gradientCtx);
+        raster = { canvas, width: imageWidth, height: imageHeight, scaleX: sourceScaleX, scaleY: sourceScaleY };
+        this.borderImageGradientCache.set(cacheKey, raster);
+        if (this.borderImageGradientCache.size > 48) {
+          const first = this.borderImageGradientCache.keys().next().value;
+          if (first !== undefined) this.borderImageGradientCache.delete(first);
+        }
+      }
+      image = raster.canvas;
+      imageWidth = raster.width; imageHeight = raster.height;
+      sourceScaleX = raster.scaleX; sourceScaleY = raster.scaleY;
+    }
 
     const ctx = pctx.ctx;
-    const imageWidth = image.naturalWidth, imageHeight = image.naturalHeight;
     const sliceTokens = splitWhitespaceTopLevel(box.style.get('border-image-slice') || '100%');
     const fill = sliceTokens.some(token => token.toLowerCase() === 'fill');
     const rawSlices = expandFourSides(sliceTokens.filter(token => token !== 'fill'), '100%');
@@ -2055,7 +2104,9 @@ export class PaintEngine {
     ctx.save();
     if (imageRendering === 'pixelated' || imageRendering === 'crisp-edges') ctx.imageSmoothingEnabled = false;
     const draw = (sx0: number, sy0: number, sw: number, sh: number, dx0: number, dy0: number, dw: number, dh: number) => {
-      if (sw > 0 && sh > 0 && dw > 0 && dh > 0) ctx.drawImage(image, sx0, sy0, sw, sh, dx0, dy0, dw, dh);
+      if (sw > 0 && sh > 0 && dw > 0 && dh > 0) ctx.drawImage(image,
+        sx0 * sourceScaleX, sy0 * sourceScaleY, sw * sourceScaleX, sh * sourceScaleY,
+        dx0, dy0, dw, dh);
     };
     const drawTiledEdge = (
       sx0: number, sy0: number, sw: number, sh: number,
