@@ -7,8 +7,9 @@ const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasEle
 let pathHitContext: CanvasRenderingContext2D | null = null;
 
 type ClipFrame = { originX: number; originY: number };
+type ClipRadii = [[number, number], [number, number], [number, number], [number, number]];
 type ClipShape =
-  | ({ kind: 'inset'; x: number; y: number; width: number; height: number; rx: number; ry: number } & ClipFrame)
+  | ({ kind: 'inset'; x: number; y: number; width: number; height: number; radii: ClipRadii } & ClipFrame)
   | ({ kind: 'circle'; x: number; y: number; radius: number } & ClipFrame)
   | ({ kind: 'ellipse'; x: number; y: number; rx: number; ry: number } & ClipFrame)
   | ({ kind: 'polygon'; points: Array<[number, number]>; rule: 'nonzero' | 'evenodd' } & ClipFrame)
@@ -19,7 +20,7 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
   const trimmed = raw.trim();
   const geometryBoxes = ['border-box', 'padding-box', 'content-box', 'margin-box', 'fill-box', 'stroke-box', 'view-box'];
   const bareGeometryBox = geometryBoxes.includes(trimmed.toLowerCase()) ? trimmed.toLowerCase() : null;
-  const match = trimmed.match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box|fill-box|stroke-box|view-box))?$/i);
+  const match = trimmed.match(/^(inset|circle|ellipse|polygon|path|rect|xywh)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box|fill-box|stroke-box|view-box))?$/i);
   if (!match && !bareGeometryBox) return null;
   const kind = match?.[1].toLowerCase() ?? 'inset';
   const body = match?.[2].trim() ?? '0';
@@ -112,6 +113,26 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
     if (values.length === 3) return [values[0], values[1], values[2], values[1]];
     return [values[0], values[1], values[2], values[3]];
   };
+  const borderRadii = (text: string, rectWidth: number, rectHeight: number): ClipRadii | null => {
+    const axes = splitTopLevel(text, '/');
+    const xTokens = tokens(axes[0] ?? '');
+    const yTokens = tokens(axes[1] ?? axes[0] ?? '');
+    if (!xTokens.length || !yTokens.length || xTokens.length > 4 || yTokens.length > 4) return null;
+    const xValues = xTokens.map(token => len(token, 'x', rectWidth));
+    const yValues = yTokens.map(token => len(token, 'y', rectHeight));
+    if (xValues.some(value => value === null) || yValues.some(value => value === null)) return null;
+    const xs = expand(xValues as number[]), ys = expand(yValues as number[]);
+    const values: ClipRadii = [[Math.max(0, xs[0]), Math.max(0, ys[0])],
+      [Math.max(0, xs[1]), Math.max(0, ys[1])],
+      [Math.max(0, xs[2]), Math.max(0, ys[2])],
+      [Math.max(0, xs[3]), Math.max(0, ys[3])]];
+    const factor = Math.min(1,
+      rectWidth / (values[0][0] + values[1][0] || 1),
+      rectWidth / (values[3][0] + values[2][0] || 1),
+      rectHeight / (values[0][1] + values[3][1] || 1),
+      rectHeight / (values[1][1] + values[2][1] || 1));
+    return values.map(([x, y]) => [x * factor, y * factor]) as ClipRadii;
+  };
   const position = (rawPosition: string, axis: 'x' | 'y', basis: number): number => {
     const value = rawPosition.trim().toLowerCase();
     if (value === 'center') return basis / 2;
@@ -124,6 +145,37 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
     return at < 0 ? [text.trim(), '50% 50%'] : [text.slice(0, at).trim(), text.slice(at + 4).trim()];
   };
 
+  if (kind === 'rect' || kind === 'xywh') {
+    const roundAt = body.toLowerCase().indexOf(' round ');
+    const shapeText = roundAt < 0 ? body : body.slice(0, roundAt).trim();
+    const values = tokens(shapeText);
+    if (values.length !== 4) return null;
+    let x: number, y: number, clipWidth: number, clipHeight: number;
+    if (kind === 'rect') {
+      const [topToken, rightToken, bottomToken, leftToken] = values;
+      const top = topToken === 'auto' ? 0 : len(topToken, 'y', height);
+      const right = rightToken === 'auto' ? width : len(rightToken, 'x', width);
+      const bottom = bottomToken === 'auto' ? height : len(bottomToken, 'y', height);
+      const left = leftToken === 'auto' ? 0 : len(leftToken, 'x', width);
+      if (top === null || right === null || bottom === null || left === null) return null;
+      x = left; y = top; clipWidth = Math.max(0, right - left); clipHeight = Math.max(0, bottom - top);
+    } else {
+      const [xToken, yToken, widthToken, heightToken] = values;
+      const px = len(xToken, 'x', width), py = len(yToken, 'y', height);
+      const w = len(widthToken, 'x', width), h = len(heightToken, 'y', height);
+      if (px === null || py === null || w === null || h === null) return null;
+      x = px; y = py; clipWidth = Math.max(0, w); clipHeight = Math.max(0, h);
+    }
+    let radii: ClipRadii = [[0, 0], [0, 0], [0, 0], [0, 0]];
+    if (roundAt >= 0) {
+      const radiusText = body.slice(roundAt + 7).trim();
+      const parsedRadii = borderRadii(radiusText, clipWidth, clipHeight);
+      if (!parsedRadii) return null;
+      radii = parsedRadii;
+    }
+    return { kind: 'inset', x, y, width: clipWidth, height: clipHeight, radii, originX, originY };
+  }
+
   if (kind === 'inset') {
     const roundAt = body.toLowerCase().indexOf(' round ');
     const insetText = roundAt < 0 ? body : body.slice(0, roundAt).trim();
@@ -133,18 +185,13 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
     const insetVals = insetTokens.map((token, i) => len(token, i % 2 === 0 ? 'y' : 'x', i % 2 === 0 ? height : width));
     if (insetVals.some(value => value === null)) return null;
     const [top, right, bottom, left] = expand(insetVals as number[]);
-    let rx = 0, ry = 0;
+    let radii: ClipRadii = [[0, 0], [0, 0], [0, 0], [0, 0]];
     if (radiusText) {
-      const slash = splitTopLevel(radiusText, '/');
-      const rxVals = tokens(slash[0]);
-      const ryVals = slash[1] ? tokens(slash[1]) : rxVals;
-      const x = rxVals.map(token => len(token, 'x', width));
-      const y = ryVals.map(token => len(token, 'y', height));
-      if (x.some(value => value === null) || y.some(value => value === null)) return null;
-      rx = Math.max(0, ...x as number[]);
-      ry = Math.max(0, ...y as number[]);
+      const parsedRadii = borderRadii(radiusText, width - left - right, height - top - bottom);
+      if (!parsedRadii) return null;
+      radii = parsedRadii;
     }
-    return { kind: 'inset', x: left, y: top, width: width - left - right, height: height - top - bottom, rx, ry, originX, originY };
+    return { kind: 'inset', x: left, y: top, width: width - left - right, height: height - top - bottom, radii, originX, originY };
   }
 
   if (kind === 'circle' || kind === 'ellipse') {
@@ -206,12 +253,28 @@ export function applyBasicClipPath(ctx: CanvasRenderingContext2D, box: Box, raw:
   if (shape.kind === 'inset') {
     const x = originX + shape.x, y = originY + shape.y;
     const w = shape.width, h = shape.height;
-    const rx = Math.min(shape.rx, Math.max(0, w / 2)), ry = Math.min(shape.ry, Math.max(0, h / 2));
-    ctx.moveTo(x + rx, y);
-    ctx.lineTo(x + w - rx, y); ctx.quadraticCurveTo(x + w, y, x + w, y + ry);
-    ctx.lineTo(x + w, y + h - ry); ctx.quadraticCurveTo(x + w, y + h, x + w - rx, y + h);
-    ctx.lineTo(x + rx, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - ry);
-    ctx.lineTo(x, y + ry); ctx.quadraticCurveTo(x, y, x + rx, y); ctx.closePath();
+    if (w <= 0 || h <= 0) { ctx.clip(); return true; }
+    if (typeof Path2D !== 'undefined') {
+      const path = new Path2D();
+      path.roundRect(shape.x, shape.y, w, h, shape.radii.map(([rx, ry]) => ({ x: rx, y: ry })));
+      ctx.translate(originX, originY);
+      try { ctx.clip(path); }
+      catch { ctx.translate(-originX, -originY); return false; }
+      ctx.translate(-originX, -originY);
+      return true;
+    }
+    const [tl, tr, br, bl] = shape.radii;
+    const k = 0.5522847498307936;
+    ctx.moveTo(x + tl[0], y);
+    ctx.lineTo(x + w - tr[0], y);
+    ctx.bezierCurveTo(x + w - tr[0] * (1 - k), y, x + w, y + tr[1] * (1 - k), x + w, y + tr[1]);
+    ctx.lineTo(x + w, y + h - br[1]);
+    ctx.bezierCurveTo(x + w, y + h - br[1] * (1 - k), x + w - br[0] * (1 - k), y + h, x + w - br[0], y + h);
+    ctx.lineTo(x + bl[0], y + h);
+    ctx.bezierCurveTo(x + bl[0] * (1 - k), y + h, x, y + h - bl[1] * (1 - k), x, y + h - bl[1]);
+    ctx.lineTo(x, y + tl[1]);
+    ctx.bezierCurveTo(x, y + tl[1] * (1 - k), x + tl[0] * (1 - k), y, x + tl[0], y);
+    ctx.closePath();
   } else if (shape.kind === 'circle') {
     ctx.arc(originX + shape.x, originY + shape.y, shape.radius, 0, Math.PI * 2);
   } else if (shape.kind === 'ellipse') {
@@ -268,10 +331,14 @@ export function pointInsideBasicClip(
   if (shape.kind === 'inset') {
     const left = shape.x, top = shape.y, right = left + shape.width, bottom = top + shape.height;
     if (x < left || x > right || y < top || y > bottom) return false;
-    const rx = Math.min(shape.rx, Math.max(0, shape.width / 2)), ry = Math.min(shape.ry, Math.max(0, shape.height / 2));
+    const [tl, tr, br, bl] = shape.radii;
+    const corner = x < left + tl[0] && y < top + tl[1] ? [tl, left + tl[0], top + tl[1]]
+      : x > right - tr[0] && y < top + tr[1] ? [tr, right - tr[0], top + tr[1]]
+        : x > right - br[0] && y > bottom - br[1] ? [br, right - br[0], bottom - br[1]]
+          : x < left + bl[0] && y > bottom - bl[1] ? [bl, left + bl[0], bottom - bl[1]] : null;
+    if (!corner) return true;
+    const [[rx, ry], cx, cy] = corner as [[number, number], number, number];
     if (!rx || !ry) return true;
-    const cx = x < left + rx ? left + rx : x > right - rx ? right - rx : x;
-    const cy = y < top + ry ? top + ry : y > bottom - ry ? bottom - ry : y;
     return Math.pow((x - cx) / rx, 2) + Math.pow((y - cy) / ry, 2) <= 1;
   }
   if (shape.kind === 'circle') return Math.hypot(x - shape.x, y - shape.y) <= shape.radius;

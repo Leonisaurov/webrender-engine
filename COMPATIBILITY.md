@@ -303,15 +303,16 @@ CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SV
 rasterizan formas SVG básicas, unidades `objectBoundingBox` y el `match-source`
 predeterminado de luminancia; filtros SVG y la integración completa de estilos
 dentro de la máscara siguen parciales · 🟡 `clip-path` pinta y filtra el
-hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
+hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()`, `rect()` y
+`xywh()`, incluidas las esquinas elípticas de `round`, y referencias
 locales `url(#id)` a `<clipPath>` SVG; unidades `userSpaceOnUse`/
 `objectBoundingBox`, porcentajes, `clip-rule`, transforms, `<use>` y geometría
 `display:none`; `path()` con datos SVG y reglas `nonzero`/`evenodd`; admite
 `border-box`, `padding-box`, `content-box` y `margin-box`; `fill-box`,
 `stroke-box` y `view-box` resuelven el bounds geométrico del `<svg>` inline,
 incluido el ancho del trazo y el alineamiento del `viewBox`; en gráficos SVG
-individuales se aplican `inset()`, `circle()`, `ellipse()`, `polygon()` y
-`path()` con `fill-box`, `stroke-box` o `view-box`, también al hit-test para
+individuales se aplican `inset()`, `circle()`, `ellipse()`, `polygon()`,
+`rect()`, `xywh()` y `path()` con `fill-box`, `stroke-box` o `view-box`, también al hit-test para
 gráficos SVG 2D; `url(#id)` recorta grupos y formas SVG con hijos geométricos
 locales; faltan referencias externas, mezcla de reglas de relleno en clips SVG
 y clips bajo proyección 3D

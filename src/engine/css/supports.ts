@@ -449,6 +449,30 @@ function isLengthOrPercentage(source: string): boolean {
     parsed.type === 'number' && parsed.num === 0);
 }
 
+function acceptsClipRoundRadius(source: string): boolean {
+  const axes = splitTopLevel(source, '/');
+  if (axes.length > 2) return false;
+  return axes.every(axis => {
+    const values = splitWhitespaceTopLevel(axis.trim());
+    return values.length >= 1 && values.length <= 4 && values.every(isNonNegativeLengthOrPercentage);
+  });
+}
+
+function acceptsClipBasicShape(source: string): boolean {
+  const match = source.trim().match(/^(rect|xywh)\(([\s\S]*)\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i);
+  if (!match) return false;
+  const kind = match[1].toLowerCase();
+  const body = match[2].trim();
+  const roundAt = body.toLowerCase().indexOf(' round ');
+  const coordinates = splitWhitespaceTopLevel((roundAt < 0 ? body : body.slice(0, roundAt)).trim());
+  if (coordinates.length !== 4) return false;
+  const validCoordinates = kind === 'rect'
+    ? coordinates.every(token => token.toLowerCase() === 'auto' || isLengthOrPercentage(token))
+    : coordinates.every(isLengthOrPercentage);
+  if (!validCoordinates) return false;
+  return roundAt < 0 || acceptsClipRoundRadius(body.slice(roundAt + 7).trim());
+}
+
 function isNonNegativeLengthOrPercentage(source: string): boolean {
   const parsed = parseLengthValue(source);
   if (!parsed) return false;
@@ -878,7 +902,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       const url = rawValue.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
       const reference = (url?.[1] ?? url?.[2] ?? url?.[3] ?? '').trim();
       if (url) return reference.startsWith('#') && reference.length > 1;
-      return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i.test(rawValue.trim());
+      const raw = rawValue.trim();
+      if (/^(?:rect|xywh)\(/i.test(raw)) return acceptsClipBasicShape(raw);
+      return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i.test(raw);
     }
     case 'mask-mode': {
       const modes = splitNonEmptyCommaList(value);

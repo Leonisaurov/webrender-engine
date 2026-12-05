@@ -452,7 +452,7 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
   const value = raw.trim();
   const geometryBoxes = ['fill-box', 'stroke-box', 'border-box', 'padding-box', 'content-box', 'margin-box', 'view-box'];
   const bareBox = geometryBoxes.includes(value.toLowerCase()) ? value.toLowerCase() : null;
-  const match = value.match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+(fill-box|stroke-box|border-box|padding-box|content-box|margin-box|view-box))?$/i);
+  const match = value.match(/^(inset|circle|ellipse|polygon|path|rect|xywh)\(([\s\S]*)\)(?:\s+(fill-box|stroke-box|border-box|padding-box|content-box|margin-box|view-box))?$/i);
   if (!match && !bareBox) return null;
   const boxName = (match?.[3] ?? bareBox ?? 'fill-box').toLowerCase();
   let viewport: Element | null = element;
@@ -503,14 +503,33 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
   else {
     const kind = match![1].toLowerCase();
     const body = match![2].trim();
-    if (kind === 'inset') {
+    if (kind === 'inset' || kind === 'rect' || kind === 'xywh') {
       const roundIndex = body.toLowerCase().indexOf(' round ');
-      const insetTokens = words(roundIndex < 0 ? body : body.slice(0, roundIndex));
-      if (insetTokens.length < 1 || insetTokens.length > 4) return null;
-      const insetValues = insetTokens.map((token, index) => length(token, index % 2 === 0 ? 'y' : 'x', index % 2 === 0 ? bounds.height : bounds.width));
-      if (insetValues.some(item => item === null)) return null;
-      const [top, right, bottom, left] = expand(insetValues as number[]);
-      const x = left, y = top, width = bounds.width - left - right, height = bounds.height - top - bottom;
+      const shapeTokens = words(roundIndex < 0 ? body : body.slice(0, roundIndex));
+      let x: number, y: number, width: number, height: number;
+      if (kind === 'inset') {
+        if (shapeTokens.length < 1 || shapeTokens.length > 4) return null;
+        const insetValues = shapeTokens.map((token, index) => length(token, index % 2 === 0 ? 'y' : 'x', index % 2 === 0 ? bounds.height : bounds.width));
+        if (insetValues.some(item => item === null)) return null;
+        const [top, right, bottom, left] = expand(insetValues as number[]);
+        x = left; y = top; width = bounds.width - left - right; height = bounds.height - top - bottom;
+      } else if (kind === 'rect') {
+        if (shapeTokens.length !== 4) return null;
+        const [topToken, rightToken, bottomToken, leftToken] = shapeTokens;
+        const top = topToken === 'auto' ? 0 : length(topToken, 'y', bounds.height);
+        const right = rightToken === 'auto' ? bounds.width : length(rightToken, 'x', bounds.width);
+        const bottom = bottomToken === 'auto' ? bounds.height : length(bottomToken, 'y', bounds.height);
+        const left = leftToken === 'auto' ? 0 : length(leftToken, 'x', bounds.width);
+        if (top === null || right === null || bottom === null || left === null) return null;
+        x = left; y = top; width = Math.max(0, right - left); height = Math.max(0, bottom - top);
+      } else {
+        if (shapeTokens.length !== 4) return null;
+        const [xToken, yToken, widthToken, heightToken] = shapeTokens;
+        const px = length(xToken, 'x', bounds.width), py = length(yToken, 'y', bounds.height);
+        const w = length(widthToken, 'x', bounds.width), h = length(heightToken, 'y', bounds.height);
+        if (px === null || py === null || w === null || h === null) return null;
+        x = px; y = py; width = Math.max(0, w); height = Math.max(0, h);
+      }
       if (width > 0 && height > 0) {
         if (roundIndex < 0) path.rect(x, y, width, height);
         else {
@@ -519,13 +538,15 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
           const xTokens = words(axes[0] ?? '');
           const yTokens = words(axes[1] ?? axes[0] ?? '');
           if (!xTokens.length || !yTokens.length || xTokens.length > 4 || yTokens.length > 4) return null;
-          const rx = xTokens.map(token => length(token, 'x', bounds.width));
-          const ry = yTokens.map(token => length(token, 'y', bounds.height));
+          const rx = xTokens.map(token => length(token, 'x', width));
+          const ry = yTokens.map(token => length(token, 'y', height));
           if (rx.some(item => item === null) || ry.some(item => item === null)) return null;
           const xr = expand(rx as number[]), yr = expand(ry as number[]);
-          const horizontal = bounds.width / (width + Math.max(0, xr[0]) + Math.max(0, xr[1]) || 1);
-          const vertical = bounds.height / (height + Math.max(0, yr[0]) + Math.max(0, yr[3]) || 1);
-          const factor = Math.min(1, horizontal, vertical);
+          const factor = Math.min(1,
+            width / (Math.max(0, xr[0]) + Math.max(0, xr[1]) || 1),
+            width / (Math.max(0, xr[3]) + Math.max(0, xr[2]) || 1),
+            height / (Math.max(0, yr[0]) + Math.max(0, yr[3]) || 1),
+            height / (Math.max(0, yr[1]) + Math.max(0, yr[2]) || 1));
           path.roundRect(x, y, width, height, [
             { x: Math.max(0, xr[0]) * factor, y: Math.max(0, yr[0]) * factor },
             { x: Math.max(0, xr[1]) * factor, y: Math.max(0, yr[1]) * factor },

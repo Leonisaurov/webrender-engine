@@ -16,6 +16,7 @@
     "test:container-scroll-state": "node tests/container-scroll-state.mjs",
     "test:svg-clip-path": "node tests/svg-clip-path.mjs",
     "test:svg-shape-hit-testing": "node tests/svg-shape-hit-testing.mjs",
+    "test:css-clip-rect-xywh": "node tests/css-clip-rect-xywh.mjs",
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
     "test:scroll-behavior": "node tests/scroll-behavior.mjs",
