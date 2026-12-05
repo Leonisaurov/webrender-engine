@@ -4,7 +4,8 @@
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, resolveCssTransformOrigin } from '../css/values';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
+import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
 
@@ -454,6 +455,63 @@ function svgCssTransformAroundMatrix(info: NonNullable<ReturnType<typeof svgCssT
     matrix4Multiply(info.matrix, matrix4Translation(-x, -y, -z)));
 }
 
+function svgElementTransformMatrix(el: Element): Matrix4 {
+  const info = svgCssTransformInfo(el);
+  if (info) return svgCssTransformAroundMatrix(info);
+  const attribute = el.getAttribute('transform');
+  return attribute ? svgAttributeTransformMatrix(attribute) : [...IDENTITY4] as Matrix4;
+}
+
+function svgPerspectiveMatrix(el: Element): Matrix4 | null {
+  const style = el._computedStyle;
+  const raw = style?.get('perspective')?.trim();
+  if (!raw || raw === 'none') return null;
+  const node = parseLengthValue(raw);
+  if (!node || node.type === 'percent' || node.type === 'keyword') return null;
+  const bounds = svgGeometryBounds(el);
+  const reference = bounds ?? svgTransformReferenceBox(el, style.get('transform-box') || 'view-box');
+  const context = {
+    fontSize: style.fontSizePx,
+    rootFontSize: style.rootFontSizeRef ?? 16,
+    viewportW: style.viewportRef?.width ?? 1280,
+    viewportH: style.viewportRef?.height ?? 800,
+    queryContainerW: style.queryContainerSizes?.width,
+    queryContainerH: style.queryContainerSizes?.height,
+    queryContainerI: style.queryContainerSizes?.inline,
+    queryContainerB: style.queryContainerSizes?.block,
+    containerW: reference.width,
+    containerH: reference.height,
+  };
+  const distance = resolveLength(node, context, 'x');
+  if (distance === null || distance <= 0) return null;
+  const origin = resolveCssPosition(style.get('perspective-origin') || '50% 50%', reference.width, reference.height, context)
+    ?? { x: reference.width / 2, y: reference.height / 2 };
+  const perspective: Matrix4 = [...IDENTITY4];
+  perspective[11] = -1 / distance;
+  const ox = reference.x + origin.x, oy = reference.y + origin.y;
+  return matrix4Multiply(matrix4Translation(ox, oy, 0),
+    matrix4Multiply(perspective, matrix4Translation(-ox, -oy, 0)));
+}
+
+function svgDepth(el: Element, parentPerspective: Matrix4 | null): number {
+  const bounds = svgGeometryBounds(el);
+  if (!bounds) return 0;
+  const own = svgElementTransformMatrix(el);
+  const world = parentPerspective ? matrix4Multiply(parentPerspective, own) : own;
+  const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+  const z = world[2] * x + world[6] * y + world[14];
+  const w = world[3] * x + world[7] * y + world[15];
+  return Number.isFinite(z + w) && Math.abs(w) > 1e-10 ? z / w : 0;
+}
+
+function applySvgMatrix2D(ctx: CanvasRenderingContext2D, matrix: Matrix4): boolean {
+  if (Math.abs(matrix[3]) > 1e-10 || Math.abs(matrix[7]) > 1e-10 || Math.abs(matrix[15]) < 1e-10) return false;
+  const inverseW = 1 / matrix[15];
+  ctx.transform(matrix[0] * inverseW, matrix[1] * inverseW, matrix[4] * inverseW,
+    matrix[5] * inverseW, matrix[12] * inverseW, matrix[13] * inverseW);
+  return true;
+}
+
 /** Apply CSS transforms to SVG graphics in SVG user coordinates. */
 function applySvgElementTransform(ctx: CanvasRenderingContext2D, el: Element): boolean {
   const info = svgCssTransformInfo(el);
@@ -683,10 +741,16 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
 }
 
 function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>) {
-  for (const child of el.childNodes) {
-    if (child.nodeType !== ELEMENT_NODE) continue;
-    renderShape(child as Element, ctx, gradients, opacity, svgRoot, useStack);
+  const children = el.childNodes.filter(child => child.nodeType === ELEMENT_NODE) as Element[];
+  const preserve3D = hasPreserved3DContext({ style: el._computedStyle, opacity });
+  const perspective = svgPerspectiveMatrix(el);
+  const childProjection = perspective ?? (preserve3D ? IDENTITY4 : null);
+  // SVG graphics children share the parent's 3D rendering context. CSS paints
+  // farther planes first, then nearer planes; DOM order breaks equal-depth ties.
+  if (preserve3D) {
+    children.sort((a, b) => svgDepth(a, childProjection) - svgDepth(b, childProjection));
   }
+  for (const child of children) renderShape(child, ctx, gradients, opacity, svgRoot, useStack, childProjection);
 }
 
 function findSvgId(root: Element, id: string): Element | null {
@@ -781,7 +845,7 @@ function isSvgGeometryHidden(el: Element): boolean {
   return visibility === 'hidden' || visibility === 'collapse';
 }
 
-export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set()) {
+export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const opacityAttr = el.getAttribute('opacity');
@@ -791,7 +855,10 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
-  applySvgElementTransform(ctx, el);
+  if (parentProjection) {
+    const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
+    if (!applySvgMatrix2D(ctx, projected)) applySvgElementTransform(ctx, el);
+  } else applySvgElementTransform(ctx, el);
 
   const fill = getInheritedFill(el) ?? '#000';
   const stroke = getInheritedStroke(el);
