@@ -4,6 +4,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { tokenizeCss } from './tokenizer';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -181,26 +182,41 @@ function acceptsGridArea(source: string): boolean {
 }
 
 function acceptsGridLineName(source: string): boolean {
-  return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(source) &&
-    !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(source);
+  const tokens = tokenizeCss(source.trim()).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  return tokens.length === 1 && tokens[0].type === 'ident' && acceptsDecodedGridLineName(tokens[0].value);
+}
+
+function acceptsDecodedGridLineName(value: string): boolean {
+  return !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value);
 }
 
 function acceptsGridLine(source: string): boolean {
-  const tokens = splitWhitespaceTopLevel(source.trim());
-  if (tokens.length === 1 && (/^auto$/i.test(tokens[0]) || /^-?\d+$/.test(tokens[0]) && Number(tokens[0]) !== 0)) return true;
-  if (tokens[0]?.toLowerCase() === 'span') {
+  const tokens = tokenizeCss(source.trim()).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  if (tokens.length === 1 && tokens[0].type === 'ident' && tokens[0].value.toLowerCase() === 'auto') return true;
+  const integer = (index: number): number | null => tokens[index]?.type === 'number' &&
+    /^[+-]?\d+$/.test(tokens[index].value) ? Number(tokens[index].value) : null;
+  if (tokens.length === 1 && integer(0) !== null) return integer(0) !== 0;
+  if (tokens[0]?.type === 'ident' && tokens[0].value.toLowerCase() === 'span') {
     const rest = tokens.slice(1);
     if (rest.length < 1 || rest.length > 2) return false;
-    const integers = rest.filter(token => /^\d+$/.test(token));
-    const names = rest.filter(token => !/^\d+$/.test(token));
-    return integers.length <= 1 && names.length <= 1 &&
-      integers.every(token => Number(token) > 0) && names.every(acceptsGridLineName);
+    let integers = 0, names = 0;
+    for (let index = 1; index < tokens.length; index++) {
+      const value = integer(index);
+      if (value !== null) {
+        if (value <= 0 || ++integers > 1) return false;
+      } else if (tokens[index].type === 'ident' && acceptsDecodedGridLineName(tokens[index].value)) {
+        if (++names > 1) return false;
+      } else return false;
+    }
+    return true;
   }
-  if (tokens.length === 1) return acceptsGridLineName(tokens[0]);
+  if (tokens.length === 1 && tokens[0].type === 'ident') return acceptsDecodedGridLineName(tokens[0].value);
   if (tokens.length !== 2) return false;
-  const name = tokens.find(acceptsGridLineName);
-  const integer = tokens.find(token => /^-?\d+$/.test(token));
-  return !!name && !!integer && Number(integer) !== 0 && name !== integer;
+  const firstInteger = integer(0), secondInteger = integer(1);
+  return tokens[0].type === 'ident' && acceptsDecodedGridLineName(tokens[0].value) &&
+      secondInteger !== null && secondInteger !== 0 ||
+    firstInteger !== null && firstInteger !== 0 && tokens[1].type === 'ident' &&
+      acceptsDecodedGridLineName(tokens[1].value);
 }
 
 function acceptsGridTrackBreadth(source: string, allowFlex: boolean): boolean {

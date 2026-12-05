@@ -46,6 +46,12 @@ try {
       'grid-column-start:4 edge;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
     makePair('width:240px;grid-template-columns:[edge] 40px [edge] 50px [edge] 60px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
       'grid-column-start:1;grid-column-end:span edge 4;grid-row:1;height:10px');
+    makePair('width:90px;grid-template-columns:[col] 40px [col] 50px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
+      'grid-column-start:c\\6fl 2;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
+    makePair('width:90px;grid-template-columns:[línea] 40px [línea] 50px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
+      'grid-column-start:línea 2;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
+    makePair('width:90px;grid-template-columns:[my\\20 name] 40px [my\\20 name] 50px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
+      'grid-column-start:my\\20 name 2;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
 
     const edgeCases = [];
     const makeEdgeCase = (gridStyle, itemStyles) => {
@@ -82,6 +88,11 @@ try {
     ]);
     makeEdgeCase('width:100px;height:100px;grid-template-columns:100px;grid-template-rows:.25fr .25fr;justify-content:start;align-content:start', [
       'grid-row:1;height:auto', 'grid-row:2;height:auto',
+    ]);
+    makeEdgeCase('width:100px;grid-template-columns:100px;grid-template-rows:minmax(40px,50px) auto;row-gap:0;justify-content:start;align-content:start', [
+      'grid-row:1/span 2;height:150px;align-self:start',
+      'grid-row:1;width:1px;height:1px;align-self:start',
+      'grid-row:2;width:1px;height:1px;align-self:start',
     ]);
     makeEdgeCase('width:100px;height:20px;grid-template-columns:.25fr .25fr;grid-template-rows:20px;justify-content:start;align-content:start', [
       'grid-column:1;grid-row:1;height:10px;align-self:start',
@@ -144,10 +155,16 @@ try {
         CSS.supports('grid-column-start', '4 edge'),
         CSS.supports('grid-row-end', 'span 4 edge'),
         CSS.supports('grid-column-start', 'edge 0'),
+        CSS.supports('grid-column-start', 'c' + String.fromCharCode(92) + '6fl 2'),
+        CSS.supports('grid-column-start', 'línea 2'),
+        CSS.supports('grid-column-start', 'my' + String.fromCharCode(92) + '20 name 2'),
         CSS.supports('grid-template-columns', 'repeat(auto-fill,minmax(auto,100px))'),
         CSS.supports('grid-template-columns', 'repeat(auto-fill,100px) repeat(auto-fit,50px)')
       ])`)),
       nativeSupports: [
+        CSS.supports('grid-column-start', 'c' + String.fromCharCode(92) + '6fl 2'),
+        CSS.supports('grid-column-start', 'línea 2'),
+        CSS.supports('grid-column-start', 'my' + String.fromCharCode(92) + '20 name 2'),
         CSS.supports('grid-template-columns', 'repeat(auto-fill,minmax(auto,100px))'),
         CSS.supports('grid-template-columns', 'repeat(auto-fill,100px) repeat(auto-fit,50px)'),
       ],
@@ -161,8 +178,8 @@ try {
     item.some((value, dimension) => Math.abs(value - result.edgeExpected[caseIndex][itemIndex][dimension]) > 1)
       ? [{ caseIndex, itemIndex, actual: item, expected: result.edgeExpected[caseIndex][itemIndex] }] : []));
   const passed = mismatches.length === 0 && edgeMismatches.length === 0 &&
-    JSON.stringify(result.supports) === '[true,true,false,true,false]' &&
-    JSON.stringify(result.nativeSupports) === '[true,false]';
+    JSON.stringify(result.supports) === '[true,true,false,true,true,true,true,false]' &&
+    JSON.stringify(result.nativeSupports) === '[true,true,true,true,false]';
   console.log(`${passed ? 'PASS' : 'FAIL'} Grid spans, fr sizing, and auto-repeat match Chromium`);
   if (!passed) console.error(JSON.stringify({ ...result, mismatches, edgeMismatches }));
   if (!passed) process.exitCode = 1;

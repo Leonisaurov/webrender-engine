@@ -4,6 +4,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
+import { tokenizeCss } from '../css/tokenizer';
 import { splitWhitespaceTopLevel } from '../css/values';
 import { Box } from './box';
 import { LayoutEngine, ContainingBlock, GridSubgridAxis, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
@@ -33,6 +34,22 @@ interface SubgridTrackContribution {
 
 interface NamedGridArea { rowStart: number; rowEnd: number; colStart: number; colEnd: number }
 interface GridAreaTemplate { rows: number; columns: number; areas: Map<string, NamedGridArea> }
+
+function decodedGridIdent(value: string): string | null {
+  return /^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value) ? null : value;
+}
+
+function gridIdentValue(source: string): string | null {
+  const tokens = tokenizeCss(source.trim()).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  if (tokens.length !== 1 || tokens[0].type !== 'ident') return null;
+  return decodedGridIdent(tokens[0].value);
+}
+
+function gridLineNames(source: string): string[] {
+  return tokenizeCss(source).filter(token => token.type === 'ident')
+    .map(token => token.value)
+    .filter(value => !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value));
+}
 
 function parseGridAspectRatio(raw: string): number | null {
   const parts = splitWhitespaceTopLevel(raw.trim()).filter(part => part.toLowerCase() !== 'auto');
@@ -89,11 +106,6 @@ function gridWidthFromDefiniteAspectRatio(
   return ratioHeight * ratio + paddingWidth + borderWidth + item.margins.left + item.margins.right;
 }
 
-function validGridAreaName(name: string): boolean {
-  return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(name) &&
-    !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(name);
-}
-
 function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
   if (!source || source.trim().toLowerCase() === 'none') return null;
   const rowTokens = splitWhitespaceTopLevel(source.trim());
@@ -109,9 +121,10 @@ function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
   if (rows.some(row => row.length !== columns)) return null;
   const cellsByName = new Map<string, Array<[number, number]>>();
   for (let row = 0; row < rows.length; row++) for (let column = 0; column < columns; column++) {
-    const name = rows[row][column];
-    if (/^\.+$/.test(name)) continue;
-    if (!validGridAreaName(name)) return null;
+    const rawName = rows[row][column];
+    if (/^\.+$/.test(rawName)) continue;
+    const name = gridIdentValue(rawName);
+    if (!name) return null;
     const cells = cellsByName.get(name) ?? [];
     cells.push([row, column]); cellsByName.set(name, cells);
   }
@@ -128,10 +141,11 @@ function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
 }
 
 function namedGridArea(style: ComputedStyle, areas: Map<string, NamedGridArea>): NamedGridArea | null {
-  const values = [
+  const rawValues = [
     style.get('grid-row-start'), style.get('grid-column-start'),
     style.get('grid-row-end'), style.get('grid-column-end'),
   ].map(value => value.trim());
+  const values = rawValues.map(gridIdentValue);
   if (!values[0] || values.some(value => value !== values[0])) return null;
   return areas.get(values[0]) ?? null;
 }
@@ -840,8 +854,8 @@ export function createGridLayout(engine: LayoutEngine) {
     }
 
     // A spanning item's contribution constrains the total size of its rows.
-    // Resolve shorter spans first, subtract fixed bases and gaps, and spread
-    // only the remaining deficit over tracks whose sizing function can grow.
+    // Resolve shorter spans first, then redistribute growth that hits a track
+    // limit to the other eligible tracks in the span.
     spanningRowContributions.sort((a, b) => a.end - a.start - (b.end - b.start));
     for (const contribution of spanningRowContributions) {
       const indices = Array.from({ length: Math.max(0, contribution.end - contribution.start) },
@@ -853,14 +867,29 @@ export function createGridLayout(engine: LayoutEngine) {
           ['auto', 'min-content', 'max-content'].includes(track.min);
       });
       if (eligible.length === 0) continue;
-      const usedTracks = indices.reduce((sum, index) => sum + Math.max(
+      const baseSizes = indices.map(index => Math.max(
         rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
-      ), 0);
+      ));
+      const usedTracks = baseSizes.reduce((sum, size) => sum + size, 0);
       const usedGaps = rowGaps.slice(contribution.start, Math.max(contribution.start, contribution.end - 1))
         .reduce((sum, gap) => sum + gap, 0);
-      const share = Math.max(0, contribution.height - usedTracks - usedGaps) / eligible.length;
-      for (const index of eligible) {
-        rowContentHeights[index] = Math.max(rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0) + share;
+      const deficit = Math.max(0, contribution.height - usedTracks - usedGaps);
+      const eligibleOffsets = eligible.map(index => indices.indexOf(index));
+      const contributionSizes = [...baseSizes];
+      distributeGridContribution(contributionSizes, eligibleOffsets, deficit, offset => {
+        const index = indices[offset];
+        const track = sizingRowTracks[index];
+        const trackLimit = resolveTrackSize(track.max, engine, cs, undefined, gridH ?? undefined, 'y');
+        let limit = trackLimit ?? Number.POSITIVE_INFINITY;
+        if (track.fitContentLimit !== undefined) {
+          const fitLimit = engine.resolveLen(cs, track.fitContentLimit, undefined, gridH ?? undefined, 'y') ?? 0;
+          const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
+          limit = Math.min(limit, Math.max(minTrack, fitLimit));
+        }
+        return Math.max(contributionSizes[offset], limit);
+      });
+      for (let offset = 0; offset < indices.length; offset++) {
+        rowContentHeights[indices[offset]] = Math.max(rowContentHeights[indices[offset]], contributionSizes[offset]);
       }
     }
 
@@ -1086,7 +1115,7 @@ function addSubgridLineNames(source: string, names: Map<string, number[]>): void
     while (rest) {
       const group = rest.match(/^\[([^\]]*)\]/);
       if (!group) break;
-      const lineNames = group[1].trim().split(/\s+/).filter(Boolean);
+      const lineNames = gridLineNames(group[1]);
       if (lineNames.length) groups.push(lineNames);
       rest = rest.slice(group[0].length).trim();
     }
@@ -1364,7 +1393,7 @@ function parseGridLineNames(
     let tracks = 0;
     for (const token of tokens) {
       if (/^\[.*\]$/s.test(token)) {
-        for (const name of token.slice(1, -1).trim().split(/\s+/).filter(Boolean)) add(name, baseTrack + tracks + 1);
+        for (const name of gridLineNames(token.slice(1, -1))) add(name, baseTrack + tracks + 1);
         continue;
       }
       if (token.toLowerCase().startsWith('repeat(') && token.endsWith(')')) {
@@ -1512,15 +1541,17 @@ function distributeGridTracks(
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */
 function parseGridSpanDetails(raw: string | null): { count: number; name: string | null } | null {
-  const tokens = (raw ?? '').trim().split(/\s+/);
-  if (tokens[0]?.toLowerCase() !== 'span') return null;
+  const tokens = tokenizeCss(raw ?? '').filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  if (tokens[0]?.type !== 'ident' || tokens[0].value.toLowerCase() !== 'span') return null;
   let count = 1, hasCount = false, name: string | null = null;
   for (const token of tokens.slice(1)) {
-    if (/^\d+$/.test(token) && !hasCount && Number(token) > 0) {
-      count = Number(token); hasCount = true;
-    } else if (/^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(token) && !name) {
-      name = token;
-    } else return null;
+    if (token.type === 'number' && /^\+?\d+$/.test(token.value) && !hasCount && Number(token.value) > 0) {
+      count = Number(token.value); hasCount = true;
+      continue;
+    }
+    const ident = token.type === 'ident' ? decodedGridIdent(token.value) : null;
+    if (ident && !name) { name = ident; continue; }
+    return null;
   }
   return tokens.length > 1 ? { count, name } : null;
 }
@@ -1531,10 +1562,13 @@ function parseLine(
 ): number | null {
   const rawValue = (raw ?? 'auto').trim();
   const s = rawValue.toLowerCase();
+  const tokens = tokenizeCss(rawValue).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  const singleIdent = tokens.length === 1 && tokens[0].type === 'ident'
+    ? tokens[0].value : null;
   void kind;
-  if (s === 'auto' || s === '') return null;
-  if (s === 'span' || s.startsWith('span ')) return null;
-  const namedAreaLine = rawValue.match(/^(.+)-(start|end)$/i);
+  if (s === '' || singleIdent?.toLowerCase() === 'auto') return null;
+  if (tokens[0]?.type === 'ident' && tokens[0].value.toLowerCase() === 'span') return null;
+  const namedAreaLine = singleIdent?.match(/^(.+)-(start|end)$/i);
   if (namedAreaLine) {
     const area = areas?.get(namedAreaLine[1]);
     const edge = namedAreaLine[2].toLowerCase();
@@ -1542,14 +1576,24 @@ function parseLine(
       ? edge === 'start' ? area.rowStart : area.rowEnd
       : edge === 'start' ? area.colStart : area.colEnd;
   }
-  const nameFirst = /^-?\d+$/.test(rawValue) ? null :
-    rawValue.match(/^([-_a-zA-Z][-_a-zA-Z0-9]*)(?:\s+(-?\d+))?$/);
-  const indexFirst = rawValue.match(/^(-?\d+)\s+([-_a-zA-Z][-_a-zA-Z0-9]*)$/);
-  const namedLineName = nameFirst?.[1] ?? indexFirst?.[2];
-  const namedLineIndex = nameFirst?.[2] ?? indexFirst?.[1];
+  let namedLineName: string | null = null;
+  let namedLineIndex: number | null = null;
+  if (tokens.length === 1 && singleIdent) {
+    namedLineName = gridIdentValue(singleIdent);
+  } else if (tokens.length === 2) {
+    const firstIdent = tokens[0].type === 'ident' ? decodedGridIdent(tokens[0].value) : null;
+    const secondIdent = tokens[1].type === 'ident' ? decodedGridIdent(tokens[1].value) : null;
+    if (firstIdent && tokens[1].type === 'number' && /^[+-]?\d+$/.test(tokens[1].value)) {
+      namedLineName = firstIdent;
+      namedLineIndex = Number(tokens[1].value);
+    } else if (secondIdent && tokens[0].type === 'number' && /^[+-]?\d+$/.test(tokens[0].value)) {
+      namedLineName = secondIdent;
+      namedLineIndex = Number(tokens[0].value);
+    }
+  }
   if (namedLineName) {
     const positions = lineNames?.get(namedLineName);
-    const occurrence = parseInt(namedLineIndex ?? '1', 10);
+    const occurrence = namedLineIndex ?? 1;
     if (occurrence !== 0) {
       const namedPositions = positions ?? [];
       const index = occurrence > 0 ? occurrence - 1 : namedPositions.length + occurrence;
@@ -1558,8 +1602,9 @@ function parseLine(
       if (index < 0) return 1 + index;
     }
   }
-  const n = parseInt(s, 10);
-  if (isNaN(n)) return null;
+  if (tokens.length !== 1 || tokens[0].type !== 'number' || !/^[+-]?\d+$/.test(tokens[0].value)) return null;
+  const n = Number(tokens[0].value);
+  if (!Number.isFinite(n) || n === 0) return null;
   if (n < 0) {
     // -1 names the final explicit grid line (one after the last track).
     return count + n + 2;
