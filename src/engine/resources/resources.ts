@@ -5,7 +5,7 @@
 import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
-import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
+import { ImageSetCandidate, orderImageSetCandidates, orderImageSetImages, parseImageSet, UrlImageSetCandidate } from '../css/image-set';
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
@@ -199,7 +199,7 @@ export class ResourceLoader {
       if (el.nodeType !== 1) continue;
       const cs = (el as Element)._computedStyle;
       if (cs) {
-        const queueImageSet = (candidates: NonNullable<ReturnType<typeof parseUrlImageSet>>) => {
+        const queueUrlImageSet = (candidates: UrlImageSetCandidate[]) => {
           const ordered = orderImageSetCandidates(candidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
           if (ordered.length) jobs.push((async () => {
             for (const candidate of ordered) {
@@ -208,9 +208,19 @@ export class ResourceLoader {
             }
           })());
         };
+        const queueImageSet = (candidates: ImageSetCandidate[]) => {
+          const ordered = orderImageSetImages(candidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
+          if (ordered.length) jobs.push((async () => {
+            for (const candidate of ordered) {
+              if (candidate.kind === 'gradient') break;
+              const candidateUrl = this.resolveUrl(candidate.url, baseUrl);
+              if (await this.loadImage(candidateUrl)) break;
+            }
+          })());
+        };
         const queueImageComponent = (image: BorderImageComponent) => {
           if (image.kind === 'url') bgUrls.add(image.url);
-          else if (image.kind === 'image-set') queueImageSet(image.candidates);
+          else if (image.kind === 'image-set') queueUrlImageSet(image.candidates);
         };
         for (const image of cs.backgroundImages ?? []) {
           if (image.type === 'url') bgUrls.add(image.url);
@@ -227,7 +237,7 @@ export class ResourceLoader {
             for (const input of crossFade) if (input.weight > 0) queueImageComponent(input.image);
             continue;
           }
-          const imageSet = parseUrlImageSet(imageValue);
+          const imageSet = parseImageSet(imageValue);
           if (imageSet) {
             queueImageSet(imageSet);
             continue;

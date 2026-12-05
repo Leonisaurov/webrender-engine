@@ -1,7 +1,7 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex, NamespaceBindings } from './selector';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
-import { parseUrlImageSet } from './image-set';
+import { parseImageSet, parseUrlImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
@@ -746,14 +746,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'background-image': {
       if (value === 'none') return true;
       return splitTopLevel(value, ',').every(part =>
-        acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseUrlImageSet(part.trim()) !== null ||
+        acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseImageSet(part.trim()) !== null ||
         parseBorderImageCrossFade(part.trim()) !== null);
     }
     case 'mask-image':
       return splitTopLevel(value, ',').every(layer => {
         const image = layer.trim();
         return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
-          parseUrlImageSet(image) !== null || parseBorderImageCrossFade(image) !== null;
+          parseImageSet(image) !== null || parseBorderImageCrossFade(image) !== null;
       });
     case 'clip-path': {
       if (value === 'none') return true;

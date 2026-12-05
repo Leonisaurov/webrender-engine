@@ -6,7 +6,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { orderImageSetCandidates, parseUrlImageSet, UrlImageSetCandidate } from '../css/image-set';
+import { ImageSetCandidate, orderImageSetCandidates, orderImageSetImages, parseImageSet, parseUrlImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
@@ -528,7 +528,7 @@ export class PaintEngine {
         if (value === 'none') return null;
         const gradient = parseGradient(value);
         if (gradient) return gradient;
-        const imageSet = parseUrlImageSet(value);
+        const imageSet = parseImageSet(value);
         if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
         const crossFade = parseBorderImageCrossFade(value);
         if (crossFade) return { type: 'cross-fade' as const, source: value, inputs: crossFade };
@@ -553,7 +553,8 @@ export class PaintEngine {
           const resource = this.imageResolver(image.url);
           return !!resource?.complete && resource.naturalWidth > 0;
         }
-        if (image.type === 'image-set') return orderImageSetCandidates(image.candidates, dpr).some(candidate => {
+        if (image.type === 'image-set') return orderImageSetImages(image.candidates, dpr).some(candidate => {
+          if (candidate.kind === 'gradient') return true;
           const resource = this.imageResolver(candidate.url);
           return !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
         });
@@ -1691,13 +1692,17 @@ export class PaintEngine {
         continue;
       }
       if (img?.type === 'image-set') {
-        const selected = orderImageSetCandidates(img.candidates, opts.dpr || 1)
-          .find(candidate => {
-            const image = this.imageResolver(candidate.url);
-            return !!image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
-          });
-        fp += `|image-set:${img.candidates.map((candidate: UrlImageSetCandidate) => `${candidate.url}@${candidate.resolution}:${candidate.type ?? ''}`).join(',')}` +
-          `|selected:${selected?.url ?? 'pending'}@${selected?.resolution ?? 0}|dpr:${opts.dpr || 1}`;
+        const selected = orderImageSetImages(img.candidates, opts.dpr || 1)
+          .find(candidate => candidate.kind === 'gradient' || (() => {
+            const resource = this.imageResolver(candidate.url);
+            return !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
+          })());
+        fp += `|image-set:${img.candidates.map(candidate => `${candidate.source}@${candidate.resolution}:${candidate.type ?? ''}`).join(',')}` +
+          `|selected:${selected?.source ?? 'pending'}@${selected?.resolution ?? 0}|dpr:${opts.dpr || 1}`;
+        if (selected?.kind === 'gradient') {
+          fp += `|gradient-style:${colorToCss(cs.color)}:${cs.fontSizePx}:${cs.rootFontSizeRef ?? 16}:` +
+            `${cs.viewportRef?.width ?? 1280},${cs.viewportRef?.height ?? 800}`;
+        }
         continue;
       }
       if (!img || img.type === 'url') {
@@ -1729,7 +1734,7 @@ export class PaintEngine {
    * posicionamiento (background-origin) es independiente del recorte.
    */
   private paintBackgroundLayer(box: Box,
-    image: GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: UrlImageSetCandidate[] } |
+    image: GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: ImageSetCandidate[] } |
       { type: 'cross-fade'; source: string; inputs: CrossFadeInput[] },
     area: { clipX: number; clipY: number; clipW: number; clipH: number; originX: number; originY: number; originW: number; originH: number },
     sizeRaw: string, repeatRaw: string, positionRaw: string, ctx: CanvasRenderingContext2D,
@@ -1738,6 +1743,7 @@ export class PaintEngine {
     if (originW <= 0 || originH <= 0 || area.clipW <= 0 || area.clipH <= 0) return;
     let imageElement: CanvasImageSource | null = null;
     let intrinsicW = originW, intrinsicH = originH;
+    let imageSetGradient: GradientImage | null = null;
     if (image.type === 'url') {
       const loaded = this.imageResolver(image.url);
       if (loaded?.complete && loaded.naturalWidth > 0 && loaded.naturalHeight > 0) {
@@ -1747,14 +1753,17 @@ export class PaintEngine {
       }
     }
     if (image.type === 'image-set') {
-      for (const candidate of orderImageSetCandidates(image.candidates, dpr)) {
-        const selected = this.imageResolver(candidate.url);
-        if (selected?.complete && selected.naturalWidth > 0 && selected.naturalHeight > 0) {
-          imageElement = selected;
-          intrinsicW = selected.naturalWidth / candidate.resolution;
-          intrinsicH = selected.naturalHeight / candidate.resolution;
+      for (const candidate of orderImageSetImages(image.candidates, dpr)) {
+        if (candidate.kind === 'gradient') {
+          imageSetGradient = candidate.gradient;
           break;
         }
+        const selected = this.imageResolver(candidate.url);
+        if (!selected?.complete || selected.naturalWidth <= 0 || selected.naturalHeight <= 0) continue;
+        imageElement = selected;
+        intrinsicW = selected.naturalWidth / candidate.resolution;
+        intrinsicH = selected.naturalHeight / candidate.resolution;
+        break;
       }
     }
     if (image.type === 'cross-fade') {
@@ -1832,7 +1841,8 @@ export class PaintEngine {
     const size = splitWhitespaceTopLevel((sizeRaw || 'auto').trim().toLowerCase());
     const sizeMode = size[0] === 'cover' || size[0] === 'contain' ? size[0] : '';
     let tileW = intrinsicW, tileH = intrinsicH;
-    const isRasterImage = image.type === 'url' || image.type === 'image-set' || image.type === 'cross-fade';
+    const isRasterImage = image.type === 'url' || image.type === 'cross-fade' ||
+      image.type === 'image-set' && imageSetGradient === null;
     if (!isRasterImage) { tileW = originW; tileH = originH; }
     if (sizeMode) {
       if (isRasterImage) {
@@ -1931,13 +1941,15 @@ export class PaintEngine {
     if (repeatY === 'space') { if (countY >= 2) { tileY = area.originY; repeatY = 'space-tiles'; } else repeatY = 'no-repeat'; }
 
     const paintTile = (ox: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number) => {
-      if (image.type === 'linear') {
-        const g = this.createLinearGradient(ox, image as any, x0, y0, w, h, box.style) as CanvasGradient | null;
+      const gradientImage = image.type === 'image-set' ? imageSetGradient
+        : image.type === 'url' || image.type === 'cross-fade' ? null : image;
+      if (gradientImage?.type === 'linear') {
+        const g = this.createLinearGradient(ox, gradientImage as any, x0, y0, w, h, box.style) as CanvasGradient | null;
         if (g) { ox.fillStyle = g; ox.fillRect(x0, y0, w, h); }
-      } else if (image.type === 'radial') {
-        this.paintRadialGradient(ox, image as any, x0, y0, w, h, box.style);
-      } else if (image.type === 'conic') {
-        const g = this.createConicGradient(ox, image, x0, y0, w, h);
+      } else if (gradientImage?.type === 'radial') {
+        this.paintRadialGradient(ox, gradientImage as any, x0, y0, w, h, box.style);
+      } else if (gradientImage?.type === 'conic') {
+        const g = this.createConicGradient(ox, gradientImage, x0, y0, w, h);
         if (g) { ox.fillStyle = g; ox.fillRect(x0, y0, w, h); }
       } else {
         if (imageElement) {
