@@ -77,6 +77,28 @@ try {
     makeEdgeCase('width:100px;height:60px;grid-template-columns:50px;grid-template-rows:20px;grid-auto-columns:25px;grid-auto-rows:20px;grid-auto-flow:row;justify-content:start;align-content:start', [
       'grid-column:span 2;height:10px;align-self:start', 'width:1px;height:10px',
     ]);
+    makeEdgeCase('width:100px;height:100px;grid-template-columns:100px;grid-template-rows:1fr 1fr;justify-content:start;align-content:start', [
+      'grid-row:1;height:80px;align-self:start', 'grid-row:2;height:auto',
+    ]);
+    makeEdgeCase('width:100px;height:100px;grid-template-columns:100px;grid-template-rows:.25fr .25fr;justify-content:start;align-content:start', [
+      'grid-row:1;height:auto', 'grid-row:2;height:auto',
+    ]);
+    makeEdgeCase('width:100px;height:20px;grid-template-columns:.25fr .25fr;grid-template-rows:20px;justify-content:start;align-content:start', [
+      'grid-column:1;grid-row:1;height:10px;align-self:start',
+      'grid-column:2;grid-row:1;height:10px;align-self:start',
+    ]);
+    makeEdgeCase('width:360px;height:20px;grid-template-columns:repeat(auto-fill,[start] 100px [mid] 50px);grid-template-rows:20px;column-gap:10px;row-gap:0;justify-content:start;align-content:start', [
+      'grid-column:1;grid-row:1;height:10px;align-self:start',
+      'grid-column:2;grid-row:1;height:10px;align-self:start',
+      'grid-column:3;grid-row:1;height:10px;align-self:start',
+      'grid-column:mid 2/span 1;grid-row:1;height:10px;align-self:start',
+    ]);
+    makeEdgeCase('width:100px;height:240px;grid-template-columns:100px;grid-template-rows:repeat(auto-fill,40px 30px);column-gap:0;row-gap:10px;justify-content:start;align-content:start', [
+      'grid-column:1;grid-row:1;width:10px;height:10px;align-self:start',
+      'grid-column:1;grid-row:2;width:10px;height:10px;align-self:start',
+      'grid-column:1;grid-row:3;width:10px;height:10px;align-self:start',
+      'grid-column:1;grid-row:4;width:10px;height:10px;align-self:start',
+    ]);
 
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     const measure = (grid, item) => ({
@@ -121,8 +143,14 @@ try {
       supports: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
         CSS.supports('grid-column-start', '4 edge'),
         CSS.supports('grid-row-end', 'span 4 edge'),
-        CSS.supports('grid-column-start', 'edge 0')
+        CSS.supports('grid-column-start', 'edge 0'),
+        CSS.supports('grid-template-columns', 'repeat(auto-fill,minmax(auto,100px))'),
+        CSS.supports('grid-template-columns', 'repeat(auto-fill,100px) repeat(auto-fit,50px)')
       ])`)),
+      nativeSupports: [
+        CSS.supports('grid-template-columns', 'repeat(auto-fill,minmax(auto,100px))'),
+        CSS.supports('grid-template-columns', 'repeat(auto-fill,100px) repeat(auto-fit,50px)'),
+      ],
     };
   });
   const mismatches = result.actual.flatMap((item, index) =>
@@ -133,8 +161,9 @@ try {
     item.some((value, dimension) => Math.abs(value - result.edgeExpected[caseIndex][itemIndex][dimension]) > 1)
       ? [{ caseIndex, itemIndex, actual: item, expected: result.edgeExpected[caseIndex][itemIndex] }] : []));
   const passed = mismatches.length === 0 && edgeMismatches.length === 0 &&
-    JSON.stringify(result.supports) === '[true,true,false]';
-  console.log(`${passed ? 'PASS' : 'FAIL'} Grid span sizing and implicit named-line placement match Chromium`);
+    JSON.stringify(result.supports) === '[true,true,false,true,false]' &&
+    JSON.stringify(result.nativeSupports) === '[true,false]';
+  console.log(`${passed ? 'PASS' : 'FAIL'} Grid spans, fr sizing, and auto-repeat match Chromium`);
   if (!passed) console.error(JSON.stringify({ ...result, mismatches, edgeMismatches }));
   if (!passed) process.exitCode = 1;
 } finally {

@@ -219,8 +219,11 @@ function acceptsGridFixedTrack(source: string): boolean {
   const minmax = value.match(/^minmax\((.*)\)$/i);
   if (minmax) {
     const comma = minmax[1].indexOf(',');
-    return comma >= 0 && isLengthOrPercentage(minmax[1].slice(0, comma)) &&
-      acceptsGridTrackBreadth(minmax[1].slice(comma + 1), true);
+    if (comma < 0) return false;
+    const min = minmax[1].slice(0, comma).trim();
+    const max = minmax[1].slice(comma + 1).trim();
+    return isLengthOrPercentage(min) && acceptsGridTrackBreadth(max, true) ||
+      acceptsGridTrackBreadth(min, false) && isLengthOrPercentage(max);
   }
   return isLengthOrPercentage(value);
 }
@@ -241,6 +244,7 @@ function acceptsGridTrackList(source: string): boolean {
   }
   const tokens = splitWhitespaceTopLevel(value);
   let tracks = 0;
+  let autoRepeatCount = 0;
   for (const token of tokens) {
     if (token.startsWith('[') && token.endsWith(']')) {
       const names = token.slice(1, -1).trim().split(/\s+/).filter(Boolean);
@@ -257,6 +261,7 @@ function acceptsGridTrackList(source: string): boolean {
       const repeated = inner.slice(comma + 1);
       if (!acceptsGridTrackList(repeated)) return false;
       if (/^(auto-fill|auto-fit)$/i.test(count)) {
+        if (++autoRepeatCount > 1) return false;
         const repeatedTokens = splitWhitespaceTopLevel(repeated);
         if (repeatedTokens.some(token => /^repeat\(/i.test(token)) ||
             !repeatedTokens.some(token => !token.startsWith('[')) ||

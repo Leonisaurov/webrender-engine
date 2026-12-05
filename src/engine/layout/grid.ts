@@ -720,11 +720,11 @@ export function createGridLayout(engine: LayoutEngine) {
       let active = colSizes.map((size, i) => size === -1 ? i : -1).filter(i => i >= 0);
       while (active.length > 0) {
         const activeFr = active.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
-        const frozen = active.filter(i => frMin[i] > remaining * sizingColTracks[i].frValue / activeFr + 0.01);
+        if (activeFr <= 0) break;
+        const frUnit = remaining / Math.max(1, activeFr);
+        const frozen = active.filter(i => frMin[i] > frUnit * sizingColTracks[i].frValue + 0.01);
         if (frozen.length === 0) {
-          for (const i of active) colSizes[i] = activeFr > 0
-            ? remaining * sizingColTracks[i].frValue / activeFr
-            : 0;
+          for (const i of active) colSizes[i] = frUnit * sizingColTracks[i].frValue;
           break;
         }
         for (const i of frozen) {
@@ -884,12 +884,27 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     if (gridH !== null && frRowIdx.length > 0) {
       const rowGapTotal = rowGaps.reduce((sum, value) => sum + value, 0);
-      const freeSpace = gridH - rowSizes.reduce((sum, size) => sum + size, 0) - rowGapTotal;
-      const frSum = frRowIdx.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
-      if (freeSpace > 0 && frSum > 0) {
-        for (const index of frRowIdx) {
-          rowSizes[index] += freeSpace * sizingRowTracks[index].frValue / frSum;
+      const flexible = new Set(frRowIdx);
+      let remaining = gridH - rowGapTotal - rowSizes.reduce((sum, size, index) =>
+        sum + (flexible.has(index) ? 0 : size), 0);
+      let active = [...frRowIdx];
+      while (active.length > 0) {
+        const activeFr = active.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
+        if (activeFr <= 0) break;
+        // Resolve flexible row tracks by freezing any base size that is larger
+        // than its share. The remaining fraction is then distributed among
+        // the tracks that still fit, matching the grid track-sizing algorithm.
+        const frUnit = remaining / Math.max(1, activeFr);
+        const frozen = active.filter(index => rowSizes[index] >
+          frUnit * sizingRowTracks[index].frValue + 0.01);
+        if (frozen.length === 0) {
+          for (const index of active) {
+            rowSizes[index] = frUnit * sizingRowTracks[index].frValue;
+          }
+          break;
         }
+        for (const index of frozen) remaining -= rowSizes[index];
+        active = active.filter(index => !frozen.includes(index));
       }
     }
     const rowStartOffset = gridH !== null
@@ -1294,6 +1309,25 @@ export function parseTrackList(value: string, availW: number | undefined, engine
   return tracks;
 }
 
+function autoRepeatCount(
+  innerTracks: TrackDef[], available: number, gap: number, engine: LayoutEngine, cs: ComputedStyle,
+  axis: 'x' | 'y',
+): number {
+  if (innerTracks.length === 0 || available >= INTRINSIC_SENTINEL - 1) return 1;
+  const sizes = innerTracks.map(track => {
+    const min = resolveTrackSize(track.min, engine, cs,
+      axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis);
+    if (min !== null) return min;
+    return resolveTrackSize(track.max, engine, cs,
+      axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis);
+  });
+  if (sizes.some(size => size === null)) return 1;
+  const groupSize = sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0) + gap * innerTracks.length;
+  return groupSize > 0 && Number.isFinite(groupSize)
+    ? Math.max(1, Math.floor((available + gap) / groupSize))
+    : 1;
+}
+
 function splitTrackTokens(value: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -1339,19 +1373,12 @@ function parseGridLineNames(
         if (comma > 0) {
           const countToken = inner.slice(0, comma).trim().toLowerCase();
           const repeated = inner.slice(comma + 1).trim();
-          const oneRepeatCount = parseTrackList(repeated, available, engine, cs).length;
+          const repeatedTracks = parseTrackList(repeated, available, engine, cs);
+          const oneRepeatCount = repeatedTracks.length;
           let count = /^\d+$/.test(countToken) ? Math.max(0, parseInt(countToken, 10)) : 1;
           if (countToken === 'auto-fill' || countToken === 'auto-fit') {
-            const track = parseTrackList(repeated, available, engine, cs)[0];
-            const resolvedMin = track ? resolveTrackSize(
-              track.min, engine, cs,
-              axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis,
-            ) : null;
-            const minSize = resolvedMin ?? 0;
-            const repeatUnit = minSize + gap;
-            count = available === undefined || available >= INTRINSIC_SENTINEL - 1 ||
-                resolvedMin === null || track?.min.endsWith('fr') || repeatUnit <= 0
-              ? 1 : Math.max(1, Math.floor((available + gap) / repeatUnit));
+            count = autoRepeatCount(repeatedTracks, available ?? INTRINSIC_SENTINEL,
+              gap, engine, cs, axis);
           }
           for (let repeat = 0; repeat < count; repeat++) walk(repeated, baseTrack + tracks + repeat * oneRepeatCount);
           tracks += oneRepeatCount * count;
@@ -1420,18 +1447,10 @@ function resolveAutoTracks(
       const kind = m[1];
       const inner = parseTrackList(m[2], available, engine, cs);
       if (inner.length === 0) continue;
-      const track = inner[0];
-      // tamaño mínimo de la pista
-      let minSize = 0;
-      const resolved = track.min.endsWith('fr') ? null : resolveTrackSize(
-        track.min, engine, cs,
-        axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis,
-      );
-      if (resolved !== null) minSize = resolved;
-      const denominator = minSize + gap;
-      const count = available >= INTRINSIC_SENTINEL - 1 ? 1 : resolved !== null && Number.isFinite(denominator) && denominator > 0
-        ? Math.max(1, Math.floor((available + gap) / denominator)) : 1;
-      for (let k = 0; k < count; k++) out.push({ ...track, autoFit: kind === 'auto-fit' });
+      const count = autoRepeatCount(inner, available, gap, engine, cs, axis);
+      for (let k = 0; k < count; k++) {
+        for (const track of inner) out.push({ ...track, autoFit: kind === 'auto-fit' });
+      }
     } else {
       out.push(t);
     }

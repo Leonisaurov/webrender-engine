@@ -156,13 +156,15 @@ grow/shrink con congelación, basis, justify (5), align-items/self (6),
 align-content, gap, order; el mínimo automático conserva min-content si el
 overflow no crea un scroll container y permite encogimiento con `min-width:0`
 o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
-columnas (con colapso de pistas vacías y sus gaps, y límites mínimos)), minmax,
+columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
+y límites mínimos)), minmax,
 `fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres
 de línea con `repeat()`,
 `grid-template-areas` rectangulares, reserva de items con posiciones explícitas,
 colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
-`grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
+`grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`,
+factores `fr` fraccionarios y congelamiento de filas flexibles por mínimos; align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
