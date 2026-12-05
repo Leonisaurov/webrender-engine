@@ -4,6 +4,8 @@
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, resolveCssTransformOrigin } from '../css/values';
+import { svgGeometryBounds } from './geometry';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -358,6 +360,110 @@ function applyTransform(ctx: CanvasRenderingContext2D, transformAttr: string | n
   void saved;
 }
 
+function hasSvgCssProperty(el: Element, ...properties: string[]): boolean {
+  const style = el.getAttribute('style') ?? '';
+  if (properties.some(property => new RegExp(`(?:^|;)\\s*${property}\\s*:`, 'i').test(style))) return true;
+  const computed = el._computedStyle;
+  return computed?._rulesUsed?.some(({ declarations }: { declarations: Array<[string, string]> }) =>
+    declarations.some(([property]) => properties.includes(property.toLowerCase()))) ?? false;
+}
+
+function svgAttributeTransformMatrix(raw: string): Matrix4 {
+  let result = [...IDENTITY4] as Matrix4;
+  const functions = raw.match(/([a-zA-Z]+)\s*\(([^)]*)\)/g) ?? [];
+  for (const fn of functions) {
+    const match = fn.match(/^([a-zA-Z]+)\s*\(([^)]*)\)$/);
+    if (!match) continue;
+    const name = match[1].toLowerCase();
+    const args = (match[2].match(/[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:e[+-]?\d+)?/gi) ?? []).map(Number);
+    let next = [...IDENTITY4] as Matrix4;
+    if (name === 'matrix' && args.length === 6) {
+      next = [args[0], args[1], 0, 0, args[2], args[3], 0, 0, 0, 0, 1, 0, args[4], args[5], 0, 1];
+    } else if (name === 'translate' && args.length >= 1) {
+      next = matrix4Translation(args[0], args[1] ?? 0, 0);
+    } else if (name === 'scale' && args.length >= 1) {
+      next[0] = args[0]; next[5] = args[1] ?? args[0];
+    } else if (name === 'rotate' && args.length >= 1) {
+      const rotation = [...IDENTITY4] as Matrix4;
+      const angle = args[0] * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+      rotation[0] = cos; rotation[1] = sin; rotation[4] = -sin; rotation[5] = cos;
+      next = args.length >= 3
+        ? matrix4Multiply(matrix4Translation(args[1], args[2], 0), matrix4Multiply(rotation, matrix4Translation(-args[1], -args[2], 0)))
+        : rotation;
+    } else if (name === 'skewx' && args.length >= 1) {
+      next[4] = Math.tan(args[0] * Math.PI / 180);
+    } else if (name === 'skewy' && args.length >= 1) {
+      next[1] = Math.tan(args[0] * Math.PI / 180);
+    } else continue;
+    result = matrix4Multiply(result, next);
+  }
+  return result;
+}
+
+function svgTransformReferenceBox(el: Element, box: string): { x: number; y: number; width: number; height: number } {
+  if (box === 'fill-box' || box === 'content-box') {
+    const bounds = svgGeometryBounds(el, false);
+    if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  } else if (box === 'stroke-box' || box === 'border-box') {
+    const bounds = svgGeometryBounds(el, true);
+    if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  }
+  let viewport: Element | null = el.parentElement;
+  while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
+  const viewBox = (viewport?.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] >= 0 && viewBox[3] >= 0) {
+    return { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] };
+  }
+  return {
+    x: 0, y: 0,
+    width: num(viewport?.getAttribute('width'), 300), height: num(viewport?.getAttribute('height'), 150),
+  };
+}
+
+function svgCssTransformInfo(el: Element) {
+  const computed = el._computedStyle;
+  if (!computed?.transformMatrix4ForSize || !hasSvgCssProperty(el, 'transform', 'translate', 'rotate', 'scale')) return null;
+  const reference = svgTransformReferenceBox(el, computed.get('transform-box') || 'view-box');
+  const explicitOrigin = hasSvgCssProperty(el, 'transform-origin');
+  const origin = explicitOrigin
+    ? resolveCssTransformOrigin(computed.get('transform-origin'), reference.width, reference.height, {
+      fontSize: computed.fontSizePx,
+      rootFontSize: computed.rootFontSizeRef ?? 16,
+      viewportW: computed.viewportRef?.width ?? 1280,
+      viewportH: computed.viewportRef?.height ?? 800,
+      queryContainerW: computed.queryContainerSizes?.width,
+      queryContainerH: computed.queryContainerSizes?.height,
+      queryContainerI: computed.queryContainerSizes?.inline,
+      queryContainerB: computed.queryContainerSizes?.block,
+      containerW: reference.width, containerH: reference.height,
+    })
+    : { x: 0, y: 0, z: 0 };
+  if (!origin) return null;
+  let matrix = computed.transformMatrix4ForSize(reference.width, reference.height, reference.width, reference.height) as Matrix4;
+  if (!hasSvgCssProperty(el, 'transform')) {
+    const attrTransform = el.getAttribute('transform');
+    if (attrTransform) matrix = matrix4Multiply(matrix, svgAttributeTransformMatrix(attrTransform));
+  }
+  return { computed, reference, origin, matrix };
+}
+
+function svgCssTransformAroundMatrix(info: NonNullable<ReturnType<typeof svgCssTransformInfo>>): Matrix4 {
+  const x = info.reference.x + info.origin.x, y = info.reference.y + info.origin.y, z = info.origin.z;
+  return matrix4Multiply(matrix4Translation(x, y, z),
+    matrix4Multiply(info.matrix, matrix4Translation(-x, -y, -z)));
+}
+
+/** Apply CSS transforms to SVG graphics in SVG user coordinates. */
+function applySvgElementTransform(ctx: CanvasRenderingContext2D, el: Element): boolean {
+  const info = svgCssTransformInfo(el);
+  if (!info) return applyTransform(ctx, el.getAttribute('transform'));
+  const matrix = svgCssTransformAroundMatrix(info);
+  if (matrix.every((value, index) => Math.abs(value - IDENTITY4[index]) <= 1e-10)) return false;
+  const x = matrix[12], y = matrix[13];
+  ctx.transform(matrix[0], matrix[1], matrix[4], matrix[5], x, y);
+  return true;
+}
+
 interface PathBuilder { x: number; y: number; startX: number; startY: number; lastCp: { x: number; y: number } | null; }
 
 function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number; w: number; h: number } | null {
@@ -651,7 +757,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
-  applyTransform(ctx, el.getAttribute('transform'));
+  applySvgElementTransform(ctx, el);
 
   const fill = getInheritedFill(el) ?? '#000';
   const stroke = getInheritedStroke(el);
