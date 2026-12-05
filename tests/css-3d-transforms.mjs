@@ -84,7 +84,68 @@ try {
       if (!reference) refs.push(parent);
     };
     makePreserveTree(false); makePreserveTree(true);
+    const nestedParentStyle = 'position:fixed;left:725px;top:365px;width:165px;height:175px;margin:0;padding:0;border:0;perspective:320px;transform-style:preserve-3d;';
+    const nestedWrapperStyle = 'position:absolute;left:15px;top:20px;width:135px;height:130px;transform:rotateY(-12deg);transform-style:preserve-3d;';
+    const nestedFacesMarkup = `<div style="${nestedParentStyle}"><div style="${nestedWrapperStyle}"><div style="position:absolute;left:15px;top:20px;width:100px;height:80px;background:#345bdb;transform:translateZ(50px) rotateY(-12deg)"></div><div style="position:absolute;left:15px;top:20px;width:100px;height:80px;background:#f7b731;transform:translateZ(-50px) rotateY(12deg)"></div></div></div>`;
+    const opacityParentStyle = 'position:fixed;left:725px;top:550px;width:165px;height:130px;margin:0;padding:0;border:0;perspective:300px;transform-style:preserve-3d;opacity:.6;';
+    const opacityFacesMarkup = `<div id="native-opacity-parent" style="${opacityParentStyle}"><div id="native-opacity-near" style="position:absolute;left:30px;top:25px;width:105px;height:80px;background:#345bdb;transform:translateZ(45px) rotateY(-16deg)"></div><div id="native-opacity-far" style="position:absolute;left:30px;top:25px;width:105px;height:80px;background:#f7b731;transform:translateZ(-45px) rotateY(16deg)"></div></div>`;
+    const makeNestedPreserveTree = (reference) => {
+      const target = reference ? document : engine.document;
+      const parent = target.createElement('div');
+      parent.style.cssText = nestedParentStyle;
+      const wrapper = target.createElement('div');
+      wrapper.style.cssText = nestedWrapperStyle;
+      for (const [id, color, transform] of [
+        ['near', '#345bdb', 'translateZ(50px) rotateY(-12deg)'],
+        ['far', '#f7b731', 'translateZ(-50px) rotateY(12deg)'],
+      ]) {
+        const face = target.createElement('div');
+        face.id = `${reference ? 'native' : 'engine'}-nested-${id}`;
+        face.style.cssText = `position:absolute;left:15px;top:20px;width:100px;height:80px;background:${color};transform:${transform};`;
+        wrapper.appendChild(face);
+      }
+      parent.appendChild(wrapper);
+      target.body.appendChild(parent);
+      if (!reference) refs.push(parent);
+    };
+    makeNestedPreserveTree(false); makeNestedPreserveTree(true);
+    const opacityParent = engine.document.createElement('div');
+    opacityParent.style.cssText = opacityParentStyle;
+    for (const [id, color, transform] of [
+      ['near', '#345bdb', 'translateZ(45px) rotateY(-16deg)'],
+      ['far', '#f7b731', 'translateZ(-45px) rotateY(16deg)'],
+    ]) {
+      const face = engine.document.createElement('div');
+      face.id = `engine-opacity-${id}`;
+      face.style.cssText = `position:absolute;left:30px;top:25px;width:105px;height:80px;background:${color};transform:${transform};`;
+      opacityParent.appendChild(face);
+    }
+    engine.document.body.appendChild(opacityParent);
+    refs.push(opacityParent);
+    const referenceOpacityParent = document.createElement('div');
+    referenceOpacityParent.id = 'native-opacity-parent';
+    referenceOpacityParent.style.cssText = opacityParentStyle;
+    for (const [id, color, transform] of [
+      ['near', '#345bdb', 'translateZ(45px) rotateY(-16deg)'],
+      ['far', '#f7b731', 'translateZ(-45px) rotateY(16deg)'],
+    ]) {
+      const face = document.createElement('div');
+      face.id = `native-opacity-${id}`;
+      face.style.cssText = `position:absolute;left:30px;top:25px;width:105px;height:80px;background:${color};transform:${transform};`;
+      referenceOpacityParent.appendChild(face);
+    }
+    document.body.appendChild(referenceOpacityParent);
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
+    const nestedNearRect = document.getElementById('native-nested-near').getBoundingClientRect();
+    const nestedFarRect = document.getElementById('native-nested-far').getBoundingClientRect();
+    const nestedHitX = (Math.max(nestedNearRect.left, nestedFarRect.left) + Math.min(nestedNearRect.right, nestedFarRect.right)) / 2;
+    const nestedHitY = (Math.max(nestedNearRect.top, nestedFarRect.top) + Math.min(nestedNearRect.bottom, nestedFarRect.bottom)) / 2;
+    const nestedHit = engine.input.hit({ clientX: nestedHitX, clientY: nestedHitY, docX: nestedHitX, docY: nestedHitY });
+    const opacityNearRect = document.getElementById('native-opacity-near').getBoundingClientRect();
+    const opacityFarRect = document.getElementById('native-opacity-far').getBoundingClientRect();
+    const opacityHitX = (Math.max(opacityNearRect.left, opacityFarRect.left) + Math.min(opacityNearRect.right, opacityFarRect.right)) / 2;
+    const opacityHitY = (Math.max(opacityNearRect.top, opacityFarRect.top) + Math.min(opacityNearRect.bottom, opacityFarRect.bottom)) / 2;
+    const opacityHit = engine.input.hit({ clientX: opacityHitX, clientY: opacityHitY, docX: opacityHitX, docY: opacityHitY });
     const supportRaw = engine.scriptRuntime.evalScript(`JSON.stringify([
       ['transform','rotateX(30deg)'],
       ['transform','rotate3d(1, 2, 3, 40deg)'],
@@ -152,11 +213,13 @@ try {
     refs.forEach(element => element.remove());
     engine.invalidate('dom'); engine.flushLayout();
     return {
-      image: engine.canvas.toDataURL('image/png'), dpr, markup: markup + preserveMarkup, support, nativeSupport,
+      image: engine.canvas.toDataURL('image/png'), dpr, markup: markup + preserveMarkup + nestedFacesMarkup + opacityFacesMarkup, support, nativeSupport,
       paintMs: engine.paintEngine?.stats.timeMs ?? null,
       paintedBoxes: engine.paintEngine?.stats.boxes ?? null,
       clickTarget: hit?.element?.id ?? null, childClickTarget: childHit?.element?.id ?? null,
       preserveClickTarget: preserveHit?.element?.id ?? null,
+      nestedClickTarget: nestedHit?.element?.id ?? null,
+      opacityClickTarget: opacityHit?.element?.id ?? null,
       clickableRect: { left: r.left, top: r.top, width: r.width, height: r.height }, backfacePixel,
       regions: [
         { name: 'rotate-y', x: 25, y: 30, w: 150, h: 115, color: 'red' },
@@ -173,6 +236,8 @@ try {
         { name: 'parent-perspective-z', x: 265, y: 195, w: 180, h: 140, color: 'blue' },
         { name: 'click-3d', x: 495, y: 205, w: 170, h: 120, color: 'green' },
         { name: 'preserve-3d-depth', x: 485, y: 350, w: 230, h: 200, color: 'preserve' },
+        { name: 'nested-preserve-3d-depth', x: 710, y: 350, w: 185, h: 200, color: 'preserve' },
+        { name: 'preserve-3d-opacity-flatten', x: 710, y: 550, w: 185, h: 140, color: 'composite' },
         { name: 'shadowed-perspective', x: 25, y: 555, w: 150, h: 100, color: 'red' },
         { name: 'transform-origin-z', x: 195, y: 555, w: 150, h: 100, color: 'red' },
       ],
@@ -204,6 +269,16 @@ try {
       const engineY = Math.min(engineImage.height - 1, Math.floor(y * result.dpr));
       const ei = (engineY * engineImage.width + engineX) * 4;
       const ni = (Math.floor(y * nativeScale) * nativeImage.width + Math.floor(x * nativeScale)) * 4;
+      if (region.color === 'composite') {
+        const error = Math.abs(engineImage.data[ei] - nativeImage.data[ni]) +
+          Math.abs(engineImage.data[ei + 1] - nativeImage.data[ni + 1]) +
+          Math.abs(engineImage.data[ei + 2] - nativeImage.data[ni + 2]);
+        union++;
+        if (error > 24) mismatch++;
+        colorError += error;
+        sharedPixels++;
+        continue;
+      }
       const engineOn = active(engineImage.data, ei), nativeOn = active(nativeImage.data, ni);
       if (engineOn) enginePixels++;
       if (nativeOn) nativePixels++;
@@ -227,14 +302,18 @@ try {
   const visualPass = regionDiffs.filter(region => region.name !== 'backface')
     .every(region => region.name === 'shadowed-perspective'
       ? region.diffPercent < 5 && region.meanColorError < 2.5
+      : region.name === 'preserve-3d-opacity-flatten'
+        ? region.diffPercent < 3 && region.meanColorError < 2
       : region.diffPercent < 3 && region.meanColorError < 2);
   const backfacePass = regionDiffs.find(region => region.name === 'backface').enginePixels < 20;
   const hitPass = result.clickTarget === 'engine-click-3d';
   const childHitPass = result.childClickTarget === 'engine-parent-perspective-child';
   const preserveHitPass = result.preserveClickTarget === 'engine-preserve-near';
-  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass;
+  const nestedHitPass = result.nestedClickTarget === 'engine-nested-near';
+  const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
+  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass;
   console.log(`${pass ? 'PASS' : 'FAIL'} 3D transforms: projection, parent perspective, backface, CSS.supports and hit testing`);
-  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget }));
+  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

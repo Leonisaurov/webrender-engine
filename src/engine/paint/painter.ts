@@ -598,6 +598,48 @@ export class PaintEngine {
     return box.children.some(child => this.subtreeNeedsAlphaCorrectWarp(child));
   }
 
+  private transformAroundBox(box: Box): Matrix4 {
+    const local = box.transform3D ?? [...IDENTITY4] as Matrix4;
+    const origin = this.transformOrigin3D(box);
+    return matrix4Multiply(
+      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+      matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+    );
+  }
+
+  private worldTransformForBox(box: Box, parentWorld: Matrix4 | null): Matrix4 {
+    const around = this.transformAroundBox(box);
+    return parentWorld ? matrix4Multiply(parentWorld, around) : around;
+  }
+
+  private childrenWorldForBox(box: Box, parentWorld: Matrix4 | null): Matrix4 | null {
+    let world = parentWorld ?? [...IDENTITY4] as Matrix4;
+    if (box.style.get('transform-style') === 'preserve-3d') {
+      if (box.transform3D) world = matrix4Multiply(world, this.transformAroundBox(box));
+      const perspective = this.perspectiveForBox(box);
+      if (perspective) world = matrix4Multiply(world, perspective);
+    } else {
+      const perspective = this.perspectiveForBox(box);
+      if (perspective) world = matrix4Multiply(world, perspective);
+    }
+    return world.some((value, index) => Math.abs(value - IDENTITY4[index]) > 1e-10) ? world : null;
+  }
+
+  private canPropagatePreserve3D(box: Box): boolean {
+    const style = box.style;
+    return box.opacity >= 1 &&
+      (style.get('filter') || 'none') === 'none' &&
+      (style.get('backdrop-filter') || style.get('-webkit-backdrop-filter') || 'none') === 'none' &&
+      (style.get('clip-path') || 'none') === 'none' &&
+      (style.get('mask-image') || style.get('-webkit-mask-image') || 'none') === 'none' &&
+      (style.get('mix-blend-mode') || 'normal') === 'normal' &&
+      (style.get('isolation') || 'auto') !== 'isolate' &&
+      (style.get('mask-border-source') || 'none') === 'none' &&
+      (style.get('clip') || 'auto') === 'auto' &&
+      style.get('content-visibility') !== 'hidden' &&
+      style.overflowX === 'visible' && style.overflowY === 'visible' && !style.hasContainment('paint') && !box.scroll;
+  }
+
   private perspectiveForBox(box: Box): Matrix4 | null {
     const raw = box.style.get('perspective').trim();
     if (!raw || raw === 'none') return null;
@@ -649,15 +691,8 @@ export class PaintEngine {
       matrix4Multiply(perspective, matrix4Translation(-ox, -oy, 0)));
   }
 
-  private depthInPreserve3D(box: Box, parent: Box): number {
-    const local = box.transform3D ?? [...IDENTITY4] as Matrix4;
-    const origin = this.transformOrigin3D(box);
-    const around = matrix4Multiply(
-      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
-      matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
-    );
-    const perspective = this.perspectiveForBox(parent);
-    const world = perspective ? matrix4Multiply(perspective, around) : around;
+  private depthInPreserve3D(box: Box, parentWorld: Matrix4 | null): number {
+    const world = this.worldTransformForBox(box, parentWorld);
     const center = projectPoint(world, box.x + box.width / 2, box.y + box.height / 2);
     return center ? center.z : 0;
   }
@@ -685,21 +720,17 @@ export class PaintEngine {
   }
 
   private paint3DGroup(
-    box: Box, pctx: PaintCtx, isRoot: boolean, parentPerspective: Matrix4 | null,
+    box: Box, pctx: PaintCtx, isRoot: boolean, parentPerspective: Matrix4 | null, ownOnly = false,
   ): boolean {
     const local = box.transform3D;
-    if (!local) return false;
+    if (!local && !parentPerspective) return false;
     const original = pctx.ctx;
     const width = original.canvas.width, height = original.canvas.height;
     if (width <= 0 || height <= 0 || width * height > 32_000_000) return false;
 
-    const origin = this.transformOrigin3D(box);
-    const aroundOrigin = matrix4Multiply(
-      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
-      matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
-    );
+    const aroundOrigin = this.transformAroundBox(box);
     const world = parentPerspective ? matrix4Multiply(parentPerspective, aroundOrigin) : aroundOrigin;
-    if (!matrixNeedsProjectiveRaster(world)) return false;
+    if (!matrixNeedsProjectiveRaster(world) && !matrixHas3DComponent(world) && !parentPerspective) return false;
     const corners = [
       projectPoint(world, box.x, box.y), projectPoint(world, box.x + box.width, box.y),
       projectPoint(world, box.x + box.width, box.y + box.height), projectPoint(world, box.x, box.y + box.height),
@@ -770,7 +801,7 @@ export class PaintEngine {
       layerCtx.setTransform(device.a, device.b, device.c, device.d, device.e - sourceLeft, device.f - sourceTop);
       try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
       pctx.ctx = layerCtx;
-      this.paintStackingContext(box, pctx, isRoot, false, true, false, null, true);
+      this.paintStackingContext(box, pctx, isRoot, false, true, false, null, true, ownOnly);
     } finally {
       pctx.ctx = original;
       this.isolationDepth--;
@@ -980,13 +1011,23 @@ export class PaintEngine {
   paintStackingContext(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied = false,
     groupAlreadyApplied = false, clipPathAlreadyApplied = false,
-    parentPerspective: Matrix4 | null = null, transform3DAlreadyApplied = false,
+    parentPerspective: Matrix4 | null = null, transform3DAlreadyApplied = false, onlySelf = false,
   ) {
     if (!this.paintingTopLayerDialog && box.element.tagName === 'dialog' && box.element._state.modal) return;
     if (!transform3DAlreadyApplied && this.isBackfaceHidden(box, parentPerspective)) return;
+    const preserves3D = box.style.get('transform-style') === 'preserve-3d';
+    if (!transform3DAlreadyApplied && preserves3D && this.canPropagatePreserve3D(box) &&
+        (box.transform3D !== null || parentPerspective !== null) &&
+        this.paint3DGroup(box, pctx, isRoot, parentPerspective, true)) {
+      this.paintPreserved3DChildren(box, pctx, this.childrenWorldForBox(box, parentPerspective));
+      return;
+    }
     if (!transform3DAlreadyApplied && this.paint3DGroup(box, pctx, isRoot, parentPerspective)) return;
     const mixBlendMode = box.style.get('mix-blend-mode') || 'normal';
-    const needsIsolatedGroup = box.style.get('isolation') === 'isolate' || mixBlendMode !== 'normal';
+    // Opacity applies to the rendered stacking context as a whole. Applying
+    // globalAlpha to every descendant separately produces the wrong color
+    // wherever translucent 3D faces overlap.
+    const needsIsolatedGroup = box.opacity < 1 || box.style.get('isolation') === 'isolate' || mixBlendMode !== 'normal';
     if (!groupAlreadyApplied && needsIsolatedGroup &&
         this.paintIsolatedGroup(box, pctx, isRoot, maskAlreadyApplied, mixBlendMode, parentPerspective, transform3DAlreadyApplied)) return;
     if (!clipPathAlreadyApplied) {
@@ -1209,7 +1250,7 @@ export class PaintEngine {
     const negative: Box[] = [];
     const zAuto: Box[] = [];
     const positive: Array<{ box: Box; z: number }> = [];
-    for (const child of hiddenContents ? [] : box.children) {
+    for (const child of hiddenContents || onlySelf ? [] : box.children) {
       if (child.display === 'none') continue;
       if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
       const z = typeof child.zIndex === 'number' ? child.zIndex : 0;
@@ -1217,9 +1258,11 @@ export class PaintEngine {
       else if (child.zIndex !== 'auto' && z > 0) positive.push({ box: child, z });
       else zAuto.push(child);
     }
-    const preserve3D = box.style.get('transform-style') === 'preserve-3d';
+    // CSS grouping properties force the used transform-style to flat, even
+    // when the authored value remains preserve-3d.
+    const preserve3D = box.style.get('transform-style') === 'preserve-3d' && this.canPropagatePreserve3D(box);
     if (preserve3D) {
-      const depth = (child: Box) => this.depthInPreserve3D(child, box);
+      const depth = (child: Box) => this.depthInPreserve3D(child, this.childrenWorldForBox(box, null));
       negative.sort((a, b) => depth(a) - depth(b));
       zAuto.sort((a, b) => depth(a) - depth(b));
       positive.sort((a, b) => a.z - b.z || depth(a.box) - depth(b.box));
@@ -1258,6 +1301,30 @@ export class PaintEngine {
 
     ctx.restore();
     if (filterFrame) pctx.filterFrames.pop();
+  }
+
+  private paintPreserved3DChildren(box: Box, pctx: PaintCtx, world: Matrix4 | null) {
+    const ctx = pctx.ctx;
+    ctx.save();
+    const negative: Box[] = [];
+    const zAuto: Box[] = [];
+    const positive: Array<{ box: Box; z: number }> = [];
+    for (const child of box.children) {
+      if (child.display === 'none' || child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
+      if (this.isInsideContentVisibilityHidden(child.element) || (child as any)._collapseCellPaint) continue;
+      const z = typeof child.zIndex === 'number' ? child.zIndex : 0;
+      if (child.zIndex !== 'auto' && z < 0) negative.push(child);
+      else if (child.zIndex !== 'auto' && z > 0) positive.push({ box: child, z });
+      else zAuto.push(child);
+    }
+    const depth = (child: Box) => this.depthInPreserve3D(child, world);
+    negative.sort((a, b) => depth(a) - depth(b));
+    zAuto.sort((a, b) => depth(a) - depth(b));
+    positive.sort((a, b) => a.z - b.z || depth(a.box) - depth(b.box));
+    for (const child of negative) this.paintChild(child, pctx, box, world);
+    for (const child of zAuto) this.paintChild(child, pctx, box, world);
+    for (const { box: child } of positive) this.paintChild(child, pctx, box, world);
+    ctx.restore();
   }
 
   private paintDialogBackdrop(dialogBox: Box, pctx: PaintCtx) {
@@ -1630,7 +1697,7 @@ export class PaintEngine {
     return geometry;
   }
 
-  private paintChild(child: Box, pctx: PaintCtx, parent: Box) {
+  private paintChild(child: Box, pctx: PaintCtx, parent: Box, parentWorld?: Matrix4 | null) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
     if (this.isInsideContentVisibilityHidden(child.element)) return;
@@ -1639,7 +1706,8 @@ export class PaintEngine {
     // transforms/fragments). Los fixed se miden en coords de viewport; un
     // subárbol con fixed pegado no se recorta nunca (escapa del scroll).
     {
-      const perspective3D = parent.style.get('perspective') !== 'none' && !!child.transform3D && matrixHas3DComponent(child.transform3D);
+      const perspective3D = (parentWorld !== undefined && parentWorld !== null) ||
+        (parent.style.get('perspective') !== 'none' && !!child.transform3D && matrixHas3DComponent(child.transform3D));
       const isFixed = child.positioned === 'fixed';
       const pb = (child as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
       let vx = isFixed ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
@@ -1659,7 +1727,8 @@ export class PaintEngine {
       // cancelar el scroll (coordenadas de viewport)
       ctx.translate(-pctx.scrollX, -pctx.scrollY);
     }
-    this.paintStackingContext(child, pctx, false, false, false, false, this.perspectiveForBox(parent));
+    const childWorld = parentWorld === undefined ? this.perspectiveForBox(parent) : parentWorld;
+    this.paintStackingContext(child, pctx, false, false, false, false, childWorld);
     ctx.restore();
   }
 
