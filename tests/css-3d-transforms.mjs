@@ -29,7 +29,7 @@ try {
       { id: 'transform-box-content', x: 550, y: 570, w: 120, h: 70, style: 'padding:14px;border:6px solid #f21d4b;transform-box:content-box;transform-origin:20% 75% 12px;translate:10% 20% 5px;transform:perspective(280px) rotateY(42deg) translateZ(12px);' },
     ];
     const parents = [
-      { id: 'parent-perspective', x: 60, y: 210, w: 150, h: 110, style: 'perspective:280px;perspective-origin:20% 40%;', child: 'transform:rotateY(45deg);' },
+      { id: 'parent-perspective', x: 60, y: 210, w: 150, h: 110, style: 'perspective:280px;perspective-origin:right 10px bottom 20px;', child: 'transform:rotateY(45deg);' },
       { id: 'parent-perspective-z', x: 280, y: 210, w: 150, h: 110, style: 'perspective:240px;perspective-origin:top;', child: 'transform:translateZ(55px) rotateX(32deg);' },
     ];
     const refs = [];
@@ -190,6 +190,7 @@ try {
       ['transform-style','preserve-3d'],
       ['backface-visibility','hidden'],
       ['perspective-origin','right 20%'],
+      ['perspective-origin','right 10px bottom 20px'],
       ['perspective-origin','top'],
       ['perspective-origin','left top 3px'],
       ['transform-box','content-box'],
@@ -219,6 +220,7 @@ try {
       CSS.supports('transform-style','preserve-3d'),
       CSS.supports('backface-visibility','hidden'),
       CSS.supports('perspective-origin','right 20%'),
+      CSS.supports('perspective-origin','right 10px bottom 20px'),
       CSS.supports('perspective-origin','top'),
       CSS.supports('perspective-origin','left top 3px'),
       CSS.supports('transform-box','content-box'),

@@ -13,7 +13,7 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
@@ -1242,7 +1242,7 @@ export class ScriptRuntime {
     if (!raw || raw === 'none') return null;
     const value = parseLengthValue(raw);
     if (!value || value.type === 'percent' || value.type === 'keyword') return null;
-    const distance = resolveLength(value, {
+    const context = {
       fontSize: box.style?.fontSizePx ?? 16,
       rootFontSize: box.style?.rootFontSizeRef ?? 16,
       viewportW: box.style?.viewportRef?.width ?? 1280,
@@ -1252,46 +1252,15 @@ export class ScriptRuntime {
       queryContainerI: box.style?.queryContainerSizes?.inline,
       queryContainerB: box.style?.queryContainerSizes?.block,
       containerW: box.width, containerH: box.height,
-    }, 'x');
-    if (distance === null || distance <= 0) return null;
-    const parts = splitWhitespaceTopLevel(box.style?.get('perspective-origin') ?? '50% 50%');
-    let xToken = '50%', yToken = '50%';
-    const horizontal = (token: string) => /^(left|right)$/i.test(token);
-    const vertical = (token: string) => /^(top|bottom)$/i.test(token);
-    if (parts.length === 1) {
-      if (vertical(parts[0])) yToken = parts[0]; else xToken = parts[0];
-    } else if (parts.length >= 2) {
-      const [first, second] = parts;
-      if (horizontal(first) && vertical(second)) { xToken = first; yToken = second; }
-      else if (vertical(first) && horizontal(second)) { xToken = second; yToken = first; }
-      else if (horizontal(first)) { xToken = first; yToken = second; }
-      else if (vertical(first)) { xToken = second; yToken = first; }
-      else if (horizontal(second)) { xToken = second; yToken = first; }
-      else { xToken = first; yToken = second; }
-    }
-    const resolveOrigin = (token: string, axis: 'x' | 'y', size: number) => {
-      const keyword = token.toLowerCase();
-      if (keyword === 'center') return size / 2;
-      if (keyword === 'left' || keyword === 'top') return 0;
-      if (keyword === 'right' || keyword === 'bottom') return size;
-      const position = parseLengthValue(token);
-      if (!position) return size / 2;
-      return resolveLength(position, {
-        fontSize: box.style?.fontSizePx ?? 16,
-        rootFontSize: box.style?.rootFontSizeRef ?? 16,
-        viewportW: box.style?.viewportRef?.width ?? 1280,
-        viewportH: box.style?.viewportRef?.height ?? 800,
-        queryContainerW: box.style?.queryContainerSizes?.width,
-        queryContainerH: box.style?.queryContainerSizes?.height,
-        queryContainerI: box.style?.queryContainerSizes?.inline,
-        queryContainerB: box.style?.queryContainerSizes?.block,
-        containerW: box.width, containerH: box.height,
-      }, axis) ?? size / 2;
     };
+    const distance = resolveLength(value, context, 'x');
+    if (distance === null || distance <= 0) return null;
+    const origin = resolveCssPosition(box.style?.get('perspective-origin') ?? '50% 50%', box.width, box.height, context)
+      ?? { x: box.width / 2, y: box.height / 2 };
     const projection: Matrix4 = [...IDENTITY4];
     projection[11] = -1 / distance;
-    const ox = box.x + resolveOrigin(xToken, 'x', box.width);
-    const oy = box.y + resolveOrigin(yToken, 'y', box.height);
+    const ox = box.x + origin.x;
+    const oy = box.y + origin.y;
     return matrix4Multiply(matrix4Translation(ox, oy, 0),
       matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
   }

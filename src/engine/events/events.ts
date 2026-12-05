@@ -4,7 +4,7 @@
 
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 
 export class EngineEvent {
   type: string;
@@ -251,33 +251,11 @@ function perspectiveForBox(box: any): Matrix4 | null {
   };
   const distance = resolveLength(length, context);
   if (distance === null || distance <= 0) return null;
-  const parts = splitWhitespaceTopLevel(box.style.get('perspective-origin') || '50% 50%');
-  let x = '50%', y = '50%';
-  const horizontal = (value: string) => /^(left|right)$/i.test(value);
-  const vertical = (value: string) => /^(top|bottom)$/i.test(value);
-  if (parts.length === 1) {
-    if (vertical(parts[0])) y = parts[0]; else x = parts[0];
-  } else if (parts.length >= 2) {
-    const [first, second] = parts;
-    if (horizontal(first) && vertical(second)) { x = first; y = second; }
-    else if (vertical(first) && horizontal(second)) { x = second; y = first; }
-    else if (horizontal(first)) { x = first; y = second; }
-    else if (vertical(first)) { x = second; y = first; }
-    else if (horizontal(second)) { x = second; y = first; }
-    else { x = first; y = second; }
-  }
-  const position = (value: string, size: number, axis: 'x' | 'y') => {
-    const keyword = value.toLowerCase();
-    if (keyword === 'center') return size / 2;
-    if (keyword === 'left' || keyword === 'top') return 0;
-    if (keyword === 'right' || keyword === 'bottom') return size;
-    if (value.endsWith('%')) return (Number.parseFloat(value) || 0) * size / 100;
-    const node = parseLengthValue(value);
-    return node ? resolveLength(node, context, axis) ?? size / 2 : size / 2;
-  };
+  const origin = resolveCssPosition(box.style.get('perspective-origin') || '50% 50%', box.width, box.height, context)
+    ?? { x: box.width / 2, y: box.height / 2 };
   const matrix: Matrix4 = [...IDENTITY4];
   matrix[11] = -1 / distance;
-  const ox = box.x + position(x, box.width, 'x'), oy = box.y + position(y, box.height, 'y');
+  const ox = box.x + origin.x, oy = box.y + origin.y;
   return matrix4Multiply(matrix4Translation(ox, oy, 0), matrix4Multiply(matrix, matrix4Translation(-ox, -oy, 0)));
 }
 

@@ -1466,6 +1466,90 @@ function calcDimension(node: CalcNode): MathDimension {
   return 'invalid';
 }
 
+type PositionEdge = 'left' | 'right' | 'top' | 'bottom';
+type PositionCoordinate =
+  | { kind: 'center' }
+  | { kind: 'value'; value: string }
+  | { kind: 'edge'; edge: PositionEdge; offset?: string };
+
+function positionLength(raw: string): boolean {
+  const value = parseLengthValue(raw);
+  if (!value) return false;
+  if (value.type === 'length' || value.type === 'percent') return true;
+  if (value.type === 'number') return value.num === 0;
+  return value.type === 'calc' && ['length', 'percentage', 'length-percentage'].includes(calcDimension(value.expr));
+}
+
+function positionKeyword(raw: string): PositionEdge | 'center' | null {
+  const value = raw.toLowerCase();
+  return value === 'left' || value === 'right' || value === 'top' || value === 'bottom' || value === 'center'
+    ? value : null;
+}
+
+function parseCssPosition(raw: string): [PositionCoordinate, PositionCoordinate] | null {
+  const parts = splitWhitespaceTopLevel(raw.trim());
+  if (parts.length < 1 || parts.length > 4) return null;
+  const first = positionKeyword(parts[0]);
+  const xSide = (value: string | null): value is 'left' | 'right' => value === 'left' || value === 'right';
+  const ySide = (value: string | null): value is 'top' | 'bottom' => value === 'top' || value === 'bottom';
+  const center: PositionCoordinate = { kind: 'center' };
+  const value = (token: string): PositionCoordinate => ({ kind: 'value', value: token });
+  const edge = (side: 'left' | 'right' | 'top' | 'bottom', offset?: string): PositionCoordinate =>
+    offset === undefined ? { kind: 'edge', edge: side } : { kind: 'edge', edge: side, offset };
+  if (parts.length === 1) {
+    if (first === 'center') return [center, center];
+    if (xSide(first)) return [edge(first), center];
+    if (ySide(first)) return [center, edge(first)];
+    return positionLength(parts[0]) ? [value(parts[0]), center] : null;
+  }
+  if (parts.length === 2) {
+    const second = positionKeyword(parts[1]);
+    if (xSide(first) && ySide(second)) return [edge(first), edge(second)];
+    if (ySide(first) && xSide(second)) return [edge(second), edge(first)];
+    if (first === 'center' && second === 'center') return [center, center];
+    if (first === 'center' && xSide(second)) return [edge(second), center];
+    if (first === 'center' && ySide(second)) return [center, edge(second)];
+    if (xSide(first) && second === 'center') return [edge(first), center];
+    if (ySide(first) && second === 'center') return [center, edge(first)];
+    if (xSide(first) && positionLength(parts[1])) return [edge(first), value(parts[1])];
+    if (positionLength(parts[0]) && ySide(second)) return [value(parts[0]), edge(second)];
+    if (positionLength(parts[0]) && positionLength(parts[1])) return [value(parts[0]), value(parts[1])];
+    if (positionLength(parts[0]) && second === 'center') return [value(parts[0]), center];
+    if (first === 'center' && positionLength(parts[1])) return [center, value(parts[1])];
+    return null;
+  }
+  if (parts.length !== 4 || !positionLength(parts[1]) || !positionLength(parts[3])) return null;
+  const third = positionKeyword(parts[2]);
+  if (xSide(first) && ySide(third)) return [edge(first, parts[1]), edge(third, parts[3])];
+  if (ySide(first) && xSide(third)) return [edge(third, parts[3]), edge(first, parts[1])];
+  return null;
+}
+
+/** Parse the CSS <position> grammar and resolve it against a reference box. */
+export function resolveCssPosition(
+  raw: string, width: number, height: number, context: ResolveContext,
+): { x: number; y: number } | null {
+  const coordinates = parseCssPosition(raw);
+  if (!coordinates) return null;
+  const resolveCoordinate = (coordinate: PositionCoordinate, axis: 'x' | 'y', size: number): number | null => {
+    if (coordinate.kind === 'center') return size / 2;
+    let offset = 0;
+    if (coordinate.kind === 'value' || coordinate.offset !== undefined) {
+      const rawValue = coordinate.kind === 'value' ? coordinate.value : coordinate.offset!;
+      const node = parseLengthValue(rawValue);
+      if (!node || !positionLength(rawValue)) return null;
+      offset = resolveLength(node, { ...context, containerW: width, containerH: height }, axis) ?? 0;
+    }
+    if (coordinate.kind === 'value') return offset;
+    return coordinate.edge === 'right' || coordinate.edge === 'bottom' ? size - offset : offset;
+  };
+  const x = resolveCoordinate(coordinates[0], 'x', width);
+  const y = resolveCoordinate(coordinates[1], 'y', height);
+  return x === null || y === null ? null : { x, y };
+}
+
+export function isCssPosition(raw: string): boolean { return parseCssPosition(raw) !== null; }
+
 function defaultTransformLength(raw: string, referenceWidth = 0, referenceHeight = 0): number | null {
   const value = raw.trim();
   if (value === '0' || value === '+0' || value === '-0') return 0;

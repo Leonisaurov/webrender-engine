@@ -9,7 +9,7 @@ import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -650,7 +650,7 @@ export class PaintEngine {
     if (!raw || raw === 'none') return null;
     const node = parseLengthValue(raw);
     if (!node || node.type === 'percent' || node.type === 'keyword') return null;
-    const distance = resolveLength(node, {
+    const context = {
       fontSize: box.style.fontSizePx,
       rootFontSize: box.style.rootFontSizeRef ?? 16,
       viewportW: box.style.viewportRef?.width ?? 1280,
@@ -661,47 +661,15 @@ export class PaintEngine {
       queryContainerB: box.style.queryContainerSizes?.block,
       containerW: box.width,
       containerH: box.height,
-    }, 'x');
-    if (distance === null || distance <= 0) return null;
-    const originParts = splitWhitespaceTopLevel(box.style.get('perspective-origin') || '50% 50%');
-    let xToken = '50%', yToken = '50%';
-    const horizontal = (value: string) => /^(left|right)$/i.test(value);
-    const vertical = (value: string) => /^(top|bottom)$/i.test(value);
-    if (originParts.length === 1) {
-      if (vertical(originParts[0])) yToken = originParts[0]; else xToken = originParts[0];
-    } else if (originParts.length >= 2) {
-      const [first, second] = originParts;
-      if (horizontal(first) && vertical(second)) { xToken = first; yToken = second; }
-      else if (vertical(first) && horizontal(second)) { xToken = second; yToken = first; }
-      else if (horizontal(first)) { xToken = first; yToken = second; }
-      else if (vertical(first)) { xToken = second; yToken = first; }
-      else if (horizontal(second)) { xToken = second; yToken = first; }
-      else { xToken = first; yToken = second; }
-    }
-    const resolveOrigin = (token: string, size: number, axis: 'x' | 'y') => {
-      const keyword = token.toLowerCase();
-      if (keyword === 'center') return size / 2;
-      if (keyword === 'left' || keyword === 'top') return 0;
-      if (keyword === 'right' || keyword === 'bottom') return size;
-      if (token.endsWith('%')) return (Number.parseFloat(token) || 0) * size / 100;
-      const length = parseLengthValue(token);
-      return length ? resolveLength(length, {
-        fontSize: box.style.fontSizePx,
-        rootFontSize: box.style.rootFontSizeRef ?? 16,
-        viewportW: box.style.viewportRef?.width ?? 1280,
-        viewportH: box.style.viewportRef?.height ?? 800,
-        queryContainerW: box.style.queryContainerSizes?.width,
-        queryContainerH: box.style.queryContainerSizes?.height,
-        queryContainerI: box.style.queryContainerSizes?.inline,
-        queryContainerB: box.style.queryContainerSizes?.block,
-        containerW: box.width,
-        containerH: box.height,
-      }, axis) ?? size / 2 : size / 2;
     };
+    const distance = resolveLength(node, context, 'x');
+    if (distance === null || distance <= 0) return null;
+    const origin = resolveCssPosition(box.style.get('perspective-origin') || '50% 50%', box.width, box.height, context)
+      ?? { x: box.width / 2, y: box.height / 2 };
     const perspective: Matrix4 = [...IDENTITY4];
     perspective[11] = -1 / distance;
-    const ox = box.x + resolveOrigin(xToken, box.width, 'x');
-    const oy = box.y + resolveOrigin(yToken, box.height, 'y');
+    const ox = box.x + origin.x;
+    const oy = box.y + origin.y;
     return matrix4Multiply(matrix4Translation(ox, oy, 0),
       matrix4Multiply(perspective, matrix4Translation(-ox, -oy, 0)));
   }

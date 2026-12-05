@@ -3,7 +3,7 @@ import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, 
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
-import { parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { isCssPosition, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -828,15 +828,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
     case 'backface-visibility': return /^(visible|hidden)$/.test(value);
     case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
-    case 'transform-origin': case 'perspective-origin': {
+    case 'perspective-origin': return isCssPosition(value);
+    case 'transform-origin': {
       const parts = splitWhitespaceTopLevel(value);
       if (parts.length < 1 || parts.length > 3) return false;
-      const keywords = /^(left|center|right|top|bottom)$/;
-      const isPosition = (part: string) => keywords.test(part) || /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)%$/.test(part) ||
-        !!parseLengthValue(part) && !['auto', 'none'].includes(part.toLowerCase());
-      if (!parts.every(isPosition)) return false;
-      if (parts.length === 3 && /%$/.test(parts[2])) return false;
-      return true;
+      if (!isCssPosition(parts.slice(0, 2).join(' '))) return false;
+      return parts.length < 3 || parseTransformMatrix4(`translateZ(${parts[2]})`) !== null;
     }
     case 'color':
     case 'background-color':
