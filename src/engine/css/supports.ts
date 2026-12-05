@@ -745,8 +745,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
     case 'background-image': {
       if (value === 'none') return true;
-      return value.split(/,(?![^()]*\))/).every(part =>
-        /^\s*url\(/.test(part) || parseGradient(part.trim()) !== null);
+      return splitTopLevel(value, ',').every(part =>
+        acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseUrlImageSet(part.trim()) !== null);
     }
     case 'mask-image':
       return splitTopLevel(value, ',').every(layer => {

@@ -261,7 +261,7 @@ las corridas bidi complejas y UAX#14 completo siguen sin implementarse
 
 ## Pintura
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,
-z>0) · ✅ Fondos: color, gradientes y url con size/repeat/position por capa ·
+z>0) · ✅ Fondos: color, gradientes, url y `image-set()` URL por densidad (selección por DPR y precarga del candidato elegido), con size/repeat/position por capa ·
 ✅ `background-position` con keywords, porcentajes, longitudes y offsets desde
 ambos bordes · ✅ `background-origin` border/padding/content-box; el tamaño y
 posición usan su caja y el pintado respeta `background-clip` · ✅

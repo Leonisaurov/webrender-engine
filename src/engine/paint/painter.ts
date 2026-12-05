@@ -6,7 +6,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
+import { orderImageSetCandidates, parseUrlImageSet, UrlImageSetCandidate } from '../css/image-set';
 import { BorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
@@ -600,7 +600,7 @@ export class PaintEngine {
                     }
                   } else {
                     this.paintBackgroundLayer(box, image, area,
-                      listValue(maskSizes, i), listValue(maskRepeats, i), listValue(maskPositions, i), sourceCtx);
+                      listValue(maskSizes, i), listValue(maskRepeats, i), listValue(maskPositions, i), sourceCtx, dpr);
                     if (listValue(maskModes, i) === 'luminance') applyLuminanceToMask(sourceCtx, pw, ph);
                   }
                 }
@@ -1416,7 +1416,7 @@ export class PaintEngine {
             const layerRepeat = repeatsB.length > 0 ? repeatsB[i % repeatsB.length] : 'repeat';
           const layerPosition = positionsB.length > 0 ? positionsB[i % positionsB.length] : '0% 0%';
           octx.save(); octx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
-          this.paintBackgroundLayer(box, imagesB[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx);
+          this.paintBackgroundLayer(box, imagesB[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx, pctx.opts.dpr);
           octx.restore();
           }
           octx.restore();
@@ -1482,7 +1482,7 @@ export class PaintEngine {
             const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
             const layerPosition = positions.length > 0 ? positions[i % positions.length] : '0% 0%';
             octx.save(); octx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
-            this.paintBackgroundLayer(box, images[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx);
+            this.paintBackgroundLayer(box, images[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx, pctx.opts.dpr);
             octx.restore();
           }
           this.backgroundCache.set(bgKey, off);
@@ -1516,7 +1516,7 @@ export class PaintEngine {
           roundedRectElliptical(ctx, currentArea.clipX, currentArea.clipY, currentArea.clipW, currentArea.clipH, currentRadii);
           ctx.clip();
           ctx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
-          this.paintBackgroundLayer(box, images[i], currentArea, layerSize, layerRepeat, layerPosition, ctx);
+          this.paintBackgroundLayer(box, images[i], currentArea, layerSize, layerRepeat, layerPosition, ctx, pctx.opts.dpr);
           ctx.restore();
         }
       }
@@ -1652,6 +1652,16 @@ export class PaintEngine {
     images: any[], sizes: string[], repeats: string[], positions: string[], origins: string[], attachments: string[], opts: PaintOptions): string {
     let fp = `${colorToCss(cs.backgroundColor)}|blend:${cs.get('background-blend-mode')}|image-rendering:${cs.get('image-rendering')}|cq:${cs.queryContainerSizes?.width ?? ''},${cs.queryContainerSizes?.height ?? ''},${cs.queryContainerSizes?.inline ?? ''},${cs.queryContainerSizes?.block ?? ''}`;
     for (const img of images) {
+      if (img?.type === 'image-set') {
+        const selected = orderImageSetCandidates(img.candidates, opts.dpr || 1)
+          .find(candidate => {
+            const image = this.imageResolver(candidate.url);
+            return !!image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+          });
+        fp += `|image-set:${img.candidates.map((candidate: UrlImageSetCandidate) => `${candidate.url}@${candidate.resolution}:${candidate.type ?? ''}`).join(',')}` +
+          `|selected:${selected?.url ?? 'pending'}@${selected?.resolution ?? 0}|dpr:${opts.dpr || 1}`;
+        continue;
+      }
       if (!img || img.type === 'url') {
         fp += '|url:' + ((img && img.url) || '');
         continue;
@@ -1680,21 +1690,35 @@ export class PaintEngine {
    * Pinta una capa con tamaño, repetición y posición propios. La caja de
    * posicionamiento (background-origin) es independiente del recorte.
    */
-  private paintBackgroundLayer(box: Box, image: GradientImage | { type: 'url'; url: string },
+  private paintBackgroundLayer(box: Box,
+    image: GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: UrlImageSetCandidate[] },
     area: { clipX: number; clipY: number; clipW: number; clipH: number; originX: number; originY: number; originW: number; originH: number },
-    sizeRaw: string, repeatRaw: string, positionRaw: string, ctx: CanvasRenderingContext2D) {
+    sizeRaw: string, repeatRaw: string, positionRaw: string, ctx: CanvasRenderingContext2D,
+    dpr = window.devicePixelRatio || 1) {
     const originW = Math.max(0, area.originW), originH = Math.max(0, area.originH);
     if (originW <= 0 || originH <= 0 || area.clipW <= 0 || area.clipH <= 0) return;
-    const imageElement = image.type === 'url' ? this.imageResolver(image.url) : null;
-    const intrinsicW = imageElement?.naturalWidth || originW;
-    const intrinsicH = imageElement?.naturalHeight || originH;
+    let imageElement: HTMLImageElement | null = image.type === 'url' ? this.imageResolver(image.url) : null;
+    let imageResolution = 1;
+    if (image.type === 'image-set') {
+      for (const candidate of orderImageSetCandidates(image.candidates, dpr)) {
+        const selected = this.imageResolver(candidate.url);
+        if (selected?.complete && selected.naturalWidth > 0 && selected.naturalHeight > 0) {
+          imageElement = selected;
+          imageResolution = candidate.resolution;
+          break;
+        }
+      }
+    }
+    const intrinsicW = imageElement?.naturalWidth ? imageElement.naturalWidth / imageResolution : originW;
+    const intrinsicH = imageElement?.naturalHeight ? imageElement.naturalHeight / imageResolution : originH;
     const ratio = intrinsicW / Math.max(0.001, intrinsicH);
     const size = splitWhitespaceTopLevel((sizeRaw || 'auto').trim().toLowerCase());
     const sizeMode = size[0] === 'cover' || size[0] === 'contain' ? size[0] : '';
     let tileW = intrinsicW, tileH = intrinsicH;
-    if (image.type !== 'url') { tileW = originW; tileH = originH; }
+    const isRasterImage = image.type === 'url' || image.type === 'image-set';
+    if (!isRasterImage) { tileW = originW; tileH = originH; }
     if (sizeMode) {
-      if (image.type === 'url') {
+      if (isRasterImage) {
         const scale = sizeMode === 'cover' ? Math.max(originW / intrinsicW, originH / intrinsicH) : Math.min(originW / intrinsicW, originH / intrinsicH);
         tileW = intrinsicW * scale; tileH = intrinsicH * scale;
       } else { tileW = originW; tileH = originH; }
@@ -1719,8 +1743,8 @@ export class PaintEngine {
       const autoH = size[1] === 'auto' || !size[1];
       if (size.length > 0 && size[0] !== 'auto') tileW = resolveSize(size[0], 'x', originW, intrinsicW);
       if (size.length > 1 && size[1] !== 'auto') tileH = resolveSize(size[1], 'y', originH, intrinsicH);
-      if (autoW && !autoH) tileW = image.type === 'url' ? tileH * ratio : originW;
-      if (autoH && !autoW) tileH = image.type === 'url' ? tileW / ratio : originH;
+      if (autoW && !autoH) tileW = isRasterImage ? tileH * ratio : originW;
+      if (autoH && !autoW) tileH = isRasterImage ? tileW / ratio : originH;
       if (!size.length || (autoW && autoH)) { tileW = intrinsicW; tileH = intrinsicH; }
     }
     if (!(tileW > 0 && tileH > 0 && Number.isFinite(tileW) && Number.isFinite(tileH))) return;
@@ -2104,14 +2128,14 @@ export class PaintEngine {
             sourceCtx.globalCompositeOperation = 'lighter';
             sourceCtx.globalAlpha = input.weight;
             if (input.image.kind === 'gradient') {
-              this.paintBackgroundLayer(box, input.image.gradient, area, 'auto', 'no-repeat', '0% 0%', sourceCtx);
+              this.paintBackgroundLayer(box, input.image.gradient, area, 'auto', 'no-repeat', '0% 0%', sourceCtx, pctx.opts.dpr);
             } else if (inputImage) {
               sourceCtx.drawImage(inputImage, 0, 0, imageWidth, imageHeight);
             }
             sourceCtx.restore();
           }
         } else {
-          this.paintBackgroundLayer(box, gradient!, area, 'auto', 'no-repeat', '0% 0%', sourceCtx);
+          this.paintBackgroundLayer(box, gradient!, area, 'auto', 'no-repeat', '0% 0%', sourceCtx, pctx.opts.dpr);
         }
         raster = { canvas, width: imageWidth, height: imageHeight, scaleX: sourceScaleX, scaleY: sourceScaleY };
         this.borderImageSourceCache.set(cacheKey, raster);

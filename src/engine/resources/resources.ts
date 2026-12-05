@@ -198,15 +198,6 @@ export class ResourceLoader {
       if (el.nodeType !== 1) continue;
       const cs = (el as Element)._computedStyle;
       if (cs) {
-        for (const image of cs.backgroundImages ?? []) {
-          if (image.type === 'url') bgUrls.add(image.url);
-        }
-        const maskValue = cs.get('mask-image') ?? 'none';
-        for (const match of maskValue.matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi)) {
-          const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
-          if (raw && !raw.startsWith('#')) bgUrls.add(raw);
-        }
-        const borderImageSource = cs.get('border-image-source') ?? 'none';
         const queueImageSet = (candidates: NonNullable<ReturnType<typeof parseUrlImageSet>>) => {
           const ordered = orderImageSetCandidates(candidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
           if (ordered.length) jobs.push((async () => {
@@ -216,6 +207,16 @@ export class ResourceLoader {
             }
           })());
         };
+        for (const image of cs.backgroundImages ?? []) {
+          if (image.type === 'url') bgUrls.add(image.url);
+          else if (image.type === 'image-set') queueImageSet(image.candidates);
+        }
+        const maskValue = cs.get('mask-image') ?? 'none';
+        for (const match of maskValue.matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi)) {
+          const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+          if (raw && !raw.startsWith('#')) bgUrls.add(raw);
+        }
+        const borderImageSource = cs.get('border-image-source') ?? 'none';
         const borderImage = parseBorderImageComponent(borderImageSource);
         if (borderImage?.kind === 'url') bgUrls.add(borderImage.url);
         else if (borderImage?.kind === 'image-set') queueImageSet(borderImage.candidates);

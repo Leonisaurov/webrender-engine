@@ -7,6 +7,7 @@
 import { Element, Document } from '../dom/nodes';
 import { matchForStyle, matchesComplex } from './matcher';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
+import { parseUrlImageSet, UrlImageSetCandidate } from './image-set';
 import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
@@ -1103,15 +1104,17 @@ export class ComputedStyle {
     );
   }
 
-  /** background-image → lista de gradientes/urls */
-  get backgroundImages(): Array<GradientImage | { type: 'url'; url: string }> {
+  /** background-image → lista de gradientes, URLs e conjuntos por densidad */
+  get backgroundImages(): Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: UrlImageSetCandidate[] }> {
     return this._cache('bg-images', () => {
       const raw = this.get('background-image');
       if (!raw || raw === 'none') return [];
-      const out: Array<GradientImage | { type: 'url'; url: string }> = [];
+      const out: Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: UrlImageSetCandidate[] }> = [];
       for (const part of splitImageList(raw)) {
         const grad = parseGradient(part);
         if (grad) { out.push(grad); continue; }
+        const imageSet = parseUrlImageSet(part);
+        if (imageSet) { out.push({ type: 'image-set', candidates: imageSet }); continue; }
         const urlMatch = part.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/);
         if (urlMatch) out.push({ type: 'url', url: urlMatch[1] });
       }
@@ -2606,7 +2609,7 @@ export const evaluateMediaConditionString = evaluateMediaQueryString;
 
 /** Busca una función de imagen (gradiente/url) con paréntesis balanceados. */
 function matchBalancedImageFn(s: string): string | null {
-  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|url\(/i;
+  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|(?:-webkit-)?image-set\(|url\(/i;
   const m = re.exec(s);
   if (!m) return null;
   let depth = 0;
