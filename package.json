@@ -34,6 +34,7 @@
     "test:scope-complex": "node tests/css-scope-complex.mjs",
     "test:css-individual-transforms": "node tests/css-individual-transforms.mjs",
     "test:css-3d-transforms": "node tests/css-3d-transforms.mjs",
+    "test:css-3d-camera-plane": "node tests/css-3d-camera-plane.mjs",
     "test:css-svg-transform-box": "node tests/css-svg-transform-box.mjs",
     "test:css-containment": "node tests/css-containment.mjs",
     "test:css-border-image": "node tests/css-border-image.mjs",

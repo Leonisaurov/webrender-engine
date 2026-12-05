@@ -904,17 +904,24 @@ export class PaintEngine {
         curvature = 64;
       }
       const meshCount = Math.max(4, Math.min(24, Math.ceil(Math.sqrt(curvature / 0.5))));
-      const grid: Array<Array<{ source: [number, number]; target: [number, number] } | null>> = [];
+      const nearPlaneW = 2e-5;
+      const grid: Array<Array<{ source: [number, number]; target: [number, number]; w: number } | null>> = [];
       for (let row = 0; row <= meshCount; row++) {
-        const gridRow: Array<{ source: [number, number]; target: [number, number] } | null> = [];
+        const gridRow: Array<{ source: [number, number]; target: [number, number]; w: number } | null> = [];
         const py = sourceTop + sourceHeight * row / meshCount;
         for (let column = 0; column <= meshCount; column++) {
           const px = sourceLeft + sourceWidth * column / meshCount;
           const [cssX, cssY] = inverseDevice(px, py);
-          const projected = projectPoint(world, cssX, cssY);
-          gridRow.push(projected && projected.w > 1e-5 ? {
+          const w = world[3] * cssX + world[7] * cssY + world[15];
+          const projected = w > nearPlaneW ? projectPoint(world, cssX, cssY) : null;
+          gridRow.push(Number.isFinite(w) ? {
             source: [px - sourceLeft, py - sourceTop],
-            target: [toDevice(projected.x, projected.y)[0] - targetLeft, toDevice(projected.x, projected.y)[1] - targetTop],
+            // Points on or behind the near plane are only used to find the
+            // source-space edge intersection. They never become draw vertices.
+            target: projected
+              ? [toDevice(projected.x, projected.y)[0] - targetLeft, toDevice(projected.x, projected.y)[1] - targetTop]
+              : [0, 0],
+            w,
           } : null);
         }
         grid.push(gridRow);
@@ -951,8 +958,34 @@ export class PaintEngine {
       for (let row = 0; row < meshCount; row++) for (let column = 0; column < meshCount; column++) {
         const a = grid[row][column], b = grid[row][column + 1];
         const c = grid[row + 1][column + 1], d = grid[row + 1][column];
-        drawTriangle(a, b, c);
-        drawTriangle(a, c, d);
+        if (!a || !b || !c || !d) continue;
+        const polygon = [a, b, c, d];
+        const clipped: typeof polygon = [];
+        for (let index = 0; index < polygon.length; index++) {
+          const start = polygon[index], end = polygon[(index + 1) % polygon.length];
+          const startInFront = start.w > nearPlaneW, endInFront = end.w > nearPlaneW;
+          if (startInFront) clipped.push(start);
+          if (startInFront !== endInFront) {
+            const t = (nearPlaneW - start.w) / (end.w - start.w);
+            const source: [number, number] = [
+              start.source[0] + (end.source[0] - start.source[0]) * t,
+              start.source[1] + (end.source[1] - start.source[1]) * t,
+            ];
+            const [cssX, cssY] = inverseDevice(source[0] + sourceLeft, source[1] + sourceTop);
+            const projected = projectPoint(world, cssX, cssY);
+            if (projected) {
+              const target = toDevice(projected.x, projected.y);
+              clipped.push({
+                source,
+                target: [target[0] - targetLeft, target[1] - targetTop],
+                w: projected.w,
+              });
+            }
+          }
+        }
+        for (let index = 1; index + 1 < clipped.length; index++) {
+          drawTriangle(clipped[0], clipped[index], clipped[index + 1]);
+        }
       }
     }
     original.save();
