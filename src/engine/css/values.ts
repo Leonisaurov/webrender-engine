@@ -1205,6 +1205,420 @@ function angleFromKeywords(dir: string): number {
 export interface Matrix2D { a: number; b: number; c: number; d: number; e: number; f: number }
 export const IDENTITY: Matrix2D = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
+/** CSS 4×4 transform matrix in column-major order, matching DOMMatrix. */
+export type Matrix4 = [number, number, number, number, number, number, number, number,
+  number, number, number, number, number, number, number, number];
+export const IDENTITY4: Matrix4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+export function matrix4Multiply(left: Matrix4, right: Matrix4): Matrix4 {
+  const result = new Array<number>(16).fill(0);
+  for (let column = 0; column < 4; column++) for (let row = 0; row < 4; row++) {
+    for (let k = 0; k < 4; k++) result[column * 4 + row] += left[k * 4 + row] * right[column * 4 + k];
+  }
+  return result as Matrix4;
+}
+
+export function matrix4Translation(x: number, y: number, z: number): Matrix4 {
+  const matrix = [...IDENTITY4] as Matrix4;
+  matrix[12] = x; matrix[13] = y; matrix[14] = z;
+  return matrix;
+}
+
+export function matrix4Scale(x: number, y: number, z: number): Matrix4 {
+  const matrix = [...IDENTITY4] as Matrix4;
+  matrix[0] = x; matrix[5] = y; matrix[10] = z;
+  return matrix;
+}
+
+export function matrix4Rotation(x: number, y: number, z: number, angle: number): Matrix4 {
+  const length = Math.hypot(x, y, z);
+  if (!length || !Number.isFinite(length)) return [...IDENTITY4];
+  x /= length; y /= length; z /= length;
+  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  return [
+    x * x * t + c, y * x * t + z * s, z * x * t - y * s, 0,
+    x * y * t - z * s, y * y * t + c, z * y * t + x * s, 0,
+    x * z * t + y * s, y * z * t - x * s, z * z * t + c, 0,
+    0, 0, 0, 1,
+  ];
+}
+
+type Quaternion = [number, number, number, number];
+interface DecomposedMatrix4 {
+  translation: [number, number, number];
+  scale: [number, number, number];
+  skew: [number, number, number];
+  rotation: Quaternion;
+  perspective: [number, number, number, number];
+}
+
+function dot3(a: [number, number, number], b: [number, number, number]): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function length3(v: [number, number, number]): number { return Math.hypot(v[0], v[1], v[2]); }
+
+function normalize3(v: [number, number, number]): [number, number, number] {
+  const length = length3(v);
+  return length > 1e-12 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, 0];
+}
+
+function cross3(a: [number, number, number], b: [number, number, number]): [number, number, number] {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function quaternionFromColumns(x: [number, number, number], y: [number, number, number], z: [number, number, number]): Quaternion {
+  const r00 = x[0], r01 = y[0], r02 = z[0];
+  const r10 = x[1], r11 = y[1], r12 = z[1];
+  const r20 = x[2], r21 = y[2], r22 = z[2];
+  const trace = r00 + r11 + r22;
+  let q: Quaternion;
+  if (trace > 0) {
+    const s = Math.sqrt(trace + 1) * 2;
+    q = [(r21 - r12) / s, (r02 - r20) / s, (r10 - r01) / s, s / 4];
+  } else if (r00 > r11 && r00 > r22) {
+    const s = Math.sqrt(1 + r00 - r11 - r22) * 2;
+    q = [s / 4, (r01 + r10) / s, (r02 + r20) / s, (r21 - r12) / s];
+  } else if (r11 > r22) {
+    const s = Math.sqrt(1 + r11 - r00 - r22) * 2;
+    q = [(r01 + r10) / s, s / 4, (r12 + r21) / s, (r02 - r20) / s];
+  } else {
+    const s = Math.sqrt(1 + r22 - r00 - r11) * 2;
+    q = [(r02 + r20) / s, (r12 + r21) / s, s / 4, (r10 - r01) / s];
+  }
+  const n = Math.hypot(...q) || 1;
+  return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
+}
+
+function decomposeMatrix4(matrix: Matrix4): DecomposedMatrix4 | null {
+  const normalized = [...matrix] as Matrix4;
+  const m15 = normalized[15];
+  if (!Number.isFinite(m15) || Math.abs(m15) < 1e-12) return null;
+  for (let i = 0; i < 16; i++) normalized[i] /= m15;
+  let x: [number, number, number] = [normalized[0], normalized[1], normalized[2]];
+  let y: [number, number, number] = [normalized[4], normalized[5], normalized[6]];
+  let z: [number, number, number] = [normalized[8], normalized[9], normalized[10]];
+  const scaleX = length3(x);
+  if (scaleX < 1e-12) return null;
+  x = normalize3(x);
+  let skewXY = dot3(x, y);
+  y = [y[0] - x[0] * skewXY, y[1] - x[1] * skewXY, y[2] - x[2] * skewXY];
+  const scaleY = length3(y);
+  if (scaleY < 1e-12) return null;
+  y = normalize3(y); skewXY /= scaleY;
+  let skewXZ = dot3(x, z);
+  z = [z[0] - x[0] * skewXZ, z[1] - x[1] * skewXZ, z[2] - x[2] * skewXZ];
+  let skewYZ = dot3(y, z);
+  z = [z[0] - y[0] * skewYZ, z[1] - y[1] * skewYZ, z[2] - y[2] * skewYZ];
+  const scaleZ = length3(z);
+  if (scaleZ < 1e-12) return null;
+  z = normalize3(z); skewXZ /= scaleZ; skewYZ /= scaleZ;
+  let scale: [number, number, number] = [scaleX, scaleY, scaleZ];
+  if (dot3(x, cross3(y, z)) < 0) {
+    scale = [-scaleX, -scaleY, -scaleZ];
+    x = [-x[0], -x[1], -x[2]];
+    y = [-y[0], -y[1], -y[2]];
+    z = [-z[0], -z[1], -z[2]];
+  }
+  return {
+    translation: [normalized[12], normalized[13], normalized[14]],
+    scale,
+    skew: [skewXY, skewXZ, skewYZ],
+    rotation: quaternionFromColumns(x, y, z),
+    perspective: [normalized[3], normalized[7], normalized[11], normalized[15]],
+  };
+}
+
+function slerpQuaternion(from: Quaternion, to: Quaternion, t: number): Quaternion {
+  let b: Quaternion = [...to];
+  let dot = from[0] * b[0] + from[1] * b[1] + from[2] * b[2] + from[3] * b[3];
+  if (dot < 0) { dot = -dot; b = [-b[0], -b[1], -b[2], -b[3]]; }
+  if (dot > 0.9995) {
+    const q: Quaternion = [from[0] + (b[0] - from[0]) * t, from[1] + (b[1] - from[1]) * t,
+      from[2] + (b[2] - from[2]) * t, from[3] + (b[3] - from[3]) * t];
+    const length = Math.hypot(...q) || 1;
+    return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
+  }
+  const theta = Math.acos(Math.max(-1, Math.min(1, dot)));
+  const sinTheta = Math.sin(theta);
+  const aWeight = Math.sin((1 - t) * theta) / sinTheta;
+  const bWeight = Math.sin(t * theta) / sinTheta;
+  return [from[0] * aWeight + b[0] * bWeight, from[1] * aWeight + b[1] * bWeight,
+    from[2] * aWeight + b[2] * bWeight, from[3] * aWeight + b[3] * bWeight];
+}
+
+/** Interpolate transform matrices by translation, scale, skew, and quaternion rotation. */
+export function interpolateMatrix4(from: Matrix4, to: Matrix4, t: number): Matrix4 {
+  const a = decomposeMatrix4(from), b = decomposeMatrix4(to);
+  if (!a || !b) return from.map((value, i) => value + (to[i] - value) * t) as Matrix4;
+  const mix = (x: number, y: number) => x + (y - x) * t;
+  const q = slerpQuaternion(a.rotation, b.rotation, t);
+  const [qx, qy, qz, qw] = q;
+  const rotation: Matrix4 = [
+    1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qz * qw), 2 * (qx * qz - qy * qw), 0,
+    2 * (qx * qy - qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qx * qw), 0,
+    2 * (qx * qz + qy * qw), 2 * (qy * qz - qx * qw), 1 - 2 * (qx * qx + qy * qy), 0,
+    0, 0, 0, 1,
+  ];
+  const skewXY = mix(a.skew[0], b.skew[0]), skewXZ = mix(a.skew[1], b.skew[1]), skewYZ = mix(a.skew[2], b.skew[2]);
+  const sx = mix(a.scale[0], b.scale[0]), sy = mix(a.scale[1], b.scale[1]), sz = mix(a.scale[2], b.scale[2]);
+  const col0: [number, number, number] = [rotation[0] * sx, rotation[1] * sx, rotation[2] * sx];
+  const col1: [number, number, number] = [
+    (rotation[0] * skewXY + rotation[4]) * sy,
+    (rotation[1] * skewXY + rotation[5]) * sy,
+    (rotation[2] * skewXY + rotation[6]) * sy,
+  ];
+  const col2: [number, number, number] = [
+    (rotation[0] * skewXZ + rotation[4] * skewYZ + rotation[8]) * sz,
+    (rotation[1] * skewXZ + rotation[5] * skewYZ + rotation[9]) * sz,
+    (rotation[2] * skewXZ + rotation[6] * skewYZ + rotation[10]) * sz,
+  ];
+  const result: Matrix4 = [...IDENTITY4];
+  result[0] = col0[0]; result[1] = col0[1]; result[2] = col0[2];
+  result[4] = col1[0]; result[5] = col1[1]; result[6] = col1[2];
+  result[8] = col2[0]; result[9] = col2[1]; result[10] = col2[2];
+  result[12] = mix(a.translation[0], b.translation[0]);
+  result[13] = mix(a.translation[1], b.translation[1]);
+  result[14] = mix(a.translation[2], b.translation[2]);
+  result[3] = mix(a.perspective[0], b.perspective[0]);
+  result[7] = mix(a.perspective[1], b.perspective[1]);
+  result[11] = mix(a.perspective[2], b.perspective[2]);
+  result[15] = mix(a.perspective[3], b.perspective[3]);
+  return result;
+}
+
+function splitTransformFunctions(source: string): Array<{ name: string; body: string }> | null {
+  const functions: Array<{ name: string; body: string }> = [];
+  let index = 0;
+  while (index < source.length) {
+    while (/\s/.test(source[index] ?? '')) index++;
+    if (index >= source.length) break;
+    const nameStart = index;
+    while (/[a-zA-Z0-9_-]/.test(source[index] ?? '')) index++;
+    if (index === nameStart) return null;
+    const name = source.slice(nameStart, index).toLowerCase();
+    while (/\s/.test(source[index] ?? '')) index++;
+    if (source[index] !== '(') return null;
+    const bodyStart = ++index;
+    let depth = 1;
+    let quote = '';
+    while (index < source.length && depth > 0) {
+      const character = source[index];
+      if (quote) {
+        if (character === '\\') index++;
+        else if (character === quote) quote = '';
+      } else if (character === '"' || character === "'") quote = character;
+      else if (character === '(') depth++;
+      else if (character === ')') depth--;
+      index++;
+    }
+    if (depth !== 0) return null;
+    functions.push({ name, body: source.slice(bodyStart, index - 1).trim() });
+  }
+  return functions.length ? functions : null;
+}
+
+function transformArguments(body: string): string[] {
+  const commaParts = splitTopLevel(body, ',');
+  if (commaParts.length > 1) {
+    if (commaParts.some(part => !part.trim())) return [];
+    return commaParts.map(part => part.trim());
+  }
+  return splitWhitespaceTopLevel(body);
+}
+
+type MathDimension = 'number' | 'length' | 'percentage' | 'length-percentage' | 'angle' | 'invalid';
+
+function calcDimension(node: CalcNode): MathDimension {
+  if (node.t === 'num') return 'number';
+  if (node.t === 'pct') return 'percentage';
+  if (node.t === 'len') return ['deg', 'rad', 'grad', 'turn'].includes(node.unit) ? 'angle' : 'length';
+  if (node.t === 'bin') {
+    const left = calcDimension(node.l), right = calcDimension(node.r);
+    if (left === 'invalid' || right === 'invalid') return 'invalid';
+    if (node.op === '+' || node.op === '-') {
+      if (left === right) return left;
+      if (['length', 'percentage', 'length-percentage'].includes(left) &&
+          ['length', 'percentage', 'length-percentage'].includes(right)) return 'length-percentage';
+      return 'invalid';
+    }
+    if (node.op === '*') {
+      if (left === 'number') return right;
+      if (right === 'number') return left;
+      return 'invalid';
+    }
+    if (right === 'number') return left;
+    if (left === right && ['length', 'angle', 'percentage'].includes(left)) return 'number';
+    return 'invalid';
+  }
+  const kinds = node.args.map(calcDimension);
+  if (kinds.some(kind => kind === 'invalid')) return 'invalid';
+  if (['sin', 'cos', 'tan'].includes(node.kind)) return kinds[0] === 'angle' || kinds[0] === 'number' ? 'number' : 'invalid';
+  if (['asin', 'acos', 'atan', 'atan2'].includes(node.kind)) return kinds.every(kind => kind === 'number') ? 'angle' : 'invalid';
+  if (node.kind === 'sign') return kinds.length === 1 && kinds[0] !== 'invalid' ? 'number' : 'invalid';
+  if (['sqrt', 'pow', 'log', 'exp'].includes(node.kind)) return kinds.every(kind => kind === 'number') ? 'number' : 'invalid';
+  if (node.kind === 'hypot') return kinds.length > 0 && kinds.every(kind => kind === kinds[0]) ? kinds[0] : 'invalid';
+  if (node.kind === 'abs') return kinds.length === 1 ? kinds[0] : 'invalid';
+  if (['min', 'max', 'clamp', 'round', 'mod', 'rem'].includes(node.kind)) {
+    const first = kinds[0];
+    return first !== undefined && kinds.every(kind => kind === first) ? first : 'invalid';
+  }
+  return 'invalid';
+}
+
+function defaultTransformLength(raw: string, referenceWidth = 0, referenceHeight = 0): number | null {
+  const value = raw.trim();
+  if (value === '0' || value === '+0' || value === '-0') return 0;
+  const parsed = parseLengthValue(value);
+  if (!parsed || parsed.type === 'number' || parsed.type === 'keyword') return null;
+  return resolveLength(parsed, {
+    fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800,
+    containerW: referenceWidth, containerH: referenceHeight,
+  });
+}
+
+function transformLength(
+  raw: string, axis: 'x' | 'y' | 'z', referenceWidth: number, referenceHeight: number,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y' | 'z') => number | null,
+): number | null {
+  const value = raw.trim();
+  const unitlessZero = /^[+-]?0(?:\.0*)?$/.test(value);
+  const parsed = parseLengthValue(value);
+  if (!parsed || parsed.type === 'number' || parsed.type === 'keyword') return null;
+  if (axis === 'z' && /%/.test(value)) return null;
+  if (!unitlessZero && parsed.type === 'length' && !/(?:px|em|rem|ex|ch|vw|vh|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)$/i.test(value)) return null;
+  if (parsed.type === 'calc') {
+    const dimension = calcDimension(parsed.expr);
+    if (!['length', 'percentage', 'length-percentage'].includes(dimension)) return null;
+    if (axis === 'z' && dimension !== 'length') return null;
+  }
+  const resolved = resolveLengthUnit?.(value, axis);
+  if (resolved !== null && resolved !== undefined) return resolved;
+  if (parsed.type === 'percent') return axis === 'z' ? null : parsed.num * (axis === 'x' ? referenceWidth : referenceHeight) / 100;
+  return defaultTransformLength(value, referenceWidth, referenceHeight);
+}
+
+function transformAngle(raw: string): number | null {
+  const value = raw.trim().toLowerCase();
+  if (value === '0' || value === '+0' || value === '-0') return 0;
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:deg|grad|rad|turn)$/.test(value)) return parseAngleRadians(value);
+  const parsed = parseLengthValue(value);
+  if (parsed?.type === 'calc' && calcDimension(parsed.expr) === 'angle' && isCalcAngle(parsed.expr)) {
+    const degrees = resolveLength(parsed, { fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800 }, 'x');
+    return degrees === null ? null : degrees * Math.PI / 180;
+  }
+  return null;
+}
+
+/** Parse the complete 2D/3D CSS transform-function list into a 4×4 matrix. */
+export function parseTransformMatrix4(
+  raw: string,
+  referenceWidth = 0,
+  referenceHeight = 0,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y' | 'z') => number | null,
+): Matrix4 | null {
+  const source = raw.trim();
+  if (!source || source.toLowerCase() === 'none') return null;
+  const functions = splitTransformFunctions(source);
+  if (!functions) return null;
+  let result: Matrix4 = [...IDENTITY4];
+  for (const { name, body } of functions) {
+    const commaSeparated = splitTopLevel(body, ',').length > 1;
+    const args = transformArguments(body);
+    if (args.length > 1 && !commaSeparated) return null;
+    if (['matrix', 'matrix3d', 'rotate3d'].includes(name) && !commaSeparated) return null;
+    const number = (index: number, fallback?: number): number | null => {
+      if (args[index] === undefined) return fallback ?? null;
+      const value = Number(args[index]);
+      return Number.isFinite(value) ? value : null;
+    };
+    const angle = (index: number): number | null => args[index] === undefined ? null : transformAngle(args[index]);
+    const length = (index: number, axis: 'x' | 'y' | 'z'): number | null =>
+      args[index] === undefined ? null : transformLength(args[index], axis, referenceWidth, referenceHeight, resolveLengthUnit);
+    let matrix: Matrix4 = [...IDENTITY4];
+    switch (name) {
+      case 'matrix': {
+        if (args.length !== 6) return null;
+        const values = args.map(value => Number(value));
+        if (!values.every(Number.isFinite)) return null;
+        matrix = [values[0], values[1], 0, 0, values[2], values[3], 0, 0, 0, 0, 1, 0, values[4], values[5], 0, 1];
+        break;
+      }
+      case 'matrix3d': {
+        if (args.length !== 16) return null;
+        const values = args.map(value => Number(value));
+        if (!values.every(Number.isFinite)) return null;
+        matrix = values as Matrix4;
+        break;
+      }
+      case 'translate': case 'translate3d': {
+        if (args.length < 1 || args.length > (name === 'translate' ? 2 : 3)) return null;
+        const x = length(0, 'x'), y = args.length > 1 ? length(1, 'y') : 0;
+        const z = name === 'translate3d' && args.length > 2 ? length(2, 'z') : 0;
+        if (x === null || y === null || z === null) return null;
+        matrix = matrix4Translation(x, y, z);
+        break;
+      }
+      case 'translatex': case 'translatey': case 'translatez': {
+        if (args.length !== 1) return null;
+        const axis = name === 'translatex' ? 'x' : name === 'translatey' ? 'y' : 'z';
+        const offset = length(0, axis);
+        if (offset === null) return null;
+        matrix = matrix4Translation(axis === 'x' ? offset : 0, axis === 'y' ? offset : 0, axis === 'z' ? offset : 0);
+        break;
+      }
+      case 'scale': case 'scale3d': {
+        if (args.length < 1 || args.length > (name === 'scale' ? 2 : 3)) return null;
+        const x = number(0), y = number(1, x ?? undefined), z = name === 'scale3d' ? number(2) : 1;
+        if (x === null || y === null || z === null) return null;
+        matrix = matrix4Scale(x, y, z);
+        break;
+      }
+      case 'scalex': case 'scaley': case 'scalez': {
+        if (args.length !== 1) return null;
+        const scale = number(0);
+        if (scale === null) return null;
+        matrix = matrix4Scale(name === 'scalex' ? scale : 1, name === 'scaley' ? scale : 1, name === 'scalez' ? scale : 1);
+        break;
+      }
+      case 'rotate': case 'rotatez': case 'rotatex': case 'rotatey': {
+        if (args.length !== 1) return null;
+        const radians = angle(0);
+        if (radians === null) return null;
+        matrix = matrix4Rotation(name === 'rotatex' ? 1 : 0, name === 'rotatey' ? 1 : 0,
+          name === 'rotate' || name === 'rotatez' ? 1 : 0, radians);
+        break;
+      }
+      case 'rotate3d': {
+        if (args.length !== 4) return null;
+        const x = number(0), y = number(1), z = number(2), radians = angle(3);
+        if (x === null || y === null || z === null || radians === null || Math.hypot(x, y, z) === 0) return null;
+        matrix = matrix4Rotation(x, y, z, radians);
+        break;
+      }
+      case 'skew': case 'skewx': case 'skewy': {
+        const max = name === 'skew' ? 2 : 1;
+        if (args.length < 1 || args.length > max) return null;
+        const x = name === 'skewy' ? 0 : angle(0);
+        const y = name === 'skewy' ? angle(0) : name === 'skew' && args.length > 1 ? angle(1) : 0;
+        if (x === null || y === null) return null;
+        matrix[4] = Math.tan(x); matrix[1] = Math.tan(y);
+        break;
+      }
+      case 'perspective': {
+        if (args.length !== 1) return null;
+        const distance = length(0, 'z');
+        if (distance === null || distance <= 0) return null;
+        matrix[11] = -1 / distance;
+        break;
+      }
+      default: return null;
+    }
+    result = matrix4Multiply(result, matrix);
+  }
+  return result;
+}
+
 export function matrixMultiply(m1: Matrix2D, m2: Matrix2D): Matrix2D {
   return {
     a: m1.a * m2.a + m1.c * m2.b,
@@ -1341,6 +1755,52 @@ export function parseTransformProperties(
   const scaling = parseIndependentScale(scale);
   const transformMatrix = parseTransform(transform, referenceWidth, referenceHeight, resolveLengthUnit) ?? { ...IDENTITY };
   return matrixMultiply(translation, matrixMultiply(rotation, matrixMultiply(scaling, transformMatrix)));
+}
+
+/** Compose individual transform properties in their CSS order, preserving Z. */
+export function parseTransformProperties4D(
+  transform: string,
+  translate: string,
+  rotate: string,
+  scale: string,
+  referenceWidth = 0,
+  referenceHeight = 0,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y' | 'z') => number | null,
+): Matrix4 {
+  const translateParts = splitWhitespaceTopLevel(translate.trim());
+  let translation = [...IDENTITY4] as Matrix4;
+  if (translateParts.length && translateParts[0].toLowerCase() !== 'none') {
+    if (translateParts.length <= 3) {
+      const x = transformLength(translateParts[0], 'x', referenceWidth, referenceHeight, resolveLengthUnit);
+      const y = translateParts[1] === undefined ? 0 : transformLength(translateParts[1], 'y', referenceWidth, referenceHeight, resolveLengthUnit);
+      const z = translateParts[2] === undefined ? 0 : transformLength(translateParts[2], 'z', referenceWidth, referenceHeight, resolveLengthUnit);
+      if (x !== null && y !== null && z !== null) translation = matrix4Translation(x, y, z);
+    }
+  }
+
+  const rotateParts = splitWhitespaceTopLevel(rotate.trim());
+  let rotation = [...IDENTITY4] as Matrix4;
+  if (rotateParts.length && rotateParts[0].toLowerCase() !== 'none') {
+    let axis = [0, 0, 1], angleRaw = rotateParts[0];
+    if (/^[xyz]$/i.test(rotateParts[0]) && rotateParts.length === 2) {
+      axis = rotateParts[0].toLowerCase() === 'x' ? [1, 0, 0] : rotateParts[0].toLowerCase() === 'y' ? [0, 1, 0] : [0, 0, 1];
+      angleRaw = rotateParts[1];
+    } else if (rotateParts.length === 4) {
+      axis = rotateParts.slice(0, 3).map(Number);
+      angleRaw = rotateParts[3];
+    } else if (rotateParts.length !== 1) axis = [0, 0, 0];
+    const radians = transformAngle(angleRaw);
+    if (radians !== null && axis.every(Number.isFinite)) rotation = matrix4Rotation(axis[0], axis[1], axis[2], radians);
+  }
+
+  const scaleParts = splitWhitespaceTopLevel(scale.trim());
+  let scaling = [...IDENTITY4] as Matrix4;
+  if (scaleParts.length && scaleParts[0].toLowerCase() !== 'none' && scaleParts.length <= 3) {
+    const values = scaleParts.map(Number);
+    if (values.every(Number.isFinite)) scaling = matrix4Scale(values[0], values[1] ?? values[0], values[2] ?? 1);
+  }
+  const transformMatrix = parseTransformMatrix4(transform, referenceWidth, referenceHeight, resolveLengthUnit) ?? [...IDENTITY4];
+  return matrix4Multiply(translation, matrix4Multiply(rotation, matrix4Multiply(scaling, transformMatrix)));
 }
 
 function parseIndependentTranslate(

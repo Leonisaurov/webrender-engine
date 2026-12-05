@@ -9,7 +9,7 @@ import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -19,6 +19,42 @@ const CSS_BLEND_OPERATIONS = new Set([
   'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
   'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'plus-lighter',
 ]);
+
+function matrixHas3DComponent(matrix: Matrix4): boolean {
+  return matrix[2] !== 0 || matrix[3] !== 0 || matrix[6] !== 0 || matrix[7] !== 0 ||
+    matrix[8] !== 0 || matrix[9] !== 0 || matrix[10] !== 1 || matrix[11] !== 0 ||
+    matrix[14] !== 0 || matrix[15] !== 1;
+}
+
+function matrixNeedsProjectiveRaster(matrix: Matrix4): boolean {
+  return Math.abs(matrix[3]) > 1e-10 || Math.abs(matrix[7]) > 1e-10 || Math.abs(matrix[11]) > 1e-10;
+}
+
+function projectPoint(matrix: Matrix4, x: number, y: number, z = 0): { x: number; y: number; z: number; w: number } | null {
+  const px = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
+  const py = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
+  const pz = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
+  const w = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15];
+  if (!Number.isFinite(px + py + pz + w) || Math.abs(w) < 1e-5) return null;
+  return { x: px / w, y: py / w, z: pz / w, w };
+}
+
+function affineForTriangle(
+  source: [[number, number], [number, number], [number, number]],
+  target: [[number, number], [number, number], [number, number]],
+): [number, number, number, number, number, number] | null {
+  const [[x0, y0], [x1, y1], [x2, y2]] = source;
+  const [[u0, v0], [u1, v1], [u2, v2]] = target;
+  const det = x0 * (y1 - y2) + x1 * (y2 - y0) + x2 * (y0 - y1);
+  if (Math.abs(det) < 1e-8) return null;
+  const a = (u0 * (y1 - y2) + u1 * (y2 - y0) + u2 * (y0 - y1)) / det;
+  const c = (u0 * (x2 - x1) + u1 * (x0 - x2) + u2 * (x1 - x0)) / det;
+  const e = (u0 * (x1 * y2 - x2 * y1) + u1 * (x2 * y0 - x0 * y2) + u2 * (x0 * y1 - x1 * y0)) / det;
+  const b = (v0 * (y1 - y2) + v1 * (y2 - y0) + v2 * (y0 - y1)) / det;
+  const d = (v0 * (x2 - x1) + v1 * (x0 - x2) + v2 * (x1 - x0)) / det;
+  const f = (v0 * (x1 * y2 - x2 * y1) + v1 * (x2 * y0 - x0 * y2) + v2 * (x0 * y1 - x1 * y0)) / det;
+  return [a, b, c, d, e, f];
+}
 
 function cssImageUrl(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -216,6 +252,10 @@ export class PaintEngine {
   private dialogBackdropBoxes = new WeakMap<Element, Box>();
   /** caché de sombras exteriores (offscreen) — key uid|w|h|shadows|ver */
   private shadowCache = new Map<string, HTMLCanvasElement>();
+  /** Scratch mask source used to blur spread box shadows without a hard rim. */
+  private shadowScratch: HTMLCanvasElement | null = null;
+  /** Reduced-resolution buffer for alpha-correct projective warps at high DPR. */
+  private alphaWarpScratch: HTMLCanvasElement | null = null;
   /**
    * Caché de rasterizado de SVG externos (<img src="x.svg">). Rasterizar un
    * SVG con el renderizador propio cuesta decenas de ms y el contenido no
@@ -398,7 +438,7 @@ export class PaintEngine {
 
   private paintSvgClipPathGroup(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean,
-    clipPath: Element,
+    clipPath: Element, parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean,
   ): boolean {
     const original = pctx.ctx;
     const width = original.canvas.width, height = original.canvas.height;
@@ -426,7 +466,7 @@ export class PaintEngine {
       layerCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
       try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
       pctx.ctx = layerCtx;
-      this.paintStackingContext(box, pctx, isRoot, maskAlreadyApplied, true, true);
+      this.paintStackingContext(box, pctx, isRoot, maskAlreadyApplied, true, true, parentPerspective, transform3DAlreadyApplied);
     } finally {
       pctx.ctx = original;
       this.isolationDepth--;
@@ -439,7 +479,7 @@ export class PaintEngine {
     maskCtx.clearRect(0, 0, width, height);
     maskCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
     const origin = this.transformOrigin(box);
-    if (box.transform) {
+    if (box.transform && !transform3DAlreadyApplied) {
       maskCtx.translate(box.x + origin.x, box.y + origin.y);
       maskCtx.transform(box.transform.a, box.transform.b, box.transform.c, box.transform.d, box.transform.e, box.transform.f);
       maskCtx.translate(-(box.x + origin.x), -(box.y + origin.y));
@@ -465,6 +505,7 @@ export class PaintEngine {
 
   private paintIsolatedGroup(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean, mixBlendMode: string,
+    parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean,
   ): boolean {
     const original = pctx.ctx;
     const width = original.canvas.width, height = original.canvas.height;
@@ -489,7 +530,7 @@ export class PaintEngine {
       layerCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
       try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
       pctx.ctx = layerCtx;
-      this.paintStackingContext(box, pctx, isRoot, maskAlreadyApplied, true);
+      this.paintStackingContext(box, pctx, isRoot, maskAlreadyApplied, true, false, parentPerspective, transform3DAlreadyApplied);
     } finally {
       pctx.ctx = original;
       this.isolationDepth--;
@@ -505,21 +546,454 @@ export class PaintEngine {
     return true;
   }
 
+  private transformOrigin3D(box: Box): { x: number; y: number; z: number } {
+    const parts = splitWhitespaceTopLevel(box.style.get('transform-origin') || '50% 50%');
+    let xToken = '50%', yToken = '50%', zToken = '0px';
+    if (parts.length === 1) {
+      if (/^(top|bottom)$/i.test(parts[0])) yToken = parts[0];
+      else xToken = parts[0];
+    } else if (parts.length >= 2) {
+      const horizontal = (value: string) => /^(left|right)$/i.test(value);
+      const vertical = (value: string) => /^(top|bottom)$/i.test(value);
+      if (vertical(parts[0]) && horizontal(parts[1])) {
+        xToken = parts[1]; yToken = parts[0];
+      } else {
+        xToken = parts[0]; yToken = parts[1];
+      }
+      if (parts[2]) zToken = parts[2];
+    }
+    const resolve = (raw: string, axis: 'x' | 'y' | 'z', size: number): number => {
+      const keyword = raw.toLowerCase();
+      if (keyword === 'center') return size / 2;
+      if (keyword === 'left' || keyword === 'top') return 0;
+      if (keyword === 'right' || keyword === 'bottom') return size;
+      if (raw.endsWith('%') && axis !== 'z') return (Number.parseFloat(raw) || 0) * size / 100;
+      const node = parseLengthValue(raw);
+      if (!node) return 0;
+      return resolveLength(node, {
+        fontSize: box.style.fontSizePx,
+        rootFontSize: box.style.rootFontSizeRef ?? 16,
+        viewportW: box.style.viewportRef?.width ?? 1280,
+        viewportH: box.style.viewportRef?.height ?? 800,
+        queryContainerW: box.style.queryContainerSizes?.width,
+        queryContainerH: box.style.queryContainerSizes?.height,
+        queryContainerI: box.style.queryContainerSizes?.inline,
+        queryContainerB: box.style.queryContainerSizes?.block,
+        containerW: box.width,
+        containerH: box.height,
+      }, axis === 'y' ? 'y' : 'x') ?? 0;
+    };
+    return { x: resolve(xToken, 'x', box.width), y: resolve(yToken, 'y', box.height), z: resolve(zToken, 'z', 0) };
+  }
+
+  private subtreeNeedsAlphaCorrectWarp(box: Box): boolean {
+    const style = box.style;
+    const tag = box.element.tagName;
+    if (box.opacity < 1 || style.backgroundColor.a < 1 || box.borders.some(edge => edge.color.a < 1) ||
+        box.borderRadius.some(([x, y]) => x > 0 || y > 0) || box.fragments.length > 0 ||
+        style.boxShadowList.length > 0 || style.textShadowList.length > 0 || style.backgroundImages.length > 0 ||
+        (style.get('filter') || 'none') !== 'none' ||
+        (style.get('mask-image') || style.get('-webkit-mask-image') || 'none') !== 'none' ||
+        tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'canvas') return true;
+    return box.children.some(child => this.subtreeNeedsAlphaCorrectWarp(child));
+  }
+
+  private perspectiveForBox(box: Box): Matrix4 | null {
+    const raw = box.style.get('perspective').trim();
+    if (!raw || raw === 'none') return null;
+    const node = parseLengthValue(raw);
+    if (!node || node.type === 'percent' || node.type === 'keyword') return null;
+    const distance = resolveLength(node, {
+      fontSize: box.style.fontSizePx,
+      rootFontSize: box.style.rootFontSizeRef ?? 16,
+      viewportW: box.style.viewportRef?.width ?? 1280,
+      viewportH: box.style.viewportRef?.height ?? 800,
+      queryContainerW: box.style.queryContainerSizes?.width,
+      queryContainerH: box.style.queryContainerSizes?.height,
+      queryContainerI: box.style.queryContainerSizes?.inline,
+      queryContainerB: box.style.queryContainerSizes?.block,
+      containerW: box.width,
+      containerH: box.height,
+    }, 'x');
+    if (distance === null || distance <= 0) return null;
+    const originParts = splitWhitespaceTopLevel(box.style.get('perspective-origin') || '50% 50%');
+    let xToken = originParts[0] ?? '50%', yToken = originParts[1] ?? '50%';
+    const horizontal = (value: string) => /^(left|right)$/i.test(value);
+    const vertical = (value: string) => /^(top|bottom)$/i.test(value);
+    if (vertical(xToken) && horizontal(yToken)) [xToken, yToken] = [yToken, xToken];
+    const resolveOrigin = (token: string, size: number, axis: 'x' | 'y') => {
+      const keyword = token.toLowerCase();
+      if (keyword === 'center') return size / 2;
+      if (keyword === 'left' || keyword === 'top') return 0;
+      if (keyword === 'right' || keyword === 'bottom') return size;
+      if (token.endsWith('%')) return (Number.parseFloat(token) || 0) * size / 100;
+      const length = parseLengthValue(token);
+      return length ? resolveLength(length, {
+        fontSize: box.style.fontSizePx,
+        rootFontSize: box.style.rootFontSizeRef ?? 16,
+        viewportW: box.style.viewportRef?.width ?? 1280,
+        viewportH: box.style.viewportRef?.height ?? 800,
+        queryContainerW: box.style.queryContainerSizes?.width,
+        queryContainerH: box.style.queryContainerSizes?.height,
+        queryContainerI: box.style.queryContainerSizes?.inline,
+        queryContainerB: box.style.queryContainerSizes?.block,
+        containerW: box.width,
+        containerH: box.height,
+      }, axis) ?? size / 2 : size / 2;
+    };
+    const perspective: Matrix4 = [...IDENTITY4];
+    perspective[11] = -1 / distance;
+    const ox = box.x + resolveOrigin(xToken, box.width, 'x');
+    const oy = box.y + resolveOrigin(yToken, box.height, 'y');
+    return matrix4Multiply(matrix4Translation(ox, oy, 0),
+      matrix4Multiply(perspective, matrix4Translation(-ox, -oy, 0)));
+  }
+
+  private depthInPreserve3D(box: Box, parent: Box): number {
+    const local = box.transform3D ?? [...IDENTITY4] as Matrix4;
+    const origin = this.transformOrigin3D(box);
+    const around = matrix4Multiply(
+      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+      matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+    );
+    const perspective = this.perspectiveForBox(parent);
+    const world = perspective ? matrix4Multiply(perspective, around) : around;
+    const center = projectPoint(world, box.x + box.width / 2, box.y + box.height / 2);
+    return center ? center.z : 0;
+  }
+
+  private isBackfaceHidden(box: Box, parentPerspective: Matrix4 | null): boolean {
+    if (box.style.get('backface-visibility') !== 'hidden' || !box.transform3D) return false;
+    const origin = this.transformOrigin3D(box);
+    const around = matrix4Multiply(
+      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+      matrix4Multiply(box.transform3D, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+    );
+    const world = parentPerspective ? matrix4Multiply(parentPerspective, around) : around;
+    const corners = [
+      projectPoint(world, box.x, box.y), projectPoint(world, box.x + box.width, box.y),
+      projectPoint(world, box.x + box.width, box.y + box.height), projectPoint(world, box.x, box.y + box.height),
+    ];
+    if (!corners.every(Boolean)) return false;
+    const points = corners as Array<{ x: number; y: number; z: number; w: number }>;
+    let area = 0;
+    for (let index = 0; index < points.length; index++) {
+      const current = points[index], next = points[(index + 1) % points.length];
+      area += current.x * next.y - next.x * current.y;
+    }
+    return area < -1e-7;
+  }
+
+  private paint3DGroup(
+    box: Box, pctx: PaintCtx, isRoot: boolean, parentPerspective: Matrix4 | null,
+  ): boolean {
+    const local = box.transform3D;
+    if (!local) return false;
+    const original = pctx.ctx;
+    const width = original.canvas.width, height = original.canvas.height;
+    if (width <= 0 || height <= 0 || width * height > 32_000_000) return false;
+
+    const origin = this.transformOrigin3D(box);
+    const aroundOrigin = matrix4Multiply(
+      matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+      matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+    );
+    const world = parentPerspective ? matrix4Multiply(parentPerspective, aroundOrigin) : aroundOrigin;
+    if (!matrixNeedsProjectiveRaster(world)) return false;
+    const corners = [
+      projectPoint(world, box.x, box.y), projectPoint(world, box.x + box.width, box.y),
+      projectPoint(world, box.x + box.width, box.y + box.height), projectPoint(world, box.x, box.y + box.height),
+    ];
+    if (corners.every(point => point && point.w < 0)) return true;
+    if (box.style.get('backface-visibility') === 'hidden' && corners.every(Boolean)) {
+      const points = corners as Array<{ x: number; y: number; z: number; w: number }>;
+      let area = 0;
+      for (let i = 0; i < points.length; i++) {
+        const current = points[i], next = points[(i + 1) % points.length];
+        area += current.x * next.y - next.x * current.y;
+      }
+      if (area < -1e-7) return true;
+    }
+
+    const bounds = (box as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
+    const sourceBounds = (box as any)._paintSourceBounds as { x: number; y: number; w: number; h: number } | undefined
+      ?? bounds ?? { x: box.x, y: box.y, w: box.width, h: box.height };
+    const device = original.getTransform();
+    const determinant = device.a * device.d - device.b * device.c;
+    if (Math.abs(determinant) < 1e-9) return false;
+    const toDevice = (x: number, y: number): [number, number] => [
+      device.a * x + device.c * y + device.e, device.b * x + device.d * y + device.f,
+    ];
+    const sourceCorners = [
+      [sourceBounds.x, sourceBounds.y], [sourceBounds.x + sourceBounds.w, sourceBounds.y],
+      [sourceBounds.x + sourceBounds.w, sourceBounds.y + sourceBounds.h], [sourceBounds.x, sourceBounds.y + sourceBounds.h],
+    ];
+    const sourceDeviceCorners = sourceCorners.map(([x, y]) => toDevice(x, y));
+    const sourceLeft = Math.floor(Math.min(...sourceDeviceCorners.map(point => point[0])) - 2);
+    const sourceTop = Math.floor(Math.min(...sourceDeviceCorners.map(point => point[1])) - 2);
+    const sourceRight = Math.ceil(Math.max(...sourceDeviceCorners.map(point => point[0])) + 2);
+    const sourceBottom = Math.ceil(Math.max(...sourceDeviceCorners.map(point => point[1])) + 2);
+    const sourceWidth = sourceRight - sourceLeft, sourceHeight = sourceBottom - sourceTop;
+    if (sourceWidth <= 0 || sourceHeight <= 0 || sourceWidth > 16384 || sourceHeight > 16384 || sourceWidth * sourceHeight > 32_000_000) return false;
+
+    // A projective plane whose source corners all remain in front of the
+    // camera has extrema at those corners. Crop the target layer to that
+    // projected rectangle; when it crosses the camera plane, keep a viewport
+    // surface and let the mesh discard points behind the camera.
+    const projectedSourceCorners = sourceCorners.map(([x, y]) => projectPoint(world, x, y));
+    const sourcePlaneInFront = projectedSourceCorners.every(point => point && point.w > 1e-5);
+    let targetLeft = 0, targetTop = 0, targetRight = width, targetBottom = height;
+    if (sourcePlaneInFront) {
+      const targetCorners = (projectedSourceCorners as Array<{ x: number; y: number }>).map(point => toDevice(point.x, point.y));
+      targetLeft = Math.max(0, Math.floor(Math.min(...targetCorners.map(point => point[0])) - 2));
+      targetTop = Math.max(0, Math.floor(Math.min(...targetCorners.map(point => point[1])) - 2));
+      targetRight = Math.min(width, Math.ceil(Math.max(...targetCorners.map(point => point[0])) + 2));
+      targetBottom = Math.min(height, Math.ceil(Math.max(...targetCorners.map(point => point[1])) + 2));
+    }
+    const targetWidth = targetRight - targetLeft, targetHeight = targetBottom - targetTop;
+    if (targetWidth <= 0 || targetHeight <= 0) return true;
+
+    const depth = this.isolationDepth;
+    let layer = this.isolationCanvasPool[depth];
+    if (!layer) this.isolationCanvasPool[depth] = layer = document.createElement('canvas');
+    if (layer.width !== sourceWidth) layer.width = sourceWidth;
+    if (layer.height !== sourceHeight) layer.height = sourceHeight;
+    const layerCtx = layer.getContext('2d');
+    if (!layerCtx) return false;
+    this.isolationDepth++;
+    try {
+      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      layerCtx.globalAlpha = 1;
+      layerCtx.globalCompositeOperation = 'source-over';
+      layerCtx.filter = 'none';
+      layerCtx.clearRect(0, 0, sourceWidth, sourceHeight);
+      layerCtx.setTransform(device.a, device.b, device.c, device.d, device.e - sourceLeft, device.f - sourceTop);
+      try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
+      pctx.ctx = layerCtx;
+      this.paintStackingContext(box, pctx, isRoot, false, true, false, null, true);
+    } finally {
+      pctx.ctx = original;
+      this.isolationDepth--;
+    }
+
+    let warped = this.isolationCanvasPool[depth + 1];
+    if (!warped) this.isolationCanvasPool[depth + 1] = warped = document.createElement('canvas');
+    if (warped.width !== targetWidth) warped.width = targetWidth;
+    if (warped.height !== targetHeight) warped.height = targetHeight;
+    const warpedCtx = warped.getContext('2d');
+    if (!warpedCtx) return false;
+    warpedCtx.setTransform(1, 0, 0, 1, 0, 0);
+    warpedCtx.globalAlpha = 1;
+    warpedCtx.globalCompositeOperation = 'source-over';
+    warpedCtx.filter = 'none';
+    warpedCtx.clearRect(0, 0, targetWidth, targetHeight);
+
+    const inverseDevice = (px: number, py: number): [number, number] => [
+      (device.d * (px - device.e) - device.c * (py - device.f)) / determinant,
+      (-device.b * (px - device.e) + device.a * (py - device.f)) / determinant,
+    ];
+    let rasterized = false;
+    const alphaWarp = this.subtreeNeedsAlphaCorrectWarp(box);
+    if (targetWidth * targetHeight <= 250_000 && alphaWarp) try {
+      // Inverse-map output pixel centers through the planar homography. This
+      // avoids triangle seams and keeps translucent pixels from being blended
+      // more than once. If the source is tainted by cross-origin content,
+      // fall through to the Canvas mesh path below.
+      const sourcePixels = layerCtx.getImageData(0, 0, sourceWidth, sourceHeight).data;
+      const rasterScale = Math.max(0.5, Math.min(1, 1 / (pctx.opts.dpr || 1)));
+      const rasterWidth = Math.max(1, Math.ceil(targetWidth * rasterScale));
+      const rasterHeight = Math.max(1, Math.ceil(targetHeight * rasterScale));
+      const output = warpedCtx.createImageData(rasterWidth, rasterHeight);
+      const outputPixels = output.data;
+      const h00 = world[0], h01 = world[4], h02 = world[12];
+      const h10 = world[1], h11 = world[5], h12 = world[13];
+      const h20 = world[3], h21 = world[7], h22 = world[15];
+      const multiply3 = (a: number[], b: number[]) => [
+        a[0] * b[0] + a[1] * b[3] + a[2] * b[6], a[0] * b[1] + a[1] * b[4] + a[2] * b[7], a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+        a[3] * b[0] + a[4] * b[3] + a[5] * b[6], a[3] * b[1] + a[4] * b[4] + a[5] * b[7], a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+        a[6] * b[0] + a[7] * b[3] + a[8] * b[6], a[6] * b[1] + a[7] * b[4] + a[8] * b[7], a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+      ];
+      const canvasMap = [device.a, device.c, device.e, device.b, device.d, device.f, 0, 0, 1];
+      const inverseCanvasMap = [
+        device.d / determinant, -device.c / determinant, (device.c * device.f - device.d * device.e) / determinant,
+        -device.b / determinant, device.a / determinant, (device.b * device.e - device.a * device.f) / determinant,
+        0, 0, 1,
+      ];
+      const projectedMap = multiply3(multiply3(canvasMap, [h00, h01, h02, h10, h11, h12, h20, h21, h22]), inverseCanvasMap);
+      const sourceToScreen = multiply3(projectedMap, [1, 0, sourceLeft, 0, 1, sourceTop, 0, 0, 1]);
+      const homographyDet = sourceToScreen[0] * (sourceToScreen[4] * sourceToScreen[8] - sourceToScreen[5] * sourceToScreen[7]) -
+        sourceToScreen[1] * (sourceToScreen[3] * sourceToScreen[8] - sourceToScreen[5] * sourceToScreen[6]) +
+        sourceToScreen[2] * (sourceToScreen[3] * sourceToScreen[7] - sourceToScreen[4] * sourceToScreen[6]);
+      if (Math.abs(homographyDet) > 1e-12) {
+        const inverseMap = [
+          (sourceToScreen[4] * sourceToScreen[8] - sourceToScreen[5] * sourceToScreen[7]) / homographyDet,
+          (sourceToScreen[2] * sourceToScreen[7] - sourceToScreen[1] * sourceToScreen[8]) / homographyDet,
+          (sourceToScreen[1] * sourceToScreen[5] - sourceToScreen[2] * sourceToScreen[4]) / homographyDet,
+          (sourceToScreen[5] * sourceToScreen[6] - sourceToScreen[3] * sourceToScreen[8]) / homographyDet,
+          (sourceToScreen[0] * sourceToScreen[8] - sourceToScreen[2] * sourceToScreen[6]) / homographyDet,
+          (sourceToScreen[2] * sourceToScreen[3] - sourceToScreen[0] * sourceToScreen[5]) / homographyDet,
+          (sourceToScreen[3] * sourceToScreen[7] - sourceToScreen[4] * sourceToScreen[6]) / homographyDet,
+          (sourceToScreen[1] * sourceToScreen[6] - sourceToScreen[0] * sourceToScreen[7]) / homographyDet,
+          (sourceToScreen[0] * sourceToScreen[4] - sourceToScreen[1] * sourceToScreen[3]) / homographyDet,
+        ];
+        for (let y = 0; y < rasterHeight; y++) for (let x = 0; x < rasterWidth; x++) {
+          const outputX = targetLeft + (x + 0.5) / rasterScale;
+          const outputY = targetTop + (y + 0.5) / rasterScale;
+          const denominator = inverseMap[6] * outputX + inverseMap[7] * outputY + inverseMap[8];
+          if (Math.abs(denominator) < 1e-12) continue;
+          const sourceX = (inverseMap[0] * outputX + inverseMap[1] * outputY + inverseMap[2]) / denominator - 0.5;
+          const sourceY = (inverseMap[3] * outputX + inverseMap[4] * outputY + inverseMap[5]) / denominator - 0.5;
+          if (!sourcePlaneInFront) {
+            const [sourceCssX, sourceCssY] = inverseDevice(sourceX + sourceLeft + 0.5, sourceY + sourceTop + 0.5);
+            if (world[3] * sourceCssX + world[7] * sourceCssY + world[15] <= 1e-5) continue;
+          }
+          if (sourceX < -1 || sourceY < -1 || sourceX > sourceWidth || sourceY > sourceHeight) continue;
+          const x0 = Math.floor(sourceX), y0 = Math.floor(sourceY);
+          const fx = sourceX - x0, fy = sourceY - y0;
+          const topLeft = x0 >= 0 && y0 >= 0 && x0 < sourceWidth && y0 < sourceHeight ? (y0 * sourceWidth + x0) * 4 : -1;
+          const topRight = x0 + 1 >= 0 && y0 >= 0 && x0 + 1 < sourceWidth && y0 < sourceHeight ? (y0 * sourceWidth + x0 + 1) * 4 : -1;
+          const bottomLeft = x0 >= 0 && y0 + 1 >= 0 && x0 < sourceWidth && y0 + 1 < sourceHeight ? ((y0 + 1) * sourceWidth + x0) * 4 : -1;
+          const bottomRight = x0 + 1 >= 0 && y0 + 1 >= 0 && x0 + 1 < sourceWidth && y0 + 1 < sourceHeight ? ((y0 + 1) * sourceWidth + x0 + 1) * 4 : -1;
+          const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
+          const w01 = (1 - fx) * fy, w11 = fx * fy;
+          const a00 = topLeft >= 0 ? sourcePixels[topLeft + 3] / 255 : 0;
+          const a10 = topRight >= 0 ? sourcePixels[topRight + 3] / 255 : 0;
+          const a01 = bottomLeft >= 0 ? sourcePixels[bottomLeft + 3] / 255 : 0;
+          const a11 = bottomRight >= 0 ? sourcePixels[bottomRight + 3] / 255 : 0;
+          const alpha = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
+          const red = (topLeft >= 0 ? sourcePixels[topLeft] * a00 * w00 : 0) +
+            (topRight >= 0 ? sourcePixels[topRight] * a10 * w10 : 0) +
+            (bottomLeft >= 0 ? sourcePixels[bottomLeft] * a01 * w01 : 0) +
+            (bottomRight >= 0 ? sourcePixels[bottomRight] * a11 * w11 : 0);
+          const green = (topLeft >= 0 ? sourcePixels[topLeft + 1] * a00 * w00 : 0) +
+            (topRight >= 0 ? sourcePixels[topRight + 1] * a10 * w10 : 0) +
+            (bottomLeft >= 0 ? sourcePixels[bottomLeft + 1] * a01 * w01 : 0) +
+            (bottomRight >= 0 ? sourcePixels[bottomRight + 1] * a11 * w11 : 0);
+          const blue = (topLeft >= 0 ? sourcePixels[topLeft + 2] * a00 * w00 : 0) +
+            (topRight >= 0 ? sourcePixels[topRight + 2] * a10 * w10 : 0) +
+            (bottomLeft >= 0 ? sourcePixels[bottomLeft + 2] * a01 * w01 : 0) +
+            (bottomRight >= 0 ? sourcePixels[bottomRight + 2] * a11 * w11 : 0);
+          if (alpha <= 0) continue;
+          const destination = (y * rasterWidth + x) * 4;
+          outputPixels[destination] = Math.round(red / alpha);
+          outputPixels[destination + 1] = Math.round(green / alpha);
+          outputPixels[destination + 2] = Math.round(blue / alpha);
+          outputPixels[destination + 3] = Math.round(alpha * 255);
+        }
+        if (rasterScale === 1) {
+          warpedCtx.putImageData(output, 0, 0);
+        } else {
+          this.alphaWarpScratch ??= document.createElement('canvas');
+          const scratch = this.alphaWarpScratch;
+          if (scratch.width !== rasterWidth) scratch.width = rasterWidth;
+          if (scratch.height !== rasterHeight) scratch.height = rasterHeight;
+          scratch.getContext('2d')?.putImageData(output, 0, 0);
+          warpedCtx.save();
+          warpedCtx.imageSmoothingEnabled = true;
+          try { warpedCtx.imageSmoothingQuality = 'high'; } catch { /* optional Canvas hint */ }
+          warpedCtx.drawImage(scratch, 0, 0, rasterWidth, rasterHeight, 0, 0, targetWidth, targetHeight);
+          warpedCtx.restore();
+        }
+        rasterized = true;
+      }
+    } catch {
+      // Canvas readback is unavailable for tainted cross-origin subtrees.
+    }
+
+    if (!rasterized) {
+      const sourceCenter = projectPoint(world, sourceBounds.x + sourceBounds.w / 2, sourceBounds.y + sourceBounds.h / 2);
+      let curvature = 0;
+      if (sourceCenter && projectedSourceCorners.every(Boolean)) {
+        const quad = projectedSourceCorners as Array<{ x: number; y: number; z: number; w: number }>;
+        const expectedX = quad.reduce((sum, point) => sum + point.x, 0) / 4;
+        const expectedY = quad.reduce((sum, point) => sum + point.y, 0) / 4;
+        const actual = toDevice(sourceCenter.x, sourceCenter.y);
+        const expected = toDevice(expectedX, expectedY);
+        curvature = Math.hypot(actual[0] - expected[0], actual[1] - expected[1]);
+      } else {
+        curvature = 64;
+      }
+      const meshCount = Math.max(4, Math.min(24, Math.ceil(Math.sqrt(curvature / 0.5))));
+      const grid: Array<Array<{ source: [number, number]; target: [number, number] } | null>> = [];
+      for (let row = 0; row <= meshCount; row++) {
+        const gridRow: Array<{ source: [number, number]; target: [number, number] } | null> = [];
+        const py = sourceTop + sourceHeight * row / meshCount;
+        for (let column = 0; column <= meshCount; column++) {
+          const px = sourceLeft + sourceWidth * column / meshCount;
+          const [cssX, cssY] = inverseDevice(px, py);
+          const projected = projectPoint(world, cssX, cssY);
+          gridRow.push(projected && projected.w > 1e-5 ? {
+            source: [px - sourceLeft, py - sourceTop],
+            target: [toDevice(projected.x, projected.y)[0] - targetLeft, toDevice(projected.x, projected.y)[1] - targetTop],
+          } : null);
+        }
+        grid.push(gridRow);
+      }
+      const drawTriangle = (a: typeof grid[number][number], b: typeof grid[number][number], c: typeof grid[number][number]) => {
+        if (!a || !b || !c) return;
+        const transform = affineForTriangle([a.source, b.source, c.source], [a.target, b.target, c.target]);
+        if (!transform) return;
+        const centerX = (a.target[0] + b.target[0] + c.target[0]) / 3;
+        const centerY = (a.target[1] + b.target[1] + c.target[1]) / 3;
+        const expand = 1.5;
+        const expanded = [a.target, b.target, c.target].map(([x, y]) => {
+          const dx = x - centerX, dy = y - centerY, length = Math.hypot(dx, dy) || 1;
+          return [x + dx / length * expand, y + dy / length * expand] as [number, number];
+        });
+        warpedCtx.save();
+        warpedCtx.beginPath();
+        warpedCtx.moveTo(expanded[0][0], expanded[0][1]);
+        warpedCtx.lineTo(expanded[1][0], expanded[1][1]);
+        warpedCtx.lineTo(expanded[2][0], expanded[2][1]);
+        warpedCtx.closePath();
+        warpedCtx.clip();
+        warpedCtx.globalCompositeOperation = 'source-over';
+        warpedCtx.setTransform(...transform);
+        const left = Math.max(0, Math.floor(Math.min(a.source[0], b.source[0], c.source[0])));
+        const top = Math.max(0, Math.floor(Math.min(a.source[1], b.source[1], c.source[1])));
+        const right = Math.min(sourceWidth, Math.ceil(Math.max(a.source[0], b.source[0], c.source[0])) + 1);
+        const bottom = Math.min(sourceHeight, Math.ceil(Math.max(a.source[1], b.source[1], c.source[1])) + 1);
+        if (right > left && bottom > top) {
+          warpedCtx.drawImage(layer, left, top, right - left, bottom - top, left, top, right - left, bottom - top);
+        }
+        warpedCtx.restore();
+      };
+      for (let row = 0; row < meshCount; row++) for (let column = 0; column < meshCount; column++) {
+        const a = grid[row][column], b = grid[row][column + 1];
+        const c = grid[row + 1][column + 1], d = grid[row + 1][column];
+        drawTriangle(a, b, c);
+        drawTriangle(a, c, d);
+      }
+    }
+    original.save();
+    original.setTransform(1, 0, 0, 1, 0, 0);
+    original.globalAlpha *= box.opacity;
+    // The subtree was filtered while it was rasterized; avoid applying an
+    // inherited Canvas filter a second time when the projected layer is drawn.
+    try { original.filter = 'none'; } catch { /* CanvasFilter may be unavailable */ }
+    original.drawImage(warped, targetLeft, targetTop);
+    original.restore();
+    return true;
+  }
+
   /** Pinta un stacking context completo (fases CSS simplificadas). */
   paintStackingContext(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied = false,
     groupAlreadyApplied = false, clipPathAlreadyApplied = false,
+    parentPerspective: Matrix4 | null = null, transform3DAlreadyApplied = false,
   ) {
     if (!this.paintingTopLayerDialog && box.element.tagName === 'dialog' && box.element._state.modal) return;
+    if (!transform3DAlreadyApplied && this.isBackfaceHidden(box, parentPerspective)) return;
+    if (!transform3DAlreadyApplied && this.paint3DGroup(box, pctx, isRoot, parentPerspective)) return;
     const mixBlendMode = box.style.get('mix-blend-mode') || 'normal';
     const needsIsolatedGroup = box.style.get('isolation') === 'isolate' || mixBlendMode !== 'normal';
     if (!groupAlreadyApplied && needsIsolatedGroup &&
-        this.paintIsolatedGroup(box, pctx, isRoot, maskAlreadyApplied, mixBlendMode)) return;
+        this.paintIsolatedGroup(box, pctx, isRoot, maskAlreadyApplied, mixBlendMode, parentPerspective, transform3DAlreadyApplied)) return;
     if (!clipPathAlreadyApplied) {
       const clipPathValue = box.style.get('clip-path') || 'none';
       const clipPath = clipPathValue.trim().toLowerCase().startsWith('url(')
         ? this.svgClipPathReference(box.element, clipPathValue) : null;
-      if (clipPath && this.paintSvgClipPathGroup(box, pctx, isRoot, maskAlreadyApplied, clipPath)) return;
+      if (clipPath && this.paintSvgClipPathGroup(box, pctx, isRoot, maskAlreadyApplied, clipPath, parentPerspective, transform3DAlreadyApplied)) return;
     }
     const maskRaw = box.style.get('mask-image') ?? box.style.get('-webkit-mask-image') ?? 'none';
     if (!maskAlreadyApplied && maskRaw && maskRaw !== 'none') {
@@ -535,7 +1009,9 @@ export class PaintEngine {
         const url = cssImageUrl(value);
         return url ? { type: 'url' as const, url } : null;
       });
-      const bounds = (box as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
+      const bounds = ((transform3DAlreadyApplied
+        ? (box as any)._paintSourceBounds : (box as any)._paintBounds) as
+          { x: number; y: number; w: number; h: number } | undefined);
       const dpr = pctx.opts.dpr;
       const x = bounds?.x ?? box.x, y = bounds?.y ?? box.y;
       const w = bounds?.w ?? box.width, h = bounds?.h ?? box.height;
@@ -595,7 +1071,7 @@ export class PaintEngine {
             layerCtx.setTransform(dpr, 0, 0, dpr, -x * dpr, -y * dpr);
             pctx.ctx = layerCtx;
             try {
-              this.paintStackingContext(box, pctx, isRoot, true, groupAlreadyApplied, clipPathAlreadyApplied);
+              this.paintStackingContext(box, pctx, isRoot, true, groupAlreadyApplied, clipPathAlreadyApplied, parentPerspective, transform3DAlreadyApplied);
             } finally {
               pctx.ctx = original;
             }
@@ -674,7 +1150,7 @@ export class PaintEngine {
     }
 
     // transform propio (afecta a descendientes)
-    if (box.transform) {
+    if (box.transform && !transform3DAlreadyApplied) {
       const origin = this.transformOrigin(box);
       ctx.translate(box.x + origin.x, box.y + origin.y);
       ctx.transform(box.transform.a, box.transform.b, box.transform.c, box.transform.d, box.transform.e, box.transform.f);
@@ -741,24 +1217,31 @@ export class PaintEngine {
       else if (child.zIndex !== 'auto' && z > 0) positive.push({ box: child, z });
       else zAuto.push(child);
     }
+    const preserve3D = box.style.get('transform-style') === 'preserve-3d';
+    if (preserve3D) {
+      const depth = (child: Box) => this.depthInPreserve3D(child, box);
+      negative.sort((a, b) => depth(a) - depth(b));
+      zAuto.sort((a, b) => depth(a) - depth(b));
+      positive.sort((a, b) => a.z - b.z || depth(a.box) - depth(b.box));
+    }
 
     // 3. negativos primero
     for (const child of negative) {
-      this.paintChild(child, pctx);
+      this.paintChild(child, pctx, box);
     }
 
     // 4. hijos en flujo (incluye inline content y atomics) en orden del árbol
     for (const child of zAuto) {
-      this.paintChild(child, pctx);
+      this.paintChild(child, pctx, box);
     }
 
     // 5. contenido inline propio (fragmentos de texto y marcadores de lista)
     if (!hiddenContents) this.paintOwnInlineContent(box, pctx);
 
     // 6. positivos por z-index
-    positive.sort((a, b) => a.z - b.z);
+    if (!preserve3D) positive.sort((a, b) => a.z - b.z);
     for (const { box: child } of positive) {
-      this.paintChild(child, pctx);
+      this.paintChild(child, pctx, box);
     }
 
     // scrollbars propios
@@ -933,11 +1416,32 @@ export class PaintEngine {
       a.w = Math.max(0, x2 - a.x);
       a.h = Math.max(0, y2 - a.y);
     };
+    const applyBoxTransform = (box: Box, rect: { x: number; y: number; w: number; h: number }) => {
+      const local = box.transform3D;
+      if (!local) return rect;
+      const origin = this.transformOrigin3D(box);
+      const world = matrix4Multiply(
+        matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+        matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+      );
+      const points = [
+        projectPoint(world, rect.x, rect.y), projectPoint(world, rect.x + rect.w, rect.y),
+        projectPoint(world, rect.x + rect.w, rect.y + rect.h), projectPoint(world, rect.x, rect.y + rect.h),
+      ];
+      if (points.some(point => !point)) return rect;
+      const projected = points as Array<{ x: number; y: number; z: number; w: number }>;
+      const xs = projected.map(point => point.x), ys = projected.map(point => point.y);
+      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    };
     const walk = (box: Box): void => {
       let hx = box.x, hy = box.y, hw = box.width, hh = box.height;
+      const sourceBounds = { x: box.x, y: box.y, w: box.width, h: box.height };
       // propio transform: bbox de las 4 esquinas transformadas
       const t = box.transform;
-      if (t) {
+      if (box.transform3D && matrixHas3DComponent(box.transform3D)) {
+        const transformed = applyBoxTransform(box, { x: box.x, y: box.y, w: box.width, h: box.height });
+        hx = transformed.x; hy = transformed.y; hw = transformed.w; hh = transformed.h;
+      } else if (t) {
         const origin = this.transformOrigin(box);
         const corners = [[0, 0], [box.width, 0], [0, box.height], [box.width, box.height]];
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -955,12 +1459,40 @@ export class PaintEngine {
         const scale = t ? Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) : 1;
         const outset = outlineOutset * scale;
         hx -= outset; hy -= outset; hw += outset * 2; hh += outset * 2;
+        sourceBounds.x -= outset; sourceBounds.y -= outset;
+        sourceBounds.w += outset * 2; sourceBounds.h += outset * 2;
       }
       const imageOutsets = this.borderImageOutsets(box);
       if (imageOutsets.some(value => value > 0)) {
         const scale = t ? Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) : 1;
         const [top, right, bottom, left] = imageOutsets.map(value => value * scale);
         hx -= left; hy -= top; hw += left + right; hh += top + bottom;
+        sourceBounds.x -= left; sourceBounds.y -= top;
+        sourceBounds.w += left + right; sourceBounds.h += top + bottom;
+      }
+      const boxShadowOutset = Math.max(0, ...box.style.boxShadowList.filter(shadow => !shadow.inset).map(shadow =>
+        shadow.blur * 2 + Math.max(Math.abs(shadow.x), Math.abs(shadow.y)) + Math.abs(shadow.spread) + 4));
+      const textShadowOutset = Math.max(0, ...box.style.textShadowList.map(shadow =>
+        Math.max(Math.abs(shadow.x), Math.abs(shadow.y)) + shadow.blur * 3 + 1));
+      const filter = box.style.get('filter') || 'none';
+      const blurOutset = Math.max(0, ...[...filter.matchAll(/blur\(\s*([-+\d.]+)px\s*\)/gi)]
+        .map(match => Math.max(0, Number(match[1]) || 0) * 3));
+      const dropShadowOutset = Math.max(0, ...[...filter.matchAll(/drop-shadow\(([^)]*)\)/gi)].map(match => {
+        const lengths = [...match[1].matchAll(/([-+\d.]+)px/gi)].map(value => Number(value[1]) || 0);
+        return Math.max(Math.abs(lengths[0] ?? 0), Math.abs(lengths[1] ?? 0)) + Math.max(0, lengths[2] ?? 0) * 3;
+      }));
+      const effectOutset = Math.max(boxShadowOutset, textShadowOutset, blurOutset, dropShadowOutset);
+      if (effectOutset > 0) {
+        sourceBounds.x -= effectOutset; sourceBounds.y -= effectOutset;
+        sourceBounds.w += effectOutset * 2; sourceBounds.h += effectOutset * 2;
+        const expanded = applyBoxTransform(box, {
+          x: box.x - effectOutset, y: box.y - effectOutset,
+          w: box.width + effectOutset * 2, h: box.height + effectOutset * 2,
+        });
+        const oldRight = hx + hw, oldBottom = hy + hh;
+        hx = Math.min(hx, expanded.x); hy = Math.min(hy, expanded.y);
+        hw = Math.max(oldRight, expanded.x + expanded.w) - hx;
+        hh = Math.max(oldBottom, expanded.y + expanded.h) - hy;
       }
       const bounds = { x: hx, y: hy, w: hw, h: hh };
       const overflowClip = this.overflowClipGeometry(box);
@@ -975,14 +1507,18 @@ export class PaintEngine {
           hasFixed = true;
           continue;
         }
+        let childBounds = { x: cp.x, y: cp.y, w: cp.w, h: cp.h };
         if (overflowClip) {
-          const x1 = overflowClip.clipX ? Math.max(cp.x, overflowClip.x) : cp.x;
-          const y1 = overflowClip.clipY ? Math.max(cp.y, overflowClip.y) : cp.y;
-          const x2 = overflowClip.clipX ? Math.min(cp.x + cp.w, overflowClip.x + overflowClip.width) : cp.x + cp.w;
-          const y2 = overflowClip.clipY ? Math.min(cp.y + cp.h, overflowClip.y + overflowClip.height) : cp.y + cp.h;
-          if (x2 > x1 && y2 > y1) union(bounds, x1, y1, x2 - x1, y2 - y1);
-        } else {
-          union(bounds, cp.x, cp.y, cp.w, cp.h);
+          const x1 = overflowClip.clipX ? Math.max(childBounds.x, overflowClip.x) : childBounds.x;
+          const y1 = overflowClip.clipY ? Math.max(childBounds.y, overflowClip.y) : childBounds.y;
+          const x2 = overflowClip.clipX ? Math.min(childBounds.x + childBounds.w, overflowClip.x + overflowClip.width) : childBounds.x + childBounds.w;
+          const y2 = overflowClip.clipY ? Math.min(childBounds.y + childBounds.h, overflowClip.y + overflowClip.height) : childBounds.y + childBounds.h;
+          childBounds = x2 > x1 && y2 > y1 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : { x: 0, y: 0, w: 0, h: 0 };
+        }
+        if (childBounds.w > 0 && childBounds.h > 0) {
+          union(sourceBounds, childBounds.x, childBounds.y, childBounds.w, childBounds.h);
+          const transformed = applyBoxTransform(box, childBounds);
+          union(bounds, transformed.x, transformed.y, transformed.w, transformed.h);
         }
         hasFixed = hasFixed || !!(child as any)._subtreeHasFixed;
       }
@@ -992,12 +1528,19 @@ export class PaintEngine {
         const li = box.lineInfos?.[f.lineIndex];
         const top = li ? li.y : f.y - 20;
         const hh = li ? li.height : 30;
-        union(bounds, f.x, top, f.width, hh);
+        union(sourceBounds, f.x, top, f.width, hh);
+        const transformed = applyBoxTransform(box, { x: f.x, y: top, w: f.width, h: hh });
+        union(bounds, transformed.x, transformed.y, transformed.w, transformed.h);
       }
       (box as any)._paintBounds = bounds;
+      (box as any)._paintSourceBounds = sourceBounds;
       (box as any)._subtreeHasFixed = hasFixed;
     };
     walk(root);
+    // Root fixed/absolute boxes with no containing block paint from a
+    // separate list. Measure them too so projective raster crops include
+    // their visual overflow (shadows, outlines, and out-of-flow children).
+    for (const detached of (root as any)._rootAbsoluteBoxes ?? []) walk(detached);
   }
 
   private overflowClipGeometry(box: Box): {
@@ -1087,7 +1630,7 @@ export class PaintEngine {
     return geometry;
   }
 
-  private paintChild(child: Box, pctx: PaintCtx) {
+  private paintChild(child: Box, pctx: PaintCtx, parent: Box) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
     if (this.isInsideContentVisibilityHidden(child.element)) return;
@@ -1096,6 +1639,7 @@ export class PaintEngine {
     // transforms/fragments). Los fixed se miden en coords de viewport; un
     // subárbol con fixed pegado no se recorta nunca (escapa del scroll).
     {
+      const perspective3D = parent.style.get('perspective') !== 'none' && !!child.transform3D && matrixHas3DComponent(child.transform3D);
       const isFixed = child.positioned === 'fixed';
       const pb = (child as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
       let vx = isFixed ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
@@ -1103,8 +1647,8 @@ export class PaintEngine {
       const vw = isFixed ? child.width : (pb ? pb.w : child.width);
       const vh = isFixed ? child.height : (pb ? pb.h : child.height);
       const M = 160;
-      if (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
-          vx + vw < -M || vy + vh < -M) {
+      if (!perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
+          vx + vw < -M || vy + vh < -M)) {
         if (!(child as any)._subtreeHasFixed) return;
       }
     }
@@ -1115,7 +1659,7 @@ export class PaintEngine {
       // cancelar el scroll (coordenadas de viewport)
       ctx.translate(-pctx.scrollX, -pctx.scrollY);
     }
-    this.paintStackingContext(child, pctx, false);
+    this.paintStackingContext(child, pctx, false, false, false, false, this.perspectiveForBox(parent));
     ctx.restore();
   }
 
@@ -1133,28 +1677,8 @@ export class PaintEngine {
   }
 
   private transformOrigin(box: Box): { x: number; y: number } {
-    const raw = box.style.get('transform-origin');
-    let ox = box.width / 2, oy = box.height / 2;
-    if (raw && raw !== '50% 50%') {
-      const parts = raw.split(/\s+/);
-      const px = (v: string, size: number) => {
-        if (v.endsWith('%')) return size * parseFloat(v) / 100;
-        return parseFloat(v) || 0;
-      };
-      if (parts[0]) {
-        if (parts[0] === 'left') ox = 0;
-        else if (parts[0] === 'right') ox = box.width;
-        else if (parts[0] === 'center') ox = box.width / 2;
-        else ox = px(parts[0], box.width);
-      }
-      if (parts[1]) {
-        if (parts[1] === 'top') oy = 0;
-        else if (parts[1] === 'bottom') oy = box.height;
-        else if (parts[1] === 'center') oy = box.height / 2;
-        else oy = px(parts[1], box.height);
-      }
-    }
-    return { x: ox, y: oy };
+    const origin = this.transformOrigin3D(box);
+    return { x: origin.x, y: origin.y };
   }
 
   /** Aplica la lista de backdrop-filter al contenido ya pintado bajo la caja. */
@@ -1292,20 +1816,33 @@ export class PaintEngine {
         const padX = x - ox;
         const padY = y - oy;
         for (const sh of shadows) {
-          octx.save();
-          octx.shadowColor = colorToCss(sh.color);
-          octx.shadowBlur = sh.blur;
-          octx.shadowOffsetX = sh.x;
-          octx.shadowOffsetY = sh.y;
-          octx.fillStyle = '#000';
-          octx.beginPath();
+          this.shadowScratch ??= document.createElement('canvas');
+          const scratch = this.shadowScratch;
+          if (scratch.width !== owPx) scratch.width = owPx;
+          if (scratch.height !== ohPx) scratch.height = ohPx;
+          const scratchCtx = scratch.getContext('2d');
+          if (!scratchCtx) continue;
+          scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
+          scratchCtx.globalAlpha = 1;
+          scratchCtx.globalCompositeOperation = 'source-over';
+          scratchCtx.filter = 'none';
+          scratchCtx.clearRect(0, 0, owPx, ohPx);
+          scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          scratchCtx.fillStyle = colorToCss(sh.color);
+          scratchCtx.beginPath();
           const outerRadii = offsetCornerRadii(box.borderRadius, sh.spread);
-          roundedRectElliptical(octx, padX - sh.spread, padY - sh.spread,
+          roundedRectElliptical(scratchCtx, padX + sh.x - sh.spread, padY + sh.y - sh.spread,
             Math.max(0, w + sh.spread * 2), Math.max(0, h + sh.spread * 2),
             outerRadii);
-          octx.fill();
+          scratchCtx.fill();
+          octx.save();
+          octx.filter = sh.blur > 0 ? `blur(${sh.blur}px)` : 'none';
+          octx.drawImage(scratch, 0, 0, ow, oh);
           octx.restore();
-          // recortar el interior (la sombra solo queda fuera del box)
+        }
+        // box-shadow sits below the border box, so remove any blurred pixels
+        // that landed inside the original shape after composing all shadows.
+        if (shadows.length) {
           octx.save();
           octx.globalCompositeOperation = 'destination-out';
           octx.fillStyle = '#000';

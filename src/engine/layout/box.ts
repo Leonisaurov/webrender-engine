@@ -1,7 +1,7 @@
 // Estructura de cajas del layout — resultado del cálculo de geometría.
 
 import { Element, Text } from '../dom/nodes';
-import { Matrix2D, Color } from '../css/values';
+import { Matrix2D, Matrix4, Color, IDENTITY4 } from '../css/values';
 import { ComputedStyle } from '../css/cascade';
 
 export interface BorderEdge { width: number; style: string; color: Color }
@@ -112,6 +112,7 @@ export class Box {
   zIndex: number | 'auto' = 'auto';
   stackingCtx = false;
   transform: Matrix2D | null = null;
+  transform3D: Matrix4 | null = null;
   opacity = 1;
   display = 'block';
   isOutOfFlow = false;     // absolute/fixed
@@ -144,9 +145,17 @@ export class Box {
 
   /** Resolve percentage translations after the border-box size is known. */
   resolveTransform() {
+    const matrix3D = this.style.transformMatrix4ForSize(this.width, this.height);
+    this.transform3D = matrix3D.some((value, index) => value !== IDENTITY4[index])
+      ? matrix3D : null;
     const matrix = this.style.transformMatrixForSize(this.width, this.height);
-    this.transform = matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1 || matrix.e !== 0 || matrix.f !== 0
-      ? matrix
+    const w = matrix3D[15];
+    const affine3D = matrix3D[3] === 0 && matrix3D[7] === 0 && matrix3D[11] === 0 && w !== 0
+      ? { a: matrix3D[0] / w, b: matrix3D[1] / w, c: matrix3D[4] / w, d: matrix3D[5] / w,
+          e: matrix3D[12] / w, f: matrix3D[13] / w }
+      : matrix;
+    this.transform = affine3D.a !== 1 || affine3D.b !== 0 || affine3D.c !== 0 || affine3D.d !== 1 || affine3D.e !== 0 || affine3D.f !== 0
+      ? affine3D
       : null;
   }
 

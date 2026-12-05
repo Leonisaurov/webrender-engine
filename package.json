@@ -33,6 +33,7 @@
     "test:grid-complex": "node tests/css-grid-complex.mjs",
     "test:scope-complex": "node tests/css-scope-complex.mjs",
     "test:css-individual-transforms": "node tests/css-individual-transforms.mjs",
+    "test:css-3d-transforms": "node tests/css-3d-transforms.mjs",
     "test:css-containment": "node tests/css-containment.mjs",
     "test:css-border-image": "node tests/css-border-image.mjs",
     "test:css-nesting": "node tests/css-nesting.mjs",

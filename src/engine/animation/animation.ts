@@ -3,7 +3,9 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { parseColor, Color, parseTransform, Matrix2D, interpolateMatrix, mixColors, parseLengthValue, resolveLength, ResolveContext, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { parseColor, Color, IDENTITY4, Matrix2D, Matrix4, interpolateMatrix, interpolateMatrix4,
+  mixColors, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, ResolveContext,
+  splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 
 export interface EasingFn { (t: number): number }
 
@@ -460,6 +462,30 @@ export class AnimationEngine {
     }
     // transform
     if (prop === 'transform') {
+      if (/\b(?:matrix3d|translate3d|translatez|scale3d|scalez|rotate3d|rotatex|rotatey|perspective)\s*\(/i.test(from + ' ' + to)) {
+        const box = (el as any)._primaryBox;
+        const width = box?.width ?? 0, height = box?.height ?? 0;
+        const style = el._computedStyle;
+        const viewport = engine.viewport ?? { width: 1280, height: 800 };
+        const context: ResolveContext = {
+          fontSize: style?.fontSizePx ?? 16,
+          rootFontSize: engine.rootFontSize ?? 16,
+          viewportW: viewport.width, viewportH: viewport.height,
+          containerW: width, containerH: height,
+          queryContainerW: style?.queryContainerSizes?.width,
+          queryContainerH: style?.queryContainerSizes?.height,
+          queryContainerI: style?.queryContainerSizes?.inline,
+          queryContainerB: style?.queryContainerSizes?.block,
+        };
+        const resolveTransformLength = (raw: string, axis: 'x' | 'y' | 'z') => {
+          const node = parseLengthValue(raw);
+          return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+            ? resolveLength(node, context, axis === 'y' ? 'y' : 'x') : null;
+        };
+        const m1 = parseTransformMatrix4(from, width, height, resolveTransformLength) ?? [...IDENTITY4] as Matrix4;
+        const m2 = parseTransformMatrix4(to, width, height, resolveTransformLength) ?? [...IDENTITY4] as Matrix4;
+        return `matrix3d(${interpolateMatrix4(m1, m2, t).map(round).join(', ')})`;
+      }
       const resolveTransformLength = (raw: string) => {
         const node = parseLengthValue(raw);
         return node?.type === 'length' ? this.resolveLen(node, el, 'transform') : null;

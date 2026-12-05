@@ -4,6 +4,7 @@
 
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 
 export class EngineEvent {
   type: string;
@@ -198,6 +199,104 @@ interface HitCtx {
   scrollStack: Array<{ x: number; y: number }>;
 }
 
+function transformOrigin(box: any): { x: number; y: number; z: number } {
+  const parts = splitWhitespaceTopLevel(box.style?.get('transform-origin') || '50% 50%');
+  let x = parts[0] ?? '50%', y = parts[1] ?? '50%', z = parts[2] ?? '0px';
+  if (parts.length === 1) {
+    if (/^(top|bottom)$/i.test(x)) { y = x; x = '50%'; }
+    else y = '50%';
+  } else if (/^(top|bottom)$/i.test(x) && /^(left|right)$/i.test(y)) [x, y] = [y, x];
+  const resolve = (raw: string, axis: 'x' | 'y' | 'z', size: number): number => {
+    const keyword = raw.toLowerCase();
+    if (keyword === 'center') return size / 2;
+    if (keyword === 'left' || keyword === 'top') return 0;
+    if (keyword === 'right' || keyword === 'bottom') return size;
+    if (raw.endsWith('%') && axis !== 'z') return (Number.parseFloat(raw) || 0) * size / 100;
+    const node = parseLengthValue(raw);
+    return node ? resolveLength(node, {
+      fontSize: box.style.fontSizePx,
+      rootFontSize: box.style.rootFontSizeRef ?? 16,
+      viewportW: box.style.viewportRef?.width ?? 1280,
+      viewportH: box.style.viewportRef?.height ?? 800,
+      queryContainerW: box.style.queryContainerSizes?.width,
+      queryContainerH: box.style.queryContainerSizes?.height,
+      queryContainerI: box.style.queryContainerSizes?.inline,
+      queryContainerB: box.style.queryContainerSizes?.block,
+      containerW: box.width, containerH: box.height,
+    }, axis === 'y' ? 'y' : 'x') ?? 0 : 0;
+  };
+  return { x: resolve(x, 'x', box.width), y: resolve(y, 'y', box.height), z: resolve(z, 'z', 0) };
+}
+
+function perspectiveForBox(box: any): Matrix4 | null {
+  const raw = box.style?.get('perspective')?.trim();
+  if (!raw || raw === 'none') return null;
+  const length = parseLengthValue(raw);
+  if (!length || length.type === 'keyword' || length.type === 'percent') return null;
+  const context = {
+    fontSize: box.style.fontSizePx,
+    rootFontSize: box.style.rootFontSizeRef ?? 16,
+    viewportW: box.style.viewportRef?.width ?? 1280,
+    viewportH: box.style.viewportRef?.height ?? 800,
+    queryContainerW: box.style.queryContainerSizes?.width,
+    queryContainerH: box.style.queryContainerSizes?.height,
+    queryContainerI: box.style.queryContainerSizes?.inline,
+    queryContainerB: box.style.queryContainerSizes?.block,
+    containerW: box.width, containerH: box.height,
+  };
+  const distance = resolveLength(length, context);
+  if (distance === null || distance <= 0) return null;
+  const parts = splitWhitespaceTopLevel(box.style.get('perspective-origin') || '50% 50%');
+  let x = parts[0] ?? '50%', y = parts[1] ?? '50%';
+  if (/^(top|bottom)$/i.test(x) && /^(left|right)$/i.test(y)) [x, y] = [y, x];
+  const position = (value: string, size: number, axis: 'x' | 'y') => {
+    const keyword = value.toLowerCase();
+    if (keyword === 'center') return size / 2;
+    if (keyword === 'left' || keyword === 'top') return 0;
+    if (keyword === 'right' || keyword === 'bottom') return size;
+    if (value.endsWith('%')) return (Number.parseFloat(value) || 0) * size / 100;
+    const node = parseLengthValue(value);
+    return node ? resolveLength(node, context, axis) ?? size / 2 : size / 2;
+  };
+  const matrix: Matrix4 = [...IDENTITY4];
+  matrix[11] = -1 / distance;
+  const ox = box.x + position(x, box.width, 'x'), oy = box.y + position(y, box.height, 'y');
+  return matrix4Multiply(matrix4Translation(ox, oy, 0), matrix4Multiply(matrix, matrix4Translation(-ox, -oy, 0)));
+}
+
+function boxTransformMatrix(box: any, parentPerspective: Matrix4 | null): Matrix4 | null {
+  const local = box.transform3D as Matrix4 | null;
+  if (!local) return null;
+  const origin = transformOrigin(box);
+  const around = matrix4Multiply(
+    matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+    matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+  );
+  return parentPerspective ? matrix4Multiply(parentPerspective, around) : around;
+}
+
+function inverseProjectedPoint(matrix: Matrix4, x: number, y: number): { x: number; y: number } | null {
+  const a = matrix[0], b = matrix[4], c = matrix[12];
+  const d = matrix[1], e = matrix[5], f = matrix[13];
+  const g = matrix[3], h = matrix[7], i = matrix[15];
+  const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+  const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+  const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+  const determinant = a * A + b * D + c * G;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+  const nx = (A * x + B * y + C) / determinant;
+  const ny = (D * x + E * y + F) / determinant;
+  const nw = (G * x + H * y + I) / determinant;
+  if (!Number.isFinite(nx + ny + nw) || Math.abs(nw) < 1e-10) return null;
+  return { x: nx / nw, y: ny / nw };
+}
+
+function projectedDepth(matrix: Matrix4, x: number, y: number): number {
+  const w = matrix[3] * x + matrix[7] * y + matrix[15];
+  if (!Number.isFinite(w) || Math.abs(w) < 1e-10) return 0;
+  return (matrix[2] * x + matrix[6] * y + matrix[10] * 0 + matrix[14]) / w;
+}
+
 /**
  * Busca el elemento en un punto. Recibe coordenadas de documento
  * (docX/docY = clientX + rootScroll) y de viewport (clientX/clientY).
@@ -224,7 +323,10 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
   return hitWalk(root, docX, docY, clientX, clientY, ctx);
 }
 
-function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx, fixedContext = false): HitResult | null {
+function hitWalk(
+  box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx,
+  fixedContext = false, ancestorTransforms: Matrix4[] = [], parentPerspective: Matrix4 | null = null,
+): HitResult | null {
   // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
   // con visibility visible SÍ, pero este motor no los separa aún)
   if (box.style && box.style.get('visibility') === 'hidden') return null;
@@ -251,6 +353,50 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
     px = docX + offX; py = docY + offY;
   }
 
+  // Undo ancestor transforms from outermost to innermost so hit testing uses
+  // the same untransformed coordinate plane as the layout boxes.
+  for (const matrix of ancestorTransforms) {
+    const point = inverseProjectedPoint(matrix, px, py);
+    if (!point) return null;
+    px = point.x; py = point.y;
+  }
+  const ownTransform = boxTransformMatrix(box, parentPerspective);
+  if (ownTransform) {
+    const point = inverseProjectedPoint(ownTransform, px, py);
+    if (!point) return null;
+    if (box.style?.get('backface-visibility') === 'hidden') {
+      const origin = transformOrigin(box);
+      const projected = [
+        [box.x, box.y], [box.x + box.width, box.y],
+        [box.x + box.width, box.y + box.height], [box.x, box.y + box.height],
+      ].map(([x, y]) => {
+        const ax = x - box.x - origin.x, ay = y - box.y - origin.y;
+        const { x: ox, y: oy, z: oz } = origin;
+        const px0 = box.x + ox + ax, py0 = box.y + oy + ay;
+        return { x: px0, y: py0 };
+      });
+      const screen = projected.map(({ x, y }) => {
+        const p = ownTransform;
+        const w = p[3] * x + p[7] * y + p[15];
+        return Math.abs(w) < 1e-8 ? null : {
+          x: (p[0] * x + p[4] * y + p[12]) / w,
+          y: (p[1] * x + p[5] * y + p[13]) / w,
+        };
+      });
+      if (screen.every(Boolean)) {
+        let area = 0;
+        for (let i = 0; i < screen.length; i++) {
+          const a = screen[i]!, b = screen[(i + 1) % screen.length]!;
+          area += a.x * b.y - b.x * a.y;
+        }
+        if (area < -1e-7) return null;
+      }
+    }
+    px = point.x; py = point.y;
+  }
+  const childTransforms = ownTransform ? [...ancestorTransforms, ownTransform] : ancestorTransforms;
+  const childPerspective = perspectiveForBox(box);
+
   const clipPath = box.style?.get('clip-path');
   if (clipPath && clipPath !== 'none') {
     const svgClipHit = clipPath.trim().toLowerCase().startsWith('url(')
@@ -274,13 +420,19 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   const insidePaintClip = !paintContained ||
     px >= paddingBox.left && px <= paddingBox.right && py >= paddingBox.top && py <= paddingBox.bottom;
   const children: any[] = hiddenContents || !insidePaintClip ? [] : box.children ?? [];
+  const preserve3D = box.style?.get('transform-style') === 'preserve-3d';
+  const depth = (child: any) => {
+    const matrix = boxTransformMatrix(child, perspectiveForBox(box));
+    return matrix ? projectedDepth(matrix, child.x + child.width / 2, child.y + child.height / 2) : 0;
+  };
   const positives = children.filter(c => c.zIndex !== 'auto' && typeof c.zIndex === 'number' && c.zIndex > 0)
-    .sort((a, b) => b.zIndex - a.zIndex);
+    .sort((a, b) => b.zIndex - a.zIndex || (preserve3D ? depth(b) - depth(a) : 0));
   const negatives = children.filter(c => c.zIndex !== 'auto' && typeof c.zIndex === 'number' && c.zIndex < 0)
-    .sort((a, b) => a.zIndex - b.zIndex);
+    .sort((a, b) => a.zIndex - b.zIndex || (preserve3D ? depth(b) - depth(a) : 0));
   const posSet = new Set(positives);
   const negSet = new Set(negatives);
   const flow = children.filter(c => !posSet.has(c) && !negSet.has(c));
+  if (preserve3D) flow.sort((a, b) => depth(b) - depth(a));
 
   const enterScroll = (b: any) => {
     if (b.scroll) ctx.scrollStack.push({ x: -b.scroll.x, y: -b.scroll.y });
@@ -304,15 +456,15 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   // 1) positivos por z (encima)
   for (const child of positives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
     exitScroll();
     if (r) return r;
   }
   // 2) atomics inline (se pintan encima del texto del contenedor)
-  const atomics = flow.filter(c => c.isAtomicInline).reverse();
+  const atomics = preserve3D ? flow.filter(c => c.isAtomicInline) : flow.filter(c => c.isAtomicInline).reverse();
   for (const child of atomics) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
     exitScroll();
     if (r) return r;
   }
@@ -326,17 +478,17 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
     }
   }
   // 4) resto del flujo en orden inverso
-  const rest = flow.filter(c => !c.isAtomicInline).reverse();
+  const rest = preserve3D ? flow.filter(c => !c.isAtomicInline) : flow.filter(c => !c.isAtomicInline).reverse();
   for (const child of rest) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
     exitScroll();
     if (r) return r;
   }
   // 5) negativos
   for (const child of negatives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
     exitScroll();
     if (r) return r;
   }

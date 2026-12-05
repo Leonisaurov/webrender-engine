@@ -13,7 +13,8 @@ import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, Color, parseTransform, parseTransformProperties, Matrix2D, parseGradient, GradientImage, IDENTITY,
+  parseColor, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
@@ -97,6 +98,8 @@ export const INITIAL_VALUES: Record<string, string> = {
   'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
+  'perspective': 'none', 'perspective-origin': '50% 50%',
+  'transform-style': 'flat', 'backface-visibility': 'visible',
   'translate': 'none', 'rotate': 'none', 'scale': 'none',
   'overflow-x': 'visible', 'overflow-y': 'visible',
   'scroll-behavior': 'auto',
@@ -1061,6 +1064,7 @@ export class ComputedStyle {
     if (this.opacity < 1) return true;
     if (this.get('transform') !== 'none' && this.get('transform') !== '') return true;
     if (this.get('translate') !== 'none' || this.get('rotate') !== 'none' || this.get('scale') !== 'none') return true;
+    if (this.get('perspective') !== 'none' || this.get('transform-style') === 'preserve-3d') return true;
     if (this.get('filter') !== 'none' && this.get('filter') !== '') return true;
     if (this.get('isolation') === 'isolate') return true;
     if (this.get('mix-blend-mode') !== 'normal') return true;
@@ -1101,7 +1105,24 @@ export class ComputedStyle {
       (raw, axis) => {
         const node = parseLengthValue(raw);
         return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
-          ? resolveLength(node, context, axis)
+          ? resolveLength(node, context, axis === 'y' ? 'y' : 'x')
+          : null;
+      },
+    );
+  }
+  transformMatrix4ForSize(width: number, height: number): Matrix4 {
+    const context: ResolveContext = {
+      fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+      viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+      ...queryContainerResolveContext(this.queryContainerSizes),
+      containerW: width, containerH: height,
+    };
+    return parseTransformProperties4D(
+      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), width, height,
+      (raw, axis) => {
+        const node = parseLengthValue(raw);
+        return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+          ? resolveLength(node, context, axis === 'y' ? 'y' : 'x')
           : null;
       },
     );

@@ -3,7 +3,7 @@ import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, 
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
-import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -783,7 +783,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'rotate': {
       if (value === 'none') return true;
       const parts = splitWhitespaceTopLevel(value);
-      const angle = (raw: string) => /^(?:0|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:deg|grad|rad|turn))$/i.test(raw);
+      const angle = (raw: string) => parseTransformMatrix4(`rotate(${raw})`) !== null;
       if (parts.length === 1) return angle(parts[0]);
       if (parts.length === 2 && /^(x|y|z)$/.test(parts[0])) return angle(parts[1]);
       if (parts.length === 4) {
@@ -816,7 +816,27 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'filter':
       return acceptsFilter(value);
     case 'transform':
-      return value === 'none' || (!/\b(?:matrix3d|translate3d|translatez|scale3d|scalez|rotate3d|rotatex|rotatey|rotatez|perspective)\s*\(/.test(value) && parseTransform(value) !== null);
+      return value === 'none' || parseTransformMatrix4(value) !== null;
+    case 'perspective': {
+      if (value === 'none') return true;
+      const length = parseLengthValue(value);
+      if (!length || length.type === 'percent' || length.type === 'number' || length.type === 'keyword' || /%/.test(value)) return false;
+      if (length.type === 'calc' && parseTransformMatrix4(`translateZ(${value})`) === null) return false;
+      const resolved = resolveLength(length, { fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800 });
+      return resolved !== null && resolved >= 0;
+    }
+    case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
+    case 'backface-visibility': return /^(visible|hidden)$/.test(value);
+    case 'transform-origin': case 'perspective-origin': {
+      const parts = splitWhitespaceTopLevel(value);
+      if (parts.length < 1 || parts.length > 3) return false;
+      const keywords = /^(left|center|right|top|bottom)$/;
+      const isPosition = (part: string) => keywords.test(part) || /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)%$/.test(part) ||
+        !!parseLengthValue(part) && !['auto', 'none'].includes(part.toLowerCase());
+      if (!parts.every(isPosition)) return false;
+      if (parts.length === 3 && /%$/.test(parts[2])) return false;
+      return true;
+    }
     case 'color':
     case 'background-color':
     case 'border-top-color': case 'border-right-color':
