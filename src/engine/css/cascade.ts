@@ -72,6 +72,8 @@ export const INITIAL_VALUES: Record<string, string> = {
   'border-end-start-radius': '0px', 'border-end-end-radius': '0px',
   'border-top-left-radius': '0px', 'border-top-right-radius': '0px',
   'border-bottom-right-radius': '0px', 'border-bottom-left-radius': '0px',
+  'border-image-source': 'none', 'border-image-slice': '100%', 'border-image-width': '1',
+  'border-image-outset': '0', 'border-image-repeat': 'stretch',
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
@@ -270,6 +272,32 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
         const value = horizontal[i] === vertical[i] ? horizontal[i] : `${horizontal[i]} ${vertical[i]}`;
         out.push([`border-${c}-radius`, value]);
       });
+      break;
+    }
+    case 'border-image': {
+      let source = 'none', slice = '100%', width = '1', outset = '0', repeat = 'stretch';
+      const sections = splitTopLevel(s, '/');
+      const modes = new Set(['stretch', 'repeat', 'round', 'space']);
+      const isImageSource = (token: string) => /^(?:none|url\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
+      const collectFirst = splitCssWhitespaceTopLevel(sections[0] ?? '');
+      const firstRepeat: string[] = [];
+      const firstSlice: string[] = [];
+      for (const token of collectFirst) {
+        if (isImageSource(token)) source = token;
+        else if (modes.has(token.toLowerCase())) firstRepeat.push(token);
+        else firstSlice.push(token);
+      }
+      if (firstSlice.length) slice = firstSlice.join(' ');
+      const widthTokens = splitCssWhitespaceTopLevel(sections[1] ?? '').filter(token => !modes.has(token.toLowerCase()));
+      const outsetTokens = splitCssWhitespaceTopLevel(sections[2] ?? '').filter(token => !modes.has(token.toLowerCase()));
+      if (widthTokens.length) width = widthTokens.join(' ');
+      if (outsetTokens.length) outset = outsetTokens.join(' ');
+      const repeatTokens = [...firstRepeat,
+        ...splitCssWhitespaceTopLevel(sections[1] ?? '').filter(token => modes.has(token.toLowerCase())),
+        ...splitCssWhitespaceTopLevel(sections[2] ?? '').filter(token => modes.has(token.toLowerCase()))];
+      if (repeatTokens.length) repeat = repeatTokens.join(' ');
+      out.push(['border-image-source', source], ['border-image-slice', slice], ['border-image-width', width],
+        ['border-image-outset', outset], ['border-image-repeat', repeat]);
       break;
     }
     case 'overflow': {
@@ -811,6 +839,7 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     'border-inline-style': ['border-inline-start-style', 'border-inline-end-style'],
     'border-inline-color': ['border-inline-start-color', 'border-inline-end-color'],
     'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
+    'border-image': ['border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat'],
     overflow: ['overflow-x', 'overflow-y'],
     'overscroll-behavior': ['overscroll-behavior-x', 'overscroll-behavior-y'],
     'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
@@ -2351,7 +2380,7 @@ export function isShorthand(prop: string): boolean {
 export const SHORTHANDS = new Set([
   'all', 'margin', 'padding', 'inset', 'border', 'border-width', 'border-style', 'border-color',
   'border-top', 'border-right', 'border-bottom', 'border-left',
-  'border-radius', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
+  'border-radius', 'border-image', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
   'columns', 'column-rule',
   'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template', 'grid',

@@ -23,6 +23,11 @@ function cssImageUrl(value: string): string | null {
   return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
 }
 
+function expandFourSides<T>(values: T[], fallback: T): [T, T, T, T] {
+  const [a = fallback, b = a, c = a, d = b] = values;
+  return [a, b, c, d];
+}
+
 function applyLuminanceToMask(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
   try {
     const pixels = ctx.getImageData(0, 0, width, height);
@@ -920,6 +925,12 @@ export class PaintEngine {
         const outset = outlineOutset * scale;
         hx -= outset; hy -= outset; hw += outset * 2; hh += outset * 2;
       }
+      const imageOutsets = this.borderImageOutsets(box);
+      if (imageOutsets.some(value => value > 0)) {
+        const scale = t ? Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) : 1;
+        const [top, right, bottom, left] = imageOutsets.map(value => value * scale);
+        hx -= left; hy -= top; hw += left + right; hh += top + bottom;
+      }
       const bounds = { x: hx, y: hy, w: hw, h: hh };
       const overflowClip = this.overflowClipGeometry(box);
       let hasFixed = box.positioned === 'fixed';
@@ -1507,8 +1518,8 @@ export class PaintEngine {
 
     this.paintInsetShadows(box, pctx, boxShadowList);
 
-    // borde
-    this.paintBorders(box, pctx);
+    // `border-image` reemplaza al borde normal una vez que la imagen está lista.
+    if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx);
   }
 
   private paintColumnRules(box: Box, pctx: PaintCtx) {
@@ -1955,6 +1966,165 @@ export class PaintEngine {
       g.addColorStop(stop.pos, colorToCss(stop.color));
     }
     return g;
+  }
+
+  private borderImageLength(
+    raw: string, axis: 'x' | 'y', basis: number, borderWidth: number, box: Box,
+  ): number {
+    const value = raw.trim().toLowerCase();
+    const number = value.match(/^[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i);
+    if (number) return Math.max(0, Number(value) * borderWidth);
+    const node = parseLengthValue(value);
+    if (!node) return 0;
+    if (node.type === 'percent') return Math.max(0, basis * node.num / 100);
+    const style = box.style;
+    const length = resolveLength(node, {
+      fontSize: style.fontSizePx, rootFontSize: style.rootFontSizeRef ?? 16,
+      viewportW: style.viewportRef?.width ?? 1280, viewportH: style.viewportRef?.height ?? 800,
+      containerW: axis === 'x' ? basis : box.width,
+      containerH: axis === 'y' ? basis : box.height,
+      queryContainerW: style.queryContainerSizes?.width,
+      queryContainerH: style.queryContainerSizes?.height,
+      queryContainerI: style.queryContainerSizes?.inline,
+      queryContainerB: style.queryContainerSizes?.block,
+    }, axis);
+    return Math.max(0, length ?? 0);
+  }
+
+  private borderImageOutsets(box: Box): [number, number, number, number] {
+    if ((window as any).__noBorders || !cssImageUrl(box.style.get('border-image-source') || 'none')) return [0, 0, 0, 0];
+    const values = splitWhitespaceTopLevel(box.style.get('border-image-outset') || '0');
+    const sides = expandFourSides(values, '0');
+    return sides.map((value, index) => this.borderImageLength(
+      value, index % 2 === 1 ? 'x' : 'y', index % 2 === 1 ? box.width : box.height,
+      box.borders[index].width, box,
+    )) as [number, number, number, number];
+  }
+
+  private paintBorderImage(box: Box, pctx: PaintCtx): boolean {
+    if ((window as any).__noBorders) return false;
+    const source = box.style.get('border-image-source') || 'none';
+    const url = cssImageUrl(source);
+    if (!url) return false;
+    const image = this.imageResolver(url);
+    if (!image?.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) return false;
+
+    const ctx = pctx.ctx;
+    const imageWidth = image.naturalWidth, imageHeight = image.naturalHeight;
+    const sliceTokens = splitWhitespaceTopLevel(box.style.get('border-image-slice') || '100%');
+    const fill = sliceTokens.some(token => token.toLowerCase() === 'fill');
+    const rawSlices = expandFourSides(sliceTokens.filter(token => token !== 'fill'), '100%');
+    const slices = rawSlices.map((value, index) => {
+      const percent = value.match(/^([+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)%$/i);
+      const dimension = index % 2 === 1 ? imageWidth : imageHeight;
+      return percent ? dimension * Number(percent[1]) / 100 : Math.max(0, Number(value) || 0);
+    }) as [number, number, number, number];
+    const clampPair = (a: number, b: number, max: number): [number, number] => {
+      const sum = a + b;
+      return sum > max && sum > 0 ? [a * max / sum, b * max / sum] : [a, b];
+    };
+    const [sliceTop, sliceBottom] = clampPair(slices[0], slices[2], imageHeight);
+    const [sliceRight, sliceLeft] = clampPair(slices[1], slices[3], imageWidth);
+    const usedSlices = [sliceTop, sliceRight, sliceBottom, sliceLeft];
+    const [outsetTop, outsetRight, outsetBottom, outsetLeft] = this.borderImageOutsets(box);
+    const borderImageAreaWidth = box.width + outsetLeft + outsetRight;
+    const borderImageAreaHeight = box.height + outsetTop + outsetBottom;
+
+    const widthTokens = splitWhitespaceTopLevel(box.style.get('border-image-width') || '1');
+    const rawWidths = expandFourSides(widthTokens, '1');
+    const resolvedWidths = rawWidths.map((value, index) => value.toLowerCase() === 'auto'
+      ? usedSlices[index]
+      : this.borderImageLength(value, index % 2 === 1 ? 'x' : 'y',
+        index % 2 === 1 ? borderImageAreaWidth : borderImageAreaHeight, box.borders[index].width, box)) as [number, number, number, number];
+    const [widthTop, widthBottom] = clampPair(resolvedWidths[0], resolvedWidths[2], borderImageAreaHeight);
+    const [widthRight, widthLeft] = clampPair(resolvedWidths[1], resolvedWidths[3], borderImageAreaWidth);
+    const outerX = box.x - outsetLeft, outerY = box.y - outsetTop;
+    const outerW = borderImageAreaWidth, outerH = borderImageAreaHeight;
+    const innerX1 = outerX + widthLeft, innerX2 = outerX + outerW - widthRight;
+    const innerY1 = outerY + widthTop, innerY2 = outerY + outerH - widthBottom;
+    if (!(outerW > 0 && outerH > 0 && innerX2 >= innerX1 && innerY2 >= innerY1)) return false;
+
+    const sx = [0, sliceLeft, imageWidth - sliceRight, imageWidth];
+    const sy = [0, sliceTop, imageHeight - sliceBottom, imageHeight];
+    const dx = [outerX, innerX1, innerX2, outerX + outerW];
+    const dy = [outerY, innerY1, innerY2, outerY + outerH];
+    const repeatTokens = splitWhitespaceTopLevel(box.style.get('border-image-repeat') || 'stretch').map(token => token.toLowerCase());
+    const repeatX = repeatTokens[0] || 'stretch', repeatY = repeatTokens[1] || repeatX;
+    const imageRendering = box.style.get('image-rendering');
+
+    ctx.save();
+    if (imageRendering === 'pixelated' || imageRendering === 'crisp-edges') ctx.imageSmoothingEnabled = false;
+    const draw = (sx0: number, sy0: number, sw: number, sh: number, dx0: number, dy0: number, dw: number, dh: number) => {
+      if (sw > 0 && sh > 0 && dw > 0 && dh > 0) ctx.drawImage(image, sx0, sy0, sw, sh, dx0, dy0, dw, dh);
+    };
+    const drawTiledEdge = (
+      sx0: number, sy0: number, sw: number, sh: number,
+      x: number, y: number, w: number, h: number, mode: string, horizontal: boolean,
+    ) => {
+      if (!(sw > 0 && sh > 0 && w > 0 && h > 0)) return;
+      if (mode === 'stretch') { draw(sx0, sy0, sw, sh, x, y, w, h); return; }
+      const crossScale = horizontal ? h / sh : w / sw;
+      let tileW = horizontal ? sw * crossScale : w;
+      let tileH = horizontal ? h : sh * crossScale;
+      const extent = horizontal ? w : h;
+      let tileExtent = horizontal ? tileW : tileH;
+      if (!(tileExtent > 0 && Number.isFinite(tileExtent))) return;
+      let count = mode === 'space'
+        ? Math.max(1, Math.floor(extent / tileExtent))
+        : Math.max(1, Math.ceil(extent / tileExtent));
+      if (mode === 'round') {
+        count = Math.max(1, Math.round(extent / tileExtent));
+        tileExtent = extent / count;
+        if (horizontal) tileW = tileExtent; else tileH = tileExtent;
+      }
+      const gap = mode === 'space' && count > 1 ? Math.max(0, (extent - count * tileExtent) / (count + 1)) : 0;
+      const first = mode === 'space'
+        ? count === 1 ? (extent - tileExtent) / 2 : gap
+        : mode === 'repeat' ? (extent - count * tileExtent) / 2 : 0;
+      // Only visit tiles that can reach the canvas. This keeps large repeat
+      // runs exact without issuing thousands of offscreen draw calls.
+      let firstVisible = 0, lastVisible = count - 1;
+      const transform = ctx.getTransform?.();
+      const determinant = transform ? transform.a * transform.d - transform.b * transform.c : 0;
+      if (transform && Math.abs(determinant) > 1e-12) {
+        const inversePoint = (px: number, py: number): [number, number] => {
+          const tx = px - transform.e, ty = py - transform.f;
+          return [(transform.d * tx - transform.c * ty) / determinant,
+            (-transform.b * tx + transform.a * ty) / determinant];
+        };
+        const corners = [inversePoint(0, 0), inversePoint(ctx.canvas.width, 0),
+          inversePoint(0, ctx.canvas.height), inversePoint(ctx.canvas.width, ctx.canvas.height)];
+        const visibleStart = Math.min(...corners.map(point => point[horizontal ? 0 : 1]));
+        const visibleEnd = Math.max(...corners.map(point => point[horizontal ? 0 : 1]));
+        const origin = horizontal ? x : y;
+        const stride = tileExtent + gap;
+        firstVisible = Math.max(0, Math.floor((visibleStart - origin - first) / stride) - 1);
+        lastVisible = Math.min(count - 1, Math.ceil((visibleEnd - origin - first) / stride) + 1);
+      } else {
+        lastVisible = Math.min(lastVisible, 4095);
+      }
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      for (let index = firstVisible; index <= lastVisible; index++) {
+        const offset = first + index * (tileExtent + gap);
+        draw(sx0, sy0, sw, sh, horizontal ? x + offset : x, horizontal ? y : y + offset, tileW, tileH);
+      }
+      ctx.restore();
+    };
+
+    if (fill) draw(sx[1], sy[1], sx[2] - sx[1], sy[2] - sy[1], innerX1, innerY1, innerX2 - innerX1, innerY2 - innerY1);
+    // Corners are stretched independently; top/right/bottom/left edge strips
+    // use the repeat mode for their axis and retain source aspect ratio.
+    draw(sx[0], sy[0], sx[1] - sx[0], sy[1] - sy[0], dx[0], dy[0], dx[1] - dx[0], dy[1] - dy[0]);
+    draw(sx[2], sy[0], sx[3] - sx[2], sy[1] - sy[0], dx[2], dy[0], dx[3] - dx[2], dy[1] - dy[0]);
+    draw(sx[2], sy[2], sx[3] - sx[2], sy[3] - sy[2], dx[2], dy[2], dx[3] - dx[2], dy[3] - dy[2]);
+    draw(sx[0], sy[2], sx[1] - sx[0], sy[3] - sy[2], dx[0], dy[2], dx[1] - dx[0], dy[3] - dy[2]);
+    drawTiledEdge(sx[1], sy[0], sx[2] - sx[1], sy[1] - sy[0], dx[1], dy[0], dx[2] - dx[1], dy[1] - dy[0], repeatX, true);
+    drawTiledEdge(sx[2], sy[1], sx[3] - sx[2], sy[2] - sy[1], dx[2], dy[1], dx[3] - dx[2], dy[2] - dy[1], repeatY, false);
+    drawTiledEdge(sx[1], sy[2], sx[2] - sx[1], sy[3] - sy[2], dx[1], dy[2], dx[2] - dx[1], dy[3] - dy[2], repeatX, true);
+    drawTiledEdge(sx[0], sy[1], sx[1] - sx[0], sy[2] - sy[1], dx[0], dy[1], dx[1] - dx[0], dy[2] - dy[1], repeatY, false);
+    ctx.restore();
+    return true;
   }
 
   private paintBorders(box: Box, pctx: PaintCtx) {

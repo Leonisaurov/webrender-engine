@@ -204,6 +204,10 @@ export class ResourceLoader {
           const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
           if (raw && !raw.startsWith('#')) bgUrls.add(raw);
         }
+        const borderImageSource = cs.get('border-image-source') ?? 'none';
+        const borderImageUrl = borderImageSource.match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+        const rawBorderImageUrl = (borderImageUrl?.[1] ?? borderImageUrl?.[2] ?? borderImageUrl?.[3] ?? '').trim();
+        if (rawBorderImageUrl) bgUrls.add(rawBorderImageUrl);
       }
     }
     for (const raw of bgUrls) {

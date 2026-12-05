@@ -32,6 +32,7 @@
     "test:grid-fit-content": "node tests/grid-fit-content.mjs",
     "test:css-individual-transforms": "node tests/css-individual-transforms.mjs",
     "test:css-containment": "node tests/css-containment.mjs",
+    "test:css-border-image": "node tests/css-border-image.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs"
   },

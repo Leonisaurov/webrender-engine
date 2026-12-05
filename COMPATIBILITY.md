@@ -97,7 +97,7 @@ parciales ·
 · ✅ Orden de aparición y prioridad por capas · ✅ `revert`/`revert-layer` (rollback en shorthands y custom properties) · ✅ `all` con palabras clave CSS-wide · ✅ Herencia selectiva · ✅ Valores iniciales (UA sheet
 tipo Chrome) · ✅ Variables CSS con cascada, `var()` (incl. dentro de calc()) y registros `@property` tipados · ✅ Shorthand `background` multicapa
 con gradientes anidados (rgba/calc dentro del gradiente, paréntesis balanceados) con var() y fallback · ✅ Shorthands: all, margin,
-padding, inset, border*, radius, overflow, gap, flex, flex-flow, place-*,
+padding, inset, border*, radius, border-image, overflow, gap, flex, flex-flow, place-*,
 text-decoration, font, background, transition, animation, outline, list-style
 (type/image/position),
 grid-area/row/column/template, margin/padding/inset-block/inline, border-block/inline
@@ -124,7 +124,7 @@ colores anidados, pesos y alfa; conserva color amplio en los cálculos y recorta
 al pintar en canvas sRGB) · ✅ Gradientes
 linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
 Transforms 2D (translate/scale/rotate/skew/matrix + variantes) y propiedades independientes `translate`/`rotate`/`scale`, incluido el origen compartido y orden de composición CSS; rotaciones 3D se proyectan sin perspectiva, pero `perspective` y las matrices 3D proyectivas siguen sin renderizarse ·
-✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · ✅ box-shadow exterior (blur/spread) ·
+✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · 🟡 `border-image` URL raster con shorthand y longhands, `slice`/`fill`, `width`, `outset` y repetición `stretch`/`repeat`/`round`/`space`; se recorta en nueve zonas y carga URLs declaradas en CSS. No admite fuentes gradient/image-set/cross-fade, ni se ha contrastado aún junto a radios o transformaciones complejas · ✅ box-shadow exterior (blur/spread) ·
 🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
 🟡 box-shadow inset (capas con blur/spread y recorte interior; radios complejos
 aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · 🟡

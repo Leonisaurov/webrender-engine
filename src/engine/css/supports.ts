@@ -44,6 +44,81 @@ function acceptsUrlImage(value: string): boolean {
   return /^url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s()][^)]*)\s*\)$/is.test(value.trim());
 }
 
+const borderImageRepeatModes = new Set(['stretch', 'repeat', 'round', 'space']);
+const cssNumberToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+function isNonNegativeCssNumberToken(token: string): boolean {
+  return cssNumberToken.test(token) && Number(token) >= 0;
+}
+
+function acceptsBorderImageSlice(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
+  const fillCount = tokens.filter(token => token === 'fill').length;
+  const slices = tokens.filter(token => token !== 'fill');
+  return fillCount <= 1 && slices.length >= 1 && slices.length <= 4 &&
+    tokens.length === slices.length + fillCount && slices.every(token => {
+      return isNonNegativeCssNumberToken(token) || /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%$/i.test(token);
+    });
+}
+
+function acceptsBorderImageWidth(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
+  return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token => token === 'auto' ||
+    isNonNegativeCssNumberToken(token) || isNonNegativeLengthOrPercentage(token));
+}
+
+function acceptsBorderImageOutset(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
+  return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
+    isNonNegativeCssNumberToken(token) ||
+    !token.includes('%') && isNonNegativeLengthOrPercentage(token));
+}
+
+function acceptsBorderImageRepeat(source: string): boolean {
+  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
+  return tokens.length >= 1 && tokens.length <= 2 && tokens.every(token => borderImageRepeatModes.has(token));
+}
+
+function acceptsBorderImageSource(source: string): boolean {
+  const value = source.trim();
+  return value.toLowerCase() === 'none' || acceptsUrlImage(value);
+}
+
+function acceptsBorderImageShorthand(source: string): boolean {
+  const sections = splitTopLevel(source, '/');
+  if (sections.length > 3) return false;
+  const first = splitWhitespaceTopLevel(sections[0] ?? '');
+  if (!first.length) return false;
+  const sourceTokens = first.filter(token => /^(?:none|url\()/i.test(token));
+  if (sourceTokens.length > 1) return false;
+  const sourceValue = sourceTokens[0] ?? 'none';
+  const slice: string[] = [], repeat: string[] = [];
+  for (const token of first) {
+    if (/^(?:none|url\()/i.test(token)) continue;
+    if (borderImageRepeatModes.has(token.toLowerCase())) repeat.push(token);
+    else slice.push(token);
+  }
+  if (sourceValue !== 'none' && !acceptsBorderImageSource(sourceValue)) return false;
+  if (slice.length && !acceptsBorderImageSlice(slice.join(' '))) return false;
+  if (repeat.length > 2) return false;
+  let width: string | undefined, outset: string | undefined;
+  if (sections.length >= 2) {
+    const tokens = splitWhitespaceTopLevel(sections[1] ?? '');
+    const values = tokens.filter(token => !borderImageRepeatModes.has(token.toLowerCase()));
+    repeat.push(...tokens.filter(token => borderImageRepeatModes.has(token.toLowerCase())));
+    if (values.length) width = values.join(' ');
+  }
+  if (sections.length === 3) {
+    const tokens = splitWhitespaceTopLevel(sections[2] ?? '');
+    const values = tokens.filter(token => !borderImageRepeatModes.has(token.toLowerCase()));
+    repeat.push(...tokens.filter(token => borderImageRepeatModes.has(token.toLowerCase())));
+    if (values.length) outset = values.join(' ');
+  }
+  return repeat.length <= 2 && (!repeat.length || acceptsBorderImageRepeat(repeat.join(' '))) &&
+    (width === undefined || acceptsBorderImageWidth(width)) &&
+    (outset === undefined || acceptsBorderImageOutset(outset));
+}
+
 function acceptsGridTemplateAreas(source: string): boolean {
   const rows = splitWhitespaceTopLevel(source.trim());
   if (rows.length === 1 && rows[0].toLowerCase() === 'none') return true;
@@ -570,6 +645,16 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return parts.length >= 1 && parts.length <= 2 && parts.every(part =>
         part === '0' || isNonNegativeLengthOrPercentage(part) && !part.includes('%'));
     }
+    case 'border-image-source': return acceptsBorderImageSource(rawValue);
+    case 'border-image-slice': return acceptsBorderImageSlice(rawValue);
+    case 'border-image-width': return acceptsBorderImageWidth(rawValue);
+    case 'border-image-outset': return acceptsBorderImageOutset(rawValue);
+    case 'border-image-repeat': return acceptsBorderImageRepeat(rawValue);
+    case 'border-image': {
+      const expanded = expandShorthand(property, rawValue);
+      return acceptsBorderImageShorthand(rawValue) && expanded.length === 5 &&
+        expanded.every(([name, component]) => engineAcceptsValue(name, component));
+    }
     case 'column-span': return /^(none|all)$/.test(value);
     case 'column-fill': return /^(auto|balance)$/.test(value);
     case 'columns': {
@@ -752,6 +837,8 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
+      name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
+      name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
