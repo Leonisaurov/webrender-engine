@@ -229,6 +229,11 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   // con visibility visible SÍ, pero este motor no los separa aún)
   if (box.style && box.style.get('visibility') === 'hidden') return null;
   if (box.display === 'none') return null;
+  let ancestor = box.element?.parentElement;
+  while (ancestor) {
+    if (ancestor._computedStyle?.get('content-visibility') === 'hidden') return null;
+    ancestor = ancestor.parentElement;
+  }
   const isFixed = box.positioned === 'fixed';
   // scroll acumulado de contenedores interiores
   let offX = 0, offY = 0;
@@ -258,7 +263,17 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
   const clips = box.style && (box.style.overflowY !== 'visible' || box.style.overflowX !== 'visible');
   if (clips && !inSelf) return null;
 
-  const children: any[] = box.children ?? [];
+  const hiddenContents = box.style?.get('content-visibility') === 'hidden';
+  const paintContained = box.style?.hasContainment('paint') === true;
+  const paddingBox = {
+    left: bx + (box.borders?.[3]?.width ?? 0),
+    top: by + (box.borders?.[0]?.width ?? 0),
+    right: bx + box.width - (box.borders?.[1]?.width ?? 0),
+    bottom: by + box.height - (box.borders?.[2]?.width ?? 0),
+  };
+  const insidePaintClip = !paintContained ||
+    px >= paddingBox.left && px <= paddingBox.right && py >= paddingBox.top && py <= paddingBox.bottom;
+  const children: any[] = hiddenContents || !insidePaintClip ? [] : box.children ?? [];
   const positives = children.filter(c => c.zIndex !== 'auto' && typeof c.zIndex === 'number' && c.zIndex > 0)
     .sort((a, b) => b.zIndex - a.zIndex);
   const negatives = children.filter(c => c.zIndex !== 'auto' && typeof c.zIndex === 'number' && c.zIndex < 0)
@@ -302,7 +317,7 @@ function hitWalk(box: any, docX: number, docY: number, clientX: number, clientY:
     if (r) return r;
   }
   // 3) fragmentos de texto del propio box
-  for (const frag of (box.fragments ?? []).slice().reverse()) {
+  for (const frag of (hiddenContents ? [] : box.fragments ?? []).slice().reverse()) {
     let fx = frag.x + offX, fyTop = frag.y - box.style.fontSizePx * 1.0 + offY;
     if (isFixed && !box._topLayerModal) { fx += ctx.rootScrollX; fyTop += ctx.rootScrollY; }
     const fyBottom = fyTop + box.style.fontSizePx * 1.4;

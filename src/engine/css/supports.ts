@@ -710,6 +710,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(normal|tabular-nums)$/.test(value);
     case 'container-type':
       return /^(normal|size|inline-size|scroll-state)$/i.test(value);
+    case 'contain': {
+      if (value === 'none' || value === 'content' || value === 'strict') return true;
+      const parts = splitWhitespaceTopLevel(value);
+      const allowed = new Set(['size', 'inline-size', 'layout', 'paint', 'style']);
+      return parts.length > 0 && new Set(parts).size === parts.length &&
+        parts.every(part => allowed.has(part)) && !(parts.includes('size') && parts.includes('inline-size'));
+    }
+    case 'content-visibility': return /^(visible|auto|hidden)$/.test(value);
     case 'container-name':
       return value === 'none' || value.split(',').every(name =>
         /^[_a-zA-Z][\w-]*$/.test(name.trim()) &&
@@ -746,6 +754,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
       name !== 'quotes' &&
+      name !== 'contain' && name !== 'content-visibility' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&

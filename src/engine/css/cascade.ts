@@ -138,6 +138,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'text-overflow': 'clip', 'text-align-last': 'auto',
   'aspect-ratio': 'auto', 'gap': 'normal',
   'container-name': 'none', 'container-type': 'normal',
+  'contain': 'none', 'content-visibility': 'visible',
   'filter': 'none',
   'backdrop-filter': 'none', 'clip-path': 'none',
   'contain-intrinsic-width': 'none', 'contain-intrinsic-height': 'none',
@@ -1031,7 +1032,20 @@ export class ComputedStyle {
     if (this.get('isolation') === 'isolate') return true;
     if (this.get('mix-blend-mode') !== 'normal') return true;
     if (!['normal', ''].includes(this.containerType)) return true;
+    if (this.hasContainment('layout') || this.hasContainment('paint')) return true;
     return false;
+  }
+  hasContainment(kind: 'size' | 'inline-size' | 'layout' | 'paint' | 'style'): boolean {
+    const values = new Set(this.get('contain').toLowerCase().split(/\s+/).filter(Boolean));
+    if (values.has('strict')) for (const token of ['size', 'layout', 'paint', 'style']) values.add(token);
+    if (values.has('content')) for (const token of ['layout', 'paint', 'style']) values.add(token);
+    if (values.has('paint')) values.add('layout');
+    const contentVisibility = this.get('content-visibility');
+    if (contentVisibility === 'auto' || contentVisibility === 'hidden') {
+      values.add('layout'); values.add('paint'); values.add('style');
+      if (contentVisibility === 'hidden') values.add('size');
+    }
+    return values.has(kind);
   }
   get isPositioned(): boolean {
     const p = this.position;

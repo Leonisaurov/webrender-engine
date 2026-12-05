@@ -456,7 +456,8 @@ export class LayoutEngine {
     const stack: Array<{ element: Element; suppressed: boolean }> = [{ element: root, suppressed: false }];
     while (stack.length) {
       const { element, suppressed } = stack.pop()!;
-      const display = element._computedStyle?.display;
+      const style = element._computedStyle;
+      const display = style?.display;
       const hidden = suppressed || display === 'none';
       if (hidden || display === 'contents') (element as any)._primaryBox = undefined;
       for (const child of element.childNodes) {
@@ -535,6 +536,11 @@ export class LayoutEngine {
   }
 
   private isSizeContainedOnAxis(cs: ComputedStyle, axis: 'x' | 'y'): boolean {
+    if (cs.hasContainment('size')) return true;
+    if (cs.hasContainment('inline-size')) {
+      const vertical = /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
+      if (axis === (vertical ? 'y' : 'x')) return true;
+    }
     if (cs.containerType === 'size') return true;
     if (cs.containerType !== 'inline-size') return false;
     const vertical = /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
@@ -542,8 +548,7 @@ export class LayoutEngine {
   }
 
   private containsAutoHeight(cs: ComputedStyle): boolean {
-    return cs.containerType === 'size' || cs.containerType === 'inline-size' &&
-      /^(?:vertical|sideways)/i.test(cs.get('writing-mode'));
+    return this.isSizeContainedOnAxis(cs, 'y');
   }
 
   /**
@@ -881,7 +886,8 @@ export class LayoutEngine {
       (cb.height ?? this.viewport.height) - padH - borderH);
     const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW);
     const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
-    const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' || !!multiColumns;
+    const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' ||
+      cs.hasContainment('layout') || !!multiColumns;
     // Registrar hijos absolutos para la segunda fase
     if (flow.absolute.length > 0) {
       // Sella la versión de layout: la limpieza de la pasada siguiente solo
@@ -1177,6 +1183,7 @@ export class LayoutEngine {
     const pt = this.resolveLen(parentCs, parentCs.get('padding-top'), geom.width, undefined, 'x') ?? 0;
     const bt = box.borders[0].width;
     const establishesBarrier = pt > 0 || bt > 0 || overflowEstablishesFormattingContext(parentCs) || parentCs.containerType !== 'normal' ||
+      parentCs.hasContainment('layout') ||
       box.display.includes('flex') || box.display.includes('grid') || box.display === 'table-cell' ||
       box.display === 'inline-block' || box.isAtomicInline || !!geom.isFormattingContextRoot;
 
@@ -2443,7 +2450,8 @@ export class LayoutEngine {
       const padding = this.resolveSideLengths(style, 'padding', undefined);
       const borders = this.readBorders(style, undefined);
       const margins = this.readMargins(style, undefined);
-      width = padding[1] + padding[3] + borders[1].width + borders[3].width + margins.left + margins.right;
+      width = this.intrinsicContainmentSize(style, 'x') + padding[1] + padding[3] +
+        borders[1].width + borders[3].width + margins.left + margins.right;
     } else if (el.tagName === 'img') {
       width = this.replacedIntrinsicWidth(el, style);
     } else if (el.tagName === 'svg') {
@@ -2521,7 +2529,7 @@ export class LayoutEngine {
       const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
       width = style.boxSizing === 'border-box' ? Math.max(0, explicitWidth - extras) : explicitWidth;
     } else if (inlineSizeContained && explicitWidth === null && !replaced) {
-      width = 0;
+      width = this.intrinsicContainmentSize(style, 'x');
     } else if (replaced && explicitWidth !== null) {
       // The automatic minimum of a replaced flex item is its border-box
       // min-content size. `measureIntrinsicWidth()` includes margins for
@@ -2951,7 +2959,9 @@ export class LayoutEngine {
     while (p) {
       const pBox = (p as any)._primaryBox as Box | undefined;
       const pStyle = p._computedStyle as ComputedStyle | undefined;
-      if (pStyle && (pStyle.position !== 'static' || pStyle.get('transform') !== 'none')) {
+      if (pStyle && (pStyle.position !== 'static' || pStyle.get('transform') !== 'none' ||
+          pStyle.get('translate') !== 'none' || pStyle.get('rotate') !== 'none' || pStyle.get('scale') !== 'none' ||
+          pStyle.hasContainment('layout') || pStyle.hasContainment('paint'))) {
         if (pBox) {
           return {
             cb: {

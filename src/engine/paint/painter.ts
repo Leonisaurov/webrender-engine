@@ -303,6 +303,7 @@ export class PaintEngine {
 
     // fixed con CB = viewport
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
+      if (this.isInsideContentVisibilityHidden(fb.element)) continue;
       this.paintStackingContext(fb, paintCtx, false);
     }
     this.paintModalTopLayer(root, paintCtx);
@@ -646,6 +647,7 @@ export class PaintEngine {
 
     const clipPath = box.style.get('clip-path');
     if (clipPath && clipPath !== 'none') applyBasicClipPath(ctx, box, clipPath);
+    const hiddenContents = box.style.get('content-visibility') === 'hidden';
 
     if (!groupAlreadyApplied && box.opacity < 1) {
       ctx.globalAlpha *= box.opacity;
@@ -655,7 +657,7 @@ export class PaintEngine {
     if (!pctx.skipHtmlBodyBg || !(box.element.tagName === 'body' || box.element.tagName === 'html')) {
       this.paintBackgroundAndBorders(box, pctx);
     }
-    this.paintColumnRules(box, pctx);
+    if (!hiddenContents) this.paintColumnRules(box, pctx);
     if (this.probePoint) {
       const { x: px, y: py } = this.probePoint;
       if (px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height) {
@@ -664,11 +666,11 @@ export class PaintEngine {
     }
 
     // contenido reemplazado (img / svg)
-    if (box.element.tagName === 'img') {
+    if (!hiddenContents && box.element.tagName === 'img') {
       this.paintImage(box, pctx);
-    } else if (box.element.tagName === 'svg') {
+    } else if (!hiddenContents && box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
-    } else if (box.element.tagName === 'video') {
+    } else if (!hiddenContents && box.element.tagName === 'video') {
       this.paintVideo(box, pctx);
     }
 
@@ -695,7 +697,7 @@ export class PaintEngine {
     const negative: Box[] = [];
     const zAuto: Box[] = [];
     const positive: Array<{ box: Box; z: number }> = [];
-    for (const child of box.children) {
+    for (const child of hiddenContents ? [] : box.children) {
       if (child.display === 'none') continue;
       if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
       const z = typeof child.zIndex === 'number' ? child.zIndex : 0;
@@ -715,7 +717,7 @@ export class PaintEngine {
     }
 
     // 5. contenido inline propio (fragmentos de texto y marcadores de lista)
-    this.paintOwnInlineContent(box, pctx);
+    if (!hiddenContents) this.paintOwnInlineContent(box, pctx);
 
     // 6. positivos por z-index
     positive.sort((a, b) => a.z - b.z);
@@ -724,7 +726,7 @@ export class PaintEngine {
     }
 
     // scrollbars propios
-    if (box.scroll) {
+    if (box.scroll && !hiddenContents) {
       ctx.translate(box.scroll.x, box.scroll.y);
       if (pctx.opts.showScrollbars) this.paintScrollbarFor(box, pctx);
       ctx.translate(-box.scroll.x, -box.scroll.y);
@@ -922,6 +924,7 @@ export class PaintEngine {
       const overflowClip = this.overflowClipGeometry(box);
       let hasFixed = box.positioned === 'fixed';
       for (const child of box.children) {
+        if (box.style.get('content-visibility') === 'hidden') break;
         if (child.style.display === 'none' || child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
         walk(child);
         const cp = (child as any)._paintBounds as { x: number; y: number; w: number; h: number };
@@ -961,14 +964,15 @@ export class PaintEngine {
   } | null {
     const overflowX = box.style.overflowX;
     const overflowY = box.style.overflowY;
-    const clipX = overflowX !== 'visible';
-    const clipY = overflowY !== 'visible';
+    const containPaint = box.style.hasContainment('paint');
+    const clipX = overflowX !== 'visible' || containPaint;
+    const clipY = overflowY !== 'visible' || containPaint;
     if (!clipX && !clipY) return null;
     const cached = this.overflowClipCache.get(box);
     if (cached) return cached;
 
-    const isClipX = overflowX === 'clip';
-    const isClipY = overflowY === 'clip';
+    const isClipX = !containPaint && overflowX === 'clip';
+    const isClipY = !containPaint && overflowY === 'clip';
     let visualBox = 'padding-box';
     let clipMargin = 0;
     if (isClipX || isClipY) {
@@ -1044,6 +1048,7 @@ export class PaintEngine {
   private paintChild(child: Box, pctx: PaintCtx) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
+    if (this.isInsideContentVisibilityHidden(child.element)) return;
     if ((child as any)._collapseCellPaint) return;
     // culling por viewport: usa _paintBounds (incluye overflow visual de
     // transforms/fragments). Los fixed se miden en coords de viewport; un
@@ -1070,6 +1075,15 @@ export class PaintEngine {
     }
     this.paintStackingContext(child, pctx, false);
     ctx.restore();
+  }
+
+  private isInsideContentVisibilityHidden(element: Element | null | undefined): boolean {
+    let ancestor = element?.parentElement ?? null;
+    while (ancestor) {
+      if (ancestor._computedStyle?.get('content-visibility') === 'hidden') return true;
+      ancestor = ancestor.parentElement;
+    }
+    return false;
   }
 
   private isFixedBox(box: Box): boolean {
@@ -2089,6 +2103,7 @@ export class PaintEngine {
     void sx; void vw;
     const overflowPlans = this.textOverflowPlans(box);
     for (const frag of box.fragments) {
+      if (frag.style.get('content-visibility') === 'hidden') continue;
       if (!boxVisible) {
         const fy = frag.y + offsetY;
         const fh = (frag.element?._computedStyle?.fontSizePx as number|undefined) || box.style.fontSizePx;

@@ -57,6 +57,8 @@ selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
 
 🟡 @namespace: prefijos y namespace predeterminado por hoja, selectores de tipo/universal/atributo, reglas condicionales anidadas y APIs DOM `*NS`; los selectores explícitos con prefijo en `matches()`/`querySelector()` no tienen resolver y el parser HTML solo asigna namespaces de atributos extranjeros conocidos (`xml`, `xlink`, `xmlns`)
 
+🟡 CSS Containment: `contain:size`/`inline-size` limita aportes intrínsecos usando `contain-intrinsic-size`; `layout` y `paint` crean contexto de formato y containing block, y `paint` recorta descendientes al padding-box; `style` aísla counters y comillas, y `content`/`strict` combinan los modos estándar. `content-visibility:hidden` conserva geometría y tamaño intrínseco, pero omite pintura y hit-testing del contenido. `visible`/`auto` se aceptan y aplican containment; `auto` todavía no omite layout ni pintura fuera del viewport.
+
 ## Selectores
 ✅ Tipo/universal · ✅ .clase #id (con escapes CSS) · ✅ Atributos = ^= $= *= ~= |= · ✅
 Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within

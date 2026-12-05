@@ -1139,7 +1139,8 @@ export class RenderEngine {
       const walk = (element: Element, isScopeRoot: boolean) => {
         const style = element._computedStyle as ComputedStyle | undefined;
         if (!style || style.display === 'none') return;
-        if (!isScopeRoot && parseOperations(style.get('counter-reset'), 0, true).some(operation => operation.name === name)) return;
+        if (!isScopeRoot && (style.hasContainment('style') ||
+            parseOperations(style.get('counter-reset'), 0, true).some(operation => operation.name === name))) return;
         countOnStyle(style);
         for (const kind of ['before', 'after'] as const) {
           const pseudo = (element as any)[kind === 'before' ? '_pseudoBefore' : '_pseudoAfter'] as Element | undefined;
@@ -1247,6 +1248,9 @@ export class RenderEngine {
     const visit = (element: Element, state: CounterState) => {
       const style = element._computedStyle as ComputedStyle | undefined;
       if (!style || style.display === 'none') return;
+      const containsStyle = style.hasContainment('style');
+      const outerQuoteDepth = quoteDepth;
+      if (containsStyle) state = new Map([...state].map(([name, values]) => [name, [...values]]));
       const resets = applyProperties(style, state, element);
       const listCounterReset: string[] = [];
       if (element.tagName === 'ol' || element.tagName === 'ul') {
@@ -1281,6 +1285,7 @@ export class RenderEngine {
       updatePseudo(element, 'after', state);
       pop(state, listCounterReset);
       pop(state, resets);
+      if (containsStyle) quoteDepth = outerQuoteDepth;
     };
     visit(root, new Map());
   }
