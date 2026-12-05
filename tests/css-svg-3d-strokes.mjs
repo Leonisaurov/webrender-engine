@@ -25,7 +25,7 @@ try {
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(10px) rotateY(20deg); }
       .projected-circle-dash { font-size:12px; fill:none; stroke:#e36414; stroke-width:calc(.5em); stroke-linecap:butt; stroke-dasharray:10px 6px; stroke-dashoffset:3px;
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(15px) rotateY(20deg); }
-      .projected-rect-stroke { fill:none; stroke:#0084a8; stroke-width:6px; stroke-linejoin:miter;
+      .projected-rect-stroke { fill:none; stroke:#0084a8; stroke-width:3.3129457822%; stroke-linejoin:miter;
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(15px) rotateY(20deg); }
       .projected-path-dash { fill:none; stroke:#405de6; stroke-width:6px; stroke-linecap:butt; stroke-dasharray:10px 6px; stroke-dashoffset:3px;
         transform-box:fill-box; transform-origin:50% 50%; transform:translateZ(10px) rotateY(20deg); }
@@ -65,7 +65,7 @@ try {
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return {
       image: engine.canvas.toDataURL('image/png'),
-      supports: engine.scriptRuntime.evalScript("CSS.supports('stroke-linecap','square') && CSS.supports('stroke-linejoin','miter') && CSS.supports('stroke-width','8px') && CSS.supports('stroke-width','calc(.5em)') && CSS.supports('stroke-dasharray','12px 8px') && CSS.supports('stroke-dasharray','calc(.75em) calc(.5em)') && CSS.supports('stroke-dasharray','5% 3%') && CSS.supports('stroke-dashoffset','calc(.3125em)') && CSS.supports('stroke-dashoffset','2%')"),
+      supports: engine.scriptRuntime.evalScript("CSS.supports('stroke-linecap','square') && CSS.supports('stroke-linejoin','miter') && CSS.supports('stroke-width','8px') && CSS.supports('stroke-width','calc(.5em)') && CSS.supports('stroke-width','3.3129457822%') && CSS.supports('stroke-dasharray','12px 8px') && CSS.supports('stroke-dasharray','calc(.75em) calc(.5em)') && CSS.supports('stroke-dasharray','5% 3%') && CSS.supports('stroke-dashoffset','calc(.3125em)') && CSS.supports('stroke-dashoffset','2%')"),
     };
   }, { width, height });
 
