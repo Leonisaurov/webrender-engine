@@ -6,8 +6,8 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 900, height: 2050 }, deviceScaleFactor });
-  await page.goto(`${base}/?vw=900&vh=2050`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const page = await browser.newPage({ viewport: { width: 900, height: 2200 }, deviceScaleFactor });
+  await page.goto(`${base}/?vw=900&vh=2200`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
@@ -24,7 +24,8 @@ try {
       { id: 'perspective-rotate-y', box: 'fill-box', origin: '0 0 12px', transform: 'transform:perspective(220px) rotateY(42deg)' },
       { id: 'path-cubic-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(23deg)', path: 'M20 35 C20 -15 80 5 80 65 L20 65 Z' },
       { id: 'path-cubic-smooth-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(-13deg)', path: 'm20 50 c15 -60 45 -60 60 0 s-45 60 -60 0 z' },
-      { id: 'path-arc-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(-19deg)', path: 'M20 50 A45 18 35 0 1 80 50 L80 80 L20 80 Z' },
+      { id: 'path-cubic-transformed-child-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(11deg)', path: 'M20 35 C20 -15 80 5 80 65 L20 65 Z', pathTransform: 'rotate(25 50 50)' },
+      { id: 'path-arc-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(-19deg)', path: 'M20 50 A45 18 35 0 1 80 50 L80 80 L20 80 Z', pathTransform: 'rotate(-17 50 50)' },
       { id: 'path-quadratic-smooth-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(17deg)', path: 'm20 50 q30 -70 60 0 t-60 0 z' },
       { id: 'content-box-alias', box: 'content-box', origin: '0 0', transform: 'transform:rotate(23deg)' },
       { id: 'border-box-alias', box: 'border-box', origin: '0 0', transform: 'transform:rotate(23deg)', stroke: true },
@@ -32,7 +33,7 @@ try {
     const markup = cases.map((test, index) => {
       const inner = test.nested
         ? '<g transform="translate(8 4) rotate(10 40 40)"><rect x="20" y="20" width="40" height="30" fill="#345bdb"/></g>'
-        : test.path ? `<path d="${test.path}" fill="#345bdb"/>`
+        : test.path ? `<path d="${test.path}"${test.pathTransform ? ` transform="${test.pathTransform}"` : ''} fill="#345bdb"/>`
           : `<rect x="20" y="20" width="40" height="30" fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`;
       return `<svg viewBox="0 0 100 100" width="160" height="100" style="position:fixed;left:40px;top:${40 + index * 150}px;width:160px;height:100px"><g${test.attributeTransform ? ` transform="${test.attributeTransform}"` : ''} style="transform-box:${test.box};transform-origin:${test.origin};${test.transform}">${inner}</g></svg>`;
     }).join('');
@@ -46,7 +47,7 @@ try {
       const container = test.nested ? engine.document.createElementNS(svg.namespaceURI, 'g') : group;
       if (test.nested) container.setAttribute('transform', 'translate(8 4) rotate(10 40 40)');
       const rect = engine.document.createElementNS(svg.namespaceURI, test.path ? 'path' : 'rect');
-      if (test.path) rect.setAttribute('d', test.path);
+      if (test.path) { rect.setAttribute('d', test.path); if (test.pathTransform) rect.setAttribute('transform', test.pathTransform); }
       else for (const [name, value] of Object.entries({ x: '20', y: '20', width: '40', height: '30' })) rect.setAttribute(name, value);
       rect.setAttribute('fill', '#345bdb');
       if (test.stroke) { rect.setAttribute('stroke', '#e52b50'); rect.setAttribute('stroke-width', '10'); }
@@ -58,9 +59,9 @@ try {
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return { image: engine.canvas.toDataURL('image/png'), markup, cases: cases.map(test => test.id) };
   });
-  const reference = await browser.newPage({ viewport: { width: 900, height: 2050 }, deviceScaleFactor });
+  const reference = await browser.newPage({ viewport: { width: 900, height: 2200 }, deviceScaleFactor });
   await reference.goto('about:blank');
-  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:2050px;overflow:hidden}</style>${markup}`); document.close(); }, result.markup);
+  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:2200px;overflow:hidden}</style>${markup}`); document.close(); }, result.markup);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pageDiffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });

@@ -205,7 +205,16 @@ export function svgGeometryBounds(root: Element, includeStroke = false): SvgGeom
     const transform = isRoot ? [...IDENTITY] as Affine : svgTransform(el.getAttribute('transform') ?? attributeOrStyle(el, 'transform'));
     const matrix = multiply(parentMatrix, transform);
     const strokeWidth = length(attributeOrStyle(el, 'stroke-width'), 0, inheritedStrokeWidth);
-    const own = shapeBounds(el, viewportWidth, viewportHeight);
+    const preciseTransformedPath = !includeStroke && el.tagName === 'path'
+      ? svgPathBounds(el.getAttribute('d') ?? '', matrix) : null;
+    if (preciseTransformedPath) {
+      combine({
+        minX: preciseTransformedPath.x, minY: preciseTransformedPath.y,
+        maxX: preciseTransformedPath.x + preciseTransformedPath.width,
+        maxY: preciseTransformedPath.y + preciseTransformedPath.height,
+      });
+    }
+    const own = preciseTransformedPath ? null : shapeBounds(el, viewportWidth, viewportHeight);
     if (own) {
       if (includeStroke && (attributeOrStyle(el, 'stroke') ?? 'none').toLowerCase() !== 'none') {
         const outset = Math.max(0, strokeWidth) / 2;
