@@ -1,5 +1,6 @@
 import pw from './cdp.mjs';
 import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const viewport = { width: 420, height: 180 };
@@ -65,7 +66,7 @@ try {
     const dpr = engine.dpr || 1;
     const pixels = probes.map(([x, y]) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data));
     const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${JSON.stringify(supportsValues)}.map(value => CSS.supports('clip-path', value)))`));
-    return { hits, pixels, supports };
+    return { hits, pixels, supports, canvas: engine.ctx2d.canvas.toDataURL('image/png') };
   }, { cases, probes, supportsValues });
 
   const referencePage = await browser.newPage({ viewport });
@@ -82,12 +83,19 @@ try {
     return Array.from(nativePng.data.slice(offset, offset + 4));
   });
   const nativeSupports = await referencePage.evaluate(values => values.map(value => CSS.supports('clip-path', value)), supportsValues);
+  const enginePng = PNG.sync.read(Buffer.from(actual.canvas.split(',')[1], 'base64'));
+  const imageDimensionsMatch = enginePng.width === nativePng.width && enginePng.height >= nativePng.height;
+  const engineViewportPng = imageDimensionsMatch ? new PNG({ width: nativePng.width, height: nativePng.height }) : null;
+  if (engineViewportPng) engineViewportPng.data.set(enginePng.data.subarray(0, engineViewportPng.data.length));
+  const viewportPixelDiffs = imageDimensionsMatch
+    ? pixelmatch(engineViewportPng.data, nativePng.data, new Uint8Array(nativePng.data.length), nativePng.width, nativePng.height, { threshold: 0.08 }) : Infinity;
   const pixelsMatch = actual.pixels.every((pixel, index) => pixel.every((channel, i) => channel === referencePixels[index][i]));
   const hitsMatch = actual.hits.every((hit, index) => hit === referenceHits[index]);
   const supportsMatch = actual.supports.every((supported, index) => supported === nativeSupports[index]);
-  const pass = pixelsMatch && hitsMatch && supportsMatch;
-  console.log(`${pass ? 'PASS' : 'FAIL'} CSS clip-path rect()/xywh()/shape() geometry matches Chromium pixels, hit-testing and syntax`);
-  if (!pass) console.error(JSON.stringify({ actual, referenceHits, referencePixels, nativeSupports }, null, 2));
+  const pass = imageDimensionsMatch && viewportPixelDiffs === 0 && pixelsMatch && hitsMatch && supportsMatch;
+  console.log(`${pass ? 'PASS' : 'FAIL'} CSS clip-path rect()/xywh()/shape() match Chromium over the ${nativePng.width}×${nativePng.height} viewport (${viewportPixelDiffs} differing pixels), hit-testing and syntax`);
+  if (!pass) console.error(JSON.stringify({ actual: { hits: actual.hits, pixels: actual.pixels, supports: actual.supports }, referenceHits, referencePixels,
+    nativeSupports, canvasDimensions: [enginePng.width, enginePng.height], referenceDimensions: [nativePng.width, nativePng.height], viewportPixelDiffs }, null, 2));
   if (!pass) process.exitCode = 1;
   await referencePage.close();
 } finally {
