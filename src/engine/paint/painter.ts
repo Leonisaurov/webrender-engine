@@ -659,10 +659,20 @@ export class PaintEngine {
     }, 'x');
     if (distance === null || distance <= 0) return null;
     const originParts = splitWhitespaceTopLevel(box.style.get('perspective-origin') || '50% 50%');
-    let xToken = originParts[0] ?? '50%', yToken = originParts[1] ?? '50%';
+    let xToken = '50%', yToken = '50%';
     const horizontal = (value: string) => /^(left|right)$/i.test(value);
     const vertical = (value: string) => /^(top|bottom)$/i.test(value);
-    if (vertical(xToken) && horizontal(yToken)) [xToken, yToken] = [yToken, xToken];
+    if (originParts.length === 1) {
+      if (vertical(originParts[0])) yToken = originParts[0]; else xToken = originParts[0];
+    } else if (originParts.length >= 2) {
+      const [first, second] = originParts;
+      if (horizontal(first) && vertical(second)) { xToken = first; yToken = second; }
+      else if (vertical(first) && horizontal(second)) { xToken = second; yToken = first; }
+      else if (horizontal(first)) { xToken = first; yToken = second; }
+      else if (vertical(first)) { xToken = second; yToken = first; }
+      else if (horizontal(second)) { xToken = second; yToken = first; }
+      else { xToken = first; yToken = second; }
+    }
     const resolveOrigin = (token: string, size: number, axis: 'x' | 'y') => {
       const keyword = token.toLowerCase();
       if (keyword === 'center') return size / 2;

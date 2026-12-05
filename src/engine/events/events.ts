@@ -247,8 +247,20 @@ function perspectiveForBox(box: any): Matrix4 | null {
   const distance = resolveLength(length, context);
   if (distance === null || distance <= 0) return null;
   const parts = splitWhitespaceTopLevel(box.style.get('perspective-origin') || '50% 50%');
-  let x = parts[0] ?? '50%', y = parts[1] ?? '50%';
-  if (/^(top|bottom)$/i.test(x) && /^(left|right)$/i.test(y)) [x, y] = [y, x];
+  let x = '50%', y = '50%';
+  const horizontal = (value: string) => /^(left|right)$/i.test(value);
+  const vertical = (value: string) => /^(top|bottom)$/i.test(value);
+  if (parts.length === 1) {
+    if (vertical(parts[0])) y = parts[0]; else x = parts[0];
+  } else if (parts.length >= 2) {
+    const [first, second] = parts;
+    if (horizontal(first) && vertical(second)) { x = first; y = second; }
+    else if (vertical(first) && horizontal(second)) { x = second; y = first; }
+    else if (horizontal(first)) { x = first; y = second; }
+    else if (vertical(first)) { x = second; y = first; }
+    else if (horizontal(second)) { x = second; y = first; }
+    else { x = first; y = second; }
+  }
   const position = (value: string, size: number, axis: 'x' | 'y') => {
     const keyword = value.toLowerCase();
     if (keyword === 'center') return size / 2;

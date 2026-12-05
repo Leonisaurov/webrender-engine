@@ -13,6 +13,7 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
@@ -1140,25 +1141,45 @@ export class ScriptRuntime {
       if (box) chain.push({ box, isTarget: current === node });
       current = current.parentElement;
     }
-    if (!chain.some(item => item.box.transform || (!item.isTarget && item.box.scroll))) return rects;
+    if (!chain.some(item => item.box.transform3D || item.box.transform ||
+        (item.box.style?.get('perspective') ?? 'none') !== 'none' || (!item.isTarget && item.box.scroll))) return rects;
 
-    const transformPoint = (x: number, y: number) => {
-      // Canvas compone primero la transformación local y luego la de cada
-      // ancestro; por eso se recorren las cajas desde el elemento hacia raíz.
-      for (const { box, isTarget } of chain) {
-        if (!isTarget && box.scroll) {
-          x -= box.scroll.x;
-          y -= box.scroll.y;
+    const transformPoint = (startX: number, startY: number) => {
+      let point = { x: startX, y: startY, z: 0, w: 1 };
+      const apply = (matrix: Matrix4) => {
+        const { x, y, z, w } = point;
+        point = {
+          x: matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12] * w,
+          y: matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13] * w,
+          z: matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14] * w,
+          w: matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15] * w,
+        };
+      };
+      // Child coordinates are transformed first, then each ancestor's
+      // perspective and transform are applied in paint order.
+      for (let index = 0; index < chain.length; index++) {
+        const { box, isTarget } = chain[index];
+        if (!isTarget && box.scroll) { point.x -= box.scroll.x * point.w; point.y -= box.scroll.y * point.w; }
+        if (index > 0) {
+          const perspective = this.perspectiveMatrixForBox(box);
+          if (perspective) apply(perspective);
         }
-        const m = box.transform;
-        if (!m) continue;
-        const origin = this.transformOrigin(box);
-        const dx = x - box.x - origin.x;
-        const dy = y - box.y - origin.y;
-        x = box.x + origin.x + m.a * dx + m.c * dy + m.e;
-        y = box.y + origin.y + m.b * dx + m.d * dy + m.f;
+        const local = (box.transform3D as Matrix4 | null) ?? (box.transform ? [
+          box.transform.a, box.transform.b, 0, 0,
+          box.transform.c, box.transform.d, 0, 0,
+          0, 0, 1, 0,
+          box.transform.e, box.transform.f, 0, 1,
+        ] as Matrix4 : null);
+        if (!local) continue;
+        const origin = this.transformOrigin3D(box);
+        const around = matrix4Multiply(
+          matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+          matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+        );
+        apply(around);
       }
-      return { x, y };
+      if (!Number.isFinite(point.x + point.y + point.w) || Math.abs(point.w) < 1e-8) return null;
+      return { x: point.x / point.w, y: point.y / point.w };
     };
 
     return rects.map(rect => {
@@ -1167,7 +1188,8 @@ export class ScriptRuntime {
         transformPoint(rect.left + rect.width, rect.top),
         transformPoint(rect.left, rect.top + rect.height),
         transformPoint(rect.left + rect.width, rect.top + rect.height),
-      ];
+      ].filter((point): point is { x: number; y: number } => point !== null);
+      if (!corners.length) return { left: rect.left, top: rect.top, width: 0, height: 0 };
       const left = Math.min(...corners.map(point => point.x));
       const top = Math.min(...corners.map(point => point.y));
       const right = Math.max(...corners.map(point => point.x));
@@ -1176,18 +1198,97 @@ export class ScriptRuntime {
     });
   }
 
-  private transformOrigin(box: any): { x: number; y: number } {
-    const raw = box.style?.get('transform-origin') ?? '50% 50%';
-    const parts = raw.split(/\s+/);
-    const px = (value: string | undefined, size: number, axis: 'x' | 'y') => {
-      if (!value) return size / 2;
-      if (value === 'center') return size / 2;
-      if (value === (axis === 'x' ? 'left' : 'top')) return 0;
-      if (value === (axis === 'x' ? 'right' : 'bottom')) return size;
-      if (value.endsWith('%')) return size * parseFloat(value) / 100;
-      return parseFloat(value) || 0;
+  private transformOrigin3D(box: any): { x: number; y: number; z: number } {
+    const parts = splitWhitespaceTopLevel(box.style?.get('transform-origin') ?? '50% 50%');
+    let xToken = '50%', yToken = '50%', zToken = '0px';
+    const horizontal = (value: string) => /^(left|right)$/i.test(value);
+    const vertical = (value: string) => /^(top|bottom)$/i.test(value);
+    if (parts.length === 1) {
+      if (vertical(parts[0])) yToken = parts[0]; else xToken = parts[0];
+    } else if (parts.length >= 2) {
+      if (vertical(parts[0]) && horizontal(parts[1])) { xToken = parts[1]; yToken = parts[0]; }
+      else { xToken = parts[0]; yToken = parts[1]; }
+      if (parts[2]) zToken = parts[2];
+    }
+    const resolve = (raw: string, axis: 'x' | 'y' | 'z', size: number) => {
+      const keyword = raw.toLowerCase();
+      if (keyword === 'center') return size / 2;
+      if (keyword === 'left' || keyword === 'top') return 0;
+      if (keyword === 'right' || keyword === 'bottom') return size;
+      const value = parseLengthValue(raw);
+      if (!value || axis === 'z' && value.type === 'percent') return 0;
+      return resolveLength(value, {
+        fontSize: box.style?.fontSizePx ?? 16,
+        rootFontSize: box.style?.rootFontSizeRef ?? 16,
+        viewportW: box.style?.viewportRef?.width ?? 1280,
+        viewportH: box.style?.viewportRef?.height ?? 800,
+        queryContainerW: box.style?.queryContainerSizes?.width,
+        queryContainerH: box.style?.queryContainerSizes?.height,
+        queryContainerI: box.style?.queryContainerSizes?.inline,
+        queryContainerB: box.style?.queryContainerSizes?.block,
+        containerW: box.width, containerH: box.height,
+      }, axis === 'y' ? 'y' : 'x') ?? 0;
     };
-    return { x: px(parts[0], box.width, 'x'), y: px(parts[1], box.height, 'y') };
+    return { x: resolve(xToken, 'x', box.width), y: resolve(yToken, 'y', box.height), z: resolve(zToken, 'z', 0) };
+  }
+
+  private perspectiveMatrixForBox(box: any): Matrix4 | null {
+    const raw = box.style?.get('perspective')?.trim();
+    if (!raw || raw === 'none') return null;
+    const value = parseLengthValue(raw);
+    if (!value || value.type === 'percent' || value.type === 'keyword') return null;
+    const distance = resolveLength(value, {
+      fontSize: box.style?.fontSizePx ?? 16,
+      rootFontSize: box.style?.rootFontSizeRef ?? 16,
+      viewportW: box.style?.viewportRef?.width ?? 1280,
+      viewportH: box.style?.viewportRef?.height ?? 800,
+      queryContainerW: box.style?.queryContainerSizes?.width,
+      queryContainerH: box.style?.queryContainerSizes?.height,
+      queryContainerI: box.style?.queryContainerSizes?.inline,
+      queryContainerB: box.style?.queryContainerSizes?.block,
+      containerW: box.width, containerH: box.height,
+    }, 'x');
+    if (distance === null || distance <= 0) return null;
+    const parts = splitWhitespaceTopLevel(box.style?.get('perspective-origin') ?? '50% 50%');
+    let xToken = '50%', yToken = '50%';
+    const horizontal = (token: string) => /^(left|right)$/i.test(token);
+    const vertical = (token: string) => /^(top|bottom)$/i.test(token);
+    if (parts.length === 1) {
+      if (vertical(parts[0])) yToken = parts[0]; else xToken = parts[0];
+    } else if (parts.length >= 2) {
+      const [first, second] = parts;
+      if (horizontal(first) && vertical(second)) { xToken = first; yToken = second; }
+      else if (vertical(first) && horizontal(second)) { xToken = second; yToken = first; }
+      else if (horizontal(first)) { xToken = first; yToken = second; }
+      else if (vertical(first)) { xToken = second; yToken = first; }
+      else if (horizontal(second)) { xToken = second; yToken = first; }
+      else { xToken = first; yToken = second; }
+    }
+    const resolveOrigin = (token: string, axis: 'x' | 'y', size: number) => {
+      const keyword = token.toLowerCase();
+      if (keyword === 'center') return size / 2;
+      if (keyword === 'left' || keyword === 'top') return 0;
+      if (keyword === 'right' || keyword === 'bottom') return size;
+      const position = parseLengthValue(token);
+      if (!position) return size / 2;
+      return resolveLength(position, {
+        fontSize: box.style?.fontSizePx ?? 16,
+        rootFontSize: box.style?.rootFontSizeRef ?? 16,
+        viewportW: box.style?.viewportRef?.width ?? 1280,
+        viewportH: box.style?.viewportRef?.height ?? 800,
+        queryContainerW: box.style?.queryContainerSizes?.width,
+        queryContainerH: box.style?.queryContainerSizes?.height,
+        queryContainerI: box.style?.queryContainerSizes?.inline,
+        queryContainerB: box.style?.queryContainerSizes?.block,
+        containerW: box.width, containerH: box.height,
+      }, axis) ?? size / 2;
+    };
+    const projection: Matrix4 = [...IDENTITY4];
+    projection[11] = -1 / distance;
+    const ox = box.x + resolveOrigin(xToken, 'x', box.width);
+    const oy = box.y + resolveOrigin(yToken, 'y', box.height);
+    return matrix4Multiply(matrix4Translation(ox, oy, 0),
+      matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
   }
 
   private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
