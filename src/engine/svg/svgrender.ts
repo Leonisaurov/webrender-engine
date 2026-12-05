@@ -5,7 +5,7 @@
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { INITIAL_VALUES } from '../css/cascade';
-import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
+import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
@@ -105,6 +105,13 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
 
 let svgHitContext: CanvasRenderingContext2D | null = null;
 const svgHitClipCache = new WeakMap<Element, { key: string; canvas: HTMLCanvasElement }>();
+const svgBasicClipCache = new WeakMap<Element, { key: string; geometry: SvgCssClipGeometry }>();
+
+interface SvgCssClipGeometry {
+  bounds: { x: number; y: number; width: number; height: number };
+  path: Path2D;
+  rule: CanvasFillRule;
+}
 
 /** Returns painted SVG graphics elements at a point, from top to bottom. */
 export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: number, height: number,
@@ -133,9 +140,8 @@ export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: 
     if (['defs', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'pattern', 'style', 'title', 'desc'].includes(tag)) return;
     const own = matrix4Multiply(parent, svgElementTransformMatrix(element));
     const clipRaw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
-    const clips = clipRaw && clipRaw !== 'none' && clipRaw.toLowerCase().startsWith('url(')
-      ? [...parentClips, { element, matrix: own }]
-      : parentClips;
+    const hasClip = clipRaw && clipRaw !== 'none' && (clipRaw.toLowerCase().startsWith('url(') || !!svgCssClipGeometry(element, clipRaw));
+    const clips = hasClip ? [...parentClips, { element, matrix: own }] : parentClips;
     if (tag === 'g' || tag === 'svg') {
       const start = output.length;
       const perspective = svgPerspectiveMatrix(element);
@@ -180,6 +186,15 @@ export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: 
   };
   const clipContainsPoint = (clipElement: Element, matrix: Matrix4): boolean | null => {
     const raw = getOwnSvgProperty(clipElement, 'clip-path')?.trim() ?? '';
+    if (!raw.toLowerCase().startsWith('url(')) {
+      const geometry = svgCssClipGeometry(clipElement, raw);
+      if (!geometry) return null;
+      const local = inversePoint(matrix);
+      if (!local) return false;
+      try {
+        return context.isPointInPath(geometry.path, local[0] - geometry.bounds.x, local[1] - geometry.bounds.y, geometry.rule);
+      } catch { return false; }
+    }
     const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
     const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
     if (!reference.startsWith('#')) return null;
@@ -431,9 +446,169 @@ export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRendering
   return true;
 }
 
+/** Builds CSS basic-shape clips in the local fill/stroke box of an SVG element. */
+function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry | null {
+  if (typeof Path2D === 'undefined') return null;
+  const value = raw.trim();
+  const geometryBoxes = ['fill-box', 'stroke-box', 'border-box', 'padding-box', 'content-box', 'margin-box', 'view-box'];
+  const bareBox = geometryBoxes.includes(value.toLowerCase()) ? value.toLowerCase() : null;
+  const match = value.match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+(fill-box|stroke-box|border-box|padding-box|content-box|margin-box|view-box))?$/i);
+  if (!match && !bareBox) return null;
+  const boxName = (match?.[3] ?? bareBox ?? 'fill-box').toLowerCase();
+  let viewport: Element | null = element;
+  while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
+  const signature = (node: Element): string => [node.outerHTML,
+    ...['display', 'transform', 'transform-box', 'transform-origin', 'stroke', 'stroke-width', 'stroke-linejoin', 'stroke-linecap']
+      .map(name => getOwnSvgProperty(node, name) ?? ''),
+    ...node.children.map(signature)].join('|');
+  const key = `${value}:${viewport?.getAttribute('viewBox') ?? ''}:${signature(element)}`;
+  const cached = svgBasicClipCache.get(element);
+  if (cached?.key === key) return cached.geometry;
+  let bounds = svgGeometryBounds(element, boxName === 'stroke-box') ?? { x: 0, y: 0, width: 0, height: 0 };
+  if (boxName === 'view-box') {
+    if (!viewport) return null;
+    const values = viewport.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    if (values?.length === 4 && values.every(Number.isFinite) && values[2] > 0 && values[3] > 0) {
+      bounds = { x: values[0], y: values[1], width: values[2], height: values[3] };
+    } else {
+      bounds = { x: 0, y: 0, width: num(viewport.getAttribute('width'), 300), height: num(viewport.getAttribute('height'), 150) };
+    }
+  }
+  const context = { ...svgDashLengthContext(element), containerW: bounds.width, containerH: bounds.height };
+  const length = (token: string, axis: 'x' | 'y', basis: number): number | null => {
+    const value = token.trim().toLowerCase();
+    if (value.endsWith('%')) {
+      const number = Number.parseFloat(value);
+      return Number.isFinite(number) ? basis * number / 100 : null;
+    }
+    const node = parseLengthValue(value);
+    return node ? resolveLength(node, context, axis) : null;
+  };
+  const words = (source: string) => splitWhitespaceTopLevel(source.trim());
+  const expand = (values: number[]): [number, number, number, number] => values.length === 1
+    ? [values[0], values[0], values[0], values[0]]
+    : values.length === 2 ? [values[0], values[1], values[0], values[1]]
+      : values.length === 3 ? [values[0], values[1], values[2], values[1]]
+        : [values[0], values[1], values[2], values[3]];
+  const position = (token: string, axis: 'x' | 'y', basis: number): number | null => {
+    const value = token.toLowerCase();
+    if (value === 'center') return basis / 2;
+    if (axis === 'x' && value === 'left' || axis === 'y' && value === 'top') return 0;
+    if (axis === 'x' && value === 'right' || axis === 'y' && value === 'bottom') return basis;
+    return length(value, axis, basis);
+  };
+  const path = new Path2D();
+  let rule: CanvasFillRule = 'nonzero';
+  if (bareBox) path.rect(0, 0, bounds.width, bounds.height);
+  else {
+    const kind = match![1].toLowerCase();
+    const body = match![2].trim();
+    if (kind === 'inset') {
+      const roundIndex = body.toLowerCase().indexOf(' round ');
+      const insetTokens = words(roundIndex < 0 ? body : body.slice(0, roundIndex));
+      if (insetTokens.length < 1 || insetTokens.length > 4) return null;
+      const insetValues = insetTokens.map((token, index) => length(token, index % 2 === 0 ? 'y' : 'x', index % 2 === 0 ? bounds.height : bounds.width));
+      if (insetValues.some(item => item === null)) return null;
+      const [top, right, bottom, left] = expand(insetValues as number[]);
+      const x = left, y = top, width = bounds.width - left - right, height = bounds.height - top - bottom;
+      if (width > 0 && height > 0) {
+        if (roundIndex < 0) path.rect(x, y, width, height);
+        else {
+          const radiusText = body.slice(roundIndex + 7).trim();
+          const axes = splitTopLevel(radiusText, '/');
+          const xTokens = words(axes[0] ?? '');
+          const yTokens = words(axes[1] ?? axes[0] ?? '');
+          if (!xTokens.length || !yTokens.length || xTokens.length > 4 || yTokens.length > 4) return null;
+          const rx = xTokens.map(token => length(token, 'x', bounds.width));
+          const ry = yTokens.map(token => length(token, 'y', bounds.height));
+          if (rx.some(item => item === null) || ry.some(item => item === null)) return null;
+          const xr = expand(rx as number[]), yr = expand(ry as number[]);
+          const horizontal = bounds.width / (width + Math.max(0, xr[0]) + Math.max(0, xr[1]) || 1);
+          const vertical = bounds.height / (height + Math.max(0, yr[0]) + Math.max(0, yr[3]) || 1);
+          const factor = Math.min(1, horizontal, vertical);
+          path.roundRect(x, y, width, height, [
+            { x: Math.max(0, xr[0]) * factor, y: Math.max(0, yr[0]) * factor },
+            { x: Math.max(0, xr[1]) * factor, y: Math.max(0, yr[1]) * factor },
+            { x: Math.max(0, xr[2]) * factor, y: Math.max(0, yr[2]) * factor },
+            { x: Math.max(0, xr[3]) * factor, y: Math.max(0, yr[3]) * factor },
+          ]);
+        }
+      }
+    } else if (kind === 'circle' || kind === 'ellipse') {
+      const at = body.toLowerCase().lastIndexOf(' at ');
+      const radiusTokens = words(at < 0 ? body : body.slice(0, at));
+      const positionTokens = words(at < 0 ? 'center' : body.slice(at + 4));
+      let xToken = positionTokens[0] ?? '50%', yToken = positionTokens[1] ?? '50%';
+      if (positionTokens.length === 1 && ['left', 'right'].includes(xToken)) yToken = 'center';
+      else if (positionTokens.length === 1 && ['top', 'bottom'].includes(xToken)) { yToken = xToken; xToken = 'center'; }
+      const cx = position(xToken, 'x', bounds.width), cy = position(yToken, 'y', bounds.height);
+      if (cx === null || cy === null) return null;
+      if (kind === 'circle') {
+        const token = radiusTokens[0] ?? 'closest-side';
+        const closestSide = Math.min(cx, bounds.width - cx, cy, bounds.height - cy);
+        const farthestSide = Math.max(cx, bounds.width - cx, cy, bounds.height - cy);
+        const cornerDistances = [Math.hypot(cx, cy), Math.hypot(bounds.width - cx, cy),
+          Math.hypot(cx, bounds.height - cy), Math.hypot(bounds.width - cx, bounds.height - cy)];
+        const radius = token === 'closest-side' ? closestSide : token === 'farthest-side' ? farthestSide
+          : token === 'closest-corner' ? Math.min(...cornerDistances) : token === 'farthest-corner' ? Math.max(...cornerDistances)
+            : token.endsWith('%') ? Number.parseFloat(token) * Math.hypot(bounds.width, bounds.height) / Math.SQRT2 / 100
+              : length(token, 'x', bounds.width);
+        if (radius === null || radius === undefined || !Number.isFinite(radius)) return null;
+        path.arc(cx, cy, Math.max(0, radius), 0, Math.PI * 2);
+      } else {
+        const radii = radiusTokens.length === 0 ? ['closest-side', 'closest-side']
+          : radiusTokens.length === 1 ? [radiusTokens[0], radiusTokens[0]] : radiusTokens;
+        if (radii.length !== 2) return null;
+        const rx = radii[0] === 'closest-side' ? Math.min(cx, bounds.width - cx)
+          : radii[0] === 'farthest-side' ? Math.max(cx, bounds.width - cx) : length(radii[0], 'x', bounds.width);
+        const ry = radii[1] === 'closest-side' ? Math.min(cy, bounds.height - cy)
+          : radii[1] === 'farthest-side' ? Math.max(cy, bounds.height - cy) : length(radii[1], 'y', bounds.height);
+        if (rx === null || ry === null || rx === undefined || ry === undefined) return null;
+        path.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      }
+    } else if (kind === 'polygon') {
+      const points = splitTopLevel(body, ',');
+      if (points[0]?.toLowerCase() === 'evenodd' || points[0]?.toLowerCase() === 'nonzero') rule = points.shift()!.toLowerCase() as CanvasFillRule;
+      const parsed = points.map(point => {
+        const pair = words(point);
+        if (pair.length !== 2) return null;
+        const px = length(pair[0], 'x', bounds.width), py = length(pair[1], 'y', bounds.height);
+        return px === null || py === null ? null : [px, py] as [number, number];
+      });
+      if (parsed.length < 3 || parsed.some(point => point === null)) return null;
+      path.moveTo(parsed[0]![0], parsed[0]![1]);
+      for (let index = 1; index < parsed.length; index++) path.lineTo(parsed[index]![0], parsed[index]![1]);
+      path.closePath();
+    } else {
+      const args = splitTopLevel(body, ',');
+      let source = args[0] ?? '';
+      if (args.length === 2 && /^(evenodd|nonzero)$/i.test(args[0])) {
+        rule = args[0].toLowerCase() as CanvasFillRule;
+        source = args[1];
+      } else if (args.length !== 1) return null;
+      const quote = source[0];
+      if ((quote !== '"' && quote !== "'") || source[source.length - 1] !== quote) return null;
+      try { path.addPath(new Path2D(source.slice(1, -1))); }
+      catch { return null; }
+    }
+  }
+  const geometry = { bounds, path, rule };
+  svgBasicClipCache.set(element, { key, geometry });
+  return geometry;
+}
+
 /** Applies a local CSS `clip-path: url(#...)` to one SVG graphics element. */
 function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element): boolean {
   const raw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
+  if (!raw.toLowerCase().startsWith('url(')) {
+    const geometry = svgCssClipGeometry(element, raw);
+    if (!geometry) return false;
+    ctx.translate(geometry.bounds.x, geometry.bounds.y);
+    try { ctx.clip(geometry.path, geometry.rule); }
+    catch { ctx.translate(-geometry.bounds.x, -geometry.bounds.y); return false; }
+    ctx.translate(-geometry.bounds.x, -geometry.bounds.y);
+    return true;
+  }
   const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
   const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
   if (!reference.startsWith('#')) return false;

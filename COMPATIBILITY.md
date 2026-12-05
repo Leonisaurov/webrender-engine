@@ -309,10 +309,12 @@ locales `url(#id)` a `<clipPath>` SVG; unidades `userSpaceOnUse`/
 `display:none`; `path()` con datos SVG y reglas `nonzero`/`evenodd`; admite
 `border-box`, `padding-box`, `content-box` y `margin-box`; `fill-box`,
 `stroke-box` y `view-box` resuelven el bounds geométrico del `<svg>` inline,
-incluido el ancho del trazo y el alineamiento del `viewBox`; `url(#id)` también
-recorta grupos y formas SVG con hijos geométricos locales; faltan referencias
-externas, mezcla de reglas de relleno en clips SVG, shapes CSS en hijos SVG y
-clips 3D complejos
+incluido el ancho del trazo y el alineamiento del `viewBox`; en gráficos SVG
+individuales se aplican `inset()`, `circle()`, `ellipse()`, `polygon()` y
+`path()` con `fill-box`, `stroke-box` o `view-box`, también al hit-test para
+gráficos SVG 2D; `url(#id)` recorta grupos y formas SVG con hijos geométricos
+locales; faltan referencias externas, mezcla de reglas de relleno en clips SVG
+y clips bajo proyección 3D
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
