@@ -1,4 +1,5 @@
 import { Element } from '../dom/nodes';
+import { svgPathBounds } from './path-bounds';
 
 export interface SvgGeometryBounds { x: number; y: number; width: number; height: number }
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -171,6 +172,11 @@ function shapeBounds(el: Element, viewportWidth: number, viewportHeight: number)
     const ys = points.filter((_value, index) => index % 2 === 1);
     x = Math.min(...xs); y = Math.min(...ys); width = Math.max(...xs) - x; height = Math.max(...ys) - y;
   } else if (tag === 'path') {
+    const precise = svgPathBounds(el.getAttribute('d') ?? '');
+    if (precise) return {
+      minX: precise.x, minY: precise.y,
+      maxX: precise.x + precise.width, maxY: precise.y + precise.height,
+    };
     return pathBounds(el.getAttribute('d') ?? '', viewportWidth, viewportHeight);
   } else return null;
   if (![x, y, width, height].every(Number.isFinite) || width < 0 || height < 0) return null;

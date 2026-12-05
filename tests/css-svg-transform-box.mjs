@@ -6,8 +6,8 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 900, height: 1200 }, deviceScaleFactor });
-  await page.goto(`${base}/?vw=900&vh=1200`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const page = await browser.newPage({ viewport: { width: 900, height: 2050 }, deviceScaleFactor });
+  await page.goto(`${base}/?vw=900&vh=2050`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
@@ -22,26 +22,33 @@ try {
       { id: 'individual-properties', box: 'fill-box', origin: '50% 50%', transform: 'translate:12% 8%;rotate:20deg;scale:1.1 .8' },
       { id: 'individual-with-svg-transform-attribute', box: 'fill-box', origin: '50% 50%', transform: 'translate:12px 8px;rotate:20deg', attributeTransform: 'translate(8 4) rotate(10 40 40)' },
       { id: 'perspective-rotate-y', box: 'fill-box', origin: '0 0 12px', transform: 'transform:perspective(220px) rotateY(42deg)' },
+      { id: 'path-cubic-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(23deg)', path: 'M20 35 C20 -15 80 5 80 65 L20 65 Z' },
+      { id: 'path-cubic-smooth-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(-13deg)', path: 'm20 50 c15 -60 45 -60 60 0 s-45 60 -60 0 z' },
+      { id: 'path-arc-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(-19deg)', path: 'M20 50 A45 18 35 0 1 80 50 L80 80 L20 80 Z' },
+      { id: 'path-quadratic-smooth-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(17deg)', path: 'm20 50 q30 -70 60 0 t-60 0 z' },
       { id: 'content-box-alias', box: 'content-box', origin: '0 0', transform: 'transform:rotate(23deg)' },
       { id: 'border-box-alias', box: 'border-box', origin: '0 0', transform: 'transform:rotate(23deg)', stroke: true },
     ];
     const markup = cases.map((test, index) => {
       const inner = test.nested
         ? '<g transform="translate(8 4) rotate(10 40 40)"><rect x="20" y="20" width="40" height="30" fill="#345bdb"/></g>'
-        : `<rect x="20" y="20" width="40" height="30" fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`;
-      return `<svg viewBox="0 0 100 100" width="160" height="100" style="position:fixed;left:40px;top:${40 + index * 120}px;width:160px;height:100px"><g${test.attributeTransform ? ` transform="${test.attributeTransform}"` : ''} style="transform-box:${test.box};transform-origin:${test.origin};${test.transform}">${inner}</g></svg>`;
+        : test.path ? `<path d="${test.path}" fill="#345bdb"/>`
+          : `<rect x="20" y="20" width="40" height="30" fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`;
+      return `<svg viewBox="0 0 100 100" width="160" height="100" style="position:fixed;left:40px;top:${40 + index * 150}px;width:160px;height:100px"><g${test.attributeTransform ? ` transform="${test.attributeTransform}"` : ''} style="transform-box:${test.box};transform-origin:${test.origin};${test.transform}">${inner}</g></svg>`;
     }).join('');
     for (const [index, test] of cases.entries()) {
       const svg = engine.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('width', '160'); svg.setAttribute('height', '100');
-      svg.style.cssText = `position:fixed;left:40px;top:${40 + index * 120}px;width:160px;height:100px`;
+      svg.style.cssText = `position:fixed;left:40px;top:${40 + index * 150}px;width:160px;height:100px`;
       const group = engine.document.createElementNS(svg.namespaceURI, 'g');
       group.style.cssText = `transform-box:${test.box};transform-origin:${test.origin};${test.transform}`;
       if (test.attributeTransform) group.setAttribute('transform', test.attributeTransform);
       const container = test.nested ? engine.document.createElementNS(svg.namespaceURI, 'g') : group;
       if (test.nested) container.setAttribute('transform', 'translate(8 4) rotate(10 40 40)');
-      const rect = engine.document.createElementNS(svg.namespaceURI, 'rect');
-      for (const [name, value] of Object.entries({ x: '20', y: '20', width: '40', height: '30', fill: '#345bdb' })) rect.setAttribute(name, value);
+      const rect = engine.document.createElementNS(svg.namespaceURI, test.path ? 'path' : 'rect');
+      if (test.path) rect.setAttribute('d', test.path);
+      else for (const [name, value] of Object.entries({ x: '20', y: '20', width: '40', height: '30' })) rect.setAttribute(name, value);
+      rect.setAttribute('fill', '#345bdb');
       if (test.stroke) { rect.setAttribute('stroke', '#e52b50'); rect.setAttribute('stroke-width', '10'); }
       if (test.nested) { container.appendChild(rect); group.appendChild(container); }
       else group.appendChild(rect);
@@ -51,18 +58,18 @@ try {
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return { image: engine.canvas.toDataURL('image/png'), markup, cases: cases.map(test => test.id) };
   });
-  const reference = await browser.newPage({ viewport: { width: 900, height: 1200 }, deviceScaleFactor });
+  const reference = await browser.newPage({ viewport: { width: 900, height: 2050 }, deviceScaleFactor });
   await reference.goto('about:blank');
-  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:1200px;overflow:hidden}</style>${markup}`); document.close(); }, result.markup);
+  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:2050px;overflow:hidden}</style>${markup}`); document.close(); }, result.markup);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pageDiffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
   const pageDiffPercent = +(100 * pageDiffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
   const scan = (image, index) => {
     const dpr = image.width / 900;
-    const top = (40 + index * 120 - 20) * dpr;
+    const top = (40 + index * 150 - 20) * dpr;
     let left = Infinity, upper = Infinity, right = -Infinity, lower = -Infinity;
-    for (let y = Math.max(0, top); y < Math.min(image.height, top + 160 * dpr); y += 2) for (let x = 0; x < image.width; x += 2) {
+    for (let y = Math.max(0, top); y < Math.min(image.height, top + 140 * dpr); y += 2) for (let x = 0; x < image.width; x += 2) {
       const offset = (y * image.width + x) * 4;
       const red = image.data[offset], green = image.data[offset + 1], blue = image.data[offset + 2], alpha = image.data[offset + 3];
       const colored = alpha > 0 && ((blue > 120 && red < 100 && green < 150) || (red > 150 && green < 100 && blue < 130));
