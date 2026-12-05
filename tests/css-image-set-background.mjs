@@ -20,6 +20,10 @@ try {
       const maskOneX = svgUrl(30, 'white');
       const maskTwoX = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="white" fill-opacity="0"/></svg>')}`;
       const maskSource = `image-set(url("${maskOneX}") 1x, url("${maskTwoX}") 2x)`;
+      const fadeRed = svgUrl(30, '#ff0000');
+      const fadeBlue = svgUrl(30, 'blue');
+      const crossFadeSource = `-webkit-cross-fade(url("${fadeRed}"), url("${fadeBlue}"), 50%)`;
+      const gradientCrossFadeSource = `-webkit-cross-fade(linear-gradient(red, blue), url("${fadeBlue}"), 50%)`;
       const longhand = engine.document.createElement('div');
       longhand.setAttribute('style', `position:fixed;left:100px;top:100px;width:60px;height:60px;background-image:${source};background-repeat:no-repeat;background-size:30px 30px`);
       engine.document.body.appendChild(longhand);
@@ -32,6 +36,14 @@ try {
       const masked = engine.document.createElement('div');
       masked.setAttribute('style', `position:fixed;left:260px;top:100px;width:60px;height:60px;background:red;mask-image:${maskSource};mask-mode:alpha;mask-repeat:no-repeat;mask-size:30px 30px`);
       engine.document.body.appendChild(masked);
+      const faded = engine.document.createElement('div');
+      faded.id = 'image-set-test-cross-fade';
+      faded.setAttribute('style', `position:fixed;left:340px;top:100px;width:60px;height:60px;background-image:${crossFadeSource};background-repeat:no-repeat;background-size:30px 30px`);
+      engine.document.body.appendChild(faded);
+      const gradientFaded = engine.document.createElement('div');
+      gradientFaded.id = 'image-set-test-gradient-cross-fade';
+      gradientFaded.setAttribute('style', `position:fixed;left:420px;top:100px;width:60px;height:60px;background-image:${gradientCrossFadeSource};background-repeat:no-repeat;background-size:30px 30px`);
+      engine.document.body.appendChild(gradientFaded);
       engine.invalidate('style'); engine.flushLayout();
       await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
       engine.invalidate('layout'); engine.flushLayout(); engine.paint();
@@ -41,13 +53,19 @@ try {
         CSS.supports('background-image', ${JSON.stringify(source)}),
         CSS.supports('background', ${JSON.stringify(`${source} no-repeat 0 0 / 30px 30px`)}),
         CSS.supports('background-image', 'image-set(url("a.png") 1x 2x)'),
-        CSS.supports('mask-image', ${JSON.stringify(maskSource)})
+        CSS.supports('mask-image', ${JSON.stringify(maskSource)}),
+        CSS.supports('background-image', ${JSON.stringify(crossFadeSource)}),
+        CSS.supports('background-image', ${JSON.stringify(gradientCrossFadeSource)})
       ])`));
       return {
         actualDpr,
         longhandPixel: pixel(105, 105),
         shorthandPixel: pixel(185, 105),
         maskPixel: pixel(265, 105),
+        crossFadePixel: pixel(345, 105),
+        gradientCrossFadePixel: pixel(425, 100),
+        crossFadeStyle: engine.document.getElementById('image-set-test-cross-fade')._computedStyle?.get('background-image'),
+        crossFadeImages: engine.document.getElementById('image-set-test-cross-fade')._computedStyle?.backgroundImages?.map(image => image.type),
         oneXLoaded: !!engine.resources.getCachedImage(oneX),
         twoXLoaded: !!engine.resources.getCachedImage(twoX),
         maskOneXLoaded: !!engine.resources.getCachedImage(maskOneX),
@@ -56,17 +74,22 @@ try {
         oneX,
         twoX,
         maskSource,
+        crossFadeSource,
+        gradientCrossFadeSource,
         source,
       };
     });
 
-    const nativeSupports = await page.evaluate(({ source, maskSource }) => [
+    const nativeSupports = await page.evaluate(({ source, maskSource, crossFadeSource, gradientCrossFadeSource }) => [
       CSS.supports('background-image', source),
       CSS.supports('background', `${source} no-repeat 0 0 / 30px 30px`),
       CSS.supports('background-image', 'image-set(url("a.png") 1x 2x)'),
       CSS.supports('mask-image', maskSource),
-    ], { source: report.source, maskSource: report.maskSource });
-    await page.evaluate(({ source, maskSource }) => {
+      CSS.supports('background-image', crossFadeSource),
+      CSS.supports('background-image', gradientCrossFadeSource),
+    ], { source: report.source, maskSource: report.maskSource, crossFadeSource: report.crossFadeSource,
+      gradientCrossFadeSource: report.gradientCrossFadeSource });
+    await page.evaluate(({ source, maskSource, crossFadeSource, gradientCrossFadeSource }) => {
       const longhand = document.createElement('div');
       longhand.style.cssText = `position:fixed;left:1000px;top:100px;width:60px;height:60px;background-image:${source};background-repeat:no-repeat;background-size:30px 30px`;
       document.body.appendChild(longhand);
@@ -79,7 +102,14 @@ try {
       const masked = document.createElement('div');
       masked.style.cssText = `position:fixed;left:1160px;top:100px;width:60px;height:60px;background:red;mask-image:${maskSource};mask-mode:alpha;mask-repeat:no-repeat;mask-size:30px 30px`;
       document.body.appendChild(masked);
-    }, { source: report.source, maskSource: report.maskSource });
+      const faded = document.createElement('div');
+      faded.style.cssText = `position:fixed;left:1240px;top:100px;width:60px;height:60px;background-image:${crossFadeSource};background-repeat:no-repeat;background-size:30px 30px`;
+      document.body.appendChild(faded);
+      const gradientFaded = document.createElement('div');
+      gradientFaded.style.cssText = `position:fixed;left:1320px;top:100px;width:60px;height:60px;background-image:${gradientCrossFadeSource};background-repeat:no-repeat;background-size:30px 30px`;
+      document.body.appendChild(gradientFaded);
+    }, { source: report.source, maskSource: report.maskSource, crossFadeSource: report.crossFadeSource,
+      gradientCrossFadeSource: report.gradientCrossFadeSource });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const screenshot = await page.screenshot();
     const png = PNG.sync.read(screenshot);
@@ -91,6 +121,8 @@ try {
     const nativeLonghandPixel = sample(1005, 105);
     const nativeShorthandPixel = sample(1085, 105);
     const nativeMaskPixel = sample(1165, 105);
+    const nativeCrossFadePixel = sample(1245, 105);
+    const nativeGradientCrossFadePixel = sample(1325, 100);
     const expected = dpr === 1 ? [255, 0, 0] : [255, 0, 255];
     for (const [name, actual, native] of [
       ['longhand', report.longhandPixel, nativeLonghandPixel],
@@ -120,9 +152,18 @@ try {
     if (JSON.stringify(report.supports) !== JSON.stringify(nativeSupports) || report.supports[2] !== false) {
       failures.push(`DPR ${dpr} image-set supports grammar differs: Aurora ${JSON.stringify(report.supports)}, Chromium ${JSON.stringify(nativeSupports)}`);
     }
+    for (const [name, actual, native, expected] of [
+      ['URL cross-fade', report.crossFadePixel, nativeCrossFadePixel, [128, 0, 128]],
+      ['gradient cross-fade', report.gradientCrossFadePixel, nativeGradientCrossFadePixel, [128, 0, 128]],
+    ]) {
+      if (actual.some((channel, index) => Math.abs(channel - native[index]) > 8) ||
+          actual.slice(0, 3).some((channel, index) => Math.abs(channel - expected[index]) > 12)) {
+        failures.push(`DPR ${dpr} ${name} background differs: Aurora ${JSON.stringify(actual)}, Chromium ${JSON.stringify(native)}; parsed=${JSON.stringify({ style: report.crossFadeStyle, images: report.crossFadeImages })}`);
+      }
+    }
     await page.close();
   }
-  console.log(`${failures.length ? 'FAIL' : 'PASS'} background/mask image-set selection, shorthand, precaching, and pixels match Chromium at DPR 1 and 2`);
+  console.log(`${failures.length ? 'FAIL' : 'PASS'} background/mask image-set and cross-fade selection, precaching, and pixels match Chromium at DPR 1 and 2`);
   for (const failure of failures) console.error(failure);
   if (failures.length) process.exitCode = 1;
 } finally {

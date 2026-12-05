@@ -6,7 +6,7 @@ import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
 import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
-import { parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
+import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
 
@@ -208,13 +208,26 @@ export class ResourceLoader {
             }
           })());
         };
+        const queueImageComponent = (image: BorderImageComponent) => {
+          if (image.kind === 'url') bgUrls.add(image.url);
+          else if (image.kind === 'image-set') queueImageSet(image.candidates);
+        };
         for (const image of cs.backgroundImages ?? []) {
           if (image.type === 'url') bgUrls.add(image.url);
           else if (image.type === 'image-set') queueImageSet(image.candidates);
+          else if (image.type === 'cross-fade') {
+            for (const input of image.inputs) if (input.weight > 0) queueImageComponent(input.image);
+          }
         }
         const maskValue = cs.get('mask-image') ?? 'none';
         for (const layer of splitTopLevel(maskValue, ',')) {
-          const imageSet = parseUrlImageSet(layer.trim());
+          const imageValue = layer.trim();
+          const crossFade = parseBorderImageCrossFade(imageValue);
+          if (crossFade) {
+            for (const input of crossFade) if (input.weight > 0) queueImageComponent(input.image);
+            continue;
+          }
+          const imageSet = parseUrlImageSet(imageValue);
           if (imageSet) {
             queueImageSet(imageSet);
             continue;
@@ -226,14 +239,9 @@ export class ResourceLoader {
         }
         const borderImageSource = cs.get('border-image-source') ?? 'none';
         const borderImage = parseBorderImageComponent(borderImageSource);
-        if (borderImage?.kind === 'url') bgUrls.add(borderImage.url);
-        else if (borderImage?.kind === 'image-set') queueImageSet(borderImage.candidates);
+        if (borderImage) queueImageComponent(borderImage);
         const crossFade = parseBorderImageCrossFade(borderImageSource);
-        for (const input of crossFade ?? []) {
-          if (input.weight <= 0) continue;
-          if (input.image.kind === 'url') bgUrls.add(input.image.url);
-          else if (input.image.kind === 'image-set') queueImageSet(input.image.candidates);
-        }
+        for (const input of crossFade ?? []) if (input.weight > 0) queueImageComponent(input.image);
       }
     }
     for (const raw of bgUrls) {

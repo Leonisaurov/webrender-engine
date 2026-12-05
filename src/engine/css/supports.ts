@@ -746,12 +746,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'background-image': {
       if (value === 'none') return true;
       return splitTopLevel(value, ',').every(part =>
-        acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseUrlImageSet(part.trim()) !== null);
+        acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseUrlImageSet(part.trim()) !== null ||
+        parseBorderImageCrossFade(part.trim()) !== null);
     }
     case 'mask-image':
       return splitTopLevel(value, ',').every(layer => {
         const image = layer.trim();
-        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null || parseUrlImageSet(image) !== null;
+        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
+          parseUrlImageSet(image) !== null || parseBorderImageCrossFade(image) !== null;
       });
     case 'clip-path': {
       if (value === 'none') return true;
