@@ -4,6 +4,7 @@
 
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
+import { hitTestSvgSubtreeAll } from '../svg/svgrender';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
@@ -534,6 +535,13 @@ function hitWalk(
   for (const child of negatives) {
     const r = visit(child);
     if (r) return r;
+  }
+  if (inSelf && box.element?.namespace === 'svg' && box.element.tagName === 'svg') {
+    const targets = hitTestSvgSubtreeAll(box.element, box.contentX, box.contentY, box.contentW, box.contentH, px, py);
+    for (const target of targets) {
+      const result = emit(mkResult(target));
+      if (result) return result;
+    }
   }
   // 6) el propio box
   if (inSelf && box.element && box.element.nodeType === ELEMENT_NODE && !box.isAnonymous && box.style?.get('pointer-events') !== 'none') {

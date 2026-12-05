@@ -5,7 +5,7 @@
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { INITIAL_VALUES } from '../css/cascade';
-import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
+import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
@@ -39,6 +39,37 @@ function num(v: string | null | undefined, def = 0): number {
   return isNaN(n) ? def : n;
 }
 
+export interface SvgViewBoxMapping {
+  viewBox: [number, number, number, number];
+  scaleX: number;
+  scaleY: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+/** Maps an SVG viewBox to its CSS viewport using all preserveAspectRatio alignments. */
+export function svgViewBoxMapping(svg: Element, width: number, height: number): SvgViewBoxMapping {
+  const values = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+  const valid = values?.length === 4 && values.every(Number.isFinite) && values[2] > 0 && values[3] > 0;
+  const viewBox: [number, number, number, number] = valid
+    ? [values![0], values![1], values![2], values![3]]
+    : [0, 0, width, height];
+  let scaleX = width / viewBox[2], scaleY = height / viewBox[3], offsetX = 0, offsetY = 0;
+  if (valid) {
+    const preserve = (svg.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet').trim();
+    if (!/\bnone\b/i.test(preserve)) {
+      const slice = /\bslice\b/i.test(preserve);
+      const scale = slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+      scaleX = scale; scaleY = scale;
+      const align = preserve.match(/x(min|mid|max)y(min|mid|max)/i);
+      const factor = (axis: string | undefined) => axis?.toLowerCase() === 'min' ? 0 : axis?.toLowerCase() === 'max' ? 1 : 0.5;
+      offsetX = (width - viewBox[2] * scaleX) * factor(align?.[1]);
+      offsetY = (height - viewBox[3] * scaleY) * factor(align?.[2]);
+    }
+  }
+  return { viewBox, scaleX, scaleY, offsetX, offsetY };
+}
+
 interface GradientDef {
   type: 'linear' | 'radial';
   x1: number; y1: number; x2: number; y2: number;    // linear (objectBoundingBox)
@@ -50,30 +81,15 @@ interface GradientDef {
 export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
   inheritedGradients?: Map<string, GradientDef>, svgRoot?: Element, useStack?: Set<string>) {
   const vbAttr = el.getAttribute('viewBox');
-  let scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;
   if (vbAttr) {
-    const vb = vbAttr.split(/[\s,]+/).map(parseFloat);
-    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
-      const preserve = el.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet';
-      const meet = !preserve.includes('slice');
-      scaleX = width / vb[2];
-      scaleY = height / vb[3];
-      if (!preserve.includes('none')) {
-        if (meet) {
-          const s = Math.min(scaleX, scaleY);
-          scaleX = s; scaleY = s;
-        } else {
-          const s = Math.max(scaleX, scaleY);
-          scaleX = s; scaleY = s;
-        }
-      }
-      offsetX = (width - vb[2] * scaleX) / 2;
-      offsetY = (height - vb[3] * scaleY) / 2;
+    const mapping = svgViewBoxMapping(el, width, height);
+    const [vbX, vbY] = mapping.viewBox;
+    if (mapping.viewBox[2] > 0 && mapping.viewBox[3] > 0) {
       // desplazar por el origen del viewBox
       ctx.save();
-      ctx.translate(x + offsetX, y + offsetY);
-      ctx.scale(scaleX, scaleY);
-      ctx.translate(-vb[0], -vb[1]);
+      ctx.translate(x + mapping.offsetX, y + mapping.offsetY);
+      ctx.scale(mapping.scaleX, mapping.scaleY);
+      ctx.translate(-vbX, -vbY);
       const gradients = inheritedGradients ?? collectGradients(el);
       renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
       ctx.restore();
@@ -85,6 +101,231 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
   const gradients = inheritedGradients ?? collectGradients(el);
   renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
   ctx.restore();
+}
+
+let svgHitContext: CanvasRenderingContext2D | null = null;
+const svgHitClipCache = new WeakMap<Element, { key: string; canvas: HTMLCanvasElement }>();
+
+/** Returns painted SVG graphics elements at a point, from top to bottom. */
+export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: number, height: number,
+  pointX: number, pointY: number): Element[] {
+  if (width <= 0 || height <= 0 || typeof Path2D === 'undefined') return [];
+  const mapping = svgViewBoxMapping(svg, width, height);
+  const [vbX, vbY] = mapping.viewBox;
+  let base = matrix4Multiply(matrix4Translation(x + mapping.offsetX, y + mapping.offsetY, 0),
+    matrix4Multiply(matrix4Scale(mapping.scaleX, mapping.scaleY, 1), matrix4Translation(-vbX, -vbY, 0)));
+  const rootPerspective = svgPerspectiveMatrix(svg);
+  if (rootPerspective) base = matrix4Multiply(base, rootPerspective);
+
+  const items: Array<{ element: Element; matrix: Matrix4; clips: Array<{ element: Element; matrix: Matrix4 }>; order: number; depth: number }> = [];
+  let order = 0;
+  const hiddenForDisplay = (element: Element) => {
+    let node: Element | null = element;
+    while (node && node.namespace === 'svg') {
+      if (getOwnSvgProperty(node, 'display')?.trim().toLowerCase() === 'none') return true;
+      node = node.parentElement;
+    }
+    return false;
+  };
+  const walk = (element: Element, parent: Matrix4, output: typeof items, parentClips: Array<{ element: Element; matrix: Matrix4 }>) => {
+    if (hiddenForDisplay(element)) return;
+    const tag = element.tagName;
+    if (['defs', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'pattern', 'style', 'title', 'desc'].includes(tag)) return;
+    const own = matrix4Multiply(parent, svgElementTransformMatrix(element));
+    const clipRaw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
+    const clips = clipRaw && clipRaw !== 'none' && clipRaw.toLowerCase().startsWith('url(')
+      ? [...parentClips, { element, matrix: own }]
+      : parentClips;
+    if (tag === 'g' || tag === 'svg') {
+      const start = output.length;
+      const perspective = svgPerspectiveMatrix(element);
+      const childrenMatrix = perspective ? matrix4Multiply(own, perspective) : own;
+      for (const child of element.children) walk(child, childrenMatrix, output, clips);
+      if (tag === 'g' && hasPreserved3DContext({ style: element._computedStyle, opacity: svgElementOpacity(element) })) {
+        output.splice(start, output.length - start, ...output.slice(start).sort((a, b) => a.depth - b.depth || a.order - b.order));
+      }
+      return;
+    }
+    if (!['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text'].includes(tag)) return;
+    const bounds = svgGeometryBounds(element);
+    const cx = bounds ? bounds.x + bounds.width / 2 : num(element.getAttribute('x'));
+    const cy = bounds ? bounds.y + bounds.height / 2 : num(element.getAttribute('y'));
+    const w = own[3] * cx + own[7] * cy + own[15];
+    const depth = Math.abs(w) > 1e-10 ? (own[2] * cx + own[6] * cy + own[14]) / w : 0;
+    output.push({ element, matrix: own, clips, order: order++, depth });
+  };
+  const rootClip = getOwnSvgProperty(svg, 'clip-path')?.trim() ?? '';
+  const initialClips = rootClip && rootClip !== 'none' && rootClip.toLowerCase().startsWith('url(')
+    ? [{ element: svg, matrix: base }]
+    : [];
+  for (const child of svg.children) walk(child, base, items, initialClips);
+  if (!items.length) return [];
+  if (!svgHitContext) svgHitContext = document.createElement('canvas').getContext('2d');
+  const context = svgHitContext;
+  if (!context) return [];
+  const inversePoint = (matrix: Matrix4): [number, number] | null => {
+    const a = matrix[0], b = matrix[4], c = matrix[12];
+    const d = matrix[1], e = matrix[5], f = matrix[13];
+    const g = matrix[3], h = matrix[7], i = matrix[15];
+    const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+    const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+    const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+    const determinant = a * A + b * D + c * G;
+    if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+    const px = (A * pointX + B * pointY + C) / determinant;
+    const py = (D * pointX + E * pointY + F) / determinant;
+    const pw = (G * pointX + H * pointY + I) / determinant;
+    if (!Number.isFinite(px + py + pw) || pw <= 1e-8) return null;
+    return [px / pw, py / pw];
+  };
+  const clipContainsPoint = (clipElement: Element, matrix: Matrix4): boolean | null => {
+    const raw = getOwnSvgProperty(clipElement, 'clip-path')?.trim() ?? '';
+    const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+    const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+    if (!reference.startsWith('#')) return null;
+    let id: string;
+    try { id = decodeURIComponent(reference.slice(1)); }
+    catch { id = reference.slice(1); }
+    const clipPath = findSvgId(svg, id);
+    if (!clipPath || clipPath.tagName !== 'clipPath') return null;
+    const local = inversePoint(matrix);
+    if (!local) return false;
+    const objectBoundingBox = (clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox';
+    const bounds = objectBoundingBox ? svgGeometryBounds(clipElement) : null;
+    if (objectBoundingBox && (!bounds || bounds.width <= 0 || bounds.height <= 0)) return false;
+    const viewBox = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    const userX = viewBox?.length === 4 && Number.isFinite(viewBox[0]) ? viewBox[0] : 0;
+    const userY = viewBox?.length === 4 && Number.isFinite(viewBox[1]) ? viewBox[1] : 0;
+    const userWidth = viewBox?.length === 4 && viewBox[2] > 0 ? viewBox[2] : num(svg.getAttribute('width'), 300);
+    const userHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(svg.getAttribute('height'), 150);
+    const width = Math.max(1, Math.ceil(objectBoundingBox ? bounds!.width : userWidth));
+    const height = Math.max(1, Math.ceil(objectBoundingBox ? bounds!.height : userHeight));
+    if (width * height > 4_000_000) return null;
+    const styleSignature = (element: Element): string => [
+      element.outerHTML,
+      ...['display', 'visibility', 'transform', 'clip-rule', 'fill-rule'].map(name => getOwnSvgProperty(element, name) ?? ''),
+      ...element.children.map(styleSignature),
+    ].join('|');
+    const key = `${width}x${height}:${clipPath.outerHTML}:${styleSignature(clipPath)}`;
+    let cached = svgHitClipCache.get(clipPath);
+    if (!cached || cached.key !== key) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const clipContext = canvas.getContext('2d');
+      if (!clipContext) return null;
+      clipContext.setTransform(1, 0, 0, 1, 0, 0);
+      clipContext.clearRect(0, 0, width, height);
+      if (!objectBoundingBox) clipContext.translate(-userX, -userY);
+      if (!renderSvgClipPathElement(clipPath, clipContext, objectBoundingBox ? bounds!.width : userWidth,
+        objectBoundingBox ? bounds!.height : userHeight)) return null;
+      cached = { key, canvas };
+      svgHitClipCache.set(clipPath, cached);
+    }
+    const sampleX = objectBoundingBox ? local[0] - bounds!.x : local[0] - userX;
+    const sampleY = objectBoundingBox ? local[1] - bounds!.y : local[1] - userY;
+    if (sampleX < 0 || sampleY < 0 || sampleX >= width || sampleY >= height) return false;
+    try { return cached.canvas.getContext('2d')!.getImageData(Math.floor(sampleX), Math.floor(sampleY), 1, 1).data[3] > 0; }
+    catch { return null; }
+  };
+  const makePath = (element: Element): Path2D | null => {
+    try {
+      const path = new Path2D();
+      const attr = (name: string) => num(element.getAttribute(name));
+      switch (element.tagName) {
+        case 'rect': {
+          const rx = Math.max(0, Math.min(attr('rx') || attr('ry'), attr('width') / 2));
+          const ry = Math.max(0, Math.min(attr('ry') || attr('rx'), attr('height') / 2));
+          if (rx > 0 && ry > 0) path.roundRect(attr('x'), attr('y'), attr('width'), attr('height'), [rx, ry]);
+          else path.rect(attr('x'), attr('y'), attr('width'), attr('height'));
+          return path;
+        }
+        case 'circle': path.arc(attr('cx'), attr('cy'), Math.max(0, attr('r')), 0, Math.PI * 2); return path;
+        case 'ellipse': path.ellipse(attr('cx'), attr('cy'), Math.max(0, attr('rx')), Math.max(0, attr('ry')), 0, 0, Math.PI * 2); return path;
+        case 'line': path.moveTo(attr('x1'), attr('y1')); path.lineTo(attr('x2'), attr('y2')); return path;
+        case 'polyline': case 'polygon': {
+          const values = (element.getAttribute('points') ?? '').trim().split(/[\s,]+/).map(Number);
+          if (values.length < 4 || values.length % 2 !== 0 || !values.every(Number.isFinite)) return null;
+          for (let index = 0; index < values.length; index += 2) {
+            if (index === 0) path.moveTo(values[index], values[index + 1]);
+            else path.lineTo(values[index], values[index + 1]);
+          }
+          if (element.tagName === 'polygon') path.closePath();
+          return path;
+        }
+        case 'path': return new Path2D(element.getAttribute('d') ?? '');
+        case 'text': {
+          if (!context) return null;
+          const fontSize = num(getInheritedAttr(element, 'font-size'), 16);
+          const family = getInheritedAttr(element, 'font-family') ?? 'sans-serif';
+          const weight = getInheritedAttr(element, 'font-weight') ?? '400';
+          context.font = `${weight} ${fontSize}px ${family}`;
+          const text = element.textContent ?? '';
+          const width = context.measureText(text).width;
+          const anchor = getInheritedAttr(element, 'text-anchor') ?? 'start';
+          const left = attr('x') - (anchor === 'middle' ? width / 2 : anchor === 'end' ? width : 0);
+          path.rect(left, attr('y') - fontSize, width, fontSize * 1.3);
+          return path;
+        }
+        default: return null;
+      }
+    } catch { return null; }
+  };
+  const hits: Element[] = [];
+  const seen = new Set<Element>();
+  const recordHit = (element: Element) => {
+    if (!seen.has(element)) { seen.add(element); hits.push(element); }
+  };
+  for (let index = items.length - 1; index >= 0; index--) {
+    const { element, matrix, clips } = items[index];
+    const pointerEvents = (getInheritedAttr(element, 'pointer-events') ?? getInheritedStyleAttr(element, 'pointer-events') ?? 'visiblePainted').trim().toLowerCase();
+    if (pointerEvents === 'none') continue;
+    const visibility = (getInheritedAttr(element, 'visibility') ?? getInheritedStyleAttr(element, 'visibility') ?? 'visible').toLowerCase();
+    if (visibility !== 'visible' && pointerEvents.startsWith('visible')) continue;
+    const local = inversePoint(matrix);
+    if (!local) continue;
+    let clipped = false;
+    for (const clip of clips) {
+      const inside = clipContainsPoint(clip.element, clip.matrix);
+      if (inside === false) { clipped = true; break; }
+    }
+    if (clipped) continue;
+    const path = makePath(element);
+    if (!path) continue;
+    if (pointerEvents === 'bounding-box') {
+      const bounds = svgGeometryBounds(element);
+      if (bounds && local[0] >= bounds.x && local[0] <= bounds.x + bounds.width && local[1] >= bounds.y && local[1] <= bounds.y + bounds.height) recordHit(element);
+      continue;
+    }
+    const fill = getInheritedFill(element) ?? '#000';
+    const stroke = getInheritedStroke(element);
+    const fillPainted = fill !== 'none';
+    const strokeWidth = getInheritedStrokeWidth(element);
+    const strokePainted = !!stroke && stroke !== 'none' && strokeWidth > 0;
+    const rule = (getInheritedAttr(element, 'fill-rule') ?? getInheritedStyleAttr(element, 'fill-rule') ?? 'nonzero').toLowerCase();
+    const wantsFill = ['fill', 'all', 'visible', 'visiblefill', 'visiblepainted', 'painted', 'auto'].includes(pointerEvents);
+    const wantsStroke = ['stroke', 'all', 'visible', 'visiblestroke', 'visiblepainted', 'painted', 'auto'].includes(pointerEvents);
+    if (wantsFill && (fillPainted || ['fill', 'all', 'visible', 'visiblefill'].includes(pointerEvents))) {
+      try { if (context.isPointInPath(path, local[0], local[1], rule === 'evenodd' ? 'evenodd' : 'nonzero')) recordHit(element); }
+      catch { if (context.isPointInPath(path, local[0], local[1])) recordHit(element); }
+    }
+    if (wantsStroke && (strokePainted || ['stroke', 'all', 'visible', 'visiblestroke'].includes(pointerEvents))) {
+      context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
+      context.lineWidth = strokeWidth;
+      context.lineCap = (getInheritedAttr(element, 'stroke-linecap') ?? 'butt') as CanvasLineCap;
+      context.lineJoin = (getInheritedAttr(element, 'stroke-linejoin') ?? 'miter') as CanvasLineJoin;
+      context.miterLimit = Number.parseFloat(getInheritedAttr(element, 'stroke-miterlimit') ?? '4') || 4;
+      const hit = context.isPointInStroke(path, local[0], local[1]);
+      context.restore();
+      if (hit) recordHit(element);
+    }
+  }
+  return hits;
+}
+
+/** Returns the topmost painted SVG graphics element at an inline SVG viewport point. */
+export function hitTestSvgSubtree(svg: Element, x: number, y: number, width: number, height: number,
+  pointX: number, pointY: number): Element | null {
+  return hitTestSvgSubtreeAll(svg, x, y, width, height, pointX, pointY)[0] ?? null;
 }
 
 /** Rasteriza los hijos de una referencia SVG <mask> sobre la caja enmascarada. */
@@ -1587,9 +1828,9 @@ function isSvgGeometryHidden(el: Element): boolean {
   let node: Element | null = el;
   let visibility: string | null = null;
   while (node && node.namespace === 'svg') {
-    const display = (getOwnSvgStyleAttr(node, 'display') ?? node.getAttribute('display'))?.toLowerCase();
+    const display = getOwnSvgProperty(node, 'display')?.toLowerCase();
     if (display === 'none') return true;
-    visibility ??= (getOwnSvgStyleAttr(node, 'visibility') ?? node.getAttribute('visibility'))?.toLowerCase() ?? null;
+    visibility ??= getOwnSvgProperty(node, 'visibility')?.toLowerCase() ?? null;
     node = node.parentElement;
   }
   return visibility === 'hidden' || visibility === 'collapse';

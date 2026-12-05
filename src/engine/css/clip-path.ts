@@ -1,6 +1,7 @@
 import { Box } from '../layout/box';
 import { parseLengthValue, resolveLength, splitTopLevel } from './values';
-import { renderSvgClipPathElement, traceSvgPathData } from '../svg/svgrender';
+import { renderSvgClipPathElement, svgViewBoxMapping, traceSvgPathData } from '../svg/svgrender';
+import { svgGeometryBounds } from '../svg/geometry';
 
 const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasElement }>();
 let pathHitContext: CanvasRenderingContext2D | null = null;
@@ -15,25 +16,42 @@ type ClipShape =
 
 /** Analiza las formas de clip-path sobre la caja CSS indicada. */
 function parseBasicClip(raw: string, box: Box): ClipShape | null {
-  const match = raw.trim().match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box))?$/i);
-  if (!match) return null;
-  const kind = match[1].toLowerCase();
-  const body = match[2].trim();
-  const geometryBox = (match[3] ?? 'border-box').toLowerCase();
+  const trimmed = raw.trim();
+  const geometryBoxes = ['border-box', 'padding-box', 'content-box', 'margin-box', 'fill-box', 'stroke-box', 'view-box'];
+  const bareGeometryBox = geometryBoxes.includes(trimmed.toLowerCase()) ? trimmed.toLowerCase() : null;
+  const match = trimmed.match(/^(inset|circle|ellipse|polygon|path)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box|fill-box|stroke-box|view-box))?$/i);
+  if (!match && !bareGeometryBox) return null;
+  const kind = match?.[1].toLowerCase() ?? 'inset';
+  const body = match?.[2].trim() ?? '0';
+  const geometryBox = (match?.[3] ?? bareGeometryBox ?? 'border-box').toLowerCase();
   const topBorder = box.borders[0].width, rightBorder = box.borders[1].width;
   const bottomBorder = box.borders[2].width, leftBorder = box.borders[3].width;
-  const originX = geometryBox === 'margin-box' ? -box.marginLeft
+  let originX = geometryBox === 'margin-box' ? -box.marginLeft
     : geometryBox === 'padding-box' ? leftBorder
     : geometryBox === 'content-box' ? leftBorder + box.paddingLeft : 0;
-  const originY = geometryBox === 'margin-box' ? -box.marginTop
+  let originY = geometryBox === 'margin-box' ? -box.marginTop
     : geometryBox === 'padding-box' ? topBorder
     : geometryBox === 'content-box' ? topBorder + box.paddingTop : 0;
-  const width = geometryBox === 'margin-box' ? box.width + box.marginLeft + box.marginRight
+  let width = geometryBox === 'margin-box' ? box.width + box.marginLeft + box.marginRight
     : geometryBox === 'padding-box' ? box.width - leftBorder - rightBorder
     : geometryBox === 'content-box' ? box.contentW : box.width;
-  const height = geometryBox === 'margin-box' ? box.height + box.marginTop + box.marginBottom
+  let height = geometryBox === 'margin-box' ? box.height + box.marginTop + box.marginBottom
     : geometryBox === 'padding-box' ? box.height - topBorder - bottomBorder
     : geometryBox === 'content-box' ? box.contentH : box.height;
+  if (['fill-box', 'stroke-box', 'view-box'].includes(geometryBox) && box.element.namespace === 'svg' && box.element.tagName === 'svg') {
+    const svg = box.element;
+    const viewportWidth = Math.max(0, box.contentW), viewportHeight = Math.max(0, box.contentH);
+    const mapping = svgViewBoxMapping(svg, viewportWidth, viewportHeight);
+    const [viewX, viewY, viewWidth, viewHeight] = mapping.viewBox;
+    const reference = geometryBox === 'view-box'
+      ? { x: viewX, y: viewY, width: viewWidth, height: viewHeight }
+      : svgGeometryBounds(svg, geometryBox === 'stroke-box');
+    const bounds = reference ?? { x: 0, y: 0, width: 0, height: 0 };
+    originX = box.contentX - box.x + mapping.offsetX + (bounds.x - viewX) * mapping.scaleX;
+    originY = box.contentY - box.y + mapping.offsetY + (bounds.y - viewY) * mapping.scaleY;
+    width = bounds.width * mapping.scaleX;
+    height = bounds.height * mapping.scaleY;
+  }
   if (kind === 'path') {
     const args = splitTopLevel(body, ',').map(part => part.trim());
     let rule: 'nonzero' | 'evenodd' = 'nonzero';

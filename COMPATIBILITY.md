@@ -26,7 +26,7 @@ comentarios · ✅ children/firstElementChild/nextElementSibling… · ✅ datas
 createDocumentFragment · ✅ append/prepend/before/after/replaceWith/remove ·
 ✅ cloneNode · ✅ Formularios: value/checked/disabled/readonly/required/
 maxLength/checkValidity/validity/form · ✅ getBoundingClientRect/
-getClientRects (con scroll del documento) · 🟡 `document.elementFromPoint()` y `elementsFromPoint()` usan coordenadas de viewport, scroll raíz y orden de pintura inverso; `elementsFromPoint()` devuelve las cajas DOM superpuestas, incluidas transforms 3D. El hit-testing de subformas SVG y las cajas de texto anónimas aún es aproximado · ✅ scrollTop/Left/scrollWidth/
+getClientRects (con scroll del documento) · 🟡 `document.elementFromPoint()` y `elementsFromPoint()` usan coordenadas de viewport, scroll raíz y orden de pintura inverso; `elementsFromPoint()` devuelve las cajas DOM superpuestas, incluidas transforms 3D. Las subformas SVG geométricas resuelven fill/stroke, transforms 2D/3D, orden, `fill-rule`, `pointer-events` y `clip-path:url(#id)` local; texto SVG y la lista de ancestros no geométricos en `elementsFromPoint()` siguen aproximados. Las cajas de texto anónimas también son aproximadas · ✅ scrollTop/Left/scrollWidth/
 scrollHeight/clientWidth/Height/offsetWidth/Height · 🟡 `Range`/`Selection`:
 límites en texto y elementos, comparación de puntos, `toString()`, inserción y
 borrado, y clone/extract parciales con markup. `Selection` conserva un rango,
@@ -307,10 +307,12 @@ hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
 locales `url(#id)` a `<clipPath>` SVG; unidades `userSpaceOnUse`/
 `objectBoundingBox`, porcentajes, `clip-rule`, transforms, `<use>` y geometría
 `display:none`; `path()` con datos SVG y reglas `nonzero`/`evenodd`; admite
-`border-box`, `padding-box`, `content-box` y `margin-box`; `url(#id)` también
-recorta grupos y formas SVG con hijos geométricos locales; faltan
-`fill-box`/`stroke-box`/`view-box`, referencias externas, mezcla de reglas de
-relleno en clips SVG y el hit-test SVG transformado
+`border-box`, `padding-box`, `content-box` y `margin-box`; `fill-box`,
+`stroke-box` y `view-box` resuelven el bounds geométrico del `<svg>` inline,
+incluido el ancho del trazo y el alineamiento del `viewBox`; `url(#id)` también
+recorta grupos y formas SVG con hijos geométricos locales; faltan referencias
+externas, mezcla de reglas de relleno en clips SVG, shapes CSS en hijos SVG y
+clips 3D complejos
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
@@ -358,11 +360,11 @@ sombras se interpolan con crossfade · ❌ Web Animations API · ❌ spring phys
 ✅ Shapes: rect(rx)/circle/ellipse/line/polyline/polygon/path · ✅
 Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
 ✅ Gradientes lineales/radiales con unidades; `stop-color` y `stop-opacity` participan en la cascada CSS de los `<stop>` y aceptan clases, presentación SVG y colores CSS · ✅ text con
-anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
+anchor · ✅ viewBox + preserveAspectRatio (meet/slice, alignments y none) · ✅ `<use>` para
 referencias locales y `symbol` con límites de recursión · ✅
 `stroke-dasharray`/`stroke-dashoffset`, cap/join y opacidad por forma · CSS `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; las propiedades heredables llegan a los descendientes y `CSS.supports` valida los valores alpha y dash · trazos sólidos y discontinuos de `<rect>`, `<line>`, `<polyline>`, `<polygon>` y `<path>`, además de dash en `<circle>` y `<ellipse>`, se construyen en coordenadas SVG antes de proyectar las transformaciones 3D; las curvas de `<path>` se aplanan con error proyectado acotado; `em`, `calc()` y porcentajes de ancho y dash se resuelven según el tamaño de fuente y la diagonal normalizada del `viewBox` · las transformaciones CSS de clases y `opacity` de formas se aplican a SVG · 🟡 la opacidad de grupos aún necesita composición aislada cuando sus hijos se superponen · 🟡 CSS
 `clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
-unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta `<g>` y formas con varios hijos geométricos locales; las reglas de relleno mezcladas y el recorte bajo proyección 3D siguen parciales; `<mask>`, pattern y filter siguen pendientes · ❌ Eventos por shape
+unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta `<g>` y formas con varios hijos geométricos locales; las reglas de relleno mezcladas y el recorte bajo proyección 3D siguen parciales; `<mask>`, pattern y filter siguen pendientes · 🟡 Eventos por shape: fill/stroke, transforms y `pointer-events` en geometría básica; los límites de texto y clips complejos aún son aproximados
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅

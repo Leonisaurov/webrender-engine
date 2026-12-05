@@ -874,11 +874,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'clip-path': {
       if (value === 'none') return true;
-      if (/\s+(?:fill|stroke|view)-box$/i.test(rawValue.trim())) return false;
+      if (/^(?:border|padding|content|margin|fill|stroke|view)-box$/i.test(value)) return true;
       const url = rawValue.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
       const reference = (url?.[1] ?? url?.[2] ?? url?.[3] ?? '').trim();
       if (url) return reference.startsWith('#') && reference.length > 1;
-      return /^(?:inset|circle|ellipse|polygon|path)\(/i.test(value);
+      return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i.test(rawValue.trim());
     }
     case 'mask-mode': {
       const modes = splitNonEmptyCommaList(value);
