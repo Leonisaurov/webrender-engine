@@ -539,7 +539,11 @@ function applySvgMatrix2D(ctx: CanvasRenderingContext2D, matrix: Matrix4): boole
   return true;
 }
 
-interface SvgProjectedGeometry { points: Array<[number, number]>; close: boolean }
+interface SvgProjectedGeometry {
+  points: Array<[number, number]>;
+  close: boolean;
+  subpaths?: Array<{ points: Array<[number, number]>; close: boolean }>;
+}
 
 function projectSvgPoints(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> | null {
   const projected: Array<[number, number]> = [];
@@ -604,9 +608,49 @@ function projectSvgSegmentClipped(matrix: Matrix4, a: [number, number], b: [numb
   return projected.every(point => Number.isFinite(point[0] + point[1])) ? projected : [];
 }
 
-function projectSvgPoint(matrix: Matrix4, x: number, y: number): [number, number] | null {
+function projectSvgPolylineClipped(matrix: Matrix4, source: Array<[number, number]>): Array<Array<[number, number]>> {
+  const paths: Array<Array<[number, number]>> = [];
+  let path: Array<[number, number]> = [];
+  const finish = () => {
+    if (path.length >= 2) paths.push(path);
+    path = [];
+  };
+  for (let i = 1; i < source.length; i++) {
+    const a = source[i - 1], b = source[i];
+    const aw = matrix[3] * a[0] + matrix[7] * a[1] + matrix[15];
+    const bw = matrix[3] * b[0] + matrix[7] * b[1] + matrix[15];
+    const aInside = Number.isFinite(aw) && aw >= SVG_CAMERA_NEAR_W;
+    const bInside = Number.isFinite(bw) && bw >= SVG_CAMERA_NEAR_W;
+    if (aInside && bInside) {
+      const pa = projectSvgPoint(matrix, a[0], a[1], SVG_CAMERA_NEAR_W);
+      const pb = projectSvgPoint(matrix, b[0], b[1], SVG_CAMERA_NEAR_W);
+      if (!pa || !pb) { finish(); continue; }
+      if (!path.length) path.push(pa);
+      else if (Math.hypot(path[path.length - 1][0] - pa[0], path[path.length - 1][1] - pa[1]) > 1e-6) path.push(pa);
+      path.push(pb);
+    } else if (aInside !== bInside) {
+      const t = (SVG_CAMERA_NEAR_W - aw) / (bw - aw);
+      const intersection: [number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const projectedIntersection = projectSvgPoint(matrix, intersection[0], intersection[1], SVG_CAMERA_NEAR_W);
+      if (aInside) {
+        const pa = projectSvgPoint(matrix, a[0], a[1], SVG_CAMERA_NEAR_W);
+        if (pa && !path.length) path.push(pa);
+        if (projectedIntersection) path.push(projectedIntersection);
+        finish();
+      } else {
+        const pb = projectSvgPoint(matrix, b[0], b[1], SVG_CAMERA_NEAR_W);
+        if (projectedIntersection && pb) path = [projectedIntersection, pb];
+        else finish();
+      }
+    } else finish();
+  }
+  finish();
+  return paths;
+}
+
+function projectSvgPoint(matrix: Matrix4, x: number, y: number, minW = 1e-8): [number, number] | null {
   const w = matrix[3] * x + matrix[7] * y + matrix[15];
-  if (!Number.isFinite(w) || w <= 1e-8) return null;
+  if (!Number.isFinite(w) || w < minW) return null;
   const px = (matrix[0] * x + matrix[4] * y + matrix[12]) / w;
   const py = (matrix[1] * x + matrix[5] * y + matrix[13]) / w;
   return Number.isFinite(px + py) ? [px, py] : null;
@@ -681,6 +725,10 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry
     for (let i = 0; i < values.length; i += 2) points.push([values[i], values[i + 1]]);
     close = tag === 'polygon';
   } else return null;
+  if (tag === 'polyline') {
+    const subpaths = projectSvgPolylineClipped(matrix, points).map(path => ({ points: path, close: false }));
+    return { points: subpaths.flatMap(path => path.points), close: false, subpaths };
+  }
   const projected = close
     ? projectSvgClosedPolygon(matrix, points)
     : tag === 'line'
@@ -713,6 +761,7 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): 
   const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null, lastCpType: null };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   let projectionFailed = false;
+  const projectedSourcePaths: Array<{ points: Array<[number, number]>; close: boolean }> = [];
   const projected = (x: number, y: number): [number, number] | null => projection ? projectSvgPoint(projection, x, y) : [x, y];
   const trackProjected = (x: number, y: number) => {
     minX = Math.min(minX, x); minY = Math.min(minY, y);
@@ -721,14 +770,22 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): 
   const track = (x: number, y: number) => {
     const point = projected(x, y);
     if (point) trackProjected(point[0], point[1]);
-    else projectionFailed = true;
+    else if (!projection) projectionFailed = true;
   };
   const moveTo = (x: number, y: number) => {
+    if (projection) {
+      projectedSourcePaths.push({ points: [[x, y]], close: false });
+      return;
+    }
     const point = projected(x, y);
     if (!point) { projectionFailed = true; return; }
     ctx.moveTo(point[0], point[1]); trackProjected(point[0], point[1]);
   };
   const lineTo = (x: number, y: number) => {
+    if (projection) {
+      projectedSourcePaths.at(-1)?.points.push([x, y]);
+      return;
+    }
     const point = projected(x, y);
     if (!point) { projectionFailed = true; return; }
     ctx.lineTo(point[0], point[1]); trackProjected(point[0], point[1]);
@@ -912,7 +969,10 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): 
         break;
       }
       case 'Z': case 'z': {
-        ctx.closePath();
+        if (projection) {
+          const lastPath = projectedSourcePaths.at(-1);
+          if (lastPath) lastPath.close = true;
+        } else ctx.closePath();
         p.x = p.startX; p.y = p.startY;
         p.lastCp = null; p.lastCpType = null;
         curCmd = '';
@@ -929,6 +989,18 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): 
   }
   if (projectionFailed) return null;
   if (projection) {
+    for (const sourcePath of projectedSourcePaths) {
+      const paths = sourcePath.close
+        ? [projectSvgClosedPolygon(projection, sourcePath.points)]
+        : projectSvgPolylineClipped(projection, sourcePath.points);
+      for (const points of paths) {
+        if (points.length < (sourcePath.close ? 3 : 2)) continue;
+        ctx.moveTo(points[0][0], points[0][1]);
+        for (let index = 1; index < points.length; index++) ctx.lineTo(points[index][0], points[index][1]);
+        if (sourcePath.close) ctx.closePath();
+        for (const [x, y] of points) trackProjected(x, y);
+      }
+    }
     if (minX === Infinity) return null;
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   }
@@ -1024,7 +1096,10 @@ function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: M
     const items: SvgDepthItem[] = [];
     const nextOrder = { value: 0 };
     for (const child of children) collectSvgDepthItems(child, childProjection ?? IDENTITY4, items, nextOrder);
-    items.sort((a, b) => svgDepth(a.element, a.projection) - svgDepth(b.element, b.projection) || a.order - b.order);
+    items.sort((a, b) => {
+      const difference = svgDepth(a.element, a.projection) - svgDepth(b.element, b.projection);
+      return Math.abs(difference) > 1e-8 ? difference : a.order - b.order;
+    });
     for (const item of items) renderShape(item.element, ctx, gradients, opacity, svgRoot, useStack, item.projection);
     return;
   }
@@ -1249,7 +1324,10 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       ctx.beginPath();
       if (projectedGeometry) {
         bbox = svgProjectedBounds(projectedGeometry.points);
-        projectedGeometry.points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+        for (const subpath of projectedGeometry.subpaths ?? [{ points: projectedGeometry.points, close: projectedGeometry.close }]) {
+          subpath.points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+          if (subpath.close) ctx.closePath();
+        }
       } else {
         for (let i = 0; i + 1 < points.length; i += 2) {
           if (i === 0) ctx.moveTo(points[i], points[i + 1]);

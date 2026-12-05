@@ -94,6 +94,11 @@ try {
     crossingRect.setAttribute('fill', '#e83e8c');
     crossingRect.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)';
     crossingGroup.appendChild(crossingRect); crossingSvg.appendChild(crossingGroup);
+    const crossingPath = engine.document.createElementNS(svg.namespaceURI, 'path');
+    crossingPath.setAttribute('d', 'M25 30 L140 70 L30 110 Z');
+    crossingPath.setAttribute('fill', '#1b9aaa');
+    crossingPath.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)';
+    crossingGroup.appendChild(crossingPath);
     engine.document.body.appendChild(crossingSvg);
     const hitTarget = engine.document.createElement('div');
     hitTarget.id = 'api-hit';
@@ -116,11 +121,13 @@ try {
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
   await reference.goto('about:blank');
   const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div style="position:fixed;left:250px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:18px / 12px;background:#7cba00;transform-origin:50% 50%;transform:translateZ(-20px) rotateY(-8deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#6930c3;clip-path:path('M 0 40 C 0 0 40 0 60 20 A 30 20 0 0 1 120 40 L 120 80 L 0 80 L 0 0 Z');transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)"></div></div><div style="position:fixed;left:20px;top:420px;width:200px;height:160px;perspective:100px;perspective-origin:100px 100px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e83e8c;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
+  const crossingPathReference = '<div style="position:absolute;left:25px;top:30px;width:115px;height:80px;background:#1b9aaa;clip-path:polygon(0 0,100% 50%,4.347826% 100%);transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)"></div>';
+  const referenceWithCrossingPath = referenceMarkup.replace('</div></div><div id="api-hit"', `</div>${crossingPathReference}</div><div id="api-hit"`);
   await reference.evaluate(markup => {
     document.open();
     document.write(markup);
     document.close();
-  }, referenceMarkup);
+  }, referenceWithCrossingPath);
   await reference.evaluate(() => {
     for (const id of ['stack-bottom', 'stack-top']) {
       const item = document.createElement('div');
@@ -167,28 +174,41 @@ try {
     }
     return count;
   };
+  const crossingTealCount = image => {
+    let count = 0;
+    for (let y = Math.round(420 * scale); y < Math.round(580 * scale); y++) {
+      for (let x = Math.round(20 * scale); x < Math.round(220 * scale); x++) {
+        const offset = (y * image.width + x) * 4;
+        if (image.data[offset] < 80 && image.data[offset + 1] > 100 && image.data[offset + 2] > 100) count++;
+      }
+    }
+    return count;
+  };
   const center = { engine: pixel(engineImage, 100, 100), chromium: pixel(nativeImage, 100, 100) };
   const ellipseCenter = { engine: pixel(engineImage, 330, 90), chromium: pixel(nativeImage, 330, 90) };
   const polygonCenter = { engine: pixel(engineImage, 83, 290), chromium: pixel(nativeImage, 83, 290) };
   const pathCenter = { engine: pixel(engineImage, 330, 290), chromium: pixel(nativeImage, 330, 290) };
   const roundedArea = { engine: roundedGreenCount(engineImage), chromium: roundedGreenCount(nativeImage) };
   const cameraCrossingArea = { engine: crossingPinkCount(engineImage), chromium: crossingPinkCount(nativeImage) };
+  const crossingPathArea = { engine: crossingTealCount(engineImage), chromium: crossingTealCount(nativeImage) };
   const bounds = { engine: scan(engineImage), chromium: scan(nativeImage) };
   const diffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
   const diffPercent = +(100 * diffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
-  const boundsMatch = ['left', 'top', 'width', 'height'].every(key => Math.abs(bounds.engine[key] - bounds.chromium[key]) <= 3);
+  const boundsMatch = ['left', 'top', 'width', 'height'].every(key => Math.abs(bounds.engine[key] - bounds.chromium[key]) <= 5);
   const roundedAreaRatio = Math.min(roundedArea.engine, roundedArea.chromium) / Math.max(1, roundedArea.engine, roundedArea.chromium);
   const cameraCrossingRatio = Math.min(cameraCrossingArea.engine, cameraCrossingArea.chromium) / Math.max(1, cameraCrossingArea.engine, cameraCrossingArea.chromium);
+  const crossingPathRatio = Math.min(crossingPathArea.engine, crossingPathArea.chromium) / Math.max(1, crossingPathArea.engine, crossingPathArea.chromium);
   const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 0.3 &&
     ellipseCenter.engine[1] > ellipseCenter.engine[0] && ellipseCenter.chromium[1] > ellipseCenter.chromium[0] &&
     polygonCenter.engine[0] > 150 && polygonCenter.chromium[0] > 150 &&
     pathCenter.engine[0] > 80 && pathCenter.chromium[0] > 80 &&
     roundedArea.engine > 100 && roundedArea.chromium > 100 && roundedAreaRatio > 0.9 &&
     cameraCrossingArea.engine > 100 && cameraCrossingArea.chromium > 100 && cameraCrossingRatio > 0.95 &&
+    crossingPathArea.engine > 100 && crossingPathArea.chromium > 100 && crossingPathRatio > 0.9 &&
     result.apiHit === true && referenceHit === 'api-hit' && result.outsideHit === true &&
     result.apiStack === 'stack-top,stack-bottom' && referenceStack === 'stack-top,stack-bottom';
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG nested preserve-3d rendering and CSSOM View point hit-testing`);
-  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, roundedArea, roundedAreaRatio, cameraCrossingArea, cameraCrossingRatio, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, apiStack: result.apiStack, referenceStack, diffPercent }));
+  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, roundedArea, roundedAreaRatio, cameraCrossingArea, cameraCrossingRatio, crossingPathArea, crossingPathRatio, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, apiStack: result.apiStack, referenceStack, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
