@@ -33,6 +33,9 @@ try {
     const imageSetOneXUrl = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${rects}<desc>one density candidate</desc></svg>`)}`;
     const loaded = await engine.resources.loadImage(url);
     if (!loaded) return { error: 'border image failed to preload' };
+    const redUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="red"/></svg>')}`;
+    const blueUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="blue"/></svg>')}`;
+    const crossFadeSource = `-webkit-cross-fade(url("${redUrl}"), url("${blueUrl}"), 50%)`;
     const imageSetSource = `image-set(url("${imageSetOneXUrl}") 1x, url("${highResUrl}") 2x type("image/png"))`;
     const tileSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${colors.flatMap((row, y) => row.flatMap((color, x) => {
       if (x === 1 && y === 0) return [
@@ -66,6 +69,18 @@ try {
     const imageSetElement = engine.document.createElement('div');
     imageSetElement.setAttribute('style', `position:fixed;left:700px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${imageSetSource};border-image-slice:10 fill;border-image-width:1`);
     engine.document.body.appendChild(imageSetElement);
+    const crossFadeElement = engine.document.createElement('div');
+    crossFadeElement.id = 'border-image-cross-fade';
+    crossFadeElement.setAttribute('style', `position:fixed;left:850px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image:${crossFadeSource} 10 fill / 1 stretch`);
+    engine.document.body.appendChild(crossFadeElement);
+    const crossFadeImageSetElement = engine.document.createElement('div');
+    const crossFadeImageSet = `cross-fade(${imageSetSource} 50%, url("${blueUrl}") 50%)`;
+    crossFadeImageSetElement.setAttribute('style', `position:fixed;left:850px;top:260px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeImageSet};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(crossFadeImageSetElement);
+    const crossFadeGradientElement = engine.document.createElement('div');
+    const crossFadeGradient = `cross-fade(linear-gradient(red, blue) 50%, url("${blueUrl}") 50%)`;
+    crossFadeGradientElement.setAttribute('style', `position:fixed;left:850px;top:340px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeGradient};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(crossFadeGradientElement);
     const gradientCases = [
       'linear-gradient(90deg, red, blue)',
       'radial-gradient(circle, red 0%, blue 100%)',
@@ -92,6 +107,13 @@ try {
     const repeatPixels = modes.map((_, index) => repeatOffsets.map(offset => pixel(100 + index * 80 + 10 + offset, 225)));
     const outsetPixel = pixel(96, 320);
     const imageSetPixel = pixel(705, 405);
+    const crossFadePixel = pixel(855, 105);
+    const crossFadeImageSetPixel = pixel(855, 265);
+    const crossFadeGradientPixel = pixel(855, 340);
+    const standardCrossFade = 'cross-fade(url("' + redUrl + '") 25%, url("' + blueUrl + '") 75%)';
+    const standardCrossFadeElement = engine.document.createElement('div');
+    standardCrossFadeElement.setAttribute('style', `position:fixed;left:850px;top:180px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${standardCrossFade};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(standardCrossFadeElement);
     const imageSetCandidatesLoaded = !!engine.resources.getCachedImage(imageSetOneXUrl) && !engine.resources.getCachedImage(highResUrl);
     const gradientOffsets = [5, 20, 35];
     const gradientPixels = gradientCases.map((_, index) => gradientOffsets.flatMap(y => gradientOffsets.map(x => pixel(400 + index * 90 + x, 100 + y))));
@@ -110,8 +132,19 @@ try {
       CSS.supports('border-image-outset','1 2px 3 4px'), CSS.supports('border-image-outset','10%'),
       CSS.supports('border-image-repeat','round space'), CSS.supports('border-image-repeat','stretch repeat round'),
       CSS.supports('border-image','url("data:image/png;base64,AA==") 10 fill / 1 / 0 stretch'),
-      CSS.supports('border-image','-1 / 1')
+      CSS.supports('border-image','-1 / 1'),
+      CSS.supports('border-image-source','-webkit-cross-fade(url("a.png"), url("b.png"), 50%)'),
+      CSS.supports('border-image-source','-webkit-cross-fade(url("a.png"), url("b.png"), 120%)'),
+      CSS.supports('border-image','-webkit-cross-fade(url("a.png"), url("b.png"), 50%) 10 / 1')
     ])`));
+    const standardCrossFadeSupport = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
+      CSS.supports('border-image-source','cross-fade(url("a.png") 50%, url("b.png") 50%)'),
+      CSS.supports('border-image-source','cross-fade(url("a.png") 0%, linear-gradient(red, blue))')
+    ])`));
+    engine.invalidate('style'); engine.flushLayout();
+    await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
+    engine.invalidate('layout'); engine.flushLayout(); engine.paint();
+    const standardCrossFadePixel = pixel(855, 185);
     const nativeSupports = [
       CSS.supports('border-image-source','url("data:image/png;base64,AA==")'),
       CSS.supports('border-image-source','linear-gradient(red, blue)'),
@@ -127,6 +160,9 @@ try {
       CSS.supports('border-image-repeat','round space'), CSS.supports('border-image-repeat','stretch repeat round'),
       CSS.supports('border-image','url("data:image/png;base64,AA==") 10 fill / 1 / 0 stretch'),
       CSS.supports('border-image','-1 / 1'),
+      CSS.supports('border-image-source','-webkit-cross-fade(url("a.png"), url("b.png"), 50%)'),
+      CSS.supports('border-image-source','-webkit-cross-fade(url("a.png"), url("b.png"), 120%)'),
+      CSS.supports('border-image','-webkit-cross-fade(url("a.png"), url("b.png"), 50%) 10 / 1'),
     ];
     const computed = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
       getComputedStyle(document.getElementById('border-image-engine')).borderImageSource,
@@ -153,6 +189,9 @@ try {
     const nativeImageSet = document.createElement('div');
     nativeImageSet.style.cssText = `position:fixed;left:1000px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${imageSetSource};border-image-slice:10 fill;border-image-width:1`;
     document.body.appendChild(nativeImageSet);
+    const nativeCrossFade = document.createElement('div');
+    nativeCrossFade.style.cssText = `position:fixed;left:1000px;top:500px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeSource};border-image-slice:10 fill;border-image-width:1`;
+    document.body.appendChild(nativeCrossFade);
     gradientCases.forEach((gradient, index) => {
       const item = document.createElement('div');
       item.id = `native-border-image-gradient-${index}`;
@@ -167,7 +206,10 @@ try {
       const item = document.getElementById(`native-border-image-${mode}`), style = getComputedStyle(item), rect = item.getBoundingClientRect();
       return { mode, repeat: style.borderImageRepeat, width: style.borderImageWidth, slice: style.borderImageSlice, rect: [rect.left, rect.top, rect.width, rect.height] };
     }));
-    return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, imageSetPixel, imageSetCandidatesLoaded, gradientPixels, cssSupports, nativeSupports, computed, nativeLayout, dpr, url, imageSetOneXUrl, highResUrl, imageSetSource };
+    return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, imageSetPixel, imageSetCandidatesLoaded, crossFadePixel,
+      crossFadeSource, redUrl, blueUrl, crossFadeImageSetPixel, crossFadeGradientPixel, standardCrossFadePixel, standardCrossFadeSupport,
+      gradientPixels, cssSupports, nativeSupports, computed,
+      nativeLayout, dpr, url, imageSetOneXUrl, highResUrl, imageSetSource };
   }, highResUrl);
 
   if (report.error) throw new Error(report.error);
@@ -181,6 +223,7 @@ try {
   }));
   const chromiumOutsetPixel = Array.from(screenshot.data.slice((320 * screenshot.width + 996) * 4, (320 * screenshot.width + 996) * 4 + 4));
   const chromiumImageSetPixel = Array.from(screenshot.data.slice((405 * screenshot.width + 1005) * 4, (405 * screenshot.width + 1005) * 4 + 4));
+  const chromiumCrossFadePixel = Array.from(screenshot.data.slice((505 * screenshot.width + 1005) * 4, (505 * screenshot.width + 1005) * 4 + 4));
   const gradientOffsets = [5, 20, 35];
   const chromiumGradientPixels = [0, 1, 2].map(index => gradientOffsets.flatMap(y => gradientOffsets.map(x => {
     const px = 1080 + index * 90 + x, py = 100 + y;
@@ -217,6 +260,22 @@ try {
   }
   if (!report.imageSetCandidatesLoaded || report.imageSetPixel.some((channel, component) => Math.abs(channel - chromiumImageSetPixel[component]) > 4)) {
     failures.push(`image-set 1x selection/loading differs: loaded=${report.imageSetCandidatesLoaded}, Aurora [${report.imageSetPixel}], Chromium [${chromiumImageSetPixel}]`);
+  }
+  if (report.crossFadePixel.some((channel, component) => Math.abs(channel - chromiumCrossFadePixel[component]) > 5) ||
+      report.crossFadePixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 5)) {
+    failures.push(`-webkit-cross-fade border-image differs: Aurora [${report.crossFadePixel}], Chromium [${chromiumCrossFadePixel}]`);
+  }
+  if (report.standardCrossFadePixel.slice(0, 3).some((channel, component) => Math.abs(channel - [64, 0, 191][component]) > 5)) {
+    failures.push(`standard cross-fade percentages render incorrectly: ${JSON.stringify(report.standardCrossFadePixel)}`);
+  }
+  if (report.crossFadeImageSetPixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 8)) {
+    failures.push(`cross-fade with image-set() input rendered incorrectly: ${JSON.stringify(report.crossFadeImageSetPixel)}`);
+  }
+  if (report.crossFadeGradientPixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 10)) {
+    failures.push(`cross-fade with gradient input rendered incorrectly: ${JSON.stringify(report.crossFadeGradientPixel)}`);
+  }
+  if (!report.standardCrossFadeSupport.every(Boolean)) {
+    failures.push(`standard cross-fade syntax was not accepted: ${JSON.stringify(report.standardCrossFadeSupport)}`);
   }
   for (let gradient = 0; gradient < report.gradientPixels.length; gradient++) for (let index = 0; index < 9; index++) {
     if (report.gradientPixels[gradient][index].some((channel, component) => Math.abs(channel - chromiumGradientPixels[gradient][index][component]) > 5)) {

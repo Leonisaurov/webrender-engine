@@ -6,6 +6,7 @@ import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
 import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
+import { parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { invalidateTextMetrics } from '../text/metrics';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
@@ -206,18 +207,23 @@ export class ResourceLoader {
           if (raw && !raw.startsWith('#')) bgUrls.add(raw);
         }
         const borderImageSource = cs.get('border-image-source') ?? 'none';
-        const borderImageUrl = borderImageSource.match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
-        const rawBorderImageUrl = (borderImageUrl?.[1] ?? borderImageUrl?.[2] ?? borderImageUrl?.[3] ?? '').trim();
-        if (rawBorderImageUrl) bgUrls.add(rawBorderImageUrl);
-        const imageSetCandidates = parseUrlImageSet(borderImageSource);
-        if (imageSetCandidates) {
-          const ordered = orderImageSetCandidates(imageSetCandidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
+        const queueImageSet = (candidates: NonNullable<ReturnType<typeof parseUrlImageSet>>) => {
+          const ordered = orderImageSetCandidates(candidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
           if (ordered.length) jobs.push((async () => {
             for (const candidate of ordered) {
               const candidateUrl = this.resolveUrl(candidate.url, baseUrl);
               if (await this.loadImage(candidateUrl)) break;
             }
           })());
+        };
+        const borderImage = parseBorderImageComponent(borderImageSource);
+        if (borderImage?.kind === 'url') bgUrls.add(borderImage.url);
+        else if (borderImage?.kind === 'image-set') queueImageSet(borderImage.candidates);
+        const crossFade = parseBorderImageCrossFade(borderImageSource);
+        for (const input of crossFade ?? []) {
+          if (input.weight <= 0) continue;
+          if (input.image.kind === 'url') bgUrls.add(input.image.url);
+          else if (input.image.kind === 'image-set') queueImageSet(input.image.candidates);
         }
       }
     }

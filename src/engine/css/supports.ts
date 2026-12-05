@@ -2,6 +2,7 @@ import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex, NamespaceBindings } from './selector';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseUrlImageSet } from './image-set';
+import { parseBorderImageCrossFade } from './image-functions';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -82,7 +83,8 @@ function acceptsBorderImageRepeat(source: string): boolean {
 
 function acceptsBorderImageSource(source: string): boolean {
   const value = source.trim();
-  return value.toLowerCase() === 'none' || acceptsUrlImage(value) || parseGradient(value) !== null || parseUrlImageSet(value) !== null;
+  return value.toLowerCase() === 'none' || acceptsUrlImage(value) || parseGradient(value) !== null ||
+    parseUrlImageSet(value) !== null || parseBorderImageCrossFade(value) !== null;
 }
 
 function acceptsBorderImageShorthand(source: string): boolean {
@@ -90,7 +92,7 @@ function acceptsBorderImageShorthand(source: string): boolean {
   if (sections.length > 3) return false;
   const first = splitWhitespaceTopLevel(sections[0] ?? '');
   if (!first.length) return false;
-  const isSourceToken = (token: string) => /^(?:none|url\(|(?:-webkit-)?image-set\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
+  const isSourceToken = (token: string) => /^(?:none|url\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
   const sourceTokens = first.filter(isSourceToken);
   if (sourceTokens.length > 1) return false;
   const sourceValue = sourceTokens[0] ?? 'none';
