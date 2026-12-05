@@ -87,6 +87,8 @@ try {
     const nestedParentStyle = 'position:fixed;left:725px;top:365px;width:165px;height:175px;margin:0;padding:0;border:0;perspective:320px;transform-style:preserve-3d;';
     const nestedWrapperStyle = 'position:absolute;left:15px;top:20px;width:135px;height:130px;transform:rotateY(-12deg);transform-style:preserve-3d;';
     const nestedFacesMarkup = `<div style="${nestedParentStyle}"><div style="${nestedWrapperStyle}"><div style="position:absolute;left:15px;top:20px;width:100px;height:80px;background:#345bdb;transform:translateZ(50px) rotateY(-12deg)"></div><div style="position:absolute;left:15px;top:20px;width:100px;height:80px;background:#f7b731;transform:translateZ(-50px) rotateY(12deg)"></div></div></div>`;
+    const staticPerspectiveStyle = 'margin:500px 0 0 350px;width:120px;height:150px;padding:0;border:0;perspective:280px;perspective-origin:20% 40%;';
+    const staticPerspectiveMarkup = `<div style="${staticPerspectiveStyle}"><div id="native-static-perspective-child" style="position:absolute;left:10px;top:20px;width:100px;height:80px;background:#345bdb;transform:rotateY(42deg)"></div><div id="native-static-perspective-fixed" style="position:fixed;left:20px;top:95px;width:90px;height:40px;background:#f7b731;transform:rotateX(18deg) rotateY(28deg)"></div></div>`;
     const opacityParentStyle = 'position:fixed;left:725px;top:550px;width:165px;height:130px;margin:0;padding:0;border:0;perspective:300px;transform-style:preserve-3d;opacity:.6;';
     const opacityFacesMarkup = `<div id="native-opacity-parent" style="${opacityParentStyle}"><div id="native-opacity-near" style="position:absolute;left:30px;top:25px;width:105px;height:80px;background:#345bdb;transform:translateZ(45px) rotateY(-16deg)"></div><div id="native-opacity-far" style="position:absolute;left:30px;top:25px;width:105px;height:80px;background:#f7b731;transform:translateZ(-45px) rotateY(16deg)"></div></div>`;
     const makeNestedPreserveTree = (reference) => {
@@ -135,6 +137,28 @@ try {
       referenceOpacityParent.appendChild(face);
     }
     document.body.appendChild(referenceOpacityParent);
+    const staticPerspectiveParent = engine.document.createElement('div');
+    staticPerspectiveParent.style.cssText = staticPerspectiveStyle;
+    const staticPerspectiveChild = engine.document.createElement('div');
+    staticPerspectiveChild.id = 'engine-static-perspective-child';
+    staticPerspectiveChild.style.cssText = 'position:absolute;left:10px;top:20px;width:100px;height:80px;background:#345bdb;transform:rotateY(42deg);';
+    staticPerspectiveParent.appendChild(staticPerspectiveChild);
+    const staticPerspectiveFixed = engine.document.createElement('div');
+    staticPerspectiveFixed.id = 'engine-static-perspective-fixed';
+    staticPerspectiveFixed.style.cssText = 'position:fixed;left:20px;top:95px;width:90px;height:40px;background:#f7b731;transform:rotateX(18deg) rotateY(28deg);';
+    staticPerspectiveParent.appendChild(staticPerspectiveFixed);
+    engine.document.body.appendChild(staticPerspectiveParent);
+    const referenceStaticPerspectiveParent = document.createElement('div');
+    referenceStaticPerspectiveParent.style.cssText = staticPerspectiveStyle;
+    const referenceStaticPerspectiveChild = document.createElement('div');
+    referenceStaticPerspectiveChild.id = 'native-static-perspective-child';
+    referenceStaticPerspectiveChild.style.cssText = 'position:absolute;left:10px;top:20px;width:100px;height:80px;background:#345bdb;transform:rotateY(42deg);';
+    referenceStaticPerspectiveParent.appendChild(referenceStaticPerspectiveChild);
+    const referenceStaticPerspectiveFixed = document.createElement('div');
+    referenceStaticPerspectiveFixed.id = 'native-static-perspective-fixed';
+    referenceStaticPerspectiveFixed.style.cssText = 'position:fixed;left:20px;top:95px;width:90px;height:40px;background:#f7b731;transform:rotateX(18deg) rotateY(28deg);';
+    referenceStaticPerspectiveParent.appendChild(referenceStaticPerspectiveFixed);
+    document.body.appendChild(referenceStaticPerspectiveParent);
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     const nestedNearRect = document.getElementById('native-nested-near').getBoundingClientRect();
     const nestedFarRect = document.getElementById('native-nested-far').getBoundingClientRect();
@@ -213,7 +237,7 @@ try {
     refs.forEach(element => element.remove());
     engine.invalidate('dom'); engine.flushLayout();
     return {
-      image: engine.canvas.toDataURL('image/png'), dpr, markup: markup + preserveMarkup + nestedFacesMarkup + opacityFacesMarkup, support, nativeSupport,
+      image: engine.canvas.toDataURL('image/png'), dpr, markup: markup + preserveMarkup + nestedFacesMarkup + opacityFacesMarkup + staticPerspectiveMarkup, support, nativeSupport,
       paintMs: engine.paintEngine?.stats.timeMs ?? null,
       paintedBoxes: engine.paintEngine?.stats.boxes ?? null,
       clickTarget: hit?.element?.id ?? null, childClickTarget: childHit?.element?.id ?? null,
@@ -238,6 +262,8 @@ try {
         { name: 'preserve-3d-depth', x: 485, y: 350, w: 230, h: 200, color: 'preserve' },
         { name: 'nested-preserve-3d-depth', x: 710, y: 350, w: 185, h: 200, color: 'preserve' },
         { name: 'preserve-3d-opacity-flatten', x: 710, y: 550, w: 185, h: 140, color: 'composite' },
+        { name: 'static-perspective-containing-block', x: 345, y: 510, w: 130, h: 130, color: 'blue' },
+        { name: 'static-perspective-fixed-child', x: 345, y: 585, w: 130, h: 65, color: 'yellow' },
         { name: 'shadowed-perspective', x: 25, y: 555, w: 150, h: 100, color: 'red' },
         { name: 'transform-origin-z', x: 195, y: 555, w: 150, h: 100, color: 'red' },
       ],
@@ -249,6 +275,22 @@ try {
   await referencePage.evaluate(markup => { document.open(); document.write(markup); document.close(); }, result.markup);
   await referencePage.waitForTimeout(80);
   const nativeImage = PNG.sync.read(await referencePage.screenshot());
+  const staticPerspectiveRect = await referencePage.evaluate(() => {
+    const rect = document.getElementById('native-static-perspective-child').getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  });
+  result.staticPerspectiveClickTarget = await page.evaluate(({ x, y }) => {
+    const hit = window.__ENGINE__?.input.hit({ clientX: x, clientY: y, docX: x, docY: y });
+    return hit?.element?.id ?? null;
+  }, { x: staticPerspectiveRect.left + staticPerspectiveRect.width / 2, y: staticPerspectiveRect.top + staticPerspectiveRect.height / 2 });
+  const staticPerspectiveFixedRect = await referencePage.evaluate(() => {
+    const rect = document.getElementById('native-static-perspective-fixed').getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  });
+  result.staticPerspectiveFixedClickTarget = await page.evaluate(({ x, y }) => {
+    const hit = window.__ENGINE__?.input.hit({ clientX: x, clientY: y, docX: x, docY: y });
+    return hit?.element?.id ?? null;
+  }, { x: staticPerspectiveFixedRect.left + staticPerspectiveFixedRect.width / 2, y: staticPerspectiveFixedRect.top + staticPerspectiveFixedRect.height / 2 });
   await referencePage.close();
   const nativeScale = nativeImage.width / 900;
   const regionDiffs = result.regions.map(region => {
@@ -311,9 +353,11 @@ try {
   const preserveHitPass = result.preserveClickTarget === 'engine-preserve-near';
   const nestedHitPass = result.nestedClickTarget === 'engine-nested-near';
   const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
-  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass;
+  const staticPerspectiveHitPass = result.staticPerspectiveClickTarget === 'engine-static-perspective-child';
+  const staticPerspectiveFixedHitPass = result.staticPerspectiveFixedClickTarget === 'engine-static-perspective-fixed';
+  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass;
   console.log(`${pass ? 'PASS' : 'FAIL'} 3D transforms: projection, parent perspective, backface, CSS.supports and hit testing`);
-  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget }));
+  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

@@ -2855,8 +2855,9 @@ export class LayoutEngine {
     if (maxW !== null) width = Math.min(width, toWidthSpace(maxW));
     if (minW !== null) width = Math.max(width, toWidthSpace(minW));
 
-    const cbX = isFixed ? 0 : cb.x;
-    const cbY = isFixed ? 0 : cb.y;
+    const fixedToViewport = isFixed && !cbInfo.box;
+    const cbX = fixedToViewport ? 0 : cb.x;
+    const cbY = fixedToViewport ? 0 : cb.y;
     let x: number;
     if (left !== null) {
       x = cbX + left + margins.left;
@@ -2959,9 +2960,15 @@ export class LayoutEngine {
     while (p) {
       const pBox = (p as any)._primaryBox as Box | undefined;
       const pStyle = p._computedStyle as ComputedStyle | undefined;
-      if (pStyle && (pStyle.position !== 'static' || pStyle.get('transform') !== 'none' ||
-          pStyle.get('translate') !== 'none' || pStyle.get('rotate') !== 'none' || pStyle.get('scale') !== 'none' ||
-          pStyle.hasContainment('layout') || pStyle.hasContainment('paint'))) {
+      const establishesTransformCB = pStyle && (
+        pStyle.get('transform') !== 'none' || pStyle.get('translate') !== 'none' ||
+        pStyle.get('rotate') !== 'none' || pStyle.get('scale') !== 'none' ||
+        pStyle.get('perspective') !== 'none' || pStyle.get('filter') !== 'none' ||
+        (pStyle.get('backdrop-filter') || 'none') !== 'none' ||
+        (pStyle.get('-webkit-backdrop-filter') || 'none') !== 'none' ||
+        pStyle.hasContainment('layout') || pStyle.hasContainment('paint'));
+      const establishesPositionCB = pStyle && cs.position === 'absolute' && pStyle.position !== 'static';
+      if (pStyle && (establishesTransformCB || establishesPositionCB)) {
         if (pBox) {
           return {
             cb: {

@@ -314,6 +314,17 @@ function preserves3D(box: any): boolean {
     !style.hasContainment('paint') && !box.scroll;
 }
 
+function establishesFixedContainingBlock(box: any): boolean {
+  const style = box.style;
+  return !!style && (
+    style.get('transform') !== 'none' || style.get('translate') !== 'none' ||
+    style.get('rotate') !== 'none' || style.get('scale') !== 'none' ||
+    style.get('perspective') !== 'none' || style.get('filter') !== 'none' ||
+    (style.get('backdrop-filter') || 'none') !== 'none' ||
+    (style.get('-webkit-backdrop-filter') || 'none') !== 'none' ||
+    style.hasContainment('layout') || style.hasContainment('paint'));
+}
+
 /**
  * Busca el elemento en un punto. Recibe coordenadas de documento
  * (docX/docY = clientX + rootScroll) y de viewport (clientX/clientY).
@@ -327,14 +338,14 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
   const modals: any[] = root?._rootModalBoxes ?? [];
   if (modals.length) {
     const top = modals[modals.length - 1];
-    const hit = hitWalk(top, docX, docY, clientX, clientY, ctx);
+    const hit = hitWalk(top, docX, docY, clientX, clientY, ctx, false, [], null, top.positioned === 'fixed');
     return hit ?? { element: top.element, docX, docY, clientX, clientY, box: top };
   }
   // El pintor compone los fixed del containing block inicial después de toda
   // la página; deben recibir primero el hit-test, en orden de pintura inverso.
   const fixed: any[] = root?._rootAbsoluteBoxes ?? [];
   for (let i = fixed.length - 1; i >= 0; i--) {
-    const hit = hitWalk(fixed[i], docX, docY, clientX, clientY, ctx);
+    const hit = hitWalk(fixed[i], docX, docY, clientX, clientY, ctx, false, [], null, fixed[i].positioned === 'fixed');
     if (hit) return hit;
   }
   return hitWalk(root, docX, docY, clientX, clientY, ctx);
@@ -343,6 +354,7 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
 function hitWalk(
   box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx,
   fixedContext = false, ancestorTransforms: Matrix4[] = [], parentPerspective: Matrix4 | null = null,
+  fixedToViewport = false,
 ): HitResult | null {
   // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
   // con visibility visible SÍ, pero este motor no los separa aún)
@@ -359,7 +371,8 @@ function hitWalk(
   for (const s of ctx.scrollStack) { offX += s.x; offY += s.y; }
 
   let bx: number, by: number, px: number, py: number;
-  if (isFixed) {
+  const isFixedToViewport = isFixed && fixedToViewport;
+  if (isFixedToViewport) {
     bx = box.x; by = box.y;
     px = clientX; py = clientY;
   } else if (fixedContext) {
@@ -456,7 +469,8 @@ function hitWalk(
     else ctx.scrollStack.push({ x: 0, y: 0 });
   };
   const exitScroll = () => ctx.scrollStack.pop();
-  const childFixedContext = fixedContext || isFixed;
+  const childFixedContext = fixedContext || isFixedToViewport;
+  const childFixedToViewport = (child: any) => child.positioned === 'fixed' && !establishesFixedContainingBlock(box);
 
   const mkResult = (el: any): HitResult => {
     // los items anónimos de texto (flex/grid) apuntan a su contenedor real
@@ -473,7 +487,7 @@ function hitWalk(
   // 1) positivos por z (encima)
   for (const child of positives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
     exitScroll();
     if (r) return r;
   }
@@ -481,7 +495,7 @@ function hitWalk(
   const atomics = preserve3D ? flow.filter(c => c.isAtomicInline) : flow.filter(c => c.isAtomicInline).reverse();
   for (const child of atomics) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
     exitScroll();
     if (r) return r;
   }
@@ -498,14 +512,14 @@ function hitWalk(
   const rest = preserve3D ? flow.filter(c => !c.isAtomicInline) : flow.filter(c => !c.isAtomicInline).reverse();
   for (const child of rest) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
     exitScroll();
     if (r) return r;
   }
   // 5) negativos
   for (const child of negatives) {
     enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective);
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child));
     exitScroll();
     if (r) return r;
   }

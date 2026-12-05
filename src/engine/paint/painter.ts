@@ -1500,7 +1500,7 @@ export class PaintEngine {
       const xs = projected.map(point => point.x), ys = projected.map(point => point.y);
       return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
     };
-    const walk = (box: Box): void => {
+    const walk = (box: Box, parent: Box | null = null): void => {
       let hx = box.x, hy = box.y, hw = box.width, hh = box.height;
       const sourceBounds = { x: box.x, y: box.y, w: box.width, h: box.height };
       // propio transform: bbox de las 4 esquinas transformadas
@@ -1563,13 +1563,14 @@ export class PaintEngine {
       }
       const bounds = { x: hx, y: hy, w: hw, h: hh };
       const overflowClip = this.overflowClipGeometry(box);
-      let hasFixed = box.positioned === 'fixed';
+      const fixedToViewport = box.positioned === 'fixed' && (!parent || !this.establishesFixedContainingBlock(parent));
+      let hasFixed = fixedToViewport;
       for (const child of box.children) {
         if (box.style.get('content-visibility') === 'hidden') break;
         if (child.style.display === 'none' || child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
-        walk(child);
+        walk(child, box);
         const cp = (child as any)._paintBounds as { x: number; y: number; w: number; h: number };
-        if (child.positioned === 'fixed') {
+        if (child.positioned === 'fixed' && !this.establishesFixedContainingBlock(box)) {
           // el fixed se ancla al viewport: no contribuye a los límites doc
           hasFixed = true;
           continue;
@@ -1697,6 +1698,16 @@ export class PaintEngine {
     return geometry;
   }
 
+  private establishesFixedContainingBlock(box: Box): boolean {
+    const style = box.style;
+    return style.get('transform') !== 'none' || style.get('translate') !== 'none' ||
+      style.get('rotate') !== 'none' || style.get('scale') !== 'none' ||
+      style.get('perspective') !== 'none' || style.get('filter') !== 'none' ||
+      (style.get('backdrop-filter') || 'none') !== 'none' ||
+      (style.get('-webkit-backdrop-filter') || 'none') !== 'none' ||
+      style.hasContainment('layout') || style.hasContainment('paint');
+  }
+
   private paintChild(child: Box, pctx: PaintCtx, parent: Box, parentWorld?: Matrix4 | null) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
@@ -1709,11 +1720,12 @@ export class PaintEngine {
       const perspective3D = (parentWorld !== undefined && parentWorld !== null) ||
         (parent.style.get('perspective') !== 'none' && !!child.transform3D && matrixHas3DComponent(child.transform3D));
       const isFixed = child.positioned === 'fixed';
+      const fixedToViewport = isFixed && !this.establishesFixedContainingBlock(parent);
       const pb = (child as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
-      let vx = isFixed ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
-      let vy = isFixed ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
-      const vw = isFixed ? child.width : (pb ? pb.w : child.width);
-      const vh = isFixed ? child.height : (pb ? pb.h : child.height);
+      let vx = fixedToViewport ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
+      let vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
+      const vw = fixedToViewport ? child.width : (pb ? pb.w : child.width);
+      const vh = fixedToViewport ? child.height : (pb ? pb.h : child.height);
       const M = 160;
       if (!perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
           vx + vw < -M || vy + vh < -M)) {
@@ -1721,9 +1733,9 @@ export class PaintEngine {
       }
     }
     const ctx = pctx.ctx;
-    const isFixed = child.positioned === 'fixed';
+    const fixedToViewport = child.positioned === 'fixed' && !this.establishesFixedContainingBlock(parent);
     ctx.save();
-    if (isFixed) {
+    if (fixedToViewport) {
       // cancelar el scroll (coordenadas de viewport)
       ctx.translate(-pctx.scrollX, -pctx.scrollY);
     }
