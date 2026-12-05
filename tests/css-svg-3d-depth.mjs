@@ -65,6 +65,17 @@ try {
     polygon.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)';
     polygonGroup.appendChild(polygon); polygonSvg.appendChild(polygonGroup);
     engine.document.body.appendChild(polygonSvg);
+    const pathSvg = engine.document.createElementNS(svg.namespaceURI, 'svg');
+    pathSvg.setAttribute('viewBox', '0 0 200 160');
+    pathSvg.style.cssText = 'position:fixed;left:250px;top:220px;width:200px;height:160px';
+    const pathGroup = engine.document.createElementNS(svg.namespaceURI, 'g');
+    pathGroup.style.cssText = 'perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d';
+    const path = engine.document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', 'M20 70 C20 30 60 30 80 50 A30 20 0 0 1 140 70 L140 110 L20 110 L20 30 Z');
+    path.setAttribute('fill', '#6930c3');
+    path.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)';
+    pathGroup.appendChild(path); pathSvg.appendChild(pathGroup);
+    engine.document.body.appendChild(pathSvg);
     const hitTarget = engine.document.createElement('div');
     hitTarget.id = 'api-hit';
     hitTarget.style.cssText = 'position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)';
@@ -78,7 +89,7 @@ try {
   });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
   await reference.goto('about:blank');
-  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
+  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div style="position:fixed;left:250px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#6930c3;clip-path:path('M 0 40 C 0 0 40 0 60 20 A 30 20 0 0 1 120 40 L 120 80 L 0 80 L 0 0 Z');transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
   await reference.evaluate(markup => {
     document.open();
     document.write(markup);
@@ -103,6 +114,7 @@ try {
   const center = { engine: pixel(engineImage, 100, 100), chromium: pixel(nativeImage, 100, 100) };
   const ellipseCenter = { engine: pixel(engineImage, 330, 90), chromium: pixel(nativeImage, 330, 90) };
   const polygonCenter = { engine: pixel(engineImage, 83, 290), chromium: pixel(nativeImage, 83, 290) };
+  const pathCenter = { engine: pixel(engineImage, 330, 290), chromium: pixel(nativeImage, 330, 290) };
   const bounds = { engine: scan(engineImage), chromium: scan(nativeImage) };
   const diffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
   const diffPercent = +(100 * diffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
@@ -110,9 +122,10 @@ try {
   const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 2 &&
     ellipseCenter.engine[1] > ellipseCenter.engine[0] && ellipseCenter.chromium[1] > ellipseCenter.chromium[0] &&
     polygonCenter.engine[0] > 150 && polygonCenter.chromium[0] > 150 &&
+    pathCenter.engine[0] > 80 && pathCenter.chromium[0] > 80 &&
     result.apiHit === true && referenceHit === 'api-hit' && result.outsideHit === true;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG nested preserve-3d rendering and CSSOM View point hit-testing`);
-  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, diffPercent }));
+  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

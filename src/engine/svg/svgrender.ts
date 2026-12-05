@@ -627,14 +627,60 @@ function applySvgElementTransform(ctx: CanvasRenderingContext2D, el: Element): b
 
 interface PathBuilder { x: number; y: number; startX: number; startY: number; lastCp: { x: number; y: number } | null; lastCpType: 'cubic' | 'quadratic' | null }
 
-function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number; w: number; h: number } | null {
+function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4): { x: number; y: number; w: number; h: number } | null {
   const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
   let i = 0;
   const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null, lastCpType: null };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const track = (x: number, y: number) => {
+  let projectionFailed = false;
+  const projected = (x: number, y: number): [number, number] | null => projection ? projectSvgPoint(projection, x, y) : [x, y];
+  const trackProjected = (x: number, y: number) => {
     minX = Math.min(minX, x); minY = Math.min(minY, y);
     maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  };
+  const track = (x: number, y: number) => {
+    const point = projected(x, y);
+    if (point) trackProjected(point[0], point[1]);
+    else projectionFailed = true;
+  };
+  const moveTo = (x: number, y: number) => {
+    const point = projected(x, y);
+    if (!point) { projectionFailed = true; return; }
+    ctx.moveTo(point[0], point[1]); trackProjected(point[0], point[1]);
+  };
+  const lineTo = (x: number, y: number) => {
+    const point = projected(x, y);
+    if (!point) { projectionFailed = true; return; }
+    ctx.lineTo(point[0], point[1]); trackProjected(point[0], point[1]);
+  };
+  const cubicTo = (x1: number, y1: number, x2: number, y2: number, x: number, y: number) => {
+    if (!projection) {
+      ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+      track(x1, y1); track(x2, y2); track(x, y);
+      return;
+    }
+    const controlRadius = Math.max(Math.hypot(x1 - p.x, y1 - p.y), Math.hypot(x2 - p.x, y2 - p.y), Math.hypot(x - p.x, y - p.y));
+    const segments = svgCurveSegments(projection, (p.x + x) / 2, (p.y + y) / 2, controlRadius);
+    const x0 = p.x, y0 = p.y;
+    for (let i = 1; i <= segments; i++) {
+      const t = i / segments, u = 1 - t;
+      lineTo(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x,
+        u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y);
+    }
+  };
+  const quadraticTo = (cx: number, cy: number, x: number, y: number) => {
+    if (!projection) {
+      ctx.quadraticCurveTo(cx, cy, x, y);
+      track(cx, cy); track(x, y);
+      return;
+    }
+    const controlRadius = Math.max(Math.hypot(cx - p.x, cy - p.y), Math.hypot(x - p.x, y - p.y));
+    const segments = svgCurveSegments(projection, (p.x + x) / 2, (p.y + y) / 2, controlRadius);
+    const x0 = p.x, y0 = p.y;
+    for (let i = 1; i <= segments; i++) {
+      const t = i / segments, u = 1 - t;
+      lineTo(u * u * x0 + 2 * u * t * cx + t * t * x, u * u * y0 + 2 * u * t * cy + t * t * y);
+    }
   };
   const next = () => tokens[i++];
   const nextNum = () => parseFloat(next() ?? '0') || 0;
@@ -652,7 +698,7 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
         p.x = nextNum(); p.y = nextNum();
         p.startX = p.x; p.startY = p.y;
         p.lastCp = null; p.lastCpType = null;
-        ctx.moveTo(p.x, p.y); track(p.x, p.y);
+        moveTo(p.x, p.y);
         curCmd = 'L';
         break;
       }
@@ -660,120 +706,127 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
         p.x += nextNum(); p.y += nextNum();
         p.startX = p.x; p.startY = p.y;
         p.lastCp = null; p.lastCpType = null;
-        ctx.moveTo(p.x, p.y); track(p.x, p.y);
+        moveTo(p.x, p.y);
         curCmd = 'l';
         break;
       }
       case 'L': {
         p.x = nextNum(); p.y = nextNum();
         p.lastCp = null; p.lastCpType = null;
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        lineTo(p.x, p.y);
         break;
       }
       case 'l': {
         p.x += nextNum(); p.y += nextNum();
         p.lastCp = null; p.lastCpType = null;
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        lineTo(p.x, p.y);
         break;
       }
       case 'H': {
         p.x = nextNum();
         p.lastCp = null; p.lastCpType = null;
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        lineTo(p.x, p.y);
         break;
       }
       case 'h': {
         p.x += nextNum();
         p.lastCp = null; p.lastCpType = null;
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        lineTo(p.x, p.y);
         break;
       }
       case 'V': {
         p.y = nextNum();
         p.lastCp = null; p.lastCpType = null;
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        lineTo(p.x, p.y);
         break;
       }
       case 'v': {
         p.y += nextNum();
         p.lastCp = null; p.lastCpType = null;
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        lineTo(p.x, p.y);
         break;
       }
       case 'C': {
         const x1 = nextNum(), y1 = nextNum(), x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum();
-        ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+        cubicTo(x1, y1, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 };
         p.lastCpType = 'cubic';
-        p.x = x; p.y = y; track(x1, y1); track(x2, y2); track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 'c': {
         const x1 = p.x + nextNum(), y1 = p.y + nextNum(), x2 = p.x + nextNum(), y2 = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
-        ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+        cubicTo(x1, y1, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 };
         p.lastCpType = 'cubic';
-        p.x = x; p.y = y; track(x1, y1); track(x2, y2); track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 'S': {
         const x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum();
         const c1x = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
         const c1y = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
-        ctx.bezierCurveTo(c1x, c1y, x2, y2, x, y);
+        cubicTo(c1x, c1y, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 };
         p.lastCpType = 'cubic';
-        p.x = x; p.y = y; track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 's': {
         const x2 = p.x + nextNum(), y2 = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
         const c1x = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
         const c1y = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
-        ctx.bezierCurveTo(c1x, c1y, x2, y2, x, y);
+        cubicTo(c1x, c1y, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 }; p.lastCpType = 'cubic';
-        p.x = x; p.y = y; track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 'Q': {
         const cx = nextNum(), cy = nextNum(), x = nextNum(), y = nextNum();
-        ctx.quadraticCurveTo(cx, cy, x, y);
+        quadraticTo(cx, cy, x, y);
         p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
-        p.x = x; p.y = y; track(cx, cy); track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 'q': {
         const cx = p.x + nextNum(), cy = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
-        ctx.quadraticCurveTo(cx, cy, x, y);
+        quadraticTo(cx, cy, x, y);
         p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
-        p.x = x; p.y = y; track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 'T': {
         const x = nextNum(), y = nextNum();
         const cx = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
         const cy = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
-        ctx.quadraticCurveTo(cx, cy, x, y);
+        quadraticTo(cx, cy, x, y);
         p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
-        p.x = x; p.y = y; track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 't': {
         const x = p.x + nextNum(), y = p.y + nextNum();
         const cx = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
         const cy = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
-        ctx.quadraticCurveTo(cx, cy, x, y);
+        quadraticTo(cx, cy, x, y);
         p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
-        p.x = x; p.y = y; track(x, y);
+        p.x = x; p.y = y;
         break;
       }
       case 'A': case 'a': {
         const rx = nextNum(), ry = nextNum(), rot = nextNum(), laf = nextNum(), sf = nextNum();
         const ex = curCmd === 'a' ? p.x + nextNum() : nextNum();
         const ey = curCmd === 'a' ? p.y + nextNum() : nextNum();
-        drawArc(ctx, p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey);
+        if (projection) {
+          const points = svgArcPoints(p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey, projection);
+          if (points) for (const [x, y] of points) lineTo(x, y);
+          else projectionFailed = true;
+        } else {
+          drawArc(ctx, p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey);
+          track(ex, ey);
+        }
         p.lastCp = null; p.lastCpType = null;
-        p.x = ex; p.y = ey; track(ex, ey);
+        p.x = ex; p.y = ey;
         curCmd = curCmd === 'a' ? 'a' : 'A';
         if (curCmd === 'A') curCmd = 'A';
         break;
@@ -793,6 +846,11 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
     }
     if (curCmd === 'Z' || curCmd === 'z') curCmd = '';
     void curCmd;
+  }
+  if (projectionFailed) return null;
+  if (projection) {
+    if (minX === Infinity) return null;
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   }
   const precise = svgPathBounds(d);
   if (precise) return { x: precise.x, y: precise.y, w: precise.width, h: precise.height };
@@ -840,6 +898,38 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   ctx.scale(1, ry / rx);
   ctx.arc(0, 0, rx, theta1, theta1 + delta, !sweep);
   ctx.restore();
+}
+
+function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: number,
+  largeArc: boolean, sweep: boolean, x2: number, y2: number, projection: Matrix4): Array<[number, number]> | null {
+  if (rx === 0 || ry === 0 || x1 === x2 && y1 === y2) return [[x2, y2]];
+  const phi = angleDeg * Math.PI / 180;
+  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const x1p = cosPhi * dx + sinPhi * dy, y1p = -sinPhi * dx + cosPhi * dy;
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const lambda = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry);
+  if (lambda > 1) { const scale = Math.sqrt(lambda); rx *= scale; ry *= scale; }
+  const sign = largeArc !== sweep ? 1 : -1;
+  const numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+  const denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  const coefficient = Math.sqrt(Math.max(0, sign * numerator / denominator));
+  const cxp = coefficient * rx * y1p / ry, cyp = -coefficient * ry * x1p / rx;
+  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
+  const theta1 = Math.atan2((y1p - cyp) / ry, (x1p - cxp) / rx);
+  const theta2 = Math.atan2((-y1p - cyp) / ry, (-x1p - cxp) / rx);
+  let delta = theta2 - theta1;
+  if (!sweep && delta > 0) delta -= Math.PI * 2;
+  else if (sweep && delta < 0) delta += Math.PI * 2;
+  const segments = svgCurveSegments(projection, cx, cy, Math.max(rx, ry));
+  const points: Array<[number, number]> = [];
+  for (let i = 1; i <= segments; i++) {
+    const theta = theta1 + delta * i / segments;
+    points.push([cx + cosPhi * rx * Math.cos(theta) - sinPhi * ry * Math.sin(theta),
+      cy + sinPhi * rx * Math.cos(theta) + cosPhi * ry * Math.sin(theta)]);
+  }
+  return points;
 }
 
 function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null) {
@@ -965,6 +1055,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
     : null;
   let projectedGeometry: SvgProjectedGeometry | null = null;
+  let projectedPathMatrix: Matrix4 | null = null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
@@ -974,8 +1065,9 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   } else if (parentProjection) {
     const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
     if (!applySvgMatrix2D(ctx, projected)) {
-      projectedGeometry = projectSvgPrimitive(el, projected);
-      if (!projectedGeometry) applySvgElementTransform(ctx, el);
+      if (tag === 'path') projectedPathMatrix = projected;
+      else projectedGeometry = projectSvgPrimitive(el, projected);
+      if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
     }
   } else applySvgElementTransform(ctx, el);
 
@@ -1084,7 +1176,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       break;
     }
     case 'path': {
-      bbox = pathD(ctx, el.getAttribute('d') ?? '');
+      bbox = pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix ?? undefined);
       break;
     }
     case 'text': {
