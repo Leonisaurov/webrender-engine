@@ -5,7 +5,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { parseColor, Color, IDENTITY4, Matrix2D, Matrix4, interpolateMatrix, interpolateMatrix4,
   mixColors, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, ResolveContext,
-  interpolateTransformMatrix4, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+  interpolateTransformMatrix4, resolveCssTransformOrigin, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 
 export interface EasingFn { (t: number): number }
 
@@ -138,10 +138,102 @@ function cssListAt(value: string, index: number): string {
   return values[index % values.length];
 }
 
+function transformInterpolationContext(engine: any, el: Element) {
+  const box = (el as any)._primaryBox;
+  const reference = box?.transformReferenceBox?.();
+  const width = reference?.width ?? box?.width ?? 0;
+  const height = reference?.height ?? box?.height ?? 0;
+  const style = el._computedStyle;
+  const viewport = engine.viewport ?? { width: 1280, height: 800 };
+  const context: ResolveContext = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: engine.rootFontSize ?? 16,
+    viewportW: viewport.width, viewportH: viewport.height,
+    containerW: width, containerH: height,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+  };
+  const resolve = (raw: string, axis: 'x' | 'y' | 'z') => {
+    const node = parseLengthValue(raw);
+    if (!node || node.type === 'keyword' || node.type === 'number' && node.num !== 0 || axis === 'z' && /%/.test(raw)) return null;
+    return resolveLength(node, context, axis === 'y' ? 'y' : 'x');
+  };
+  return { width, height, context, resolve };
+}
+
+function angleInRadians(raw: string, context: ResolveContext): number | null {
+  const value = raw.trim().toLowerCase();
+  if (/^[+-]?0(?:\.0*)?$/.test(value)) return 0;
+  const simple = value.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|grad|turn)$/);
+  if (simple) {
+    const amount = Number(simple[1]);
+    return simple[2] === 'deg' ? amount * Math.PI / 180
+      : simple[2] === 'grad' ? amount * Math.PI / 200
+      : simple[2] === 'turn' ? amount * Math.PI * 2 : amount;
+  }
+  const node = parseLengthValue(value);
+  if (node?.type !== 'calc') return null;
+  const degrees = resolveLength(node, context, 'x');
+  return degrees === null ? null : degrees * Math.PI / 180;
+}
+
+function rotateValueParts(raw: string, context: ResolveContext): { axis: [number, number, number]; angle: number } | null {
+  const parts = raw.trim().toLowerCase() === 'none' ? [] : splitWhitespaceTopLevel(raw);
+  let axis: [number, number, number] = [0, 0, 1], angleRaw = '0';
+  if (!parts.length) {
+    // `none` is the identity rotation for interpolation.
+  } else if (parts.length === 1) angleRaw = parts[0];
+  else if (parts.length === 2 && /^[xyz]$/.test(parts[0])) {
+    axis = parts[0] === 'x' ? [1, 0, 0] : parts[0] === 'y' ? [0, 1, 0] : [0, 0, 1];
+    angleRaw = parts[1];
+  } else if (parts.length === 4) {
+    const vector = parts.slice(0, 3).map(Number);
+    if (!vector.every(Number.isFinite)) return null;
+    const length = Math.hypot(...vector);
+    if (!length) return null;
+    axis = [vector[0] / length, vector[1] / length, vector[2] / length];
+    angleRaw = parts[3];
+  } else return null;
+  const angle = angleInRadians(angleRaw, context);
+  return angle === null ? null : { axis, angle };
+}
+
+function slerpRotation(
+  a: { axis: [number, number, number]; angle: number },
+  b: { axis: [number, number, number]; angle: number },
+  t: number,
+) {
+  const quaternion = ({ axis, angle }: typeof a): [number, number, number, number] => {
+    const half = angle / 2, sine = Math.sin(half);
+    return [Math.cos(half), axis[0] * sine, axis[1] * sine, axis[2] * sine];
+  };
+  const qa = quaternion(a), qb = quaternion(b);
+  let dot = qa.reduce((sum, value, index) => sum + value * qb[index], 0);
+  if (dot < 0) { dot = -dot; for (let index = 0; index < 4; index++) qb[index] = -qb[index]; }
+  let q: [number, number, number, number];
+  if (dot > 0.9995) {
+    q = qa.map((value, index) => value + (qb[index] - value) * t) as typeof qa;
+    const length = Math.hypot(...q);
+    q = q.map(value => value / length) as typeof qa;
+  } else {
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
+    const sine = Math.sin(angle);
+    const wa = Math.sin((1 - t) * angle) / sine, wb = Math.sin(t * angle) / sine;
+    q = qa.map((value, index) => value * wa + qb[index] * wb) as typeof qa;
+  }
+  const halfAngle = Math.acos(Math.max(-1, Math.min(1, q[0])));
+  const sine = Math.sin(halfAngle);
+  const axis: [number, number, number] = Math.abs(sine) < 1e-8
+    ? [0, 0, 1] : [q[1] / sine, q[2] / sine, q[3] / sine];
+  return { axis, angle: halfAngle * 2 };
+}
+
 /** ¿La propiedad se puede interpolar numéricamente? */
 const INTERPOLABLE_PROPS = new Set([
   'opacity', 'color', 'background-color', 'border-top-color', 'border-right-color',
-  'border-bottom-color', 'border-left-color', 'transform', 'top', 'left', 'right', 'bottom',
+  'border-bottom-color', 'border-left-color', 'transform', 'transform-origin', 'translate', 'rotate', 'scale', 'perspective', 'top', 'left', 'right', 'bottom',
   'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
   'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
   'width', 'height', 'letter-spacing', 'font-size', 'line-height', 'box-shadow',
@@ -516,6 +608,67 @@ export class AnimationEngine {
       const m2 = parseTransform(to, width, height, resolveLength2D) ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
       const m = interpolateMatrix(m1, m2, t);
       return `matrix(${round(m.a)}, ${round(m.b)}, ${round(m.c)}, ${round(m.d)}, ${round(m.e)}, ${round(m.f)})`;
+    }
+    if (prop === 'translate') {
+      const { resolve } = transformInterpolationContext(engine, el);
+      const parse = (raw: string): [number, number, number] | null => {
+        const parts = raw.trim().toLowerCase() === 'none' ? [] : splitWhitespaceTopLevel(raw);
+        if (parts.length > 3) return null;
+        const values = [0, 0, 0];
+        for (let index = 0; index < parts.length; index++) {
+          const resolved = resolve(parts[index], index === 0 ? 'x' : index === 1 ? 'y' : 'z');
+          if (resolved === null) return null;
+          values[index] = resolved;
+        }
+        return values as [number, number, number];
+      };
+      const a = parse(from), b = parse(to);
+      if (a && b) return a.map((value, index) => `${round(value + (b[index] - value) * t)}px`).join(' ');
+      return null;
+    }
+    if (prop === 'scale') {
+      const parse = (raw: string): [number, number, number] | null => {
+        const parts = raw.trim().toLowerCase() === 'none' ? [] : splitWhitespaceTopLevel(raw);
+        if (parts.length > 3 || parts.some(part => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(part))) return null;
+        if (!parts.length) return [1, 1, 1];
+        const x = Number(parts[0]), y = parts.length > 1 ? Number(parts[1]) : x;
+        const z = parts.length > 2 ? Number(parts[2]) : 1;
+        return [x, y, z].every(Number.isFinite) ? [x, y, z] : null;
+      };
+      const a = parse(from), b = parse(to);
+      if (a && b) return a.map((value, index) => round(value + (b[index] - value) * t)).join(' ');
+      return null;
+    }
+    if (prop === 'rotate') {
+      const { context } = transformInterpolationContext(engine, el);
+      const a = rotateValueParts(from, context), b = rotateValueParts(to, context);
+      if (a && b) {
+        const result = slerpRotation(a, b, t);
+        return `${result.axis.map(round).join(' ')} ${round(result.angle)}rad`;
+      }
+      return null;
+    }
+    if (prop === 'perspective') {
+      const { context } = transformInterpolationContext(engine, el);
+      const parse = (raw: string): number | null => {
+        const node = parseLengthValue(raw);
+        if (!node || node.type === 'percent' || node.type === 'number' || node.type === 'keyword') return null;
+        return resolveLength(node, context, 'x');
+      };
+      const a = parse(from), b = parse(to);
+      if (a !== null && b !== null && a > 0 && b > 0) return `${round(a + (b - a) * t)}px`;
+      return null;
+    }
+    if (prop === 'transform-origin') {
+      const { width, height, context } = transformInterpolationContext(engine, el);
+      const a = resolveCssTransformOrigin(from, width, height, context);
+      const b = resolveCssTransformOrigin(to, width, height, context);
+      if (a && b) return [
+        `${round(a.x + (b.x - a.x) * t)}px`,
+        `${round(a.y + (b.y - a.y) * t)}px`,
+        `${round(a.z + (b.z - a.z) * t)}px`,
+      ].join(' ');
+      return null;
     }
     // longitudes
     const lenProps = new Set(['top', 'left', 'right', 'bottom', 'width', 'height',

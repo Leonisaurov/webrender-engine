@@ -13,7 +13,7 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
@@ -1199,26 +1199,9 @@ export class ScriptRuntime {
   }
 
   private transformOrigin3D(box: any): { x: number; y: number; z: number } {
-    const parts = splitWhitespaceTopLevel(box.style?.get('transform-origin') ?? '50% 50%');
     const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
-    let xToken = '50%', yToken = '50%', zToken = '0px';
-    const horizontal = (value: string) => /^(left|right)$/i.test(value);
-    const vertical = (value: string) => /^(top|bottom)$/i.test(value);
-    if (parts.length === 1) {
-      if (vertical(parts[0])) yToken = parts[0]; else xToken = parts[0];
-    } else if (parts.length >= 2) {
-      if (vertical(parts[0]) && horizontal(parts[1])) { xToken = parts[1]; yToken = parts[0]; }
-      else { xToken = parts[0]; yToken = parts[1]; }
-      if (parts[2]) zToken = parts[2];
-    }
-    const resolve = (raw: string, axis: 'x' | 'y' | 'z', size: number) => {
-      const keyword = raw.toLowerCase();
-      if (keyword === 'center') return size / 2;
-      if (keyword === 'left' || keyword === 'top') return 0;
-      if (keyword === 'right' || keyword === 'bottom') return size;
-      const value = parseLengthValue(raw);
-      if (!value || axis === 'z' && value.type === 'percent') return 0;
-      return resolveLength(value, {
+    const origin = resolveCssTransformOrigin(box.style?.get('transform-origin') ?? '50% 50%',
+      reference.width, reference.height, {
         fontSize: box.style?.fontSizePx ?? 16,
         rootFontSize: box.style?.rootFontSizeRef ?? 16,
         viewportW: box.style?.viewportRef?.width ?? 1280,
@@ -1228,12 +1211,11 @@ export class ScriptRuntime {
         queryContainerI: box.style?.queryContainerSizes?.inline,
         queryContainerB: box.style?.queryContainerSizes?.block,
         containerW: reference.width, containerH: reference.height,
-      }, axis === 'y' ? 'y' : 'x') ?? 0;
-    };
+      }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
     return {
-      x: reference.x + resolve(xToken, 'x', reference.width),
-      y: reference.y + resolve(yToken, 'y', reference.height),
-      z: resolve(zToken, 'z', 0),
+      x: reference.x + origin.x,
+      y: reference.y + origin.y,
+      z: origin.z,
     };
   }
 

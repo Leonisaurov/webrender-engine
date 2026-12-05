@@ -3,7 +3,7 @@ import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, 
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
-import { isCssPosition, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { isCssPosition, isCssTransformOrigin, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -829,12 +829,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'backface-visibility': return /^(visible|hidden)$/.test(value);
     case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
     case 'perspective-origin': return isCssPosition(value);
-    case 'transform-origin': {
-      const parts = splitWhitespaceTopLevel(value);
-      if (parts.length < 1 || parts.length > 3) return false;
-      if (!isCssPosition(parts.slice(0, 2).join(' '))) return false;
-      return parts.length < 3 || parseTransformMatrix4(`translateZ(${parts[2]})`) !== null;
-    }
+    case 'transform-origin': return isCssTransformOrigin(value);
     case 'color':
     case 'background-color':
     case 'border-top-color': case 'border-right-color':

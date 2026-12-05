@@ -1548,6 +1548,40 @@ export function resolveCssPosition(
   return x === null || y === null ? null : { x, y };
 }
 
+function transformOriginComponents(raw: string): { position: string; z: string } | null {
+  const parts = splitWhitespaceTopLevel(raw.trim());
+  if (parts.length < 1 || parts.length > 3) return null;
+  let positionParts = parts, z = '0px';
+  if (parts.length === 3) {
+    positionParts = parts.slice(0, 2);
+    z = parts[2];
+  }
+  const zValue = parseLengthValue(z);
+  const validZ = zValue && !/%/.test(z) && (
+    zValue.type === 'length' || zValue.type === 'number' && zValue.num === 0 ||
+    zValue.type === 'calc' && calcDimension(zValue.expr) === 'length'
+  );
+  if (!validZ || !parseCssPosition(positionParts.join(' '))) return null;
+  return { position: positionParts.join(' '), z };
+}
+
+/** CSS transform-origin as a resolved point in its reference box. */
+export function resolveCssTransformOrigin(
+  raw: string, width: number, height: number, context: ResolveContext,
+): { x: number; y: number; z: number } | null {
+  const components = transformOriginComponents(raw);
+  if (!components) return null;
+  const position = resolveCssPosition(components.position, width, height, context);
+  const zValue = parseLengthValue(components.z);
+  if (!position || !zValue) return null;
+  const z = resolveLength(zValue, { ...context, containerW: width, containerH: height }, 'x');
+  return z === null ? null : { ...position, z };
+}
+
+export function isCssTransformOrigin(raw: string): boolean {
+  return transformOriginComponents(raw) !== null;
+}
+
 export function isCssPosition(raw: string): boolean { return parseCssPosition(raw) !== null; }
 
 function defaultTransformLength(raw: string, referenceWidth = 0, referenceHeight = 0): number | null {

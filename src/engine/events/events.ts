@@ -4,7 +4,7 @@
 
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 
 export class EngineEvent {
   type: string;
@@ -200,36 +200,23 @@ interface HitCtx {
 }
 
 function transformOrigin(box: any): { x: number; y: number; z: number } {
-  const parts = splitWhitespaceTopLevel(box.style?.get('transform-origin') || '50% 50%');
   const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
-  let x = parts[0] ?? '50%', y = parts[1] ?? '50%', z = parts[2] ?? '0px';
-  if (parts.length === 1) {
-    if (/^(top|bottom)$/i.test(x)) { y = x; x = '50%'; }
-    else y = '50%';
-  } else if (/^(top|bottom)$/i.test(x) && /^(left|right)$/i.test(y)) [x, y] = [y, x];
-  const resolve = (raw: string, axis: 'x' | 'y' | 'z', size: number): number => {
-    const keyword = raw.toLowerCase();
-    if (keyword === 'center') return size / 2;
-    if (keyword === 'left' || keyword === 'top') return 0;
-    if (keyword === 'right' || keyword === 'bottom') return size;
-    if (raw.endsWith('%') && axis !== 'z') return (Number.parseFloat(raw) || 0) * size / 100;
-    const node = parseLengthValue(raw);
-    return node ? resolveLength(node, {
-      fontSize: box.style.fontSizePx,
-      rootFontSize: box.style.rootFontSizeRef ?? 16,
-      viewportW: box.style.viewportRef?.width ?? 1280,
-      viewportH: box.style.viewportRef?.height ?? 800,
-      queryContainerW: box.style.queryContainerSizes?.width,
-      queryContainerH: box.style.queryContainerSizes?.height,
-      queryContainerI: box.style.queryContainerSizes?.inline,
-      queryContainerB: box.style.queryContainerSizes?.block,
+  const origin = resolveCssTransformOrigin(box.style?.get('transform-origin') || '50% 50%',
+    reference.width, reference.height, {
+      fontSize: box.style?.fontSizePx ?? 16,
+      rootFontSize: box.style?.rootFontSizeRef ?? 16,
+      viewportW: box.style?.viewportRef?.width ?? 1280,
+      viewportH: box.style?.viewportRef?.height ?? 800,
+      queryContainerW: box.style?.queryContainerSizes?.width,
+      queryContainerH: box.style?.queryContainerSizes?.height,
+      queryContainerI: box.style?.queryContainerSizes?.inline,
+      queryContainerB: box.style?.queryContainerSizes?.block,
       containerW: reference.width, containerH: reference.height,
-    }, axis === 'y' ? 'y' : 'x') ?? 0 : 0;
-  };
+    }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
   return {
-    x: reference.x + resolve(x, 'x', reference.width),
-    y: reference.y + resolve(y, 'y', reference.height),
-    z: resolve(z, 'z', 0),
+    x: reference.x + origin.x,
+    y: reference.y + origin.y,
+    z: origin.z,
   };
 }
 

@@ -9,7 +9,7 @@ import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -547,31 +547,9 @@ export class PaintEngine {
   }
 
   private transformOrigin3D(box: Box): { x: number; y: number; z: number } {
-    const parts = splitWhitespaceTopLevel(box.style.get('transform-origin') || '50% 50%');
     const reference = box.transformReferenceBox();
-    let xToken = '50%', yToken = '50%', zToken = '0px';
-    if (parts.length === 1) {
-      if (/^(top|bottom)$/i.test(parts[0])) yToken = parts[0];
-      else xToken = parts[0];
-    } else if (parts.length >= 2) {
-      const horizontal = (value: string) => /^(left|right)$/i.test(value);
-      const vertical = (value: string) => /^(top|bottom)$/i.test(value);
-      if (vertical(parts[0]) && horizontal(parts[1])) {
-        xToken = parts[1]; yToken = parts[0];
-      } else {
-        xToken = parts[0]; yToken = parts[1];
-      }
-      if (parts[2]) zToken = parts[2];
-    }
-    const resolve = (raw: string, axis: 'x' | 'y' | 'z', size: number): number => {
-      const keyword = raw.toLowerCase();
-      if (keyword === 'center') return size / 2;
-      if (keyword === 'left' || keyword === 'top') return 0;
-      if (keyword === 'right' || keyword === 'bottom') return size;
-      if (raw.endsWith('%') && axis !== 'z') return (Number.parseFloat(raw) || 0) * size / 100;
-      const node = parseLengthValue(raw);
-      if (!node) return 0;
-      return resolveLength(node, {
+    const origin = resolveCssTransformOrigin(box.style.get('transform-origin') || '50% 50%',
+      reference.width, reference.height, {
         fontSize: box.style.fontSizePx,
         rootFontSize: box.style.rootFontSizeRef ?? 16,
         viewportW: box.style.viewportRef?.width ?? 1280,
@@ -580,14 +558,12 @@ export class PaintEngine {
         queryContainerH: box.style.queryContainerSizes?.height,
         queryContainerI: box.style.queryContainerSizes?.inline,
         queryContainerB: box.style.queryContainerSizes?.block,
-        containerW: reference.width,
-        containerH: reference.height,
-      }, axis === 'y' ? 'y' : 'x') ?? 0;
-    };
+        containerW: reference.width, containerH: reference.height,
+      }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
     return {
-      x: reference.x + resolve(xToken, 'x', reference.width),
-      y: reference.y + resolve(yToken, 'y', reference.height),
-      z: resolve(zToken, 'z', 0),
+      x: reference.x + origin.x,
+      y: reference.y + origin.y,
+      z: origin.z,
     };
   }
 
