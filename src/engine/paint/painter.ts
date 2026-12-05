@@ -6,6 +6,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
+import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
 import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
@@ -1997,7 +1998,7 @@ export class PaintEngine {
 
   private borderImageOutsets(box: Box): [number, number, number, number] {
     const source = box.style.get('border-image-source') || 'none';
-    if ((window as any).__noBorders || !cssImageUrl(source) && !parseGradient(source)) return [0, 0, 0, 0];
+    if ((window as any).__noBorders || !cssImageUrl(source) && !parseGradient(source) && !parseUrlImageSet(source)) return [0, 0, 0, 0];
     const values = splitWhitespaceTopLevel(box.style.get('border-image-outset') || '0');
     const sides = expandFourSides(values, '0');
     return sides.map((value, index) => this.borderImageLength(
@@ -2010,8 +2011,9 @@ export class PaintEngine {
     if ((window as any).__noBorders) return false;
     const source = box.style.get('border-image-source') || 'none';
     const url = cssImageUrl(source);
-    const gradient = url ? null : parseGradient(source);
-    if (!url && !gradient) return false;
+    const imageSet = url ? null : parseUrlImageSet(source);
+    const gradient = url || imageSet ? null : parseGradient(source);
+    if (!url && !imageSet && !gradient) return false;
     let image: CanvasImageSource;
     let imageWidth: number, imageHeight: number, sourceScaleX = 1, sourceScaleY = 1;
     if (url) {
@@ -2020,6 +2022,21 @@ export class PaintEngine {
       image = loaded;
       imageWidth = loaded.naturalWidth;
       imageHeight = loaded.naturalHeight;
+    } else if (imageSet) {
+      let selected: { image: HTMLImageElement; resolution: number } | null = null;
+      for (const candidate of orderImageSetCandidates(imageSet, pctx.opts.dpr || 1)) {
+        const loaded = this.imageResolver(candidate.url);
+        if (loaded?.complete && loaded.naturalWidth > 0 && loaded.naturalHeight > 0) {
+          selected = { image: loaded, resolution: candidate.resolution };
+          break;
+        }
+      }
+      if (!selected) return false;
+      image = selected.image;
+      imageWidth = selected.image.naturalWidth / selected.resolution;
+      imageHeight = selected.image.naturalHeight / selected.resolution;
+      sourceScaleX = selected.resolution;
+      sourceScaleY = selected.resolution;
     } else {
       const [top, right, bottom, left] = this.borderImageOutsets(box);
       imageWidth = box.width + left + right;

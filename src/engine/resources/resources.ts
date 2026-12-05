@@ -5,6 +5,7 @@
 import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
+import { orderImageSetCandidates, parseUrlImageSet } from '../css/image-set';
 import { invalidateTextMetrics } from '../text/metrics';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
@@ -208,6 +209,16 @@ export class ResourceLoader {
         const borderImageUrl = borderImageSource.match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
         const rawBorderImageUrl = (borderImageUrl?.[1] ?? borderImageUrl?.[2] ?? borderImageUrl?.[3] ?? '').trim();
         if (rawBorderImageUrl) bgUrls.add(rawBorderImageUrl);
+        const imageSetCandidates = parseUrlImageSet(borderImageSource);
+        if (imageSetCandidates) {
+          const ordered = orderImageSetCandidates(imageSetCandidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
+          if (ordered.length) jobs.push((async () => {
+            for (const candidate of ordered) {
+              const candidateUrl = this.resolveUrl(candidate.url, baseUrl);
+              if (await this.loadImage(candidateUrl)) break;
+            }
+          })());
+        }
       }
     }
     for (const raw of bgUrls) {

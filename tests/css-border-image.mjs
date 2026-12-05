@@ -3,11 +3,24 @@ import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+const highResColors = [
+  ['#ff00ff', '#00ffff', '#ff8800'],
+  ['#00ff00', '#000000', '#ffffff'],
+  ['#0000ff', '#ffff00', '#ff0000'],
+];
+const highResImage = new PNG({ width: 60, height: 60 });
+for (let y = 0; y < 60; y++) for (let x = 0; x < 60; x++) {
+  const [red, green, blue] = highResColors[Math.floor(y / 20)][Math.floor(x / 20)].match(/[\da-f]{2}/gi).map(value => parseInt(value, 16));
+  const index = (y * 60 + x) * 4;
+  highResImage.data[index] = red; highResImage.data[index + 1] = green;
+  highResImage.data[index + 2] = blue; highResImage.data[index + 3] = 255;
+}
+const highResUrl = `data:image/png;base64,${PNG.sync.write(highResImage).toString('base64')}`;
 try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   await page.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  const report = await page.evaluate(async () => {
+  const report = await page.evaluate(async highResUrl => {
     const engine = window.__ENGINE__;
     const colors = [
       ['#ff0000', '#00ff00', '#0000ff'],
@@ -17,8 +30,10 @@ try {
     const rects = colors.flatMap((row, y) => row.map((color, x) =>
       `<rect x="${x * 10}" y="${y * 10}" width="10" height="10" fill="${color}"/>`)).join('');
     const url = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${rects}</svg>`)}`;
+    const imageSetOneXUrl = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${rects}<desc>one density candidate</desc></svg>`)}`;
     const loaded = await engine.resources.loadImage(url);
     if (!loaded) return { error: 'border image failed to preload' };
+    const imageSetSource = `image-set(url("${imageSetOneXUrl}") 1x, url("${highResUrl}") 2x type("image/png"))`;
     const tileSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${colors.flatMap((row, y) => row.flatMap((color, x) => {
       if (x === 1 && y === 0) return [
         '<rect x="10" y="0" width="5" height="10" fill="#00ff00"/>',
@@ -48,6 +63,9 @@ try {
     const outsetElement = engine.document.createElement('div');
     outsetElement.setAttribute('style', `position:fixed;left:100px;top:320px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image:url("${url}") 10 / 1 / 5px stretch`);
     engine.document.body.appendChild(outsetElement);
+    const imageSetElement = engine.document.createElement('div');
+    imageSetElement.setAttribute('style', `position:fixed;left:700px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${imageSetSource};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(imageSetElement);
     const gradientCases = [
       'linear-gradient(90deg, red, blue)',
       'radial-gradient(circle, red 0%, blue 100%)',
@@ -62,7 +80,9 @@ try {
       item.setAttribute('style', `position:fixed;left:${400 + index * 90}px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;${imageStyle}`);
       engine.document.body.appendChild(item);
     });
-    engine.invalidate('style'); engine.flushLayout(); engine.paint();
+    engine.invalidate('style'); engine.flushLayout();
+    await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
+    engine.invalidate('layout'); engine.flushLayout(); engine.paint();
     const dpr = engine.canvas.width / 900;
     const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
     const points = [[105,105],[120,105],[135,105],[105,120],[120,120],[135,120],[105,135],[120,135],[135,135]];
@@ -71,6 +91,8 @@ try {
     const repeatOffsets = [2, 8, 14, 20, 23];
     const repeatPixels = modes.map((_, index) => repeatOffsets.map(offset => pixel(100 + index * 80 + 10 + offset, 225)));
     const outsetPixel = pixel(96, 320);
+    const imageSetPixel = pixel(705, 405);
+    const imageSetCandidatesLoaded = !!engine.resources.getCachedImage(imageSetOneXUrl) && !engine.resources.getCachedImage(highResUrl);
     const gradientOffsets = [5, 20, 35];
     const gradientPixels = gradientCases.map((_, index) => gradientOffsets.flatMap(y => gradientOffsets.map(x => pixel(400 + index * 90 + x, 100 + y))));
     const cssSupports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
@@ -78,6 +100,10 @@ try {
       CSS.supports('border-image-source','linear-gradient(red, blue)'),
       CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
       CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
+      CSS.supports('border-image-source','image-set(url("a.png") 1x, url("b.png") 2x)'),
+      CSS.supports('border-image-source','image-set(url("a.png") type("image/png") 96dpi)'),
+      CSS.supports('border-image-source','image-set(url("a.png") 1x 2x)'),
+      CSS.supports('border-image','image-set(url("a.png") 1x, url("b.png") 2x) 10 / 1'),
       CSS.supports('border-image-slice','10 20% 30 40% fill'),
       CSS.supports('border-image-slice','fill'), CSS.supports('border-image-slice','-1'),
       CSS.supports('border-image-width','1 auto 2px 3%'), CSS.supports('border-image-width','1 -1'),
@@ -91,6 +117,10 @@ try {
       CSS.supports('border-image-source','linear-gradient(red, blue)'),
       CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
       CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
+      CSS.supports('border-image-source','image-set(url("a.png") 1x, url("b.png") 2x)'),
+      CSS.supports('border-image-source','image-set(url("a.png") type("image/png") 96dpi)'),
+      CSS.supports('border-image-source','image-set(url("a.png") 1x 2x)'),
+      CSS.supports('border-image','image-set(url("a.png") 1x, url("b.png") 2x) 10 / 1'),
       CSS.supports('border-image-slice','10 20% 30 40% fill'), CSS.supports('border-image-slice','fill'), CSS.supports('border-image-slice','-1'),
       CSS.supports('border-image-width','1 auto 2px 3%'), CSS.supports('border-image-width','1 -1'),
       CSS.supports('border-image-outset','1 2px 3 4px'), CSS.supports('border-image-outset','10%'),
@@ -120,6 +150,9 @@ try {
     const nativeOutset = document.createElement('div');
     nativeOutset.style.cssText = `position:fixed;left:1000px;top:320px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image:url("${url}") 10 / 1 / 5px stretch`;
     document.body.appendChild(nativeOutset);
+    const nativeImageSet = document.createElement('div');
+    nativeImageSet.style.cssText = `position:fixed;left:1000px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${imageSetSource};border-image-slice:10 fill;border-image-width:1`;
+    document.body.appendChild(nativeImageSet);
     gradientCases.forEach((gradient, index) => {
       const item = document.createElement('div');
       item.id = `native-border-image-gradient-${index}`;
@@ -134,8 +167,8 @@ try {
       const item = document.getElementById(`native-border-image-${mode}`), style = getComputedStyle(item), rect = item.getBoundingClientRect();
       return { mode, repeat: style.borderImageRepeat, width: style.borderImageWidth, slice: style.borderImageSlice, rect: [rect.left, rect.top, rect.width, rect.height] };
     }));
-    return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, gradientPixels, cssSupports, nativeSupports, computed, nativeLayout };
-  });
+    return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, imageSetPixel, imageSetCandidatesLoaded, gradientPixels, cssSupports, nativeSupports, computed, nativeLayout, dpr, url, imageSetOneXUrl, highResUrl, imageSetSource };
+  }, highResUrl);
 
   if (report.error) throw new Error(report.error);
   const screenshot = PNG.sync.read(await page.screenshot());
@@ -147,6 +180,7 @@ try {
     return Array.from(screenshot.data.slice((y * screenshot.width + x) * 4, (y * screenshot.width + x) * 4 + 4));
   }));
   const chromiumOutsetPixel = Array.from(screenshot.data.slice((320 * screenshot.width + 996) * 4, (320 * screenshot.width + 996) * 4 + 4));
+  const chromiumImageSetPixel = Array.from(screenshot.data.slice((405 * screenshot.width + 1005) * 4, (405 * screenshot.width + 1005) * 4 + 4));
   const gradientOffsets = [5, 20, 35];
   const chromiumGradientPixels = [0, 1, 2].map(index => gradientOffsets.flatMap(y => gradientOffsets.map(x => {
     const px = 1080 + index * 90 + x, py = 100 + y;
@@ -181,6 +215,9 @@ try {
   if (report.outsetPixel.slice(0, 3).some((channel, component) => Math.abs(channel - chromiumOutsetPixel[component]) > 3) || report.outsetPixel[0] < 240) {
     failures.push(`border-image-outset differs: Aurora [${report.outsetPixel}], Chromium [${chromiumOutsetPixel}]`);
   }
+  if (!report.imageSetCandidatesLoaded || report.imageSetPixel.some((channel, component) => Math.abs(channel - chromiumImageSetPixel[component]) > 4)) {
+    failures.push(`image-set 1x selection/loading differs: loaded=${report.imageSetCandidatesLoaded}, Aurora [${report.imageSetPixel}], Chromium [${chromiumImageSetPixel}]`);
+  }
   for (let gradient = 0; gradient < report.gradientPixels.length; gradient++) for (let index = 0; index < 9; index++) {
     if (report.gradientPixels[gradient][index].some((channel, component) => Math.abs(channel - chromiumGradientPixels[gradient][index][component]) > 5)) {
       failures.push(`border-image gradient ${gradient} pixel ${index} differs: Aurora [${report.gradientPixels[gradient][index]}], Chromium [${chromiumGradientPixels[gradient][index]}]`);
@@ -191,6 +228,40 @@ try {
   }
   if (report.computed?.[1] !== '10 fill' || report.computed?.[2] !== '1' || report.computed?.[3] !== '0' || report.computed?.[4] !== 'stretch') {
     failures.push(`computed longhands incorrect: ${JSON.stringify(report.computed)}`);
+  }
+  const densityPage = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 2 });
+  await densityPage.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await densityPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const densityReport = await densityPage.evaluate(async ({ source, oneXUrl, highResUrl }) => {
+    const engine = window.__ENGINE__;
+    const item = engine.document.createElement('div');
+    item.setAttribute('style', `position:fixed;left:100px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${source};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(item);
+    engine.invalidate('style'); engine.flushLayout();
+    await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
+    engine.invalidate('layout'); engine.flushLayout(); engine.paint();
+    const dpr = engine.canvas.width / 900;
+    const enginePixel = Array.from(engine.ctx2d.getImageData(Math.round(105 * dpr), Math.round(105 * dpr), 1, 1).data);
+    const native = document.createElement('div');
+    native.style.cssText = `position:fixed;left:1000px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${source};border-image-slice:10 fill;border-image-width:1`;
+    document.body.appendChild(native);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rect = native.getBoundingClientRect();
+    return { enginePixel, dpr, loaded: !engine.resources.getCachedImage(oneXUrl) && !!engine.resources.getCachedImage(highResUrl),
+      hostDpr: window.devicePixelRatio, nativeSource: getComputedStyle(native).borderImageSource,
+      nativeRect: [rect.left, rect.top, rect.width, rect.height] };
+  }, { source: report.imageSetSource, oneXUrl: report.imageSetOneXUrl, highResUrl: report.highResUrl });
+  const densityScreenshot = PNG.sync.read(await densityPage.screenshot());
+  const screenshotScale = densityScreenshot.width / 1400;
+  const densityNativePixelX = Math.round(1005 * screenshotScale), densityNativePixelY = Math.round(105 * screenshotScale);
+  const densityNativePixel = Array.from(densityScreenshot.data.slice(
+    (densityNativePixelY * densityScreenshot.width + densityNativePixelX) * 4,
+    (densityNativePixelY * densityScreenshot.width + densityNativePixelX) * 4 + 4,
+  ));
+  if (densityReport.dpr < 1.9 || !densityReport.loaded ||
+      densityReport.enginePixel.some((channel, component) => Math.abs(channel - densityNativePixel[component]) > 4) ||
+      densityReport.enginePixel[0] < 240 || densityReport.enginePixel[1] > 20 || densityReport.enginePixel[2] < 240) {
+    failures.push(`image-set 2x DPR selection differs: ${JSON.stringify({ ...densityReport, chromium: densityNativePixel })}`);
   }
   console.log(`${failures.length ? 'FAIL' : 'PASS'} border-image nine-slice painting, shorthand, and syntax match Chromium`);
   for (const failure of failures) console.error(failure);
