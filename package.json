@@ -36,7 +36,8 @@
     "test:css-nesting": "node tests/css-nesting.mjs",
     "test:css-image-set-background": "node tests/css-image-set-background.mjs",
     "test:features": "node tests/features.mjs",
-    "verify": "node scripts/final-verify.mjs"
+    "verify": "node scripts/final-verify.mjs",
+    "test:css-environment": "node tests/css-environment.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

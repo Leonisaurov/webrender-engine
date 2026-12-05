@@ -385,6 +385,8 @@ export interface EngineOptions {
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
+  /** CSS environment values such as safe-area insets or viewport segments. */
+  environmentVariables?: Record<string, string | number>;
 }
 
 export interface MediaFeatures {
@@ -446,6 +448,7 @@ export class RenderEngine {
   showScrollbars: boolean;
   viewport: { width: number; height: number };
   mediaFeatures: MediaFeatures;
+  private environmentVariables = new Map<string, string>();
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
   document: Document | null = null;
@@ -524,6 +527,9 @@ export class RenderEngine {
   constructor(opts: EngineOptions) {
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
+    for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
+      this.environmentVariables.set(name.trim().replace(/\s+/g, ' '), String(value));
+    }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
     for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
@@ -540,6 +546,7 @@ export class RenderEngine {
       mediaActive: (c) => evaluateMediaQuerySyntax(c, this.mediaViewport()),
       containerActive: (c, el) => this.evaluateContainerCondition(c, el),
       queryContainerSizes: (el) => this.queryContainerSizesForElement(el),
+      environmentValue: (name) => this.environmentValue(name),
     });
     this.animationEngine = new AnimationEngine();
     this.animationEngine.engine = this;
@@ -2601,6 +2608,41 @@ export class RenderEngine {
   setMediaFeatures(features: Partial<MediaFeatures>) {
     for (const key of Object.keys(features) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.applyMediaFeatures(features);
+  }
+
+  /** Set or remove CSS environment values and recascade styles that use env(). */
+  setEnvironmentVariables(values: Record<string, string | number | null>) {
+    let changed = false;
+    for (const [rawName, value] of Object.entries(values)) {
+      const name = rawName.trim().replace(/\s+/g, ' ');
+      if (!name) continue;
+      if (value === null) {
+        changed = this.environmentVariables.delete(name) || changed;
+        continue;
+      }
+      const normalized = String(value);
+      if (this.environmentVariables.get(name) === normalized) continue;
+      this.environmentVariables.set(name, normalized);
+      changed = true;
+    }
+    if (changed) this.invalidate('style');
+  }
+
+  private environmentValue(name: string): string | null {
+    if (this.environmentVariables.has(name)) return this.environmentVariables.get(name)!;
+    if (/^safe-area-(?:max-)?inset-(?:top|right|bottom|left)$/.test(name) ||
+        /^keyboard-inset-(?:top|right|bottom|left|width|height)$/.test(name)) return '0px';
+    if (name === 'preferred-text-scale') return '1';
+    if (/^titlebar-area-(?:x|y|width|height)$/.test(name)) return '0px';
+    const segment = /^viewport-segment-(width|height|top|right|bottom|left)\s+(\d+)\s+(\d+)$/.exec(name);
+    if (!segment || segment[2] !== '0' || segment[3] !== '0') return null;
+    switch (segment[1]) {
+      case 'width': return `${this.viewport.width}px`;
+      case 'height': return `${this.viewport.height}px`;
+      case 'right': return `${this.viewport.width}px`;
+      case 'bottom': return `${this.viewport.height}px`;
+      default: return '0px';
+    }
   }
 
   private applyMediaFeatures(features: Partial<MediaFeatures>) {

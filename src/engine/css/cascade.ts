@@ -26,6 +26,7 @@ export interface StyleContext {
   mediaActive: (c: MediaCondition | null) => boolean;
   containerActive: (c: ContainerCondition | null, el: Element) => boolean;
   queryContainerSizes?: (el: Element) => QueryContainerSizes;
+  environmentValue?: (name: string) => string | null;
   colorSchemeDark?: boolean;
 }
 
@@ -1573,7 +1574,7 @@ export class StyleEngine {
 
   /** Sustituye var(--name[, fallback]) por sus valores. */
   private resolveVars(value: string, customProps: Map<string, string>, seen: Set<string>): string {
-    if (!value.includes('var(')) return value;
+    if (!value.includes('var(')) return this.resolveEnvironment(value, customProps, seen);
     let out = '';
     let i = 0;
     while (i < value.length) {
@@ -1606,6 +1607,62 @@ export class StyleEngine {
       }
       out += replacement;
       i = j + 1;
+    }
+    return this.resolveEnvironment(out, customProps, seen);
+  }
+
+  private resolveEnvironment(value: string, customProps: Map<string, string>, seen: Set<string>): string {
+    let out = '', cursor = 0, quote = '';
+    while (cursor < value.length) {
+      const character = value[cursor];
+      if (character === '\\') {
+        out += value.slice(cursor, Math.min(cursor + 2, value.length));
+        cursor += 2;
+        continue;
+      }
+      if (quote) {
+        out += character;
+        if (character === quote) quote = '';
+        cursor++;
+        continue;
+      }
+      if (character === '"' || character === "'") {
+        quote = character;
+        out += character;
+        cursor++;
+        continue;
+      }
+      const boundary = cursor === 0 || !/[-_a-zA-Z0-9]/.test(value[cursor - 1]);
+      const match = boundary ? /^env\s*\(/i.exec(value.slice(cursor)) : null;
+      if (!match) {
+        out += character;
+        cursor++;
+        continue;
+      }
+      const open = cursor + match[0].lastIndexOf('(');
+      let depth = 1, end = open + 1, innerQuote = '';
+      for (; end < value.length; end++) {
+        const token = value[end];
+        if (token === '\\') { end++; continue; }
+        if (innerQuote) {
+          if (token === innerQuote) innerQuote = '';
+          continue;
+        }
+        if (token === '"' || token === "'") innerQuote = token;
+        else if (token === '(') depth++;
+        else if (token === ')' && --depth === 0) break;
+      }
+      if (depth !== 0) {
+        out += character;
+        cursor++;
+        continue;
+      }
+      const parts = splitTopLevel(value.slice(open + 1, end), ',');
+      const name = (parts.shift() ?? '').trim().replace(/\s+/g, ' ');
+      const resolved = name ? this.ctx.environmentValue?.(name) ?? null : null;
+      if (resolved !== null) out += resolved;
+      else if (parts.length > 0) out += this.resolveVars(parts.join(','), customProps, seen);
+      cursor = end + 1;
     }
     return out;
   }
