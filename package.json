@@ -40,6 +40,7 @@
     "test:css-dom-matrix": "node tests/css-dom-matrix.mjs",
     "test:css-svg-transform-box": "node tests/css-svg-transform-box.mjs",
     "test:css-svg-3d-depth": "node tests/css-svg-3d-depth.mjs",
+    "test:font-face-descriptors": "node tests/font-face-descriptors.mjs",
     "test:css-containment": "node tests/css-containment.mjs",
     "test:css-border-image": "node tests/css-border-image.mjs",
     "test:css-nesting": "node tests/css-nesting.mjs",

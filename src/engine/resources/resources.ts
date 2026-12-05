@@ -128,15 +128,23 @@ export class ResourceLoader {
 
     const jobs: Promise<void>[] = [];
     for (const rule of rules) {
-      if (!rule.sourceUrl) continue;
-      const url = this.resolveUrl(rule.sourceUrl, rule.sourceBaseUrl ?? baseUrl);
+      if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
       try {
+        const src = rule.src.replace(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi,
+          (_match, quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
+            const rawUrl = (quoted ?? unquoted ?? '').trim();
+            const url = this.resolveUrl(rawUrl, rule.sourceBaseUrl ?? baseUrl);
+            return `url("${url.replace(/["\\]/g, '\\$&')}")`;
+          });
         const weight = rule.weight === 'normal' ? '400' : rule.weight === 'bold' ? '700' : rule.weight;
-        const ff = new FontFace(rule.family, `url(${url})`, {
-          weight,
-          style: rule.style,
-          display: rule.display as any,
-        });
+        const descriptors = Object.fromEntries(Object.entries({
+          weight, style: rule.style, display: rule.display,
+          stretch: rule.stretch, unicodeRange: rule.unicodeRange, variant: rule.variant,
+          featureSettings: rule.featureSettings, variationSettings: rule.variationSettings,
+          ascentOverride: rule.ascentOverride, descentOverride: rule.descentOverride,
+          lineGapOverride: rule.lineGapOverride, sizeAdjust: rule.sizeAdjust,
+        }).filter(([, value]) => value !== undefined && value !== '')) as FontFaceDescriptors & Record<string, string>;
+        const ff = new FontFace(rule.family, src, descriptors);
         this.fontFaces.push(ff);
         jobs.push(
           ff.load().then(() => {

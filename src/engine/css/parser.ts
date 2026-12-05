@@ -50,6 +50,15 @@ export interface FontFaceRule {
   weight: string;       // 'normal' | 'bold' | '100 900' (rango variable)
   style: string;
   display: string;
+  stretch?: string;
+  unicodeRange?: string;
+  variant?: string;
+  featureSettings?: string;
+  variationSettings?: string;
+  ascentOverride?: string;
+  descentOverride?: string;
+  lineGapOverride?: string;
+  sizeAdjust?: string;
   sourceUrl?: string;   // URL resuelta
   sourceBaseUrl?: string | null; // hoja que contiene el @font-face
   media: MediaCondition | null;
@@ -504,6 +513,10 @@ export function parseStylesheet(
   function parseFontFace(block: string): FontFaceRule | null {
     const decls = parseDeclarations(block);
     let family = '', src = '', weight = 'normal', style = 'normal', display = 'swap';
+    let stretch: string | undefined, unicodeRange: string | undefined, variant: string | undefined;
+    let featureSettings: string | undefined, variationSettings: string | undefined;
+    let ascentOverride: string | undefined, descentOverride: string | undefined;
+    let lineGapOverride: string | undefined, sizeAdjust: string | undefined;
     for (const d of decls) {
       switch (d.prop) {
         case 'font-family': family = d.value.replace(/["']/g, '').trim(); break;
@@ -511,10 +524,23 @@ export function parseStylesheet(
         case 'font-weight': weight = d.value; break;
         case 'font-style': style = d.value; break;
         case 'font-display': display = d.value; break;
+        case 'font-stretch': stretch = d.value; break;
+        case 'unicode-range': unicodeRange = d.value; break;
+        case 'font-variant': variant = d.value; break;
+        case 'font-feature-settings': featureSettings = d.value; break;
+        case 'font-variation-settings': variationSettings = d.value; break;
+        case 'ascent-override': ascentOverride = d.value; break;
+        case 'descent-override': descentOverride = d.value; break;
+        case 'line-gap-override': lineGapOverride = d.value; break;
+        case 'size-adjust': sizeAdjust = d.value; break;
       }
     }
     if (!family || !src) return null;
-    const ff: FontFaceRule = { family, src, weight, style, display, sourceBaseUrl: url, media: null };
+    const ff: FontFaceRule = {
+      family, src, weight, style, display, stretch, unicodeRange, variant, featureSettings,
+      variationSettings, ascentOverride, descentOverride, lineGapOverride, sizeAdjust,
+      sourceBaseUrl: url, media: null,
+    };
     const urlMatch = src.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/);
     if (urlMatch) ff.sourceUrl = urlMatch[1];
     return ff;

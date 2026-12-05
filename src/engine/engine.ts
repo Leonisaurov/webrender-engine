@@ -714,6 +714,8 @@ export class RenderEngine {
     }
     const signature = JSON.stringify(fontRules.map(rule => [
       rule.family, rule.src, rule.sourceUrl, rule.sourceBaseUrl, rule.weight, rule.style, rule.display,
+      rule.stretch, rule.unicodeRange, rule.variant, rule.featureSettings, rule.variationSettings,
+      rule.ascentOverride, rule.descentOverride, rule.lineGapOverride, rule.sizeAdjust,
     ]));
     if (this.activeFontFaceSignature === signature) return;
     this.activeFontFaceSignature = signature;
