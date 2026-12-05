@@ -9,6 +9,7 @@ import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4T
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
+import { parseCssShapeFunction } from '../css/shape-function';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -452,7 +453,7 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
   const value = raw.trim();
   const geometryBoxes = ['fill-box', 'stroke-box', 'border-box', 'padding-box', 'content-box', 'margin-box', 'view-box'];
   const bareBox = geometryBoxes.includes(value.toLowerCase()) ? value.toLowerCase() : null;
-  const match = value.match(/^(inset|circle|ellipse|polygon|path|rect|xywh)\(([\s\S]*)\)(?:\s+(fill-box|stroke-box|border-box|padding-box|content-box|margin-box|view-box))?$/i);
+  const match = value.match(/^(inset|circle|ellipse|polygon|path|rect|xywh|shape)\(([\s\S]*)\)(?:\s+(fill-box|stroke-box|border-box|padding-box|content-box|margin-box|view-box))?$/i);
   if (!match && !bareBox) return null;
   const boxName = (match?.[3] ?? bareBox ?? 'fill-box').toLowerCase();
   let viewport: Element | null = element;
@@ -503,7 +504,12 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
   else {
     const kind = match![1].toLowerCase();
     const body = match![2].trim();
-    if (kind === 'inset' || kind === 'rect' || kind === 'xywh') {
+    if (kind === 'shape') {
+      const parsed = parseCssShapeFunction(body, bounds.width, bounds.height, context);
+      if (!parsed) return null;
+      path.addPath(new Path2D(parsed.data));
+      rule = parsed.rule;
+    } else if (kind === 'inset' || kind === 'rect' || kind === 'xywh') {
       const roundIndex = body.toLowerCase().indexOf(' round ');
       const shapeTokens = words(roundIndex < 0 ? body : body.slice(0, roundIndex));
       let x: number, y: number, width: number, height: number;

@@ -3,6 +3,7 @@ import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, 
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
+import { parseCssShapeFunction } from './shape-function';
 import { isCssPosition, isCssTransformOrigin, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 
@@ -473,6 +474,14 @@ function acceptsClipBasicShape(source: string): boolean {
   return roundAt < 0 || acceptsClipRoundRadius(body.slice(roundAt + 7).trim());
 }
 
+function acceptsClipShapeFunction(source: string): boolean {
+  const match = source.trim().match(/^shape\(([\s\S]*)\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i);
+  if (!match) return false;
+  const size = 100;
+  const context = { fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800, containerW: size, containerH: size };
+  return parseCssShapeFunction(match[1], size, size, context) !== null;
+}
+
 function isNonNegativeLengthOrPercentage(source: string): boolean {
   const parsed = parseLengthValue(source);
   if (!parsed) return false;
@@ -904,6 +913,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       if (url) return reference.startsWith('#') && reference.length > 1;
       const raw = rawValue.trim();
       if (/^(?:rect|xywh)\(/i.test(raw)) return acceptsClipBasicShape(raw);
+      if (/^shape\(/i.test(raw)) return acceptsClipShapeFunction(raw);
       return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i.test(raw);
     }
     case 'mask-mode': {

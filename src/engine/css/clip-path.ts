@@ -1,5 +1,6 @@
 import { Box } from '../layout/box';
 import { parseLengthValue, resolveLength, splitTopLevel } from './values';
+import { parseCssShapeFunction } from './shape-function';
 import { renderSvgClipPathElement, svgViewBoxMapping, traceSvgPathData } from '../svg/svgrender';
 import { svgGeometryBounds } from '../svg/geometry';
 
@@ -20,7 +21,7 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
   const trimmed = raw.trim();
   const geometryBoxes = ['border-box', 'padding-box', 'content-box', 'margin-box', 'fill-box', 'stroke-box', 'view-box'];
   const bareGeometryBox = geometryBoxes.includes(trimmed.toLowerCase()) ? trimmed.toLowerCase() : null;
-  const match = trimmed.match(/^(inset|circle|ellipse|polygon|path|rect|xywh)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box|fill-box|stroke-box|view-box))?$/i);
+  const match = trimmed.match(/^(inset|circle|ellipse|polygon|path|rect|xywh|shape)\(([\s\S]*)\)(?:\s+(border-box|padding-box|content-box|margin-box|fill-box|stroke-box|view-box))?$/i);
   if (!match && !bareGeometryBox) return null;
   const kind = match?.[1].toLowerCase() ?? 'inset';
   const body = match?.[2].trim() ?? '0';
@@ -97,6 +98,10 @@ function parseBasicClip(raw: string, box: Box): ClipShape | null {
     containerW: width,
     containerH: height,
   };
+  if (kind === 'shape') {
+    const parsed = parseCssShapeFunction(body, width, height, context);
+    return parsed ? { kind: 'path', data: parsed.data, rule: parsed.rule, originX, originY } : null;
+  }
   const len = (token: string, axis: 'x' | 'y', basis: number): number | null => {
     const value = token.trim().toLowerCase();
     if (value.endsWith('%')) {
