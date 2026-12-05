@@ -614,8 +614,8 @@ export function createGridLayout(engine: LayoutEngine) {
         const minDeficit = Math.max(0, minContent - usedMinTracks() - usedGaps);
         const minContentTracks = minSizedTracks.filter(index => sizingColTracks[index].min === 'min-content');
         const autoMinTracks = minSizedTracks.filter(index => sizingColTracks[index].min === 'auto');
-        const minimumTargets = minContentTracks.length > 0 ? [minContentTracks[0]] :
-          maxContent > minContent + 0.01 ? autoMinTracks.slice(0, 1) : autoMinTracks;
+        const minimumTargets = minContentTracks.length > 0 ? minContentTracks :
+          [...autoMinTracks, ...maxContentMinTracks];
         // Base sizes are a hard floor even when they exceed a track's growth
         // limit (for example, min-content larger than fit-content(limit)).
         distributeGridContribution(intrinsicColumnMinSizes, minimumTargets, minDeficit,
@@ -628,17 +628,17 @@ export function createGridLayout(engine: LayoutEngine) {
           : eligible.filter(index => !usesMinContentContribution(index) &&
               ['auto', 'max-content'].includes(sizingColTracks[index].max));
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        distributeGridContribution(intrinsicColumnSizes, maxTargets.slice(0, 1), maxDeficit,
+        distributeGridContribution(intrinsicColumnSizes, maxTargets, maxDeficit,
           index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]));
       } else if (maxContentMinTracks.length > 0) {
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        distributeGridContribution(intrinsicColumnSizes, maxContentMinTracks.slice(0, 1), maxDeficit,
+        distributeGridContribution(intrinsicColumnSizes, maxContentMinTracks, maxDeficit,
           index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]));
       } else {
         // A fixed minimum with an intrinsic maximum (such as minmax(40px,
         // auto)) can still grow to satisfy the spanning max-content size.
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        distributeGridContribution(intrinsicColumnSizes, eligible.slice(0, 1), maxDeficit,
+        distributeGridContribution(intrinsicColumnSizes, eligible, maxDeficit,
           index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]));
       }
     }

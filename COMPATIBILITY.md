@@ -177,8 +177,9 @@ líneas nombradas fuera de la plantilla que extienden la cuadrícula implícita,
 incluidas las formas `name 4` y `4 name`, nombres Unicode y escapados, y spans
 nombrados desde ambos bordes;
 spans auto-colocados mayores que la plantilla que crean pistas y continúan en
-la fila siguiente · dimensiona aportes min-content y max-content de spans según
-la función de cada pista, sus mínimos intrínsecos, gaps y topes de crecimiento;
+la fila siguiente · distribuye aportes min-content y max-content de spans entre
+pistas compatibles según sus funciones, mínimos intrínsecos, gaps y topes de
+crecimiento, y redistribuye el excedente al alcanzar un tope;
 incluye los márgenes exteriores del item; los aportes de filas que abarcan varias
 pistas redistribuyen el excedente cuando una pista alcanza su máximo · `subgrid`
 hereda tamaños, gaps y nombres de línea, y transmite contribuciones min/max-content por pista

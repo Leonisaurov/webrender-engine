@@ -42,6 +42,12 @@ try {
 
     makePair('width:360px;grid-template-columns:auto auto auto;grid-template-rows:24px 24px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
       'grid-column:1/4;grid-row:1', 'MMMMMMMMMMMMMMMMMMMMMMMM', 3);
+    makePair('width:300px;grid-template-columns:max-content max-content;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
+      'grid-column:1/3;grid-row:1;width:auto;height:10px;justify-self:start', 'alpha beta gamma', 2);
+    makePair('width:300px;grid-template-columns:fit-content(30px) max-content;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
+      'grid-column:1/3;grid-row:1;width:auto;height:10px;justify-self:start', 'a a a a a a', 2);
+    makePair('width:300px;grid-template-columns:fit-content(30px) auto;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start;font:16px/20px Arial',
+      'grid-column:1/3;grid-row:1;width:auto;height:10px;justify-self:start', 'a a a a a a a a a a a', 2);
     makePair('width:240px;grid-template-columns:[edge] 40px [edge] 50px [edge] 60px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
       'grid-column-start:4 edge;grid-column-end:span 1;grid-row:1;width:20px;height:10px');
     makePair('width:240px;grid-template-columns:[edge] 40px [edge] 50px [edge] 60px;grid-template-rows:24px;column-gap:0;row-gap:0;justify-content:start;align-content:start',
