@@ -839,7 +839,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
     case 'fill': case 'stroke':
       return value === 'none' || value === 'currentcolor' || parseColor(value) !== null || acceptsUrlImage(value);
-    case 'fill-opacity': case 'stroke-opacity': {
+    case 'stop-color': return value === 'currentcolor' || parseColor(value) !== null;
+    case 'fill-opacity': case 'stroke-opacity': case 'stop-opacity': {
       const percent = value.endsWith('%');
       const number = percent ? value.slice(0, -1) : value;
       return cssNumberToken.test(number) && Number.isFinite(Number(number));

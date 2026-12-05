@@ -5,7 +5,7 @@
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { INITIAL_VALUES } from '../css/cascade';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
+import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
@@ -213,17 +213,11 @@ function collectGradients(el: Element): Map<string, GradientDef> {
           if (child.tagName === 'stop') {
             const offsetRaw = child.getAttribute('offset') ?? '0';
             let offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
-            const styleAttr = child.getAttribute('style') ?? '';
-            let color = child.getAttribute('stop-color') ?? '#000';
-            const m = styleAttr.match(/stop-color:\s*([^;]+)/);
-            if (m) color = m[1].trim();
-            const m2 = styleAttr.match(/stop-opacity:\s*([^;]+)/);
-            const opacityRaw = m2 ? m2[1].trim() : child.getAttribute('stop-opacity');
-            if (opacityRaw !== null) {
-              const c = parseCssColor(color);
-              const opacity = parseFloat(opacityRaw);
-              if (c && Number.isFinite(opacity)) color = withAlpha(c, Math.max(0, Math.min(1, opacity)));
-            }
+            let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
+            if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
+            const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
+            const parsedColor = parseColor(color);
+            if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
             stops.push({ offset, color });
           }
         }
@@ -263,34 +257,6 @@ function parseCoord(v: string): number {
   if (v.endsWith('%')) return parseFloat(v) / 100;
   const n = parseFloat(v);
   return isNaN(n) ? 0 : n;
-}
-
-function parseCssColor(s: string): [number, number, number, number] | null {
-  s = s.trim();
-  if (s.startsWith('#')) {
-    let h = s.slice(1);
-    if (h.length === 3) h = h.split('').map(c => c + c).join('');
-    if (h.length === 8) h = h.slice(0, 6);
-    if (h.length === 6) {
-      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1];
-    }
-  }
-  const m = s.match(/rgba?\(([^)]+)\)/);
-  if (m) {
-    const parts = m[1].split(/[,\s/]+/).filter(Boolean).map(parseFloat);
-    if (parts.length >= 3) return [parts[0], parts[1], parts[2], parts[3] ?? 1];
-  }
-  const named: Record<string, string> = {
-    black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff',
-    yellow: '#ffff00', orange: '#ffa500', purple: '#800080', gray: '#808080', teal: '#008080',
-    pink: '#ffc0cb', none: '',
-  };
-  if (named[s]) return parseCssColor(named[s]);
-  return null;
-}
-
-function withAlpha(c: [number, number, number, number], a: number): string {
-  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 }
 
 function applyPaint(ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, GradientDef>, bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string): string | CanvasGradient {

@@ -81,6 +81,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
   'fill': 'black', 'fill-opacity': '1', 'fill-rule': 'nonzero',
   'stroke': 'none', 'stroke-opacity': '1', 'stroke-width': '1px',
+  'stop-color': 'black', 'stop-opacity': '1',
   'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
   'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
@@ -1998,6 +1999,7 @@ export class StyleEngine {
     if (!startingStyleOnly && pseudo === null && el.namespace === 'svg') {
       const svgProperties = [
         'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+        'stop-color', 'stop-opacity',
         'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
         'clip-rule', 'paint-order', 'vector-effect', 'color-interpolation',
         'font-family', 'font-size', 'font-style', 'font-weight', 'visibility', 'opacity',

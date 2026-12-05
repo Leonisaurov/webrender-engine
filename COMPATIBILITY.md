@@ -356,7 +356,7 @@ sombras se interpolan con crossfade · ❌ Web Animations API · ❌ spring phys
 ## SVG
 ✅ Shapes: rect(rx)/circle/ellipse/line/polyline/polygon/path · ✅
 Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
-✅ Gradientes lineales/radiales con unidades y `stop-opacity` · ✅ text con
+✅ Gradientes lineales/radiales con unidades; `stop-color` y `stop-opacity` participan en la cascada CSS de los `<stop>` y aceptan clases, presentación SVG y colores CSS · ✅ text con
 anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
 referencias locales y `symbol` con límites de recursión · ✅
 `stroke-dasharray`/`stroke-dashoffset`, cap/join y opacidad por forma · CSS `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; las propiedades heredables llegan a los descendientes y `CSS.supports` valida ambos valores alpha · las transformaciones CSS de clases y `opacity` de formas se aplican a SVG · 🟡 la opacidad de grupos aún necesita composición aislada cuando sus hijos se superponen · 🟡 CSS
