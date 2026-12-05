@@ -509,6 +509,7 @@ interface SvgProjectedGeometry {
   close: boolean;
   subpaths?: Array<{ points: Array<[number, number]>; close: boolean }>;
   strokeContours?: Array<Array<[number, number]>>;
+  strokeFillRule?: CanvasFillRule;
 }
 
 function projectSvgPoints(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> | null {
@@ -622,6 +623,78 @@ function projectSvgPoint(matrix: Matrix4, x: number, y: number, minW = 1e-8): [n
   return Number.isFinite(px + py) ? [px, py] : null;
 }
 
+function svgStrokeContours(points: Array<[number, number]>, width: number, closed: boolean,
+  linecap: string, linejoin: string, miterLimit: number, projection: Matrix4): Array<Array<[number, number]>> {
+  if (points.length < 2 || width <= 0) return [];
+  const half = width / 2;
+  const contours: Array<Array<[number, number]>> = [];
+  const normalize = (contour: Array<[number, number]>) => {
+    let area = 0;
+    for (let i = 0; i < contour.length; i++) {
+      const a = contour[i], b = contour[(i + 1) % contour.length];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    return area < 0 ? contour.reverse() : contour;
+  };
+  const addSourceContour = (contour: Array<[number, number]>) => {
+    const projected = projectSvgClosedPolygon(projection, normalize(contour));
+    if (projected.length >= 3) contours.push(normalize(projected));
+  };
+  const addCircle = (cx: number, cy: number) => {
+    const segments = svgCurveSegments(projection, cx, cy, half);
+    addSourceContour(Array.from({ length: segments }, (_, i) => {
+      const angle = i * Math.PI * 2 / segments;
+      return [cx + Math.cos(angle) * half, cy + Math.sin(angle) * half] as [number, number];
+    }));
+  };
+  const segmentCount = closed ? points.length : points.length - 1;
+  const directions: Array<{ x: number; y: number } | null> = [];
+  for (let i = 0; i < segmentCount; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+    if (length <= 1e-10) { directions.push(null); continue; }
+    const ux = dx / length, uy = dy / length;
+    directions.push({ x: ux, y: uy });
+    const startExtension = !closed && i === 0 && linecap === 'square' ? half : 0;
+    const endExtension = !closed && i === segmentCount - 1 && linecap === 'square' ? half : 0;
+    const sx = a[0] - ux * startExtension, sy = a[1] - uy * startExtension;
+    const ex = b[0] + ux * endExtension, ey = b[1] + uy * endExtension;
+    const nx = -uy * half, ny = ux * half;
+    addSourceContour([[sx + nx, sy + ny], [ex + nx, ey + ny], [ex - nx, ey - ny], [sx - nx, sy - ny]]);
+  }
+  if (!closed && linecap === 'round') {
+    addCircle(points[0][0], points[0][1]);
+    addCircle(points[points.length - 1][0], points[points.length - 1][1]);
+  }
+  const firstJoin = closed ? 0 : 1;
+  const lastJoin = closed ? points.length : points.length - 1;
+  for (let i = firstJoin; i < lastJoin; i++) {
+    const previous = directions[(i - 1 + segmentCount) % segmentCount];
+    const next = directions[i % segmentCount];
+    if (!previous || !next) continue;
+    const cross = previous.x * next.y - previous.y * next.x;
+    if (Math.abs(cross) <= 1e-9) continue;
+    const vertex = points[i % points.length];
+    if (linejoin === 'round') { addCircle(vertex[0], vertex[1]); continue; }
+    const side = cross > 0 ? -1 : 1;
+    const prevNormal: [number, number] = [-previous.y * half * side, previous.x * half * side];
+    const nextNormal: [number, number] = [-next.y * half * side, next.x * half * side];
+    const a: [number, number] = [vertex[0] + prevNormal[0], vertex[1] + prevNormal[1]];
+    const b: [number, number] = [vertex[0] + nextNormal[0], vertex[1] + nextNormal[1]];
+    if (linejoin === 'miter') {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const along = (dx * next.y - dy * next.x) / cross;
+      const miter: [number, number] = [a[0] + previous.x * along, a[1] + previous.y * along];
+      if (Math.hypot(miter[0] - vertex[0], miter[1] - vertex[1]) <= Math.max(1, miterLimit) * half) {
+        addSourceContour([a, miter, b]);
+        continue;
+      }
+    }
+    addSourceContour([[vertex[0], vertex[1]], a, b]);
+  }
+  return contours;
+}
+
 function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: number): number {
   const center = projectSvgPoint(matrix, cx, cy);
   const alongX = projectSvgPoint(matrix, cx + 1, cy);
@@ -637,7 +710,8 @@ function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: numbe
   return Math.max(16, Math.min(256, Math.ceil(Math.PI / Math.max(angle, 1e-4))));
 }
 
-function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: string | null = null): SvgProjectedGeometry | null {
+function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: string | null = null,
+  linecap = 'butt', linejoin = 'miter', miterLimit = 4): SvgProjectedGeometry | null {
   const tag = el.tagName;
   let points: Array<[number, number]>;
   let close = false;
@@ -701,9 +775,17 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
     for (let i = 0; i < values.length; i += 2) points.push([values[i], values[i + 1]]);
     close = tag === 'polygon';
   } else return null;
+  const hasSolidProjectedStroke = hasStroke && strokeWidth > 0 &&
+    (!dashArray || dashArray.trim().toLowerCase() === 'none') &&
+    (tag === 'line' || tag === 'polyline' || tag === 'polygon');
+  const solidStrokeContours = hasSolidProjectedStroke
+    ? svgStrokeContours(points, strokeWidth, tag === 'polygon', linecap, linejoin, miterLimit, matrix)
+    : [];
   if (tag === 'polyline') {
     const subpaths = projectSvgPolylineClipped(matrix, points).map(path => ({ points: path, close: false }));
-    return { points: subpaths.flatMap(path => path.points), close: false, subpaths };
+    return { points: subpaths.flatMap(path => path.points), close: false, subpaths,
+      strokeContours: solidStrokeContours.length ? solidStrokeContours : undefined,
+      strokeFillRule: solidStrokeContours.length ? 'nonzero' : undefined };
   }
   const projected = close
     ? projectSvgClosedPolygon(matrix, points)
@@ -712,7 +794,9 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasS
       : projectSvgPoints(matrix, points);
   const strokeContours = strokeSourceContours.map(contour => projectSvgClosedPolygon(matrix, contour))
     .filter(contour => contour.length >= 3);
-  return projected ? { points: projected, close, strokeContours: strokeContours.length ? strokeContours : undefined } : null;
+  strokeContours.push(...solidStrokeContours);
+  return projected ? { points: projected, close, strokeContours: strokeContours.length ? strokeContours : undefined,
+    strokeFillRule: solidStrokeContours.length ? 'nonzero' : strokeContours.length ? 'evenodd' : undefined } : null;
 }
 
 function svgProjectedBounds(points: Array<[number, number]>): { x: number; y: number; w: number; h: number } {
@@ -1206,8 +1290,11 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
         const strokeWidth = getInheritedStrokeWidth(el);
         const stroke = getInheritedStroke(el);
         const dashArray = getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray');
+        const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+        const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+        const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
         projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
-          stroke !== null && stroke !== 'none', dashArray);
+          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit);
       }
       if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
     }
@@ -1421,7 +1508,8 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
         for (let i = 1; i < contour.length; i++) ctx.lineTo(contour[i][0], contour[i][1]);
         ctx.closePath();
       }
-      try { ctx.fill('evenodd'); } catch { ctx.fill(); }
+      const fillRule = projectedGeometry.strokeFillRule ?? 'evenodd';
+      try { ctx.fill(fillRule); } catch { ctx.fill(); }
     } else {
       ctx.strokeStyle = strokePaint;
       ctx.lineWidth = strokeWidth;
