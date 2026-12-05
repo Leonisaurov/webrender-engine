@@ -15,7 +15,8 @@ export function hasPreserved3DContext(box: any): boolean {
     (style.get('isolation') || 'auto') !== 'isolate' &&
     (style.get('clip') || 'auto') === 'auto' &&
     style.get('content-visibility') !== 'hidden' &&
-    style.overflowX === 'visible' && style.overflowY === 'visible' &&
-    !style.hasContainment('paint') && !box.scroll;
+    (style.overflowX === 'visible' || style.overflowX === 'clip') &&
+    (style.overflowY === 'visible' || style.overflowY === 'clip') &&
+    !style.hasContainment('paint');
 }
 

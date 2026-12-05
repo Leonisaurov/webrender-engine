@@ -1895,7 +1895,10 @@ export class PaintEngine {
             outerRadii);
           scratchCtx.fill();
           octx.save();
-          octx.filter = sh.blur > 0 ? `blur(${sh.blur}px)` : 'none';
+          // Canvas blur() takes a Gaussian standard deviation, while the CSS
+          // box-shadow blur length is its spread radius. Using the full value
+          // here creates a visibly wider, lighter shadow than the CSS paint.
+          octx.filter = sh.blur > 0 ? `blur(${sh.blur * 0.5}px)` : 'none';
           octx.drawImage(scratch, 0, 0, ow, oh);
           octx.restore();
         }
