@@ -7,7 +7,25 @@ export type ImageSetCandidate =
 function parseUrl(source: string): string | null {
   const match = source.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s()][^)]*))\s*\)$/i);
   if (!match) return null;
-  return (match[1] ?? match[2] ?? match[3] ?? '').replace(/\\(.)/g, '$1').trim();
+  return decodeCssEscapes(match[1] ?? match[2] ?? match[3] ?? '').trim();
+}
+
+function decodeCssEscapes(value: string): string {
+  return value.replace(/\\([0-9a-fA-F]{1,6})\s?|\\([^\r\n\f])/g, (_match, hex: string | undefined, escaped: string | undefined) => {
+    if (hex) {
+      let codePoint = Number.parseInt(hex, 16);
+      if (!codePoint || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) codePoint = 0xfffd;
+      return String.fromCodePoint(codePoint);
+    }
+    return escaped ?? '';
+  });
+}
+
+function parseStringUrl(source: string): string | null {
+  const value = source.trim();
+  const match = value.match(/^"((?:[^"\\\r\n\f]|\\(?:[0-9a-fA-F]{1,6}\s?|[^\r\n\f]))*)"$|^'((?:[^'\\\r\n\f]|\\(?:[0-9a-fA-F]{1,6}\s?|[^\r\n\f]))*)'$/);
+  if (!match) return null;
+  return decodeCssEscapes(match[1] ?? match[2] ?? '');
 }
 
 function parseResolution(value: string): number | null {
@@ -33,7 +51,7 @@ export function parseImageSet(source: string): ImageSetCandidate[] | null {
   for (const option of options) {
     const tokens = splitWhitespaceTopLevel(option.trim());
     if (!tokens.length) return null;
-    const url = parseUrl(tokens[0]);
+    const url = parseUrl(tokens[0]) ?? parseStringUrl(tokens[0]);
     const gradient = url === null ? parseGradient(tokens[0]) : null;
     if (url === null && !gradient) return null;
     let resolution = 1, sawResolution = false, type: string | undefined;

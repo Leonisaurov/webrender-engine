@@ -16,7 +16,7 @@ try {
       )}`;
       const oneX = svgUrl(30, 'red');
       const twoX = svgUrl(60, 'magenta');
-      const source = `image-set(url("${oneX}") 1x, url("${twoX}") 2x)`;
+      const source = `image-set("${oneX}" 1x, url("${twoX}") 2x)`;
       const maskOneX = svgUrl(30, 'white');
       const maskTwoX = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="white" fill-opacity="0"/></svg>')}`;
       const maskSource = `image-set(url("${maskOneX}") 1x, url("${maskTwoX}") 2x)`;

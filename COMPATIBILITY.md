@@ -124,7 +124,7 @@ colores anidados, pesos y alfa; conserva color amplio en los cálculos y recorta
 al pintar en canvas sRGB) · ✅ Gradientes
 linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
 Transforms 2D (translate/scale/rotate/skew/matrix + variantes) y propiedades independientes `translate`/`rotate`/`scale`, incluido el origen compartido y orden de composición CSS; rotaciones 3D se proyectan sin perspectiva, pero `perspective` y las matrices 3D proyectivas siguen sin renderizarse ·
-✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · 🟡 `border-image` con fuentes URL raster, `image-set()` URL y gradientes por densidad (`x`/`dppx`/`dpi`/`dpcm`, `type()`), gradientes lineales/radiales/cónicos y `cross-fade()` estándar y `-webkit-cross-fade()` (URLs, image-set y gradientes; compositado y cacheado según tamaño/DPR); shorthand y longhands `slice`/`fill`, `width`, `outset` y `stretch`/`repeat`/`round`/`space`, recortados en nueve zonas. Siguen pendientes comparación de radios y transforms complejos y otras fuentes CSS como `element()` · ✅ box-shadow exterior (blur/spread) ·
+✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · 🟡 `border-image` con fuentes URL raster, `image-set()` (URL mediante `url()` o cadena, y gradientes) por densidad (`x`/`dppx`/`dpi`/`dpcm`, `type()`), gradientes lineales/radiales/cónicos y `cross-fade()` estándar y `-webkit-cross-fade()` (URLs, image-set y gradientes; compositado y cacheado según tamaño/DPR); shorthand y longhands `slice`/`fill`, `width`, `outset` y `stretch`/`repeat`/`round`/`space`, recortados en nueve zonas. Siguen pendientes comparación de radios y transforms complejos y otras fuentes CSS como `element()` · ✅ box-shadow exterior (blur/spread) ·
 🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
 🟡 box-shadow inset (capas con blur/spread y recorte interior; radios complejos
 aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · 🟡
@@ -261,7 +261,7 @@ las corridas bidi complejas y UAX#14 completo siguen sin implementarse
 
 ## Pintura
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,
-z>0) · ✅ Fondos: color, gradientes, url, `image-set()` con URL y gradientes por densidad (selección por DPR y precarga del candidato elegido) y `cross-fade()` (`-webkit-cross-fade()` incluido para URL, image-set y gradiente), con size/repeat/position por capa ·
+z>0) · ✅ Fondos: color, gradientes, url, `image-set()` con URL (`url()` o cadena) y gradientes por densidad (selección por DPR y precarga del candidato elegido) y `cross-fade()` (`-webkit-cross-fade()` incluido para URL, image-set y gradiente), con size/repeat/position por capa ·
 ✅ `background-position` con keywords, porcentajes, longitudes y offsets desde
 ambos bordes · ✅ `background-origin` border/padding/content-box; el tamaño y
 posición usan su caja y el pintado respeta `background-clip` · ✅
@@ -285,7 +285,7 @@ cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
 `list-style-position` inside/outside); `<ol start>`,
 `reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados ·
 🟡 box-shadow inset · 🟡 `mix-blend-mode` aplica los modos estándar al grupo rasterizado y `isolation:isolate` contiene las mezclas descendientes; reutiliza superficies del tamaño del canvas. Filtros dentro del grupo aún se aplican por dibujo y grupos de más de 32 MP caen a `normal` · 🟡 `mask-image` con listas de
-gradientes, `url()` a imágenes raster/SVG, `image-set()` de URL y gradientes por densidad, `cross-fade()` y capas `none`; `mask-mode:
+gradientes, `url()` a imágenes raster/SVG, `image-set()` de URL (`url()` o cadena) y gradientes por densidad, `cross-fade()` y capas `none`; `mask-mode:
 alpha/luminance/match-source`, repeat, size y position por capa;
 `mask-composite: add/subtract/intersect/exclude`; en recursos cross-origin sin
 CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SVG

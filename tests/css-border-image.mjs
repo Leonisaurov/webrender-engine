@@ -36,7 +36,7 @@ try {
     const redUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="red"/></svg>')}`;
     const blueUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="blue"/></svg>')}`;
     const crossFadeSource = `-webkit-cross-fade(url("${redUrl}"), url("${blueUrl}"), 50%)`;
-    const imageSetSource = `image-set(url("${imageSetOneXUrl}") 1x, url("${highResUrl}") 2x type("image/png"))`;
+    const imageSetSource = `image-set("${imageSetOneXUrl}" 1x, url("${highResUrl}") 2x type("image/png"))`;
     const gradientImageSetSource = 'image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)';
     const tileSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${colors.flatMap((row, y) => row.flatMap((color, x) => {
       if (x === 1 && y === 0) return [
@@ -133,6 +133,7 @@ try {
       CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
       CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") 1x, url("b.png") 2x)'),
+      CSS.supports('border-image-source','image-set("a.png" 1x, url("b.png") 2x)'),
       CSS.supports('border-image-source','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)'),
       CSS.supports('border-image','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x) 10 / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") type("image/png") 96dpi)'),
@@ -165,6 +166,7 @@ try {
       CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
       CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") 1x, url("b.png") 2x)'),
+      CSS.supports('border-image-source','image-set("a.png" 1x, url("b.png") 2x)'),
       CSS.supports('border-image-source','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)'),
       CSS.supports('border-image','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x) 10 / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") type("image/png") 96dpi)'),
