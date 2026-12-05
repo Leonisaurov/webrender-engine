@@ -1,5 +1,6 @@
 import { supportsCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
+import { establishesFixedContainingBlock } from '../css/containing-block';
 import {
   INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue,
   isSupportedPropertySyntax, propertySyntaxMatches,
@@ -1253,6 +1254,24 @@ export class ScriptRuntime {
       matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
   }
 
+  private isViewportFixedSubtree(node: any): boolean {
+    let fixed = node;
+    while (fixed && fixed !== this.engine.document?.documentElement && fixed !== this.engine.document?.body) {
+      if (fixed._primaryBox?.positioned === 'fixed') break;
+      fixed = fixed.parentElement;
+    }
+    if (!fixed || fixed === this.engine.document?.documentElement || fixed === this.engine.document?.body) return false;
+    let ancestor = fixed.parentElement;
+    while (ancestor) {
+      if (establishesFixedContainingBlock(ancestor._primaryBox)) {
+        return this.isViewportFixedSubtree(ancestor);
+      }
+      if (ancestor === this.engine.document?.documentElement || ancestor === this.engine.document?.body) break;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
+  }
+
   private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
     const ctx = this.ctx!;
     // asegurar layout fresco
@@ -1268,9 +1287,9 @@ export class ScriptRuntime {
     const scroll = this.engine.rootScroll;
     const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
       sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
-    const isFixed = box?.positioned === 'fixed';
-    const scrollX = isFixed ? 0 : scroll.x;
-    const scrollY = isFixed ? 0 : scroll.y;
+    const viewportFixed = this.isViewportFixedSubtree(node);
+    const scrollX = viewportFixed ? 0 : scroll.x;
+    const scrollY = viewportFixed ? 0 : scroll.y;
     const rect = {
       top: source.top - scrollY, left: source.left - scrollX,
       right: (source.right ?? source.left + source.width) - scrollX,

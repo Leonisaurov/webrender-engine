@@ -15,6 +15,7 @@ import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 import { hasPreserved3DContext } from '../css/preserve-3d';
+import { establishesFixedContainingBlock } from '../css/containing-block';
 
 const CSS_BLEND_OPERATIONS = new Set([
   'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
@@ -353,10 +354,15 @@ export class PaintEngine {
     this.paintStackingContext(root, paintCtx, true);
     ctx.restore();
 
-    // fixed con CB = viewport
+    // fixed anchored to the viewport and absolute boxes detached at the root
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
       if (this.isInsideContentVisibilityHidden(fb.element)) continue;
+      ctx.save();
+      // Absolute boxes without a containing block are painted from a detached
+      // root list, but remain in document coordinates and scroll with the page.
+      if (fb.positioned !== 'fixed') ctx.translate(paintCtx.scrollX, paintCtx.scrollY);
       this.paintStackingContext(fb, paintCtx, false);
+      ctx.restore();
     }
     this.paintModalTopLayer(root, paintCtx);
 
@@ -1545,14 +1551,14 @@ export class PaintEngine {
       }
       const bounds = { x: hx, y: hy, w: hw, h: hh };
       const overflowClip = this.overflowClipGeometry(box);
-      const fixedToViewport = box.positioned === 'fixed' && (!parent || !this.establishesFixedContainingBlock(parent));
+      const fixedToViewport = box.positioned === 'fixed' && (!parent || !establishesFixedContainingBlock(parent));
       let hasFixed = fixedToViewport;
       for (const child of box.children) {
         if (box.style.get('content-visibility') === 'hidden') break;
         if (child.style.display === 'none' || child.style.visibility === 'hidden' || child.style.visibility === 'collapse') continue;
         walk(child, box);
         const cp = (child as any)._paintBounds as { x: number; y: number; w: number; h: number };
-        if (child.positioned === 'fixed' && !this.establishesFixedContainingBlock(box)) {
+        if (child.positioned === 'fixed' && !establishesFixedContainingBlock(box)) {
           // el fixed se ancla al viewport: no contribuye a los límites doc
           hasFixed = true;
           continue;
@@ -1680,16 +1686,6 @@ export class PaintEngine {
     return geometry;
   }
 
-  private establishesFixedContainingBlock(box: Box): boolean {
-    const style = box.style;
-    return style.get('transform') !== 'none' || style.get('translate') !== 'none' ||
-      style.get('rotate') !== 'none' || style.get('scale') !== 'none' ||
-      style.get('perspective') !== 'none' || style.get('filter') !== 'none' ||
-      (style.get('backdrop-filter') || 'none') !== 'none' ||
-      (style.get('-webkit-backdrop-filter') || 'none') !== 'none' ||
-      style.hasContainment('layout') || style.hasContainment('paint');
-  }
-
   private paintChild(child: Box, pctx: PaintCtx, parent: Box, parentWorld?: Matrix4 | null) {
     if (child.style.display === 'none') return;
     if (child.style.visibility === 'hidden' || child.style.visibility === 'collapse') return;
@@ -1702,7 +1698,7 @@ export class PaintEngine {
       const perspective3D = (parentWorld !== undefined && parentWorld !== null) ||
         (parent.style.get('perspective') !== 'none' && !!child.transform3D && matrixHas3DComponent(child.transform3D));
       const isFixed = child.positioned === 'fixed';
-      const fixedToViewport = isFixed && !this.establishesFixedContainingBlock(parent);
+      const fixedToViewport = isFixed && !establishesFixedContainingBlock(parent);
       const pb = (child as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
       let vx = fixedToViewport ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
       let vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
@@ -1715,7 +1711,7 @@ export class PaintEngine {
       }
     }
     const ctx = pctx.ctx;
-    const fixedToViewport = child.positioned === 'fixed' && !this.establishesFixedContainingBlock(parent);
+    const fixedToViewport = child.positioned === 'fixed' && !establishesFixedContainingBlock(parent);
     ctx.save();
     if (fixedToViewport) {
       // cancelar el scroll (coordenadas de viewport)

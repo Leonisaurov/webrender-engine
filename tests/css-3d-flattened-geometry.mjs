@@ -22,6 +22,10 @@ const markup = `
     <div style="position:relative;width:240px;height:320px">
       <div id="scrolled-child" style="position:absolute;left:45px;top:155px;width:130px;height:100px;background:#f7b731;transform:rotateY(35deg) translateZ(40px)"></div>
     </div>
+  </div>
+  <div style="height:900px"></div>
+  <div id="root-scroll-parent" style="position:absolute;left:80px;top:620px;width:300px;height:240px;background:#eeeeee;transform:perspective(420px) rotateY(34deg);transform-style:flat">
+    <div id="root-scroll-child" style="position:absolute;left:40px;top:35px;width:160px;height:130px;background:#345bdb;transform:rotateY(42deg) translateZ(70px)"></div>
   </div>`;
 
 try {
@@ -35,8 +39,9 @@ try {
     engine.document.body.innerHTML = markup;
     engine.invalidate('dom'); engine.flushLayout(); engine.paint();
     engine.scriptRuntime.evalScript(`document.getElementById('scroll-parent').scrollTop = 100`);
+    engine.scriptRuntime.evalScript('window.scrollTo({top:300,behavior:"instant"})');
     engine.flushLayout(); engine.paint();
-    const ids = ['flat-parent', 'flat-child', 'flat-wrapper', 'flat-grandchild', 'preserve-parent', 'preserve-wrapper', 'preserve-child', 'scrolled-child'];
+    const ids = ['flat-parent', 'flat-child', 'flat-wrapper', 'flat-grandchild', 'preserve-parent', 'preserve-wrapper', 'preserve-child', 'scrolled-child', 'root-scroll-parent', 'root-scroll-child'];
     const rects = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${JSON.stringify(ids)}.map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       return [r.left, r.top, r.width, r.height];
@@ -53,13 +58,14 @@ try {
   }, { markup, viewport });
   await referencePage.waitForTimeout(80);
   await referencePage.evaluate(() => { document.getElementById('scroll-parent').scrollTop = 100; });
-  const ids = ['flat-parent', 'flat-child', 'flat-wrapper', 'flat-grandchild', 'preserve-parent', 'preserve-wrapper', 'preserve-child', 'scrolled-child'];
+  await referencePage.evaluate(() => { window.scrollTo({ top: 300, behavior: 'instant' }); });
+  const ids = ['flat-parent', 'flat-child', 'flat-wrapper', 'flat-grandchild', 'preserve-parent', 'preserve-wrapper', 'preserve-child', 'scrolled-child', 'root-scroll-parent', 'root-scroll-child'];
   const reference = await referencePage.evaluate(ids => {
     const rects = ids.map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       return [r.left, r.top, r.width, r.height];
     });
-    const points = Object.fromEntries(['flat-child', 'flat-grandchild', 'preserve-child', 'scrolled-child'].map(id => {
+    const points = Object.fromEntries(['flat-child', 'flat-grandchild', 'preserve-child', 'scrolled-child', 'root-scroll-child'].map(id => {
       const rect = document.getElementById(id).getBoundingClientRect();
       const candidates = [];
       for (let y = Math.max(0, Math.floor(rect.top)); y < Math.min(innerHeight, rect.bottom); y += 4) {
@@ -83,7 +89,8 @@ try {
   const engineHits = await enginePage.evaluate(points => Object.fromEntries(Object.entries(points).map(([id, point]) => {
     if (!point) return [id, null];
     const [clientX, clientY] = point;
-    const hit = window.__ENGINE__.input.hit({ clientX, clientY, docX: clientX, docY: clientY });
+    const { x: scrollX, y: scrollY } = window.__ENGINE__.rootScroll;
+    const hit = window.__ENGINE__.input.hit({ clientX, clientY, docX: clientX + scrollX, docY: clientY + scrollY });
     return [id, hit?.element?.id ?? null];
   })), reference.points);
 

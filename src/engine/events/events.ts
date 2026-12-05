@@ -6,6 +6,7 @@ import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
+import { establishesFixedContainingBlock } from '../css/containing-block';
 
 export class EngineEvent {
   type: string;
@@ -306,17 +307,6 @@ function projectedDepth(matrix: Matrix4, x: number, y: number): number {
 
 function preserves3D(box: any): boolean {
   return hasPreserved3DContext(box);
-}
-
-function establishesFixedContainingBlock(box: any): boolean {
-  const style = box.style;
-  return !!style && (
-    style.get('transform') !== 'none' || style.get('translate') !== 'none' ||
-    style.get('rotate') !== 'none' || style.get('scale') !== 'none' ||
-    style.get('perspective') !== 'none' || style.get('filter') !== 'none' ||
-    (style.get('backdrop-filter') || 'none') !== 'none' ||
-    (style.get('-webkit-backdrop-filter') || 'none') !== 'none' ||
-    style.hasContainment('layout') || style.hasContainment('paint'));
 }
 
 /**
