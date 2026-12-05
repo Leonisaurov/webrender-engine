@@ -197,7 +197,6 @@ export interface HitResult {
 interface HitCtx {
   rootScrollX: number;
   rootScrollY: number;
-  scrollStack: Array<{ x: number; y: number }>;
 }
 
 function transformOrigin(box: any): { x: number; y: number; z: number } {
@@ -253,9 +252,12 @@ const FLATTEN_3D: Matrix4 = (() => {
   return matrix;
 })();
 
-function boxTransformMatrix(box: any, parentPerspective: Matrix4 | null, flattenAtParent = false): Matrix4 | null {
+function boxTransformMatrix(
+  box: any, parentPerspective: Matrix4 | null, flattenAtParent = false,
+  parentScroll: { x: number; y: number } | null = null,
+): Matrix4 | null {
   const local = box.transform3D as Matrix4 | null;
-  if (!local && !parentPerspective && !flattenAtParent) return null;
+  if (!local && !parentPerspective && !flattenAtParent && !parentScroll) return null;
   let around = [...IDENTITY4] as Matrix4;
   if (local) {
     const origin = transformOrigin(box);
@@ -264,7 +266,9 @@ function boxTransformMatrix(box: any, parentPerspective: Matrix4 | null, flatten
       matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
     );
   }
-  let result = parentPerspective ? matrix4Multiply(parentPerspective, around) : around;
+  let result = around;
+  if (parentScroll) result = matrix4Multiply(matrix4Translation(-parentScroll.x, -parentScroll.y, 0), result);
+  if (parentPerspective) result = matrix4Multiply(parentPerspective, result);
   if (flattenAtParent) result = matrix4Multiply(FLATTEN_3D, result);
   return result;
 }
@@ -321,7 +325,7 @@ function establishesFixedContainingBlock(box: any): boolean {
  * Los elementos fixed se comparan en coordenadas de viewport.
  */
 export function hitTest(root: any, docX: number, docY: number, clientX: number, clientY: number, rootScrollX: number, rootScrollY: number): HitResult | null {
-  const ctx: HitCtx = { rootScrollX, rootScrollY, scrollStack: [] };
+  const ctx: HitCtx = { rootScrollX, rootScrollY };
   // Modal dialogs leave their DOM parent for painting and hit-testing while
   // retaining their DOM ancestry for event propagation. The top modal also
   // consumes hits on its backdrop so underlying page content stays inert.
@@ -344,7 +348,7 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
 function hitWalk(
   box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx,
   fixedContext = false, ancestorTransforms: Matrix4[] = [], parentPerspective: Matrix4 | null = null,
-  fixedToViewport = false, flattenAtParent = false,
+  fixedToViewport = false, flattenAtParent = false, parentScroll: { x: number; y: number } | null = null,
 ): HitResult | null {
   // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
   // con visibility visible SÍ, pero este motor no los separa aún)
@@ -356,24 +360,20 @@ function hitWalk(
     ancestor = ancestor.parentElement;
   }
   const isFixed = box.positioned === 'fixed';
-  // scroll acumulado de contenedores interiores
-  let offX = 0, offY = 0;
-  for (const s of ctx.scrollStack) { offX += s.x; offY += s.y; }
-
   let bx: number, by: number, px: number, py: number;
   const isFixedToViewport = isFixed && fixedToViewport;
   if (isFixedToViewport) {
     bx = box.x; by = box.y;
     px = clientX; py = clientY;
   } else if (fixedContext) {
-    bx = box.x + offX; by = box.y + offY;
-    px = clientX + offX; py = clientY + offY;
+    bx = box.x; by = box.y;
+    px = clientX; py = clientY;
   } else {
-    bx = box.x + offX; by = box.y + offY;
-    px = docX + offX; py = docY + offY;
+    bx = box.x; by = box.y;
+    px = docX; py = docY;
   }
 
-  const ownTransform = boxTransformMatrix(box, parentPerspective, flattenAtParent);
+  const ownTransform = boxTransformMatrix(box, parentPerspective, flattenAtParent, parentScroll);
   const childTransforms = ownTransform ? [...ancestorTransforms, ownTransform] : ancestorTransforms;
   let worldHitTransform: Matrix4 | null = null;
   for (const matrix of childTransforms) {
@@ -467,13 +467,10 @@ function hitWalk(
   const flow = children.filter(c => !posSet.has(c) && !negSet.has(c));
   if (preserve3D) flow.sort((a, b) => depth(b) - depth(a));
 
-  const enterScroll = (b: any) => {
-    if (b.scroll) ctx.scrollStack.push({ x: -b.scroll.x, y: -b.scroll.y });
-    else ctx.scrollStack.push({ x: 0, y: 0 });
-  };
-  const exitScroll = () => ctx.scrollStack.pop();
   const childFixedContext = fixedContext || isFixedToViewport;
   const childFixedToViewport = (child: any) => child.positioned === 'fixed' && !establishesFixedContainingBlock(box);
+  const childScroll = (child: any) => childFixedToViewport(child) || !box.scroll
+    ? null : { x: box.scroll.x, y: box.scroll.y };
 
   const mkResult = (el: any): HitResult => {
     // los items anónimos de texto (flex/grid) apuntan a su contenedor real
@@ -489,22 +486,18 @@ function hitWalk(
 
   // 1) positivos por z (encima)
   for (const child of positives) {
-    enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
-    exitScroll();
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
     if (r) return r;
   }
   // 2) atomics inline (se pintan encima del texto del contenedor)
   const atomics = preserve3D ? flow.filter(c => c.isAtomicInline) : flow.filter(c => c.isAtomicInline).reverse();
   for (const child of atomics) {
-    enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
-    exitScroll();
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
     if (r) return r;
   }
   // 3) fragmentos de texto del propio box
   for (const frag of (hiddenContents ? [] : box.fragments ?? []).slice().reverse()) {
-    let fx = frag.x + offX, fyTop = frag.y - box.style.fontSizePx * 1.0 + offY;
+    let fx = frag.x, fyTop = frag.y - box.style.fontSizePx * 1.0;
     if (isFixed && !box._topLayerModal) { fx += ctx.rootScrollX; fyTop += ctx.rootScrollY; }
     const fyBottom = fyTop + box.style.fontSizePx * 1.4;
     if (px >= fx && px <= fx + frag.width && py >= fyTop && py <= fyBottom) {
@@ -514,16 +507,12 @@ function hitWalk(
   // 4) resto del flujo en orden inverso
   const rest = preserve3D ? flow.filter(c => !c.isAtomicInline) : flow.filter(c => !c.isAtomicInline).reverse();
   for (const child of rest) {
-    enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
-    exitScroll();
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
     if (r) return r;
   }
   // 5) negativos
   for (const child of negatives) {
-    enterScroll(child);
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent);
-    exitScroll();
+    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
     if (r) return r;
   }
   // 6) el propio box
