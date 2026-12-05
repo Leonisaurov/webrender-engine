@@ -6,7 +6,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { ImageSetCandidate, orderImageSetCandidates, orderImageSetImages, parseImageSet, parseUrlImageSet } from '../css/image-set';
+import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
@@ -564,7 +564,8 @@ export class PaintEngine {
             const resource = this.imageResolver(input.image.url);
             return !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
           }
-          return orderImageSetCandidates(input.image.candidates, dpr).some(candidate => {
+          return orderImageSetImages(input.image.candidates, dpr).some(candidate => {
+            if (candidate.kind === 'gradient') return true;
             const resource = this.imageResolver(candidate.url);
             return !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
           });
@@ -1678,15 +1679,19 @@ export class PaintEngine {
     for (const img of images) {
       if (img?.type === 'cross-fade') {
         const inputState = img.inputs.map(input => {
-          if (input.weight <= 0 || input.image.kind === 'gradient') return `${input.weight}:${input.image.kind}`;
+          if (input.weight <= 0) return `${input.weight}:unused`;
+          if (input.image.kind === 'gradient') return `${input.weight}:gradient:${JSON.stringify(input.image.gradient)}`;
           const candidates = input.image.kind === 'url'
-            ? [{ url: input.image.url, resolution: 1 }]
-            : orderImageSetCandidates(input.image.candidates, opts.dpr || 1);
+            ? [{ kind: 'url' as const, source: input.image.url, url: input.image.url, resolution: 1 }]
+            : orderImageSetImages(input.image.candidates, opts.dpr || 1);
           const selected = candidates.find(candidate => {
+            if (candidate.kind === 'gradient') return true;
             const resource = this.imageResolver(candidate.url);
             return !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
           });
-          return `${input.weight}:${selected?.url ?? 'pending'}@${selected?.resolution ?? 0}`;
+          return selected?.kind === 'gradient'
+            ? `${input.weight}:gradient:${selected.source}@${selected.resolution}`
+            : `${input.weight}:${selected?.url ?? 'pending'}@${selected?.resolution ?? 0}`;
         }).join(',');
         fp += `|cross-fade:${img.source}|inputs:${inputState}|dpr:${opts.dpr || 1}|color:${colorToCss(cs.color)}|font:${cs.fontSizePx}|root:${cs.rootFontSizeRef ?? 16}|viewport:${cs.viewportRef?.width ?? 1280},${cs.viewportRef?.height ?? 800}`;
         continue;
@@ -1767,15 +1772,20 @@ export class PaintEngine {
       }
     }
     if (image.type === 'cross-fade') {
-      const sources: Array<{ input: CrossFadeInput; image: HTMLImageElement | null; resolution: number }> = [];
+      const sources: Array<{ input: CrossFadeInput; image: HTMLImageElement | null; gradient: GradientImage | null; resolution: number }> = [];
       for (const input of image.inputs) {
         if (input.weight <= 0) continue;
         let loaded: HTMLImageElement | null = null;
+        let sourceGradient: GradientImage | null = input.image.kind === 'gradient' ? input.image.gradient : null;
         let resolution = 1;
         if (input.image.kind === 'url') {
           loaded = this.imageResolver(input.image.url);
         } else if (input.image.kind === 'image-set') {
-          for (const candidate of orderImageSetCandidates(input.image.candidates, dpr)) {
+          for (const candidate of orderImageSetImages(input.image.candidates, dpr)) {
+            if (candidate.kind === 'gradient') {
+              sourceGradient = candidate.gradient;
+              break;
+            }
             const selected = this.imageResolver(candidate.url);
             if (selected?.complete && selected.naturalWidth > 0 && selected.naturalHeight > 0) {
               loaded = selected;
@@ -1784,9 +1794,9 @@ export class PaintEngine {
             }
           }
         }
-        if (input.image.kind !== 'gradient' &&
+        if (!sourceGradient &&
             (!loaded?.complete || loaded.naturalWidth <= 0 || loaded.naturalHeight <= 0)) return;
-        sources.push({ input, image: loaded, resolution });
+        sources.push({ input, image: loaded, gradient: sourceGradient, resolution });
       }
       const intrinsicSources = sources.flatMap(({ input, image: loaded, resolution }) => loaded
         ? [{ weight: input.weight, width: loaded.naturalWidth / resolution, height: loaded.naturalHeight / resolution }]
@@ -1815,12 +1825,12 @@ export class PaintEngine {
         sourceCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
         const sourceArea = { clipX: 0, clipY: 0, clipW: intrinsicW, clipH: intrinsicH,
           originX: 0, originY: 0, originW: intrinsicW, originH: intrinsicH };
-        for (const { input, image: inputImage } of sources) {
+        for (const { input, image: inputImage, gradient: inputGradient } of sources) {
           sourceCtx.save();
           sourceCtx.globalCompositeOperation = 'lighter';
           sourceCtx.globalAlpha = input.weight;
-          if (input.image.kind === 'gradient') {
-            this.paintBackgroundLayer(box, input.image.gradient, sourceArea, 'auto', 'no-repeat', '0% 0%', sourceCtx, dpr);
+          if (inputGradient) {
+            this.paintBackgroundLayer(box, inputGradient, sourceArea, 'auto', 'no-repeat', '0% 0%', sourceCtx, dpr);
           } else if (inputImage) {
             sourceCtx.drawImage(inputImage, 0, 0, intrinsicW, intrinsicH);
           }
@@ -2153,7 +2163,7 @@ export class PaintEngine {
   private borderImageOutsets(box: Box): [number, number, number, number] {
     const source = box.style.get('border-image-source') || 'none';
     if ((window as any).__noBorders || !cssImageUrl(source) && !parseGradient(source) &&
-        !parseUrlImageSet(source) && !parseBorderImageCrossFade(source)) return [0, 0, 0, 0];
+        !parseImageSet(source) && !parseBorderImageCrossFade(source)) return [0, 0, 0, 0];
     const values = splitWhitespaceTopLevel(box.style.get('border-image-outset') || '0');
     const sides = expandFourSides(values, '0');
     return sides.map((value, index) => this.borderImageLength(
@@ -2166,12 +2176,14 @@ export class PaintEngine {
     if ((window as any).__noBorders) return false;
     const source = box.style.get('border-image-source') || 'none';
     const url = cssImageUrl(source);
-    const imageSet = url ? null : parseUrlImageSet(source);
+    const imageSet = url ? null : parseImageSet(source);
     const crossFade = url || imageSet ? null : parseBorderImageCrossFade(source);
     const gradient = url || imageSet || crossFade ? null : parseGradient(source);
     if (!url && !imageSet && !gradient && !crossFade) return false;
-    let image: CanvasImageSource;
-    let imageWidth: number, imageHeight: number, sourceScaleX = 1, sourceScaleY = 1;
+    let image: CanvasImageSource | null = null;
+    let imageWidth = 0, imageHeight = 0, sourceScaleX = 1, sourceScaleY = 1;
+    let selectedImageSetGradient: GradientImage | null = null;
+    let generatedSourceKey = '';
     if (url) {
       const loaded = this.imageResolver(url);
       if (!loaded?.complete || loaded.naturalWidth <= 0 || loaded.naturalHeight <= 0) return false;
@@ -2180,44 +2192,62 @@ export class PaintEngine {
       imageHeight = loaded.naturalHeight;
     } else if (imageSet) {
       let selected: { image: HTMLImageElement; resolution: number } | null = null;
-      for (const candidate of orderImageSetCandidates(imageSet, pctx.opts.dpr || 1)) {
+      for (const candidate of orderImageSetImages(imageSet, pctx.opts.dpr || 1)) {
+        if (candidate.kind === 'gradient') {
+          selectedImageSetGradient = candidate.gradient;
+          generatedSourceKey = `|selected:${candidate.source}@${candidate.resolution}`;
+          break;
+        }
         const loaded = this.imageResolver(candidate.url);
         if (loaded?.complete && loaded.naturalWidth > 0 && loaded.naturalHeight > 0) {
           selected = { image: loaded, resolution: candidate.resolution };
+          generatedSourceKey = `|selected:${candidate.source}@${candidate.resolution}`;
           break;
         }
       }
-      if (!selected) return false;
-      image = selected.image;
-      imageWidth = selected.image.naturalWidth / selected.resolution;
-      imageHeight = selected.image.naturalHeight / selected.resolution;
-      sourceScaleX = selected.resolution;
-      sourceScaleY = selected.resolution;
-    } else {
+      if (selected) {
+        image = selected.image;
+        imageWidth = selected.image.naturalWidth / selected.resolution;
+        imageHeight = selected.image.naturalHeight / selected.resolution;
+        sourceScaleX = selected.resolution;
+        sourceScaleY = selected.resolution;
+      } else if (!selectedImageSetGradient) return false;
+    }
+    const generatedGradient = selectedImageSetGradient ?? gradient;
+    const needsGeneratedRaster = !url && (!imageSet || selectedImageSetGradient !== null);
+    if (needsGeneratedRaster) {
+      if (!generatedGradient && !crossFade) return false;
       const [top, right, bottom, left] = this.borderImageOutsets(box);
       imageWidth = box.width + left + right;
       imageHeight = box.height + top + bottom;
-      const crossFadeSources: Array<{ input: NonNullable<typeof crossFade>[number]; image: HTMLImageElement | null; resolution: number }> = [];
+      const crossFadeSources: Array<{ input: NonNullable<typeof crossFade>[number]; image: HTMLImageElement | null; gradient: GradientImage | null; resolution: number }> = [];
       if (crossFade) {
         for (const input of crossFade) {
           if (input.weight <= 0) continue;
           let loaded: HTMLImageElement | null = null;
+          let inputGradient: GradientImage | null = input.image.kind === 'gradient' ? input.image.gradient : null;
           let resolution = 1;
           if (input.image.kind === 'url') {
             loaded = this.imageResolver(input.image.url);
           } else if (input.image.kind === 'image-set') {
-            for (const candidate of orderImageSetCandidates(input.image.candidates, pctx.opts.dpr || 1)) {
+            for (const candidate of orderImageSetImages(input.image.candidates, pctx.opts.dpr || 1)) {
+              if (candidate.kind === 'gradient') {
+                inputGradient = candidate.gradient;
+                generatedSourceKey += `|input:${candidate.source}@${candidate.resolution}`;
+                break;
+              }
               const candidateImage = this.imageResolver(candidate.url);
               if (candidateImage?.complete && candidateImage.naturalWidth > 0 && candidateImage.naturalHeight > 0) {
                 loaded = candidateImage;
                 resolution = candidate.resolution;
+                generatedSourceKey += `|input:${candidate.source}@${candidate.resolution}`;
                 break;
               }
             }
           }
-          if (input.image.kind !== 'gradient' &&
+          if (!inputGradient &&
               (!loaded?.complete || loaded.naturalWidth <= 0 || loaded.naturalHeight <= 0)) return false;
-          crossFadeSources.push({ input, image: loaded, resolution });
+          crossFadeSources.push({ input, image: loaded, gradient: inputGradient, resolution });
         }
         const intrinsicSources = crossFadeSources.flatMap(({ input, image: loaded, resolution }) => {
           if (!loaded) return [];
@@ -2235,7 +2265,7 @@ export class PaintEngine {
       if (!(imageWidth > 0 && imageHeight > 0 && pixelWidth <= 8192 && pixelHeight <= 8192 &&
           pixelWidth * pixelHeight <= 32_000_000)) return false;
       const style = box.style;
-      const cacheKey = `${source}|${imageWidth}x${imageHeight}|${pixelWidth}x${pixelHeight}|${this.paintVersion}|` +
+      const cacheKey = `${source}|${generatedSourceKey}|${imageWidth}x${imageHeight}|${pixelWidth}x${pixelHeight}|${this.paintVersion}|` +
         `${colorToCss(style.color)}|${style.fontSizePx}|${style.rootFontSizeRef ?? 16}|${style.viewportRef?.width ?? 1280},${style.viewportRef?.height ?? 800}|` +
         `${style.queryContainerSizes?.width ?? ''},${style.queryContainerSizes?.height ?? ''},${style.queryContainerSizes?.inline ?? ''},${style.queryContainerSizes?.block ?? ''}`;
       let raster = this.generatedImageCache.get(cacheKey);
@@ -2252,19 +2282,19 @@ export class PaintEngine {
           originX: 0, originY: 0, originW: imageWidth, originH: imageHeight,
         };
         if (crossFade) {
-          for (const { input, image: inputImage } of crossFadeSources) {
+          for (const { input, image: inputImage, gradient: inputGradient } of crossFadeSources) {
             sourceCtx.save();
             sourceCtx.globalCompositeOperation = 'lighter';
             sourceCtx.globalAlpha = input.weight;
-            if (input.image.kind === 'gradient') {
-              this.paintBackgroundLayer(box, input.image.gradient, area, 'auto', 'no-repeat', '0% 0%', sourceCtx, pctx.opts.dpr);
+            if (inputGradient) {
+              this.paintBackgroundLayer(box, inputGradient, area, 'auto', 'no-repeat', '0% 0%', sourceCtx, pctx.opts.dpr);
             } else if (inputImage) {
               sourceCtx.drawImage(inputImage, 0, 0, imageWidth, imageHeight);
             }
             sourceCtx.restore();
           }
         } else {
-          this.paintBackgroundLayer(box, gradient!, area, 'auto', 'no-repeat', '0% 0%', sourceCtx, pctx.opts.dpr);
+          this.paintBackgroundLayer(box, generatedGradient!, area, 'auto', 'no-repeat', '0% 0%', sourceCtx, pctx.opts.dpr);
         }
         raster = { canvas, width: imageWidth, height: imageHeight, scaleX: sourceScaleX, scaleY: sourceScaleY };
         this.generatedImageCache.set(cacheKey, raster);
@@ -2277,6 +2307,7 @@ export class PaintEngine {
       imageWidth = raster.width; imageHeight = raster.height;
       sourceScaleX = raster.scaleX; sourceScaleY = raster.scaleY;
     }
+    if (!image) return false;
 
     const ctx = pctx.ctx;
     const sliceTokens = splitWhitespaceTopLevel(box.style.get('border-image-slice') || '100%');

@@ -37,6 +37,7 @@ try {
     const blueUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="blue"/></svg>')}`;
     const crossFadeSource = `-webkit-cross-fade(url("${redUrl}"), url("${blueUrl}"), 50%)`;
     const imageSetSource = `image-set(url("${imageSetOneXUrl}") 1x, url("${highResUrl}") 2x type("image/png"))`;
+    const gradientImageSetSource = 'image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)';
     const tileSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30">${colors.flatMap((row, y) => row.flatMap((color, x) => {
       if (x === 1 && y === 0) return [
         '<rect x="10" y="0" width="5" height="10" fill="#00ff00"/>',
@@ -69,6 +70,9 @@ try {
     const imageSetElement = engine.document.createElement('div');
     imageSetElement.setAttribute('style', `position:fixed;left:700px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${imageSetSource};border-image-slice:10 fill;border-image-width:1`);
     engine.document.body.appendChild(imageSetElement);
+    const gradientImageSetElement = engine.document.createElement('div');
+    gradientImageSetElement.setAttribute('style', `position:fixed;left:780px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${gradientImageSetSource};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(gradientImageSetElement);
     const crossFadeElement = engine.document.createElement('div');
     crossFadeElement.id = 'border-image-cross-fade';
     crossFadeElement.setAttribute('style', `position:fixed;left:850px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image:${crossFadeSource} 10 fill / 1 stretch`);
@@ -77,6 +81,10 @@ try {
     const crossFadeImageSet = `cross-fade(${imageSetSource} 50%, url("${blueUrl}") 50%)`;
     crossFadeImageSetElement.setAttribute('style', `position:fixed;left:850px;top:260px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeImageSet};border-image-slice:10 fill;border-image-width:1`);
     engine.document.body.appendChild(crossFadeImageSetElement);
+    const crossFadeGradientImageSet = 'cross-fade(image-set(linear-gradient(red, red) 1x, conic-gradient(red, red) 2x) 50%, url("' + blueUrl + '") 50%)';
+    const crossFadeGradientImageSetElement = engine.document.createElement('div');
+    crossFadeGradientImageSetElement.setAttribute('style', `position:fixed;left:850px;top:420px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeGradientImageSet};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(crossFadeGradientImageSetElement);
     const crossFadeGradientElement = engine.document.createElement('div');
     const crossFadeGradient = `cross-fade(linear-gradient(red, blue) 50%, url("${blueUrl}") 50%)`;
     crossFadeGradientElement.setAttribute('style', `position:fixed;left:850px;top:340px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeGradient};border-image-slice:10 fill;border-image-width:1`);
@@ -107,8 +115,10 @@ try {
     const repeatPixels = modes.map((_, index) => repeatOffsets.map(offset => pixel(100 + index * 80 + 10 + offset, 225)));
     const outsetPixel = pixel(96, 320);
     const imageSetPixel = pixel(705, 405);
+    const gradientImageSetPixel = pixel(785, 405);
     const crossFadePixel = pixel(855, 105);
     const crossFadeImageSetPixel = pixel(855, 265);
+    const crossFadeGradientImageSetPixel = pixel(855, 425);
     const crossFadeGradientPixel = pixel(855, 340);
     const standardCrossFade = 'cross-fade(url("' + redUrl + '") 25%, url("' + blueUrl + '") 75%)';
     const standardCrossFadeElement = engine.document.createElement('div');
@@ -123,6 +133,8 @@ try {
       CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
       CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") 1x, url("b.png") 2x)'),
+      CSS.supports('border-image-source','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)'),
+      CSS.supports('border-image','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x) 10 / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") type("image/png") 96dpi)'),
       CSS.supports('border-image-source','image-set(url("a.png") 1x 2x)'),
       CSS.supports('border-image','image-set(url("a.png") 1x, url("b.png") 2x) 10 / 1'),
@@ -141,6 +153,8 @@ try {
       CSS.supports('border-image-source','cross-fade(url("a.png") 50%, url("b.png") 50%)'),
       CSS.supports('border-image-source','cross-fade(url("a.png") 0%, linear-gradient(red, blue))')
     ])`));
+    const crossFadeGradientImageSetSupported = engine.scriptRuntime.evalScript(
+      `CSS.supports('border-image-source', ${JSON.stringify(crossFadeGradientImageSet)})`);
     engine.invalidate('style'); engine.flushLayout();
     await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
     engine.invalidate('layout'); engine.flushLayout(); engine.paint();
@@ -151,6 +165,8 @@ try {
       CSS.supports('border-image-source','repeating-radial-gradient(circle, red, blue)'),
       CSS.supports('border-image','linear-gradient(90deg, red, blue) 10 fill / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") 1x, url("b.png") 2x)'),
+      CSS.supports('border-image-source','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)'),
+      CSS.supports('border-image','image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x) 10 / 1'),
       CSS.supports('border-image-source','image-set(url("a.png") type("image/png") 96dpi)'),
       CSS.supports('border-image-source','image-set(url("a.png") 1x 2x)'),
       CSS.supports('border-image','image-set(url("a.png") 1x, url("b.png") 2x) 10 / 1'),
@@ -189,9 +205,15 @@ try {
     const nativeImageSet = document.createElement('div');
     nativeImageSet.style.cssText = `position:fixed;left:1000px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${imageSetSource};border-image-slice:10 fill;border-image-width:1`;
     document.body.appendChild(nativeImageSet);
+    const nativeGradientImageSet = document.createElement('div');
+    nativeGradientImageSet.style.cssText = `position:fixed;left:1080px;top:400px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${gradientImageSetSource};border-image-slice:10 fill;border-image-width:1`;
+    document.body.appendChild(nativeGradientImageSet);
     const nativeCrossFade = document.createElement('div');
     nativeCrossFade.style.cssText = `position:fixed;left:1000px;top:500px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeSource};border-image-slice:10 fill;border-image-width:1`;
     document.body.appendChild(nativeCrossFade);
+    const nativeCrossFadeGradientImageSet = document.createElement('div');
+    nativeCrossFadeGradientImageSet.style.cssText = `position:fixed;left:1000px;top:420px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${crossFadeGradientImageSet};border-image-slice:10 fill;border-image-width:1`;
+    document.body.appendChild(nativeCrossFadeGradientImageSet);
     gradientCases.forEach((gradient, index) => {
       const item = document.createElement('div');
       item.id = `native-border-image-gradient-${index}`;
@@ -208,8 +230,11 @@ try {
     }));
     return { enginePixels, shorthandPixels, repeatPixels, outsetPixel, imageSetPixel, imageSetCandidatesLoaded, crossFadePixel,
       crossFadeSource, redUrl, blueUrl, crossFadeImageSetPixel, crossFadeGradientPixel, standardCrossFadePixel, standardCrossFadeSupport,
+      crossFadeGradientImageSetPixel,
+      crossFadeGradientImageSetSupported,
+      crossFadeGradientImageSetNativeSupported: CSS.supports('border-image-source', crossFadeGradientImageSet),
       gradientPixels, cssSupports, nativeSupports, computed,
-      nativeLayout, dpr, url, imageSetOneXUrl, highResUrl, imageSetSource };
+      nativeLayout, dpr, url, imageSetOneXUrl, highResUrl, imageSetSource, gradientImageSetSource, gradientImageSetPixel };
   }, highResUrl);
 
   if (report.error) throw new Error(report.error);
@@ -223,6 +248,8 @@ try {
   }));
   const chromiumOutsetPixel = Array.from(screenshot.data.slice((320 * screenshot.width + 996) * 4, (320 * screenshot.width + 996) * 4 + 4));
   const chromiumImageSetPixel = Array.from(screenshot.data.slice((405 * screenshot.width + 1005) * 4, (405 * screenshot.width + 1005) * 4 + 4));
+  const chromiumGradientImageSetPixel = Array.from(screenshot.data.slice((405 * screenshot.width + 1085) * 4, (405 * screenshot.width + 1085) * 4 + 4));
+  const chromiumCrossFadeGradientImageSetPixel = Array.from(screenshot.data.slice((425 * screenshot.width + 1005) * 4, (425 * screenshot.width + 1005) * 4 + 4));
   const chromiumCrossFadePixel = Array.from(screenshot.data.slice((505 * screenshot.width + 1005) * 4, (505 * screenshot.width + 1005) * 4 + 4));
   const gradientOffsets = [5, 20, 35];
   const chromiumGradientPixels = [0, 1, 2].map(index => gradientOffsets.flatMap(y => gradientOffsets.map(x => {
@@ -261,6 +288,10 @@ try {
   if (!report.imageSetCandidatesLoaded || report.imageSetPixel.some((channel, component) => Math.abs(channel - chromiumImageSetPixel[component]) > 4)) {
     failures.push(`image-set 1x selection/loading differs: loaded=${report.imageSetCandidatesLoaded}, Aurora [${report.imageSetPixel}], Chromium [${chromiumImageSetPixel}]`);
   }
+  if (report.gradientImageSetPixel.slice(0, 3).some((channel, component) => Math.abs(channel - [255, 0, 0][component]) > 5) ||
+      report.gradientImageSetPixel.some((channel, component) => Math.abs(channel - chromiumGradientImageSetPixel[component]) > 5)) {
+    failures.push(`image-set gradient 1x selection differs: Aurora [${report.gradientImageSetPixel}], Chromium [${chromiumGradientImageSetPixel}]`);
+  }
   if (report.crossFadePixel.some((channel, component) => Math.abs(channel - chromiumCrossFadePixel[component]) > 5) ||
       report.crossFadePixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 5)) {
     failures.push(`-webkit-cross-fade border-image differs: Aurora [${report.crossFadePixel}], Chromium [${chromiumCrossFadePixel}]`);
@@ -271,11 +302,18 @@ try {
   if (report.crossFadeImageSetPixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 8)) {
     failures.push(`cross-fade with image-set() input rendered incorrectly: ${JSON.stringify(report.crossFadeImageSetPixel)}`);
   }
+  if (report.crossFadeGradientImageSetPixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 8) ||
+      report.crossFadeGradientImageSetNativeSupported && report.crossFadeGradientImageSetPixel.some((channel, component) => Math.abs(channel - chromiumCrossFadeGradientImageSetPixel[component]) > 8)) {
+    failures.push(`cross-fade with gradient image-set() input differs: Aurora=${JSON.stringify(report.crossFadeGradientImageSetPixel)}, Chromium=${JSON.stringify(chromiumCrossFadeGradientImageSetPixel)}, Chromium supports=${report.crossFadeGradientImageSetNativeSupported}`);
+  }
   if (report.crossFadeGradientPixel.slice(0, 3).some((channel, component) => Math.abs(channel - [128, 0, 128][component]) > 10)) {
     failures.push(`cross-fade with gradient input rendered incorrectly: ${JSON.stringify(report.crossFadeGradientPixel)}`);
   }
   if (!report.standardCrossFadeSupport.every(Boolean)) {
     failures.push(`standard cross-fade syntax was not accepted: ${JSON.stringify(report.standardCrossFadeSupport)}`);
+  }
+  if (!report.crossFadeGradientImageSetSupported) {
+    failures.push('cross-fade with a gradient image-set() input was rejected by CSS.supports()');
   }
   for (let gradient = 0; gradient < report.gradientPixels.length; gradient++) for (let index = 0; index < 9; index++) {
     if (report.gradientPixels[gradient][index].some((channel, component) => Math.abs(channel - chromiumGradientPixels[gradient][index][component]) > 5)) {
@@ -296,17 +334,25 @@ try {
     const item = engine.document.createElement('div');
     item.setAttribute('style', `position:fixed;left:100px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${source};border-image-slice:10 fill;border-image-width:1`);
     engine.document.body.appendChild(item);
+    const gradientSource = 'image-set(linear-gradient(red, red) 1x, conic-gradient(blue, blue) 2x)';
+    const gradientItem = engine.document.createElement('div');
+    gradientItem.setAttribute('style', `position:fixed;left:160px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${gradientSource};border-image-slice:10 fill;border-image-width:1`);
+    engine.document.body.appendChild(gradientItem);
     engine.invalidate('style'); engine.flushLayout();
     await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
     engine.invalidate('layout'); engine.flushLayout(); engine.paint();
     const dpr = engine.canvas.width / 900;
     const enginePixel = Array.from(engine.ctx2d.getImageData(Math.round(105 * dpr), Math.round(105 * dpr), 1, 1).data);
+    const gradientEnginePixel = Array.from(engine.ctx2d.getImageData(Math.round(165 * dpr), Math.round(105 * dpr), 1, 1).data);
     const native = document.createElement('div');
     native.style.cssText = `position:fixed;left:1000px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${source};border-image-slice:10 fill;border-image-width:1`;
     document.body.appendChild(native);
+    const nativeGradient = document.createElement('div');
+    nativeGradient.style.cssText = `position:fixed;left:1060px;top:100px;width:20px;height:20px;box-sizing:content-box;margin:0;padding:0;border:10px solid transparent;border-image-source:${gradientSource};border-image-slice:10 fill;border-image-width:1`;
+    document.body.appendChild(nativeGradient);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rect = native.getBoundingClientRect();
-    return { enginePixel, dpr, loaded: !engine.resources.getCachedImage(oneXUrl) && !!engine.resources.getCachedImage(highResUrl),
+    return { enginePixel, gradientEnginePixel, dpr, loaded: !engine.resources.getCachedImage(oneXUrl) && !!engine.resources.getCachedImage(highResUrl),
       hostDpr: window.devicePixelRatio, nativeSource: getComputedStyle(native).borderImageSource,
       nativeRect: [rect.left, rect.top, rect.width, rect.height] };
   }, { source: report.imageSetSource, oneXUrl: report.imageSetOneXUrl, highResUrl: report.highResUrl });
@@ -317,10 +363,18 @@ try {
     (densityNativePixelY * densityScreenshot.width + densityNativePixelX) * 4,
     (densityNativePixelY * densityScreenshot.width + densityNativePixelX) * 4 + 4,
   ));
+  const densityNativeGradientPixel = Array.from(densityScreenshot.data.slice(
+    (Math.round(105 * screenshotScale) * densityScreenshot.width + Math.round(1065 * screenshotScale)) * 4,
+    (Math.round(105 * screenshotScale) * densityScreenshot.width + Math.round(1065 * screenshotScale)) * 4 + 4,
+  ));
   if (densityReport.dpr < 1.9 || !densityReport.loaded ||
       densityReport.enginePixel.some((channel, component) => Math.abs(channel - densityNativePixel[component]) > 4) ||
       densityReport.enginePixel[0] < 240 || densityReport.enginePixel[1] > 20 || densityReport.enginePixel[2] < 240) {
     failures.push(`image-set 2x DPR selection differs: ${JSON.stringify({ ...densityReport, chromium: densityNativePixel })}`);
+  }
+  if (densityReport.gradientEnginePixel.slice(0, 3).some((channel, component) => Math.abs(channel - [0, 0, 255][component]) > 5) ||
+      densityReport.gradientEnginePixel.some((channel, component) => Math.abs(channel - densityNativeGradientPixel[component]) > 5)) {
+    failures.push(`image-set gradient 2x selection differs: Aurora=${JSON.stringify(densityReport.gradientEnginePixel)}, Chromium=${JSON.stringify(densityNativeGradientPixel)}`);
   }
   console.log(`${failures.length ? 'FAIL' : 'PASS'} border-image nine-slice painting, shorthand, and syntax match Chromium`);
   for (const failure of failures) console.error(failure);

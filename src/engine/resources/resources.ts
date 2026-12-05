@@ -5,7 +5,7 @@
 import { Element, Document } from '../dom/nodes';
 import { HTMLParser } from '../html/parser';
 import { FontFaceRule } from '../css/parser';
-import { ImageSetCandidate, orderImageSetCandidates, orderImageSetImages, parseImageSet, UrlImageSetCandidate } from '../css/image-set';
+import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
@@ -199,15 +199,6 @@ export class ResourceLoader {
       if (el.nodeType !== 1) continue;
       const cs = (el as Element)._computedStyle;
       if (cs) {
-        const queueUrlImageSet = (candidates: UrlImageSetCandidate[]) => {
-          const ordered = orderImageSetCandidates(candidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
-          if (ordered.length) jobs.push((async () => {
-            for (const candidate of ordered) {
-              const candidateUrl = this.resolveUrl(candidate.url, baseUrl);
-              if (await this.loadImage(candidateUrl)) break;
-            }
-          })());
-        };
         const queueImageSet = (candidates: ImageSetCandidate[]) => {
           const ordered = orderImageSetImages(candidates, this.engine?.dpr ?? window.devicePixelRatio ?? 1);
           if (ordered.length) jobs.push((async () => {
@@ -220,7 +211,7 @@ export class ResourceLoader {
         };
         const queueImageComponent = (image: BorderImageComponent) => {
           if (image.kind === 'url') bgUrls.add(image.url);
-          else if (image.kind === 'image-set') queueUrlImageSet(image.candidates);
+          else if (image.kind === 'image-set') queueImageSet(image.candidates);
         };
         for (const image of cs.backgroundImages ?? []) {
           if (image.type === 'url') bgUrls.add(image.url);

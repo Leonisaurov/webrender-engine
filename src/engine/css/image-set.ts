@@ -1,11 +1,5 @@
 import { GradientImage, parseGradient, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
-export interface UrlImageSetCandidate {
-  url: string;
-  resolution: number;
-  type?: string;
-}
-
 export type ImageSetCandidate =
   | { kind: 'url'; source: string; url: string; resolution: number; type?: string }
   | { kind: 'gradient'; source: string; gradient: GradientImage; resolution: number; type?: string };
@@ -64,19 +58,6 @@ export function parseImageSet(source: string): ImageSetCandidate[] | null {
   return candidates;
 }
 
-/** URL-only parser retained for source contexts that require a raster asset. */
-export function parseUrlImageSet(source: string): UrlImageSetCandidate[] | null {
-  const candidates = parseImageSet(source);
-  if (!candidates || candidates.some(candidate => candidate.kind !== 'url')) return null;
-  const urls: UrlImageSetCandidate[] = [];
-  for (const candidate of candidates) {
-    if (candidate.kind === 'url') urls.push({
-      url: candidate.url, resolution: candidate.resolution, type: candidate.type,
-    });
-  }
-  return urls;
-}
-
 const supportedImageTypes = new Set([
   'image/avif', 'image/bmp', 'image/gif', 'image/jpeg', 'image/png', 'image/svg+xml',
   'image/vnd.microsoft.icon', 'image/webp', 'image/x-icon',
@@ -91,13 +72,6 @@ function orderedByDensity<T extends { resolution: number; type?: string }>(candi
   const below = usable.filter(candidate => candidate.resolution < target)
     .sort((a, b) => b.resolution - a.resolution);
   return [...above, ...below];
-}
-
-/** Best CSS density first, with lower-resolution candidates as load fallbacks. */
-export function orderImageSetCandidates(
-  candidates: UrlImageSetCandidate[], devicePixelRatio: number,
-): UrlImageSetCandidate[] {
-  return orderedByDensity(candidates, devicePixelRatio);
 }
 
 export function orderImageSetImages(

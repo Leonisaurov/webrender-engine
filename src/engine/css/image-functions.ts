@@ -1,10 +1,10 @@
-import { parseUrlImageSet, UrlImageSetCandidate } from './image-set';
+import { ImageSetCandidate, parseImageSet } from './image-set';
 import { GradientImage, parseGradient, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 export type BorderImageComponent =
   | { kind: 'url'; url: string }
   | { kind: 'gradient'; gradient: GradientImage }
-  | { kind: 'image-set'; candidates: UrlImageSetCandidate[] };
+  | { kind: 'image-set'; candidates: ImageSetCandidate[] };
 
 export interface CrossFadeInput {
   image: BorderImageComponent;
@@ -21,7 +21,7 @@ export function parseBorderImageComponent(source: string): BorderImageComponent 
   const value = source.trim();
   const url = parseUrl(value);
   if (url !== null) return { kind: 'url', url };
-  const candidates = parseUrlImageSet(value);
+  const candidates = parseImageSet(value);
   if (candidates) return { kind: 'image-set', candidates };
   const gradient = parseGradient(value);
   return gradient ? { kind: 'gradient', gradient } : null;

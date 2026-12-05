@@ -6,7 +6,7 @@ const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const failures = [];
 try {
   for (const dpr of [1, 2]) {
-    const page = await browser.newPage({ viewport: { width: 1600, height: 800 }, deviceScaleFactor: dpr });
+    const page = await browser.newPage({ viewport: { width: 1760, height: 800 }, deviceScaleFactor: dpr });
     await page.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
     const report = await page.evaluate(async () => {
@@ -26,6 +26,7 @@ try {
       const fadeBlue = svgUrl(30, 'blue');
       const crossFadeSource = `-webkit-cross-fade(url("${fadeRed}"), url("${fadeBlue}"), 50%)`;
       const gradientCrossFadeSource = `-webkit-cross-fade(linear-gradient(red, blue), url("${fadeBlue}"), 50%)`;
+      const imageSetCrossFadeSource = `cross-fade(image-set(linear-gradient(red, red) 1x, radial-gradient(red, red) 2x) 50%, url("${fadeBlue}") 50%)`;
       const longhand = engine.document.createElement('div');
       longhand.setAttribute('style', `position:fixed;left:100px;top:100px;width:60px;height:60px;background-image:${source};background-repeat:no-repeat;background-size:30px 30px`);
       engine.document.body.appendChild(longhand);
@@ -55,6 +56,9 @@ try {
       gradientFaded.id = 'image-set-test-gradient-cross-fade';
       gradientFaded.setAttribute('style', `position:fixed;left:420px;top:100px;width:60px;height:60px;background-image:${gradientCrossFadeSource};background-repeat:no-repeat;background-size:30px 30px`);
       engine.document.body.appendChild(gradientFaded);
+      const imageSetFaded = engine.document.createElement('div');
+      imageSetFaded.setAttribute('style', `position:fixed;left:660px;top:100px;width:60px;height:60px;background-image:${imageSetCrossFadeSource};background-repeat:no-repeat;background-size:30px 30px`);
+      engine.document.body.appendChild(imageSetFaded);
       engine.invalidate('style'); engine.flushLayout();
       await engine.resources.loadDocumentImages(engine.document, engine.baseUrl || '/');
       engine.invalidate('layout'); engine.flushLayout(); engine.paint();
@@ -68,7 +72,8 @@ try {
         CSS.supports('background-image', ${JSON.stringify(gradientSource)}),
         CSS.supports('mask-image', ${JSON.stringify(gradientMaskSource)}),
         CSS.supports('background-image', ${JSON.stringify(crossFadeSource)}),
-        CSS.supports('background-image', ${JSON.stringify(gradientCrossFadeSource)})
+        CSS.supports('background-image', ${JSON.stringify(gradientCrossFadeSource)}),
+        CSS.supports('background-image', ${JSON.stringify(imageSetCrossFadeSource)})
       ])`));
       return {
         actualDpr,
@@ -79,6 +84,8 @@ try {
         gradientMaskPixel: pixel(585, 105),
         crossFadePixel: pixel(345, 105),
         gradientCrossFadePixel: pixel(425, 100),
+        imageSetCrossFadePixel: pixel(665, 100),
+        imageSetCrossFadeSupported: engine.scriptRuntime.evalScript(`CSS.supports('background-image', ${JSON.stringify(imageSetCrossFadeSource)})`),
         crossFadeStyle: engine.document.getElementById('image-set-test-cross-fade')._computedStyle?.get('background-image'),
         crossFadeImages: engine.document.getElementById('image-set-test-cross-fade')._computedStyle?.backgroundImages?.map(image => image.type),
         oneXLoaded: !!engine.resources.getCachedImage(oneX),
@@ -93,11 +100,12 @@ try {
         gradientCrossFadeSource,
         gradientSource,
         gradientMaskSource,
+        imageSetCrossFadeSource,
         source,
       };
     });
 
-    const nativeSupports = await page.evaluate(({ source, maskSource, gradientSource, gradientMaskSource, crossFadeSource, gradientCrossFadeSource }) => [
+    const nativeSupports = await page.evaluate(({ source, maskSource, gradientSource, gradientMaskSource, crossFadeSource, gradientCrossFadeSource, imageSetCrossFadeSource }) => [
       CSS.supports('background-image', source),
       CSS.supports('background', `${source} no-repeat 0 0 / 30px 30px`),
       CSS.supports('background-image', 'image-set(url("a.png") 1x 2x)'),
@@ -106,10 +114,11 @@ try {
       CSS.supports('mask-image', gradientMaskSource),
       CSS.supports('background-image', crossFadeSource),
       CSS.supports('background-image', gradientCrossFadeSource),
+      CSS.supports('background-image', imageSetCrossFadeSource),
     ], { source: report.source, maskSource: report.maskSource, gradientSource: report.gradientSource,
       gradientMaskSource: report.gradientMaskSource, crossFadeSource: report.crossFadeSource,
-      gradientCrossFadeSource: report.gradientCrossFadeSource });
-    await page.evaluate(({ source, maskSource, gradientSource, gradientMaskSource, crossFadeSource, gradientCrossFadeSource }) => {
+      gradientCrossFadeSource: report.gradientCrossFadeSource, imageSetCrossFadeSource: report.imageSetCrossFadeSource });
+    await page.evaluate(({ source, maskSource, gradientSource, gradientMaskSource, crossFadeSource, gradientCrossFadeSource, imageSetCrossFadeSource }) => {
       const longhand = document.createElement('div');
       longhand.style.cssText = `position:fixed;left:1000px;top:100px;width:60px;height:60px;background-image:${source};background-repeat:no-repeat;background-size:30px 30px`;
       document.body.appendChild(longhand);
@@ -137,13 +146,16 @@ try {
       const gradientFaded = document.createElement('div');
       gradientFaded.style.cssText = `position:fixed;left:1320px;top:100px;width:60px;height:60px;background-image:${gradientCrossFadeSource};background-repeat:no-repeat;background-size:30px 30px`;
       document.body.appendChild(gradientFaded);
+      const imageSetFaded = document.createElement('div');
+      imageSetFaded.style.cssText = `position:fixed;left:1560px;top:100px;width:60px;height:60px;background-image:${imageSetCrossFadeSource};background-repeat:no-repeat;background-size:30px 30px`;
+      document.body.appendChild(imageSetFaded);
     }, { source: report.source, maskSource: report.maskSource, gradientSource: report.gradientSource,
       gradientMaskSource: report.gradientMaskSource, crossFadeSource: report.crossFadeSource,
-      gradientCrossFadeSource: report.gradientCrossFadeSource });
+      gradientCrossFadeSource: report.gradientCrossFadeSource, imageSetCrossFadeSource: report.imageSetCrossFadeSource });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const screenshot = await page.screenshot();
     const png = PNG.sync.read(screenshot);
-    const scale = png.width / 1600;
+    const scale = png.width / 1760;
     const sample = (x, y) => Array.from(png.data.slice(
       (Math.round(y * scale) * png.width + Math.round(x * scale)) * 4,
       (Math.round(y * scale) * png.width + Math.round(x * scale)) * 4 + 4,
@@ -155,6 +167,7 @@ try {
     const nativeGradientMaskPixel = sample(1485, 105);
     const nativeCrossFadePixel = sample(1245, 105);
     const nativeGradientCrossFadePixel = sample(1325, 100);
+    const nativeImageSetCrossFadePixel = sample(1565, 100);
     const expected = dpr === 1 ? [255, 0, 0] : [255, 0, 255];
     for (const [name, actual, native] of [
       ['longhand', report.longhandPixel, nativeLonghandPixel],
@@ -191,8 +204,16 @@ try {
         report.gradientMaskPixel.some((channel, index) => Math.abs(channel - nativeGradientMaskPixel[index]) > 4)) {
       failures.push(`DPR ${dpr} gradient mask image-set differs: Aurora ${JSON.stringify(report.gradientMaskPixel)}, Chromium ${JSON.stringify(nativeGradientMaskPixel)}`);
     }
-    if (JSON.stringify(report.supports) !== JSON.stringify(nativeSupports) || report.supports[2] !== false) {
+    if (JSON.stringify(report.supports.slice(0, 6)) !== JSON.stringify(nativeSupports.slice(0, 6)) ||
+        report.supports[2] !== false || report.supports.slice(6).some((accepted, index) => !accepted ||
+          nativeSupports[index + 6] && accepted !== nativeSupports[index + 6])) {
       failures.push(`DPR ${dpr} image-set supports grammar differs: Aurora ${JSON.stringify(report.supports)}, Chromium ${JSON.stringify(nativeSupports)}`);
+    }
+    const expectedImageSetCrossFade = [128, 0, 128];
+    if (!report.imageSetCrossFadeSupported ||
+        report.imageSetCrossFadePixel.slice(0, 3).some((channel, index) => Math.abs(channel - expectedImageSetCrossFade[index]) > 8) ||
+        nativeSupports.at(-1) && report.imageSetCrossFadePixel.some((channel, index) => Math.abs(channel - nativeImageSetCrossFadePixel[index]) > 8)) {
+      failures.push(`DPR ${dpr} cross-fade with image-set gradient differs: Aurora ${JSON.stringify(report.imageSetCrossFadePixel)}, Chromium ${JSON.stringify(nativeImageSetCrossFadePixel)}, Aurora supports=${report.imageSetCrossFadeSupported}, Chromium supports=${nativeSupports.at(-1)}`);
     }
     for (const [name, actual, native, expected] of [
       ['URL cross-fade', report.crossFadePixel, nativeCrossFadePixel, [128, 0, 128]],

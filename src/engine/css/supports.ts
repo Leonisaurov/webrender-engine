@@ -1,7 +1,7 @@
 import { INITIAL_VALUES, expandShorthand, isShorthand } from './cascade';
 import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, Complex, NamespaceBindings } from './selector';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
-import { parseImageSet, parseUrlImageSet } from './image-set';
+import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
@@ -84,7 +84,7 @@ function acceptsBorderImageRepeat(source: string): boolean {
 function acceptsBorderImageSource(source: string): boolean {
   const value = source.trim();
   return value.toLowerCase() === 'none' || acceptsUrlImage(value) || parseGradient(value) !== null ||
-    parseUrlImageSet(value) !== null || parseBorderImageCrossFade(value) !== null;
+    parseImageSet(value) !== null || parseBorderImageCrossFade(value) !== null;
 }
 
 function acceptsBorderImageShorthand(source: string): boolean {
@@ -849,6 +849,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
+      name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
