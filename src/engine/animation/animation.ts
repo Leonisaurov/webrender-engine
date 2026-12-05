@@ -5,7 +5,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { parseColor, Color, IDENTITY4, Matrix2D, Matrix4, interpolateMatrix, interpolateMatrix4,
   mixColors, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, ResolveContext,
-  splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+  interpolateTransformMatrix4, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 
 export interface EasingFn { (t: number): number }
 
@@ -484,7 +484,8 @@ export class AnimationEngine {
         };
         const m1 = parseTransformMatrix4(from, width, height, resolveTransformLength) ?? [...IDENTITY4] as Matrix4;
         const m2 = parseTransformMatrix4(to, width, height, resolveTransformLength) ?? [...IDENTITY4] as Matrix4;
-        return `matrix3d(${interpolateMatrix4(m1, m2, t).map(round).join(', ')})`;
+        const compatible = interpolateTransformMatrix4(from, to, t, width, height, resolveTransformLength);
+        return `matrix3d(${(compatible ?? interpolateMatrix4(m1, m2, t)).map(round).join(', ')})`;
       }
       const resolveTransformLength = (raw: string) => {
         const node = parseLengthValue(raw);

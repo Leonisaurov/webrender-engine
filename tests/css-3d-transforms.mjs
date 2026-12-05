@@ -229,6 +229,9 @@ try {
     const dpr = engine.canvas.width / 900;
     const backfacePixel = Array.from(engine.ctx2d.getImageData(Math.round(780 * dpr), Math.round(85 * dpr), 1, 1).data);
     const backgroundPixel = Array.from(engine.ctx2d.getImageData(2, 2, 1, 1).data);
+    const transformInterpolation = engine.animationEngine.interpolate('transform',
+      'rotateY(0deg) translateZ(0px)', 'rotateY(90deg) translateZ(100px)', 0.5,
+      engine.document.createElement('div'));
     const markup = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:900px;height:700px;overflow:hidden;background:rgb(${backgroundPixel[0]},${backgroundPixel[1]},${backgroundPixel[2]})}*{box-sizing:border-box}</style>` +
       cases.map(test => `<div style="position:fixed;left:${test.x}px;top:${test.y}px;width:${test.w}px;height:${test.h}px;margin:0;padding:0;border:0;background:#f21d4b;${test.style}"></div>`).join('') +
       `<div style="position:fixed;left:${clickable.x}px;top:${clickable.y}px;width:${clickable.w}px;height:${clickable.h}px;margin:0;padding:0;border:0;${clickable.style}"></div>` +
@@ -244,6 +247,7 @@ try {
       preserveClickTarget: preserveHit?.element?.id ?? null,
       nestedClickTarget: nestedHit?.element?.id ?? null,
       opacityClickTarget: opacityHit?.element?.id ?? null,
+      transformInterpolation,
       clickableRect: { left: r.left, top: r.top, width: r.width, height: r.height }, backfacePixel,
       regions: [
         { name: 'rotate-y', x: 25, y: 30, w: 150, h: 115, color: 'red' },
@@ -274,6 +278,20 @@ try {
   await referencePage.goto('about:blank');
   await referencePage.evaluate(markup => { document.open(); document.write(markup); document.close(); }, result.markup);
   await referencePage.waitForTimeout(80);
+  result.nativeTransformInterpolation = await referencePage.evaluate(() => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const animation = element.animate([
+      { transform: 'rotateY(0deg) translateZ(0px)' },
+      { transform: 'rotateY(90deg) translateZ(100px)' },
+    ], { duration: 1000, easing: 'linear', fill: 'both' });
+    animation.pause();
+    animation.currentTime = 500;
+    const value = getComputedStyle(element).transform;
+    animation.cancel();
+    element.remove();
+    return value;
+  });
   const nativeImage = PNG.sync.read(await referencePage.screenshot());
   const staticPerspectiveRect = await referencePage.evaluate(() => {
     const rect = document.getElementById('native-static-perspective-child').getBoundingClientRect();
@@ -341,6 +359,13 @@ try {
     };
   });
   const supportPass = JSON.stringify(result.support) === JSON.stringify(result.nativeSupport);
+  const matrixValues = value => value?.match(/matrix3d\(([^)]+)\)/)?.[1].split(',').map(Number) ?? null;
+  const engineInterpolationValues = matrixValues(result.transformInterpolation);
+  const nativeInterpolationValues = matrixValues(result.nativeTransformInterpolation);
+  const interpolationDelta = engineInterpolationValues && nativeInterpolationValues
+    ? Math.max(...engineInterpolationValues.map((value, index) => Math.abs(value - nativeInterpolationValues[index])))
+    : Infinity;
+  const interpolationPass = interpolationDelta < 0.002;
   const visualPass = regionDiffs.filter(region => region.name !== 'backface')
     .every(region => region.name === 'shadowed-perspective'
       ? region.diffPercent < 5 && region.meanColorError < 2.5
@@ -355,9 +380,9 @@ try {
   const opacityHitPass = result.opacityClickTarget === 'engine-opacity-far';
   const staticPerspectiveHitPass = result.staticPerspectiveClickTarget === 'engine-static-perspective-child';
   const staticPerspectiveFixedHitPass = result.staticPerspectiveFixedClickTarget === 'engine-static-perspective-fixed';
-  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass;
+  const pass = supportPass && visualPass && backfacePass && hitPass && childHitPass && preserveHitPass && nestedHitPass && opacityHitPass && staticPerspectiveHitPass && staticPerspectiveFixedHitPass && interpolationPass;
   console.log(`${pass ? 'PASS' : 'FAIL'} 3D transforms: projection, parent perspective, backface, CSS.supports and hit testing`);
-  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget }));
+  console.log(JSON.stringify({ support: result.support, nativeSupport: result.nativeSupport, regionDiffs, paintMs: result.paintMs, paintedBoxes: result.paintedBoxes, dpr: result.dpr, clickTarget: result.clickTarget, childClickTarget: result.childClickTarget, preserveClickTarget: result.preserveClickTarget, nestedClickTarget: result.nestedClickTarget, opacityClickTarget: result.opacityClickTarget, staticPerspectiveClickTarget: result.staticPerspectiveClickTarget, staticPerspectiveFixedClickTarget: result.staticPerspectiveFixedClickTarget, transformInterpolation: result.transformInterpolation, nativeTransformInterpolation: result.nativeTransformInterpolation, interpolationDelta }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

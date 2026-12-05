@@ -1619,6 +1619,98 @@ export function parseTransformMatrix4(
   return result;
 }
 
+/**
+ * Interpolate a compatible CSS transform-function list without collapsing its
+ * order into a single matrix. CSS interpolates matching functions in place;
+ * matrix decomposition is only needed once the two lists stop matching.
+ */
+export function interpolateTransformMatrix4(
+  from: string,
+  to: string,
+  progress: number,
+  referenceWidth = 0,
+  referenceHeight = 0,
+  resolveLengthUnit?: (raw: string, axis: 'x' | 'y' | 'z') => number | null,
+): Matrix4 | null {
+  const parseList = (value: string) => value.trim().toLowerCase() === 'none'
+    ? [] : splitTransformFunctions(value);
+  const fromFunctions = parseList(from), toFunctions = parseList(to);
+  if (!fromFunctions || !toFunctions || !fromFunctions.length || fromFunctions.length !== toFunctions.length) return null;
+  const mix = (a: number, b: number) => a + (b - a) * progress;
+  const resolveLength = (raw: string, axis: 'x' | 'y' | 'z') =>
+    transformLength(raw, axis, referenceWidth, referenceHeight, resolveLengthUnit);
+  const resolveAngle = (raw: string) => transformAngle(raw);
+  const result: Matrix4 = [...IDENTITY4];
+
+  for (let index = 0; index < fromFunctions.length; index++) {
+    const a = fromFunctions[index], b = toFunctions[index];
+    if (a.name !== b.name) return null;
+    const argsA = transformArguments(a.body), argsB = transformArguments(b.body);
+    if (argsA.length !== argsB.length || !argsA.length) return null;
+    let interpolated: string[];
+    const name = a.name;
+    if (name === 'translate' || name === 'translate3d' || name === 'translatex' ||
+        name === 'translatey' || name === 'translatez') {
+      const axes: Array<'x' | 'y' | 'z'> = name === 'translatex' ? ['x'] : name === 'translatey' ? ['y'] :
+        name === 'translatez' ? ['z'] : name === 'translate3d' ? ['x', 'y', 'z'] : ['x', 'y'];
+      interpolated = [];
+      for (let i = 0; i < argsA.length; i++) {
+        const axis = axes[i];
+        if (!axis) return null;
+        const av = resolveLength(argsA[i], axis), bv = resolveLength(argsB[i], axis);
+        if (av === null || bv === null) return null;
+        interpolated.push(`${mix(av, bv)}px`);
+      }
+    } else if (name === 'scale' || name === 'scale3d' || name === 'scalex' ||
+        name === 'scaley' || name === 'scalez') {
+      interpolated = [];
+      for (let i = 0; i < argsA.length; i++) {
+        const av = Number(argsA[i]), bv = Number(argsB[i]);
+        if (!Number.isFinite(av) || !Number.isFinite(bv)) return null;
+        interpolated.push(String(mix(av, bv)));
+      }
+    } else if (name === 'rotate' || name === 'rotatex' || name === 'rotatey' || name === 'rotatez') {
+      if (argsA.length !== 1) return null;
+      const av = resolveAngle(argsA[0]), bv = resolveAngle(argsB[0]);
+      if (av === null || bv === null) return null;
+      interpolated = [`${mix(av, bv)}rad`];
+    } else if (name === 'rotate3d') {
+      if (argsA.length !== 4) return null;
+      const axisA = argsA.slice(0, 3).map(Number), axisB = argsB.slice(0, 3).map(Number);
+      if (![...axisA, ...axisB].every(Number.isFinite)) return null;
+      const lengthA = Math.hypot(...axisA), lengthB = Math.hypot(...axisB);
+      if (!lengthA || !lengthB) return null;
+      const normalizedA = axisA.map(value => value / lengthA), normalizedB = axisB.map(value => value / lengthB);
+      if (normalizedA.some((value, i) => Math.abs(value - normalizedB[i]) > 1e-8)) return null;
+      const av = resolveAngle(argsA[3]), bv = resolveAngle(argsB[3]);
+      if (av === null || bv === null) return null;
+      interpolated = [...normalizedA.map(String), `${mix(av, bv)}rad`];
+    } else if (name === 'skew' || name === 'skewx' || name === 'skewy') {
+      interpolated = [];
+      for (let i = 0; i < argsA.length; i++) {
+        const av = resolveAngle(argsA[i]), bv = resolveAngle(argsB[i]);
+        if (av === null || bv === null) return null;
+        interpolated.push(`${mix(av, bv)}rad`);
+      }
+    } else if (name === 'perspective') {
+      if (argsA.length !== 1) return null;
+      const av = resolveLength(argsA[0], 'z'), bv = resolveLength(argsB[0], 'z');
+      if (av === null || bv === null || av <= 0 || bv <= 0) return null;
+      interpolated = [`${mix(av, bv)}px`];
+    } else {
+      // Matrix functions use matrix decomposition; unknown/future functions
+      // must remain on the existing discrete or matrix fallback path.
+      return null;
+    }
+    const matrix = parseTransformMatrix4(`${name}(${interpolated.join(', ')})`,
+      referenceWidth, referenceHeight, resolveLengthUnit);
+    if (!matrix) return null;
+    const composed = matrix4Multiply(result, matrix);
+    for (let i = 0; i < 16; i++) result[i] = composed[i];
+  }
+  return result;
+}
+
 export function matrixMultiply(m1: Matrix2D, m2: Matrix2D): Matrix2D {
   return {
     a: m1.a * m2.a + m1.c * m2.b,
