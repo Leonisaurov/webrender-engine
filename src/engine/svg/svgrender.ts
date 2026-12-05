@@ -504,12 +504,53 @@ function svgDepth(el: Element, parentPerspective: Matrix4 | null): number {
   return Number.isFinite(z + w) && Math.abs(w) > 1e-10 ? z / w : 0;
 }
 
+interface SvgDepthItem {
+  element: Element;
+  projection: Matrix4;
+  order: number;
+}
+
+function collectSvgDepthItems(el: Element, projection: Matrix4, output: SvgDepthItem[], nextOrder: { value: number }): void {
+  if (isSvgGeometryHidden(el)) return;
+  const style = el._computedStyle;
+  const rawOpacity = getOwnSvgStyleAttr(el, 'opacity') ?? el.getAttribute('opacity') ?? style?.get('opacity') ?? '1';
+  const opacity = Number.parseFloat(rawOpacity);
+  const preservesDepth = el.tagName === 'g' && hasPreserved3DContext({
+    style,
+    opacity: Number.isFinite(opacity) ? opacity : 1,
+  });
+  if (preservesDepth) {
+    let childProjection = matrix4Multiply(projection, svgElementTransformMatrix(el));
+    const perspective = svgPerspectiveMatrix(el);
+    if (perspective) childProjection = matrix4Multiply(childProjection, perspective);
+    for (const child of el.childNodes) {
+      if (child.nodeType === ELEMENT_NODE) collectSvgDepthItems(child as Element, childProjection, output, nextOrder);
+    }
+    return;
+  }
+  output.push({ element: el, projection, order: nextOrder.value++ });
+}
+
 function applySvgMatrix2D(ctx: CanvasRenderingContext2D, matrix: Matrix4): boolean {
   if (Math.abs(matrix[3]) > 1e-10 || Math.abs(matrix[7]) > 1e-10 || Math.abs(matrix[15]) < 1e-10) return false;
   const inverseW = 1 / matrix[15];
   ctx.transform(matrix[0] * inverseW, matrix[1] * inverseW, matrix[4] * inverseW,
     matrix[5] * inverseW, matrix[12] * inverseW, matrix[13] * inverseW);
   return true;
+}
+
+function projectSvgRect(matrix: Matrix4, x: number, y: number, width: number, height: number): Array<[number, number]> | null {
+  const corners: Array<[number, number]> = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+  const projected: Array<[number, number]> = [];
+  for (const [px, py] of corners) {
+    const w = matrix[3] * px + matrix[7] * py + matrix[15];
+    if (!Number.isFinite(w) || w <= 1e-8) return null;
+    const sx = (matrix[0] * px + matrix[4] * py + matrix[12]) / w;
+    const sy = (matrix[1] * px + matrix[5] * py + matrix[13]) / w;
+    if (!Number.isFinite(sx + sy)) return null;
+    projected.push([sx, sy]);
+  }
+  return projected;
 }
 
 /** Apply CSS transforms to SVG graphics in SVG user coordinates. */
@@ -749,7 +790,12 @@ function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: M
   // SVG graphics children share the parent's 3D rendering context. CSS paints
   // farther planes first, then nearer planes; DOM order breaks equal-depth ties.
   if (preserve3D) {
-    children.sort((a, b) => svgDepth(a, childProjection) - svgDepth(b, childProjection));
+    const items: SvgDepthItem[] = [];
+    const nextOrder = { value: 0 };
+    for (const child of children) collectSvgDepthItems(child, childProjection ?? IDENTITY4, items, nextOrder);
+    items.sort((a, b) => svgDepth(a.element, a.projection) - svgDepth(b.element, b.projection) || a.order - b.order);
+    for (const item of items) renderShape(item.element, ctx, gradients, opacity, svgRoot, useStack, item.projection);
+    return;
   }
   for (const child of children) renderShape(child, ctx, gradients, opacity, svgRoot, useStack, childProjection);
 }
@@ -857,6 +903,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
   const childProjection = extends3DContext
     ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
     : null;
+  let projectedRect: Array<[number, number]> | null = null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
@@ -865,7 +912,13 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     // transform is composed into the matrix passed to descendant graphics.
   } else if (parentProjection) {
     const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
-    if (!applySvgMatrix2D(ctx, projected)) applySvgElementTransform(ctx, el);
+    if (!applySvgMatrix2D(ctx, projected)) {
+      if (tag === 'rect' && num(el.getAttribute('rx'), num(el.getAttribute('ry'))) <= 0) {
+        const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+        projectedRect = projectSvgRect(projected, x, y, num(el.getAttribute('width')), num(el.getAttribute('height')));
+      }
+      if (!projectedRect) applySvgElementTransform(ctx, el);
+    }
   } else applySvgElementTransform(ctx, el);
 
   const fill = getInheritedFill(el) ?? '#000';
@@ -904,9 +957,17 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
       const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
       const rx = num(el.getAttribute('rx'), num(el.getAttribute('ry'), 0));
-      bbox = { x, y, w, h };
       ctx.beginPath();
-      roundRectPath(ctx, x, y, w, h, rx);
+      if (projectedRect) {
+        const xs = projectedRect.map(point => point[0]), ys = projectedRect.map(point => point[1]);
+        bbox = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        ctx.moveTo(projectedRect[0][0], projectedRect[0][1]);
+        for (let i = 1; i < projectedRect.length; i++) ctx.lineTo(projectedRect[i][0], projectedRect[i][1]);
+        ctx.closePath();
+      } else {
+        bbox = { x, y, w, h };
+        roundRectPath(ctx, x, y, w, h, rx);
+      }
       break;
     }
     case 'circle': {
