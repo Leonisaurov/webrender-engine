@@ -335,10 +335,32 @@ export function hitTest(root: any, docX: number, docY: number, clientX: number, 
   return hitWalk(root, docX, docY, clientX, clientY, ctx);
 }
 
+/** Returns every hittable box in reverse paint order for CSSOM View. */
+export function hitTestAll(root: any, docX: number, docY: number, clientX: number, clientY: number,
+  rootScrollX: number, rootScrollY: number): HitResult[] {
+  const hits: HitResult[] = [];
+  const ctx: HitCtx = { rootScrollX, rootScrollY };
+  const modals: any[] = root?._rootModalBoxes ?? [];
+  if (modals.length) {
+    const top = modals[modals.length - 1];
+    hitWalk(top, docX, docY, clientX, clientY, ctx, false, [], null, top.positioned === 'fixed', false, null, hits);
+    if (!hits.length) hits.push({ element: top.element, docX, docY, clientX, clientY, box: top });
+    return hits;
+  }
+  const fixed: any[] = root?._rootAbsoluteBoxes ?? [];
+  for (let i = fixed.length - 1; i >= 0; i--) {
+    hitWalk(fixed[i], docX, docY, clientX, clientY, ctx, false, [], null, fixed[i].positioned === 'fixed', false, null, hits);
+  }
+  hitWalk(root, docX, docY, clientX, clientY, ctx, false, [], null, false, false, null, hits);
+  const seen = new Set<Element>();
+  return hits.filter(hit => !seen.has(hit.element) && !!seen.add(hit.element));
+}
+
 function hitWalk(
   box: any, docX: number, docY: number, clientX: number, clientY: number, ctx: HitCtx,
   fixedContext = false, ancestorTransforms: Matrix4[] = [], parentPerspective: Matrix4 | null = null,
   fixedToViewport = false, flattenAtParent = false, parentScroll: { x: number; y: number } | null = null,
+  collectAll?: HitResult[],
 ): HitResult | null {
   // elementos con visibility: hidden no reciben eventos (CSS §11: los hijos
   // con visibility visible SÍ, pero este motor no los separa aún)
@@ -473,16 +495,23 @@ function hitWalk(
       box,
     };
   };
+  const emit = (result: HitResult): HitResult | null => {
+    if (!collectAll) return result;
+    collectAll.push(result);
+    return null;
+  };
+  const visit = (child: any) => hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext,
+    childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child), collectAll);
 
   // 1) positivos por z (encima)
   for (const child of positives) {
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
+    const r = visit(child);
     if (r) return r;
   }
   // 2) atomics inline (se pintan encima del texto del contenedor)
   const atomics = preserve3D ? flow.filter(c => c.isAtomicInline) : flow.filter(c => c.isAtomicInline).reverse();
   for (const child of atomics) {
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
+    const r = visit(child);
     if (r) return r;
   }
   // 3) fragmentos de texto del propio box
@@ -491,23 +520,24 @@ function hitWalk(
     if (isFixed && !box._topLayerModal) { fx += ctx.rootScrollX; fyTop += ctx.rootScrollY; }
     const fyBottom = fyTop + box.style.fontSizePx * 1.4;
     if (px >= fx && px <= fx + frag.width && py >= fyTop && py <= fyBottom) {
-      return mkResult(frag.element);
+      const result = emit(mkResult(frag.element));
+      if (result) return result;
     }
   }
   // 4) resto del flujo en orden inverso
   const rest = preserve3D ? flow.filter(c => !c.isAtomicInline) : flow.filter(c => !c.isAtomicInline).reverse();
   for (const child of rest) {
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
+    const r = visit(child);
     if (r) return r;
   }
   // 5) negativos
   for (const child of negatives) {
-    const r = hitWalk(child, docX, docY, clientX, clientY, ctx, childFixedContext, childTransforms, childPerspective, childFixedToViewport(child), childFlattenAtParent, childScroll(child));
+    const r = visit(child);
     if (r) return r;
   }
   // 6) el propio box
   if (inSelf && box.element && box.element.nodeType === ELEMENT_NODE && !box.isAnonymous && box.style?.get('pointer-events') !== 'none') {
-    return mkResult(box.element);
+    return emit(mkResult(box.element));
   }
   return null;
 }

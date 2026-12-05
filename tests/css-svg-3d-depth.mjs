@@ -4,7 +4,7 @@ import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
-const width = 500, height = 420;
+const width = 500, height = 620;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
@@ -70,32 +70,67 @@ try {
     pathSvg.style.cssText = 'position:fixed;left:250px;top:220px;width:200px;height:160px';
     const pathGroup = engine.document.createElementNS(svg.namespaceURI, 'g');
     pathGroup.style.cssText = 'perspective:500px;perspective-origin:50% 50%;transform-style:preserve-3d';
+    const roundedRect = engine.document.createElementNS(svg.namespaceURI, 'rect');
+    roundedRect.setAttribute('x', '20'); roundedRect.setAttribute('y', '30');
+    roundedRect.setAttribute('width', '120'); roundedRect.setAttribute('height', '80');
+    roundedRect.setAttribute('rx', '18'); roundedRect.setAttribute('ry', '12');
+    roundedRect.setAttribute('fill', '#7cba00');
+    roundedRect.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(-20px) rotateY(-8deg)';
+    pathGroup.appendChild(roundedRect);
     const path = engine.document.createElementNS(svg.namespaceURI, 'path');
     path.setAttribute('d', 'M20 70 C20 30 60 30 80 50 A30 20 0 0 1 140 70 L140 110 L20 110 L20 30 Z');
     path.setAttribute('fill', '#6930c3');
     path.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)';
     pathGroup.appendChild(path); pathSvg.appendChild(pathGroup);
     engine.document.body.appendChild(pathSvg);
+    const crossingSvg = engine.document.createElementNS(svg.namespaceURI, 'svg');
+    crossingSvg.setAttribute('viewBox', '0 0 200 160');
+    crossingSvg.style.cssText = 'position:fixed;left:20px;top:420px;width:200px;height:160px';
+    const crossingGroup = engine.document.createElementNS(svg.namespaceURI, 'g');
+    crossingGroup.style.cssText = 'perspective:100px;perspective-origin:80px 70px;transform-style:preserve-3d';
+    const crossingRect = engine.document.createElementNS(svg.namespaceURI, 'rect');
+    crossingRect.setAttribute('x', '20'); crossingRect.setAttribute('y', '30');
+    crossingRect.setAttribute('width', '120'); crossingRect.setAttribute('height', '80');
+    crossingRect.setAttribute('fill', '#e83e8c');
+    crossingRect.style.cssText = 'transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)';
+    crossingGroup.appendChild(crossingRect); crossingSvg.appendChild(crossingGroup);
+    engine.document.body.appendChild(crossingSvg);
     const hitTarget = engine.document.createElement('div');
     hitTarget.id = 'api-hit';
     hitTarget.style.cssText = 'position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)';
     engine.document.body.appendChild(hitTarget);
+    for (const id of ['stack-bottom', 'stack-top']) {
+      const item = engine.document.createElement('div');
+      item.id = id;
+      item.style.cssText = 'position:fixed;left:455px;top:260px;width:30px;height:25px;background:transparent';
+      engine.document.body.appendChild(item);
+    }
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return {
       image: engine.canvas.toDataURL('image/png'),
       apiHit: engine.scriptRuntime.evalScript("document.elementFromPoint(460, 230)?.id === 'api-hit'"),
       outsideHit: engine.scriptRuntime.evalScript('document.elementFromPoint(-1, 230) === null'),
+      apiStack: engine.scriptRuntime.evalScript("document.elementsFromPoint(460, 270).slice(0, 2).map(el => el.id).join(',')"),
     };
   });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
   await reference.goto('about:blank');
-  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div style="position:fixed;left:250px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#6930c3;clip-path:path('M 0 40 C 0 0 40 0 60 20 A 30 20 0 0 1 120 40 L 120 80 L 0 80 L 0 0 Z');transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
+  const referenceMarkup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#fff}</style><div style="position:fixed;left:20px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:0;top:0;width:200px;height:160px;transform-style:preserve-3d;transform:translateZ(12px)"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#345bdb;transform-origin:50% 50%;transform:translateZ(60px) rotateY(18deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f7b731;transform:translateZ(-60px)"></div></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e52b50;transform:translateZ(20px)"></div></div><div style="position:fixed;left:250px;top:20px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:50%;background:#17a673;transform-origin:50% 50%;transform:translateZ(35px) rotateX(20deg)"></div></div><div style="position:fixed;left:20px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#f08c00;clip-path:polygon(0 0,100% 50%,8.333333% 100%);transform-origin:50% 50%;transform:translateZ(45px) rotateY(-15deg)"></div></div><div style="position:fixed;left:250px;top:220px;width:200px;height:160px;perspective:500px;perspective-origin:80px 70px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;border-radius:18px / 12px;background:#7cba00;transform-origin:50% 50%;transform:translateZ(-20px) rotateY(-8deg)"></div><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#6930c3;clip-path:path('M 0 40 C 0 0 40 0 60 20 A 30 20 0 0 1 120 40 L 120 80 L 0 80 L 0 0 Z');transform-origin:50% 50%;transform:translateZ(35px) rotateY(12deg)"></div></div><div style="position:fixed;left:20px;top:420px;width:200px;height:160px;perspective:100px;perspective-origin:100px 100px;transform-style:preserve-3d"><div style="position:absolute;left:20px;top:30px;width:120px;height:80px;background:#e83e8c;transform-origin:50% 50%;transform:translateZ(80px) rotateY(70deg)"></div></div><div id="api-hit" style="position:fixed;left:450px;top:220px;width:30px;height:25px;background:transparent;transform:rotate(12deg)"></div>`;
   await reference.evaluate(markup => {
     document.open();
     document.write(markup);
     document.close();
   }, referenceMarkup);
+  await reference.evaluate(() => {
+    for (const id of ['stack-bottom', 'stack-top']) {
+      const item = document.createElement('div');
+      item.id = id;
+      item.style.cssText = 'position:fixed;left:455px;top:260px;width:30px;height:25px;background:transparent';
+      document.body.appendChild(item);
+    }
+  });
   const referenceHit = await reference.evaluate(() => document.elementFromPoint(460, 230)?.id ?? null);
+  const referenceStack = await reference.evaluate(() => document.elementsFromPoint(460, 270).map(el => el.id).filter(Boolean).slice(0, 2).join(','));
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const scale = nativeImage.width / width;
@@ -111,21 +146,49 @@ try {
     }
     return { left: left / scale, top: top / scale, width: (right - left) / scale, height: (bottom - top) / scale, count };
   };
+  const roundedGreenCount = image => {
+    let count = 0;
+    for (let y = Math.round(220 * scale); y < Math.round(380 * scale); y++) {
+      for (let x = Math.round(250 * scale); x < Math.round(450 * scale); x++) {
+        const offset = (y * image.width + x) * 4;
+        const red = image.data[offset], green = image.data[offset + 1], blue = image.data[offset + 2];
+        if (green - red > 12 && green - blue > 35) count++;
+      }
+    }
+    return count;
+  };
+  const crossingPinkCount = image => {
+    let count = 0;
+    for (let y = Math.round(420 * scale); y < Math.round(580 * scale); y++) {
+      for (let x = Math.round(20 * scale); x < Math.round(220 * scale); x++) {
+        const offset = (y * image.width + x) * 4;
+        if (image.data[offset] > 130 && image.data[offset + 2] > 55 && image.data[offset + 1] < 130) count++;
+      }
+    }
+    return count;
+  };
   const center = { engine: pixel(engineImage, 100, 100), chromium: pixel(nativeImage, 100, 100) };
   const ellipseCenter = { engine: pixel(engineImage, 330, 90), chromium: pixel(nativeImage, 330, 90) };
   const polygonCenter = { engine: pixel(engineImage, 83, 290), chromium: pixel(nativeImage, 83, 290) };
   const pathCenter = { engine: pixel(engineImage, 330, 290), chromium: pixel(nativeImage, 330, 290) };
+  const roundedArea = { engine: roundedGreenCount(engineImage), chromium: roundedGreenCount(nativeImage) };
+  const cameraCrossingArea = { engine: crossingPinkCount(engineImage), chromium: crossingPinkCount(nativeImage) };
   const bounds = { engine: scan(engineImage), chromium: scan(nativeImage) };
   const diffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
   const diffPercent = +(100 * diffCount / (nativeImage.width * nativeImage.height)).toFixed(3);
   const boundsMatch = ['left', 'top', 'width', 'height'].every(key => Math.abs(bounds.engine[key] - bounds.chromium[key]) <= 3);
-  const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 2 &&
+  const roundedAreaRatio = Math.min(roundedArea.engine, roundedArea.chromium) / Math.max(1, roundedArea.engine, roundedArea.chromium);
+  const cameraCrossingRatio = Math.min(cameraCrossingArea.engine, cameraCrossingArea.chromium) / Math.max(1, cameraCrossingArea.engine, cameraCrossingArea.chromium);
+  const pass = isBlue(center.engine) && isBlue(center.chromium) && boundsMatch && diffPercent < 0.3 &&
     ellipseCenter.engine[1] > ellipseCenter.engine[0] && ellipseCenter.chromium[1] > ellipseCenter.chromium[0] &&
     polygonCenter.engine[0] > 150 && polygonCenter.chromium[0] > 150 &&
     pathCenter.engine[0] > 80 && pathCenter.chromium[0] > 80 &&
-    result.apiHit === true && referenceHit === 'api-hit' && result.outsideHit === true;
+    roundedArea.engine > 100 && roundedArea.chromium > 100 && roundedAreaRatio > 0.9 &&
+    cameraCrossingArea.engine > 100 && cameraCrossingArea.chromium > 100 && cameraCrossingRatio > 0.95 &&
+    result.apiHit === true && referenceHit === 'api-hit' && result.outsideHit === true &&
+    result.apiStack === 'stack-top,stack-bottom' && referenceStack === 'stack-top,stack-bottom';
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG nested preserve-3d rendering and CSSOM View point hit-testing`);
-  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, diffPercent }));
+  console.log(JSON.stringify({ dpr: deviceScaleFactor, center, ellipseCenter, polygonCenter, pathCenter, roundedArea, roundedAreaRatio, cameraCrossingArea, cameraCrossingRatio, bounds, apiHit: result.apiHit, referenceHit, outsideHit: result.outsideHit, apiStack: result.apiStack, referenceStack, diffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

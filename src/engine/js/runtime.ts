@@ -449,6 +449,11 @@ export class ScriptRuntime {
         const found = node.elementFromPoint(x, y);
         return found ? this.wrapNode(found) : ctx.null;
       });
+      method('elementsFromPoint', (...args) => {
+        const x = args[0] ? ctx.getNumber(args[0]) : NaN;
+        const y = args[1] ? ctx.getNumber(args[1]) : NaN;
+        return this.wrapNodeList(node.elementsFromPoint(x, y));
+      });
       method('querySelector', (...args) => {
         const found = node.querySelector(ctx.getString(args[0]));
         return found ? this.wrapNode(found) : ctx.null;

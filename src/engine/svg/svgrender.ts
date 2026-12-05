@@ -551,6 +551,59 @@ function projectSvgPoints(matrix: Matrix4, points: Array<[number, number]>): Arr
   return projected;
 }
 
+// CSS clips projected content at the perspective camera plane. Keep a small
+// positive homogeneous w so paths close to the horizon remain finite; the
+// rest of the clipped polygon lies far outside any practical viewport.
+const SVG_CAMERA_NEAR_W = 0.005;
+
+function projectSvgClosedPolygon(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> {
+  const homogeneous = points.map(([x, y]) => ({
+    x, y, w: matrix[3] * x + matrix[7] * y + matrix[15],
+  }));
+  if (homogeneous.some(point => !Number.isFinite(point.w))) return [];
+  const clipped: typeof homogeneous = [];
+  for (let i = 0; i < homogeneous.length; i++) {
+    const start = homogeneous[i], end = homogeneous[(i + 1) % homogeneous.length];
+    const startInside = start.w >= SVG_CAMERA_NEAR_W, endInside = end.w >= SVG_CAMERA_NEAR_W;
+    if (startInside) clipped.push(start);
+    if (startInside !== endInside) {
+      const t = (SVG_CAMERA_NEAR_W - start.w) / (end.w - start.w);
+      clipped.push({
+        x: start.x + (end.x - start.x) * t,
+        y: start.y + (end.y - start.y) * t,
+        w: SVG_CAMERA_NEAR_W,
+      });
+    }
+  }
+  const projected: Array<[number, number]> = [];
+  for (const point of clipped) {
+    const x = (matrix[0] * point.x + matrix[4] * point.y + matrix[12]) / point.w;
+    const y = (matrix[1] * point.x + matrix[5] * point.y + matrix[13]) / point.w;
+    if (!Number.isFinite(x + y)) return [];
+    projected.push([x, y]);
+  }
+  return projected;
+}
+
+function projectSvgSegmentClipped(matrix: Matrix4, a: [number, number], b: [number, number]): Array<[number, number]> {
+  let [ax, ay] = a, [bx, by] = b;
+  let aw = matrix[3] * ax + matrix[7] * ay + matrix[15];
+  let bw = matrix[3] * bx + matrix[7] * by + matrix[15];
+  if (!Number.isFinite(aw + bw) || aw < SVG_CAMERA_NEAR_W && bw < SVG_CAMERA_NEAR_W) return [];
+  if (aw < SVG_CAMERA_NEAR_W || bw < SVG_CAMERA_NEAR_W) {
+    const t = (SVG_CAMERA_NEAR_W - aw) / (bw - aw);
+    const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+    if (aw < SVG_CAMERA_NEAR_W) { ax = x; ay = y; aw = SVG_CAMERA_NEAR_W; }
+    else { bx = x; by = y; bw = SVG_CAMERA_NEAR_W; }
+  }
+  const project = (x: number, y: number, w: number): [number, number] => [
+    (matrix[0] * x + matrix[4] * y + matrix[12]) / w,
+    (matrix[1] * x + matrix[5] * y + matrix[13]) / w,
+  ];
+  const projected = [project(ax, ay, aw), project(bx, by, bw)];
+  return projected.every(point => Number.isFinite(point[0] + point[1])) ? projected : [];
+}
+
 function projectSvgPoint(matrix: Matrix4, x: number, y: number): [number, number] | null {
   const w = matrix[3] * x + matrix[7] * y + matrix[15];
   if (!Number.isFinite(w) || w <= 1e-8) return null;
@@ -579,10 +632,33 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry
   let points: Array<[number, number]>;
   let close = false;
   if (tag === 'rect') {
-    if (num(el.getAttribute('rx'), num(el.getAttribute('ry'))) > 0) return null;
     const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
     const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
-    points = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+    const rawRx = el.getAttribute('rx'), rawRy = el.getAttribute('ry');
+    const rx = Math.max(0, Math.min(width / 2, num(rawRx, num(rawRy))));
+    const ry = Math.max(0, Math.min(height / 2, num(rawRy, num(rawRx))));
+    if (rx <= 0 || ry <= 0) {
+      points = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+    } else {
+      const quarterSegments = Math.max(4, Math.ceil(svgCurveSegments(matrix, x + width / 2, y + height / 2, Math.max(rx, ry)) / 4));
+      points = [[x + rx, y], [x + width - rx, y]];
+      const corners: Array<{ cx: number; cy: number; start: number }> = [
+        { cx: x + width - rx, cy: y + ry, start: -Math.PI / 2 },
+        { cx: x + width - rx, cy: y + height - ry, start: 0 },
+        { cx: x + rx, cy: y + height - ry, start: Math.PI / 2 },
+        { cx: x + rx, cy: y + ry, start: Math.PI },
+      ];
+      for (let corner = 0; corner < corners.length; corner++) {
+        const { cx, cy, start } = corners[corner];
+        for (let i = 1; i <= quarterSegments; i++) {
+          const angle = start + Math.PI / 2 * i / quarterSegments;
+          points.push([cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry]);
+        }
+        if (corner === 0) points.push([x + width, y + height - ry]);
+        else if (corner === 1) points.push([x + rx, y + height]);
+        else if (corner === 2) points.push([x, y + ry]);
+      }
+    }
     close = true;
   } else if (tag === 'circle' || tag === 'ellipse') {
     const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
@@ -605,7 +681,11 @@ function projectSvgPrimitive(el: Element, matrix: Matrix4): SvgProjectedGeometry
     for (let i = 0; i < values.length; i += 2) points.push([values[i], values[i + 1]]);
     close = tag === 'polygon';
   } else return null;
-  const projected = projectSvgPoints(matrix, points);
+  const projected = close
+    ? projectSvgClosedPolygon(matrix, points)
+    : tag === 'line'
+      ? projectSvgSegmentClipped(matrix, points[0], points[1])
+      : projectSvgPoints(matrix, points);
   return projected ? { points: projected, close } : null;
 }
 
@@ -1070,6 +1150,11 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
     }
   } else applySvgElementTransform(ctx, el);
+
+  if (projectedGeometry && projectedGeometry.points.length < (projectedGeometry.close ? 3 : 2)) {
+    ctx.restore();
+    return;
+  }
 
   const fill = getInheritedFill(el) ?? '#000';
   const stroke = getInheritedStroke(el);
