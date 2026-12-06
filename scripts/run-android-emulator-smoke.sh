@@ -8,7 +8,14 @@ python3 -m http.server 4174 --bind 0.0.0.0 \
   --directory android/browser/assets/fixtures \
   > "$output_dir/local-fixture-server.log" 2>&1 &
 fixture_server_pid=$!
-trap 'kill "$fixture_server_pid" 2>/dev/null || true' EXIT
+cleanup() {
+  status=$?
+  trap - EXIT
+  timeout 30s adb logcat -d -t 5000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
+  kill "$fixture_server_pid" 2>/dev/null || true
+  exit "$status"
+}
+trap cleanup EXIT
 for attempt in $(seq 1 40); do
   if curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null; then break; fi
   sleep 1

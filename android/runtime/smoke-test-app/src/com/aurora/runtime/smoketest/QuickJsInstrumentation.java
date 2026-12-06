@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -154,7 +155,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
     }
 
     private static void phase(String value) {
-        System.out.println("AURORA_PHASE " + value);
+        String message = "AURORA_PHASE " + value;
+        Log.i("AuroraInstrumentation", message);
+        System.out.println(message);
         System.out.flush();
     }
 
