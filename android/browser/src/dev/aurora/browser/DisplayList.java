@@ -390,6 +390,7 @@ public final class DisplayList {
         }
 
         String lower = value.toLowerCase(Locale.ROOT);
+        if ("transparent".equals(lower)) return Color.TRANSPARENT;
         if (lower.startsWith("rgb(") || lower.startsWith("rgba(")) return parseRgbColor(value);
         try {
             return Color.parseColor(value);
