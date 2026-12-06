@@ -3940,25 +3940,32 @@ export function renderShape(
   if (extends3DContext) {
     // Keep nested preserve-3d groups in the shared projection; their local
     // transform is composed into the matrix passed to descendant graphics.
-  } else if (parentProjection) {
-    const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
-    if (!applySvgMatrix2D(ctx, projected)) {
-      projectedElementMatrix = projected;
-      if (tag === 'path') projectedPathMatrix = projected;
-      else {
-        const strokeWidth = getInheritedStrokeWidth(el);
-        const stroke = getInheritedStroke(el);
-        const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
-        const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
-        const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
-        const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
-        const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
-        projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
-          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
+  } else {
+    const ownTransform = svgElementTransformMatrix(el);
+    const projected = parentProjection ? matrix4Multiply(parentProjection, ownTransform) : ownTransform;
+    const projectiveInPlane = Math.abs(projected[3]) > 1e-10 || Math.abs(projected[7]) > 1e-10 ||
+      Math.abs(projected[15] - 1) > 1e-10;
+    if (parentProjection || projectiveInPlane) {
+      if (!applySvgMatrix2D(ctx, projected)) {
+        projectedElementMatrix = projected;
+        if (tag === 'path') projectedPathMatrix = projected;
+        else {
+          const strokeWidth = getInheritedStrokeWidth(el);
+          const stroke = getInheritedStroke(el);
+          const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
+          const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+          const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+          const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+          const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
+          projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
+            stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
+        }
+        if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
       }
-      if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
+    } else {
+      applySvgElementTransform(ctx, el);
     }
-  } else applySvgElementTransform(ctx, el);
+  }
 
   if (projectedGeometry && projectedGeometry.points.length < (projectedGeometry.close ? 3 : 2)) {
     ctx.restore();
