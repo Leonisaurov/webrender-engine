@@ -361,7 +361,13 @@ try {
         ['/csp-default.lua', `document:getElementById("csp-default-marker"):setAttribute("data-external-lua", "ran")`],
         ['/csp-header.js', `document.getElementById('csp-header-marker').setAttribute('data-external-js', 'ran')`],
         ['/csp-header.lua', `document:getElementById("csp-header-marker"):setAttribute("data-external-lua", "ran")`],
-        ['/csp-header-ambiguous.js', `document.getElementById('csp-header-marker').setAttribute('data-ambiguous', 'ran')`],
+        ['/csp-header-combined.js', `document.getElementById('csp-header-marker').setAttribute('data-combined', 'ran')`],
+        ['/csp-header-combined-allowed.js', `document.getElementById('csp-header-marker').setAttribute('data-combined-allowed', 'ran')`],
+        ['/csp-header-empty-policy.js', `document.getElementById('csp-header-marker').setAttribute('data-empty-policy', 'ran')`],
+        ['/csp-header-empty.js', `document.getElementById('csp-header-marker').setAttribute('data-empty-header', 'ran')`],
+        ['/csp-header-count.js', `document.getElementById('csp-header-marker').setAttribute('data-too-many', 'ran')`],
+        ['/csp-header-policy-size.js', `document.getElementById('csp-header-marker').setAttribute('data-policy-size', 'ran')`],
+        ['/csp-header-total-size.js', `document.getElementById('csp-header-marker').setAttribute('data-total-size', 'ran')`],
         ['/csp-strict.js', `document.getElementById('csp-extra-marker').setAttribute('data-strict', 'ran')`],
         ['/csp-nonce.js', `document.getElementById('csp-extra-marker').setAttribute('data-nonce', 'ran')`],
         ['/csp-elem.js', `document.getElementById('csp-extra-marker').setAttribute('data-elem', 'ran')`],
@@ -392,12 +398,64 @@ try {
               <script src="/csp-header.js"></script><script type="text/lua" src="/csp-header.lua"></script>`,
           };
         }
-        if (requestUrl.pathname === '/csp-header-ambiguous-page') {
+        if (requestUrl.pathname === '/csp-header-combined-page') {
           return {
             ok: true,
             url: requestUrl.href,
             headers: { get: name => name.toLowerCase() === 'content-security-policy' ? "script-src 'self', script-src 'none'" : null },
-            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-ambiguous.js"></script>',
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-combined.js"></script>',
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-combined-allowed-page') {
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? "default-src 'self', script-src 'self'" : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-combined-allowed.js"></script>',
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-empty-policy-page') {
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? "script-src 'self', , script-src 'self'" : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-empty-policy.js"></script>',
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-empty-page') {
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? '' : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-empty.js"></script>',
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-count-page') {
+          const header = Array(65).fill("default-src 'self'").join(', ');
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? header : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-count.js"></script>',
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-policy-size-page') {
+          const oversizedPolicy = "default-src 'self'" + " 'self'".repeat(2339);
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? oversizedPolicy : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-policy-size.js"></script>',
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-total-size-page') {
+          const maxPolicy = "default-src 'self'" + " 'self'".repeat(2338);
+          const oversizedHeader = Array(64).fill(maxPolicy).join(', ');
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? oversizedHeader : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-total-size.js"></script>',
           };
         }
         if (cspResourceSources.has(requestUrl.pathname)) {
@@ -605,10 +663,34 @@ try {
       const cspHeaderExternalAllowed = engine.document.getElementById('csp-header-marker')?.getAttribute('data-external-js') === 'ran'
         && engine.document.getElementById('csp-header-marker')?.getAttribute('data-external-lua') === 'ran';
       const cspHeaderFetchCount = cspFetches.length - fetchCountBeforeHeader;
-      const fetchCountBeforeAmbiguousHeader = cspFetches.length;
-      await engine.loadUrl('https://aurora.test/csp-header-ambiguous-page');
-      const cspAmbiguousHeaderBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-ambiguous') === null;
-      const cspAmbiguousHeaderFetchCount = cspFetches.length - fetchCountBeforeAmbiguousHeader;
+      const fetchCountBeforeCombinedHeader = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-combined-page');
+      const cspCombinedHeaderIntersectionBlocks = engine.document.getElementById('csp-header-marker')?.getAttribute('data-combined') === null;
+      const cspCombinedHeaderIntersectionFetchCount = cspFetches.length - fetchCountBeforeCombinedHeader;
+      const fetchCountBeforeCombinedHeaderAllowed = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-combined-allowed-page');
+      const cspCombinedHeaderAllowed = engine.document.getElementById('csp-header-marker')?.getAttribute('data-combined-allowed') === 'ran';
+      const cspCombinedHeaderAllowedFetchCount = cspFetches.length - fetchCountBeforeCombinedHeaderAllowed;
+      const fetchCountBeforeEmptyPolicyHeader = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-empty-policy-page');
+      const cspEmptyPolicyHeaderBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-empty-policy') === null;
+      const cspEmptyPolicyHeaderFetchCount = cspFetches.length - fetchCountBeforeEmptyPolicyHeader;
+      const fetchCountBeforeEmptyHeader = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-empty-page');
+      const cspEmptyHeaderBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-empty-header') === null;
+      const cspEmptyHeaderFetchCount = cspFetches.length - fetchCountBeforeEmptyHeader;
+      const fetchCountBeforeTooManyPolicies = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-count-page');
+      const cspTooManyPoliciesBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-too-many') === null;
+      const cspTooManyPoliciesFetchCount = cspFetches.length - fetchCountBeforeTooManyPolicies;
+      const fetchCountBeforeOversizedPolicy = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-policy-size-page');
+      const cspOversizedPolicyBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-policy-size') === null;
+      const cspOversizedPolicyFetchCount = cspFetches.length - fetchCountBeforeOversizedPolicy;
+      const fetchCountBeforeOversizedHeader = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-total-size-page');
+      const cspOversizedHeaderBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-total-size') === null;
+      const cspOversizedHeaderFetchCount = cspFetches.length - fetchCountBeforeOversizedHeader;
       return {
         afterDcl,
         dclSnapshot,
@@ -680,8 +762,20 @@ try {
         cspHeaderInlineBlocked,
         cspHeaderExternalAllowed,
         cspHeaderFetchCount,
-        cspAmbiguousHeaderBlocked,
-        cspAmbiguousHeaderFetchCount,
+        cspCombinedHeaderIntersectionBlocks,
+        cspCombinedHeaderIntersectionFetchCount,
+        cspCombinedHeaderAllowed,
+        cspCombinedHeaderAllowedFetchCount,
+        cspEmptyPolicyHeaderBlocked,
+        cspEmptyPolicyHeaderFetchCount,
+        cspEmptyHeaderBlocked,
+        cspEmptyHeaderFetchCount,
+        cspTooManyPoliciesBlocked,
+        cspTooManyPoliciesFetchCount,
+        cspOversizedPolicyBlocked,
+        cspOversizedPolicyFetchCount,
+        cspOversizedHeaderBlocked,
+        cspOversizedHeaderFetchCount,
       };
     } finally {
       window.fetch = nativeFetch;
@@ -757,8 +851,20 @@ try {
   assert.equal(report.cspHeaderInlineBlocked, true, 'a response CSP header blocks inline JavaScript and Lua');
   assert.equal(report.cspHeaderExternalAllowed, true, 'a response CSP header permits matching same-origin external JavaScript and Lua');
   assert.equal(report.cspHeaderFetchCount, 2, 'only the two external scripts allowed by the response header are fetched');
-  assert.equal(report.cspAmbiguousHeaderBlocked, true, 'a comma-combined CSP header fails closed when policy parsing is ambiguous');
-  assert.equal(report.cspAmbiguousHeaderFetchCount, 0, 'scripts are not fetched under an ambiguous multi-policy header');
+  assert.equal(report.cspCombinedHeaderIntersectionBlocks, true, 'all serialized CSP policies must allow a resource');
+  assert.equal(report.cspCombinedHeaderIntersectionFetchCount, 0, 'a restrictive second policy blocks before fetch');
+  assert.equal(report.cspCombinedHeaderAllowed, true, 'several compatible policies permit a matching resource');
+  assert.equal(report.cspCombinedHeaderAllowedFetchCount, 1, 'a valid combined header fetches the resource once');
+  assert.equal(report.cspEmptyPolicyHeaderBlocked, true, 'an empty policy in a combined header fails closed');
+  assert.equal(report.cspEmptyPolicyHeaderFetchCount, 0, 'malformed combined headers block before fetch');
+  assert.equal(report.cspEmptyHeaderBlocked, true, 'an explicitly empty CSP header fails closed');
+  assert.equal(report.cspEmptyHeaderFetchCount, 0, 'an empty CSP header blocks before fetch');
+  assert.equal(report.cspTooManyPoliciesBlocked, true, 'a header above the policy count quota fails closed');
+  assert.equal(report.cspTooManyPoliciesFetchCount, 0, 'an oversized policy list blocks before fetch');
+  assert.equal(report.cspOversizedPolicyBlocked, true, 'an individual policy above 16 KiB fails closed');
+  assert.equal(report.cspOversizedPolicyFetchCount, 0, 'an oversized individual policy blocks before fetch');
+  assert.equal(report.cspOversizedHeaderBlocked, true, 'a serialized header above 1 MiB fails closed');
+  assert.equal(report.cspOversizedHeaderFetchCount, 0, 'an oversized serialized header blocks before fetch');
   console.log('HTML scheduling and document-load races passed');
 } finally {
   await browser.close();

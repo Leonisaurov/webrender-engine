@@ -4,6 +4,8 @@ type Policy = Map<string, string[]>;
 export type CspDestination = 'script' | 'style' | 'style-attr' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
 export type CspPolicyChecker = (destination: CspDestination, resourceUrl: string | null) => boolean;
 const MAX_META_POLICIES = 64;
+const MAX_HEADER_POLICIES = 64;
+const MAX_HEADER_CONTENT_LENGTH = 1024 * 1024;
 const MAX_POLICY_CONTENT_LENGTH = 16 * 1024;
 const DIRECTIVE_FALLBACKS: Record<CspDestination, string[]> = {
   script: ['script-src-elem', 'script-src', 'default-src'],
@@ -103,13 +105,33 @@ export function createCspPolicyChecker(
   catch { return () => false; }
   const policies: Policy[] = [];
   const observedContents = new WeakMap<object, Set<string>>();
+  let policyCount = 0;
   let metaPolicyCount = 0;
   // Response Headers.get() combines repeated CSP fields into a comma-list.
-  // This parser supports one serialized policy; reject ambiguous lists rather
-  // than accidentally treating multiple policies as a broader single one.
-  let policyLimitExceeded = !!headerPolicy
-    && (exceedsUtf8ByteLimit(headerPolicy, MAX_POLICY_CONTENT_LENGTH) || headerPolicy.includes(','));
-  if (headerPolicy && !policyLimitExceeded) policies.push(parsePolicy(headerPolicy));
+  // Each serialized policy remains an independent restriction; every policy
+  // must allow a destination for that resource to pass.
+  let policyLimitExceeded = false;
+  if (headerPolicy !== null) {
+    if (!headerPolicy.trim() || exceedsUtf8ByteLimit(headerPolicy, MAX_HEADER_CONTENT_LENGTH)) {
+      policyLimitExceeded = true;
+    } else {
+      const headerPolicies = headerPolicy.split(',');
+      if (headerPolicies.length > MAX_HEADER_POLICIES) {
+        policyLimitExceeded = true;
+      } else {
+        for (const rawPolicy of headerPolicies) {
+          const content = rawPolicy.trim();
+          if (!content || exceedsUtf8ByteLimit(content, MAX_POLICY_CONTENT_LENGTH)
+            || policyCount >= MAX_HEADER_POLICIES) {
+            policyLimitExceeded = true;
+            break;
+          }
+          policies.push(parsePolicy(content));
+          policyCount++;
+        }
+      }
+    }
+  }
   const refreshPolicies = () => {
     for (const meta of document.getElementsByTagName('meta')) {
       if ((meta.getAttribute('http-equiv') ?? '').trim().toLowerCase() !== 'content-security-policy') continue;
@@ -124,12 +146,13 @@ export function createCspPolicyChecker(
         observedContents.set(meta, contents);
       }
       if (contents.has(content)) continue;
-      if (metaPolicyCount >= MAX_META_POLICIES) {
+      if (metaPolicyCount >= MAX_META_POLICIES || policyCount >= MAX_META_POLICIES + MAX_HEADER_POLICIES) {
         policyLimitExceeded = true;
         return;
       }
       contents.add(content);
       metaPolicyCount++;
+      policyCount++;
       policies.push(parsePolicy(content));
     }
   };
