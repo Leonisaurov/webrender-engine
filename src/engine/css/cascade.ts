@@ -100,7 +100,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'font-style': 'normal', 'font-stretch': 'normal', 'font-kerning': 'auto',
   'font-variant-caps': 'normal', 'font-variant-numeric': 'normal', 'text-rendering': 'auto',
   'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal', 'word-wrap': 'normal',
-  'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
+  'text-align': 'start', 'text-justify': 'auto', 'text-transform': 'none', 'text-decoration-line': 'none',
   'text-wrap-mode': 'wrap', 'text-wrap-style': 'auto',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
@@ -171,12 +171,12 @@ const INHERITED = new Set([
   'paint-order', 'marker-start', 'marker-mid', 'marker-end',
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
-  'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
+  'letter-spacing', 'word-spacing', 'text-align', 'text-align-last', 'text-justify', 'text-transform', 'text-indent',
   'white-space', 'white-space-collapse', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break', 'quotes',
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells', 'caption-side',
-  'user-select', 'text-align-last', 'accent-color',
+  'user-select', 'accent-color',
   'writing-mode', 'text-orientation',
   'image-rendering',
 ]);
@@ -1134,6 +1134,7 @@ export class ComputedStyle {
   get whiteSpace(): string { return this.get('white-space'); }
   get textTransform(): string { return this.get('text-transform'); }
   get textAlign(): string { return this.get('text-align'); }
+  get textJustify(): string { return this.get('text-justify'); }
   get textDecorationLine(): string { return this.get('text-decoration-line'); }
 
   get overflowX(): string { return this.get('overflow-x'); }

@@ -2206,6 +2206,7 @@ export class LayoutEngine {
       maxWidth: geom.width,
       lineRegion,
       textAlign: align,
+      textJustify: cs.get('text-justify'),
       direction: cs.get('direction'),
       textAlignLast: cs.get('text-align-last'),
       lineHeightPx,
@@ -2419,8 +2420,11 @@ export class LayoutEngine {
           const itemElement = item.element ?? box.element;
           const paintStyle = (item.paintStyle ?? itemElement._computedStyle) as ComputedStyle;
           const fragment: InlineFragment = {
-            kind: 'text', text, x, y, width: item.word.width, font: font.family,
-            letterSpacing: font.letterSpacing, style: paintStyle,
+            kind: 'text', text, x, y, width: item.width ?? item.word.width, font: font.family,
+            letterSpacing: item.justifyLetterSpacing === undefined
+              ? font.letterSpacing
+              : (font.letterSpacing ?? 0) + item.justifyLetterSpacing,
+            style: paintStyle,
             color: { r: 0, g: 0, b: 0, a: 1 }, decoration: item.decoration ?? 'none',
             decorationSources: item.decorationSources, element: itemElement,
             textNode: item.textNode, sourceMap: item.sourceMap, sourceMapEnd: item.sourceMapEnd,
