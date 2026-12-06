@@ -135,6 +135,224 @@ try {
       });
       await new Promise(resolve => setTimeout(resolve, 40));
       const staleDynamicDidNotRun = engine.document.getElementById('after-dynamic-nav')?.getAttribute('data-stale') === null;
+
+      let activeExternalScripts = 0;
+      let maxActiveExternalScripts = 0;
+      let allScriptCredentialsOmitted = true;
+      let allScriptRedirectsRejected = true;
+      const boundedStaticTags = [];
+      const boundedSources = new Map();
+      for (let index = 0; index < 10; index++) {
+        boundedStaticTags.push(`<script async src="/bounded-static-async-${index}.js"></script>`);
+        boundedStaticTags.push(`<script type="text/lua" defer src="/bounded-static-defer-${index}.lua"></script>`);
+        boundedSources.set(`/bounded-static-async-${index}.js`, `document.getElementById('bounded').setAttribute('data-static-a${index}', 'ran')`);
+        boundedSources.set(`/bounded-static-defer-${index}.lua`, `document:getElementById("bounded"):setAttribute("data-static-d${index}", "ran")`);
+      }
+      window.fetch = async (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        const source = boundedSources.get(requestUrl.pathname);
+        if (source === undefined) return nativeFetch(input, init);
+        allScriptRedirectsRejected &&= init.redirect === 'error';
+        allScriptCredentialsOmitted &&= init.credentials === 'omit';
+        activeExternalScripts++;
+        maxActiveExternalScripts = Math.max(maxActiveExternalScripts, activeExternalScripts);
+        try {
+          await new Promise(resolve => setTimeout(resolve, 15));
+          return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => source };
+        } finally {
+          activeExternalScripts--;
+        }
+      };
+      await engine.loadDocument(`<!doctype html><p id="bounded"></p>${boundedStaticTags.join('')}`, 'https://aurora.test/bounded-static-page');
+      for (let attempt = 0; attempt < 100 && engine.document.readyState !== 'complete'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const boundedStaticScriptsRan = [...Array(10)].every((_, index) =>
+        engine.document.getElementById('bounded')?.getAttribute(`data-static-a${index}`) === 'ran'
+        && engine.document.getElementById('bounded')?.getAttribute(`data-static-d${index}`) === 'ran');
+      const maxStaticExternalConcurrency = maxActiveExternalScripts;
+
+      maxActiveExternalScripts = 0;
+      const boundedDynamicSources = new Map();
+      for (let index = 0; index < 12; index++) {
+        boundedDynamicSources.set(`/bounded-dynamic-${index}.js`, `document.getElementById('bounded-dynamic').setAttribute('data-dynamic-${index}', 'ran')`);
+      }
+      window.fetch = async (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        const source = boundedDynamicSources.get(requestUrl.pathname);
+        if (source === undefined) return nativeFetch(input, init);
+        allScriptRedirectsRejected &&= init.redirect === 'error';
+        allScriptCredentialsOmitted &&= init.credentials === 'omit';
+        activeExternalScripts++;
+        maxActiveExternalScripts = Math.max(maxActiveExternalScripts, activeExternalScripts);
+        try {
+          await new Promise(resolve => setTimeout(resolve, 15));
+          return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => source };
+        } finally {
+          activeExternalScripts--;
+        }
+      };
+      await engine.loadDocument('<!doctype html><p id="bounded-dynamic"></p>', 'https://aurora.test/bounded-dynamic-page');
+      for (let index = 0; index < 12; index++) {
+        const script = engine.document.createElement('script');
+        script.setAttribute('src', `/bounded-dynamic-${index}.js`);
+        engine.document.body.appendChild(script);
+      }
+      for (let attempt = 0; attempt < 100 && ![...Array(12)].every((_, index) =>
+        engine.document.getElementById('bounded-dynamic')?.getAttribute(`data-dynamic-${index}`) === 'ran'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const boundedDynamicScriptsRan = [...Array(12)].every((_, index) =>
+        engine.document.getElementById('bounded-dynamic')?.getAttribute(`data-dynamic-${index}`) === 'ran');
+      const maxDynamicExternalConcurrency = maxActiveExternalScripts;
+
+      const oversizedUtf8 = 'é'.repeat(524_289);
+      const oversizedJs = `//${oversizedUtf8}\ndocument.getElementById('oversized').setAttribute('data-inline-js', 'ran');`;
+      const oversizedLua = `--${oversizedUtf8}\ndocument:getElementById("oversized"):setAttribute("data-inline-lua", "ran")`;
+      const oversizedLuaSource = `--${oversizedUtf8}\ndocument:getElementById("oversized"):setAttribute("data-defer-lua", "ran")`;
+      const oversizedJsSource = `document.getElementById('oversized').setAttribute('data-async-js', 'ran');\n//${oversizedUtf8}`;
+      const oversizedDynamicLuaSource = `--${oversizedUtf8}\ndocument:getElementById("oversized"):setAttribute("data-dynamic-lua", "ran")`;
+      const oversizedDynamicJsSource = `//${oversizedUtf8}\ndocument.getElementById('oversized').setAttribute('data-dynamic-js', 'ran');`;
+      window.fetch = async (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        if (requestUrl.pathname === '/oversized-async.js') {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          allScriptCredentialsOmitted &&= init.credentials === 'omit';
+          return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => oversizedJsSource };
+        }
+        if (requestUrl.pathname === '/oversized-defer.lua') {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          allScriptCredentialsOmitted &&= init.credentials === 'omit';
+          return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => oversizedLuaSource };
+        }
+        if (requestUrl.pathname === '/oversized-dynamic.js') {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          allScriptCredentialsOmitted &&= init.credentials === 'omit';
+          return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => oversizedDynamicJsSource };
+        }
+        if (requestUrl.pathname === '/oversized-dynamic.lua') {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          allScriptCredentialsOmitted &&= init.credentials === 'omit';
+          return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => oversizedDynamicLuaSource };
+        }
+        if (requestUrl.pathname === '/redirected-origin.js') {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          allScriptCredentialsOmitted &&= init.credentials === 'omit';
+          return {
+            ok: true,
+            url: 'https://redirected-origin.invalid/script.js',
+            headers: { get: () => null },
+            text: async () => "document.getElementById('oversized').setAttribute('data-redirected-origin', 'ran')",
+          };
+        }
+        return nativeFetch(input, init);
+      };
+      await engine.loadDocument(`<!doctype html><script>${oversizedJs}</script>
+        <script async src="/oversized-async.js"></script>
+        <script type="text/lua" defer src="/oversized-defer.lua"></script>
+        <script async src="/redirected-origin.js"></script>
+        <p id="oversized"></p>`, 'https://aurora.test/oversized-page');
+      for (let attempt = 0; attempt < 40 && engine.document.readyState !== 'complete'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      for (const [type, src] of [['text/javascript', '/oversized-dynamic.js'], ['text/lua', '/oversized-dynamic.lua']]) {
+        const script = engine.document.createElement('script');
+        script.setAttribute('type', type);
+        script.setAttribute('src', src);
+        engine.document.body.appendChild(script);
+      }
+      for (const [type, source] of [['text/javascript', oversizedJs], ['text/lua', oversizedLua]]) {
+        const script = engine.document.createElement('script');
+        script.setAttribute('type', type);
+        script.textContent = source;
+        engine.document.body.appendChild(script);
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+      const oversizedScriptsDidNotRun = ['data-inline-js', 'data-inline-lua', 'data-async-js', 'data-defer-lua']
+        .every(attribute => engine.document.getElementById('oversized')?.getAttribute(attribute) === null);
+      const oversizedDynamicDidNotRun = engine.document.getElementById('oversized')?.getAttribute('data-dynamic-js') === null
+        && engine.document.getElementById('oversized')?.getAttribute('data-dynamic-lua') === null;
+      const redirectedScriptOriginBlocked = engine.document.getElementById('oversized')?.getAttribute('data-redirected-origin') === null;
+
+      const pendingScriptSignals = new Map();
+      window.fetch = (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        if (!requestUrl.pathname.startsWith('/abort-script-')) return nativeFetch(input, init);
+        allScriptRedirectsRejected &&= init.redirect === 'error';
+        allScriptCredentialsOmitted &&= init.credentials === 'omit';
+        pendingScriptSignals.set(requestUrl.pathname, init.signal);
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+        });
+      };
+      const oldScriptLoad = engine.loadDocument(`<!doctype html>
+        <script async src="/abort-script-async.js"></script>
+        <script type="text/lua" defer src="/abort-script-defer.lua"></script>
+        <p id="abort-target"></p>`, 'https://aurora.test/abort-scripts-old');
+      for (let attempt = 0; attempt < 40 && pendingScriptSignals.size < 2; attempt++) await Promise.resolve();
+      const pendingDynamicScript = engine.document.createElement('script');
+      pendingDynamicScript.setAttribute('src', '/abort-script-dynamic.js');
+      engine.document.body.appendChild(pendingDynamicScript);
+      for (let attempt = 0; attempt < 40 && pendingScriptSignals.size < 3; attempt++) await Promise.resolve();
+      const startedPendingScriptLoads = pendingScriptSignals.size === 3;
+      await engine.loadDocument('<!doctype html><p id="abort-target">new</p>', 'https://aurora.test/abort-scripts-new');
+      await oldScriptLoad;
+      const pendingScriptLoadsAborted = startedPendingScriptLoads
+        && [...pendingScriptSignals.values()].every(signal => signal?.aborted === true);
+
+      const hostOrigin = location.origin;
+      let directHostScriptRequests = 0;
+      let redirectedHostScriptBodyReads = 0;
+      window.fetch = async (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        if (requestUrl.origin === hostOrigin) {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          directHostScriptRequests++;
+          return {
+            ok: true, status: 200, url: requestUrl.href,
+            text: async () => `document.getElementById('host-resource-marker').textContent = 'ran';`,
+          };
+        }
+        if (requestUrl.href === 'https://virtual.test/redirect-to-host.js') {
+          allScriptRedirectsRejected &&= init.redirect === 'error';
+          return {
+            ok: true, status: 200, url: `${hostOrigin}/private-final.js`,
+            text: async () => {
+              redirectedHostScriptBodyReads++;
+              return `document.getElementById('host-resource-marker').textContent = 'ran';`;
+            },
+          };
+        }
+        return nativeFetch(input, init);
+      };
+      await engine.loadDocument(`<!doctype html><p id="host-resource-marker">blocked</p>
+        <script src="${hostOrigin}/private.js"></script>`, 'https://virtual.test/direct-host-resource');
+      const directHostScriptBlocked = directHostScriptRequests === 0
+        && engine.document.getElementById('host-resource-marker')?.textContent === 'blocked';
+      await engine.loadDocument(`<!doctype html><p id="host-resource-marker">blocked</p>
+        <script src="https://virtual.test/redirect-to-host.js"></script>`, 'https://virtual.test/redirect-host-resource');
+      const redirectedHostScriptBlocked = redirectedHostScriptBodyReads === 0
+        && engine.document.getElementById('host-resource-marker')?.textContent === 'blocked';
+
+      await engine.loadDocument('<!doctype html><p id="host-resource-marker">blocked</p>', 'https://virtual.test/dynamic-host-resource');
+      const dynamicHostScript = engine.document.createElement('script');
+      dynamicHostScript.setAttribute('type', 'text/lua');
+      dynamicHostScript.setAttribute('src', `${hostOrigin}/private-dynamic.lua`);
+      engine.document.body.appendChild(dynamicHostScript);
+      for (let attempt = 0; attempt < 20; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
+      const dynamicHostScriptBlocked = directHostScriptRequests === 0
+        && engine.document.getElementById('host-resource-marker')?.textContent === 'blocked'
+        && engine.luaRuntime === null;
+
+      const relativeNavigationUrl = new URL('/relative-navigation.html', location.href).href;
+      window.fetch = async input => ({
+        ok: true,
+        url: new URL(String(input), location.href).href,
+        text: async () => '<!doctype html><p id="relative-navigation">loaded</p>',
+      });
+      await engine.loadUrl('/relative-navigation.html');
+      const relativeNavigationHasVirtualOrigin = engine.currentUrl === relativeNavigationUrl
+        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
       return {
         afterDcl,
         dclSnapshot,
@@ -151,6 +369,20 @@ try {
         dynamicOrderedScriptsRan,
         staleDynamicRequestStarted,
         staleDynamicDidNotRun,
+        maxStaticExternalConcurrency,
+        boundedStaticScriptsRan,
+        maxDynamicExternalConcurrency,
+        boundedDynamicScriptsRan,
+        allScriptCredentialsOmitted,
+        allScriptRedirectsRejected,
+        oversizedScriptsDidNotRun,
+        oversizedDynamicDidNotRun,
+        redirectedScriptOriginBlocked,
+        pendingScriptLoadsAborted,
+        directHostScriptBlocked,
+        redirectedHostScriptBlocked,
+        dynamicHostScriptBlocked,
+        relativeNavigationHasVirtualOrigin,
       };
     } finally {
       window.fetch = nativeFetch;
@@ -171,6 +403,20 @@ try {
   assert.equal(report.dynamicOrderedScriptsRan, true, 'external dynamic scripts with async=false execute in insertion order');
   assert.equal(report.staleDynamicRequestStarted, true, 'dynamically inserted external Lua begins loading');
   assert.equal(report.staleDynamicDidNotRun, true, 'an external script from an obsolete document cannot execute after navigation');
+  assert.ok(report.maxStaticExternalConcurrency <= 8, 'static async/defer external script loads stay under the per-document concurrency cap');
+  assert.equal(report.boundedStaticScriptsRan, true, 'all bounded static async/defer JS and Lua scripts execute');
+  assert.ok(report.maxDynamicExternalConcurrency <= 8, 'dynamic external script loads stay under the per-document concurrency cap');
+  assert.equal(report.boundedDynamicScriptsRan, true, 'all bounded dynamic external scripts execute');
+  assert.equal(report.allScriptCredentialsOmitted, true, 'external scripts never send host-app credentials');
+  assert.equal(report.allScriptRedirectsRejected, true, 'external scripts reject redirects before following them');
+  assert.equal(report.oversizedScriptsDidNotRun, true, 'oversized UTF-8 inline/async/defer/dynamic scripts never execute');
+  assert.equal(report.oversizedDynamicDidNotRun, true, 'oversized dynamic JS and Lua scripts never execute');
+  assert.equal(report.redirectedScriptOriginBlocked, true, 'external scripts redirected across origins are rejected');
+  assert.equal(report.pendingScriptLoadsAborted, true, 'pending static async/defer and dynamic script fetches are aborted on navigation');
+  assert.equal(report.directHostScriptBlocked, true, 'a virtual cross-origin page cannot read or execute scripts from the embedding host');
+  assert.equal(report.redirectedHostScriptBlocked, true, 'script redirects to the embedding host are rejected before reading the body');
+  assert.equal(report.dynamicHostScriptBlocked, true, 'a dynamically inserted Lua script cannot bypass virtual-origin checks');
+  assert.equal(report.relativeNavigationHasVirtualOrigin, true, 'relative document URLs resolve against the embedding page before loading');
   console.log('HTML scheduling and document-load races passed');
 } finally {
   await browser.close();

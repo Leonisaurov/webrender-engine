@@ -48,9 +48,15 @@ The smoke harness also asserts `io`, `os`, `debug`, `package`, and `require` are
 absent, and exercises source loading, metatables, integer semantics, allocator
 failure, ordering metamethods, and hook inheritance by coroutines.
 
-These controls do not establish a complete page sandbox. The hook cannot
-interrupt a blocking C/host callback; total memory has no cross-document quota;
-CSP, CORS, and origin policies are not enforced by the script loader; and the
-host bindings still need adversarial review. The web runtime includes DOM
-userdata, event/timer references, `task.spawn`, and `task.wait`; Android JNI and
-a native backend are out of scope for this branch.
+These controls do not establish a complete page sandbox. Aurora applies partial,
+restrictive origin checks to `fetch`/XHR, classic scripts, and resources whose
+text or bytes the engine reads; it rejects redirects before following them on
+those bridges, validates final URLs before exposing response bodies, and omits
+host credentials for virtual-origin requests. `FontFace.load()` does not expose
+redirect-mode control. This is not a complete Same-Origin Policy or CSP
+implementation.
+Browser CORS still sees Aurora's real host origin, the hook cannot interrupt a
+blocking C/host callback, total memory has no cross-document quota, and the host
+bindings still need adversarial review. The web runtime includes DOM userdata,
+event/timer references, `task.spawn`, and `task.wait`; Android JNI and a native
+backend are out of scope for this branch.

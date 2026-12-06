@@ -41,13 +41,25 @@ if burger and nav then
 end
 
 -- A small state table demonstrates ordinary Lua table values and closures.
-local ui = { dark = false, selectedTab = "tab-warehouse", billing = "monthly" }
+local savedTheme = localStorage:getItem("nebula.theme")
+local savedBilling = localStorage:getItem("nebula.billing")
+local ui = {
+  dark = savedTheme == "dark",
+  selectedTab = "tab-warehouse",
+  billing = savedBilling == "yearly" and "yearly" or "monthly",
+}
 local themeLabel = one("#themeLabel")
 local themeToggle = one("#themeToggle")
+local function applyTheme(persist)
+  root.classList:toggle("theme-dark", ui.dark)
+  if themeLabel then themeLabel.textContent = ui.dark and "Oscuro" or "Claro" end
+  if persist then localStorage:setItem("nebula.theme", ui.dark and "dark" or "light") end
+end
+applyTheme(false)
 if themeToggle then
   themeToggle:addEventListener("click", function()
-    ui.dark = root.classList:toggle("theme-dark")
-    if themeLabel then themeLabel.textContent = ui.dark and "Oscuro" or "Claro" end
+    ui.dark = not ui.dark
+    applyTheme(true)
   end)
 end
 
@@ -99,16 +111,21 @@ if tabs then
 end
 
 local billingButtons = all(".billing-btn")
+local function applyBilling(persist)
+  for _, candidate in ipairs(billingButtons) do
+    candidate.classList:toggle("is-active", candidate:getAttribute("data-cycle") == ui.billing)
+  end
+  for _, amount in ipairs(all(".price-amount")) do
+    local value = amount:getAttribute("data-" .. ui.billing)
+    if value then amount.textContent = value end
+  end
+  if persist then localStorage:setItem("nebula.billing", ui.billing) end
+end
+applyBilling(false)
 for _, button in ipairs(billingButtons) do
   button:addEventListener("click", function()
     ui.billing = button:getAttribute("data-cycle") or "monthly"
-    for _, candidate in ipairs(billingButtons) do
-      candidate.classList:toggle("is-active", candidate == button)
-    end
-    for _, amount in ipairs(all(".price-amount")) do
-      local value = amount:getAttribute("data-" .. ui.billing)
-      if value then amount.textContent = value end
-    end
+    applyBilling(true)
   end)
 end
 

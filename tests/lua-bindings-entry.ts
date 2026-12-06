@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { Document, elementWithStyle } from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
-import { StorageArea } from '../src/engine/scripting/storage';
+import { EngineStorage } from '../src/engine/scripting/storage';
 
 const timers = new Map<number, () => void>();
 const errors: unknown[] = [];
 let nextTimer = 1;
+const engineStorage = new EngineStorage('https://aurora.test/bindings.html');
 const engine: any = {
   currentUrl: 'https://aurora.test/bindings.html',
   viewport: { width: 800, height: 600 },
-  storageArea: new StorageArea(),
+  get localStorageArea() { return engineStorage.localStorageArea; },
+  get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
   invalidate() {},
   invalidateScopedDom() {},
@@ -77,16 +79,19 @@ const source = `
   assert(#document:getElementsByClassName("selected important") == 1)
 
   local area = window.localStorage
-  assert(area == localStorage and area == sessionStorage and area == window.sessionStorage)
-  assert(area.length == 0 and area:key(0) == nil)
+  assert(area == localStorage and area ~= sessionStorage and sessionStorage == window.sessionStorage)
+  assert(area.length == 0 and area:key(0) == nil and sessionStorage.length == 0)
   area:setItem("answer", 42)
   assert(area.length == 1 and area:key(0) == "answer")
-  assert(area:getItem("answer") == "42" and sessionStorage:getItem("answer") == "42")
+  assert(area:getItem("answer") == "42" and sessionStorage:getItem("answer") == nil)
+  sessionStorage:setItem("answer", "session")
+  assert(sessionStorage:getItem("answer") == "session" and area:getItem("answer") == "42")
   area:setItem("second", "done")
   area:removeItem("answer")
   assert(area.length == 1 and area:getItem("answer") == nil and area:key(0) == "second")
   area:clear()
-  assert(area.length == 0)
+  assert(area.length == 0 and sessionStorage:getItem("answer") == "session")
+  sessionStorage:clear()
   local tooLarge = string.rep("x", 5 * 1024 * 1024 + 1)
   assert(not pcall(function() area:setItem("too-large", tooLarge) end))
   assert(area.length == 0 and area:getItem("too-large") == nil)
@@ -114,4 +119,4 @@ assert.equal(errors.length, 0, errors.map(String).join('\n'));
 runtime.dispose();
 assert.equal(timers.size, 0);
 
-console.log('Lua Web IDL DOM bindings: node operations, queries, attributes, and shared storage passed');
+console.log('Lua Web IDL DOM bindings: node operations, queries, attributes, and separated storage passed');

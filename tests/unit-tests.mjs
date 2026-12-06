@@ -2094,6 +2094,42 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `lua=${!!E.luaRuntime} js=${!!E.scriptRuntime} theme=${E.document.documentElement.classList.contains('theme-dark')} price=${E.document.querySelector('.price-amount[data-monthly="49"]').textContent} tab=${E.document.getElementById('tab-tools').classList.contains('is-active')} faq=${E.document.querySelector('.faq-item').classList.contains('open')}` };
   });
+  await test('Nebula Lua: tema y facturación persisten al volver al mismo origen', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    const url = new URL('/target/nebula-lua.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    const nebulaHtml = await response.text();
+
+    await E.loadDocument(nebulaHtml, url);
+    E.localStorageArea.removeItem('nebula.theme');
+    E.localStorageArea.removeItem('nebula.billing');
+    await E.loadDocument(nebulaHtml, url);
+    const initialLuaOnly = E.scriptRuntime === null && E.luaRuntime !== null;
+
+    E.events.synthesizeClick(E.document.getElementById('themeToggle'));
+    E.events.synthesizeClick(E.document.querySelector('.billing-btn[data-cycle="yearly"]'));
+    const changed = E.document.documentElement.classList.contains('theme-dark')
+      && E.document.getElementById('themeLabel').textContent === 'Oscuro'
+      && E.document.querySelector('.billing-btn[data-cycle="yearly"]').classList.contains('is-active')
+      && E.document.querySelector('.price-amount[data-monthly="49"]').textContent === '39'
+      && E.localStorageArea.getItem('nebula.theme') === 'dark'
+      && E.localStorageArea.getItem('nebula.billing') === 'yearly';
+
+    const awayUrl = new URL('/nebula-storage-away.html', url).href;
+    await E.loadDocument('<!doctype html><html><body><p>another document</p></body></html>', awayUrl);
+    const navigatedAwayWithoutJavascript = E.currentUrl === awayUrl && E.scriptRuntime === null;
+    await E.loadDocument(nebulaHtml, url);
+    const restored = E.document.documentElement.classList.contains('theme-dark')
+      && E.document.getElementById('themeLabel').textContent === 'Oscuro'
+      && E.document.querySelector('.billing-btn[data-cycle="yearly"]').classList.contains('is-active')
+      && E.document.querySelector('.price-amount[data-monthly="49"]').textContent === '39';
+    const luaOnlyAfterReturn = E.scriptRuntime === null && E.luaRuntime !== null;
+
+    return initialLuaOnly && changed && navigatedAwayWithoutJavascript && restored && luaOnlyAfterReturn
+      ? true
+      : { ok: false, info: `lua-only=${initialLuaOnly}/${luaOnlyAfterReturn} changed=${changed} away=${navigatedAwayWithoutJavascript} restored=${restored}` };
+  });
   await test('polyglot: JavaScript y Lua comparten DOM con runtimes separados', async () => {
     E.pageScripting = { javascript: true, lua: true };
     await E.loadDocument(`<!doctype html><html><head>
@@ -2125,14 +2161,74 @@ const results = await page.evaluate(async () => {
       </script>
       <script>
         document.getElementById('storage-result').textContent =
-          localStorage.getItem('created-in-lua') + ':' + localStorage.length;
+          localStorage.getItem('created-in-lua') + ':' + localStorage.length + ':' + sessionStorage.getItem('same-area');
       </script>`, 'https://aurora.test/polyglot-storage');
     const result = E.document.getElementById('storage-result')?.textContent;
-    const passed = result === 'visible-to-js:3' && E.scriptRuntime !== null && E.luaRuntime !== null;
+    const passed = result === 'visible-to-js:2:7' && E.scriptRuntime !== null && E.luaRuntime !== null;
     return passed ? true : {
       ok: false,
       info: `result=${result} js=${!!E.scriptRuntime} lua=${!!E.luaRuntime} logs=${JSON.stringify(E.consoleEntries.slice(-6).map(entry => entry.parts))}`,
     };
+  });
+
+  await test('storage: local/session are separate and scoped by origin across navigation', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><body><p id="result"></p>
+      <script>
+        localStorage.setItem('navigation-key', 'local-value');
+        sessionStorage.setItem('navigation-key', 'session-value');
+      </script>
+      <script type="text/lua">
+        localStorage:setItem('lua-key', 'local-lua')
+        sessionStorage:setItem('lua-key', 'session-lua')
+      </script>
+    </body>`, 'https://aurora.test/storage/first');
+    const wroteSeparateAreas = E.scriptRuntime !== null && E.luaRuntime !== null
+      && E.document.getElementById('result')?.textContent === '';
+
+    await E.loadDocument(`<!doctype html><body><p id="result"></p>
+      <script>
+        const values = [localStorage.getItem('navigation-key'), sessionStorage.getItem('navigation-key'),
+          localStorage.getItem('lua-key'), sessionStorage.getItem('lua-key')];
+        document.getElementById('result').textContent = values.join('|');
+      </script>
+      <script type="text/lua">
+        assert(localStorage:getItem('navigation-key') == 'local-value')
+        assert(sessionStorage:getItem('navigation-key') == 'session-value')
+        assert(localStorage:getItem('lua-key') == 'local-lua')
+        assert(sessionStorage:getItem('lua-key') == 'session-lua')
+      </script>
+    </body>`, 'https://aurora.test/storage/second');
+    const survivedSameOriginNavigation = E.document.getElementById('result')?.textContent
+      === 'local-value|session-value|local-lua|session-lua';
+
+    await E.loadDocument(`<!doctype html><body><p id="result"></p>
+      <script>
+        const values = [localStorage.getItem('navigation-key'), sessionStorage.getItem('navigation-key'),
+          localStorage.getItem('lua-key'), sessionStorage.getItem('lua-key')];
+        document.getElementById('result').textContent = values.join('|');
+      </script>
+      <script type="text/lua">
+        assert(localStorage:getItem('navigation-key') == nil)
+        assert(sessionStorage:getItem('navigation-key') == nil)
+        assert(localStorage:getItem('lua-key') == nil)
+        assert(sessionStorage:getItem('lua-key') == nil)
+      </script>
+    </body>`, 'https://other.aurora.test/storage/third');
+    const isolatedOtherOrigin = E.document.getElementById('result')?.textContent === '|||';
+
+    await E.loadDocument(`<!doctype html><body><p id="result"></p>
+      <script>
+        const values = [localStorage.getItem('navigation-key'), sessionStorage.getItem('navigation-key')];
+        document.getElementById('result').textContent = values.join('|');
+      </script>
+    </body>`, 'https://aurora.test/storage/return');
+    const persistedAfterReturning = E.document.getElementById('result')?.textContent
+      === 'local-value|session-value';
+
+    return wroteSeparateAreas && survivedSameOriginNavigation && isolatedOtherOrigin && persistedAfterReturning
+      ? true
+      : { ok: false, info: `write=${wroteSeparateAreas} same-origin=${survivedSameOriginNavigation} other-origin=${isolatedOtherOrigin} return=${persistedAfterReturning}` };
   });
 
   return cases;

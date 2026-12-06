@@ -177,7 +177,7 @@ assert.equal(await runtime.execute(`
       headers = {{"accept", "text/plain"}}
     }))
     assert(response.status == 201 and response.ok)
-    assert(response.url == "https://api.test/final")
+    assert(response.url == "https://aurora.test/final")
     assert(not response.bodyUsed)
     assert(response:text() == "server says hi")
     assert(response.bodyUsed)
@@ -189,17 +189,83 @@ assert.deepEqual(hostFetchCalls[0], {
   url: 'https://aurora.test/api/data',
   init: {
     method: 'GET', headers: [['accept', 'text/plain']], body: undefined,
-    mode: 'cors', credentials: 'omit', redirect: 'follow', signal: hostFetchCalls[0]?.init.signal,
+    mode: 'cors', credentials: 'omit', redirect: 'error', signal: hostFetchCalls[0]?.init.signal,
   },
 });
 assert.ok(hostFetchCalls[0]?.init.signal instanceof AbortSignal);
 resolveFetch?.({
-  status: 201, ok: true, url: 'https://api.test/final', body: null,
+  status: 201, ok: true, url: 'https://aurora.test/final', body: null,
   text: async () => 'server says hi',
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+const originalDocumentUrl = engine.currentUrl;
+engine.currentUrl = 'https://virtual.test/page';
+let blockedNetworkCalls = 0;
+globalThis.fetch = (async () => {
+  blockedNetworkCalls++;
+  return { status: 200, ok: true, url: 'https://aurora.test/private', text: async () => 'secret' } as Response;
+}) as typeof fetch;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local ok, err = pcall(function() task.await(fetch("https://aurora.test/private")) end)
+    assert(not ok and string.find(tostring(err), "cross-origin", 1, true))
+  end)
+`, 'fetch-virtual-origin-block.lua'), true);
+runNextTimer();
+runNextTimer();
+assert.equal(blockedNetworkCalls, 0, 'host-origin URLs are blocked when cross-origin to the virtual document');
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+let redirectBodyReads = 0;
+const redirectFetchCalls: Array<{ url: string; redirect: RequestRedirect | undefined }> = [];
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  redirectFetchCalls.push({ url: String(input), redirect: init?.redirect });
+  return {
+    status: 200, ok: true, url: 'https://attacker.test/redirected', body: null,
+    text: async () => { redirectBodyReads++; return 'must not be exposed'; },
+  } as Response;
+}) as typeof fetch;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local ok, err = pcall(function() task.await(fetch("/redirect")) end)
+    assert(not ok and string.find(tostring(err), "cross-origin", 1, true))
+  end)
+`, 'fetch-redirect-origin-block.lua'), true);
+runNextTimer();
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.equal(redirectBodyReads, 0, 'redirected cross-origin bodies are rejected before reading');
+assert.equal(redirectFetchCalls[0]?.redirect, 'error', 'host fetch must reject redirects before following them');
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+engine.currentUrl = 'about:blank';
+const beforeOpaqueFetch = blockedNetworkCalls;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local ok, err = pcall(function() task.await(fetch("https://aurora.test/private")) end)
+    assert(not ok and string.find(tostring(err), "opaque", 1, true))
+  end)
+`, 'fetch-opaque-origin-block.lua'), true);
+runNextTimer();
+runNextTimer();
+assert.equal(blockedNetworkCalls, beforeOpaqueFetch, 'opaque documents cannot initiate HTTP(S) requests');
+globalThis.fetch = (async (input: RequestInfo | URL) => ({
+  status: 200, ok: true, url: String(input), body: null, text: async () => 'data is local',
+}) as Response) as typeof fetch;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local response = task.await(fetch("data:text/plain,local"))
+    assert(response:text() == "data is local")
+  end)
+`, 'fetch-opaque-data-allowed.lua'), true);
+runNextTimer();
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+engine.currentUrl = originalDocumentUrl;
 
 let resolveJsonFetch: ((response: Response) => void) | null = null;
 globalThis.fetch = (() => new Promise<Response>((resolve) => { resolveJsonFetch = resolve; })) as typeof fetch;
@@ -303,6 +369,22 @@ assert.equal(await runtime.execute('assert(task.cancel(cancelHandle))', 'cancel-
 assert.equal(cancelledSignal?.aborted, true, 'task.cancel aborts its pending host request');
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 assert.equal(errors.length, 0, 'cancelled fetch rejection is discarded with the task');
+
+assert.equal(await runtime.execute(`
+  selfCancelHandle = task.spawn(function()
+    assert(task.cancel(coroutine.running()))
+    selfCancelContinued = true
+    task.wait(0)
+    selfCancelAfterYield = true
+  end)
+`, 'fetch-self-cancel.lua'), true);
+runNextTimer();
+assert.equal(await runtime.execute(
+  'assert(selfCancelContinued == true and selfCancelAfterYield == nil)',
+  'fetch-self-cancel-result.lua',
+), true);
+assert.equal(runtimeInternals.tasks.size, 0, 'self-cancellation closes the coroutine after lua_resume returns');
+assert.equal(errors.length, 0, 'self-cancellation does not close an active Lua coroutine or report an error');
 
 globalThis.fetch = (async () => ({
   status: 200, ok: true, url: 'https://aurora.test/large', body: null,

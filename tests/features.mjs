@@ -4678,8 +4678,12 @@ const check = (name, ok, info = '') => {
 
 // --- Fetch / Headers / Response ------------------------------------------
 {
-  const r = await page.evaluate(async (url) => {
-    const rt = window.__ENGINE__.scriptRuntime;
+  const r = await page.evaluate(async ({ url, documentUrl }) => {
+    const engine = window.__ENGINE__;
+    const rt = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    engine.currentUrl = documentUrl;
+    try {
     rt.evalScript(`
       globalThis.__fetchApiProbe = 'pending';
       const requestHeaders = new Headers({ 'X-Aurora-Probe': 'one' });
@@ -4700,7 +4704,10 @@ const check = (name, ok, info = '') => {
       result = rt.evalScript('globalThis.__fetchApiProbe');
     }
     return result;
-  }, '/target/index.html?static=1');
+    } finally {
+      engine.currentUrl = previousUrl;
+    }
+  }, { url: '/target/index.html?static=1', documentUrl: `${BASE}/index.html` });
   let parsed;
   try { parsed = JSON.parse(r); } catch { parsed = null; }
   check('fetch devuelve Response y procesa texto y headers', Array.isArray(parsed) && parsed[0] === true && parsed[1] === 200 && parsed[2] === true && parsed[3] === true && parsed[4] === 'copy' && parsed[5] === 'yes', String(r));
@@ -4708,8 +4715,12 @@ const check = (name, ok, info = '') => {
 
 // --- XMLHttpRequest -------------------------------------------------------
 {
-  const r = await page.evaluate(async (url) => {
-    const rt = window.__ENGINE__.scriptRuntime;
+  const r = await page.evaluate(async ({ url, documentUrl }) => {
+    const engine = window.__ENGINE__;
+    const rt = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    engine.currentUrl = documentUrl;
+    try {
     rt.evalScript(`
       globalThis.__xhrApiProbe = 'pending';
       const xhr = new XMLHttpRequest();
@@ -4734,12 +4745,163 @@ const check = (name, ok, info = '') => {
       result = rt.evalScript('globalThis.__xhrApiProbe');
     }
     return result;
-  }, `${BASE}/`);
+    } finally {
+      engine.currentUrl = previousUrl;
+    }
+  }, { url: `${BASE}/`, documentUrl: `${BASE}/index.html` });
   let parsed;
   try { parsed = JSON.parse(r); } catch { parsed = null; }
   check('XMLHttpRequest recorre estados y expone headers y respuesta',
     Array.isArray(parsed) && parsed[0] === 200 && parsed[1] === 4 && parsed[2] === true &&
     parsed[3].includes('text/html') && parsed[4] && parsed[5].join(',') === '1,2,3,4', String(r));
+}
+
+// Network bridges use the emulated document origin, not Aurora's browser origin.
+{
+  const result = await page.evaluate(async (hostOrigin) => {
+    const engine = window.__ENGINE__;
+    const runtime = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    let redirectedBodyReads = 0;
+    const response = (url, body, redirected = false) => ({
+      ok: true, status: 200, statusText: 'OK', url, redirected, type: 'basic',
+      headers: new Headers([['content-type', 'text/plain']]),
+      text: async () => { if (redirected) redirectedBodyReads++; return body; },
+    });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      calls.push({ url, credentials: init?.credentials, redirect: init?.redirect });
+      if (url === 'https://virtual.test/redirect') return response('https://evil.test/final', 'secret', true);
+      return response(url, url.endsWith('/xhr') ? 'xhr-ok' : 'virtual-ok');
+    };
+    engine.currentUrl = 'https://virtual.test/page';
+    try {
+      runtime.evalScript(`
+        globalThis.__virtualFetchProbe = 'pending';
+        (async () => {
+          let hostBlocked = false;
+          try { await fetch(${JSON.stringify(`${hostOrigin}/private`)}); }
+          catch (error) { hostBlocked = error.message.includes('cross-origin'); }
+          const allowedBody = await (await fetch('https://virtual.test/allowed')).text();
+          let redirectBlocked = false;
+          try { await fetch('https://virtual.test/redirect'); }
+          catch { redirectBlocked = true; }
+          let oversizedRequestBodyBlocked = false;
+          try {
+            await fetch('https://virtual.test/large-request', { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1) });
+          } catch (error) {
+            oversizedRequestBodyBlocked = error.message.includes('1 MiB');
+          }
+          const originalRuntimeFetch = globalThis.fetch;
+          globalThis.fetch = () => Promise.resolve(new Response('spoofed'));
+          const xhrResult = await new Promise(resolve => {
+            const xhr = new XMLHttpRequest();
+            xhr.onload = () => resolve([xhr.status, xhr.responseText]);
+            xhr.onerror = () => resolve(['error', '']);
+            xhr.open('GET', 'https://virtual.test/xhr', true);
+            xhr.send();
+          });
+          globalThis.fetch = originalRuntimeFetch;
+          return JSON.stringify([hostBlocked, allowedBody, redirectBlocked, xhrResult, oversizedRequestBodyBlocked]);
+        })().then(value => { globalThis.__virtualFetchProbe = value; })
+          .catch(error => { globalThis.__virtualFetchProbe = 'ERROR:' + error.message; });
+      `);
+      const deadline = Date.now() + 5000;
+      let probe = 'pending';
+      while (Date.now() < deadline && probe === 'pending') {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        probe = runtime.evalScript('globalThis.__virtualFetchProbe');
+      }
+      return { probe, calls, redirectedBodyReads };
+    } finally {
+      engine.currentUrl = previousUrl;
+      globalThis.fetch = originalFetch;
+    }
+  }, new URL(BASE).origin);
+  let parsed;
+  try { parsed = JSON.parse(result.probe); } catch { parsed = null; }
+  check('fetch/XHR usan el origen virtual y bloquean redirects cross-origin',
+    Array.isArray(parsed) && parsed[0] === true && parsed[1] === 'virtual-ok' &&
+      parsed[2] === true && parsed[3][0] === 200 && parsed[3][1] === 'xhr-ok' &&
+      parsed[4] === true && !result.calls.some(call => call.url.endsWith('/large-request')) &&
+      result.redirectedBodyReads === 0 && result.calls.every(call => call.credentials === 'omit') &&
+      result.calls.every(call => call.redirect === 'error') &&
+      !result.calls.some(call => call.url.startsWith(new URL(BASE).origin)),
+    JSON.stringify(result));
+}
+
+// The JS fetch bridge rejects declared and streamed oversized bodies before exposing text.
+{
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const runtime = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    const originalFetch = globalThis.fetch;
+    const maximumBytes = 16 * 1024 * 1024;
+    let declaredTextReads = 0;
+    let declaredCancelled = false;
+    let streamedTextReads = 0;
+    let streamedCancelled = false;
+    const calls = [];
+    globalThis.fetch = async input => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith('/declared-large')) return {
+        ok: true, status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+        headers: new Headers([['content-length', String(maximumBytes + 1)]]),
+        body: new ReadableStream({ cancel() { declaredCancelled = true; } }),
+        text: async () => { declaredTextReads++; return ''; },
+      };
+      return {
+        ok: true, status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+        headers: new Headers(),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(maximumBytes));
+            controller.enqueue(new Uint8Array(1));
+          },
+          cancel() { streamedCancelled = true; },
+        }),
+        text: async () => { streamedTextReads++; return ''; },
+      };
+    };
+    engine.currentUrl = 'https://virtual.test/page';
+    try {
+      runtime.evalScript(`
+        globalThis.__fetchSizeProbe = 'pending';
+        (async () => {
+          const tooLarge = [];
+          for (const path of ['/declared-large', '/streamed-large']) {
+            try { await fetch('https://virtual.test' + path); tooLarge.push({ limited: false, error: '' }); }
+            catch (error) { tooLarge.push({ limited: error.message.includes('16 MiB'), error: error.message }); }
+          }
+          return JSON.stringify(tooLarge);
+        })().then(value => { globalThis.__fetchSizeProbe = value; })
+          .catch(error => { globalThis.__fetchSizeProbe = 'ERROR:' + error.message; });
+      `);
+      const deadline = Date.now() + 5000;
+      let probe = 'pending';
+      while (Date.now() < deadline && probe === 'pending') {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        probe = runtime.evalScript('globalThis.__fetchSizeProbe');
+      }
+      return {
+        probe, calls, declaredTextReads, declaredCancelled, streamedTextReads, streamedCancelled,
+      };
+    } finally {
+      engine.currentUrl = previousUrl;
+      globalThis.fetch = originalFetch;
+    }
+  });
+  let parsed;
+  try { parsed = JSON.parse(result.probe); } catch { parsed = null; }
+  check('fetch rechaza Content-Length y streams mayores a 16 MiB antes de exponer texto',
+    Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => item.limited) &&
+      result.declaredTextReads === 0 && result.declaredCancelled &&
+      result.streamedTextReads === 0 && result.streamedCancelled,
+    JSON.stringify({ ...result, parsed }));
 }
 
 // --- HTMLDialogElement ---------------------------------------------------

@@ -43,6 +43,9 @@ jobs:
       - name: Lua runtime and official differential corpus
         run: |
           bun run test:lua-runtime
+          bun run test:lua-bindings
+          bun run test:storage
+          bun run test:resources-origin
           bun run test:lua-security-stress
           bun run test:lua-wasm-differential
           bun run test:lua-differential

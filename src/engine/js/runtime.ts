@@ -14,6 +14,7 @@ import {
   QuickJSHandle, Scope, shouldInterruptAfterDeadline,
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { fontMetrics } from '../text/metrics';
@@ -36,6 +37,8 @@ type MediaQueryListRecord = {
 
 let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
+const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
+const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
 export function getQuickJSModule(): Promise<any> {
@@ -2260,36 +2263,37 @@ export class ScriptRuntime {
 
     });
     step('localstorage-stub-memoria', () => {
-    // Storage shares the current document's in-memory area across runtimes.
-    const storage = ctx.newObject();
-    const store = this.engine.storageArea;
-    ctx.defineProp(storage, 'length', {
-      get: () => ctx.newNumber(store.length),
-      set: undefined, enumerable: true, configurable: true,
-    });
-    setProp(storage, 'key', ctx.newFunction('key', (...args) => {
-      const key = store.key(args[0] ? ctx.getNumber(args[0]) : 0);
-      return key === null ? ctx.null : ctx.newString(key);
-    }));
-    setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
-      const v = store.getItem(args[0] ? ctx.getString(args[0]) : 'undefined');
-      return v === null ? ctx.null : ctx.newString(v);
-    }));
-    setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
-      store.setItem(args[0] ? ctx.getString(args[0]) : 'undefined', args[1] ? ctx.getString(args[1]) : 'undefined');
-      return ctx.undefined;
-    }));
-    setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
-      store.removeItem(args[0] ? ctx.getString(args[0]) : 'undefined');
-      return ctx.undefined;
-    }));
-    setProp(storage, 'clear', ctx.newFunction('clear', () => {
-      store.clear();
-      return ctx.undefined;
-    }));
-    setProp(global, 'localStorage', storage.dup());
-    setProp(global, 'sessionStorage', storage.dup());
-    storage.dispose();
+    // Each Storage object points at its own in-memory area for this origin.
+    const createStorage = (store: any) => {
+      const storage = ctx.newObject();
+      ctx.defineProp(storage, 'length', {
+        get: () => ctx.newNumber(store.length),
+        set: undefined, enumerable: true, configurable: true,
+      });
+      setProp(storage, 'key', ctx.newFunction('key', (...args) => {
+        const key = store.key(args[0] ? ctx.getNumber(args[0]) : 0);
+        return key === null ? ctx.null : ctx.newString(key);
+      }));
+      setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
+        const v = store.getItem(args[0] ? ctx.getString(args[0]) : 'undefined');
+        return v === null ? ctx.null : ctx.newString(v);
+      }));
+      setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
+        store.setItem(args[0] ? ctx.getString(args[0]) : 'undefined', args[1] ? ctx.getString(args[1]) : 'undefined');
+        return ctx.undefined;
+      }));
+      setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
+        store.removeItem(args[0] ? ctx.getString(args[0]) : 'undefined');
+        return ctx.undefined;
+      }));
+      setProp(storage, 'clear', ctx.newFunction('clear', () => {
+        store.clear();
+        return ctx.undefined;
+      }));
+      return storage;
+    };
+    setProp(global, 'localStorage', createStorage(this.engine.localStorageArea));
+    setProp(global, 'sessionStorage', createStorage(this.engine.sessionStorageArea));
 
     });
     step('eventos-clases-event-mouseeven', () => {
@@ -2620,40 +2624,41 @@ export class ScriptRuntime {
       const rawUrl = ctx.getString(urlHandle);
       let init: any = {};
       try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }
+      const documentUrl = String(this.engine.currentUrl ?? '');
       let url = '';
       try {
-        const rawBase = this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
-          ? this.engine.currentUrl : window.location.href;
-        const base = /^[a-z][a-z\d+.-]*:/i.test(rawBase)
-          ? rawBase : new URL(rawBase, window.location.origin + '/').href;
-        url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl) ? new URL(rawUrl).href : new URL(rawUrl, base).href;
-      } catch {
-        deferred.reject(ctx.newError('URL inválida en fetch(): ' + rawUrl));
+        url = resolveVirtualFetchUrl(documentUrl, rawUrl);
+      } catch (error: any) {
+        deferred.reject(ctx.newError(error?.message || 'URL inválida en fetch(): ' + rawUrl));
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
-      if (!/^(https?:|data:)/i.test(url)) {
-        deferred.reject(ctx.newError('Esquema no permitido en fetch(): ' + url.split(':')[0]));
+      const requestBody = init.body == null ? undefined : String(init.body);
+      if (requestBody !== undefined
+        && new TextEncoder().encode(requestBody).byteLength > MAX_FETCH_REQUEST_BYTES) {
+        deferred.reject(ctx.newError('El cuerpo de la petición supera el límite de 1 MiB'));
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
       const requestInit: RequestInit = {
         method: String(init.method || 'GET').toUpperCase(),
         headers: Array.isArray(init.headers) ? init.headers : undefined,
-        body: init.body == null ? undefined : String(init.body),
+        body: requestBody,
         mode: 'cors',
         // El origen del canvas no es el origen de la página emulada; no filtrar
         // las cookies de la aplicación dentro del documento ejecutado.
         credentials: 'omit',
-        redirect: init.redirect === 'manual' ? 'manual' : 'follow',
+        // Do not let host fetch follow a redirect before the virtual-origin
+        // policy can inspect it. The emulated API currently rejects redirects.
+        redirect: 'error',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
       };
       fetch(url, requestInit).then(async response => {
-        const body = await response.text();
-        if (body.length > 16 * 1024 * 1024) throw new Error('La respuesta supera el límite de texto de 16 MiB');
+        const responseUrl = resolveVirtualFetchResponseUrl(documentUrl, url, response.url || url);
+        const body = await readResponseTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
         return JSON.stringify({
           body, status: response.status, statusText: response.statusText,
-          ok: response.ok, url: response.url || url, redirected: response.redirected,
+          ok: response.ok, url: responseUrl, redirected: response.redirected,
           type: response.type, headers: Array.from(response.headers.entries()),
         });
       }).then(serialized => {
@@ -2729,12 +2734,18 @@ export class ScriptRuntime {
         globalThis.fetch = function (input, init) {
           let request;
           try { request = new Request(input, init); } catch (error) { return Promise.reject(error); }
-          const payload = JSON.stringify({ method: request.method, headers: Array.from(request.headers.entries()), body: request.body == null ? null : String(request.body), redirect: request.redirect, cache: request.cache });
+          if (request.body != null && String(request.body).length > ${MAX_FETCH_REQUEST_BYTES}) {
+            return Promise.reject(new TypeError('El cuerpo de la petición supera el límite de 1 MiB'));
+          }
+          const payload = JSON.stringify({ method: request.method, headers: Array.from(request.headers.entries()), body: request.body == null ? null : String(request.body), credentials: request.credentials, redirect: request.redirect, cache: request.cache });
           return __auroraFetchRaw(request.url, payload).then(raw => {
             const data = JSON.parse(raw);
             return new Response(data.body, { status: data.status, statusText: data.statusText, headers: data.headers, url: data.url, redirected: data.redirected, type: data.type });
           });
         };
+        // Capture the policy-enforcing bridge so XHR cannot fall through to a
+        // page-replaced global fetch implementation.
+        const auroraFetch = globalThis.fetch;
 
         class XMLHttpRequest {
           constructor() {
@@ -2844,8 +2855,8 @@ export class ScriptRuntime {
               }, Number(this.timeout));
             }
             const init = { method: this._method, headers: Object.fromEntries(this._requestHeaders),
-              body: body == null ? null : String(body) };
-            fetch(this._url, init).then(async response => {
+              body: body == null ? null : String(body), credentials: 'omit', redirect: 'error' };
+            auroraFetch(this._url, init).then(async response => {
               if (generation !== this._generation) return;
               this.status = response.status;
               this.statusText = response.statusText;
@@ -2854,6 +2865,7 @@ export class ScriptRuntime {
               this._setState(2);
               const text = this._method === 'HEAD' ? '' : await response.text();
               if (generation !== this._generation) return;
+              if (text.length > ${MAX_FETCH_RESPONSE_BYTES}) throw new Error('La respuesta supera el límite de texto de 16 MiB');
               this.responseText = text;
               if (this.responseType === 'json') {
                 try { this.response = text === '' ? null : JSON.parse(text); } catch { this.response = null; }
@@ -3351,6 +3363,52 @@ function cssComputedPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: st
     'backdrop-filter', 'clip-path',
   ])];
   return { KEBAB_PROPS: kebab, CAMEL_PROPS: kebab.map(camelToKebabInverse) };
+}
+
+async function readResponseTextWithLimit(response: Response, maximumBytes: number): Promise<string> {
+  const contentLength = response.headers?.get?.('content-length');
+  if (contentLength !== null && contentLength !== undefined) {
+    const declaredBytes = Number(contentLength);
+    if (Number.isFinite(declaredBytes) && declaredBytes > maximumBytes) {
+      try { await response.body?.cancel(); } catch { /* Preserve the size error. */ }
+      throw new Error('La respuesta supera el límite de texto de 16 MiB');
+    }
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
+      throw new Error('La respuesta supera el límite de texto de 16 MiB');
+    }
+    return text;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maximumBytes) {
+        try { await reader.cancel(); } catch { /* Preserve the size error. */ }
+        throw new Error('La respuesta supera el límite de texto de 16 MiB');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* A cancelled stream may be released already. */ }
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function camelToKebabInverse(kebab: string): string {

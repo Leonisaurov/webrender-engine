@@ -13,6 +13,69 @@ import { invalidateTextMetrics } from '../text/metrics';
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
 
+function httpOrigin(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function hostPageOrigin(): string | null {
+  try { return httpOrigin(window.location.href || window.location.origin); }
+  catch { return null; }
+}
+
+function isDataUrl(value: string): boolean {
+  return /^data:/i.test(value);
+}
+
+function isAllowedVirtualNetworkUrl(value: string, documentUrl: string): boolean {
+  const targetOrigin = httpOrigin(value);
+  const virtualOrigin = httpOrigin(documentUrl);
+  return targetOrigin !== null && targetOrigin === virtualOrigin;
+}
+
+function isAllowedVirtualResourceUrl(value: string, documentUrl: string): boolean {
+  return isDataUrl(value) || isAllowedVirtualNetworkUrl(value, documentUrl);
+}
+
+function isAllowedVirtualResponseUrl(responseUrl: string, requestedUrl: string, documentUrl: string): boolean {
+  if (!responseUrl) return false;
+  if (isDataUrl(requestedUrl)) return isDataUrl(responseUrl);
+  return isAllowedVirtualNetworkUrl(responseUrl, documentUrl);
+}
+
+function isAllowedImageUrl(value: string, documentUrl: string, hostOrigin: string | null): boolean {
+  if (isDataUrl(value)) return true;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'blob:') return true;
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  } catch {
+    // Relative or malformed values must never be handed to the host Image API.
+    return false;
+  }
+  return !needsAnonymousHostImage(value, documentUrl, hostOrigin);
+}
+
+/** Only let browser-managed cookies flow when host and virtual origins agree. */
+function virtualResourceCredentials(url: string, documentUrl: string, hostOrigin: string | null): RequestCredentials {
+  const targetOrigin = httpOrigin(url);
+  const virtualOrigin = httpOrigin(documentUrl);
+  return targetOrigin && targetOrigin === virtualOrigin && targetOrigin === hostOrigin
+    ? 'same-origin'
+    : 'omit';
+}
+
+function needsAnonymousHostImage(url: string, documentUrl: string, hostOrigin: string | null): boolean {
+  const targetOrigin = httpOrigin(url);
+  const virtualOrigin = httpOrigin(documentUrl);
+  return targetOrigin !== null && targetOrigin === hostOrigin && targetOrigin !== virtualOrigin;
+}
+
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
@@ -24,20 +87,19 @@ export class ResourceLoader {
 
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
-    if (url.startsWith('data:')) return url;
-    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('//')) {
-      return url.startsWith('//') ? window.location.protocol + url : url;
-    }
-    let absoluteBase = baseUrl;
-    if (baseUrl.startsWith('/')) {
-      absoluteBase = window.location.origin + baseUrl;
-    } else if (!/^https?:\/\//.test(baseUrl)) {
-      absoluteBase = window.location.origin + '/' + baseUrl.replace(/^\.\//, '');
-    }
+    if (isDataUrl(url) || /^[a-z][a-z\d+.-]*:/i.test(url)) return url;
+    const documentUrl = String(this.engine?.currentUrl ?? '');
+    // Protocol-relative and ordinary relative references need a trustworthy
+    // HTTP(S) document base. Never borrow the embedding page's origin for an
+    // opaque/about:blank virtual document.
+    if (!httpOrigin(documentUrl)) return '';
     try {
-      return new URL(url, absoluteBase).href;
+      const base = baseUrl && httpOrigin(baseUrl) === httpOrigin(documentUrl)
+        ? baseUrl
+        : documentUrl;
+      return new URL(url, base).href;
     } catch {
-      return url;
+      return '';
     }
   }
 
@@ -47,6 +109,9 @@ export class ResourceLoader {
 
   /** Carga una imagen; resuelve al terminar (o null si falla). */
   loadImage(url: string): Promise<HTMLImageElement | null> {
+    const documentUrl = String(this.engine?.currentUrl ?? '');
+    const hostOrigin = hostPageOrigin();
+    if (!isAllowedImageUrl(url, documentUrl, hostOrigin)) return Promise.resolve(null);
     if (this.imageCache.has(url)) {
       return Promise.resolve(this.imageCache.get(url)!);
     }
@@ -54,7 +119,15 @@ export class ResourceLoader {
       return this.pendingImages.get(url)!;
     }
     const promise = new Promise<HTMLImageElement | null>((resolve) => {
+      const targetOrigin = httpOrigin(url);
+      const anonymousRequest = targetOrigin !== null && targetOrigin !== hostOrigin;
+      const allowPlainFallback = targetOrigin !== null
+        && targetOrigin === hostOrigin
+        && targetOrigin === httpOrigin(documentUrl);
+      let settled = false;
       const finish = (img: HTMLImageElement | null) => {
+        if (settled) return;
+        settled = true;
         this.pendingImages.delete(url);
         // el tamaño intrínseco ya está: el documento debe re-layoutarse
         try { this.onImageSettled?.(); } catch { /* noop */ }
@@ -66,6 +139,12 @@ export class ResourceLoader {
         finish(img);
       };
       img.onerror = () => {
+        if (anonymousRequest || !allowPlainFallback) {
+          // A plain retry can follow redirects with the embedding page's
+          // credentials, so keep cross-origin images anonymous on failure.
+          finish(null);
+          return;
+        }
         // reintento sin crossOrigin (servidor sin CORS: la imagen se muestra,
         // aunque contamine el canvas para exportación)
         if ((img as any).__retried) { finish(null); return; }
@@ -75,9 +154,9 @@ export class ResourceLoader {
         plain.onerror = () => finish(null);
         plain.src = url;
       };
-      // cross-origin: pedir CORS para poder exportar el canvas sin taint;
-      // mismo origen: no hace falta
-      if (/^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)) {
+      // Cross-host images use anonymous CORS. A URL that is same-origin with
+      // the host app but not the virtual document also takes an anonymous path.
+      if (anonymousRequest) {
         img.crossOrigin = 'anonymous';
       }
       img.src = url;
@@ -87,14 +166,21 @@ export class ResourceLoader {
   }
 
   getCachedImage(url: string): HTMLImageElement | null {
+    if (!isAllowedImageUrl(url, String(this.engine?.currentUrl ?? ''), hostPageOrigin())) return null;
     return this.imageCache.get(url) ?? null;
   }
 
   /** Carga el texto de una hoja de estilo. */
   async loadStylesheetText(url: string): Promise<string | null> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
+      const documentUrl = String(this.engine?.currentUrl ?? '');
+      if (!isAllowedVirtualResourceUrl(url, documentUrl)) return null;
+      const res = await fetch(url, {
+        mode: 'cors',
+        credentials: virtualResourceCredentials(url, documentUrl, hostPageOrigin()),
+        redirect: 'error',
+      });
+      if (!res.ok || !isAllowedVirtualResponseUrl(res.url, url, documentUrl)) return null;
       return await res.text();
     } catch {
       return null;
@@ -103,10 +189,13 @@ export class ResourceLoader {
 
   /** Carga un archivo SVG (para <img src="*.svg">) y lo parsea. */
   getCachedSvgDocument(url: string): Element | null {
+    if (!isAllowedVirtualResourceUrl(url, String(this.engine?.currentUrl ?? ''))) return null;
     return this.svgDocumentCache.get(url) ?? null;
   }
 
   loadSvgDocument(url: string): Promise<Element | null> {
+    const documentUrl = String(this.engine?.currentUrl ?? '');
+    if (!isAllowedVirtualResourceUrl(url, documentUrl)) return Promise.resolve(null);
     const cached = this.svgDocumentCache.get(url);
     if (cached) return Promise.resolve(cached);
     const pending = this.pendingSvgDocuments.get(url);
@@ -114,8 +203,15 @@ export class ResourceLoader {
     if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
     const request = (async () => {
       try {
-        const res = await fetch(url);
-        if (!res.ok) { this.failedSvgDocuments.add(url); return null; }
+        const res = await fetch(url, {
+          mode: 'cors',
+          credentials: virtualResourceCredentials(url, documentUrl, hostPageOrigin()),
+          redirect: 'error',
+        });
+        if (!res.ok || !isAllowedVirtualResponseUrl(res.url, url, documentUrl)) {
+          this.failedSvgDocuments.add(url);
+          return null;
+        }
         const text = await res.text();
         // Buscar el elemento <svg> raíz
         const m = text.match(/<svg[\s\S]*<\/svg>/i);
@@ -154,12 +250,21 @@ export class ResourceLoader {
     for (const rule of rules) {
       if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
       try {
+        const documentUrl = String(this.engine?.currentUrl ?? '');
+        let deniedNetworkSource = false;
         const src = rule.src.replace(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi,
           (_match, quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
             const rawUrl = (quoted ?? unquoted ?? '').trim();
             const url = this.resolveUrl(rawUrl, rule.sourceBaseUrl ?? baseUrl);
+            if (!isAllowedVirtualResourceUrl(url, documentUrl)) {
+              deniedNetworkSource = true;
+            }
             return `url("${url.replace(/["\\]/g, '\\$&')}")`;
           });
+        if (deniedNetworkSource) {
+          onLog?.(`fuente bloqueada por origen virtual: ${rule.family}`);
+          continue;
+        }
         const weight = rule.weight === 'normal' ? '400' : rule.weight === 'bold' ? '700' : rule.weight;
         const descriptors = Object.fromEntries(Object.entries({
           weight, style: rule.style, display: rule.display,

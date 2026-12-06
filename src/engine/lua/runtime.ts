@@ -13,6 +13,7 @@ import {
   type LuaWindowFacade,
 } from './bindings';
 import { AURORA_WEB_IDL, type WebIDLArgument, type WebIDLInterface } from '../scripting/web-idl';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 
 interface LuaWasmModule {
@@ -54,6 +55,8 @@ interface LuaTaskRecord {
   threadReference: number;
   callback: LuaFunctionToken;
   timerId: number | null;
+  running: boolean;
+  cancelRequested: boolean;
   initialArgumentCount: number;
   resumeValue: LuaTaskResume | null;
   awaitingFetchId: number | null;
@@ -467,8 +470,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.withCString('task', (name) => module._lua_setglobal(state, name));
 
     if (this.engine.document) this.setGlobal('document', this.engine.document);
-    this.setGlobal('localStorage', this.engine.storageArea);
-    this.setGlobal('sessionStorage', this.engine.storageArea);
+    this.setGlobal('localStorage', this.engine.localStorageArea);
+    this.setGlobal('sessionStorage', this.engine.sessionStorageArea);
     this.setGlobal('window', this.windowFacade);
     this.setGlobal('console', this.consoleFacade);
   }
@@ -835,17 +838,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
     rawUrl: string,
     options: { method: string; body?: string; headers: Array<[string, string]> },
   ): void {
+    const documentUrl = String(this.engine.currentUrl ?? '');
     let url: string;
     try {
-      const current = this.engine.currentUrl;
-      const browserLocation = (globalThis as any).location?.href;
-      const baseUrl = current && current !== 'about:blank'
-        ? current
-        : (browserLocation || 'http://localhost/');
-      const base = /^[a-z][a-z\d+.-]*:/i.test(baseUrl)
-        ? baseUrl : new URL(baseUrl, 'http://localhost/').href;
-      url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl) ? new URL(rawUrl).href : new URL(rawUrl, base).href;
-      if (!/^(https?:|data:)/i.test(url)) throw new Error(`Esquema no permitido en fetch(): ${url.split(':')[0]}`);
+      url = resolveVirtualFetchUrl(documentUrl, rawUrl);
     } catch (error) {
       this.settleFetchRequest(request, { fulfilled: false, error: String((error as Error)?.message ?? error) });
       return;
@@ -862,13 +858,15 @@ export class LuaScriptRuntime implements LuaBindingContext {
       body: options.body,
       mode: 'cors',
       credentials: 'omit',
-      redirect: 'follow',
+      // Prevent fetch from issuing a second request to an unvalidated origin.
+      redirect: 'error',
       signal: request.controller.signal,
     };
     void (async () => {
       const response = await hostFetch(url, init);
+      const responseUrl = resolveVirtualFetchResponseUrl(documentUrl, url, response.url || url);
       const body = await readFetchTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
-      return { status: response.status, ok: response.ok, url: response.url || url, body };
+      return { status: response.status, ok: response.ok, url: responseUrl, body };
     })().then(
       (response) => this.settleFetchRequest(request, { fulfilled: true, response }),
       (error: unknown) => this.settleFetchRequest(request, {
@@ -943,6 +941,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
       threadReference,
       callback: fn,
       timerId: null,
+      running: false,
+      cancelRequested: false,
       // The Lua scheduler wrapper receives the page callback as its first argument.
       initialArgumentCount: initialArgumentCount + 1,
       resumeValue: null,
@@ -957,7 +957,12 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private dispatchTaskCancel(state: number): number {
     const thread = this.module!._lua_tothread(state, 1) as number;
     const task = thread ? this.tasks.get(thread) : undefined;
-    if (task) this.closeTask(task);
+    if (task) {
+      // lua_closethread cannot run on the coroutine currently inside lua_resume.
+      // Defer self-cancellation cleanup until the VM has returned to the host.
+      if (task.running) task.cancelRequested = true;
+      else this.closeTask(task);
+    }
     this.module!._lua_pushboolean(state, task ? 1 : 0);
     return 1;
   }
@@ -1016,11 +1021,22 @@ export class LuaScriptRuntime implements LuaBindingContext {
       module.HEAPU32[resultCountPointer >> 2] = 0;
       let status: number;
       let resultCount: number;
+      task.running = true;
       try {
         status = module._aurora_lua_resume(task.thread, this.state, argumentCount, resultCountPointer);
         resultCount = module.HEAPU32[resultCountPointer >> 2];
       } finally {
+        task.running = false;
         module._free(resultCountPointer);
+      }
+
+      if (task.cancelRequested) {
+        // A self-cancel can only close the coroutine after lua_resume unwinds.
+        // If it returned normally, release it as a completed task; otherwise
+        // close it explicitly without reporting a cancellation as an error.
+        if (status === LUA_OK) this.finishTask(task);
+        else this.closeTask(task);
+        return;
       }
 
       if (status === LUA_YIELD) {

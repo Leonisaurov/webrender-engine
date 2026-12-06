@@ -25,11 +25,150 @@ import { LuaScriptRuntime } from './lua/runtime';
 import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
-import { StorageArea } from './scripting/storage';
+import { EngineStorage, StorageArea } from './scripting/storage';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
   observeMutations,
 } from './dom/mutation';
+
+const MAX_PAGE_SCRIPT_BYTES = 1024 * 1024;
+const MAX_CONCURRENT_EXTERNAL_SCRIPTS = 8;
+const MAX_QUEUED_EXTERNAL_SCRIPTS = 64;
+
+function browserPageUrl(): string {
+  try { return new URL(window.location.href).href; }
+  catch { return 'about:blank'; }
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function pageScriptSizeError(source: string, filename: string): Error | null {
+  // UTF-16 code units never exceed UTF-8 bytes for a valid JS string, so this
+  // cheap lower bound avoids allocating an encoded copy for obviously huge input.
+  if (source.length > MAX_PAGE_SCRIPT_BYTES) {
+    return new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${filename}`);
+  }
+  const byteLength = new TextEncoder().encode(source).byteLength;
+  return byteLength > MAX_PAGE_SCRIPT_BYTES
+    ? new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${filename}`)
+    : null;
+}
+
+function abortError(): Error {
+  const error = new Error('external script load was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function createExternalScriptLoadQueue(signal: AbortSignal): <T>(load: () => Promise<T>) => Promise<T> {
+  let activeLoads = 0;
+  const queuedLoads: Array<() => void> = [];
+  const drain = () => {
+    while (!signal.aborted && activeLoads < MAX_CONCURRENT_EXTERNAL_SCRIPTS && queuedLoads.length > 0) {
+      queuedLoads.shift()!();
+    }
+  };
+
+  return <T>(load: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    if (activeLoads >= MAX_CONCURRENT_EXTERNAL_SCRIPTS && queuedLoads.length >= MAX_QUEUED_EXTERNAL_SCRIPTS) {
+      reject(new Error('external script load queue exceeded its per-document limit'));
+      return;
+    }
+
+    let start: () => void;
+    let onAbort: () => void;
+    start = () => {
+      signal.removeEventListener('abort', onAbort);
+      if (signal.aborted) {
+        reject(abortError());
+        return;
+      }
+      activeLoads++;
+      void Promise.resolve().then(load).then(resolve, reject).finally(() => {
+        activeLoads--;
+        drain();
+      });
+    };
+    onAbort = () => {
+      const index = queuedLoads.indexOf(start);
+      if (index < 0) return;
+      queuedLoads.splice(index, 1);
+      reject(abortError());
+    };
+
+    if (activeLoads < MAX_CONCURRENT_EXTERNAL_SCRIPTS) {
+      start();
+    } else {
+      queuedLoads.push(start);
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+async function readPageScriptResponse(response: Response, requestedUrl: string, documentUrl: string): Promise<string> {
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const requested = new URL(requestedUrl);
+  if (requested.protocol !== 'http:' && requested.protocol !== 'https:') {
+    throw new Error(`script URL scheme is not allowed: ${requested.protocol}`);
+  }
+  resolveVirtualFetchResponseUrl(documentUrl, requestedUrl, response.url || requestedUrl);
+
+  const contentLength = Number(response.headers?.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_PAGE_SCRIPT_BYTES) {
+    throw new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${requestedUrl}`);
+  }
+
+  const reader = response.body?.getReader();
+  if (reader) {
+    const chunks: Uint8Array[] = [];
+    let byteLength = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        byteLength += value.byteLength;
+        if (byteLength > MAX_PAGE_SCRIPT_BYTES) {
+          await reader.cancel();
+          throw new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${requestedUrl}`);
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      try { await reader.cancel(); } catch { /* Preserve the original failure. */ }
+      throw error;
+    }
+    const bytes = new Uint8Array(byteLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  const source = await response.text();
+  const sizeError = pageScriptSizeError(source, requestedUrl);
+  if (sizeError) throw sizeError;
+  return source;
+}
+
+function trackScriptJob(jobs: Set<Promise<void>>, job: Promise<void>): void {
+  let tracked: Promise<void>;
+  tracked = job.finally(() => jobs.delete(tracked));
+  jobs.add(tracked);
+}
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -475,11 +614,16 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
-  readonly storageArea = new StorageArea();
+  readonly storageManager = new EngineStorage();
+  get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
+  get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
+  /** Compatibility alias for callers that previously accessed shared storage. */
+  get storageArea(): StorageArea { return this.localStorageArea; }
   scriptRuntime: ScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
   private documentLoadGeneration = 0;
   private dynamicScriptObserverId: number | null = null;
+  private activePageScriptController: AbortController | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -658,13 +802,16 @@ export class RenderEngine {
   // Carga de documentos
   // -----------------------------------------------------------------------
   async loadUrl(url: string): Promise<void> {
+    this.cancelPageScriptLoads();
     const loadGeneration = ++this.documentLoadGeneration;
     try {
-      const res = await fetch(url);
+      const documentUrl = new URL(url, browserPageUrl()).href;
+      const res = await fetch(documentUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = await res.text();
       if (this.documentLoadGeneration !== loadGeneration) return;
-      await this.loadDocumentForGeneration(text, url, loadGeneration);
+      const responseUrl = res.url ? new URL(res.url, documentUrl).href : documentUrl;
+      await this.loadDocumentForGeneration(text, responseUrl, loadGeneration);
     } catch (err: any) {
       if (this.documentLoadGeneration !== loadGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -765,12 +912,17 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
-    return this.loadDocumentForGeneration(html, url, ++this.documentLoadGeneration);
+    this.cancelPageScriptLoads();
+    const baseUrl = isHttpUrl(this.currentUrl) ? this.currentUrl : browserPageUrl();
+    let documentUrl = url;
+    try { documentUrl = new URL(url, baseUrl).href; }
+    catch { /* Preserve an invalid/opaque URL so network resource checks reject it. */ }
+    return this.loadDocumentForGeneration(html, documentUrl, ++this.documentLoadGeneration);
   }
 
   private async loadDocumentForGeneration(html: string, url: string, loadGeneration: number): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
-    this.storageArea.clear();
+    this.storageManager.beginDocument(url, this.currentUrl);
     this.clearDynamicScriptObserver();
     // A new document gets fresh page-language contexts and cannot retain old
     // globals, DOM handles, event closures, or scheduled callbacks.
@@ -878,15 +1030,19 @@ export class RenderEngine {
     console.log('[aurora] fase: scripts');
     const scripts = loadedDocument.getElementsByTagName('script');
     this.status = 'ejecutando scripts';
-    const asyncScriptJobs: Promise<void>[] = [];
-    const dynamicScriptJobs: Promise<void>[] = [];
+    const asyncScriptJobs = new Set<Promise<void>>();
+    const dynamicScriptJobs = new Set<Promise<void>>();
     let orderedDynamicScriptJobs: Promise<void> = Promise.resolve();
-    const seenDynamicScripts = new Set<Element>(scripts);
+    let pendingOrderedDynamicScripts = 0;
+    const seenDynamicScripts = new WeakSet<Element>(scripts);
+    const scriptLoadController = new AbortController();
+    this.activePageScriptController = scriptLoadController;
+    const scheduleExternalScriptLoad = createExternalScriptLoadQueue(scriptLoadController.signal);
     const deferredExternalScripts: Array<{
       source: Promise<{ code: string; filename: string } | null>;
       language: 'javascript' | 'lua';
       isModule: boolean;
-    }> = [];
+    } | null> = [];
     let javascriptRuntimePromise: Promise<ScriptRuntime> | null = null;
     let luaRuntimePromise: Promise<LuaScriptRuntime> | null = null;
     const ensureJavascriptRuntime = async (): Promise<ScriptRuntime | null> => {
@@ -931,6 +1087,31 @@ export class RenderEngine {
       const runtime = await luaRuntimePromise;
       return isCurrentDocument() && this.luaRuntime === runtime ? runtime : null;
     };
+    const loadExternalScriptSource = (resolved: string, requestedSrc: string): Promise<{ code: string; filename: string } | null> =>
+      scheduleExternalScriptLoad(async () => {
+        const virtualUrl = resolveVirtualFetchUrl(url, resolved);
+        const scheme = new URL(virtualUrl).protocol;
+        if (scheme !== 'http:' && scheme !== 'https:') {
+          throw new Error(`script URL scheme is not allowed: ${scheme}`);
+        }
+        const response = await fetch(virtualUrl, {
+          credentials: 'omit',
+          // The host fetch would follow a cross-origin redirect before Aurora
+          // could inspect response.url. Reject redirects before sending a
+          // request to the redirected destination.
+          redirect: 'error',
+          signal: scriptLoadController.signal,
+        });
+        if (!isCurrentDocument() || scriptLoadController.signal.aborted) throw abortError();
+        const code = await readPageScriptResponse(response, virtualUrl, url);
+        if (!isCurrentDocument() || scriptLoadController.signal.aborted) throw abortError();
+        return { code, filename: virtualUrl };
+      }).catch((error: any) => {
+        if (isCurrentDocument() && error?.name !== 'AbortError') {
+          this.log(`[script] fallo al cargar ${requestedSrc}: ${error?.message ?? error}`, 'error', 'engine');
+        }
+        return null;
+      });
     type DynamicScriptSource = {
       script: Element;
       language: 'javascript' | 'lua';
@@ -951,17 +1132,17 @@ export class RenderEngine {
       const src = script.getAttribute('src');
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
-        filename = resolved;
-        try {
-          const response = await fetch(resolved);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          code = await response.text();
-        } catch (error: any) {
-          if (isCurrentDocument()) this.log(`[${language}] fallo al cargar script dinámico ${src}: ${error?.message ?? error}`, 'error', 'engine');
-          return null;
-        }
+        const loaded = await loadExternalScriptSource(resolved, src);
+        if (!loaded) return null;
+        code = loaded.code;
+        filename = loaded.filename;
       }
       if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      const sizeError = pageScriptSizeError(code, filename);
+      if (sizeError) {
+        this.log(`[${language}] ${sizeError.message}`, 'error', 'engine');
+        return null;
+      }
       return { script, language, filename, code };
     };
     const executeDynamicScript = async (source: DynamicScriptSource | null): Promise<void> => {
@@ -1001,12 +1182,25 @@ export class RenderEngine {
         const source = loadDynamicScript(script);
         let job: Promise<void>;
         if (script.async === false) {
-          job = orderedDynamicScriptJobs.then(() => source).then(executeDynamicScript);
-          orderedDynamicScriptJobs = job.catch(() => {});
+          pendingOrderedDynamicScripts++;
+          const previous = orderedDynamicScriptJobs;
+          const execution = previous.then(() => source).then(executeDynamicScript);
+          const tail = execution.catch(() => {});
+          orderedDynamicScriptJobs = tail;
+          job = execution.finally(() => {
+            pendingOrderedDynamicScripts--;
+            if (pendingOrderedDynamicScripts === 0 && orderedDynamicScriptJobs === tail) {
+              orderedDynamicScriptJobs = Promise.resolve();
+            }
+          });
         } else {
           job = source.then(executeDynamicScript);
         }
-        dynamicScriptJobs.push(job);
+        trackScriptJob(dynamicScriptJobs, job.catch((error: any) => {
+          if (isCurrentDocument() && error?.name !== 'AbortError') {
+            this.log(`[script] fallo al ejecutar script dinámico: ${error?.message ?? error}`, 'error', 'engine');
+          }
+        }));
       }
     }, { internal: true });
     this.dynamicScriptObserverId = observerId;
@@ -1021,6 +1215,11 @@ export class RenderEngine {
       const src = script.getAttribute('src');
       const run = async (code: string, filename: string) => {
         if (!isCurrentDocument()) return;
+        const sizeError = pageScriptSizeError(code, filename);
+        if (sizeError) {
+          this.log(`[${language}] ${sizeError.message}`, 'error', 'engine');
+          return;
+        }
         if (language === 'lua') {
           const runtime = await ensureLuaRuntime();
           if (runtime && isCurrentDocument()) runtime.execute(code, filename);
@@ -1034,16 +1233,7 @@ export class RenderEngine {
       const isModule = language === 'javascript' && type === 'module';
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
-        const loadSource = async (): Promise<{ code: string; filename: string } | null> => {
-          try {
-            const res = await fetch(resolved);
-            const code = await res.text();
-            return { code, filename: resolved };
-          } catch (err: any) {
-            this.log(`[${language}] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
-            return null;
-          }
-        };
+        const loadSource = () => loadExternalScriptSource(resolved, src);
         // HTML's async/defer flags affect classic external scripts. Modules
         // are not implemented as modules yet, so preserve their existing path.
         const isClassicExternal = !isModule;
@@ -1052,8 +1242,10 @@ export class RenderEngine {
             const source = await loadSource();
             if (source && isCurrentDocument()) await run(source.code, source.filename);
           })();
-          asyncScriptJobs.push(job.catch((err: any) => {
-            this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
+          trackScriptJob(asyncScriptJobs, job.catch((err: any) => {
+            if (isCurrentDocument() && err?.name !== 'AbortError') {
+              this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
+            }
           }));
         } else if (isClassicExternal && script.hasAttribute('defer')) {
           deferredExternalScripts.push({ source: loadSource(), language, isModule });
@@ -1073,8 +1265,11 @@ export class RenderEngine {
 
     // Deferred classic external scripts run after parsing in document order,
     // regardless of the order their network requests finished.
-    for (const deferred of deferredExternalScripts) {
+    for (let deferredIndex = 0; deferredIndex < deferredExternalScripts.length; deferredIndex++) {
       if (!isCurrentDocument()) return;
+      const deferred = deferredExternalScripts[deferredIndex];
+      deferredExternalScripts[deferredIndex] = null;
+      if (!deferred) continue;
       const source = await deferred.source;
       if (!source || !isCurrentDocument()) continue;
       try {
@@ -1092,6 +1287,7 @@ export class RenderEngine {
         this.log(`[${deferred.language}] fallo al ejecutar script ${source.filename}: ${err?.message ?? err}`, 'error', 'engine');
       }
     }
+    deferredExternalScripts.length = 0;
     if (!isCurrentDocument()) return;
 
     // Preserve the existing JS-enabled document runtime contract for host
@@ -1113,16 +1309,14 @@ export class RenderEngine {
 
     // 7. Imágenes (async; cada carga invalida el layout)
     const waitForDynamicScripts = async () => {
-      let processed = 0;
-      while (isCurrentDocument() && processed < dynamicScriptJobs.length) {
-        const batch = dynamicScriptJobs.slice(processed);
-        processed = dynamicScriptJobs.length;
+      while (isCurrentDocument() && dynamicScriptJobs.size > 0) {
+        const batch = [...dynamicScriptJobs];
         await Promise.all(batch);
       }
     };
     void Promise.all([
       this.resources.loadDocumentImages(loadedDocument, url),
-      Promise.all(asyncScriptJobs),
+      Promise.all([...asyncScriptJobs]),
     ]).then(async () => {
       await waitForDynamicScripts();
       if (!isCurrentDocument()) return;
@@ -1153,6 +1347,12 @@ export class RenderEngine {
     disconnectMutationObserver(this.dynamicScriptObserverId);
     destroyMutationObserver(this.dynamicScriptObserverId);
     this.dynamicScriptObserverId = null;
+  }
+
+  private cancelPageScriptLoads(): void {
+    const controller = this.activePageScriptController;
+    this.activePageScriptController = null;
+    controller?.abort();
   }
 
   runScript(code: string, filename: string, isModule: boolean) {
@@ -3028,6 +3228,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.cancelPageScriptLoads();
     this.documentLoadGeneration++;
     this.clearDynamicScriptObserver();
     this.running = false;
