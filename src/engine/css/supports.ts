@@ -854,6 +854,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       const boxMatch = rawValue.trim().match(new RegExp(`(?:^|\\s)(${boxNames})$`, 'i'));
       const shape = boxMatch ? rawValue.trim().slice(0, boxMatch.index).trim() : rawValue.trim();
       if (!shape) return !!boxMatch;
+      if (acceptsUrlImage(shape)) return true;
       if (/^(?:rect|xywh)\(/i.test(shape)) return acceptsClipBasicShape(shape);
       if (/^shape\(/i.test(shape)) return acceptsClipShapeFunction(shape);
       return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)$/i.test(shape);

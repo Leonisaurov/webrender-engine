@@ -42,10 +42,11 @@ confirma que Chromium deja sin pintar marcadores asignados a `<rect>`;
 referencias externas y hit-testing de las marcas siguen sin cubrir.
 
 Se verificó `@font-face` con fuentes variables, `size-adjust` y selección de
-alternativas por `tech()`. CSS Shapes añade `shape-outside` con círculos,
-elipses, `inset()`, polígonos y paths, más `shape-margin`; una comparación de
-posiciones de línea con Chromium cubre seis variantes. Las imágenes usadas como
-forma y los intervalos múltiples de formas cóncavas siguen pendientes.
+alternativas por `tech()`. CSS Shapes ya aplica `shape-outside` a círculos,
+elipses, `inset()`, polígonos, paths y URLs de imágenes con alfa, umbral y margen;
+la prueba de siete variantes de línea coincide con Chromium dentro de 1 px.
+Gradientes como forma y los intervalos múltiples de polígonos cóncavos siguen
+pendientes.
 
 Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
 `test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,

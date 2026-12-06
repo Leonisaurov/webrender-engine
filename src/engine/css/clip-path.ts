@@ -7,6 +7,9 @@ import { resolveSvgCssReference } from './svg-reference';
 
 const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasElement }>();
 let pathHitContext: CanvasRenderingContext2D | null = null;
+interface ShapeImageRows { width: number; height: number; left: Int32Array; right: Int32Array }
+const shapeImageRows = new WeakMap<HTMLImageElement, Map<number, ShapeImageRows>>();
+const unreadableShapeImages = new WeakSet<HTMLImageElement>();
 
 type ClipFrame = { originX: number; originY: number };
 type ClipRadii = [[number, number], [number, number], [number, number], [number, number]];
@@ -97,6 +100,64 @@ export function createBasicShapeLineBounds(box: Box, raw: string, margin = 0): (
       return Number.isFinite(left) ? { left: originX + left, right: originX + right } : null;
     }
     return null;
+  };
+}
+
+/** Builds line intervals from a CSS shape image's alpha channel. */
+export function createImageShapeLineBounds(box: Box, image: HTMLImageElement, threshold: number,
+  margin = 0, geometryBox = 'margin-box'): ((absoluteY: number) => { left: number; right: number } | null) | null {
+  const reference = parseBasicClip(`inset(0) ${geometryBox}`, box);
+  if (!reference || reference.kind !== 'inset' || reference.width <= 0 || reference.height <= 0) return null;
+  const alphaThreshold = Math.max(0, Math.min(1, threshold));
+  let cached = shapeImageRows.get(image)?.get(alphaThreshold);
+  if (!cached) {
+    if (unreadableShapeImages.has(image)) return null;
+    const sourceWidth = image.naturalWidth || image.width, sourceHeight = image.naturalHeight || image.height;
+    if (!(sourceWidth > 0 && sourceHeight > 0)) return null;
+    const scale = Math.min(1, Math.sqrt(8_000_000 / (sourceWidth * sourceHeight)));
+    const width = Math.max(1, Math.floor(sourceWidth * scale));
+    const height = Math.max(1, Math.floor(sourceHeight * scale));
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return null;
+    try {
+      context.drawImage(image, 0, 0, width, height);
+      const alpha = context.getImageData(0, 0, width, height).data;
+      const left = new Int32Array(height).fill(-1), right = new Int32Array(height).fill(-1);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (alpha[(y * width + x) * 4 + 3] / 255 > alphaThreshold) {
+            if (left[y] < 0) left[y] = x;
+            right[y] = x;
+          }
+        }
+      }
+      cached = { width, height, left, right };
+      let byThreshold = shapeImageRows.get(image);
+      if (!byThreshold) { byThreshold = new Map(); shapeImageRows.set(image, byThreshold); }
+      byThreshold.set(alphaThreshold, cached);
+    } catch {
+      unreadableShapeImages.add(image);
+      return null;
+    }
+  }
+  const originX = box.x + reference.originX, originY = box.y + reference.originY;
+  return (absoluteY: number) => {
+    const localY = absoluteY - originY;
+    let left = Infinity, right = -Infinity;
+    const steps = margin > 0 ? Math.min(64, Math.max(1, Math.ceil(margin * 2))) : 0;
+    for (let index = 0; index <= steps; index++) {
+      const deltaY = steps ? -margin + 2 * margin * index / steps : 0;
+      const sampleY = localY + deltaY;
+      if (sampleY < 0 || sampleY >= reference.height) continue;
+      const row = Math.min(cached!.height - 1, Math.floor(sampleY / reference.height * cached!.height));
+      if (cached!.left[row] < 0) continue;
+      const horizontalReach = Math.sqrt(Math.max(0, margin * margin - deltaY * deltaY));
+      left = Math.min(left, reference.x + cached!.left[row] / cached!.width * reference.width - horizontalReach);
+      right = Math.max(right, reference.x + (cached!.right[row] + 1) / cached!.width * reference.width + horizontalReach);
+    }
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
+    return { left: originX + left, right: originX + right };
   };
 }
 

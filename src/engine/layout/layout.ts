@@ -6,7 +6,7 @@
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterStyle, formatExtendedCounterStyle } from '../css/counter-styles';
-import { createBasicShapeLineBounds } from '../css/clip-path';
+import { createBasicShapeLineBounds, createImageShapeLineBounds } from '../css/clip-path';
 import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
@@ -39,6 +39,7 @@ interface FloatExclusion {
   x: number; y: number; width: number; height: number; side: 'left' | 'right';
   shapeBoundsAtY?: (absoluteY: number) => { left: number; right: number } | null;
 }
+const requestedShapeImageUrls = new WeakMap<Element, string>();
 interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
 
 export const INTRINSIC_SENTINEL = 100000;
@@ -1247,11 +1248,38 @@ export class LayoutEngine {
             side: floatSide,
           };
           const shapeOutside = cs.get('shape-outside');
-          if (shapeOutside && shapeOutside !== 'none' &&
-              (/^(?:inset|circle|ellipse|polygon|path|shape|rect|xywh)\(/i.test(shapeOutside) ||
-               /^(?:margin|border|padding|content)-box$/i.test(shapeOutside))) {
+          if (shapeOutside && shapeOutside !== 'none') {
             const shapeMargin = Math.max(0, this.resolveLen(cs, cs.get('shape-margin'), geom.width, geom.cbHeight ?? undefined, 'x') ?? 0);
-            const shapeBoundsAtY = createBasicShapeLineBounds(childBox, shapeOutside, shapeMargin);
+            const imageMatch = shapeOutside.trim().match(/^url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)])*))\s*\)(?:\s+(margin|border|padding|content)-box)?$/i);
+            let shapeBoundsAtY: ReturnType<typeof createBasicShapeLineBounds> = null;
+            if (imageMatch) {
+              const rawUrl = (imageMatch[1] ?? imageMatch[2] ?? imageMatch[3] ?? '').trim();
+              const url = rawUrl.replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[\t\n\f\r ])?|\\([\s\S])/g,
+                (_match, hex: string | undefined, escaped: string | undefined) => {
+                  if (!hex) return escaped ?? '';
+                  const point = Number.parseInt(hex, 16);
+                  return point === 0 || point > 0x10ffff || point >= 0xd800 && point <= 0xdfff
+                    ? '\ufffd' : String.fromCodePoint(point);
+                });
+              const resources = (this as any).engine?.resources;
+              const resourceBases = (cs as any)._resourceBases as Map<string, string | null> | undefined;
+              const sourceBase = resourceBases?.has('shape-outside')
+                ? resourceBases.get('shape-outside') || (this as any).engine?.baseUrl || '/'
+                : (this as any).engine?.baseUrl || '/';
+              const absoluteUrl = resources?.resolveUrl?.(url, sourceBase) ?? url;
+              const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+              if (image) {
+                const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+                shapeBoundsAtY = createImageShapeLineBounds(childBox, image, threshold, shapeMargin,
+                  `${imageMatch[4]?.toLowerCase() ?? 'margin'}-box`);
+              } else if (resources?.loadImage && url && requestedShapeImageUrls.get(child.element) !== absoluteUrl) {
+                requestedShapeImageUrls.set(child.element, absoluteUrl);
+                void resources.loadImage(absoluteUrl);
+              }
+            } else if (/^(?:inset|circle|ellipse|polygon|path|shape|rect|xywh)\(/i.test(shapeOutside) ||
+                /^(?:margin|border|padding|content)-box$/i.test(shapeOutside)) {
+              shapeBoundsAtY = createBasicShapeLineBounds(childBox, shapeOutside, shapeMargin);
+            }
             if (shapeBoundsAtY) floatRect.shapeBoundsAtY = shapeBoundsAtY;
           }
           floatRects.push(floatRect);
