@@ -238,10 +238,14 @@ y `behavior`, recorre contenedores anidados y usa `scroll-padding`/`scroll-margi
 `scrollTop`/`scrollLeft` interrumpen animaciones; la curva/duración smooth del motor
 es fija y aproximada · ✅
 `scrollbar-width:auto/thin/none`
-y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
-rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
-inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
-aún son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
+y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con sizing
+shrink-to-fit y `shape-outside` para `circle()`, `ellipse()`, `inset()`, `polygon()`,
+`path()`/`shape()` y cajas de referencia; `shape-margin` se aplica y el ajuste de
+líneas coincide con Chromium en las geometrías probadas. Las imágenes como forma
+(`url()`/gradientes), polígonos cóncavos con varios intervalos y el ajuste por
+`shape-image-threshold` no están implementados. `float`/`clear` también resuelven
+inline-start/end por `direction` en escritura horizontal; solapamiento y BFC aún
+son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
 `columns`, gap, `column-fill`, reglas, `column-span`, cortes forzados y
 fragmentación de líneas de párrafo; respeta `break-inside:avoid(-column)` y los
 cortes evitados en límites entre bloques; con altura fija el contenido puede

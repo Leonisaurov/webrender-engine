@@ -41,6 +41,12 @@ compara colores y orden de pintura píxel a píxel con Chromium. Otra prueba
 confirma que Chromium deja sin pintar marcadores asignados a `<rect>`;
 referencias externas y hit-testing de las marcas siguen sin cubrir.
 
+Se verificó `@font-face` con fuentes variables, `size-adjust` y selección de
+alternativas por `tech()`. CSS Shapes añade `shape-outside` con círculos,
+elipses, `inset()`, polígonos y paths, más `shape-margin`; una comparación de
+posiciones de línea con Chromium cubre seis variantes. Las imágenes usadas como
+forma y los intervalos múltiples de formas cóncavas siguen pendientes.
+
 Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
 `test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,
 `test:css-svg-group-opacity`, `test:svg-clip-path` y

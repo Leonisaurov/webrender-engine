@@ -17,6 +17,89 @@ type ClipShape =
   | ({ kind: 'polygon'; points: Array<[number, number]>; rule: 'nonzero' | 'evenodd' } & ClipFrame)
   | ({ kind: 'path'; data: string; rule: 'nonzero' | 'evenodd' } & ClipFrame);
 
+/** Prepares horizontal line intervals for a CSS shape, parsing it once per float. */
+export function createBasicShapeLineBounds(box: Box, raw: string, margin = 0): ((absoluteY: number) => { left: number; right: number } | null) | null {
+  const value = raw.trim();
+  if (!value) return null;
+  const hasBox = /\s+(?:border|padding|content|margin|fill|stroke|view)-box\s*$/i.test(value);
+  const shape = parseBasicClip(hasBox ? value : `${value} margin-box`, box);
+  if (!shape) return null;
+  const originX = box.x + shape.originX, originY = box.y + shape.originY;
+  let path: Path2D | null = null;
+  let pathWidth = 0;
+  if (shape.kind === 'path') {
+    if (!pathHitContext) pathHitContext = document.createElement('canvas').getContext('2d');
+    if (!pathHitContext) return null;
+    try { path = new Path2D(shape.data); } catch { return null; }
+    pathWidth = Math.max(box.width + box.marginLeft + box.marginRight, 0);
+  }
+  return (absoluteY: number) => {
+    const y = absoluteY - originY;
+    if (shape.kind === 'circle') {
+      const radius = shape.radius + margin, dy = y - shape.y;
+      if (radius <= 0 || Math.abs(dy) > radius) return null;
+      const dx = Math.sqrt(Math.max(0, radius * radius - dy * dy));
+      return { left: originX + shape.x - dx, right: originX + shape.x + dx };
+    }
+    if (shape.kind === 'ellipse') {
+      const rx = shape.rx + margin, ry = shape.ry + margin, dy = y - shape.y;
+      if (rx <= 0 || ry <= 0 || Math.abs(dy) > ry) return null;
+      const dx = rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry)));
+      return { left: originX + shape.x - dx, right: originX + shape.x + dx };
+    }
+    if (shape.kind === 'inset') {
+      const leftEdge = shape.x - margin, rightEdge = shape.x + shape.width + margin;
+      const top = shape.y - margin, bottom = shape.y + shape.height + margin;
+      if (y < top || y > bottom) return null;
+      const [topLeft, topRight, bottomRight, bottomLeft] = shape.radii.map(([rx, ry]) => [rx + margin, ry + margin]) as ClipRadii;
+      let left = leftEdge, right = rightEdge;
+      const cornerInset = (center: number, radiusX: number, radiusY: number) => {
+        if (radiusX <= 0 || radiusY <= 0) return 0;
+        const dy = (y - center) / radiusY;
+        return Math.abs(dy) >= 1 ? radiusX : radiusX * (1 - Math.sqrt(Math.max(0, 1 - dy * dy)));
+      };
+      if (y < top + topLeft[1]) left = Math.max(left, leftEdge + cornerInset(top + topLeft[1], topLeft[0], topLeft[1]));
+      if (y < top + topRight[1]) right = Math.min(right, rightEdge - cornerInset(top + topRight[1], topRight[0], topRight[1]));
+      if (y > bottom - bottomLeft[1]) left = Math.max(left, leftEdge + cornerInset(bottom - bottomLeft[1], bottomLeft[0], bottomLeft[1]));
+      if (y > bottom - bottomRight[1]) right = Math.min(right, rightEdge - cornerInset(bottom - bottomRight[1], bottomRight[0], bottomRight[1]));
+      return right > left ? { left: originX + left, right: originX + right } : null;
+    }
+    if (shape.kind === 'polygon') {
+      const intervals = (sampleY: number) => {
+        const intersections: number[] = [];
+        for (let index = 0; index < shape.points.length; index++) {
+          const [x1, y1] = shape.points[index];
+          const [x2, y2] = shape.points[(index + 1) % shape.points.length];
+          if (Math.abs(y1 - y2) < 1e-9) {
+            if (Math.abs(sampleY - y1) < 1e-9) intersections.push(x1, x2);
+            continue;
+          }
+          if ((y1 <= sampleY && sampleY < y2) || (y2 <= sampleY && sampleY < y1)) intersections.push(x1 + (x2 - x1) * ((sampleY - y1) / (y2 - y1)));
+        }
+        return intersections.length < 2 ? null : { left: Math.min(...intersections), right: Math.max(...intersections) };
+      };
+      const slices = (margin > 0 ? [y - margin, y, y + margin] : [y]).map(intervals).filter(Boolean) as Array<{ left: number; right: number }>;
+      if (!slices.length) return null;
+      return { left: originX + Math.min(...slices.map(slice => slice.left)) - margin,
+        right: originX + Math.max(...slices.map(slice => slice.right)) + margin };
+    }
+    if (shape.kind === 'path') {
+      if (!pathHitContext || !path) return null;
+      let left = Infinity, right = -Infinity;
+      for (let x = -margin; x <= pathWidth + margin; x += 1) {
+        let inside = false;
+        for (const dy of margin > 0 ? [-margin, 0, margin] : [0]) {
+          try { if (pathHitContext.isPointInPath(path, x, y - dy, shape.rule)) { inside = true; break; } }
+          catch { if (pathHitContext.isPointInPath(path, x, y - dy)) { inside = true; break; } }
+        }
+        if (inside) { left = Math.min(left, x); right = Math.max(right, x); }
+      }
+      return Number.isFinite(left) ? { left: originX + left, right: originX + right } : null;
+    }
+    return null;
+  };
+}
+
 /** Analiza las formas de clip-path sobre la caja CSS indicada. */
 function parseBasicClip(raw: string, box: Box): ClipShape | null {
   const trimmed = raw.trim();

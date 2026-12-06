@@ -6,6 +6,7 @@
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterStyle, formatExtendedCounterStyle } from '../css/counter-styles';
+import { createBasicShapeLineBounds } from '../css/clip-path';
 import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
@@ -34,7 +35,10 @@ export interface GridSubgridAxis {
   lineNames: Map<string, number[]>;
 }
 
-interface FloatExclusion { x: number; y: number; width: number; height: number; side: 'left' | 'right' }
+interface FloatExclusion {
+  x: number; y: number; width: number; height: number; side: 'left' | 'right';
+  shapeBoundsAtY?: (absoluteY: number) => { left: number; right: number } | null;
+}
 interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
 
 export const INTRINSIC_SENTINEL = 100000;
@@ -912,7 +916,8 @@ export class LayoutEngine {
       contentH = this.layoutInlineRun(box, el, cs, flow.inlineRun, {
         x: contentX, y: contentY, width: flowWidth, blockWidth: verticalInlineFlow ? innerW : undefined,
         cbHeight: ownDefiniteHeight, cb,
-        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth),
+        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth,
+          cs.lineHeight ?? fontMetrics(this.fontStyleOf(cs)).lineHeight),
       });
     } else {
       contentH = 0;
@@ -1241,6 +1246,14 @@ export class LayoutEngine {
             height: childBox.marginBoxH,
             side: floatSide,
           };
+          const shapeOutside = cs.get('shape-outside');
+          if (shapeOutside && shapeOutside !== 'none' &&
+              (/^(?:inset|circle|ellipse|polygon|path|shape|rect|xywh)\(/i.test(shapeOutside) ||
+               /^(?:margin|border|padding|content)-box$/i.test(shapeOutside))) {
+            const shapeMargin = Math.max(0, this.resolveLen(cs, cs.get('shape-margin'), geom.width, geom.cbHeight ?? undefined, 'x') ?? 0);
+            const shapeBoundsAtY = createBasicShapeLineBounds(childBox, shapeOutside, shapeMargin);
+            if (shapeBoundsAtY) floatRect.shapeBoundsAtY = shapeBoundsAtY;
+          }
           floatRects.push(floatRect);
           floatBottom = Math.max(floatBottom, floatRect.y + floatRect.height);
           continue;
@@ -1326,7 +1339,8 @@ export class LayoutEngine {
         anonBox.x = geom.x;
         anonBox.y = runY;
         anonBox.display = 'block';
-        const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width);
+        const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width,
+          parentCs.lineHeight ?? fontMetrics(this.fontStyleOf(parentCs)).lineHeight);
         const nextBlock = flow.seq[seqIndex + 1];
         const runH = this.layoutInlineRun(anonBox, el, el._computedStyle as ComputedStyle, run, {
           x: geom.x, y: runY, width: geom.width, cbHeight: geom.cbHeight, cb: geom.cb,
@@ -1628,13 +1642,34 @@ export class LayoutEngine {
     return !!cs && !generated(el) && !decorated(cs) && !el.childNodes.some(hasVisibleFlow);
   }
 
-  private floatLineRegion(floats: FloatExclusion[], x: number, y: number, width: number) {
+  private floatLineRegion(floats: FloatExclusion[], x: number, y: number, width: number, lineHeight = 16) {
     if (floats.length === 0) return undefined;
     return (lineYOffset: number) => {
       const absY = y + lineYOffset;
-      const active = floats.filter(f => absY >= f.y - 0.01 && absY < f.y + f.height - 0.01);
+      const active = floats.filter(f => f.shapeBoundsAtY || absY >= f.y - 0.01 && absY < f.y + f.height - 0.01);
       let leftUsed = 0, rightUsed = 0;
       for (const f of active) {
+        if (f.shapeBoundsAtY) {
+          const band = Math.max(0, lineHeight);
+          const inset = Math.min(0.01, band / 4);
+          const offsets = band > 0 ? [inset, band / 2, band - inset] : [0];
+          const slices = offsets.map(offset => {
+            const sampleY = absY + offset;
+            if (sampleY < f.y || sampleY >= f.y + f.height) return null;
+            return f.shapeBoundsAtY!(sampleY);
+          }).filter(Boolean) as Array<{ left: number; right: number }>;
+          if (!slices.length) continue;
+          const shape = {
+            left: Math.max(f.x, Math.min(...slices.map(slice => slice.left))),
+            right: Math.min(f.x + f.width, Math.max(...slices.map(slice => slice.right))),
+          };
+          if (shape.left >= shape.right) continue;
+          const overlapLeft = Math.max(0, Math.min(x + width, shape.right) - x);
+          const overlapRight = Math.max(0, x + width - Math.max(x, shape.left));
+          if (f.side === 'left' && f.x <= x + 0.5) leftUsed += overlapLeft;
+          if (f.side === 'right' && f.x + f.width >= x + width - 0.5) rightUsed += overlapRight;
+          continue;
+        }
         const fRight = f.x + f.width;
         const overlapLeft = Math.max(0, Math.min(x + width, fRight) - x);
         const overlapRight = Math.max(0, x + width - Math.max(x, f.x));

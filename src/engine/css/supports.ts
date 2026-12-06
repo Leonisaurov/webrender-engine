@@ -846,6 +846,18 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transition-behavior': return /^(normal|allow-discrete)$/.test(value);
     case 'float': return /^(none|left|right|inline-start|inline-end)$/.test(value);
     case 'clear': return /^(none|left|right|both|inline-start|inline-end)$/.test(value);
+    case 'shape-margin': return isNonNegativeLengthOrPercentage(value);
+    case 'shape-image-threshold': return Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 1;
+    case 'shape-outside': {
+      if (value === 'none') return true;
+      const boxNames = '(?:margin|border|padding|content)-box';
+      const boxMatch = rawValue.trim().match(new RegExp(`(?:^|\\s)(${boxNames})$`, 'i'));
+      const shape = boxMatch ? rawValue.trim().slice(0, boxMatch.index).trim() : rawValue.trim();
+      if (!shape) return !!boxMatch;
+      if (/^(?:rect|xywh)\(/i.test(shape)) return acceptsClipBasicShape(shape);
+      if (/^shape\(/i.test(shape)) return acceptsClipShapeFunction(shape);
+      return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)$/i.test(shape);
+    }
     case 'backdrop-filter':
     case '-webkit-backdrop-filter':
       return acceptsFilter(value);
@@ -1024,6 +1036,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'marker' && name !== 'marker-start' && name !== 'marker-mid' && name !== 'marker-end' &&
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
+      name !== 'shape-outside' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&

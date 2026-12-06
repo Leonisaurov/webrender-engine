@@ -156,6 +156,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'aspect-ratio': 'auto', 'gap': 'normal',
   'container-name': 'none', 'container-type': 'normal',
   'contain': 'none', 'content-visibility': 'visible',
+  'shape-outside': 'none', 'shape-margin': '0px', 'shape-image-threshold': '0',
   'filter': 'none',
   'backdrop-filter': 'none', 'clip-path': 'none',
   'contain-intrinsic-width': 'none', 'contain-intrinsic-height': 'none',
