@@ -18,16 +18,29 @@ returned to Java, which starts the next HTTP(S) document load. The Java loader
 coalesces queued scroll deltas and resize events, then schedules one full
 repaint at a time. The recorder rejects a frame before serialization when it
 would exceed 10,000 commands or 1 MiB.
-The display list covers clear, solid rectangles, text, lines, and fill/stroke
-paths with move, line, quadratic, cubic and close segments. Android Canvas
-preserves command alpha and path fill rules. Circular arcs are sampled into
-line segments by the recorder. Gradients currently fall back to their first
-stop; images, offscreen compositing, filters, clipping fidelity, and web fonts
-are not connected. HTTP(S) document, stylesheet/import, and SVG text resources
-pass through the Android network bridge. The engine remains alive across touch
-input so it can scroll, activate fragment links, and return HTTP(S) links to
-the native Activity. Guest JavaScript stays disabled; the entry rejects
-executable page scripts instead of evaluating them in the privileged context.
+The display list covers clear, solid rectangles, text, lines, fill/stroke paths,
+Canvas save/restore, path clipping, and bounded nested offscreen canvases drawn
+with source cropping, destination scaling, and group alpha. Android renders a
+nested canvas into a clipped `saveLayer`, so transparent clears and group
+opacity stay isolated from the page below. Circular arcs are sampled into line
+segments by the recorder. Linear, radial, and conic Canvas gradients retain
+their color stops and render through Android shaders. Radial gradients with
+separate focal and outer circles are approximated with Android's centered
+radial shader. Bitmap-backed images, pixel readback and writeback, filters,
+blend modes, shadows, line dashes, and web fonts are still not connected.
+`drawImage` currently records only canvases created by this Android recorder;
+external `Image` and bitmap sources are ignored. HTTP(S)
+document, stylesheet/import, and SVG text resources pass through the Android
+network bridge. The engine remains alive across touch input so it can scroll,
+activate fragment links, and return HTTP(S) links to the native Activity. Guest
+JavaScript stays disabled; the entry rejects executable page scripts instead
+of evaluating them in the privileged context.
+
+Nested display lists are checked before JSON creation and again at the native
+parser boundary. The total frame is limited to 10,000 commands, 1 MiB, 12
+nested canvases, 128 saved states, and 4,096 segments per path. Oversized or
+cyclic canvas graphs fail with a renderer error instead of recursing or
+allocating an unbounded payload.
 
 Build the asset from the repository root with:
 

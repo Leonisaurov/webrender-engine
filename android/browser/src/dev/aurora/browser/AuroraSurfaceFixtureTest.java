@@ -22,7 +22,9 @@ final class AuroraSurfaceFixtureTest {
             require(hasInk(bitmap, 12, 44, 100, 76), "text command");
             verifyBoundedClear();
             verifyPathAlpha();
-            return "Canvas fixture and path tests passed";
+            verifyOffscreenClipAndAlpha();
+            verifyLinearGradient();
+            return "Canvas fixture, path, clip, offscreen, and gradient tests passed";
         } catch (JSONException | IllegalStateException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -59,6 +61,46 @@ final class AuroraSurfaceFixtureTest {
             require(Color.alpha(pixel) >= 127 && Color.alpha(pixel) <= 129
                     && Color.red(pixel) == 255 && Color.green(pixel) == 0 && Color.blue(pixel) == 0,
                     "path alpha is preserved on a transparent bitmap");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyOffscreenClipAndAlpha() throws JSONException {
+        String json = "["
+                + "{\"op\":\"clear\",\"color\":\"#0000ff\"},"
+                + "{\"op\":\"save\"},"
+                + "{\"op\":\"clip\",\"fillRule\":\"nonzero\","
+                + "\"segments\":[[\"M\",8,8],[\"L\",40,8],[\"L\",40,40],[\"L\",8,40],[\"Z\"]]},"
+                + "{\"op\":\"image\",\"x\":0,\"y\":0,\"width\":48,\"height\":48,"
+                + "\"sourceX\":0,\"sourceY\":0,\"sourceWidth\":32,\"sourceHeight\":32,"
+                + "\"canvasWidth\":32,\"canvasHeight\":32,\"alpha\":0.5,\"commands\":["
+                + "{\"op\":\"clear\",\"mode\":\"clear\",\"color\":\"transparent\"},"
+                + "{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":32,\"height\":32,\"color\":\"#ff0000\"}]},"
+                + "{\"op\":\"restore\"}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 48, 48);
+        try {
+            require(bitmap.getPixel(4, 16) == Color.BLUE, "offscreen image preserves pixels outside clip");
+            int blended = bitmap.getPixel(16, 16);
+            require(Color.alpha(blended) == 255 && Math.abs(Color.red(blended) - 128) <= 1
+                    && Color.green(blended) == 0 && Math.abs(Color.blue(blended) - 127) <= 1,
+                    "offscreen alpha composites without clearing the page below");
+            require(bitmap.getPixel(44, 16) == Color.BLUE, "clip is restored after offscreen drawing");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyLinearGradient() throws JSONException {
+        String json = "[{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":32,\"height\":16,"
+                + "\"color\":\"#ff0000\",\"gradient\":{\"type\":\"linear\",\"args\":[0,0,32,0],"
+                + "\"stops\":[{\"offset\":0,\"color\":\"#ff0000\"},{\"offset\":1,\"color\":\"#0000ff\"}]}}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 32, 16);
+        try {
+            int left = bitmap.getPixel(1, 8);
+            int right = bitmap.getPixel(30, 8);
+            require(Color.red(left) > 240 && Color.blue(left) < 16, "linear gradient start stop");
+            require(Color.blue(right) > 240 && Color.red(right) < 16, "linear gradient end stop");
         } finally {
             bitmap.recycle();
         }

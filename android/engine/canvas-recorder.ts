@@ -1,4 +1,11 @@
-type ColorLike = string | { stops?: Array<{ color: string }> } | null | undefined;
+interface CanvasGradientLike {
+  kind: 'gradient';
+  type: 'linear' | 'radial' | 'conic';
+  args: number[];
+  stops: Array<{ offset: number; color: string }>;
+}
+
+type ColorLike = string | CanvasGradientLike | { stops?: Array<{ color: string }> } | null | undefined;
 
 interface CanvasState {
   fillStyle: ColorLike;
@@ -30,6 +37,8 @@ export class CanvasRecorder {
   private static readonly MAX_SERIALIZED_BYTES = 1_048_576;
   private static readonly MAX_PATH_SEGMENTS = 4_096;
   private static readonly MAX_TEXT_CHARACTERS = 16_384;
+  private static readonly MAX_SAVE_DEPTH = 128;
+  private static readonly MAX_NESTED_DEPTH = 12;
   readonly commands: Array<Record<string, unknown>> = [];
   readonly canvas: any;
   readonly context: any;
@@ -55,13 +64,56 @@ export class CanvasRecorder {
       getBoundingClientRect: () => ({ left: 0, top: 0, width: this.canvas.width, height: this.canvas.height }),
       focus() {}, blur() {},
     };
+    CanvasRecorder.recorders.set(this.canvas, this);
     this.context = this.makeContext();
     this.context.canvas = this.canvas;
   }
 
   toJSON(): string {
-    return JSON.stringify(this.commands);
+    const path = new Set<CanvasRecorder>();
+    let totalCommands = 0;
+    const validate = (recorder: CanvasRecorder, depth: number): number => {
+      if (depth > CanvasRecorder.MAX_NESTED_DEPTH) {
+        throw new Error(`Android display-list nesting exceeds ${CanvasRecorder.MAX_NESTED_DEPTH} layers`);
+      }
+      if (path.has(recorder)) throw new Error('Android display list contains a cyclic offscreen canvas');
+      path.add(recorder);
+      totalCommands += recorder.commands.length;
+      if (totalCommands > CanvasRecorder.MAX_COMMANDS) {
+        throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
+      }
+      let serializedBytes = 2;
+      for (let index = 0; index < recorder.commands.length; index++) {
+        const command = recorder.commands[index];
+        const source = (command as any).__sourceRecorder as CanvasRecorder | undefined;
+        const { __sourceRecorder: _source, ...serializableCommand } = command as any;
+        const commandJson = JSON.stringify(serializableCommand);
+        serializedBytes += (index === 0 ? 0 : 1) + CanvasRecorder.utf8ByteLength(commandJson);
+        if (source) serializedBytes += CanvasRecorder.utf8ByteLength(',"commands":') + validate(source, depth + 1);
+        if (serializedBytes > CanvasRecorder.MAX_SERIALIZED_BYTES) {
+          throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
+        }
+      }
+      path.delete(recorder);
+      return serializedBytes;
+    };
+    validate(this, 0);
+    const project = (recorder: CanvasRecorder): Array<Record<string, unknown>> =>
+      recorder.commands.map((command) => {
+        const source = (command as any).__sourceRecorder as CanvasRecorder | undefined;
+        const result: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(command)) {
+          if (key !== '__sourceRecorder') result[key] = value;
+        }
+        if (source) result.commands = project(source);
+        return result;
+      });
+    const json = JSON.stringify(project(this));
+    if (CanvasRecorder.utf8ByteLength(json) > CanvasRecorder.MAX_SERIALIZED_BYTES) throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
+    return json;
   }
+
+  private static readonly recorders = new WeakMap<object, CanvasRecorder>();
 
   resetCommands(): void {
     this.commands.length = 0;
@@ -140,7 +192,18 @@ export class CanvasRecorder {
 
   private color(value: ColorLike): string {
     if (typeof value === 'string') return value;
-    return value?.stops?.[0]?.color ?? '#000000';
+    return value?.stops?.[0]?.color ?? (value?.kind === 'gradient' ? 'transparent' : '#000000');
+  }
+
+  private gradient(value: ColorLike): Record<string, unknown> | undefined {
+    if (!value || typeof value === 'string' || (value as any).kind !== 'gradient') return undefined;
+    const gradient = value as CanvasGradientLike;
+    return {
+      type: gradient.type,
+      args: [...gradient.args],
+      stops: [...gradient.stops].sort((left, right) => left.offset - right.offset)
+        .map(stop => ({ offset: stop.offset, color: stop.color })),
+    };
   }
 
   private point(x: number, y: number): [number, number] {
@@ -160,7 +223,8 @@ export class CanvasRecorder {
       throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands`);
     }
     const separatorCharacters = this.commands.length === 0 ? 0 : 1;
-    const commandJson = JSON.stringify(command);
+    const { __sourceRecorder: _source, ...serializableCommand } = command as any;
+    const commandJson = JSON.stringify(serializableCommand);
     const commandBytes = CanvasRecorder.utf8ByteLength(commandJson);
     if (this.serializedBytes + separatorCharacters + commandBytes >
         CanvasRecorder.MAX_SERIALIZED_BYTES) {
@@ -194,17 +258,47 @@ export class CanvasRecorder {
 
   private emitLine(x1: number, y1: number, x2: number, y2: number) {
     const [ax, ay] = this.point(x1, y1), [bx, by] = this.point(x2, y2);
-    this.append({ op: 'line', x1: ax, y1: ay, x2: bx, y2: by, color: this.color(this.state.strokeStyle), width: this.state.lineWidth, alpha: this.state.globalAlpha });
+    this.append({ op: 'line', x1: ax, y1: ay, x2: bx, y2: by,
+      color: this.color(this.state.strokeStyle), gradient: this.gradient(this.state.strokeStyle),
+      width: this.state.lineWidth, alpha: this.state.globalAlpha });
   }
 
   private makeContext(): any {
     const recorder = this;
+    const makeGradient = (type: CanvasGradientLike['type'], args: number[]) => {
+      if (!args.every(Number.isFinite)) throw new TypeError('Canvas gradient coordinates must be finite');
+      return {
+        kind: 'gradient' as const,
+        type,
+        args,
+        stops: [] as Array<{ offset: number; color: string }>,
+        addColorStop(offset: number, color: string) {
+          if (!Number.isFinite(offset) || offset < 0 || offset > 1) throw new RangeError('Gradient stop offset must be between 0 and 1');
+          if (typeof color !== 'string' || !color.trim()) throw new TypeError('Gradient stop color must be a CSS color');
+          if (this.stops.length >= 256) throw new Error('Android Canvas gradients are limited to 256 color stops');
+          this.stops.push({ offset, color });
+        },
+      };
+    };
     const context: any = {
       globalCompositeOperation: 'source-over', imageSmoothingEnabled: true,
       filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)', shadowOffsetX: 0, shadowOffsetY: 0,
       lineDashOffset: 0,
-      save() { recorder.stack.push(recorder.snapshot()); },
-      restore() { const state = recorder.stack.pop(); if (state) recorder.state = state; },
+      save() {
+        if (recorder.stack.length >= CanvasRecorder.MAX_SAVE_DEPTH) {
+          throw new Error(`Android Canvas save stack exceeds ${CanvasRecorder.MAX_SAVE_DEPTH} levels`);
+        }
+        recorder.append({ op: 'save' });
+        recorder.stack.push(recorder.snapshot());
+      },
+      restore() {
+        const state = recorder.stack[recorder.stack.length - 1];
+        if (state) {
+          recorder.append({ op: 'restore' });
+          recorder.stack.pop();
+          recorder.state = state;
+        }
+      },
       beginPath() { recorder.path = []; },
       closePath() { recorder.appendPathSegment(['Z']); },
       moveTo(x: number, y: number) { recorder.appendPathSegment(['M', ...recorder.point(x, y)]); },
@@ -238,21 +332,24 @@ export class CanvasRecorder {
       bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number) {
         recorder.appendPathSegment(['C', ...recorder.point(cp1x, cp1y), ...recorder.point(cp2x, cp2y), ...recorder.point(x, y)]);
       },
-      clip() {},
+      clip(rule: string = 'nonzero') {
+        recorder.append({ op: 'clip', segments: recorder.path.map(segment => [...segment]),
+          fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero' });
+      },
       fill(rule: string = 'nonzero') {
         if (!recorder.path.length) return;
         recorder.append({ op: 'path', mode: 'fill', segments: recorder.path.map(segment => [...segment]),
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero',
-          color: recorder.color(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+          color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
       },
       stroke() {
         if (!recorder.path.length) return;
         recorder.append({ op: 'path', mode: 'stroke', segments: recorder.path.map(segment => [...segment]),
-          color: recorder.color(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
+          color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
           width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin });
       },
       fillRect(x: number, y: number, w: number, h: number) {
-        recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+        recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
       },
       clearRect(x: number, y: number, w: number, h: number) {
         recorder.append({ op: 'clear', ...recorder.rect(x, y, w, h), color: 'transparent' });
@@ -272,7 +369,7 @@ export class CanvasRecorder {
         const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
         const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
         const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
-        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, alpha: recorder.state.globalAlpha });
+        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, alpha: recorder.state.globalAlpha });
       },
       strokeText(text: string, x: number, y: number) {
         const old = recorder.state.fillStyle;
@@ -294,11 +391,50 @@ export class CanvasRecorder {
       resetTransform() { recorder.state.matrix = [1, 0, 0, 1, 0, 0]; },
       getTransform() { const [a, b, c, d, e, f] = recorder.state.matrix; return { a, b, c, d, e, f }; },
       setLineDash() {},
-      createLinearGradient(x0: number, y0: number, x1: number, y1: number) { return { kind: 'gradient', type: 'linear', args: [x0, y0, x1, y1], stops: [] as Array<{ offset: number; color: string }>, addColorStop(offset: number, color: string) { this.stops.push({ offset, color }); } }; },
-      createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) { return { kind: 'gradient', type: 'radial', args: [x0, y0, r0, x1, y1, r1], stops: [] as Array<{ offset: number; color: string }>, addColorStop(offset: number, color: string) { this.stops.push({ offset, color }); } }; },
-      createConicGradient(angle: number, x: number, y: number) { return { kind: 'gradient', type: 'conic', args: [angle, x, y], stops: [] as Array<{ offset: number; color: string }>, addColorStop(offset: number, color: string) { this.stops.push({ offset, color }); } }; },
+      createLinearGradient(x0: number, y0: number, x1: number, y1: number) {
+        return makeGradient('linear', [...recorder.point(x0, y0), ...recorder.point(x1, y1)]);
+      },
+      createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
+        if (r0 < 0 || r1 < 0) throw new RangeError('Canvas radial gradient radii cannot be negative');
+        const [a, b, c, d] = recorder.state.matrix;
+        const scale = (Math.hypot(a, b) + Math.hypot(c, d)) / 2;
+        return makeGradient('radial', [...recorder.point(x0, y0), r0 * scale,
+          ...recorder.point(x1, y1), r1 * scale]);
+      },
+      createConicGradient(angle: number, x: number, y: number) {
+        const [a, b] = recorder.state.matrix;
+        return makeGradient('conic', [angle + Math.atan2(b, a), ...recorder.point(x, y)]);
+      },
       createPattern() { return null; },
-      drawImage() {}, getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
+      drawImage(source: any, ...args: number[]) {
+        const sourceRecorder = source && typeof source === 'object'
+          ? CanvasRecorder.recorders.get(source) : undefined;
+        if (!sourceRecorder) return;
+        if (sourceRecorder === recorder) throw new Error('Android Canvas cannot draw itself as an offscreen image');
+        const swidth = Number(source.width), sheight = Number(source.height);
+        let sx = 0, sy = 0, sw = swidth, sh = sheight, dx: number, dy: number, dw: number, dh: number;
+        if (args.length === 2) {
+          [dx, dy] = args;
+          dw = sw; dh = sh;
+        } else if (args.length === 4) {
+          [dx, dy, dw, dh] = args;
+        } else if (args.length === 8) {
+          [sx, sy, sw, sh, dx, dy, dw, dh] = args;
+        } else {
+          throw new TypeError('Android Canvas drawImage supports 3, 5, or 9 arguments including the source');
+        }
+        if (![sx, sy, sw, sh, dx, dy, dw, dh].every(Number.isFinite) || sw === 0 || sh === 0 || dw === 0 || dh === 0) return;
+        if (sw < 0) { sx += sw; sw = -sw; }
+        if (sh < 0) { sy += sh; sh = -sh; }
+        if (dw < 0) { dx += dw; dw = -dw; }
+        if (dh < 0) { dy += dh; dh = -dh; }
+        const target = recorder.rect(dx, dy, dw, dh);
+        recorder.append({ op: 'image', ...target,
+          sourceX: sx, sourceY: sy, sourceWidth: sw, sourceHeight: sh,
+          canvasWidth: swidth, canvasHeight: sheight,
+          alpha: recorder.state.globalAlpha, __sourceRecorder: sourceRecorder });
+      },
+      getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
       getImageSmoothingQuality() { return 'low'; },
     };

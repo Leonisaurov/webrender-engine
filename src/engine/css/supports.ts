@@ -909,7 +909,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
     case 'backface-visibility': return /^(visible|hidden)$/.test(value);
     case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
-    case 'perspective-origin': return isCssPosition(value);
+    case 'perspective-origin': case 'object-position': return isCssPosition(value);
     case 'transform-origin': return isCssTransformOrigin(value);
     case 'color':
     case 'background-color':
@@ -1002,11 +1002,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'mask-position': {
       const layers = splitNonEmptyCommaList(value);
-      return !!layers && layers.every(layer => {
-        const tokens = splitWhitespaceTopLevel(layer.trim());
-        return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
-          /^(left|right|top|bottom|center)$/.test(token) || isLengthOrPercentage(token));
-      });
+      return !!layers && layers.every(layer => isCssPosition(layer.trim()));
+    }
+    case 'background-position': {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => isCssPosition(layer.trim()));
     }
     case 'background-attachment':
       return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));
@@ -1067,6 +1067,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
       name !== 'marker' && name !== 'marker-start' && name !== 'marker-mid' && name !== 'marker-end' &&
+      name !== 'background-position' && name !== 'object-position' && name !== 'mask-position' && name !== 'perspective-origin' &&
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'shape-outside' &&

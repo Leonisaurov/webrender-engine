@@ -1,8 +1,14 @@
 package dev.aurora.browser;
 
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 
 import org.json.JSONArray;
@@ -19,9 +25,11 @@ import java.util.Locale;
 public final class DisplayList {
     private static final int MAX_JSON_CHARS = 1_048_576;
     private static final int MAX_COMMANDS = 10_000;
+    private static final int MAX_NESTED_DEPTH = 12;
+    private static final int MAX_SAVE_DEPTH = 128;
     private static final float MAX_COORDINATE = 1_000_000f;
 
-    public enum Operation { CLEAR, RECT, TEXT, LINE, PATH }
+    public enum Operation { CLEAR, RECT, TEXT, LINE, PATH, SAVE, RESTORE, CLIP, IMAGE }
 
     public static final class PathSegment {
         public final String verb;
@@ -40,6 +48,57 @@ public final class DisplayList {
             this.y2 = y2;
             this.x3 = x3;
             this.y3 = y3;
+        }
+    }
+
+    public static final class Gradient {
+        public final String type;
+        public final float[] args;
+        public final int[] colors;
+        public final float[] positions;
+
+        private Gradient(String type, float[] args, int[] colors, float[] positions) {
+            this.type = type;
+            this.args = args;
+            this.colors = colors;
+            this.positions = positions;
+        }
+
+        Shader createShader() {
+            if (colors.length == 0) return null;
+            int[] shaderColors = colors.length == 1 ? new int[]{colors[0], colors[0]} : colors;
+            float[] shaderPositions = colors.length == 1 ? new float[]{0f, 1f} : positions;
+            switch (type) {
+                case "linear":
+                    return new LinearGradient(args[0], args[1], args[2], args[3],
+                            shaderColors, shaderPositions, Shader.TileMode.CLAMP);
+                case "radial": {
+                    float innerRadius = Math.max(0f, args[2]);
+                    float outerRadius = Math.max(0f, args[5]);
+                    if (outerRadius == 0) return null;
+                    float[] radialPositions = shaderPositions;
+                    if (colors.length > 1 && innerRadius > 0 && outerRadius > innerRadius) {
+                        radialPositions = new float[positions.length];
+                        float span = outerRadius - innerRadius;
+                        for (int index = 0; index < positions.length; index++) {
+                            radialPositions[index] = Math.max(0f, Math.min(1f,
+                                    (innerRadius + positions[index] * span) / outerRadius));
+                        }
+                    }
+                    return new RadialGradient(args[3], args[4], outerRadius,
+                            shaderColors, radialPositions, Shader.TileMode.CLAMP);
+                }
+                case "conic": {
+                    SweepGradient shader = new SweepGradient(args[1], args[2],
+                            shaderColors, shaderPositions);
+                    Matrix matrix = new Matrix();
+                    matrix.setRotate((float) Math.toDegrees(args[0]), args[1], args[2]);
+                    shader.setLocalMatrix(matrix);
+                    return shader;
+                }
+                default:
+                    return null;
+            }
         }
     }
 
@@ -67,6 +126,14 @@ public final class DisplayList {
         public final Path.FillType pathFillType;
         public final Paint.Cap lineCap;
         public final Paint.Join lineJoin;
+        public final DisplayList imageCommands;
+        public final float sourceX;
+        public final float sourceY;
+        public final float sourceWidth;
+        public final float sourceHeight;
+        public final float canvasWidth;
+        public final float canvasHeight;
+        public final Gradient gradient;
 
         private Command(Operation operation, float x, float y, float width, float height,
                         float x2, float y2, float alpha, int color, String text,
@@ -76,7 +143,8 @@ public final class DisplayList {
             this(operation, x, y, width, height, x2, y2, alpha, color, text,
                     fontSize, fontFamily, fontWeight, italic, align, baseline,
                     transparentClear, clearHasBounds, Collections.emptyList(), false,
-                    Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER);
+                    Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
+                    null, 0, 0, 0, 0, 0, 0, null);
         }
 
         private Command(Operation operation, float x, float y, float width, float height,
@@ -85,7 +153,10 @@ public final class DisplayList {
                         boolean italic, Paint.Align align, String baseline,
                         boolean transparentClear, boolean clearHasBounds,
                         List<PathSegment> pathSegments, boolean pathStroke,
-                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin) {
+                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin,
+                        DisplayList imageCommands, float sourceX, float sourceY,
+                        float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
+                        Gradient gradient) {
             this.operation = operation;
             this.x = x;
             this.y = y;
@@ -109,6 +180,14 @@ public final class DisplayList {
             this.pathFillType = pathFillType;
             this.lineCap = lineCap;
             this.lineJoin = lineJoin;
+            this.imageCommands = imageCommands;
+            this.sourceX = sourceX;
+            this.sourceY = sourceY;
+            this.sourceWidth = sourceWidth;
+            this.sourceHeight = sourceHeight;
+            this.canvasWidth = canvasWidth;
+            this.canvasHeight = canvasHeight;
+            this.gradient = gradient;
         }
     }
 
@@ -135,21 +214,48 @@ public final class DisplayList {
         }
 
         JSONArray source = (JSONArray) value;
+        return parseArray(source, 0, new ParseBudget());
+    }
+
+    private static final class ParseBudget {
+        int commands;
+    }
+
+    private static DisplayList parseArray(JSONArray source, int depth, ParseBudget budget) throws JSONException {
+        if (depth > MAX_NESTED_DEPTH) throw new JSONException("Display list nesting exceeds the depth limit");
         if (source.length() > MAX_COMMANDS) {
             throw new JSONException("Display list contains too many commands");
         }
+        budget.commands += source.length();
+        if (budget.commands > MAX_COMMANDS) throw new JSONException("Display list contains too many commands across layers");
 
         List<Command> commands = new ArrayList<>(source.length());
+        int saveDepth = 0;
         for (int i = 0; i < source.length(); i++) {
-            commands.add(parseCommand(source.getJSONObject(i)));
+            Command command = parseCommand(source.getJSONObject(i), depth, budget);
+            if (command.operation == Operation.SAVE && ++saveDepth > MAX_SAVE_DEPTH) {
+                throw new JSONException("Display list save stack exceeds the depth limit");
+            }
+            if (command.operation == Operation.RESTORE) {
+                if (saveDepth == 0) throw new JSONException("Display list restore has no matching save");
+                saveDepth--;
+            }
+            commands.add(command);
         }
         return new DisplayList(commands);
     }
 
-    private static Command parseCommand(JSONObject source) throws JSONException {
+    private static Command parseCommand(JSONObject source, int depth, ParseBudget budget) throws JSONException {
         String op = source.getString("op").toLowerCase(Locale.ROOT);
+        if ("save".equals(op)) return command(Operation.SAVE, 0, 0, 0, 0, 0, 0, 1,
+                Color.BLACK, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+        if ("restore".equals(op)) return command(Operation.RESTORE, 0, 0, 0, 0, 0, 0, 1,
+                Color.BLACK, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+        if ("clip".equals(op)) return parseClip(source);
+        if ("image".equals(op)) return parseImage(source, depth, budget);
         int color = parseColor(source.getString("color"));
         float alpha = optionalAlpha(source);
+        Gradient gradient = parseGradient(source.optJSONObject("gradient"));
 
         switch (op) {
             case "clear":
@@ -160,7 +266,7 @@ public final class DisplayList {
                 float width = dimension(source, "width");
                 float height = dimension(source, "height");
                 return command(Operation.RECT, x, y, width, height, 0, 0, alpha,
-                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient);
             }
             case "text": {
                 float x = coordinate(source, "x");
@@ -185,7 +291,7 @@ public final class DisplayList {
                     throw new JSONException("Unsupported text baseline");
                 }
                 return command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
-                        text, fontSize, family, weight, "italic".equals(style), align, baseline);
+                        text, fontSize, family, weight, "italic".equals(style), align, baseline, gradient);
             }
             case "line": {
                 float x1 = coordinate(source, "x1");
@@ -195,16 +301,125 @@ public final class DisplayList {
                 float width = dimension(source, "width");
                 if (width == 0) throw new JSONException("Line width must be positive");
                 return command(Operation.LINE, x1, y1, width, 0, x2, y2, alpha,
-                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient);
             }
             case "path":
-                return parsePath(source, color, alpha);
+                return parsePath(source, color, alpha, gradient);
             default:
                 throw new JSONException("Unsupported display operation: " + op);
         }
     }
 
-    private static Command parsePath(JSONObject source, int color, float alpha) throws JSONException {
+    private static Command parseClip(JSONObject source) throws JSONException {
+        Command pathCommand = parsePathLike(source, false, Color.BLACK, 1f);
+        return new Command(Operation.CLIP, 0, 0, 0, 0, 0, 0, 1f, Color.BLACK,
+                null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
+                pathCommand.pathSegments, false, pathCommand.pathFillType, Paint.Cap.BUTT, Paint.Join.MITER,
+                null, 0, 0, 0, 0, 0, 0, null);
+    }
+
+    private static Command parseImage(JSONObject source, int depth, ParseBudget budget) throws JSONException {
+        JSONArray nested = source.optJSONArray("commands");
+        if (nested == null) throw new JSONException("Offscreen image is missing its display list");
+        DisplayList image = parseArray(nested, depth + 1, budget);
+        float sourceX = coordinate(source, "sourceX");
+        float sourceY = coordinate(source, "sourceY");
+        float sourceWidth = dimension(source, "sourceWidth");
+        float sourceHeight = dimension(source, "sourceHeight");
+        float canvasWidth = dimension(source, "canvasWidth");
+        float canvasHeight = dimension(source, "canvasHeight");
+        if (sourceWidth == 0 || sourceHeight == 0 || canvasWidth == 0 || canvasHeight == 0) {
+            throw new JSONException("Offscreen image dimensions must be positive");
+        }
+        float x = coordinate(source, "x");
+        float y = coordinate(source, "y");
+        float width = dimension(source, "width");
+        float height = dimension(source, "height");
+        if (width == 0 || height == 0) throw new JSONException("Offscreen image destination must be positive");
+        float alpha = optionalAlpha(source);
+        return new Command(Operation.IMAGE, x, y, width, height, 0, 0, alpha, Color.WHITE,
+                null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
+                Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
+                image, sourceX, sourceY, sourceWidth, sourceHeight, canvasWidth, canvasHeight, null);
+    }
+
+    private static Command parsePathLike(JSONObject source, boolean stroke, int color, float alpha) throws JSONException {
+        JSONArray sourceSegments = source.optJSONArray("segments");
+        if (sourceSegments == null || sourceSegments.length() > 4096) {
+            throw new JSONException("clip path cannot exceed 4096 segments");
+        }
+        List<PathSegment> segments = new ArrayList<>(sourceSegments.length());
+        for (int index = 0; index < sourceSegments.length(); index++) {
+            JSONArray raw = sourceSegments.optJSONArray(index);
+            if (raw == null || raw.length() == 0) throw new JSONException("Invalid path segment at index " + index);
+            String verb = raw.optString(0, "").toUpperCase(Locale.ROOT);
+            int count;
+            switch (verb) {
+                case "M": case "L": count = 2; break;
+                case "Q": count = 4; break;
+                case "C": count = 6; break;
+                case "Z": count = 0; break;
+                default: throw new JSONException("Unsupported path segment: " + verb);
+            }
+            if (raw.length() != count + 1 || (index == 0 && !"M".equals(verb))) {
+                throw new JSONException("Invalid path segment: " + verb);
+            }
+            float[] values = new float[count];
+            for (int coordinate = 0; coordinate < count; coordinate++) values[coordinate] = finiteCoordinate(raw, coordinate + 1);
+            segments.add(new PathSegment(verb, values.length > 0 ? values[0] : 0,
+                    values.length > 1 ? values[1] : 0, values.length > 2 ? values[2] : 0,
+                    values.length > 3 ? values[3] : 0, values.length > 4 ? values[4] : 0,
+                    values.length > 5 ? values[5] : 0));
+        }
+        String rule = source.optString("fillRule", "nonzero");
+        if (!"nonzero".equals(rule) && !"evenodd".equals(rule)) throw new JSONException("Invalid clip fill rule");
+        return new Command(Operation.PATH, 0, 0, 0, 0, 0, 0, alpha, color, null, 0, null,
+                400, false, Paint.Align.LEFT, "alphabetic", false, false, segments, stroke,
+                "evenodd".equals(rule) ? Path.FillType.EVEN_ODD : Path.FillType.WINDING,
+                Paint.Cap.BUTT, Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, null);
+    }
+
+    private static Gradient parseGradient(JSONObject source) throws JSONException {
+        if (source == null) return null;
+        String type = source.getString("type");
+        int expectedArgs;
+        switch (type) {
+            case "linear": expectedArgs = 4; break;
+            case "radial": expectedArgs = 6; break;
+            case "conic": expectedArgs = 3; break;
+            default: throw new JSONException("Unsupported Canvas gradient type");
+        }
+        JSONArray sourceArgs = source.optJSONArray("args");
+        if (sourceArgs == null || sourceArgs.length() != expectedArgs) {
+            throw new JSONException("Invalid Canvas gradient arguments");
+        }
+        float[] args = new float[expectedArgs];
+        for (int index = 0; index < expectedArgs; index++) args[index] = finiteCoordinate(sourceArgs, index);
+        if ("radial".equals(type) && (args[2] < 0 || args[5] < 0)) {
+            throw new JSONException("Canvas radial gradient radii cannot be negative");
+        }
+
+        JSONArray sourceStops = source.optJSONArray("stops");
+        if (sourceStops == null || sourceStops.length() > 256) {
+            throw new JSONException("Canvas gradients support at most 256 color stops");
+        }
+        int[] colors = new int[sourceStops.length()];
+        float[] positions = new float[sourceStops.length()];
+        float previousOffset = -1;
+        for (int index = 0; index < sourceStops.length(); index++) {
+            JSONObject stop = sourceStops.getJSONObject(index);
+            float offset = finiteFloat(stop, "offset");
+            if (offset < 0 || offset > 1 || offset < previousOffset) {
+                throw new JSONException("Canvas gradient stops must be ordered from 0 to 1");
+            }
+            previousOffset = offset;
+            positions[index] = offset;
+            colors[index] = parseColor(stop.getString("color"));
+        }
+        return new Gradient(type, args, colors, positions);
+    }
+
+    private static Command parsePath(JSONObject source, int color, float alpha, Gradient gradient) throws JSONException {
         String mode = source.optString("mode", "fill");
         if (!"fill".equals(mode) && !"stroke".equals(mode)) {
             throw new JSONException("path mode must be fill or stroke");
@@ -254,7 +469,8 @@ public final class DisplayList {
         return new Command(Operation.PATH, 0, 0, width, 0, 0, 0, alpha, color,
                 null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
                 false, false, segments, stroke,
-                "evenodd".equals(rule) ? Path.FillType.EVEN_ODD : Path.FillType.WINDING, cap, join);
+                "evenodd".equals(rule) ? Path.FillType.EVEN_ODD : Path.FillType.WINDING, cap, join,
+                null, 0, 0, 0, 0, 0, 0, gradient);
     }
 
     private static float finiteCoordinate(JSONArray source, int index) throws JSONException {
@@ -312,8 +528,18 @@ public final class DisplayList {
                                    float height, float x2, float y2, float alpha, int color,
                                    String text, float fontSize, String fontFamily, int fontWeight,
                                    boolean italic, Paint.Align align, String baseline) {
+        return command(operation, x, y, width, height, x2, y2, alpha, color, text,
+                fontSize, fontFamily, fontWeight, italic, align, baseline, null);
+    }
+
+    private static Command command(Operation operation, float x, float y, float width,
+                                   float height, float x2, float y2, float alpha, int color,
+                                   String text, float fontSize, String fontFamily, int fontWeight,
+                                   boolean italic, Paint.Align align, String baseline, Gradient gradient) {
         return new Command(operation, x, y, width, height, x2, y2, alpha, color, text,
-                fontSize, fontFamily, fontWeight, italic, align, baseline, false, false);
+                fontSize, fontFamily, fontWeight, italic, align, baseline, false, false,
+                Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT,
+                Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, gradient);
     }
 
     private static Command command(Operation operation, float x, float y, float width,

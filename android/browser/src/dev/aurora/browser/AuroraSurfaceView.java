@@ -160,6 +160,7 @@ public final class AuroraSurfaceView extends View {
     }
 
     private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {
+        int frameSave = canvas.save();
         for (DisplayList.Command command : list.commands()) {
             switch (command.operation) {
                 case CLEAR:
@@ -178,13 +179,13 @@ public final class AuroraSurfaceView extends View {
                     }
                     break;
                 case RECT:
-                    configurePaint(paint, command.color, command.alpha);
+                    configurePaint(paint, command.color, command.alpha, command.gradient);
                     paint.setStyle(Paint.Style.FILL);
                     canvas.drawRect(command.x, command.y, command.x + command.width,
                             command.y + command.height, paint);
                     break;
                 case TEXT:
-                    configurePaint(paint, command.color, command.alpha);
+                    configurePaint(paint, command.color, command.alpha, command.gradient);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setTextSize(command.fontSize);
                     paint.setTextAlign(command.align);
@@ -192,7 +193,7 @@ public final class AuroraSurfaceView extends View {
                     canvas.drawText(command.text, command.x, textBaseline(command, paint), paint);
                     break;
                 case LINE:
-                    configurePaint(paint, command.color, command.alpha);
+                    configurePaint(paint, command.color, command.alpha, command.gradient);
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(command.width);
                     paint.setStrokeCap(Paint.Cap.BUTT);
@@ -200,7 +201,7 @@ public final class AuroraSurfaceView extends View {
                     canvas.drawLine(command.x, command.y, command.x2, command.y2, paint);
                     break;
                 case PATH:
-                    configurePaint(paint, command.color, command.alpha);
+                    configurePaint(paint, command.color, command.alpha, command.gradient);
                     Path path = buildPath(command);
                     if (command.pathStroke) {
                         paint.setStyle(Paint.Style.STROKE);
@@ -212,8 +213,37 @@ public final class AuroraSurfaceView extends View {
                     }
                     canvas.drawPath(path, paint);
                     break;
+                case SAVE:
+                    canvas.save();
+                    break;
+                case RESTORE:
+                    canvas.restore();
+                    break;
+                case CLIP:
+                    canvas.clipPath(buildPath(command));
+                    break;
+                case IMAGE:
+                    drawOffscreenImage(canvas, command, paint);
+                    break;
             }
         }
+        canvas.restoreToCount(frameSave);
+    }
+
+    private static void drawOffscreenImage(Canvas canvas, DisplayList.Command command, Paint paint) {
+        if (command.imageCommands == null || command.sourceWidth <= 0 || command.sourceHeight <= 0) return;
+        int frameSave = canvas.save();
+        configurePaint(paint, Color.WHITE, command.alpha);
+        RectF bounds = new RectF(command.x, command.y,
+                command.x + command.width, command.y + command.height);
+        canvas.saveLayer(bounds, paint);
+        canvas.translate(command.x, command.y);
+        canvas.scale(command.width / command.sourceWidth, command.height / command.sourceHeight);
+        canvas.translate(-command.sourceX, -command.sourceY);
+        canvas.clipRect(command.sourceX, command.sourceY,
+                command.sourceX + command.sourceWidth, command.sourceY + command.sourceHeight);
+        drawCommands(canvas, command.imageCommands, paint);
+        canvas.restoreToCount(frameSave);
     }
 
     private static Path buildPath(DisplayList.Command command) {
@@ -234,11 +264,22 @@ public final class AuroraSurfaceView extends View {
     }
 
     private static void configurePaint(Paint paint, int color, float opacity) {
+        configurePaint(paint, color, opacity, null);
+    }
+
+    private static void configurePaint(Paint paint, int color, float opacity, DisplayList.Gradient gradient) {
         int alpha = Math.round((color >>> 24) * opacity);
         paint.reset();
         paint.setAntiAlias(true);
         paint.setSubpixelText(true);
         paint.setColor((color & 0x00ffffff) | (alpha << 24));
+        if (gradient != null) {
+            android.graphics.Shader shader = gradient.createShader();
+            if (shader != null) {
+                paint.setAlpha(Math.round(opacity * 255f));
+                paint.setShader(shader);
+            }
+        }
     }
 
     static boolean bitmapContainsTextColor(Bitmap bitmap, DisplayList.Command command) {

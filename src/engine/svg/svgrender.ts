@@ -4,12 +4,15 @@
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
 import { Element, ELEMENT_NODE, TEXT_NODE } from '../dom/nodes';
-import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { INITIAL_VALUES } from '../css/cascade';
+import { IDENTITY4, Matrix4, GradientImage, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
 import { parseCssShapeFunction } from '../css/shape-function';
-import { resolveSvgCssReference } from '../css/svg-reference';
+import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
+import { orderImageSetImages, parseImageSet } from '../css/image-set';
+import { parseBorderImageCrossFade } from '../css/image-functions';
 import { FontStyle, measureText, TextBackend } from '../text/metrics';
 
 export interface SvgRenderContext {
@@ -20,6 +23,12 @@ export interface SvgRenderContext {
 
 const SVG_NS = 'svg';
 let vectorEffectPathContext: CanvasRenderingContext2D | null = null;
+let svgTextMeasureContext: CanvasRenderingContext2D | null = null;
+let svgProjectedTextSourceCanvas: HTMLCanvasElement | null = null;
+let svgProjectedTextTargetCanvas: HTMLCanvasElement | null = null;
+let svgProjectedTextImageData: ImageData | null = null;
+let svgProjectedPatternDepth = 0;
+const svgProjectedPatternCanvases: HTMLCanvasElement[] = [];
 
 function svgCanvasTransformMatrix(ctx: CanvasRenderingContext2D): Matrix4 {
   const transform = ctx.getTransform();
@@ -74,12 +83,21 @@ export function svgViewBoxMapping(svg: Element, width: number, height: number): 
   return { viewBox, scaleX, scaleY, offsetX, offsetY };
 }
 
+interface SvgGradientCoordinate {
+  value: number;
+  raw: string;
+  percentage: boolean;
+}
+
 interface GradientDef {
   type: 'linear' | 'radial';
-  x1: number; y1: number; x2: number; y2: number;    // linear (objectBoundingBox)
-  cx: number; cy: number; r: number;                  // radial
+  x1: SvgGradientCoordinate; y1: SvgGradientCoordinate; x2: SvgGradientCoordinate; y2: SvgGradientCoordinate;
+  cx: SvgGradientCoordinate; cy: SvgGradientCoordinate; r: SvgGradientCoordinate;
+  fx: SvgGradientCoordinate; fy: SvgGradientCoordinate; fr: SvgGradientCoordinate;
   stops: Array<{ offset: number; color: string }>;
   units: 'objectBoundingBox' | 'userSpaceOnUse';
+  transform: Matrix4;
+  spreadMethod: 'pad' | 'repeat' | 'reflect';
 }
 
 interface PatternDef { type: 'pattern'; element: Element }
@@ -111,12 +129,14 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
 }
 
 let svgHitContext: CanvasRenderingContext2D | null = null;
+let svgMarkerHitContext: CanvasRenderingContext2D | null = null;
 const svgOpacityLayers: HTMLCanvasElement[] = [];
 let svgOpacityLayerDepth = 0;
 const svgMaskLayers: HTMLCanvasElement[] = [];
 const svgMaskBitmaps: HTMLCanvasElement[] = [];
 const svgMaskSourceLayers: HTMLCanvasElement[][] = [];
 let svgMaskLayerDepth = 0;
+const svgRadialGradientTiles = new WeakMap<GradientDef, Map<string, HTMLCanvasElement>>();
 const svgFilterLayers: HTMLCanvasElement[] = [];
 const svgFilterStageLayers: HTMLCanvasElement[][] = [];
 let svgFilterLayerDepth = 0;
@@ -191,6 +211,319 @@ function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, hei
   } catch { /* A tainted mask still contributes its alpha channel. */ }
 }
 
+/** Project a locally rendered SVG mask into the same 3D plane as its target. */
+function projectSvgMaskBitmap(
+  sourceContext: CanvasRenderingContext2D, targetContext: CanvasRenderingContext2D,
+  projection: Matrix4, element: Element,
+): boolean {
+  const canvas = sourceContext.canvas;
+  const width = canvas.width, height = canvas.height;
+  const bounds = svgGeometryBounds(element, true) ?? svgGeometryBounds(element);
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
+  const stroke = getInheritedStroke(element);
+  const pad = Math.max(2, stroke && stroke !== 'none' ? getInheritedStrokeWidth(element) / 2 : 0);
+  const localBounds = { x: bounds.x - pad, y: bounds.y - pad,
+    width: bounds.width + pad * 2, height: bounds.height + pad * 2 };
+  const corners: Array<[number, number]> = [
+    [localBounds.x, localBounds.y], [localBounds.x + localBounds.width, localBounds.y],
+    [localBounds.x + localBounds.width, localBounds.y + localBounds.height],
+    [localBounds.x, localBounds.y + localBounds.height],
+  ];
+  const base = targetContext.getTransform();
+  const baseMatrix = svgCanvasTransformMatrix(targetContext);
+  const deviceProjection = matrix4Multiply(baseMatrix, projection);
+  const projected = projectSvgClosedPolygon(deviceProjection, corners);
+  if (projected.length < 3) return true;
+  const left = Math.max(0, Math.floor(Math.min(...projected.map(point => point[0])) - 2));
+  const top = Math.max(0, Math.floor(Math.min(...projected.map(point => point[1])) - 2));
+  const right = Math.min(width, Math.ceil(Math.max(...projected.map(point => point[0])) + 2));
+  const bottom = Math.min(height, Math.ceil(Math.max(...projected.map(point => point[1])) + 2));
+  const outputWidth = right - left, outputHeight = bottom - top;
+  if (outputWidth <= 0 || outputHeight <= 0) return true;
+  if (outputWidth * outputHeight > 8_000_000) return false;
+
+  const sourceCorners = corners.map(([x, y]) => [
+    base.a * x + base.c * y + base.e, base.b * x + base.d * y + base.f,
+  ] as [number, number]);
+  const sourceLeft = Math.max(0, Math.floor(Math.min(...sourceCorners.map(point => point[0])) - 3));
+  const sourceTop = Math.max(0, Math.floor(Math.min(...sourceCorners.map(point => point[1])) - 3));
+  const sourceRight = Math.min(width, Math.ceil(Math.max(...sourceCorners.map(point => point[0])) + 3));
+  const sourceBottom = Math.min(height, Math.ceil(Math.max(...sourceCorners.map(point => point[1])) + 3));
+  const sourceWidth = sourceRight - sourceLeft, sourceHeight = sourceBottom - sourceTop;
+  if (sourceWidth <= 0 || sourceHeight <= 0) return true;
+  let sourcePixels: Uint8ClampedArray;
+  try { sourcePixels = sourceContext.getImageData(sourceLeft, sourceTop, sourceWidth, sourceHeight).data; }
+  catch { return false; }
+
+  const inverse = invertSvgHomography([
+    deviceProjection[0], deviceProjection[4], deviceProjection[12],
+    deviceProjection[1], deviceProjection[5], deviceProjection[13],
+    deviceProjection[3], deviceProjection[7], deviceProjection[15],
+  ]);
+  if (!inverse) return false;
+  const warped = sourceContext.createImageData(outputWidth, outputHeight);
+  const sample = (x: number, y: number, channel: number) => {
+    if (x < 0 || y < 0 || x >= sourceWidth || y >= sourceHeight) return 0;
+    return sourcePixels[(Math.floor(y) * sourceWidth + Math.floor(x)) * 4 + channel];
+  };
+  for (let y = 0; y < outputHeight; y++) {
+    for (let x = 0; x < outputWidth; x++) {
+      const deviceX = left + x + 0.5, deviceY = top + y + 0.5;
+      const denominator = inverse[6] * deviceX + inverse[7] * deviceY + inverse[8];
+      if (!Number.isFinite(denominator) || Math.abs(denominator) < 1e-10) continue;
+      const localX = (inverse[0] * deviceX + inverse[1] * deviceY + inverse[2]) / denominator;
+      const localY = (inverse[3] * deviceX + inverse[4] * deviceY + inverse[5]) / denominator;
+      const sourceX = base.a * localX + base.c * localY + base.e - sourceLeft - 0.5;
+      const sourceY = base.b * localX + base.d * localY + base.f - sourceTop - 0.5;
+      const x0 = Math.floor(sourceX), y0 = Math.floor(sourceY);
+      const fx = sourceX - x0, fy = sourceY - y0;
+      const offset = (y * outputWidth + x) * 4;
+      for (let channel = 0; channel < 4; channel++) {
+        const a = sample(x0, y0, channel), b = sample(x0 + 1, y0, channel);
+        const c = sample(x0, y0 + 1, channel), d = sample(x0 + 1, y0 + 1, channel);
+        warped.data[offset + channel] = Math.round((a * (1 - fx) + b * fx) * (1 - fy) +
+          (c * (1 - fx) + d * fx) * fy);
+      }
+    }
+  }
+  sourceContext.setTransform(1, 0, 0, 1, 0, 0);
+  sourceContext.clearRect(0, 0, width, height);
+  sourceContext.putImageData(warped, left, top);
+  return true;
+}
+
+function paintSvgMaskGradient(ctx: CanvasRenderingContext2D, gradient: GradientImage, x: number, y: number,
+  width: number, height: number, element: Element): boolean {
+  if (!(width > 0 && height > 0)) return false;
+  const computed = element._computedStyle;
+  const style = computed ? {
+    fontSizePx: computed.fontSizePx,
+    rootFontSizeRef: computed.rootFontSizeRef,
+    viewportRef: computed.viewportRef,
+    queryContainerSizes: computed.queryContainerSizes,
+  } : undefined;
+  const addStops = (canvasGradient: CanvasGradient, lineLength: number) => {
+    const stops = normalizedGradientStops(gradient.stops, lineLength, style, !!gradient.repeating);
+    for (const stop of stops) canvasGradient.addColorStop(Math.max(0, Math.min(1, stop.pos)), colorToCss(stop.color));
+    if (gradient.stops.length === 1) canvasGradient.addColorStop(1, colorToCss(gradient.stops[0].color));
+  };
+  if (gradient.type === 'linear') {
+    const angle = gradient.angle * Math.PI / 180;
+    const cx = x + width / 2, cy = y + height / 2;
+    const lineLength = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+    const dx = Math.sin(angle) * lineLength / 2, dy = -Math.cos(angle) * lineLength / 2;
+    const canvasGradient = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+    addStops(canvasGradient, lineLength);
+    ctx.fillStyle = canvasGradient;
+    ctx.fillRect(x, y, width, height);
+    return true;
+  }
+  if (gradient.type === 'conic') {
+    if (typeof ctx.createConicGradient !== 'function') return false;
+    const cx = x + width * gradient.posX / 100, cy = y + height * gradient.posY / 100;
+    const canvasGradient = ctx.createConicGradient((gradient.from - 90) * Math.PI / 180, cx, cy);
+    addStops(canvasGradient, 1);
+    ctx.fillStyle = canvasGradient;
+    ctx.fillRect(x, y, width, height);
+    return true;
+  }
+  const cx = x + width * gradient.posX / 100, cy = y + height * gradient.posY / 100;
+  const left = Math.max(0, cx - x), right = Math.max(0, x + width - cx);
+  const top = Math.max(0, cy - y), bottom = Math.max(0, y + height - cy);
+  const corners = [{ x: left, y: top }, { x: right, y: top }, { x: left, y: bottom }, { x: right, y: bottom }];
+  let radiusX: number, radiusY: number;
+  const isKeyword = /^(closest-side|closest-corner|farthest-side|farthest-corner)$/.test(gradient.size);
+  const explicit = isKeyword ? [] : splitWhitespaceTopLevel(gradient.size);
+  if (explicit.length) {
+    const context = {
+      fontSize: style?.fontSizePx ?? 16, rootFontSize: style?.rootFontSizeRef ?? 16,
+      viewportW: style?.viewportRef?.width ?? 1280, viewportH: style?.viewportRef?.height ?? 800,
+      queryContainerW: style?.queryContainerSizes?.width, queryContainerH: style?.queryContainerSizes?.height,
+      queryContainerI: style?.queryContainerSizes?.inline, queryContainerB: style?.queryContainerSizes?.block,
+      containerW: width, containerH: height,
+    };
+    const radius = (raw: string, axis: 'x' | 'y') => {
+      const node = parseLengthValue(raw);
+      return node ? Math.max(0, resolveLength(node, context, axis) ?? 0) : 0;
+    };
+    radiusX = radius(explicit[0], 'x'); radiusY = explicit[1] ? radius(explicit[1], 'y') : radiusX;
+  } else if (gradient.shape === 'circle') {
+    const distances = corners.map(corner => Math.hypot(corner.x, corner.y));
+    const value = gradient.size === 'closest-side' ? Math.min(left, right, top, bottom)
+      : gradient.size === 'farthest-side' ? Math.max(left, right, top, bottom)
+        : gradient.size === 'closest-corner' ? Math.min(...distances) : Math.max(...distances);
+    radiusX = radiusY = value;
+  } else if (gradient.size === 'closest-side') {
+    radiusX = Math.min(left, right); radiusY = Math.min(top, bottom);
+  } else if (gradient.size === 'farthest-side') {
+    radiusX = Math.max(left, right); radiusY = Math.max(top, bottom);
+  } else if (gradient.size === 'closest-corner') {
+    const nearest = corners.reduce((best, corner) => Math.hypot(corner.x, corner.y) < Math.hypot(best.x, best.y) ? corner : best);
+    radiusX = nearest.x; radiusY = nearest.y;
+  } else if (gradient.size === 'farthest-corner') {
+    const farthest = corners.reduce((best, corner) => Math.hypot(corner.x, corner.y) > Math.hypot(best.x, best.y) ? corner : best);
+    radiusX = farthest.x; radiusY = farthest.y;
+  } else {
+    radiusX = Math.max(left, right); radiusY = Math.max(top, bottom);
+  }
+  radiusX = Math.max(0.01, radiusX); radiusY = Math.max(0.01, radiusY);
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(radiusX, radiusY);
+  const canvasGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  addStops(canvasGradient, Math.max(radiusX, radiusY));
+  ctx.fillStyle = canvasGradient;
+  ctx.fillRect((x - cx) / radiusX, (y - cy) / radiusY, width / radiusX, height / radiusY);
+  ctx.restore();
+  return true;
+}
+
+function resolveSvgMaskRasterImage(element: Element, rawUrl: string): HTMLImageElement | null {
+  const engine = (element.ownerDocument as any)?._engine;
+  const resources = engine?.resources;
+  if (!resources?.resolveUrl || !resources?.getCachedImage) return null;
+  const baseUrl = cssReferenceBaseUrl(element, ['mask-image', '-webkit-mask-image', 'mask']);
+  const url = resources.resolveUrl(rawUrl, baseUrl || engine.baseUrl || '/');
+  const cached = resources.getCachedImage(url);
+  if (cached?.complete && cached.naturalWidth > 0 && cached.naturalHeight > 0) return cached;
+  if (resources.loadImage) {
+    void resources.loadImage(url).then((image: HTMLImageElement | null) => {
+      if (image) engine.invalidate?.('paint');
+    });
+  }
+  return null;
+}
+
+function paintSvgMaskRaster(ctx: CanvasRenderingContext2D, image: HTMLImageElement | null, resolution: number,
+  bounds: { x: number; y: number; width: number; height: number }, element: Element,
+  rawSize = 'auto', rawRepeat = 'repeat', rawPosition = '0% 0%'): boolean {
+  if (!image?.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0 ||
+      bounds.width <= 0 || bounds.height <= 0) return false;
+  const width = bounds.width, height = bounds.height;
+  const style = element._computedStyle;
+  const context = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? 1280,
+    viewportH: style?.viewportRef?.height ?? 800,
+    containerW: width,
+    containerH: height,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+  };
+  const imageWidth = image.naturalWidth / Math.max(0.01, resolution);
+  const imageHeight = image.naturalHeight / Math.max(0.01, resolution);
+  const sizeTokens = splitWhitespaceTopLevel(rawSize);
+  let tileWidth = imageWidth, tileHeight = imageHeight;
+  const resolveSize = (token: string, axis: 'x' | 'y', basis: number): number | null => {
+    const value = token.trim().toLowerCase();
+    if (value === 'auto') return null;
+    if (value.endsWith('%')) return basis * Number.parseFloat(value) / 100;
+    const parsed = parseLengthValue(value);
+    return parsed ? resolveLength(parsed, context, axis) : null;
+  };
+  if (sizeTokens[0] === 'cover' || sizeTokens[0] === 'contain') {
+    const ratio = sizeTokens[0] === 'cover'
+      ? Math.max(width / imageWidth, height / imageHeight)
+      : Math.min(width / imageWidth, height / imageHeight);
+    tileWidth = imageWidth * ratio; tileHeight = imageHeight * ratio;
+  } else {
+    const specifiedWidth = resolveSize(sizeTokens[0] ?? 'auto', 'x', width);
+    const specifiedHeight = resolveSize(sizeTokens[1] ?? 'auto', 'y', height);
+    if (specifiedWidth !== null && specifiedHeight !== null) {
+      tileWidth = specifiedWidth; tileHeight = specifiedHeight;
+    } else if (specifiedWidth !== null) {
+      tileWidth = specifiedWidth; tileHeight = specifiedWidth * imageHeight / imageWidth;
+    } else if (specifiedHeight !== null) {
+      tileHeight = specifiedHeight; tileWidth = specifiedHeight * imageWidth / imageHeight;
+    }
+  }
+  if (!(tileWidth > 0 && tileHeight > 0) || !Number.isFinite(tileWidth + tileHeight)) return false;
+  let repeatTokens = splitWhitespaceTopLevel(rawRepeat);
+  if (repeatTokens.length === 1 && repeatTokens[0] === 'repeat-x') repeatTokens = ['repeat', 'no-repeat'];
+  else if (repeatTokens.length === 1 && repeatTokens[0] === 'repeat-y') repeatTokens = ['no-repeat', 'repeat'];
+  const repeatX = repeatTokens[0] ?? 'repeat', repeatY = repeatTokens[1] ?? repeatX;
+  const positionTokens = splitWhitespaceTopLevel(rawPosition.toLowerCase());
+  let positionX = positionTokens[0] ?? '0%', positionY = positionTokens[1] ?? '50%';
+  if (positionTokens.length === 1 && ['top', 'bottom'].includes(positionX)) {
+    positionY = positionX; positionX = '50%';
+  }
+  const positionOffset = (raw: string, axis: 'x' | 'y', area: number, tile: number) => {
+    const value = raw.trim().toLowerCase();
+    if (value === 'center') return (area - tile) / 2;
+    if (value === 'right' || value === 'bottom') return area - tile;
+    if (value === 'left' || value === 'top') return 0;
+    if (value.endsWith('%')) return (area - tile) * Number.parseFloat(value) / 100;
+    const parsed = parseLengthValue(value);
+    return parsed ? resolveLength(parsed, context, axis) ?? 0 : 0;
+  };
+  let offsetX = positionOffset(positionX, 'x', width, tileWidth);
+  let offsetY = positionOffset(positionY, 'y', height, tileHeight);
+  if (positionTokens.length === 4) {
+    const horizontal = (value: string) => value === 'left' || value === 'right';
+    const vertical = (value: string) => value === 'top' || value === 'bottom';
+    let xEdge = positionTokens[0], xOffset = positionTokens[1];
+    let yEdge = positionTokens[2], yOffset = positionTokens[3];
+    if (vertical(xEdge) && horizontal(yEdge)) {
+      [xEdge, yEdge] = [yEdge, xEdge];
+      [xOffset, yOffset] = [yOffset, xOffset];
+    }
+    if (horizontal(xEdge) && vertical(yEdge)) {
+      const horizontalOffset = resolveSize(xOffset, 'x', width) ?? 0;
+      const verticalOffset = resolveSize(yOffset, 'y', height) ?? 0;
+      offsetX = xEdge === 'right' ? width - tileWidth - horizontalOffset : horizontalOffset;
+      offsetY = yEdge === 'bottom' ? height - tileHeight - verticalOffset : verticalOffset;
+    }
+  } else if (positionTokens.length === 3) {
+    const resolved = resolveCssPosition(rawPosition, width - tileWidth, height - tileHeight, context);
+    if (resolved) { offsetX = resolved.x; offsetY = resolved.y; }
+  }
+  const layoutAxis = (area: number, tile: number, repeat: string, offset: number) => {
+    if (repeat === 'round') {
+      const count = Math.max(1, Math.round(area / tile));
+      return { size: area / count, gap: 0, start: 0, count };
+    }
+    if (repeat === 'space') {
+      const count = Math.floor(area / tile);
+      if (count > 1) return { size: tile, gap: (area - count * tile) / (count - 1), start: 0, count };
+      return { size: tile, gap: 0, start: offset, count: 1 };
+    }
+    if (repeat === 'no-repeat') return { size: tile, gap: 0, start: offset, count: 1 };
+    let start = offset;
+    while (start > 0) start -= tile;
+    while (start + tile <= 0) start += tile;
+    return { size: tile, gap: 0, start, count: Math.ceil((area - start) / tile) + 1 };
+  };
+  const xAxis = layoutAxis(width, tileWidth, repeatX, offsetX);
+  const yAxis = layoutAxis(height, tileHeight, repeatY, offsetY);
+  if (repeatX === 'round') tileWidth = xAxis.size;
+  if (repeatY === 'round') tileHeight = yAxis.size;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height); ctx.clip();
+  if (repeatX === 'repeat' && repeatY === 'repeat' && xAxis.count * yAxis.count > 8192) {
+    const pattern = ctx.createPattern(image, 'repeat');
+    if (pattern?.setTransform && typeof DOMMatrix !== 'undefined') {
+      pattern.setTransform(new DOMMatrix([tileWidth / imageWidth, 0, 0, tileHeight / imageHeight,
+        bounds.x + offsetX, bounds.y + offsetY]));
+      ctx.fillStyle = pattern;
+      ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.restore();
+      return true;
+    }
+    ctx.restore();
+    return false;
+  }
+  for (let yi = 0; yi < yAxis.count; yi++) {
+    const y = bounds.y + yAxis.start + yi * (yAxis.size + yAxis.gap);
+    for (let xi = 0; xi < xAxis.count; xi++) {
+      const x = bounds.x + xAxis.start + xi * (xAxis.size + xAxis.gap);
+      ctx.drawImage(image, x, y, tileWidth, tileHeight);
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
 /** Applies SVG mask references to a shape or group as one isolated paint unit. */
 function renderSvgMaskLayer(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
@@ -201,9 +534,55 @@ function renderSvgMaskLayer(
     getOwnSvgProperty(el, 'mask');
   if (!maskValue || maskValue.trim().toLowerCase() === 'none') return false;
   const maskValues = splitTopLevel(maskValue, ',').map(value => value.trim());
-  const maskElements = maskValues.map(value => resolveSvgCssReference(el, value, 'mask', undefined, undefined,
-    ['mask-image', '-webkit-mask-image', 'mask']));
-  if (!maskElements.length || maskElements.some(mask => !mask)) return false;
+  const resolveUrlLayer = (url: string, resolution = 1) => {
+    const svgReference = url.startsWith('#') || /\.svg(?:\?[^#]*)?#/i.test(url) || /^data:image\/svg\+xml(?:,|;)[\s\S]*#/i.test(url);
+    if (svgReference) {
+      const mask = resolveSvgCssReference(el, `url("${url.replace(/"/g, '\\"')}")`, 'mask', undefined, undefined,
+        ['mask-image', '-webkit-mask-image', 'mask']);
+      return { kind: 'svg' as const, mask };
+    }
+    return { kind: 'image' as const, image: resolveSvgMaskRasterImage(el, url), resolution };
+  };
+  const maskLayers = maskValues.map(value => {
+    if (value.toLowerCase() === 'none') return { kind: 'none' as const };
+    const gradient = parseGradient(value);
+    if (gradient) return { kind: 'gradient' as const, gradient };
+    const crossFade = parseBorderImageCrossFade(value);
+    if (crossFade) {
+      const inputs = crossFade.map(input => {
+        const component = input.image;
+        if (component.kind === 'gradient') return { source: { kind: 'gradient' as const, gradient: component.gradient }, weight: input.weight };
+        const candidates = component.kind === 'image-set'
+          ? orderImageSetImages(component.candidates, svgCanvasPixelRatio(ctx))
+          : [{ kind: 'url' as const, url: component.url, resolution: 1 }];
+        for (const candidate of candidates) {
+          if (candidate.kind === 'gradient') return { source: { kind: 'gradient' as const, gradient: candidate.gradient }, weight: input.weight };
+          const source = resolveUrlLayer(candidate.url, candidate.resolution);
+          if (source.kind === 'svg' || source.kind === 'image' && source.image) return { source, weight: input.weight };
+        }
+        const fallback = candidates[0];
+        return fallback && fallback.kind === 'url'
+          ? { source: resolveUrlLayer(fallback.url, fallback.resolution), weight: input.weight }
+          : null;
+      }).filter((input): input is NonNullable<typeof input> => input !== null);
+      return { kind: 'cross-fade' as const, inputs };
+    }
+    const imageSet = parseImageSet(value);
+    if (imageSet) {
+      let fallback: ReturnType<typeof resolveUrlLayer> | null = null;
+      for (const candidate of orderImageSetImages(imageSet, svgCanvasPixelRatio(ctx))) {
+        if (candidate.kind === 'gradient') return { kind: 'gradient' as const, gradient: candidate.gradient };
+        const resolved = resolveUrlLayer(candidate.url, candidate.resolution);
+        if (resolved?.kind === 'svg' || resolved?.kind === 'image' && resolved.image) return resolved;
+        fallback ??= resolved;
+      }
+      return fallback;
+    }
+    const urlMatch = value.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+    if (!urlMatch) return null;
+    return resolveUrlLayer((urlMatch[1] ?? urlMatch[2] ?? urlMatch[3] ?? '').trim().replace(/\\(.)/g, '$1'));
+  });
+  if (!maskLayers.length || maskLayers.some(mask => !mask)) return false;
 
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
@@ -239,11 +618,14 @@ function renderSvgMaskLayer(
     maskContext.filter = 'none';
     maskContext.clearRect(0, 0, width, height);
     const modes = splitTopLevel(getOwnSvgProperty(el, 'mask-mode') ?? 'match-source', ',').map(value => value.trim().toLowerCase());
+    const sizes = splitTopLevel(getOwnSvgProperty(el, 'mask-size') ?? 'auto', ',');
+    const repeats = splitTopLevel(getOwnSvgProperty(el, 'mask-repeat') ?? 'repeat', ',');
+    const positions = splitTopLevel(getOwnSvgProperty(el, 'mask-position') ?? '0% 0%', ',');
     const composites = splitTopLevel(getOwnSvgProperty(el, 'mask-composite') ?? 'add', ',').map(value => value.trim().toLowerCase());
     let sourceLayers = svgMaskSourceLayers[depth];
     if (!sourceLayers) svgMaskSourceLayers[depth] = sourceLayers = [];
-    for (let index = maskElements.length - 1; index >= 0; index--) {
-      const mask = maskElements[index]!;
+    for (let index = maskLayers.length - 1; index >= 0; index--) {
+      const maskLayer = maskLayers[index]!;
       let sourceCanvas = sourceLayers[index];
       if (!sourceCanvas) sourceLayers[index] = sourceCanvas = document.createElement('canvas');
       if (sourceCanvas.width !== width) sourceCanvas.width = width;
@@ -255,26 +637,69 @@ function renderSvgMaskLayer(
       sourceContext.globalCompositeOperation = 'source-over';
       sourceContext.filter = 'none';
       sourceContext.clearRect(0, 0, width, height);
-      sourceContext.setTransform(ctx.getTransform());
-      if (parentProjection) {
-        const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
-        if (!applySvgMatrix2D(sourceContext, projected)) return false;
-      } else applySvgElementTransform(sourceContext, el);
+      const baseTransform = ctx.getTransform();
+      sourceContext.setTransform(baseTransform);
+      const maskProjection = parentProjection
+        ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
+        : svgElementTransformMatrix(el);
+      const needsProjection = !applySvgMatrix2D(sourceContext, maskProjection);
+      if (needsProjection) sourceContext.setTransform(baseTransform);
 
-      const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
-      if (!isSvgGeometryHidden(mask)) {
-        const rendered = objectBoundingBox
-          ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height, textBackend))
-          : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el), textBackend);
-        if (!rendered) return false;
+      let maskType = 'alpha';
+      if (maskLayer.kind === 'svg') {
+        const mask = maskLayer.mask;
+        if (mask) {
+          const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+          if (!isSvgGeometryHidden(mask)) {
+            const rendered = objectBoundingBox
+              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height, textBackend))
+              : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el), textBackend);
+            if (!rendered) return false;
+          }
+          maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
+        }
+      } else if (maskLayer.kind === 'gradient') {
+        if (!paintSvgMaskGradient(sourceContext, maskLayer.gradient,
+          bounds.x, bounds.y, bounds.width, bounds.height, el)) return false;
+      } else if (maskLayer.kind === 'image') {
+        if (maskLayer.image && !paintSvgMaskRaster(sourceContext, maskLayer.image, maskLayer.resolution,
+          bounds, el, sizes[index % sizes.length] ?? 'auto', repeats[index % repeats.length] ?? 'repeat',
+          positions[index % positions.length] ?? '0% 0%')) return false;
+      } else if (maskLayer.kind === 'cross-fade') {
+        sourceContext.save();
+        sourceContext.globalCompositeOperation = 'lighter';
+        for (const input of maskLayer.inputs) {
+          sourceContext.save();
+          sourceContext.globalAlpha *= input.weight;
+          const source = input.source;
+          if (source.kind === 'gradient') {
+            if (!paintSvgMaskGradient(sourceContext, source.gradient, bounds.x, bounds.y, bounds.width, bounds.height, el)) {
+              sourceContext.restore(); sourceContext.restore(); return false;
+            }
+          } else if (source.kind === 'image') {
+            if (source.image && !paintSvgMaskRaster(sourceContext, source.image, source.resolution, bounds, el,
+              sizes[index % sizes.length] ?? 'auto', repeats[index % repeats.length] ?? 'repeat',
+              positions[index % positions.length] ?? '0% 0%')) {
+              sourceContext.restore(); sourceContext.restore(); return false;
+            }
+          } else if (source.kind === 'svg' && source.mask) {
+            const objectBoundingBox = (source.mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+            const rendered = objectBoundingBox
+              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(source.mask, sourceContext, bounds.width, bounds.height, textBackend))
+              : renderSvgMaskElement(source.mask, sourceContext, ...svgUserSpaceSize(el), textBackend);
+            if (!rendered) { sourceContext.restore(); sourceContext.restore(); return false; }
+          }
+          sourceContext.restore();
+        }
+        sourceContext.restore();
       }
+      if (needsProjection && !projectSvgMaskBitmap(sourceContext, ctx, maskProjection, el)) return false;
       const mode = modes[index % modes.length] ?? 'match-source';
-      const maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
       if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
         applySvgMaskLuminance(sourceContext, width, height);
       }
 
-      maskContext.globalCompositeOperation = index < maskElements.length - 1
+      maskContext.globalCompositeOperation = index < maskLayers.length - 1
         ? composites[index % composites.length] === 'subtract' ? 'source-out'
           : composites[index % composites.length] === 'intersect' ? 'source-in'
             : composites[index % composites.length] === 'exclude' ? 'xor' : 'source-over'
@@ -536,6 +961,7 @@ interface SvgCssClipGeometry {
   bounds: { x: number; y: number; width: number; height: number };
   path: Path2D;
   rule: CanvasFillRule;
+  pathData: string;
 }
 
 /** Returns painted SVG graphics elements at a point, from top to bottom. */
@@ -827,6 +1253,10 @@ export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: 
       if (bounds && local[0] >= bounds.x && local[0] <= bounds.x + bounds.width && local[1] >= bounds.y && local[1] <= bounds.y + bounds.height) recordHit(element);
       continue;
     }
+    if (svgMarkerContainsPoint(element, local[0], local[1], svg)) {
+      recordHit(element);
+      continue;
+    }
     const path = makePath(element);
     if (!path) continue;
     const fill = getInheritedFill(element) ?? '#000';
@@ -1017,7 +1447,19 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
   };
   const path = new Path2D();
   let rule: CanvasFillRule = 'nonzero';
-  if (bareBox) path.rect(0, 0, bounds.width, bounds.height);
+  let pathData = '';
+  const polygonData = (points: Array<[number, number]>) => points.length
+    ? `M${points[0][0]} ${points[0][1]}${points.slice(1).map(point => `L${point[0]} ${point[1]}`).join('')}Z`
+    : '';
+  const ellipseData = (cx: number, cy: number, rx: number, ry: number) => polygonData(
+    Array.from({ length: 96 }, (_, index) => {
+      const angle = index * Math.PI * 2 / 96;
+      return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry] as [number, number];
+    }));
+  if (bareBox) {
+    path.rect(0, 0, bounds.width, bounds.height);
+    pathData = `M0 0H${bounds.width}V${bounds.height}H0Z`;
+  }
   else {
     const kind = match![1].toLowerCase();
     const body = match![2].trim();
@@ -1025,6 +1467,7 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
       const parsed = parseCssShapeFunction(body, bounds.width, bounds.height, context);
       if (!parsed) return null;
       path.addPath(new Path2D(parsed.data));
+      pathData = parsed.data;
       rule = parsed.rule;
     } else if (kind === 'inset' || kind === 'rect' || kind === 'xywh') {
       const roundIndex = body.toLowerCase().indexOf(' round ');
@@ -1054,7 +1497,10 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
         x = px; y = py; width = Math.max(0, w); height = Math.max(0, h);
       }
       if (width > 0 && height > 0) {
-        if (roundIndex < 0) path.rect(x, y, width, height);
+        if (roundIndex < 0) {
+          path.rect(x, y, width, height);
+          pathData = `M${x} ${y}H${x + width}V${y + height}H${x}Z`;
+        }
         else {
           const radiusText = body.slice(roundIndex + 7).trim();
           const axes = splitTopLevel(radiusText, '/');
@@ -1076,6 +1522,20 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
             { x: Math.max(0, xr[2]) * factor, y: Math.max(0, yr[2]) * factor },
             { x: Math.max(0, xr[3]) * factor, y: Math.max(0, yr[3]) * factor },
           ]);
+          const roundX = xr.map(value => Math.max(0, value) * factor), roundY = yr.map(value => Math.max(0, value) * factor);
+          const points: Array<[number, number]> = [];
+          const corners = [
+            { cx: x + width - roundX[1], cy: y + roundY[1], radiusX: roundX[1], radiusY: roundY[1], start: -Math.PI / 2 },
+            { cx: x + width - roundX[2], cy: y + height - roundY[2], radiusX: roundX[2], radiusY: roundY[2], start: 0 },
+            { cx: x + roundX[3], cy: y + height - roundY[3], radiusX: roundX[3], radiusY: roundY[3], start: Math.PI / 2 },
+            { cx: x + roundX[0], cy: y + roundY[0], radiusX: roundX[0], radiusY: roundY[0], start: Math.PI },
+          ];
+          for (const corner of corners) for (let segment = 0; segment <= 8; segment++) {
+            const angle = corner.start + Math.PI / 16 * segment;
+            points.push([corner.cx + Math.cos(angle) * corner.radiusX,
+              corner.cy + Math.sin(angle) * corner.radiusY]);
+          }
+          pathData = polygonData(points);
         }
       }
     } else if (kind === 'circle' || kind === 'ellipse') {
@@ -1099,6 +1559,7 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
               : length(token, 'x', bounds.width);
         if (radius === null || radius === undefined || !Number.isFinite(radius)) return null;
         path.arc(cx, cy, Math.max(0, radius), 0, Math.PI * 2);
+        pathData = ellipseData(cx, cy, Math.max(0, radius), Math.max(0, radius));
       } else {
         const radii = radiusTokens.length === 0 ? ['closest-side', 'closest-side']
           : radiusTokens.length === 1 ? [radiusTokens[0], radiusTokens[0]] : radiusTokens;
@@ -1109,6 +1570,7 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
           : radii[1] === 'farthest-side' ? Math.max(cy, bounds.height - cy) : length(radii[1], 'y', bounds.height);
         if (rx === null || ry === null || rx === undefined || ry === undefined) return null;
         path.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+        pathData = ellipseData(cx, cy, Math.max(0, rx), Math.max(0, ry));
       }
     } else if (kind === 'polygon') {
       const points = splitTopLevel(body, ',');
@@ -1123,6 +1585,7 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
       path.moveTo(parsed[0]![0], parsed[0]![1]);
       for (let index = 1; index < parsed.length; index++) path.lineTo(parsed[index]![0], parsed[index]![1]);
       path.closePath();
+      pathData = polygonData(parsed as Array<[number, number]>);
     } else {
       const args = splitTopLevel(body, ',');
       let source = args[0] ?? '';
@@ -1134,19 +1597,40 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
       if ((quote !== '"' && quote !== "'") || source[source.length - 1] !== quote) return null;
       try { path.addPath(new Path2D(source.slice(1, -1))); }
       catch { return null; }
+      pathData = source.slice(1, -1);
     }
   }
-  const geometry = { bounds, path, rule };
+  const geometry = { bounds, path, rule, pathData };
   svgBasicClipCache.set(element, { key, geometry });
   return geometry;
 }
 
 /** Applies a local CSS `clip-path: url(#...)` to one SVG graphics element. */
-function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element): boolean {
+function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element, projection?: Matrix4): boolean {
   const raw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
   if (!raw.toLowerCase().startsWith('url(')) {
     const geometry = svgCssClipGeometry(element, raw);
     if (!geometry) return false;
+    if (projection) {
+      if (!geometry.pathData) {
+        ctx.beginPath(); ctx.rect(0, 0, 0, 0); ctx.clip();
+        return true;
+      }
+      if (!vectorEffectPathContext) vectorEffectPathContext = document.createElement('canvas').getContext('2d');
+      if (!vectorEffectPathContext) return false;
+      const projectedPath = new Path2D();
+      const localProjection = matrix4Multiply(projection,
+        matrix4Translation(geometry.bounds.x, geometry.bounds.y, 0));
+      if (!pathD(vectorEffectPathContext, geometry.pathData, localProjection, undefined, projectedPath)) return false;
+      const original = ctx.getTransform();
+      const combined = new Path2D();
+      combined.addPath(projectedPath, original);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      try { ctx.clip(combined, geometry.rule); }
+      catch { ctx.clip(combined); }
+      ctx.setTransform(original);
+      return true;
+    }
     ctx.translate(geometry.bounds.x, geometry.bounds.y);
     try { ctx.clip(geometry.path, geometry.rule); }
     catch { ctx.translate(-geometry.bounds.x, -geometry.bounds.y); return false; }
@@ -1191,14 +1675,104 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
     return value.endsWith('%') ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed;
   };
   const original = ctx.getTransform();
+  const combined = new Path2D();
+  const rules: string[] = [];
+  let traced = false;
   if (objectBoundingBox && bounds) {
     ctx.translate(bounds.x, bounds.y);
     ctx.scale(bounds.width, bounds.height);
   }
+  if (projection) {
+    let clipProjection = projection;
+    if (objectBoundingBox && bounds) {
+      clipProjection = matrix4Multiply(clipProjection,
+        matrix4Multiply(matrix4Translation(bounds.x, bounds.y, 0), matrix4Scale(bounds.width, bounds.height, 1)));
+    }
+    clipProjection = matrix4Multiply(clipProjection, svgElementTransformMatrix(clipPath));
+    const projectedPath = (d: string, matrix: Matrix4, target: Path2D) => {
+      if (!vectorEffectPathContext) vectorEffectPathContext = document.createElement('canvas').getContext('2d');
+      const scratch = vectorEffectPathContext;
+      if (!scratch) return false;
+      return pathD(scratch, d, matrix, undefined, target) !== null;
+    };
+    const projectedVisit = (node: Element, matrix: Matrix4, useStack = new Set<string>()) => {
+      if (isSvgGeometryHidden(node)) return;
+      const nodeMatrix = matrix4Multiply(matrix, svgElementTransformMatrix(node));
+      if (node.tagName === 'g') {
+        for (const child of node.children) projectedVisit(child, nodeMatrix, useStack);
+        return;
+      }
+      if (node.tagName === 'use') {
+        const href = node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? '';
+        let ref = '';
+        if (href.startsWith('#')) {
+          try { ref = decodeURIComponent(href.slice(1)); } catch { ref = href.slice(1); }
+        }
+        const source = ref && !useStack.has(ref) ? findSvgId(svgRoot, ref) : null;
+        if (source) {
+          const nextStack = new Set(useStack); nextStack.add(ref);
+          projectedVisit(source, matrix4Multiply(nodeMatrix,
+            matrix4Translation(num(node.getAttribute('x')), num(node.getAttribute('y')), 0)), nextStack);
+        }
+        return;
+      }
+      const path = new Path2D();
+      const basisX = objectBoundingBox ? 1 : userWidth;
+      const basisY = objectBoundingBox ? 1 : userHeight;
+      let d = '';
+      const point = (value: string, basis: number) => {
+        const parsed = Number.parseFloat(value);
+        if (!Number.isFinite(parsed)) return NaN;
+        return value.trim().endsWith('%') ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed;
+      };
+      switch (node.tagName) {
+        case 'rect': {
+          const x = coord(node, 'x', userWidth), y = coord(node, 'y', userHeight);
+          const width = coord(node, 'width', userWidth), height = coord(node, 'height', userHeight);
+          if (width < 0 || height < 0) return;
+          const rx = Math.min(width / 2, Math.max(0, coord(node, 'rx', userWidth, coord(node, 'ry', userHeight))));
+          const ry = Math.min(height / 2, Math.max(0, coord(node, 'ry', userHeight, coord(node, 'rx', userWidth))));
+          d = rx > 0 && ry > 0
+            ? `M${x + rx} ${y}H${x + width - rx}Q${x + width} ${y} ${x + width} ${y + ry}V${y + height - ry}Q${x + width} ${y + height} ${x + width - rx} ${y + height}H${x + rx}Q${x} ${y + height} ${x} ${y + height - ry}V${y + ry}Q${x} ${y} ${x + rx} ${y}Z`
+            : `M${x} ${y}H${x + width}V${y + height}H${x}Z`;
+          break;
+        }
+        case 'circle': case 'ellipse': {
+          const cx = coord(node, 'cx', userWidth), cy = coord(node, 'cy', userHeight);
+          const rx = node.tagName === 'circle' ? coord(node, 'r', Math.hypot(userWidth, userHeight) / Math.SQRT2) : coord(node, 'rx', userWidth);
+          const ry = node.tagName === 'circle' ? rx : coord(node, 'ry', userHeight);
+          if (rx < 0 || ry < 0) return;
+          const segments = Math.max(32, Math.min(256, Math.ceil(Math.PI * Math.max(rx, ry) / 2)));
+          d = Array.from({ length: segments }, (_, index) => {
+            const angle = 2 * Math.PI * index / segments;
+            return `${index ? 'L' : 'M'}${cx + Math.cos(angle) * rx} ${cy + Math.sin(angle) * ry}`;
+          }).join('') + 'Z';
+          break;
+        }
+        case 'polygon': case 'polyline': {
+          const values = (node.getAttribute('points') ?? '').trim().split(/[\s,]+/).filter(Boolean);
+          if (values.length < 4 || values.length % 2 !== 0) return;
+          const points = values.map((value, index) => point(value, index % 2 ? basisY : basisX));
+          if (points.some(value => !Number.isFinite(value))) return;
+          d = `M${points[0]} ${points[1]}`;
+          for (let index = 2; index < points.length; index += 2) d += `L${points[index]} ${points[index + 1]}`;
+          d += 'Z';
+          break;
+        }
+        case 'path': d = node.getAttribute('d') ?? ''; break;
+        default: return;
+      }
+      if (projectedPath(d, nodeMatrix, path)) {
+        // The projected coordinates are SVG user-space values. Convert them
+        // through the active viewBox/device transform before clipping.
+        combined.addPath(path, original);
+        rules.push((getInheritedAttr(node, 'clip-rule') ?? getInheritedStyleAttr(node, 'clip-rule') ?? 'nonzero').toLowerCase());
+        traced = true;
+      }
+    };
+    for (const shape of shapes) projectedVisit(shape, clipProjection);
+  } else {
   applyTransform(ctx, clipPath.getAttribute('transform'));
-  const combined = new Path2D();
-  const rules: string[] = [];
-  let traced = false;
   const visit = (node: Element, useStack = new Set<string>()) => {
     if (isSvgGeometryHidden(node)) return;
     const before = ctx.getTransform();
@@ -1284,6 +1858,7 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
     ctx.setTransform(before);
   };
   for (const shape of shapes) visit(shape);
+  }
   ctx.setTransform(original);
   if (traced) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1323,46 +1898,11 @@ function resolveClipPathPercentages(element: Element, width: number, height: num
 
 function collectGradients(el: Element): Map<string, SvgPaintServer> {
   const map = new Map<string, SvgPaintServer>();
+  const definitions = new Map<string, Element>();
   const walk = (node: Element) => {
     if (node.tagName === 'linearGradient' || node.tagName === 'radialGradient') {
       const id = node.getAttribute('id');
-      if (id) {
-        const stops: Array<{ offset: number; color: string }> = [];
-        for (const child of node.children) {
-          if (child.tagName === 'stop') {
-            const offsetRaw = child.getAttribute('offset') ?? '0';
-            let offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
-            let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
-            if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
-            const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
-            const parsedColor = parseColor(color);
-            if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
-            stops.push({ offset, color });
-          }
-        }
-        if (node.tagName === 'linearGradient') {
-          map.set(id, {
-            type: 'linear',
-            x1: parseCoord(node.getAttribute('x1') ?? '0%'),
-            y1: parseCoord(node.getAttribute('y1') ?? '0%'),
-            x2: parseCoord(node.getAttribute('x2') ?? '100%'),
-            y2: parseCoord(node.getAttribute('y2') ?? '0%'),
-            cx: 0, cy: 0, r: 0,
-            stops,
-            units: node.getAttribute('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
-          });
-        } else {
-          map.set(id, {
-            type: 'radial',
-            x1: 0, y1: 0, x2: 0, y2: 0,
-            cx: parseCoord(node.getAttribute('cx') ?? '50%'),
-            cy: parseCoord(node.getAttribute('cy') ?? '50%'),
-            r: parseCoord(node.getAttribute('r') ?? '50%'),
-            stops,
-            units: node.getAttribute('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
-          });
-        }
-      }
+      if (id) definitions.set(id, node);
     } else if (node.tagName === 'pattern') {
       const id = node.getAttribute('id');
       if (id) map.set(id, { type: 'pattern', element: node });
@@ -1372,13 +1912,82 @@ function collectGradients(el: Element): Map<string, SvgPaintServer> {
     }
   };
   walk(el);
+  const resolving = new Set<string>();
+  const resolve = (id: string): GradientDef | null => {
+    const cached = map.get(id);
+    if (cached?.type === 'linear' || cached?.type === 'radial') return cached;
+    const node = definitions.get(id);
+    if (!node || resolving.has(id)) return null;
+    resolving.add(id);
+    const href = node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? '';
+    let parent: GradientDef | null = null;
+    if (href.startsWith('#')) {
+      let parentId = href.slice(1);
+      try { parentId = decodeURIComponent(parentId); } catch { /* Keep partially escaped gradient IDs. */ }
+      const parentNode = definitions.get(parentId);
+      if (parentNode?.tagName === node.tagName) parent = resolve(parentId);
+    }
+    const attribute = (name: string, fallback: string) => {
+      let current: Element | undefined = node;
+      const seen = new Set<Element>();
+      while (current && !seen.has(current)) {
+        seen.add(current);
+        const value = current.getAttribute(name);
+        if (value !== null) return value;
+        const reference = current.getAttribute('href') ?? current.getAttribute('xlink:href') ?? '';
+        if (!reference.startsWith('#')) break;
+        let referenceId = reference.slice(1);
+        try { referenceId = decodeURIComponent(referenceId); } catch { /* Keep partially escaped IDs. */ }
+        const next = definitions.get(referenceId);
+        current = next?.tagName === node.tagName ? next : undefined;
+      }
+      return fallback;
+    };
+    const stopNodes = node.children.filter(child => child.tagName === 'stop');
+    const stops = stopNodes.length ? stopNodes.map(child => {
+      const offsetRaw = child.getAttribute('offset') ?? '0';
+      const offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
+      let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
+      if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
+      const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
+      const parsedColor = parseColor(color);
+      if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
+      return { offset, color };
+    }) : parent?.stops ?? [];
+    const type = node.tagName === 'linearGradient' ? 'linear' : 'radial';
+    const cx = parseCoord(attribute('cx', '50%'));
+    const cy = parseCoord(attribute('cy', '50%'));
+    const result: GradientDef = {
+      type,
+      x1: parseCoord(attribute('x1', '0%')),
+      y1: parseCoord(attribute('y1', '0%')),
+      x2: parseCoord(attribute('x2', '100%')),
+      y2: parseCoord(attribute('y2', '0%')),
+      cx, cy,
+      r: parseCoord(attribute('r', '50%')),
+      fx: parseCoord(attribute('fx', cx.raw)),
+      fy: parseCoord(attribute('fy', cy.raw)),
+      fr: parseCoord(attribute('fr', '0%')),
+      stops,
+      units: attribute('gradientUnits', 'objectBoundingBox') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
+      transform: svgAttributeTransformMatrix(attribute('gradientTransform', '')),
+      spreadMethod: attribute('spreadMethod', 'pad').toLowerCase() === 'repeat' ? 'repeat'
+        : attribute('spreadMethod', 'pad').toLowerCase() === 'reflect' ? 'reflect' : 'pad',
+    };
+    resolving.delete(id);
+    map.set(id, result);
+    return result;
+  };
+  for (const id of definitions.keys()) resolve(id);
   return map;
 }
 
-function parseCoord(v: string): number {
-  if (v.endsWith('%')) return parseFloat(v) / 100;
-  const n = parseFloat(v);
-  return isNaN(n) ? 0 : n;
+function parseCoord(v: string): SvgGradientCoordinate {
+  const raw = v.trim();
+  const percentage = raw.endsWith('%');
+  const n = parseFloat(raw);
+  const value = Number.isFinite(n) ? percentage ? n / 100 : n : 0;
+  return { value, raw, percentage };
 }
 
 function patternLength(raw: string, basis: number, objectUnits: boolean, target: Element, axis: 'x' | 'y'): number | null {
@@ -1408,6 +2017,7 @@ function patternLength(raw: string, basis: number, objectUnits: boolean, target:
 function patternPaint(
   ctx: CanvasRenderingContext2D, pattern: PatternDef, servers: Map<string, SvgPaintServer>,
   bbox: { x: number; y: number; w: number; h: number }, target: Element, svgRoot: Element, useStack: Set<string>,
+  projection?: Matrix4,
 ): CanvasPattern | null {
   const chain: Element[] = [];
   const seen = new Set<Element>();
@@ -1489,13 +2099,453 @@ function patternPaint(
     c: transform[4] / dpr, d: transform[5] / dpr,
     e: originX + transform[12], f: originY + transform[13],
   });
+  if (projection) {
+    const depth = svgProjectedPatternDepth++;
+    try {
+      let sourceCanvas = svgProjectedPatternCanvases[depth];
+      if (!sourceCanvas) svgProjectedPatternCanvases[depth] = sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = ctx.canvas.width;
+      sourceCanvas.height = ctx.canvas.height;
+      if (sourceCanvas.width <= 0 || sourceCanvas.height <= 0 || sourceCanvas.width * sourceCanvas.height > 32_000_000) return null;
+      const source = sourceCanvas.getContext('2d');
+      if (!source) return null;
+      source.setTransform(1, 0, 0, 1, 0, 0);
+      source.globalAlpha = 1;
+      source.globalCompositeOperation = 'source-over';
+      source.filter = 'none';
+      source.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+      source.setTransform(ctx.getTransform());
+      source.fillStyle = result;
+      source.fillRect(bbox.x, bbox.y, bbox.w, bbox.h);
+      if (!projectSvgMaskBitmap(source, ctx, projection, target)) return null;
+      const projected = ctx.createPattern(sourceCanvas, 'no-repeat');
+      if (!projected) return null;
+      const base = ctx.getTransform();
+      const determinant = base.a * base.d - base.b * base.c;
+      if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+      projected.setTransform({
+        a: base.d / determinant, b: -base.b / determinant,
+        c: -base.c / determinant, d: base.a / determinant,
+        e: (base.c * base.f - base.d * base.e) / determinant,
+        f: (base.b * base.e - base.a * base.f) / determinant,
+      });
+      return projected;
+    } finally {
+      svgProjectedPatternDepth = depth;
+    }
+  }
   return result;
+}
+
+/** Rasterizes an objectBoundingBox radial gradient before mapping it into the target box. */
+function objectBoundingRadialGradientPaint(
+  ctx: CanvasRenderingContext2D, gradient: GradientDef, bbox: { x: number; y: number; w: number; h: number },
+): CanvasPattern | null {
+  if (!(bbox.w > 0 && bbox.h > 0)) return null;
+  const matrix = gradient.transform;
+  const determinant = matrix[0] * matrix[5] - matrix[4] * matrix[1];
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+  const inversePoint = (x: number, y: number): [number, number] => {
+    const px = x - matrix[12], py = y - matrix[13];
+    return [(matrix[5] * px - matrix[4] * py) / determinant,
+      (-matrix[1] * px + matrix[0] * py) / determinant];
+  };
+  const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => inversePoint(x, y));
+  const qx = corners.map(point => point[0]), qy = corners.map(point => point[1]);
+  const minX = Math.min(...qx), maxX = Math.max(...qx), minY = Math.min(...qy), maxY = Math.max(...qy);
+  const rangeX = maxX - minX, rangeY = maxY - minY;
+  if (!(rangeX > 0 && rangeY > 0) || !Number.isFinite(rangeX + rangeY)) return null;
+  let resolution = Math.max(bbox.w, bbox.h) * Math.max(1, svgCanvasPixelRatio(ctx));
+  resolution = Math.min(resolution, Math.sqrt(4_000_000 / (rangeX * rangeY)));
+  const width = Math.max(1, Math.ceil(rangeX * resolution));
+  const height = Math.max(1, Math.ceil(rangeY * resolution));
+  if (width * height > 4_000_000) return null;
+  const key = `${width}x${height}`;
+  let tiles = svgRadialGradientTiles.get(gradient);
+  let canvas = tiles?.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const tile = canvas.getContext('2d');
+    if (!tile) return null;
+    const xScale = width / rangeX, yScale = height / rangeY;
+    if (gradient.spreadMethod === 'pad') {
+      const radial = tile.createRadialGradient(
+        (gradient.fx.value - minX) * xScale, (gradient.fy.value - minY) * yScale, gradient.fr.value * Math.sqrt(xScale * yScale),
+        (gradient.cx.value - minX) * xScale, (gradient.cy.value - minY) * yScale, gradient.r.value * Math.sqrt(xScale * yScale),
+      );
+      try {
+        for (const stop of gradient.stops) radial.addColorStop(Math.max(0, Math.min(1, stop.offset)), stop.color);
+      } catch { return null; }
+      tile.fillStyle = radial;
+      tile.fillRect(0, 0, width, height);
+    } else {
+      const stops = gradient.stops.map(stop => ({
+        offset: Math.max(0, Math.min(1, stop.offset)), color: parseColor(stop.color),
+      })).filter((stop): stop is { offset: number; color: NonNullable<typeof stop.color> } => !!stop.color);
+      if (!stops.length) return null;
+      let previous = 0;
+      for (const stop of stops) { stop.offset = Math.max(previous, stop.offset); previous = stop.offset; }
+      const pixels = tile.createImageData(width, height);
+      const dx = gradient.cx.value - gradient.fx.value, dy = gradient.cy.value - gradient.fy.value;
+      const dr = gradient.r.value - gradient.fr.value;
+      const qa = dx * dx + dy * dy - dr * dr;
+      const spread = (value: number) => {
+        if (gradient.spreadMethod === 'repeat') return value - Math.floor(value);
+        const phase = ((value % 2) + 2) % 2;
+        return phase <= 1 ? phase : 2 - phase;
+      };
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const px = minX + (x + 0.5) / xScale - gradient.fx.value;
+        const py = minY + (y + 0.5) / yScale - gradient.fy.value;
+        const qb = -2 * (px * dx + py * dy + gradient.fr.value * dr);
+        const qc = px * px + py * py - gradient.fr.value * gradient.fr.value;
+        let parameter: number;
+        if (Math.abs(qa) < 1e-12) parameter = Math.abs(qb) > 1e-12 ? -qc / qb : 0;
+        else {
+          const discriminant = qb * qb - 4 * qa * qc;
+          if (discriminant < 0) parameter = 1;
+          else {
+            const root = Math.sqrt(discriminant);
+            parameter = Math.max((-qb - root) / (2 * qa), (-qb + root) / (2 * qa));
+          }
+        }
+        const t = spread(Number.isFinite(parameter) ? parameter : 1);
+        let lower = stops[0], upper = stops[stops.length - 1];
+        for (let index = 1; index < stops.length; index++) {
+          if (t <= stops[index].offset) { upper = stops[index]; lower = stops[index - 1]; break; }
+        }
+        const interval = upper.offset - lower.offset;
+        const amount = interval > 0 ? Math.max(0, Math.min(1, (t - lower.offset) / interval)) : 1;
+        const alphaA = lower.color.a, alphaB = upper.color.a;
+        const alpha = alphaA + (alphaB - alphaA) * amount;
+        const mix = (a: number, b: number) => alpha > 0
+          ? (a * alphaA * (1 - amount) + b * alphaB * amount) / alpha : 0;
+        const offset = (y * width + x) * 4;
+        pixels.data[offset] = Math.round(mix(lower.color.r, upper.color.r));
+        pixels.data[offset + 1] = Math.round(mix(lower.color.g, upper.color.g));
+        pixels.data[offset + 2] = Math.round(mix(lower.color.b, upper.color.b));
+        pixels.data[offset + 3] = Math.round(alpha * 255);
+      }
+      tile.putImageData(pixels, 0, 0);
+    }
+    if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
+    if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
+    tiles.set(key, canvas);
+  }
+  const pattern = ctx.createPattern(canvas, 'no-repeat');
+  if (!pattern) return null;
+  const pixelToGradientX = rangeX / width, pixelToGradientY = rangeY / height;
+  pattern.setTransform({
+    a: bbox.w * matrix[0] * pixelToGradientX,
+    b: bbox.h * matrix[1] * pixelToGradientX,
+    c: bbox.w * matrix[4] * pixelToGradientY,
+    d: bbox.h * matrix[5] * pixelToGradientY,
+    e: bbox.x + bbox.w * (matrix[0] * minX + matrix[4] * minY + matrix[12]),
+    f: bbox.y + bbox.h * (matrix[1] * minX + matrix[5] * minY + matrix[13]),
+  });
+  return pattern;
+}
+
+function radialGradientParameter(
+  x: number, y: number, gradient: GradientDef,
+  coordinates = { fx: gradient.fx.value, fy: gradient.fy.value, fr: gradient.fr.value,
+    cx: gradient.cx.value, cy: gradient.cy.value, r: gradient.r.value },
+): number {
+  const dx = coordinates.cx - coordinates.fx, dy = coordinates.cy - coordinates.fy;
+  const dr = coordinates.r - coordinates.fr;
+  const qx = x - coordinates.fx, qy = y - coordinates.fy;
+  const a = dx * dx + dy * dy - dr * dr;
+  const b = -2 * (qx * dx + qy * dy + coordinates.fr * dr);
+  const c = qx * qx + qy * qy - coordinates.fr * coordinates.fr;
+  if (Math.abs(a) < 1e-12) return Math.abs(b) > 1e-12 ? -c / b : 0;
+  const discriminant = b * b - 4 * a * c;
+  if (discriminant < 0) return 1;
+  const root = Math.sqrt(discriminant);
+  return Math.max((-b - root) / (2 * a), (-b + root) / (2 * a));
+}
+
+function sampleSvgGradientStops(
+  parameter: number, gradient: GradientDef,
+  stops: Array<{ offset: number; color: NonNullable<ReturnType<typeof parseColor>> }>,
+): [number, number, number, number] {
+  let value = parameter;
+  if (gradient.spreadMethod === 'repeat') value -= Math.floor(value);
+  else if (gradient.spreadMethod === 'reflect') {
+    const phase = ((value % 2) + 2) % 2;
+    value = phase <= 1 ? phase : 2 - phase;
+  }
+  if (value <= stops[0].offset) {
+    const color = stops[0].color;
+    return [color.r, color.g, color.b, color.a * 255];
+  }
+  let upperIndex = 1;
+  while (upperIndex < stops.length && value > stops[upperIndex].offset) upperIndex++;
+  if (upperIndex >= stops.length) {
+    const color = stops[stops.length - 1].color;
+    return [color.r, color.g, color.b, color.a * 255];
+  }
+  const lower = stops[upperIndex - 1], upper = stops[upperIndex];
+  const span = upper.offset - lower.offset;
+  const amount = span > 0 ? Math.max(0, Math.min(1, (value - lower.offset) / span)) : 1;
+  const alpha = lower.color.a + (upper.color.a - lower.color.a) * amount;
+  const blend = (a: number, b: number) => alpha > 0
+    ? (a * lower.color.a * (1 - amount) + b * upper.color.a * amount) / alpha : 0;
+  return [blend(lower.color.r, upper.color.r), blend(lower.color.g, upper.color.g),
+    blend(lower.color.b, upper.color.b), alpha * 255];
+}
+
+/** Paints gradients in projected SVG coordinates by sampling their source plane. */
+function projectedSvgGradientPaint(
+  ctx: CanvasRenderingContext2D, gradient: GradientDef,
+  projectedBox: { x: number; y: number; w: number; h: number },
+  sourceBox: { x: number; y: number; w: number; h: number },
+  target: Element, projection: Matrix4,
+): CanvasPattern | null {
+  if (!(projectedBox.w > 0 && projectedBox.h > 0 && sourceBox.w > 0 && sourceBox.h > 0)) return null;
+  // Invert the 3x3 homography acting on the SVG z=0 plane.
+  const a = projection[0], b = projection[4], c = projection[12];
+  const d = projection[1], e = projection[5], f = projection[13];
+  const g = projection[3], h = projection[7], i = projection[15];
+  const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+  const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+  const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+  const determinant = a * A + b * D + c * G;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+  const sourcePoint = (x: number, y: number): [number, number] | null => {
+    const px = (A * x + B * y + C) / determinant;
+    const py = (D * x + E * y + F) / determinant;
+    const pw = (G * x + H * y + I) / determinant;
+    if (!Number.isFinite(px + py + pw) || pw <= 1e-8) return null;
+    return [px / pw, py / pw];
+  };
+  const transform = gradient.transform;
+  const transformDeterminant = transform[0] * transform[5] - transform[4] * transform[1];
+  if (!Number.isFinite(transformDeterminant) || Math.abs(transformDeterminant) < 1e-10) return null;
+  const gradientPoint = (x: number, y: number): [number, number] => {
+    const px = x - transform[12], py = y - transform[13];
+    return [(transform[5] * px - transform[4] * py) / transformDeterminant,
+      (-transform[1] * px + transform[0] * py) / transformDeterminant];
+  };
+  const units = gradient.units;
+  const coordinates = {
+    x1: svgGradientCoordinateValue(gradient.x1, 'x', target, units),
+    y1: svgGradientCoordinateValue(gradient.y1, 'y', target, units),
+    x2: svgGradientCoordinateValue(gradient.x2, 'x', target, units),
+    y2: svgGradientCoordinateValue(gradient.y2, 'y', target, units),
+    fx: svgGradientCoordinateValue(gradient.fx, 'x', target, units),
+    fy: svgGradientCoordinateValue(gradient.fy, 'y', target, units),
+    fr: svgGradientCoordinateValue(gradient.fr, 'r', target, units),
+    cx: svgGradientCoordinateValue(gradient.cx, 'x', target, units),
+    cy: svgGradientCoordinateValue(gradient.cy, 'y', target, units),
+    r: svgGradientCoordinateValue(gradient.r, 'r', target, units),
+  };
+  const stops = gradient.stops.map(stop => ({
+    offset: Math.max(0, Math.min(1, stop.offset)), color: parseColor(stop.color),
+  })).filter((stop): stop is { offset: number; color: NonNullable<ReturnType<typeof parseColor>> } => !!stop.color);
+  if (!stops.length) return null;
+  let previous = 0;
+  for (const stop of stops) { stop.offset = Math.max(previous, stop.offset); previous = stop.offset; }
+
+  const current = ctx.getTransform();
+  const resolution = Math.max(1, Math.hypot(current.a, current.b), Math.hypot(current.c, current.d));
+  let width = Math.max(1, Math.ceil(projectedBox.w * resolution));
+  let height = Math.max(1, Math.ceil(projectedBox.h * resolution));
+  if (width * height > 4_000_000) {
+    const shrink = Math.sqrt(4_000_000 / (width * height));
+    width = Math.max(1, Math.floor(width * shrink));
+    height = Math.max(1, Math.floor(height * shrink));
+  }
+  const key = `projected:${target.uid}:${width}x${height}:${projectedBox.x},${projectedBox.y},${projectedBox.w},${projectedBox.h}:` +
+    `${sourceBox.x},${sourceBox.y},${sourceBox.w},${sourceBox.h}:${projection.join(',')}:${Object.values(coordinates).join(',')}`;
+  let tiles = svgRadialGradientTiles.get(gradient);
+  let canvas = tiles?.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const tile = canvas.getContext('2d');
+    if (!tile) return null;
+    const pixels = tile.createImageData(width, height);
+    const objectUnits = units === 'objectBoundingBox';
+    const linearDx = coordinates.x2 - coordinates.x1, linearDy = coordinates.y2 - coordinates.y1;
+    const linearLength = linearDx * linearDx + linearDy * linearDy;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const projectedX = projectedBox.x + (x + 0.5) * projectedBox.w / width;
+      const projectedY = projectedBox.y + (y + 0.5) * projectedBox.h / height;
+      const point = sourcePoint(projectedX, projectedY);
+      if (!point) continue;
+      const unitX = objectUnits ? (point[0] - sourceBox.x) / sourceBox.w : point[0];
+      const unitY = objectUnits ? (point[1] - sourceBox.y) / sourceBox.h : point[1];
+      const [gx, gy] = gradientPoint(unitX, unitY);
+      const parameter = gradient.type === 'linear'
+        ? linearLength > 1e-12
+          ? ((gx - coordinates.x1) * linearDx + (gy - coordinates.y1) * linearDy) / linearLength : 0
+        : radialGradientParameter(gx, gy, gradient, coordinates);
+      const rgba = sampleSvgGradientStops(parameter, gradient, stops);
+      const offset = (y * width + x) * 4;
+      pixels.data[offset] = Math.max(0, Math.min(255, Math.round(rgba[0])));
+      pixels.data[offset + 1] = Math.max(0, Math.min(255, Math.round(rgba[1])));
+      pixels.data[offset + 2] = Math.max(0, Math.min(255, Math.round(rgba[2])));
+      pixels.data[offset + 3] = Math.max(0, Math.min(255, Math.round(rgba[3])));
+    }
+    tile.putImageData(pixels, 0, 0);
+    if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
+    if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
+    tiles.set(key, canvas);
+  }
+  const pattern = ctx.createPattern(canvas, 'no-repeat');
+  if (!pattern) return null;
+  pattern.setTransform({ a: projectedBox.w / width, d: projectedBox.h / height,
+    e: projectedBox.x, f: projectedBox.y });
+  return pattern;
+}
+
+function svgRadialGradientRasterPaint(
+  ctx: CanvasRenderingContext2D, gradient: GradientDef, bbox: { x: number; y: number; w: number; h: number }, target: Element,
+): CanvasPattern | null {
+  const objectBoundingBox = gradient.units === 'objectBoundingBox';
+  const matrix = gradient.transform;
+  const determinant = matrix[0] * matrix[5] - matrix[4] * matrix[1];
+  if (!(bbox.w > 0 && bbox.h > 0) || Math.abs(determinant) < 1e-10) return null;
+  let resolution = Math.max(1, svgCanvasPixelRatio(ctx));
+  if (bbox.w * bbox.h * resolution * resolution > 4_000_000) {
+    resolution = Math.sqrt(4_000_000 / (bbox.w * bbox.h));
+  }
+  const width = Math.max(1, Math.ceil(bbox.w * resolution));
+  const height = Math.max(1, Math.ceil(bbox.h * resolution));
+  if (width * height > 4_000_000) return null;
+  const origin = objectBoundingBox ? '' : `:${bbox.x}:${bbox.y}`;
+  const key = `radial-spread:${width}x${height}:${bbox.w}x${bbox.h}${origin}`;
+  let tiles = svgRadialGradientTiles.get(gradient);
+  let canvas = tiles?.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const tile = canvas.getContext('2d');
+    if (!tile) return null;
+    const stops = gradient.stops.map(stop => ({
+      offset: Math.max(0, Math.min(1, stop.offset)), color: parseColor(stop.color),
+    })).filter((stop): stop is { offset: number; color: NonNullable<ReturnType<typeof parseColor>> } => !!stop.color);
+    if (!stops.length) return null;
+    let previous = 0;
+    for (const stop of stops) { stop.offset = Math.max(previous, stop.offset); previous = stop.offset; }
+    const pixels = tile.createImageData(width, height);
+    const coordinates = {
+      fx: svgGradientCoordinateValue(gradient.fx, 'x', target, gradient.units),
+      fy: svgGradientCoordinateValue(gradient.fy, 'y', target, gradient.units),
+      fr: svgGradientCoordinateValue(gradient.fr, 'r', target, gradient.units),
+      cx: svgGradientCoordinateValue(gradient.cx, 'x', target, gradient.units),
+      cy: svgGradientCoordinateValue(gradient.cy, 'y', target, gradient.units),
+      r: svgGradientCoordinateValue(gradient.r, 'r', target, gradient.units),
+    };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const px = objectBoundingBox ? (x + 0.5) / width : bbox.x + (x + 0.5) * bbox.w / width;
+      const py = objectBoundingBox ? (y + 0.5) / height : bbox.y + (y + 0.5) * bbox.h / height;
+      const gx = matrix[5] * (px - matrix[12]) - matrix[4] * (py - matrix[13]);
+      const gy = -matrix[1] * (px - matrix[12]) + matrix[0] * (py - matrix[13]);
+      const parameter = radialGradientParameter(gx / determinant, gy / determinant, gradient, coordinates);
+      const rgba = sampleSvgGradientStops(parameter, gradient, stops);
+      const index = (y * width + x) * 4;
+      pixels.data[index] = Math.max(0, Math.min(255, Math.round(rgba[0])));
+      pixels.data[index + 1] = Math.max(0, Math.min(255, Math.round(rgba[1])));
+      pixels.data[index + 2] = Math.max(0, Math.min(255, Math.round(rgba[2])));
+      pixels.data[index + 3] = Math.max(0, Math.min(255, Math.round(rgba[3])));
+    }
+    tile.putImageData(pixels, 0, 0);
+    if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
+    if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
+    tiles.set(key, canvas);
+  }
+  const pattern = ctx.createPattern(canvas, 'no-repeat');
+  if (!pattern) return null;
+  pattern.setTransform({ a: bbox.w / width, d: bbox.h / height, e: bbox.x, f: bbox.y });
+  return pattern;
+}
+
+function svgGradientCoordinateValue(
+  coordinate: SvgGradientCoordinate, axis: 'x' | 'y' | 'r', target: Element,
+  units: GradientDef['units'],
+): number {
+  if (units === 'objectBoundingBox') return coordinate.value;
+  const [viewportWidth, viewportHeight] = svgUserSpaceSize(target);
+  if (coordinate.percentage) {
+    const basis = axis === 'x' ? viewportWidth : axis === 'y' ? viewportHeight
+      : Math.sqrt((viewportWidth * viewportWidth + viewportHeight * viewportHeight) / 2);
+    return coordinate.value * basis;
+  }
+  const raw = coordinate.raw;
+  const number = raw.match(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i);
+  if (number) return coordinate.value;
+  const length = parseLengthValue(raw);
+  if (!length) return coordinate.value;
+  const style = target._computedStyle;
+  const context = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? viewportWidth,
+    viewportH: style?.viewportRef?.height ?? viewportHeight,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+    containerW: viewportWidth,
+    containerH: viewportHeight,
+  };
+  return resolveLength(length, context, axis === 'y' ? 'y' : 'x') ?? coordinate.value;
+}
+
+function addSvgGradientStops(gradient: CanvasGradient, definition: GradientDef, start = 0, end = 1): void {
+  const stops = definition.stops.map(stop => ({
+    offset: Math.max(0, Math.min(1, stop.offset)), color: stop.color,
+  })).reduce<Array<{ offset: number; color: string }>>((result, stop) => {
+    stop.offset = Math.max(result[result.length - 1]?.offset ?? 0, stop.offset);
+    result.push(stop);
+    return result;
+  }, []);
+  if (!stops.length) return;
+  if (definition.spreadMethod === 'pad' || !(end > start)) {
+    for (const stop of stops) gradient.addColorStop(stop.offset, stop.color);
+    return;
+  }
+  const first = stops[0], last = stops[stops.length - 1];
+  const firstCycle = Math.floor(start), lastCycle = Math.ceil(end);
+  const cycles = Math.max(1, lastCycle - firstCycle);
+  if (cycles > 256 || cycles * stops.length > 8192) {
+    const parsed = stops.map(stop => parseColor(stop.color)).filter((color): color is NonNullable<ReturnType<typeof parseColor>> => !!color);
+    const average = parsed.length ? colorToCss({
+      r: parsed.reduce((sum, color) => sum + color.r, 0) / parsed.length,
+      g: parsed.reduce((sum, color) => sum + color.g, 0) / parsed.length,
+      b: parsed.reduce((sum, color) => sum + color.b, 0) / parsed.length,
+      a: parsed.reduce((sum, color) => sum + color.a, 0) / parsed.length,
+    }) : last.color;
+    gradient.addColorStop(0, average);
+    gradient.addColorStop(1, average);
+    return;
+  }
+  const events: Array<{ position: number; color: string; order: number }> = [];
+  let order = 0;
+  for (let cycle = firstCycle; cycle < lastCycle; cycle++) {
+    const reversed = definition.spreadMethod === 'reflect' && Math.abs(cycle % 2) === 1;
+    events.push({ position: cycle, color: reversed ? last.color : first.color, order: order++ });
+    for (const stop of stops) events.push({
+      position: cycle + (reversed ? 1 - stop.offset : stop.offset), color: stop.color, order: order++,
+    });
+    events.push({ position: cycle + 1, color: reversed ? first.color : last.color, order: order++ });
+  }
+  events.sort((a, b) => a.position - b.position || a.order - b.order);
+  const span = lastCycle - firstCycle;
+  for (const event of events) {
+    if (event.position < firstCycle || event.position > lastCycle) continue;
+    gradient.addColorStop(Math.max(0, Math.min(1, (event.position - firstCycle) / span)), event.color);
+  }
 }
 
 function applyPaint(
   ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, SvgPaintServer>,
   bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string,
-  svgRoot: Element, useStack: Set<string>, target: Element,
+  svgRoot: Element, useStack: Set<string>, target: Element, projectedMatrix?: Matrix4 | null,
 ): string | CanvasGradient | CanvasPattern {
   if (paint === null) return defaultPaint;
   paint = paint.trim();
@@ -1511,29 +2561,80 @@ function applyPaint(
       const externalPattern = resolveSvgCssReference(target, urlMatch[0], 'pattern', undefined, undefined, ['fill', 'stroke']);
       if (externalPattern) paintServer = { type: 'pattern', element: externalPattern };
     }
-    if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack) ?? fallbackPaint;
+    if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack, projectedMatrix ?? undefined) ?? fallbackPaint;
     if (paintServer && paintServer.type !== 'pattern' && bbox) {
       const grad = paintServer;
-      if (grad.type === 'linear') {
-        let x1: number, y1: number, x2: number, y2: number;
-        if (grad.units === 'objectBoundingBox') {
-          x1 = bbox.x + grad.x1 * bbox.w;
-          y1 = bbox.y + grad.y1 * bbox.h;
-          x2 = bbox.x + grad.x2 * bbox.w;
-          y2 = bbox.y + grad.y2 * bbox.h;
-        } else {
-          x1 = grad.x1; y1 = grad.y1; x2 = grad.x2; y2 = grad.y2;
-        }
-        const g = ctx.createLinearGradient(x1, y1, x2, y2);
-        for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
-        return g;
+      if (projectedMatrix) {
+        const source = svgGeometryBounds(target);
+        const sourceBox = source ? { x: source.x, y: source.y, w: source.width, h: source.height } : bbox;
+        return projectedSvgGradientPaint(ctx, grad, bbox, sourceBox, target, projectedMatrix) ?? fallbackPaint;
       }
-      const cx = grad.units === 'objectBoundingBox' ? bbox.x + grad.cx * bbox.w : grad.cx;
-      const cy = grad.units === 'objectBoundingBox' ? bbox.y + grad.cy * bbox.h : grad.cy;
-      const r = grad.units === 'objectBoundingBox' ? grad.r * Math.max(bbox.w, bbox.h) : grad.r;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(0.01, r));
-      for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
-      return g;
+      const objectBoundingBox = grad.units === 'objectBoundingBox';
+      const gradientPoint = (x: number, y: number): [number, number] => {
+        const transformedX = grad.transform[0] * x + grad.transform[4] * y + grad.transform[12];
+        const transformedY = grad.transform[1] * x + grad.transform[5] * y + grad.transform[13];
+        const userX = objectBoundingBox ? bbox.x + transformedX * bbox.w : transformedX;
+        const userY = objectBoundingBox ? bbox.y + transformedY * bbox.h : transformedY;
+        return [userX, userY];
+      };
+      try {
+        let gradient: CanvasGradient;
+        if (grad.type === 'radial' && objectBoundingBox) {
+          return (grad.spreadMethod === 'pad'
+            ? objectBoundingRadialGradientPaint(ctx, grad, bbox)
+            : svgRadialGradientRasterPaint(ctx, grad, bbox, target)) ?? fallbackPaint;
+        }
+        if (grad.type === 'radial' && (grad.spreadMethod !== 'pad' ||
+            Math.abs(Math.hypot(grad.transform[0], grad.transform[1]) - Math.hypot(grad.transform[4], grad.transform[5])) > 1e-8 ||
+            Math.abs(grad.transform[0] * grad.transform[4] + grad.transform[1] * grad.transform[5]) > 1e-8)) {
+          return svgRadialGradientRasterPaint(ctx, grad, bbox, target) ?? fallbackPaint;
+        }
+        if (grad.type === 'linear') {
+          const x1Value = svgGradientCoordinateValue(grad.x1, 'x', target, grad.units);
+          const y1Value = svgGradientCoordinateValue(grad.y1, 'y', target, grad.units);
+          const x2Value = svgGradientCoordinateValue(grad.x2, 'x', target, grad.units);
+          const y2Value = svgGradientCoordinateValue(grad.y2, 'y', target, grad.units);
+          const [x1, y1] = gradientPoint(x1Value, y1Value);
+          const [x2, y2] = gradientPoint(x2Value, y2Value);
+          let start = 0, end = 1;
+          if (grad.spreadMethod !== 'pad' && bbox) {
+            const dx = x2 - x1, dy = y2 - y1, lengthSquared = dx * dx + dy * dy;
+            if (lengthSquared > 1e-12) {
+              const parameters = [
+                [bbox.x, bbox.y], [bbox.x + bbox.w, bbox.y],
+                [bbox.x, bbox.y + bbox.h], [bbox.x + bbox.w, bbox.y + bbox.h],
+              ].map(([x, y]) => ((x - x1) * dx + (y - y1) * dy) / lengthSquared);
+              start = Math.min(...parameters);
+              end = Math.max(...parameters);
+            }
+          }
+          const repeatStart = grad.spreadMethod === 'pad' ? 0 : Math.floor(start);
+          const repeatEnd = grad.spreadMethod === 'pad' ? 1 : Math.ceil(end);
+          const gradientStart = repeatEnd > repeatStart ? repeatStart : repeatStart + 1;
+          const gradientEnd = repeatEnd > repeatStart ? repeatEnd : repeatStart + 1;
+          gradient = ctx.createLinearGradient(x1 + (x2 - x1) * gradientStart, y1 + (y2 - y1) * gradientStart,
+            x1 + (x2 - x1) * gradientEnd, y1 + (y2 - y1) * gradientEnd);
+          addSvgGradientStops(gradient, grad, gradientStart, gradientEnd);
+        } else {
+          const fxValue = svgGradientCoordinateValue(grad.fx, 'x', target, grad.units);
+          const fyValue = svgGradientCoordinateValue(grad.fy, 'y', target, grad.units);
+          const cxValue = svgGradientCoordinateValue(grad.cx, 'x', target, grad.units);
+          const cyValue = svgGradientCoordinateValue(grad.cy, 'y', target, grad.units);
+          const frValue = svgGradientCoordinateValue(grad.fr, 'r', target, grad.units);
+          const rValue = svgGradientCoordinateValue(grad.r, 'r', target, grad.units);
+          const [fx, fy] = gradientPoint(fxValue, fyValue);
+          const [cx, cy] = gradientPoint(cxValue, cyValue);
+          const [originX, originY] = gradientPoint(0, 0);
+          const [axisXX, axisXY] = gradientPoint(1, 0);
+          const [axisYX, axisYY] = gradientPoint(0, 1);
+          const scale = Math.sqrt(Math.abs((axisXX - originX) * (axisYY - originY) - (axisXY - originY) * (axisYX - originX)));
+          gradient = ctx.createRadialGradient(fx, fy, frValue * scale, cx, cy, Math.max(0, rValue * scale));
+        }
+        if (grad.type !== 'linear') addSvgGradientStops(gradient, grad);
+        return gradient;
+      } catch {
+        return fallbackPaint;
+      }
     }
     return fallbackPaint;
   }
@@ -1617,11 +2718,16 @@ function svgAttributeTransformMatrix(raw: string): Matrix4 {
 
 function svgTransformReferenceBox(el: Element, box: string): { x: number; y: number; width: number; height: number } {
   if (box === 'fill-box' || box === 'content-box') {
-    const bounds = svgGeometryBounds(el, false);
+    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, false);
     if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
   } else if (box === 'stroke-box' || box === 'border-box') {
-    const bounds = svgGeometryBounds(el, true);
-    if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, true);
+    if (bounds) {
+      const strokeWidth = el.tagName === 'text' && (getInheritedStroke(el) ?? 'none') !== 'none'
+        ? getInheritedStrokeWidth(el) / 2 : 0;
+      return { x: bounds.x - strokeWidth, y: bounds.y - strokeWidth,
+        width: bounds.width + strokeWidth * 2, height: bounds.height + strokeWidth * 2 };
+    }
   }
   let viewport: Element | null = el.parentElement;
   while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
@@ -2228,7 +3334,8 @@ interface SvgPathStrokeOptions {
   nonScalingStroke: boolean;
 }
 
-function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions):
+function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions,
+  projectedOutput?: Path2D):
   { x: number; y: number; w: number; h: number; strokeContours?: Array<Array<[number, number]>> } | null {
   const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
   let i = 0;
@@ -2469,9 +3576,10 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, s
         : projectSvgPolylineClipped(projection, sourcePath.points);
       for (const points of paths) {
         if (points.length < (sourcePath.close ? 3 : 2)) continue;
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let index = 1; index < points.length; index++) ctx.lineTo(points[index][0], points[index][1]);
-        if (sourcePath.close) ctx.closePath();
+        const target = projectedOutput ?? ctx;
+        target.moveTo(points[0][0], points[0][1]);
+        for (let index = 1; index < points.length; index++) target.lineTo(points[index][0], points[index][1]);
+        if (sourcePath.close) target.closePath();
         for (const [x, y] of points) trackProjected(x, y);
       }
     }
@@ -2830,6 +3938,32 @@ function svgShapeMarkerSubpaths(el: Element): SvgMarkerSubpath[] {
     for (let index = 0; index + 1 < numbers.length; index += 2) points.push([numbers[index], numbers[index + 1]]);
     return pointPath(points, el.tagName === 'polygon');
   }
+  if (el.tagName === 'rect') {
+    const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+    const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
+    const rx = Math.max(0, num(el.getAttribute('rx'), num(el.getAttribute('ry'))));
+    const ry = Math.max(0, num(el.getAttribute('ry'), num(el.getAttribute('rx'))));
+    if (rx > 0 || ry > 0) {
+      const radiusX = Math.min(rx, width / 2), radiusY = Math.min(ry, height / 2);
+      if (!(width > 0 && height > 0 && radiusX > 0 && radiusY > 0)) return [];
+      const right = x + width, bottom = y + height;
+      const path = `M${x + radiusX} ${y} H${right - radiusX} A${radiusX} ${radiusY} 0 0 1 ${right} ${y + radiusY}` +
+        ` V${bottom - radiusY} A${radiusX} ${radiusY} 0 0 1 ${right - radiusX} ${bottom}` +
+        ` H${x + radiusX} A${radiusX} ${radiusY} 0 0 1 ${x} ${bottom - radiusY}` +
+        ` V${y + radiusY} A${radiusX} ${radiusY} 0 0 1 ${x + radiusX} ${y} Z`;
+      return svgPathMarkerSubpaths(path);
+    }
+    return pointPath([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], true);
+  }
+  if (el.tagName === 'circle') {
+    const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), radius = Math.max(0, num(el.getAttribute('r')));
+    return pointPath([[cx + radius, cy], [cx, cy + radius], [cx - radius, cy], [cx, cy - radius]], true);
+  }
+  if (el.tagName === 'ellipse') {
+    const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+    const rx = Math.max(0, num(el.getAttribute('rx'))), ry = Math.max(0, num(el.getAttribute('ry')));
+    return pointPath([[cx + rx, cy], [cx, cy + ry], [cx - rx, cy], [cx, cy - ry]], true);
+  }
   return [];
 }
 
@@ -2938,6 +4072,60 @@ function renderSvgMarkers(el: Element, ctx: CanvasRenderingContext2D, gradients:
         svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', end.incoming ?? 0, false), strokeWidth, sourceFill, sourceStroke);
     }
   }
+}
+
+function svgMarkerContainsPoint(element: Element, x: number, y: number, svgRoot: Element): boolean {
+  const startMarker = svgMarkerReference(element, 'marker-start');
+  const midMarker = svgMarkerReference(element, 'marker-mid');
+  const endMarker = svgMarkerReference(element, 'marker-end');
+  if (!startMarker && !midMarker && !endMarker) return false;
+  const subpaths = svgShapeMarkerSubpaths(element);
+  if (!subpaths.length) return false;
+  if (!svgMarkerHitContext) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3; canvas.height = 3;
+    svgMarkerHitContext = canvas.getContext('2d');
+  }
+  const context = svgMarkerHitContext;
+  if (!context) return false;
+  const gradients = collectGradients(svgRoot);
+  const useStack = new Set<string>();
+  const strokeWidth = getInheritedStrokeWidth(element);
+  const sourceFill = getInheritedFill(element) ?? 'none';
+  const sourceStroke = getInheritedStroke(element) ?? 'none';
+  const hitMarker = (marker: Element | null, vertex: SvgMarkerVertex, angle: number) => {
+    if (!marker) return false;
+    const width = svgMarkerLength(marker.getAttribute('markerWidth'), 3, 3);
+    const height = svgMarkerLength(marker.getAttribute('markerHeight'), 3, 3);
+    const unitScale = (marker.getAttribute('markerUnits') ?? 'strokeWidth').trim() === 'userSpaceOnUse' ? 1 : strokeWidth;
+    const radius = Math.hypot(width, height) * Math.max(1, unitScale);
+    if (!(radius > 0) || (x - vertex.x) ** 2 + (y - vertex.y) ** 2 > radius ** 2) return false;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, 3, 3);
+    context.save();
+    context.translate(1 - x, 1 - y);
+    renderSvgMarkerAt(marker, context, gradients, svgRoot, useStack, vertex, angle, strokeWidth, sourceFill, sourceStroke);
+    context.restore();
+    try { return context.getImageData(1, 1, 1, 1).data[3] > 0; }
+    catch { return false; }
+  };
+  for (const subpath of subpaths) {
+    const vertices = subpath.vertices;
+    const start = vertices[0], end = vertices[vertices.length - 1];
+    if (hitMarker(startMarker, start,
+      svgMarkerAngle(startMarker?.getAttribute('orient') ?? '0', start.outgoing ?? 0, true))) return true;
+    const midLimit = subpath.closed ? vertices.length : vertices.length - 1;
+    for (let index = 1; index < midLimit; index++) {
+      if (hitMarker(midMarker, vertices[index],
+        svgMarkerAngle(midMarker?.getAttribute('orient') ?? '0', svgBisectAngle(vertices[index].incoming, vertices[index].outgoing), false))) return true;
+    }
+    if (subpath.closed && endMarker) {
+      if (hitMarker(endMarker, start,
+        svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', start.incoming ?? 0, false))) return true;
+    } else if (endMarker && hitMarker(endMarker, end,
+      svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', end.incoming ?? 0, false))) return true;
+  }
+  return false;
 }
 
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
@@ -3227,6 +4415,228 @@ function svgTextWidth(text: string, element: Element, context: CanvasRenderingCo
   return measureText(text, style, backend);
 }
 
+/** Approximate the text ink box used by transform-box:fill-box/stroke-box. */
+function svgTextElementBounds(element: Element, backend?: TextBackend): { x: number; y: number; width: number; height: number } | null {
+  const glyphs = svgTextGlyphs(element);
+  if (!glyphs.length || glyphs.some(glyph => glyph.textPath)) return null;
+  if (!svgTextMeasureContext) svgTextMeasureContext = document.createElement('canvas').getContext('2d');
+  const context = svgTextMeasureContext;
+  if (!context) return null;
+  const chunks: Array<{ owner: Element; text: string; width: number }> = [];
+  for (const glyph of glyphs) {
+    const last = chunks[chunks.length - 1];
+    if (last?.owner === glyph.owner) last.text += glyph.value;
+    else chunks.push({ owner: glyph.owner, text: glyph.value, width: 0 });
+  }
+  let totalWidth = 0;
+  for (const chunk of chunks) {
+    svgTextFont(chunk.owner, context);
+    chunk.width = svgTextWidth(chunk.text, chunk.owner, context, backend);
+    totalWidth += chunk.width;
+  }
+  let cursorX = svgTextCoordinate(svgTextCoordinateList(element, 'x')[0] ?? element.getAttribute('x') ?? '0', element, 'x') ?? 0;
+  let cursorY = svgTextCoordinate(svgTextCoordinateList(element, 'y')[0] ?? element.getAttribute('y') ?? '0', element, 'y') ?? 0;
+  const anchor = (getInheritedAttr(element, 'text-anchor') ?? 'start').trim().toLowerCase();
+  if (anchor === 'middle') cursorX -= totalWidth / 2;
+  else if (anchor === 'end') cursorX -= totalWidth;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const glyph of glyphs) {
+    for (const scope of glyph.positions) {
+      for (const axis of ['x', 'y', 'dx', 'dy'] as const) {
+        const values = svgTextCoordinateList(scope.element, axis);
+        const raw = values[scope.index];
+        if (raw === undefined || scope.element === element && scope.index === 0 && (axis === 'x' || axis === 'y')) continue;
+        const value = svgTextCoordinate(raw, scope.element, axis === 'x' || axis === 'dx' ? 'x' : 'y');
+        if (value === null) continue;
+        if (axis === 'x') cursorX = value;
+        else if (axis === 'y') cursorY = value;
+        else if (axis === 'dx') cursorX += value;
+        else cursorY += value;
+      }
+    }
+    svgTextFont(glyph.owner, context);
+    const metrics = context.measureText(glyph.value);
+    const hasInkMetrics = !!(metrics.actualBoundingBoxAscent || metrics.actualBoundingBoxDescent ||
+      metrics.actualBoundingBoxLeft || metrics.actualBoundingBoxRight);
+    if (hasInkMetrics || glyph.value.trim()) {
+      const fontSize = Number(glyph.owner._computedStyle?.fontSizePx) || 16;
+      const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.8;
+      const descent = metrics.actualBoundingBoxDescent || fontSize * 0.2;
+      const left = metrics.actualBoundingBoxLeft || 0;
+      const right = hasInkMetrics ? metrics.actualBoundingBoxRight || metrics.width : metrics.width;
+      const rotation = svgTextGlyphRotation(glyph), cosine = Math.cos(rotation), sine = Math.sin(rotation);
+      for (const [cornerX, cornerY] of [[cursorX - left, cursorY - ascent], [cursorX + right, cursorY - ascent],
+        [cursorX + right, cursorY + descent], [cursorX - left, cursorY + descent]] as Array<[number, number]>) {
+        const dx = cornerX - cursorX, dy = cornerY - cursorY;
+        const rotatedX = cursorX + dx * cosine - dy * sine;
+        const rotatedY = cursorY + dx * sine + dy * cosine;
+        minX = Math.min(minX, rotatedX); maxX = Math.max(maxX, rotatedX);
+        minY = Math.min(minY, rotatedY); maxY = Math.max(maxY, rotatedY);
+      }
+    }
+    cursorX += svgTextWidth(glyph.value, glyph.owner, context, backend);
+  }
+  return Number.isFinite(minX + minY + maxX + maxY)
+    ? { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) }
+    : null;
+}
+
+type SvgHomography = [number, number, number, number, number, number, number, number, number];
+
+function multiplySvgHomography(a: SvgHomography, b: SvgHomography): SvgHomography {
+  return [
+    a[0] * b[0] + a[1] * b[3] + a[2] * b[6], a[0] * b[1] + a[1] * b[4] + a[2] * b[7], a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+    a[3] * b[0] + a[4] * b[3] + a[5] * b[6], a[3] * b[1] + a[4] * b[4] + a[5] * b[7], a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+    a[6] * b[0] + a[7] * b[3] + a[8] * b[6], a[6] * b[1] + a[7] * b[4] + a[8] * b[7], a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+  ];
+}
+
+function invertSvgHomography(matrix: SvgHomography): SvgHomography | null {
+  const [a, b, c, d, e, f, g, h, i] = matrix;
+  const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+  const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+  const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+  const determinant = a * A + b * D + c * G;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) return null;
+  const inverse = 1 / determinant;
+  return [A * inverse, B * inverse, C * inverse, D * inverse, E * inverse, F * inverse,
+    G * inverse, H * inverse, I * inverse];
+}
+
+/** Rasterize SVG text in its local plane, then inverse-map pixels through its 3D transform. */
+function renderProjectedSvgText(
+  element: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, projection: Matrix4, opacityIsolated: boolean, inheritedAlpha: number,
+  textBackend?: TextBackend,
+): boolean {
+  const targetCanvas = ctx.canvas;
+  const width = targetCanvas.width, height = targetCanvas.height;
+  if (!width || !height) return true;
+  const transform = ctx.getTransform();
+  const determinant = transform.a * transform.d - transform.b * transform.c;
+  if (Math.abs(determinant) < 1e-12) return false;
+  const localFromDevice = (x: number, y: number): [number, number] => [
+    (transform.d * (x - transform.e) - transform.c * (y - transform.f)) / determinant,
+    (-transform.b * (x - transform.e) + transform.a * (y - transform.f)) / determinant,
+  ];
+  let localBounds = svgTextElementBounds(element, textBackend);
+  if (!localBounds) {
+    const corners = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => localFromDevice(x, y));
+    const xs = corners.map(point => point[0]), ys = corners.map(point => point[1]);
+    localBounds = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  }
+  const fontSize = Number(element._computedStyle?.fontSizePx) || 16;
+  const stroke = getInheritedStroke(element);
+  const pad = Math.max(3, fontSize, stroke && stroke !== 'none' ? getInheritedStrokeWidth(element) : 0);
+  const sourceCorners: Array<[number, number]> = [
+    [localBounds.x - pad, localBounds.y - pad], [localBounds.x + localBounds.width + pad, localBounds.y - pad],
+    [localBounds.x + localBounds.width + pad, localBounds.y + localBounds.height + pad],
+    [localBounds.x - pad, localBounds.y + localBounds.height + pad],
+  ];
+  const toDevice = (x: number, y: number): [number, number] => [
+    transform.a * x + transform.c * y + transform.e, transform.b * x + transform.d * y + transform.f,
+  ];
+  const sourceDeviceCorners = sourceCorners.map(point => toDevice(point[0], point[1]));
+  const sourceLeft = Math.max(0, Math.floor(Math.min(...sourceDeviceCorners.map(point => point[0])) - 2));
+  const sourceTop = Math.max(0, Math.floor(Math.min(...sourceDeviceCorners.map(point => point[1])) - 2));
+  const sourceRight = Math.min(width, Math.ceil(Math.max(...sourceDeviceCorners.map(point => point[0])) + 2));
+  const sourceBottom = Math.min(height, Math.ceil(Math.max(...sourceDeviceCorners.map(point => point[1])) + 2));
+  const sourceWidth = sourceRight - sourceLeft, sourceHeight = sourceBottom - sourceTop;
+  if (sourceWidth <= 0 || sourceHeight <= 0) return true;
+  if (sourceWidth * sourceHeight > 8_000_000) return false;
+
+  const sourceCanvas = svgProjectedTextSourceCanvas ??= document.createElement('canvas');
+  if (sourceCanvas.width !== sourceWidth) sourceCanvas.width = sourceWidth;
+  if (sourceCanvas.height !== sourceHeight) sourceCanvas.height = sourceHeight;
+  const sourceContext = sourceCanvas.getContext('2d');
+  if (!sourceContext) return false;
+  sourceContext.setTransform(1, 0, 0, 1, 0, 0);
+  sourceContext.globalAlpha = 1;
+  sourceContext.globalCompositeOperation = 'source-over';
+  sourceContext.filter = 'none';
+  sourceContext.clearRect(0, 0, sourceWidth, sourceHeight);
+  sourceContext.setTransform(transform.a, transform.b, transform.c, transform.d,
+    transform.e - sourceLeft, transform.f - sourceTop);
+  sourceContext.globalAlpha = inheritedAlpha;
+  renderShape(element, sourceContext, gradients, parentOpacity, svgRoot, useStack, null,
+    opacityIsolated, true, true, textBackend, true);
+  let sourcePixels: Uint8ClampedArray;
+  try { sourcePixels = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight).data; }
+  catch { return false; }
+
+  const contextMap: SvgHomography = [transform.a, transform.c, transform.e,
+    transform.b, transform.d, transform.f, 0, 0, 1];
+  const projectionMap: SvgHomography = [projection[0], projection[4], projection[12],
+    projection[1], projection[5], projection[13], projection[3], projection[7], projection[15]];
+  const sourceToTarget = multiplySvgHomography(contextMap, projectionMap);
+  const targetFromScreen = invertSvgHomography(sourceToTarget);
+  if (!targetFromScreen) return false;
+  const projectedCorners = sourceCorners.map(([x, y]) => {
+    const point = projectSvgPoint(projection, x, y, SVG_CAMERA_NEAR_W);
+    return point ? toDevice(point[0], point[1]) : null;
+  });
+  const clippedByCamera = projectedCorners.some(point => !point);
+  const targetLeft = clippedByCamera ? 0 : Math.max(0, Math.floor(Math.min(...(projectedCorners as Array<[number, number]>).map(point => point[0])) - 2));
+  const targetTop = clippedByCamera ? 0 : Math.max(0, Math.floor(Math.min(...(projectedCorners as Array<[number, number]>).map(point => point[1])) - 2));
+  const targetRight = clippedByCamera ? width : Math.min(width, Math.ceil(Math.max(...(projectedCorners as Array<[number, number]>).map(point => point[0])) + 2));
+  const targetBottom = clippedByCamera ? height : Math.min(height, Math.ceil(Math.max(...(projectedCorners as Array<[number, number]>).map(point => point[1])) + 2));
+  const targetWidth = targetRight - targetLeft, targetHeight = targetBottom - targetTop;
+  if (targetWidth <= 0 || targetHeight <= 0) return true;
+  if (targetWidth * targetHeight > 8_000_000) return false;
+  const projectedCanvas = svgProjectedTextTargetCanvas ??= document.createElement('canvas');
+  if (projectedCanvas.width !== targetWidth) projectedCanvas.width = targetWidth;
+  if (projectedCanvas.height !== targetHeight) projectedCanvas.height = targetHeight;
+  const projectedContext = projectedCanvas.getContext('2d');
+  if (!projectedContext) return false;
+  if (!svgProjectedTextImageData || svgProjectedTextImageData.width !== targetWidth || svgProjectedTextImageData.height !== targetHeight) {
+    svgProjectedTextImageData = projectedContext.createImageData(targetWidth, targetHeight);
+  }
+  const output = svgProjectedTextImageData;
+  output.data.fill(0);
+  const outputPixels = output.data;
+  for (let y = 0; y < targetHeight; y++) for (let x = 0; x < targetWidth; x++) {
+    const px = targetLeft + x + 0.5, py = targetTop + y + 0.5;
+    const denominator = targetFromScreen[6] * px + targetFromScreen[7] * py + targetFromScreen[8];
+    if (Math.abs(denominator) < 1e-12) continue;
+    const localX = (targetFromScreen[0] * px + targetFromScreen[1] * py + targetFromScreen[2]) / denominator;
+    const localY = (targetFromScreen[3] * px + targetFromScreen[4] * py + targetFromScreen[5]) / denominator;
+    const cameraW = projection[3] * localX + projection[7] * localY + projection[15];
+    if (cameraW < SVG_CAMERA_NEAR_W) continue;
+    const sx = transform.a * localX + transform.c * localY + transform.e - sourceLeft - 0.5;
+    const sy = transform.b * localX + transform.d * localY + transform.f - sourceTop - 0.5;
+    if (sx < -1 || sy < -1 || sx > sourceWidth || sy > sourceHeight) continue;
+    const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
+    const samples = [
+      [x0, y0, (1 - fx) * (1 - fy)], [x0 + 1, y0, fx * (1 - fy)],
+      [x0, y0 + 1, (1 - fx) * fy], [x0 + 1, y0 + 1, fx * fy],
+    ] as const;
+    let alpha = 0, red = 0, green = 0, blue = 0;
+    for (const [sampleX, sampleY, weight] of samples) {
+      if (sampleX < 0 || sampleY < 0 || sampleX >= sourceWidth || sampleY >= sourceHeight || weight <= 0) continue;
+      const offset = (sampleY * sourceWidth + sampleX) * 4;
+      const sampleAlpha = sourcePixels[offset + 3] / 255;
+      const contribution = weight * sampleAlpha;
+      alpha += contribution;
+      red += sourcePixels[offset] * contribution;
+      green += sourcePixels[offset + 1] * contribution;
+      blue += sourcePixels[offset + 2] * contribution;
+    }
+    if (alpha <= 0) continue;
+    const outputOffset = (y * targetWidth + x) * 4;
+    outputPixels[outputOffset] = Math.round(red / alpha);
+    outputPixels[outputOffset + 1] = Math.round(green / alpha);
+    outputPixels[outputOffset + 2] = Math.round(blue / alpha);
+    outputPixels[outputOffset + 3] = Math.round(alpha * 255);
+  }
+  projectedContext.putImageData(output, 0, 0);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(projectedCanvas, targetLeft, targetTop);
+  ctx.restore();
+  return true;
+}
+
 function isSvgGeometryHidden(el: Element): boolean {
   let node: Element | null = el;
   let visibility: string | null = null;
@@ -3244,7 +4654,9 @@ export function renderShape(
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
   opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false,
   textBackend?: TextBackend,
+  forceLocalText = false,
 ) {
+  const inheritedCanvasAlpha = ctx.globalAlpha;
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const ownOpacity = svgElementOpacity(el);
@@ -3270,28 +4682,42 @@ export function renderShape(
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
-  if (extends3DContext) {
+  if (forceLocalText) {
+    // Rasterize SVG text in its own user plane before the caller projects it.
+  } else if (extends3DContext) {
     // Keep nested preserve-3d groups in the shared projection; their local
     // transform is composed into the matrix passed to descendant graphics.
-  } else if (parentProjection) {
-    const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
-    if (!applySvgMatrix2D(ctx, projected)) {
-      projectedElementMatrix = projected;
-      if (tag === 'path') projectedPathMatrix = projected;
-      else {
-        const strokeWidth = getInheritedStrokeWidth(el);
-        const stroke = getInheritedStroke(el);
-        const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
-        const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
-        const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
-        const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
-        const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
-        projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
-          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
+  } else {
+    const ownTransform = forceLocalText ? [...IDENTITY4] as Matrix4 : svgElementTransformMatrix(el);
+    const projected = parentProjection ? matrix4Multiply(parentProjection, ownTransform) : ownTransform;
+    const projectiveInPlane = Math.abs(projected[3]) > 1e-10 || Math.abs(projected[7]) > 1e-10 ||
+      Math.abs(projected[15] - 1) > 1e-10;
+    // Chromium flattens a 3D transform applied directly to an SVG graphics
+    // element to its 2D CTM. Preserve that SVG behavior here; transforms in an
+    // active preserve-3d context still use the full projective geometry path.
+    if (!parentProjection && projectiveInPlane) {
+      applySvgElementTransform(ctx, el);
+    } else if (parentProjection || projectiveInPlane) {
+      if (!applySvgMatrix2D(ctx, projected)) {
+        projectedElementMatrix = projected;
+        if (tag === 'path') projectedPathMatrix = projected;
+        else {
+          const strokeWidth = getInheritedStrokeWidth(el);
+          const stroke = getInheritedStroke(el);
+          const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
+          const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+          const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+          const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+          const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
+          projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
+            stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
+        }
+        if (!projectedGeometry && !projectedPathMatrix && tag !== 'text') applySvgElementTransform(ctx, el);
       }
-      if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
+    } else if (!forceLocalText) {
+      applySvgElementTransform(ctx, el);
     }
-  } else applySvgElementTransform(ctx, el);
+  }
 
   if (projectedGeometry && projectedGeometry.points.length < (projectedGeometry.close ? 3 : 2)) {
     ctx.restore();
@@ -3328,7 +4754,9 @@ export function renderShape(
   ctx.setLineDash(dashArray ?? []);
   ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
-  if (!projectedElementMatrix && !extends3DContext && tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
+  if (projectedElementMatrix) applySvgClipPath(ctx, el, svgRoot, projectedElementMatrix);
+  else if (extends3DContext && childProjection) applySvgClipPath(ctx, el, svgRoot, childProjection);
+  else if (tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
 
   switch (tag) {
     case 'defs': case 'linearGradient': case 'radialGradient': case 'pattern': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
@@ -3446,6 +4874,17 @@ export function renderShape(
       break;
     }
     case 'text': {
+      if (projectedElementMatrix) {
+        if (renderProjectedSvgText(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+          projectedElementMatrix, opacityIsolated, inheritedCanvasAlpha, textBackend)) {
+          ctx.restore();
+          return;
+        }
+        const inverseW = Math.abs(projectedElementMatrix[15]) > 1e-10 ? 1 / projectedElementMatrix[15] : 1;
+        ctx.transform(projectedElementMatrix[0] * inverseW, projectedElementMatrix[1] * inverseW,
+          projectedElementMatrix[4] * inverseW, projectedElementMatrix[5] * inverseW,
+          projectedElementMatrix[12] * inverseW, projectedElementMatrix[13] * inverseW);
+      }
       const glyphs = svgTextGlyphs(el);
       if (!glyphs.length) { ctx.restore(); return; }
       const chunks: Array<{ owner: Element; text: string; width: number }> = [];
@@ -3808,7 +5247,7 @@ export function renderShape(
   const paintFill = () => {
     if (fill === 'none') return;
     if (markersPainted) retraceShapePath();
-    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as any;
+    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el, projectedElementMatrix) as any;
     const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
@@ -3819,11 +5258,21 @@ export function renderShape(
   const paintStroke = () => {
     if (!stroke || stroke === 'none') return;
     if (markersPainted) retraceShapePath();
-    const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as any;
-    const paintAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
     const deviceStrokeContours = vectorEffectStrokeContours?.length ? vectorEffectStrokeContours : null;
     const strokeContours = deviceStrokeContours ?? projectedGeometry?.strokeContours ?? projectedPathStrokeContours;
+    let strokeBounds = bbox;
+    if (projectedElementMatrix && bbox && strokeContours?.length && !deviceStrokeContours) {
+      const points = strokeContours.flat();
+      if (points.length) {
+        const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+        const left = Math.min(bbox.x, ...xs), top = Math.min(bbox.y, ...ys);
+        const right = Math.max(bbox.x + bbox.w, ...xs), bottom = Math.max(bbox.y + bbox.h, ...ys);
+        strokeBounds = { x: left - 1, y: top - 1, w: right - left + 2, h: bottom - top + 2 };
+      }
+    }
+    const strokePaint = applyPaint(ctx, stroke, gradients, strokeBounds, '#000', svgRoot, useStack, el, projectedElementMatrix) as any;
+    const paintAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
     if (strokeContours?.length) {
       const previousTransform = deviceStrokeContours ? ctx.getTransform() : null;
       if (previousTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);

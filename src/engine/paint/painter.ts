@@ -2609,51 +2609,23 @@ export class PaintEngine {
     if (repeatY === 'repeat-x') { repeatY = 'no-repeat'; }
     if (repeatY === 'repeat-y') { repeatX = 'no-repeat'; repeatY = 'repeat'; }
 
-    const positionTokens = splitWhitespaceTopLevel((positionRaw || '0% 0%').trim().toLowerCase());
-    type PositionAxis = { edge: 'left' | 'right' | 'top' | 'bottom' | 'center'; offset?: string };
-    const posX: PositionAxis = { edge: 'center' };
-    const posY: PositionAxis = { edge: 'center' };
-    let setX = false, setY = false;
-    const put = (raw: string, offset?: string) => {
-      if (raw === 'left' || raw === 'right') { Object.assign(posX, { edge: raw, offset }); setX = true; return; }
-      if (raw === 'top' || raw === 'bottom') { Object.assign(posY, { edge: raw, offset }); setY = true; return; }
-      if (raw === 'center') {
-        if (!setX) { posX.edge = 'center'; posX.offset = undefined; setX = true; }
-        else if (!setY) { posY.edge = 'center'; posY.offset = undefined; setY = true; }
-        return;
-      }
-      if (!setX) { Object.assign(posX, { edge: 'left', offset: raw }); setX = true; }
-      else if (!setY) { Object.assign(posY, { edge: 'top', offset: raw }); setY = true; }
-    };
-    for (let i = 0; i < positionTokens.length; i++) {
-      const token = positionTokens[i];
-      const isEdge = /^(left|right|top|bottom)$/.test(token);
-      const nextIsPosition = positionTokens[i + 1] && !/^(left|right|top|bottom|center)$/.test(positionTokens[i + 1]);
-      if (isEdge && nextIsPosition) { put(token, positionTokens[++i]); continue; }
-      put(token);
-    }
-    const positionOffset = (axis: 'x' | 'y', spec: PositionAxis, freeSpace: number) => {
-      if (spec.edge === 'center') return freeSpace / 2;
-      const raw = spec.offset ?? '0px';
-      const node = parseLengthValue(raw);
-      let offset = 0;
-      if (node) {
-        if (node.type === 'percent') offset = freeSpace * node.num / 100;
-        else offset = resolveLength(node, {
-          fontSize: box.style.fontSizePx, rootFontSize: box.style.rootFontSizeRef ?? 16,
-          viewportW: box.style.viewportRef?.width ?? 1440, viewportH: box.style.viewportRef?.height ?? 900,
-          containerW: axis === 'x' ? freeSpace : originW,
-          containerH: axis === 'y' ? freeSpace : originH,
-          queryContainerW: box.style.queryContainerSizes?.width,
-          queryContainerH: box.style.queryContainerSizes?.height,
-          queryContainerI: box.style.queryContainerSizes?.inline,
-          queryContainerB: box.style.queryContainerSizes?.block,
-        }, axis) ?? 0;
-      }
-      return spec.edge === 'right' || spec.edge === 'bottom' ? freeSpace - offset : offset;
-    };
-    let tileX = area.originX + positionOffset('x', posX, originW - tileW);
-    let tileY = area.originY + positionOffset('y', posY, originH - tileH);
+    // Position percentages and edge offsets are relative to the free space
+    // between the positioning area and the image tile. Reuse the shared
+    // <position> parser so three-value forms keep their edge paired with the
+    // correct axis (for example `center right 12px`).
+    const freeX = originW - tileW, freeY = originH - tileH;
+    const position = resolveCssPosition(positionRaw || '0% 0%', freeX, freeY, {
+      fontSize: box.style.fontSizePx, rootFontSize: box.style.rootFontSizeRef ?? 16,
+      viewportW: box.style.viewportRef?.width ?? 1440,
+      viewportH: box.style.viewportRef?.height ?? 900,
+      containerW: freeX, containerH: freeY,
+      queryContainerW: box.style.queryContainerSizes?.width,
+      queryContainerH: box.style.queryContainerSizes?.height,
+      queryContainerI: box.style.queryContainerSizes?.inline,
+      queryContainerB: box.style.queryContainerSizes?.block,
+    }) ?? { x: 0, y: 0 };
+    let tileX = area.originX + position.x;
+    let tileY = area.originY + position.y;
 
     // `round` ajusta el tile para que quepa un número entero de veces.
     if (repeatX === 'round') { const count = Math.max(1, Math.round(originW / tileW)); tileW = originW / count; tileX = area.originX; repeatX = 'repeat'; }
@@ -4155,90 +4127,23 @@ function objectFitRect(
     }
   }
   const freeX = cw - width, freeY = ch - height;
-  const [posX, posY] = objectPosition(box.style.get('object-position') || '50% 50%');
+  const position = resolveCssPosition(box.style.get('object-position') || '50% 50%', freeX, freeY, {
+    fontSize: box.style.fontSizePx,
+    rootFontSize: box.style.rootFontSizeRef ?? 16,
+    viewportW: opts.viewportWidth,
+    viewportH: opts.viewportHeight,
+    containerW: freeX,
+    containerH: freeY,
+    queryContainerW: box.style.queryContainerSizes?.width,
+    queryContainerH: box.style.queryContainerSizes?.height,
+    queryContainerI: box.style.queryContainerSizes?.inline,
+    queryContainerB: box.style.queryContainerSizes?.block,
+  }) ?? { x: freeX / 2, y: freeY / 2 };
   return {
-    x: box.contentX + objectPositionOffset(posX, freeX, 'x', box.style, opts),
-    y: box.contentY + objectPositionOffset(posY, freeY, 'y', box.style, opts),
+    x: box.contentX + position.x,
+    y: box.contentY + position.y,
     width, height,
   };
-}
-
-function objectPosition(value: string): [string, string] {
-  const tokens = value.match(/(?:calc|clamp|min|max)\([^)]*\)|[^\s]+/gi) ?? [];
-  if (tokens.length === 0) return ['50%', '50%'];
-  const axisOfEdge = (token: string): 'x' | 'y' | null => {
-    const keyword = token.toLowerCase();
-    return keyword === 'left' || keyword === 'right' ? 'x'
-      : keyword === 'top' || keyword === 'bottom' ? 'y' : null;
-  };
-  const isOffset = (token: string) => parseLengthValue(token) !== null;
-  const edgePair = (edgeIndex: number, offsetIndex: number) => {
-    const axis = axisOfEdge(tokens[edgeIndex]);
-    return axis && isOffset(tokens[offsetIndex])
-      ? { axis, value: `${tokens[edgeIndex].toLowerCase()} ${tokens[offsetIndex]}` }
-      : null;
-  };
-  if (tokens.length === 3) {
-    // Unlike background-position, Chromium's object-position grammar rejects
-    // three-value edge-offset syntax. Ignore invalid declarations at paint time.
-    return ['50%', '50%'];
-  }
-  if (tokens.length === 4) {
-    const firstPair = edgePair(0, 1);
-    const secondPair = edgePair(2, 3);
-    if (firstPair && secondPair && firstPair.axis !== secondPair.axis) {
-      return firstPair.axis === 'x'
-        ? [firstPair.value, secondPair.value]
-        : [secondPair.value, firstPair.value];
-    }
-    return [tokens[0].toLowerCase(), tokens[1].toLowerCase()];
-  }
-  if (tokens.length === 1) {
-    const token = tokens[0].toLowerCase();
-    return ['top', 'bottom'].includes(token) ? ['50%', token] : [token, '50%'];
-  }
-  let x = tokens[0] ?? '50%';
-  let y = tokens[1] ?? '50%';
-  if (['top', 'bottom'].includes(x.toLowerCase()) && !['top', 'bottom'].includes(y.toLowerCase())) {
-    [x, y] = [y, x];
-  }
-  return [x.toLowerCase(), y.toLowerCase()];
-}
-
-function objectPositionOffset(
-  value: string,
-  freeSpace: number,
-  axis: 'x' | 'y',
-  style: ComputedStyle,
-  opts: PaintOptions,
-): number {
-  if (value === 'center') return freeSpace / 2;
-  if (value === 'left' || value === 'top') return 0;
-  if (value === 'right' || value === 'bottom') return freeSpace;
-  const edgeOffset = value.match(/^(left|right|top|bottom)\s+(.+)$/);
-  try {
-    const node = parseLengthValue(edgeOffset?.[2] ?? value);
-    if (!node) return freeSpace / 2;
-    // Object-position percentages are relative to the free space between the
-    // object and its content box, including negative space for `cover`.
-    const offset = node.type === 'percent'
-      ? freeSpace * node.num / 100
-      : resolveLength(node, {
-        fontSize: style.fontSizePx,
-        rootFontSize: style.rootFontSizeRef ?? 16,
-        viewportW: opts.viewportWidth,
-        viewportH: opts.viewportHeight,
-        containerW: freeSpace,
-        containerH: freeSpace,
-        queryContainerW: style.queryContainerSizes?.width,
-        queryContainerH: style.queryContainerSizes?.height,
-        queryContainerI: style.queryContainerSizes?.inline,
-        queryContainerB: style.queryContainerSizes?.block,
-      }, axis) ?? 0;
-    return edgeOffset && /^(right|bottom)$/.test(edgeOffset[1]) ? freeSpace - offset : offset;
-  } catch {
-    return freeSpace / 2;
-  }
 }
 
 function parseLengthSafe(v: string, cs: ComputedStyle): number {
