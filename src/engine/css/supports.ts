@@ -6,6 +6,7 @@ import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
 import { isCssPosition, isCssTransformOrigin, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
+import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -1118,11 +1119,8 @@ function supportedComplex(selector: Complex, namespaces?: NamespaceBindings): bo
           } else if (simple.name === 'dir') {
             if (!/^(?:ltr|rtl)$/i.test(simple.args.trim())) return false;
           } else if (simple.name === 'lang') {
-            const ranges = splitSelectorList(simple.args);
-            if (!ranges?.length || !ranges.every(raw => {
-              const range = raw.replace(/^(?:"([^"]*)"|'([^']*)')$/, '$1$2');
-              return /^(?:\*|[a-z]{1,8}(?:-[a-z0-9]{1,8}|-\*)*)$/i.test(range);
-            })) return false;
+            const ranges = parseCssLanguageRanges(simple.args);
+            if (!ranges?.length || !ranges.every(range => isValidLanguageRange(range.value))) return false;
           } else if (simple.name === 'has') {
             const branches = splitSelectorList(simple.args);
             if (!branches?.length || !branches.every(branch =>

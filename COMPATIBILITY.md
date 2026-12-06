@@ -78,7 +78,7 @@ la composición avanzada del marcador sigue parcial · 🟡 `::selection` pinta 
 el resaltado nativo por interacción de ratón/teclado aún no existe · 🟡 `::backdrop`
 pinta el fondo de diálogos modales y cubre el hit-test; el top layer general
 sigue fuera de soporte ·
-🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte)
+🟡 :lang/:dir: `:lang()` aplica herencia `lang`/`xml:lang`, rangos extendidos RFC 4647, escapes CSS, tags grandfathered/extlang y aliases del registro IANA; faltan fuentes de idioma del protocolo y reglas de otros lenguajes de documento. `:dir()` hereda `ltr`/`rtl`, resuelve `<bdi>`, controles y `dir=auto` con clases bidireccionales Unicode 18 y omite subárboles con dirección propia.
 
 ## Cascada y valores
 ✅ CSS counters: `counter-reset`, `counter-increment`, `counter-set`, `counter()`

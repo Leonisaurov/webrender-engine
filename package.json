@@ -18,6 +18,7 @@
     "test:svg-shape-hit-testing": "node tests/svg-shape-hit-testing.mjs",
     "test:css-clip-basic-shapes": "node tests/css-clip-basic-shapes.mjs",
     "test:css-import-grammar": "node tests/css-import-grammar.mjs",
+    "test:css-lang-dir": "node tests/css-lang-dir.mjs",
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
     "test:scroll-behavior": "node tests/scroll-behavior.mjs",
