@@ -36,7 +36,7 @@ timeout 90s adb install -r "$output_dir/aurora-runtime-smoke-test.apk"
 
 adb shell pm list instrumentation > "$output_dir/instrumentation-components.txt"
 cat "$output_dir/instrumentation-components.txt"
-grep -Fq "com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation" \
+grep -Eq '^instrumentation:com\.aurora\.runtime\.smoketest/(com\.aurora\.runtime\.smoketest)?\.QuickJsInstrumentation \(target=dev\.aurora\.browser\)$' \
   "$output_dir/instrumentation-components.txt"
 
 adb logcat -v time > "$output_dir/emulator-logcat-live.txt" 2>&1 &
