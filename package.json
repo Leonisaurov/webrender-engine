@@ -45,6 +45,7 @@
     "test:css-svg-filter-primitive-styles": "node tests/css-svg-filter-primitive-styles.mjs",
     "test:css-svg-group-opacity": "node tests/css-svg-group-opacity.mjs",
     "test:css-svg-gradient-mask": "node tests/css-svg-gradient-mask.mjs",
+    "test:svg-gradient-inheritance": "node tests/svg-gradient-inheritance.mjs",
     "test:css-lang-dir": "node tests/css-lang-dir.mjs",
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
@@ -75,6 +76,7 @@
     "test:css-dom-matrix": "node tests/css-dom-matrix.mjs",
     "test:css-svg-transform-box": "node tests/css-svg-transform-box.mjs",
     "test:css-svg-3d-depth": "node tests/css-svg-3d-depth.mjs",
+    "test:css-svg-text-3d": "node tests/css-svg-text-3d.mjs",
     "test:css-svg-gradient-stops": "node tests/css-svg-gradient-stops.mjs",
     "test:css-svg-3d-strokes": "node tests/css-svg-3d-strokes.mjs",
     "test:font-face-descriptors": "node tests/font-face-descriptors.mjs",
@@ -84,7 +86,14 @@
     "test:css-image-set-background": "node tests/css-image-set-background.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs",
-    "test:css-environment": "node tests/css-environment.mjs"
+    "test:css-environment": "node tests/css-environment.mjs",
+    "test:css-svg-clip-3d": "node tests/css-svg-clip-3d.mjs",
+    "test:css-svg-mask-3d": "node tests/css-svg-mask-3d.mjs",
+    "test:css-svg-mask-image": "node tests/css-svg-mask-image.mjs",
+    "test:css-svg-mask-cross-fade": "node tests/css-svg-mask-cross-fade.mjs",
+    "test:css-svg-clip-basic-3d": "node tests/css-svg-clip-basic-3d.mjs",
+    "test:css-svg-pattern-3d": "node tests/css-svg-pattern-3d.mjs",
+    "test:svg-pattern-rendering": "node tests/svg-pattern-rendering.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
