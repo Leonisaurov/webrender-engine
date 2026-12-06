@@ -41,7 +41,15 @@ export class LuaLocationFacade {
 }
 
 export class LuaURLFacade {
-  constructor(readonly url: URL) {}
+  readonly searchParams: LuaURLSearchParamsFacade;
+
+  constructor(readonly url: URL) {
+    this.searchParams = new LuaURLSearchParamsFacade(url.searchParams);
+  }
+}
+
+export class LuaURLSearchParamsFacade {
+  constructor(readonly params: URLSearchParams) {}
 }
 
 export class LuaMutationObserver {
@@ -61,6 +69,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
+  if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaURLFacade) return findInterface('URL');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
@@ -227,6 +236,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
 
   'URL.href': (target, args) => setOrReadUrlValue(target, args, 'href'),
   'URL.origin': (target) => (target as LuaURLFacade).url.origin,
+  'URL.searchParams': (target) => (target as LuaURLFacade).searchParams,
   'URL.protocol': (target, args) => setOrReadUrlValue(target, args, 'protocol'),
   'URL.username': (target, args) => setOrReadUrlValue(target, args, 'username'),
   'URL.password': (target, args) => setOrReadUrlValue(target, args, 'password'),
@@ -238,6 +248,15 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'URL.hash': (target, args) => setOrReadUrlValue(target, args, 'hash'),
   'URL.toString': (target) => (target as LuaURLFacade).url.toString(),
   'URL.toJSON': (target) => (target as LuaURLFacade).url.toJSON(),
+
+  'URLSearchParams.append': (target, args) => (target as LuaURLSearchParamsFacade).params.append(String(args[0] ?? ''), String(args[1] ?? '')),
+  'URLSearchParams.delete': (target, args) => (target as LuaURLSearchParamsFacade).params.delete(String(args[0] ?? '')),
+  'URLSearchParams.get': (target, args) => (target as LuaURLSearchParamsFacade).params.get(String(args[0] ?? '')),
+  'URLSearchParams.getAll': (target, args) => (target as LuaURLSearchParamsFacade).params.getAll(String(args[0] ?? '')),
+  'URLSearchParams.has': (target, args) => (target as LuaURLSearchParamsFacade).params.has(String(args[0] ?? '')),
+  'URLSearchParams.set': (target, args) => (target as LuaURLSearchParamsFacade).params.set(String(args[0] ?? ''), String(args[1] ?? '')),
+  'URLSearchParams.sort': (target) => (target as LuaURLSearchParamsFacade).params.sort(),
+  'URLSearchParams.toString': (target) => (target as LuaURLSearchParamsFacade).params.toString(),
 
   'Event.type': (target) => target.type,
   'Event.target': (target) => target.target,

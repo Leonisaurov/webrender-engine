@@ -10,8 +10,8 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
-  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
-  'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>', 'sequence<DOMString>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
@@ -31,6 +31,7 @@ const expectedParents: Record<string, string | undefined> = {
   MutationRecord: undefined,
   Location: undefined,
   URL: undefined,
+  URLSearchParams: undefined,
   Window: 'EventTarget',
   Console: undefined,
 };
@@ -254,6 +255,24 @@ const source = `
   local oversizedUrl = string.rep("a", 1000001)
   assert(not pcall(function() URL(oversizedUrl) end))
   assert(not pcall(function() URL("next", oversizedUrl) end))
+  local params = URLSearchParams("a=1&a=2&q=hello+world")
+  assert(params:get("q") == "hello world")
+  assert(#params:getAll("a") == 2 and params:has("a"))
+  params:append("q", "plus one")
+  params:set("a", "3")
+  assert(params:toString() == "a=3&q=hello+world&q=plus+one")
+  params:delete("a")
+  assert(not params:has("a") and #params:getAll("a") == 0)
+  local sortableParams = URLSearchParams("z=1&a=2")
+  sortableParams:sort()
+  assert(sortableParams:toString() == "a=2&z=1")
+  assert(not pcall(function() URLSearchParams(oversizedUrl) end))
+  local liveParams = parsed.searchParams
+  assert(liveParams == parsed.searchParams)
+  liveParams:append("from", "params")
+  assert(parsed.search == "?mode=lua&from=params")
+  parsed.search = "?reset=yes"
+  assert(liveParams:get("reset") == "yes" and not liveParams:has("from"))
 
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))

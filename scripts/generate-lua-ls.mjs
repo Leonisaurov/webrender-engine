@@ -48,6 +48,7 @@ const baseTypes = {
   Storage: 'Storage',
   Location: 'Location',
   URL: 'URL',
+  URLSearchParams: 'URLSearchParams',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
   MutationObserverOptions: 'MutationObserverOptions',
@@ -55,6 +56,7 @@ const baseTypes = {
   'sequence<Node>': 'Node[]',
   'sequence<Element>': 'Element[]',
   'sequence<MutationRecord>': 'MutationRecord[]',
+  'sequence<DOMString>': 'string[]',
 };
 
 function luaType(webIdlType) {
@@ -84,7 +86,7 @@ const lines = [
 ];
 
 for (const iface of interfaces) {
-  const localName = iface.name === 'URL' ? 'URLObject' : iface.name;
+  const localName = iface.name === 'URL' || iface.name === 'URLSearchParams' ? `${iface.name}Object` : iface.name;
   const parent = iface.inherits ? `: ${iface.inherits}` : '';
   lines.push(`---@class ${iface.name}${parent}`);
   for (const attribute of iface.attributes) {
@@ -152,6 +154,9 @@ lines.push(
   '',
   '---@type fun(url: string, base?: string): URL',
   'URL = nil',
+  '',
+  '---@type fun(init?: string): URLSearchParams',
+  'URLSearchParams = nil',
   '',
   '---@type AuroraTask',
   'task = nil',

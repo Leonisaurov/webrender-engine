@@ -9,6 +9,7 @@ import {
   LuaMutationRecord,
   LuaLocationFacade,
   LuaURLFacade,
+  LuaURLSearchParamsFacade,
   WEB_API_IMPLEMENTATIONS,
   inheritedAttributes,
   inheritedOperations,
@@ -141,6 +142,7 @@ const OP_GLOBAL_RESOLVE_LUA_MODULE = -1011;
 const OP_GLOBAL_LOAD_LUA_MODULE = -1012;
 const OP_GLOBAL_MUTATION_OBSERVER = -1013;
 const OP_GLOBAL_URL_CONSTRUCTOR = -1014;
+const OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR = -1015;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -545,6 +547,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('__aurora_load_lua_module', OP_GLOBAL_LOAD_LUA_MODULE);
     this.registerGlobal('MutationObserver', OP_GLOBAL_MUTATION_OBSERVER);
     this.registerGlobal('URL', OP_GLOBAL_URL_CONSTRUCTOR);
+    this.registerGlobal('URLSearchParams', OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -620,6 +623,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_LOAD_LUA_MODULE) return this.dispatchLoadLuaModule(state);
         if (operationId === OP_GLOBAL_MUTATION_OBSERVER) return this.dispatchCreateMutationObserver(state);
         if (operationId === OP_GLOBAL_URL_CONSTRUCTOR) return this.dispatchCreateURL(state);
+        if (operationId === OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR) return this.dispatchCreateURLSearchParams(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -858,6 +862,19 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     const url = base === undefined ? new URL(input) : new URL(input, base);
     this.pushHostValue(state, new LuaURLFacade(url));
+    return 1;
+  }
+
+  private dispatchCreateURLSearchParams(state: number): number {
+    const module = this.module!;
+    const hasInput = module._lua_gettop(state) >= 1 && module._lua_type(state, 1) !== LUA_TNIL;
+    const input = hasInput
+      ? String(this.readLuaArgument(state, 1, 'DOMString', MAX_LUA_URL_INPUT_BYTES))
+      : '';
+    if (input.length > MAX_LUA_URL_INPUT_CHARS) {
+      throw new Error(`URLSearchParams input exceeds the ${MAX_LUA_URL_INPUT_CHARS}-character limit`);
+    }
+    this.pushHostValue(state, new LuaURLSearchParamsFacade(new URLSearchParams(input)));
     return 1;
   }
 

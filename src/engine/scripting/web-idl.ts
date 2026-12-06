@@ -7,9 +7,9 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
-  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL'
+  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
-  | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>';
+  | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>' | 'sequence<DOMString>';
 
 export interface WebIDLArgument {
   name: string;
@@ -188,6 +188,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     name: 'URL', attributes: [
       attr('href', 'DOMString', 'URL.href', 'URL.href'),
       attr('origin', 'DOMString', 'URL.origin'),
+      attr('searchParams', 'URLSearchParams', 'URL.searchParams'),
       attr('protocol', 'DOMString', 'URL.protocol', 'URL.protocol'),
       attr('username', 'DOMString', 'URL.username', 'URL.username'),
       attr('password', 'DOMString', 'URL.password', 'URL.password'),
@@ -200,6 +201,18 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ], operations: [
       op('toString', 'URL.toString', 'DOMString'),
       op('toJSON', 'URL.toJSON', 'DOMString'),
+    ],
+  },
+  {
+    name: 'URLSearchParams', attributes: [], operations: [
+      op('append', 'URLSearchParams.append', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('delete', 'URLSearchParams.delete', 'void', arg('name', 'DOMString')),
+      op('get', 'URLSearchParams.get', 'DOMString?', arg('name', 'DOMString')),
+      op('getAll', 'URLSearchParams.getAll', 'sequence<DOMString>', arg('name', 'DOMString')),
+      op('has', 'URLSearchParams.has', 'boolean', arg('name', 'DOMString')),
+      op('set', 'URLSearchParams.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('sort', 'URLSearchParams.sort', 'void'),
+      op('toString', 'URLSearchParams.toString', 'DOMString'),
     ],
   },
   {

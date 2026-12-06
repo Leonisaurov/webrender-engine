@@ -249,6 +249,7 @@ function Location:reload() end
 ---@class URL
 ---@field href string
 ---@field origin string (read-only)
+---@field searchParams URLSearchParams (read-only)
 ---@field protocol string
 ---@field username string
 ---@field password string
@@ -265,6 +266,41 @@ function URLObject:toString() end
 
 ---@return string
 function URLObject:toJSON() end
+
+---@class URLSearchParams
+local URLSearchParamsObject = {}
+
+---@param name string
+---@param value string
+---@return nil
+function URLSearchParamsObject:append(name, value) end
+
+---@param name string
+---@return nil
+function URLSearchParamsObject:delete(name) end
+
+---@param name string
+---@return string|nil
+function URLSearchParamsObject:get(name) end
+
+---@param name string
+---@return string[]
+function URLSearchParamsObject:getAll(name) end
+
+---@param name string
+---@return boolean
+function URLSearchParamsObject:has(name) end
+
+---@param name string
+---@param value string
+---@return nil
+function URLSearchParamsObject:set(name, value) end
+
+---@return nil
+function URLSearchParamsObject:sort() end
+
+---@return string
+function URLSearchParamsObject:toString() end
 
 ---@class Event
 ---@field type string (read-only)
@@ -407,6 +443,9 @@ MutationObserver = nil
 
 ---@type fun(url: string, base?: string): URL
 URL = nil
+
+---@type fun(init?: string): URLSearchParams
+URLSearchParams = nil
 
 ---@type AuroraTask
 task = nil
