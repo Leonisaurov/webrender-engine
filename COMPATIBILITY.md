@@ -196,8 +196,9 @@ y topes de crecimiento, y redistribuye el excedente al alcanzar un tope;
 incluye los márgenes exteriores del item; los aportes de filas que abarcan varias
 pistas redistribuyen el excedente cuando una pista alcanza su máximo · `subgrid`
 hereda tamaños, gaps y nombres de línea, y transmite contribuciones min/max-content por pista
-para descendientes colocados directamente en ambos ejes; las columnas subgrid
-transmiten aportes de texto anónimo incluso junto a elementos. Los spans
+para descendientes en ambos ejes, incluso a través de subgrids anidados; las columnas subgrid
+transmiten aportes de texto anónimo incluso junto a elementos. La prueba anidada compara
+la anchura/altura de pista con Chromium. Los spans
 complejos, varias interacciones de colocación y dimensionado con pistas
 implícitas, y el algoritmo completo siguen parciales · ✅
 Tablas: captions superior/inferior con `caption-side` e influencia intrínseca

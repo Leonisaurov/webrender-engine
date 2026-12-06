@@ -1330,6 +1330,21 @@ function measureSubgridColumnContributions(
         : autoCursor;
     firstTrack = Math.max(0, Math.min(trackCount - 1, firstTrack));
     const covered = Math.max(1, Math.min(span, trackCount - firstTrack));
+    const nestedContributions = !isAnonymousText && /^subgrid(?:\s|$)/i.test(style.get('grid-template-columns').trim())
+      ? measureSubgridColumnContributions(engine, {
+          element, style, box: null, rowStart: 1, colStart: firstTrack + 1, rowSpan: 1, colSpan: covered,
+          margins: { top: 0, right: 0, bottom: 0, left: 0 },
+        }, names)
+      : null;
+    if (nestedContributions) {
+      for (let offset = 0; offset < covered; offset++) {
+        const track = contributions[firstTrack + offset];
+        track.minContent = Math.max(track.minContent, nestedContributions[offset]?.minContent ?? 0);
+        track.maxContent = Math.max(track.maxContent, nestedContributions[offset]?.maxContent ?? 0);
+      }
+      if (startLine === null && endLine === null) autoCursor = (firstTrack + covered) % trackCount;
+      return;
+    }
     const minContent = engine.measureMinContentBorderWidth(element) / covered;
     const maxContent = engine.measureIntrinsicWidth(element) / covered;
     for (let offset = 0; offset < covered; offset++) {
@@ -1392,6 +1407,7 @@ function measureSubgridRowContributions(
   const children = engine.formattingChildren(item.element);
   const boxes = new Map(item.box.children.map(child => [child.element, child]));
   const anonymousBoxes = item.box.children.filter(child => (child.element as any)._isAnonymousText);
+  const localParentGaps = parentGaps.slice(item.rowStart - 1, item.rowStart - 1 + Math.max(0, trackCount - 1));
   let anonymousIndex = 0;
   const contributions = new Array<number>(trackCount).fill(0);
   let autoCursor = 0;
@@ -1411,13 +1427,23 @@ function measureSubgridRowContributions(
         : autoCursor;
     firstTrack = Math.max(0, Math.min(trackCount - 1, firstTrack));
     const covered = Math.max(1, Math.min(span, trackCount - firstTrack));
-    let gaps = 0;
-    for (let offset = 0; offset < covered - 1; offset++) {
-      gaps += parentGaps[item.rowStart - 1 + firstTrack + offset] ?? 0;
-    }
-    const share = Math.max(0, childBox.marginBoxH - gaps) / covered;
-    for (let offset = 0; offset < covered; offset++) {
-      contributions[firstTrack + offset] = Math.max(contributions[firstTrack + offset], share);
+    const nestedContributions = !isAnonymousText && /^subgrid(?:\s|$)/i.test(style.get('grid-template-rows').trim())
+      ? measureSubgridRowContributions(engine, {
+          element: childBox.element, style, box: childBox, rowStart: firstTrack + 1,
+          colStart: 1, rowSpan: covered, colSpan: 1,
+          margins: { top: 0, right: 0, bottom: 0, left: 0 },
+        }, names, localParentGaps)
+      : null;
+    if (nestedContributions) {
+      for (let offset = 0; offset < covered; offset++) {
+        contributions[firstTrack + offset] = Math.max(contributions[firstTrack + offset], nestedContributions[offset] ?? 0);
+      }
+    } else {
+      const gaps = localParentGaps.slice(firstTrack, firstTrack + covered - 1).reduce((sum, gap) => sum + gap, 0);
+      const share = Math.max(0, childBox.marginBoxH - gaps) / covered;
+      for (let offset = 0; offset < covered; offset++) {
+        contributions[firstTrack + offset] = Math.max(contributions[firstTrack + offset], share);
+      }
     }
     if (startLine === null && endLine === null) autoCursor = (firstTrack + covered) % trackCount;
   };
