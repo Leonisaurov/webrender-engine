@@ -367,12 +367,18 @@ try {
         ['/csp-elem.js', `document.getElementById('csp-extra-marker').setAttribute('data-elem', 'ran')`],
         ['/scripts/app.js', `document.getElementById('csp-extra-marker').setAttribute('data-path', 'ran')`],
         ['/scripts-private.js', `document.getElementById('csp-extra-marker').setAttribute('data-path-private', 'ran')`],
+        ['/Scripts/Upper.js', `document.getElementById('csp-extra-marker').setAttribute('data-path-case', 'ran')`],
+        ['/scripts/upper.js', `document.getElementById('csp-extra-marker').setAttribute('data-path-lower-case', 'ran')`],
         ['/csp-host.js', `document.getElementById('csp-extra-marker').setAttribute('data-host', 'ran')`],
         ['/csp-wildcard.js', `document.getElementById('csp-extra-marker').setAttribute('data-wildcard', 'ran')`],
         ['/csp-wildcard-apex.js', `document.getElementById('csp-extra-marker').setAttribute('data-wildcard-apex', 'ran')`],
         ['/csp-dynamic-policy.js', `document.getElementById('csp-extra-marker').setAttribute('data-dynamic-policy', 'ran')`],
       ]);
       const cspFetches = [];
+      const cspResourceRequests = [];
+      const cspResourceSources = new Map([
+        ['/csp-style.css', 'body { color: rgb(1, 2, 3); }'],
+      ]);
       window.fetch = async (input, init = {}) => {
         const requestUrl = new URL(String(input), location.href);
         if (requestUrl.pathname === '/csp-header-page') {
@@ -393,6 +399,22 @@ try {
             headers: { get: name => name.toLowerCase() === 'content-security-policy' ? "script-src 'self', script-src 'none'" : null },
             text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-ambiguous.js"></script>',
           };
+        }
+        if (cspResourceSources.has(requestUrl.pathname)) {
+          cspResourceRequests.push(requestUrl.pathname);
+          const bytes = new TextEncoder().encode(cspResourceSources.get(requestUrl.pathname));
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: () => null },
+            arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+          };
+        }
+        if (requestUrl.pathname.startsWith('/csp-font.') || requestUrl.pathname.startsWith('/csp-connect-')) {
+          cspResourceRequests.push(requestUrl.pathname);
+          return requestUrl.pathname.startsWith('/csp-font.')
+            ? new Response(new Uint8Array([0]), { status: 200, headers: { 'content-type': 'font/woff2' } })
+            : new Response('host response', { status: 200 });
         }
         if (!cspSources.has(requestUrl.pathname)) return nativeFetch(input, init);
         cspFetches.push(requestUrl.pathname);
@@ -471,6 +493,14 @@ try {
         && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-path-private') === null;
       const cspPathFetchCount = cspFetches.length - fetchCountBeforePath;
 
+      const fetchCountBeforePathCase = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src https://aurora.test/Scripts">
+        <p id="csp-extra-marker"></p><script src="/Scripts/Upper.js"></script><script src="/scripts/upper.js"></script>`,
+      'https://aurora.test/csp-path-case-page');
+      const cspPathCaseSensitive = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-path-case') === 'ran'
+        && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-path-lower-case') === null;
+      const cspPathCaseFetchCount = cspFetches.length - fetchCountBeforePathCase;
+
       const fetchCountBeforeHost = cspFetches.length;
       await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src aurora.test">
         <p id="csp-extra-marker"></p><script>document.getElementById('csp-extra-marker').setAttribute('data-inline', 'ran')</script>
@@ -504,6 +534,50 @@ try {
       for (let attempt = 0; attempt < 20; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
       const cspDynamicMetaBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-dynamic-policy') === null;
       const cspDynamicPolicyFetchCount = cspFetches.length - fetchCountBeforeDynamicPolicy;
+
+      const resourceRequestsBeforeDefaultBlock = cspResourceRequests.length;
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+        <link rel="stylesheet" href="/csp-style.css"><style>body { color: red; }</style>
+        <p id="csp-resource-marker">blocked</p>`, 'https://aurora.test/csp-resource-default-page');
+      const cspDefaultStylesBlocked = engine.styleSheets.length === 0
+        && cspResourceRequests.length === resourceRequestsBeforeDefaultBlock;
+
+      let cspImageConstructions = 0;
+      const NativeImage = window.Image;
+      window.Image = new Proxy(NativeImage, {
+        construct(target, args, newTarget) {
+          cspImageConstructions++;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="style-src 'none'; style-src-elem 'self' 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'">
+        <link rel="stylesheet" href="/csp-style.css">
+        <style>@font-face { font-family: CspBlocked; src: url('/csp-font.woff2'); }</style>
+        <img id="csp-blocked-image" src="/csp-image.png"><p id="csp-resource-marker"></p>
+        <script>fetch('/csp-connect-js').then(
+          () => document.getElementById('csp-resource-marker').setAttribute('data-connect-js', 'ran'),
+          () => document.getElementById('csp-resource-marker').setAttribute('data-connect-js', 'blocked'))</script>
+        <script type="text/lua">task.spawn(function()
+          local ok = pcall(function() task.await(fetch('/csp-connect-lua')) end)
+          document:getElementById('csp-resource-marker'):setAttribute('data-connect-lua', ok and 'ran' or 'blocked')
+        end)</script>`, 'https://aurora.test/csp-resource-directives-page');
+      for (let attempt = 0; attempt < 100
+        && engine.document.getElementById('csp-resource-marker')?.getAttribute('data-connect-lua') === null; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      window.Image = NativeImage;
+      const resourceMarker = engine.document.getElementById('csp-resource-marker');
+      const cspStyleSourceAllowed = engine.styleSheets.some(sheet => sheet.url === 'https://aurora.test/csp-style.css');
+      const cspInlineStyleAllowed = engine.styleSheets.some(sheet =>
+        sheet.rules.some(rule => 'family' in rule && rule.family === 'CspBlocked'));
+      const cspFontBlocked = !cspResourceRequests.includes('/csp-font.woff2');
+      const cspImageBlocked = cspImageConstructions === 0;
+      const cspConnectBlocked = resourceMarker?.getAttribute('data-connect-js') === 'blocked'
+        && resourceMarker?.getAttribute('data-connect-lua') === 'blocked'
+        && !cspResourceRequests.some(path => path.startsWith('/csp-connect-'));
+      const cspResourceFetchCount = cspResourceRequests.length - resourceRequestsBeforeDefaultBlock;
 
       const fetchCountBeforeHeader = cspFetches.length;
       await engine.loadUrl('https://aurora.test/csp-header-page');
@@ -564,6 +638,8 @@ try {
         cspScriptSrcElemFetchCount,
         cspPathBoundary,
         cspPathFetchCount,
+        cspPathCaseSensitive,
+        cspPathCaseFetchCount,
         cspHostSource,
         cspHostFetchCount,
         cspWildcardHost,
@@ -572,6 +648,13 @@ try {
         cspWildcardApexFetchCount,
         cspDynamicMetaBlocked,
         cspDynamicPolicyFetchCount,
+        cspDefaultStylesBlocked,
+        cspStyleSourceAllowed,
+        cspInlineStyleAllowed,
+        cspFontBlocked,
+        cspImageBlocked,
+        cspConnectBlocked,
+        cspResourceFetchCount,
         cspHeaderInlineBlocked,
         cspHeaderExternalAllowed,
         cspHeaderFetchCount,
@@ -629,6 +712,8 @@ try {
   assert.equal(report.cspScriptSrcElemFetchCount, 1, 'script-src-elem permits its matching same-origin external script');
   assert.equal(report.cspPathBoundary, true, 'URL source paths match directory boundaries rather than arbitrary prefixes');
   assert.equal(report.cspPathFetchCount, 1, 'only a script under the allowed URL source path is fetched');
+  assert.equal(report.cspPathCaseSensitive, true, 'CSP URL paths preserve case when matching resource paths');
+  assert.equal(report.cspPathCaseFetchCount, 1, 'only the resource with matching path case is fetched');
   assert.equal(report.cspHostSource, true, 'scheme-less host sources inherit the document scheme');
   assert.equal(report.cspHostFetchCount, 1, 'a matching host-source fetches its same-origin script');
   assert.equal(report.cspWildcardHost, true, 'wildcard host sources permit matching subdomains');
@@ -637,6 +722,13 @@ try {
   assert.equal(report.cspWildcardApexFetchCount, 0, 'an apex host outside the wildcard source is rejected before fetch');
   assert.equal(report.cspDynamicMetaBlocked, true, 'a CSP meta tag added after document load constrains later scripts');
   assert.equal(report.cspDynamicPolicyFetchCount, 0, 'scripts blocked by a dynamically added CSP meta tag are rejected before fetch');
+  assert.equal(report.cspDefaultStylesBlocked, true, 'default-src none blocks inline and external stylesheets before fetch');
+  assert.equal(report.cspStyleSourceAllowed, true, 'style-src permits a matching same-origin stylesheet');
+  assert.equal(report.cspInlineStyleAllowed, true, 'style-src unsafe-inline permits a style block');
+  assert.equal(report.cspFontBlocked, true, 'font-src none blocks @font-face before fetch');
+  assert.equal(report.cspImageBlocked, true, 'img-src none blocks images before creating a host Image');
+  assert.equal(report.cspConnectBlocked, true, 'connect-src none rejects JS and Lua fetch before host requests');
+  assert.equal(report.cspResourceFetchCount, 1, 'only the stylesheet allowed by CSP reaches the host');
   assert.equal(report.cspHeaderInlineBlocked, true, 'a response CSP header blocks inline JavaScript and Lua');
   assert.equal(report.cspHeaderExternalAllowed, true, 'a response CSP header permits matching same-origin external JavaScript and Lua');
   assert.equal(report.cspHeaderFetchCount, 2, 'only the two external scripts allowed by the response header are fetched');

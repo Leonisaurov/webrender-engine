@@ -1,8 +1,20 @@
 import type { Document } from '../dom/nodes';
 
 type Policy = Map<string, string[]>;
+export type CspDestination = 'script' | 'style' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
+export type CspPolicyChecker = (destination: CspDestination, resourceUrl: string | null) => boolean;
 const MAX_META_POLICIES = 64;
 const MAX_POLICY_CONTENT_LENGTH = 16 * 1024;
+const DIRECTIVE_FALLBACKS: Record<CspDestination, string[]> = {
+  script: ['script-src-elem', 'script-src', 'default-src'],
+  style: ['style-src-elem', 'style-src', 'default-src'],
+  image: ['img-src', 'default-src'],
+  font: ['font-src', 'default-src'],
+  connect: ['connect-src', 'default-src'],
+  frame: ['frame-src', 'child-src', 'default-src'],
+  media: ['media-src', 'default-src'],
+  object: ['object-src', 'default-src'],
+};
 
 function exceedsUtf8ByteLimit(value: string, maxBytes: number): boolean {
   let bytes = 0;
@@ -28,7 +40,7 @@ function parsePolicy(content: string): Policy {
     const [rawName, ...rawValues] = rawDirective.trim().split(/\s+/);
     const name = rawName?.toLowerCase();
     if (!name || directives.has(name)) continue;
-    directives.set(name, rawValues.map(value => value.toLowerCase()));
+    directives.set(name, rawValues);
   }
   return directives;
 }
@@ -40,18 +52,19 @@ function pathMatches(allowedPath: string, scriptPath: string): boolean {
 }
 
 function sourceMatches(source: string, documentUrl: URL, scriptUrl: URL): boolean {
-  if (source === "'self'") return scriptUrl.origin === documentUrl.origin;
-  if (source === '*') return scriptUrl.protocol === 'http:' || scriptUrl.protocol === 'https:';
-  if (/^[a-z][a-z0-9+.-]*:$/.test(source)) return scriptUrl.protocol === source;
-  if (source.startsWith("'") || source.startsWith('/')) return false;
+  const normalizedSource = source.toLowerCase();
+  if (normalizedSource === "'self'") return scriptUrl.origin === documentUrl.origin;
+  if (normalizedSource === '*') return scriptUrl.protocol === 'http:' || scriptUrl.protocol === 'https:';
+  if (/^[a-z][a-z0-9+.-]*:$/.test(normalizedSource)) return scriptUrl.protocol === normalizedSource;
+  if (normalizedSource.startsWith("'") || source.startsWith('/')) return false;
   try {
     // Host sources without a scheme inherit the document scheme. The supported
     // wildcard form matches subdomains but never the apex host itself.
-    const normalized = /^[a-z][a-z0-9+.-]*:\/\//.test(source)
+    const normalized = /^[a-z][a-z0-9+.-]*:\/\//i.test(source)
       ? source
       : source.startsWith('//') ? '' : `${documentUrl.protocol}//${source}`;
     if (!normalized) return false;
-    const wildcard = /^(?<scheme>[a-z][a-z0-9+.-]*):\/\/\*\.(?<host>[^/]+)(?<path>\/.*)?$/.exec(normalized);
+    const wildcard = /^(?<scheme>[a-z][a-z0-9+.-]*):\/\/\*\.(?<host>[^/]+)(?<path>\/.*)?$/i.exec(normalized);
     if (wildcard?.groups) {
       const allowed = new URL(`${wildcard.groups.scheme}://csp-wildcard.${wildcard.groups.host}${wildcard.groups.path ?? ''}`);
       if (allowed.username || allowed.password || allowed.search || allowed.hash) return false;
@@ -69,21 +82,21 @@ function sourceMatches(source: string, documentUrl: URL, scriptUrl: URL): boolea
 }
 
 function hasUnsupportedRestrictiveSource(sources: string[]): boolean {
-  return sources.some(source => source === "'strict-dynamic'"
-    || /^'nonce-[^']+'$/.test(source)
-    || /^'(?:sha256|sha384|sha512)-[^']+'$/.test(source));
+  return sources.some(source => source.toLowerCase() === "'strict-dynamic'"
+    || /^'nonce-[^']+'$/i.test(source)
+    || /^'(?:sha256|sha384|sha512)-[^']+'$/i.test(source));
 }
 
 /**
- * Applies recognized script-element source expressions from an HTTP CSP
- * header and meta tags. Policies are retained once observed, so removing or
- * editing a meta tag cannot relax a policy already applied to the document.
+ * Applies a bounded set of resource directives from an HTTP CSP header and
+ * meta tags. Policies are retained once observed, so removing or editing a
+ * meta tag cannot relax a policy already applied to the document.
  */
-export function createCspScriptChecker(
+export function createCspPolicyChecker(
   document: Document,
   documentUrl: string,
   headerPolicy: string | null = null,
-): (scriptUrl: string | null) => boolean {
+): CspPolicyChecker {
   let parsedDocumentUrl: URL;
   try { parsedDocumentUrl = new URL(documentUrl); }
   catch { return () => false; }
@@ -120,23 +133,28 @@ export function createCspScriptChecker(
     }
   };
   refreshPolicies();
-  return (scriptUrl: string | null): boolean => {
+  return (destination: CspDestination, resourceUrl: string | null): boolean => {
     refreshPolicies();
     if (policyLimitExceeded) return false;
     for (const policy of policies) {
-      const sources = policy.get('script-src-elem') ?? policy.get('script-src') ?? policy.get('default-src');
+      const sources = DIRECTIVE_FALLBACKS[destination]
+        .map(directive => policy.get(directive))
+        .find((candidate): candidate is string[] => candidate !== undefined);
       if (!sources) continue;
-      // Nonces, hashes, and strict-dynamic change host-source semantics. Since
-      // those mechanisms are not implemented, reject instead of widening them.
-      if (hasUnsupportedRestrictiveSource(sources)) return false;
-      if (scriptUrl === null) {
-        if (!sources.includes("'unsafe-inline'")) return false;
+      // Nonces, hashes, and strict-dynamic change script/style source
+      // semantics. Since those mechanisms are not implemented, reject rather
+      // than silently widening their policy.
+      if ((destination === 'script' || destination === 'style')
+        && hasUnsupportedRestrictiveSource(sources)) return false;
+      if (resourceUrl === null) {
+        if ((destination !== 'script' && destination !== 'style')
+          || !sources.some(source => source.toLowerCase() === "'unsafe-inline'")) return false;
         continue;
       }
-      let parsedScriptUrl: URL;
-      try { parsedScriptUrl = new URL(scriptUrl, parsedDocumentUrl); }
+      let parsedResourceUrl: URL;
+      try { parsedResourceUrl = new URL(resourceUrl, parsedDocumentUrl); }
       catch { return false; }
-      if (!sources.some(source => sourceMatches(source, parsedDocumentUrl, parsedScriptUrl))) return false;
+      if (!sources.some(source => sourceMatches(source, parsedDocumentUrl, parsedResourceUrl))) return false;
     }
     return true;
   };

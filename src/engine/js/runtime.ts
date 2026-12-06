@@ -2646,6 +2646,12 @@ export class ScriptRuntime {
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
+      if (typeof this.engine.allowsCspResource === 'function'
+        && !this.engine.allowsCspResource('connect', url)) {
+        deferred.reject(ctx.newError('fetch() bloqueado por la política CSP del documento'));
+        deferred.settled.then(() => this.pumpJobs());
+        return deferred.handle;
+      }
       const requestBody = init.body == null ? undefined : String(init.body);
       if (requestBody !== undefined
         && new TextEncoder().encode(requestBody).byteLength > MAX_FETCH_REQUEST_BYTES) {

@@ -1174,6 +1174,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
       this.settleFetchRequest(request, { fulfilled: false, error: String((error as Error)?.message ?? error) });
       return;
     }
+    if (typeof this.engine.allowsCspResource === 'function'
+      && !this.engine.allowsCspResource('connect', url)) {
+      this.settleFetchRequest(request, { fulfilled: false, error: 'fetch bloqueado por la política CSP del documento' });
+      return;
+    }
 
     const hostFetch = globalThis.fetch;
     if (typeof hostFetch !== 'function') {

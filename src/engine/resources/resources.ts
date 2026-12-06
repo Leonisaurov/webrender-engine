@@ -9,6 +9,7 @@ import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/im
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
+import type { CspPolicyChecker } from '../scripting/content-security-policy';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
@@ -248,6 +249,7 @@ export class ResourceLoader {
   private fontLoadGeneration = 0;
   private fontLoadAbort: AbortController | null = null;
   engine: any;
+  cspPolicyChecker: CspPolicyChecker = () => true;
 
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
@@ -275,7 +277,8 @@ export class ResourceLoader {
   loadImage(url: string): Promise<HTMLImageElement | null> {
     const documentUrl = String(this.engine?.currentUrl ?? '');
     const hostOrigin = hostPageOrigin();
-    if (!isAllowedImageUrl(url, documentUrl, hostOrigin)) return Promise.resolve(null);
+    if (!this.cspPolicyChecker('image', url)
+      || !isAllowedImageUrl(url, documentUrl, hostOrigin)) return Promise.resolve(null);
     if (this.imageCache.has(url)) {
       return Promise.resolve(this.imageCache.get(url)!);
     }
@@ -330,7 +333,8 @@ export class ResourceLoader {
   }
 
   getCachedImage(url: string): HTMLImageElement | null {
-    if (!isAllowedImageUrl(url, String(this.engine?.currentUrl ?? ''), hostPageOrigin())) return null;
+    if (!this.cspPolicyChecker('image', url)
+      || !isAllowedImageUrl(url, String(this.engine?.currentUrl ?? ''), hostPageOrigin())) return null;
     return this.imageCache.get(url) ?? null;
   }
 
@@ -338,7 +342,8 @@ export class ResourceLoader {
   async loadStylesheetText(url: string): Promise<string | null> {
     try {
       const documentUrl = String(this.engine?.currentUrl ?? '');
-      if (!isAllowedVirtualResourceUrl(url, documentUrl)
+      if (!this.cspPolicyChecker('style', url)
+        || !isAllowedVirtualResourceUrl(url, documentUrl)
         || dataUrlExceedsByteLimit(url, MAX_STYLESHEET_RESOURCE_BYTES)) return null;
       const res = await fetch(url, {
         mode: 'cors',
@@ -354,13 +359,15 @@ export class ResourceLoader {
 
   /** Carga un archivo SVG (para <img src="*.svg">) y lo parsea. */
   getCachedSvgDocument(url: string): Element | null {
-    if (!isAllowedVirtualResourceUrl(url, String(this.engine?.currentUrl ?? ''))) return null;
+    if (!this.cspPolicyChecker('image', url)
+      || !isAllowedVirtualResourceUrl(url, String(this.engine?.currentUrl ?? ''))) return null;
     return this.svgDocumentCache.get(url) ?? null;
   }
 
   loadSvgDocument(url: string): Promise<Element | null> {
     const documentUrl = String(this.engine?.currentUrl ?? '');
-    if (!isAllowedVirtualResourceUrl(url, documentUrl)) return Promise.resolve(null);
+    if (!this.cspPolicyChecker('image', url)
+      || !isAllowedVirtualResourceUrl(url, documentUrl)) return Promise.resolve(null);
     const cached = this.svgDocumentCache.get(url);
     if (cached) return Promise.resolve(cached);
     const pending = this.pendingSvgDocuments.get(url);
@@ -455,6 +462,11 @@ export class ResourceLoader {
             prepared += candidate.slice(cursor, start);
             const rawUrl = (match[2] ?? match[3] ?? '').trim();
             const url = this.resolveUrl(rawUrl, rule.sourceBaseUrl ?? baseUrl);
+            if (!this.cspPolicyChecker('font', url)) {
+              onLog?.(`fuente bloqueada por CSP: ${rule.family}`);
+              candidateFailed = true;
+              break;
+            }
             if (!isAllowedVirtualResourceUrl(url, documentUrl)) {
               onLog?.(`fuente bloqueada por origen virtual: ${rule.family}`);
               candidateFailed = true;

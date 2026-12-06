@@ -27,7 +27,11 @@ import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { EngineStorage, StorageArea } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
-import { createCspScriptChecker } from './scripting/content-security-policy';
+import {
+  createCspPolicyChecker,
+  type CspDestination,
+  type CspPolicyChecker,
+} from './scripting/content-security-policy';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
   observeMutations,
@@ -623,6 +627,7 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
+  private cspPolicyChecker: CspPolicyChecker = () => true;
   readonly storageManager = new EngineStorage();
   private readonly preloadedLuaModuleSources = new Map<string, string>();
   private preloadedLuaModuleBytes = 0;
@@ -631,6 +636,9 @@ export class RenderEngine {
   getPreloadedLuaModule(url: string): string | null {
     try { return this.preloadedLuaModuleSources.get(canonicalLuaModuleUrl(url)) ?? null; }
     catch { return null; }
+  }
+  allowsCspResource(destination: CspDestination, resourceUrl: string | null): boolean {
+    return this.cspPolicyChecker(destination, resourceUrl);
   }
   /** Compatibility alias for callers that previously accessed shared storage. */
   get storageArea(): StorageArea { return this.localStorageArea; }
@@ -977,6 +985,8 @@ export class RenderEngine {
     const parser = HTMLParser.parseDocument(html);
     this.document = parser.getDocument();
     const loadedDocument = this.document;
+    this.cspPolicyChecker = createCspPolicyChecker(loadedDocument, url, cspHeader);
+    this.resources.cspPolicyChecker = this.cspPolicyChecker;
     const isCurrentDocument = () => this.documentLoadGeneration === loadGeneration && this.document === loadedDocument;
     console.log('[aurora] parse ok, scripts:', parser.scripts.length);
     this.document._engine = this;
@@ -1005,6 +1015,10 @@ export class RenderEngine {
     const linkJobs = styleSources.map(async source => {
       let sheet: StyleSheet | null = null;
       if (source.tagName === 'style') {
+        if (!this.allowsCspResource('style', null)) {
+          this.log('[csp] inline stylesheet blocked by the document policy', 'warn', 'engine');
+          return;
+        }
         sheet = parseStylesheet(source.textContent ?? '', url);
       } else {
         const href = source.getAttribute('href');
@@ -1056,7 +1070,7 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = loadedDocument.getElementsByTagName('script');
-    const allowsScript = createCspScriptChecker(loadedDocument, url, cspHeader);
+    const allowsScript = (scriptUrl: string | null) => this.allowsCspResource('script', scriptUrl);
     const logCspScriptBlock = (source: string) => this.log(`[csp] script blocked by the document policy: ${source}`, 'warn', 'engine');
     this.status = 'ejecutando scripts';
     const asyncScriptJobs = new Set<Promise<void>>();
