@@ -82,8 +82,11 @@ interface GradientDef {
   units: 'objectBoundingBox' | 'userSpaceOnUse';
 }
 
+interface PatternDef { type: 'pattern'; element: Element }
+type SvgPaintServer = GradientDef | PatternDef;
+
 export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
-  inheritedGradients?: Map<string, GradientDef>, svgRoot?: Element, useStack?: Set<string>) {
+  inheritedGradients?: Map<string, SvgPaintServer>, svgRoot?: Element, useStack?: Set<string>) {
   const vbAttr = el.getAttribute('viewBox');
   if (vbAttr) {
     const mapping = svgViewBoxMapping(el, width, height);
@@ -112,14 +115,21 @@ const svgOpacityLayers: HTMLCanvasElement[] = [];
 let svgOpacityLayerDepth = 0;
 const svgMaskLayers: HTMLCanvasElement[] = [];
 const svgMaskBitmaps: HTMLCanvasElement[] = [];
+const svgMaskSourceLayers: HTMLCanvasElement[][] = [];
 let svgMaskLayerDepth = 0;
 const svgFilterLayers: HTMLCanvasElement[] = [];
+const svgFilterStageLayers: HTMLCanvasElement[][] = [];
 let svgFilterLayerDepth = 0;
+let svgNativeFilterDefs: SVGDefsElement | null = null;
+let svgNativeFilterSequence = 0;
+const svgNativeFilterCache = new WeakMap<Element, { signature: string; id: string; node: SVGFilterElement }>();
+const SVG_FILTER_STYLE_PROPERTIES = ['color', 'color-interpolation-filters', 'flood-color', 'flood-opacity', 'lighting-color'];
+const SVG_URL_FUNCTION = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi;
 
 /** Rasteriza un elemento con opacity como una sola unidad, como requiere SVG/CSS. */
 function renderSvgOpacityLayer(
   el: Element, ctx: CanvasRenderingContext2D, opacity: number,
-  gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element,
+  gradients: Map<string, SvgPaintServer>, parentOpacity: number, svgRoot: Element,
   useStack: Set<string>, parentProjection: Matrix4 | null, maskAlreadyApplied = false,
   filterAlreadyApplied = false,
 ): boolean {
@@ -181,15 +191,16 @@ function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, hei
 
 /** Applies SVG mask references to a shape or group as one isolated paint unit. */
 function renderSvgMaskLayer(
-  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null, filterAlreadyApplied: boolean,
 ): boolean {
   const maskValue = getOwnSvgProperty(el, 'mask-image') ?? getOwnSvgProperty(el, '-webkit-mask-image') ??
     getOwnSvgProperty(el, 'mask');
   if (!maskValue || maskValue.trim().toLowerCase() === 'none') return false;
-  const mask = resolveSvgCssReference(el, maskValue, 'mask', undefined, undefined,
-    ['mask-image', '-webkit-mask-image', 'mask']);
-  if (!mask) return false;
+  const maskValues = splitTopLevel(maskValue, ',').map(value => value.trim());
+  const maskElements = maskValues.map(value => resolveSvgCssReference(el, value, 'mask', undefined, undefined,
+    ['mask-image', '-webkit-mask-image', 'mask']));
+  if (!maskElements.length || maskElements.some(mask => !mask)) return false;
 
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
@@ -224,26 +235,50 @@ function renderSvgMaskLayer(
     maskContext.globalCompositeOperation = 'source-over';
     maskContext.filter = 'none';
     maskContext.clearRect(0, 0, width, height);
-    maskContext.setTransform(ctx.getTransform());
-    if (parentProjection) {
-      const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
-      if (!applySvgMatrix2D(maskContext, projected)) return false;
-    } else applySvgElementTransform(maskContext, el);
+    const modes = splitTopLevel(getOwnSvgProperty(el, 'mask-mode') ?? 'match-source', ',').map(value => value.trim().toLowerCase());
+    const composites = splitTopLevel(getOwnSvgProperty(el, 'mask-composite') ?? 'add', ',').map(value => value.trim().toLowerCase());
+    let sourceLayers = svgMaskSourceLayers[depth];
+    if (!sourceLayers) svgMaskSourceLayers[depth] = sourceLayers = [];
+    for (let index = maskElements.length - 1; index >= 0; index--) {
+      const mask = maskElements[index]!;
+      let sourceCanvas = sourceLayers[index];
+      if (!sourceCanvas) sourceLayers[index] = sourceCanvas = document.createElement('canvas');
+      if (sourceCanvas.width !== width) sourceCanvas.width = width;
+      if (sourceCanvas.height !== height) sourceCanvas.height = height;
+      const sourceContext = sourceCanvas.getContext('2d');
+      if (!sourceContext) return false;
+      sourceContext.setTransform(1, 0, 0, 1, 0, 0);
+      sourceContext.globalAlpha = 1;
+      sourceContext.globalCompositeOperation = 'source-over';
+      sourceContext.filter = 'none';
+      sourceContext.clearRect(0, 0, width, height);
+      sourceContext.setTransform(ctx.getTransform());
+      if (parentProjection) {
+        const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
+        if (!applySvgMatrix2D(sourceContext, projected)) return false;
+      } else applySvgElementTransform(sourceContext, el);
 
-    const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
-    let rendered = true;
-    if (!isSvgGeometryHidden(mask)) {
-      if (objectBoundingBox) {
-        maskContext.translate(bounds.x, bounds.y);
-        rendered = renderSvgMaskElement(mask, maskContext, bounds.width, bounds.height);
-      } else rendered = renderSvgMaskElement(mask, maskContext, ...svgUserSpaceSize(el));
+      const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+      if (!isSvgGeometryHidden(mask)) {
+        const rendered = objectBoundingBox
+          ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
+          : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
+        if (!rendered) return false;
+      }
+      const mode = modes[index % modes.length] ?? 'match-source';
+      const maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
+      if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
+        applySvgMaskLuminance(sourceContext, width, height);
+      }
+
+      maskContext.globalCompositeOperation = index < maskElements.length - 1
+        ? composites[index % composites.length] === 'subtract' ? 'source-out'
+          : composites[index % composites.length] === 'intersect' ? 'source-in'
+            : composites[index % composites.length] === 'exclude' ? 'xor' : 'source-over'
+        : 'source-over';
+      maskContext.drawImage(sourceCanvas, 0, 0);
     }
-    if (!rendered) return false;
-    const mode = (getOwnSvgProperty(el, 'mask-mode') ?? 'match-source').trim().toLowerCase();
-    const maskType = (getOwnSvgProperty(mask, 'mask-type') ?? 'luminance').trim().toLowerCase();
-    if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
-      applySvgMaskLuminance(maskContext, width, height);
-    }
+    maskContext.globalCompositeOperation = 'source-over';
 
     layer.save();
     layer.setTransform(1, 0, 0, 1, 0, 0);
@@ -264,14 +299,136 @@ function renderSvgMaskLayer(
   }
 }
 
+function nativeFilterDefinitions(): SVGDefsElement | null {
+  if (svgNativeFilterDefs?.isConnected) return svgNativeFilterDefs;
+  if (typeof document === 'undefined') return null;
+  const host = document.body ?? document.documentElement;
+  if (!host) return null;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.position = 'fixed'; svg.style.left = '-10000px'; svg.style.top = '0';
+  svg.style.width = '1px'; svg.style.height = '1px'; svg.style.overflow = 'hidden';
+  svg.style.visibility = 'hidden'; svg.style.pointerEvents = 'none';
+  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  svg.appendChild(defs);
+  host.appendChild(svg);
+  svgNativeFilterDefs = defs;
+  return defs;
+}
+
+function nativeFilterMirror(source: Element): string | null {
+  if (source.namespace !== 'svg' || source.tagName !== 'filter' || !source.id) return null;
+  const defs = nativeFilterDefinitions();
+  if (!defs) return null;
+  const serialize = (node: any): unknown => [
+    node.nodeType === 1 ? node.tagName : node.nodeType,
+    node.nodeType === 1 ? node.getAttributeNames().sort().map((name: string) => [name, node.getAttribute(name)]) : String(node.data ?? ''),
+    node.nodeType === 1 && node._computedStyle
+      ? SVG_FILTER_STYLE_PROPERTIES.map(property => [property, node._computedStyle.get(property)]) : null,
+    Array.from(node.childNodes ?? []).map((child: any) => serialize(child)),
+  ];
+  const signature = JSON.stringify(serialize(source));
+  const cached = svgNativeFilterCache.get(source);
+  if (cached?.signature === signature && cached.node.isConnected) return cached.id;
+  cached?.node.parentNode?.removeChild(cached.node);
+  const id = cached?.id ?? `aurora-svg-filter-${++svgNativeFilterSequence}`;
+  const ids = new Map<string, string>([[source.id, id]]);
+  let idIndex = 0;
+  const collectIds = (node: Element) => {
+    const childId = node.getAttribute('id');
+    if (childId && !ids.has(childId)) ids.set(childId, `${id}-part-${++idIndex}`);
+    for (const child of node.children) collectIds(child);
+  };
+  collectIds(source);
+  const rewrite = (value: string): string => {
+    const urls = value.replace(SVG_URL_FUNCTION, (whole, doubleQuoted: string | undefined,
+      singleQuoted: string | undefined, unquoted: string | undefined) => {
+      const reference = (doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim();
+      const replacement = reference.startsWith('#') ? ids.get(reference.slice(1)) : null;
+      return replacement ? `url(#${replacement})` : whole;
+    });
+    const trimmed = urls.trim();
+    if (trimmed.startsWith('#')) {
+      const replacement = ids.get(trimmed.slice(1));
+      if (replacement) return `${urls.slice(0, urls.indexOf(trimmed))}#${replacement}`;
+    }
+    return urls;
+  };
+  const clone = (node: Element): SVGElement | null => {
+    if (node.namespace !== 'svg') return null;
+    const output = document.createElementNS('http://www.w3.org/2000/svg', node.tagName) as SVGElement;
+    for (const name of node.getAttributeNames()) {
+      const value = node.getAttribute(name) ?? '';
+      output.setAttribute(name, name === 'id' ? (ids.get(value) ?? value) : rewrite(value));
+    }
+    const computedStyle = node._computedStyle;
+    if (computedStyle) for (const property of SVG_FILTER_STYLE_PROPERTIES) {
+      const value = computedStyle.get(property);
+      if (value) output.style.setProperty(property, value, 'important');
+    }
+    for (const child of node.childNodes) {
+      if (child.nodeType === ELEMENT_NODE) {
+        const nested = clone(child as Element);
+        if (nested) output.appendChild(nested);
+      } else if (child.nodeType === 3 || child.nodeType === 4) {
+        output.appendChild(document.createTextNode(child.textContent ?? ''));
+      }
+    }
+    return output;
+  };
+  const mirror = clone(source);
+  if (!mirror) return null;
+  defs.appendChild(mirror);
+  svgNativeFilterCache.set(source, { signature, id, node: mirror as SVGFilterElement });
+  return id;
+}
+
+type SvgFilterComponent = { type: 'function'; value: string } | { type: 'url'; value: string; source: Element };
+
+function resolveNativeFilterList(element: Element, raw: string): SvgFilterComponent[] | null {
+  const components: SvgFilterComponent[] = [];
+  for (const token of splitWhitespaceTopLevel(raw)) {
+    if (!/^url\(/i.test(token)) {
+      components.push({ type: 'function', value: token });
+      continue;
+    }
+    const source = resolveSvgCssReference(element, token, 'filter', undefined, undefined, ['filter']);
+    const id = source ? nativeFilterMirror(source) : null;
+    if (!id || !source) return null;
+    components.push({ type: 'url', value: `url(#${id})`, source });
+  }
+  return components;
+}
+
+function convertFilterCanvasColorSpace(canvas: HTMLCanvasElement, toLinear: boolean): void {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  try {
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const data = image.data;
+    for (let index = 0; index < data.length; index += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        const value = data[index + channel] / 255;
+        const converted = toLinear
+          ? value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+          : value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+        data[index + channel] = Math.round(Math.max(0, Math.min(1, converted)) * 255);
+      }
+    }
+    context.putImageData(image, 0, 0);
+  } catch { /* A tainted source cannot be color-converted; the canvas filter remains usable. */ }
+}
+
 /** Applies CSS filter functions to an SVG shape/group as one rasterized unit. */
 function renderSvgFilterLayer(
-  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null,
   maskAlreadyApplied: boolean, opacityAlreadyApplied: boolean,
 ): boolean {
   const raw = getOwnSvgProperty(el, 'filter')?.trim() ?? '';
-  if (!raw || raw === 'none' || /url\(/i.test(raw) || !('filter' in ctx)) return false;
+  if (!raw || raw === 'none' || !('filter' in ctx)) return false;
+  const components = /url\(/i.test(raw) ? resolveNativeFilterList(el, raw) : null;
+  if (/url\(/i.test(raw) && !components) return false;
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
   const depth = svgFilterLayerDepth++;
@@ -293,14 +450,75 @@ function renderSvgFilterLayer(
     renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
       true, maskAlreadyApplied, true);
 
+    let filteredCanvas = canvas;
+    const hasSvgUrl = !!components?.some(component => component.type === 'url');
+    if (hasSvgUrl) {
+      let stageCanvases = svgFilterStageLayers[depth];
+      if (!stageCanvases) svgFilterStageLayers[depth] = stageCanvases = [];
+      const nextCanvas = () => {
+        let stage = stageCanvases!.find(candidate => candidate !== filteredCanvas);
+        if (!stage) {
+          stage = document.createElement('canvas');
+          stageCanvases!.push(stage);
+        }
+        if (stage.width !== width) stage.width = width;
+        if (stage.height !== height) stage.height = height;
+        return stage;
+      };
+      let linear = false;
+      let sawSvgUrl = false;
+      for (const component of components!) {
+        const output = nextCanvas();
+        const outputContext = output.getContext('2d');
+        if (!outputContext) continue;
+        if (component.type === 'url') {
+          if (linear) {
+            convertFilterCanvasColorSpace(filteredCanvas, false);
+            linear = false;
+          }
+          sawSvgUrl = true;
+        } else if (sawSvgUrl && !linear && component.type === 'function') {
+          const interpolation = getOwnSvgProperty(components!.find(item => item.type === 'url')!.source,
+            'color-interpolation-filters')?.trim().toLowerCase() ?? 'linearrgb';
+          if (interpolation !== 'srgb') {
+            convertFilterCanvasColorSpace(filteredCanvas, true);
+            linear = true;
+          }
+        }
+        outputContext.setTransform(1, 0, 0, 1, 0, 0);
+        outputContext.globalAlpha = 1;
+        outputContext.globalCompositeOperation = 'source-over';
+        outputContext.filter = 'none';
+        outputContext.clearRect(0, 0, width, height);
+        outputContext.filter = component.value;
+        if (outputContext.filter === 'none') return false;
+        outputContext.drawImage(filteredCanvas, 0, 0);
+        filteredCanvas = output;
+      }
+      if (linear) convertFilterCanvasColorSpace(filteredCanvas, false);
+    } else {
+      const output = svgFilterStageLayers[depth]?.[0] ?? (svgFilterStageLayers[depth] ??= [document.createElement('canvas')])[0];
+      if (output.width !== width) output.width = width;
+      if (output.height !== height) output.height = height;
+      const outputContext = output.getContext('2d');
+      if (!outputContext) return false;
+      outputContext.setTransform(1, 0, 0, 1, 0, 0);
+      outputContext.globalAlpha = 1;
+      outputContext.globalCompositeOperation = 'source-over';
+      outputContext.filter = 'none';
+      outputContext.clearRect(0, 0, width, height);
+      outputContext.filter = raw;
+      if (outputContext.filter === 'none') return false;
+      outputContext.drawImage(canvas, 0, 0);
+      filteredCanvas = output;
+    }
     const dpr = svgCanvasPixelRatio(ctx) || 1;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.filter = raw;
-    if (ctx.filter === 'none') { ctx.restore(); return false; }
+    ctx.filter = 'none';
     if (!opacityAlreadyApplied) ctx.globalAlpha *= svgElementOpacity(el);
-    ctx.drawImage(canvas, 0, 0, width / dpr, height / dpr);
+    ctx.drawImage(filteredCanvas, 0, 0, width / dpr, height / dpr);
     ctx.restore();
     return true;
   } finally {
@@ -1008,8 +1226,8 @@ function resolveClipPathPercentages(element: Element, width: number, height: num
   for (const child of element.children) resolveClipPathPercentages(child, width, height, objectBoundingBox);
 }
 
-function collectGradients(el: Element): Map<string, GradientDef> {
-  const map = new Map<string, GradientDef>();
+function collectGradients(el: Element): Map<string, SvgPaintServer> {
+  const map = new Map<string, SvgPaintServer>();
   const walk = (node: Element) => {
     if (node.tagName === 'linearGradient' || node.tagName === 'radialGradient') {
       const id = node.getAttribute('id');
@@ -1050,9 +1268,12 @@ function collectGradients(el: Element): Map<string, GradientDef> {
           });
         }
       }
+    } else if (node.tagName === 'pattern') {
+      const id = node.getAttribute('id');
+      if (id) map.set(id, { type: 'pattern', element: node });
     }
     for (const c of node.children) {
-      if (c.tagName === 'defs' || c.tagName === 'linearGradient' || c.tagName === 'radialGradient') walk(c);
+      if (c.tagName === 'defs' || c.tagName === 'linearGradient' || c.tagName === 'radialGradient' || c.tagName === 'pattern') walk(c);
     }
   };
   walk(el);
@@ -1065,14 +1286,139 @@ function parseCoord(v: string): number {
   return isNaN(n) ? 0 : n;
 }
 
-function applyPaint(ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, GradientDef>, bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string): string | CanvasGradient {
+function patternLength(raw: string, basis: number, objectUnits: boolean, target: Element, axis: 'x' | 'y'): number | null {
+  const value = raw.trim();
+  if (value.endsWith('%')) {
+    const number = Number.parseFloat(value);
+    return Number.isFinite(number) ? number * (objectUnits ? 0.01 : basis / 100) : null;
+  }
+  if (objectUnits) {
+    const number = Number.parseFloat(value);
+    return Number.isFinite(number) ? number : null;
+  }
+  const node = parseLengthValue(value);
+  if (!node) return null;
+  const style = target._computedStyle;
+  const context = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? 1280,
+    viewportH: style?.viewportRef?.height ?? 800,
+    containerW: basis,
+    containerH: basis,
+  };
+  return resolveLength(node, context, axis);
+}
+
+function patternPaint(
+  ctx: CanvasRenderingContext2D, pattern: PatternDef, servers: Map<string, SvgPaintServer>,
+  bbox: { x: number; y: number; w: number; h: number }, target: Element, svgRoot: Element, useStack: Set<string>,
+): CanvasPattern | null {
+  const chain: Element[] = [];
+  const seen = new Set<Element>();
+  let current: Element | null = pattern.element;
+  let patternRoot: Element | null = current;
+  while (patternRoot?.parentElement?.namespace === 'svg') patternRoot = patternRoot.parentElement;
+  if (patternRoot?.tagName !== 'svg') patternRoot = svgRoot;
+  while (current && !seen.has(current)) {
+    chain.push(current);
+    seen.add(current);
+    const href = current.getAttribute('href') ?? current.getAttribute('xlink:href') ?? '';
+    if (!href.startsWith('#')) break;
+    let id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* Keep a partially escaped SVG fragment. */ }
+    const parent = findSvgId(patternRoot, id) ?? findSvgId(svgRoot, id);
+    current = parent?.tagName === 'pattern' ? parent : null;
+  }
+  const inheritedAttribute = (name: string): string | null => {
+    for (const definition of chain) {
+      const value = definition.getAttribute(name);
+      if (value !== null) return value;
+    }
+    return null;
+  };
+  const contentElement = chain.find(definition => definition.childNodes.some(child => child.nodeType === ELEMENT_NODE)) ?? chain[chain.length - 1];
+  if (!contentElement) return null;
+  const element = chain[0];
+  const objectUnits = (inheritedAttribute('patternUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+  if (objectUnits && (!(bbox.w > 0) || !(bbox.h > 0))) return null;
+  const [viewportWidth, viewportHeight] = svgUserSpaceSize(target);
+  const basisX = objectUnits ? bbox.w : viewportWidth;
+  const basisY = objectUnits ? bbox.h : viewportHeight;
+  const x = patternLength(inheritedAttribute('x') ?? '0', basisX, objectUnits, target, 'x');
+  const y = patternLength(inheritedAttribute('y') ?? '0', basisY, objectUnits, target, 'y');
+  const rawWidth = patternLength(inheritedAttribute('width') ?? '0', basisX, objectUnits, target, 'x');
+  const rawHeight = patternLength(inheritedAttribute('height') ?? '0', basisY, objectUnits, target, 'y');
+  if (x === null || y === null || rawWidth === null || rawHeight === null || rawWidth <= 0 || rawHeight <= 0) return null;
+  const tileWidth = objectUnits ? rawWidth * bbox.w : rawWidth;
+  const tileHeight = objectUnits ? rawHeight * bbox.h : rawHeight;
+  if (!(tileWidth > 0 && tileHeight > 0) || tileWidth * tileHeight > 4_000_000) return null;
+  const originX = objectUnits ? bbox.x + x * bbox.w : x;
+  const originY = objectUnits ? bbox.y + y * bbox.h : y;
+  const dpr = Math.max(1, svgCanvasPixelRatio(ctx));
+  const width = Math.max(1, Math.ceil(tileWidth * dpr)), height = Math.max(1, Math.ceil(tileHeight * dpr));
+  if (width * height > 4_000_000) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const tile = canvas.getContext('2d');
+  if (!tile) return null;
+  tile.clearRect(0, 0, tileWidth, tileHeight);
+  const viewBox = (inheritedAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
+    const viewBoxElement = element.cloneNode(false) as Element;
+    const preserveAspectRatio = inheritedAttribute('preserveAspectRatio');
+    if (preserveAspectRatio !== null) viewBoxElement.setAttribute('preserveAspectRatio', preserveAspectRatio);
+    viewBoxElement.setAttribute('viewBox', viewBox.join(' '));
+    const mapping = svgViewBoxMapping(viewBoxElement, tileWidth, tileHeight);
+    tile.setTransform(dpr, 0, 0, dpr, 0, 0);
+    tile.translate(mapping.offsetX, mapping.offsetY);
+    tile.scale(mapping.scaleX, mapping.scaleY);
+    tile.translate(-viewBox[0], -viewBox[1]);
+  } else if ((inheritedAttribute('patternContentUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox') {
+    tile.setTransform(dpr * bbox.w, 0, 0, dpr * bbox.h,
+      dpr * (bbox.x - originX), dpr * (bbox.y - originY));
+  } else {
+    tile.setTransform(dpr, 0, 0, dpr, -dpr * originX, -dpr * originY);
+  }
+  (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = dpr;
+  const patternKey = `pattern:${element.id || element.uid}`;
+  if (useStack.has(patternKey)) return null;
+  const nextStack = new Set(useStack); nextStack.add(patternKey);
+  const patternServers = patternRoot === svgRoot ? servers : new Map([...collectGradients(patternRoot), ...servers]);
+  renderChildren(contentElement, tile, patternServers, 1, patternRoot, nextStack);
+  const result = ctx.createPattern(canvas, 'repeat');
+  if (!result) return null;
+  const transform = svgAttributeTransformMatrix(inheritedAttribute('patternTransform') ?? '');
+  result.setTransform({
+    a: transform[0] / dpr, b: transform[1] / dpr,
+    c: transform[4] / dpr, d: transform[5] / dpr,
+    e: originX + transform[12], f: originY + transform[13],
+  });
+  return result;
+}
+
+function applyPaint(
+  ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, SvgPaintServer>,
+  bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string,
+  svgRoot: Element, useStack: Set<string>, target: Element,
+): string | CanvasGradient | CanvasPattern {
   if (paint === null) return defaultPaint;
   paint = paint.trim();
   if (paint === 'none') return 'rgba(0,0,0,0)';
-  const urlMatch = paint.match(/url\(#([^)]+)\)/);
+  const urlMatch = paint.match(/url\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)]*)\s*\)/i);
   if (urlMatch) {
-    const grad = gradients.get(urlMatch[1]);
-    if (grad && bbox) {
+    const fallbackPaint = paint.slice(urlMatch.index! + urlMatch[0].length).trim() || defaultPaint;
+    const fragment = urlMatch[0].match(/#([^)'"\s]+)/)?.[1];
+    let id = fragment ?? '';
+    try { id = decodeURIComponent(id); } catch { /* Keep partially escaped IDs. */ }
+    let paintServer = gradients.get(id);
+    if (!paintServer && fragment) {
+      const externalPattern = resolveSvgCssReference(target, urlMatch[0], 'pattern', undefined, undefined, ['fill', 'stroke']);
+      if (externalPattern) paintServer = { type: 'pattern', element: externalPattern };
+    }
+    if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack) ?? fallbackPaint;
+    if (paintServer && paintServer.type !== 'pattern' && bbox) {
+      const grad = paintServer;
       if (grad.type === 'linear') {
         let x1: number, y1: number, x2: number, y2: number;
         if (grad.units === 'objectBoundingBox') {
@@ -1094,7 +1440,7 @@ function applyPaint(ctx: CanvasRenderingContext2D, paint: string | null, gradien
       for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
       return g;
     }
-    return defaultPaint;
+    return fallbackPaint;
   }
   return paint;
 }
@@ -2124,7 +2470,7 @@ function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: 
 }
 
 function renderChildren(
-  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number,
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, opacity: number,
   svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null,
   groupingOpacity = opacity,
 ) {
@@ -2248,7 +2594,7 @@ function isSvgGeometryHidden(el: Element): boolean {
 }
 
 export function renderShape(
-  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
   opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false,
 ) {
@@ -2338,7 +2684,7 @@ export function renderShape(
   if (!projectedElementMatrix && !extends3DContext && tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
 
   switch (tag) {
-    case 'defs': case 'linearGradient': case 'radialGradient': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
+    case 'defs': case 'linearGradient': case 'radialGradient': case 'pattern': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
       ctx.restore();
       return;
     case 'svg': {
@@ -2399,13 +2745,17 @@ export function renderShape(
       break;
     }
     case 'line': {
+      const x1 = num(el.getAttribute('x1')), y1 = num(el.getAttribute('y1'));
+      const x2 = num(el.getAttribute('x2')), y2 = num(el.getAttribute('y2'));
       ctx.beginPath();
       if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
         ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
         ctx.lineTo(projectedGeometry.points[1][0], projectedGeometry.points[1][1]);
       } else {
-        ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
-        ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+        bbox = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
       }
       break;
     }
@@ -2419,6 +2769,14 @@ export function renderShape(
           if (subpath.close) ctx.closePath();
         }
       } else {
+        if (points.length >= 2) {
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (let index = 0; index + 1 < points.length; index += 2) {
+            minX = Math.min(minX, points[index]); maxX = Math.max(maxX, points[index]);
+            minY = Math.min(minY, points[index + 1]); maxY = Math.max(maxY, points[index + 1]);
+          }
+          bbox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+        }
         for (let i = 0; i + 1 < points.length; i += 2) {
           if (i === 0) ctx.moveTo(points[i], points[i + 1]);
           else ctx.lineTo(points[i], points[i + 1]);
@@ -2448,20 +2806,23 @@ export function renderShape(
       const fontWeight = getInheritedAttr(el, 'font-weight') ?? '400';
       ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
       const text = el.textContent ?? '';
+      const textMetrics = ctx.measureText(text);
       let tx = x;
       if (anchor === 'middle' || anchor === 'end') {
-        const w = ctx.measureText(text).width;
-        tx = anchor === 'middle' ? x - w / 2 : x - w;
+        tx = anchor === 'middle' ? x - textMetrics.width / 2 : x - textMetrics.width;
       }
+      const ascent = textMetrics.actualBoundingBoxAscent || fontSize * 0.8;
+      const descent = textMetrics.actualBoundingBoxDescent || fontSize * 0.2;
+      bbox = { x: tx - (textMetrics.actualBoundingBoxLeft || 0), y: y - ascent, w: textMetrics.width, h: ascent + descent };
       ctx.textBaseline = 'alphabetic';
-      const paintF = applyPaint(ctx, fill, gradients, null, '#000');
-      ctx.fillStyle = paintF as string;
+      const paintF = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el);
+      ctx.fillStyle = paintF as string | CanvasGradient | CanvasPattern;
       const textAlpha = ctx.globalAlpha;
       ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
       ctx.fillText(text, tx, y);
       ctx.globalAlpha = textAlpha;
       if (stroke && stroke !== 'none') {
-        ctx.strokeStyle = applyPaint(ctx, stroke, gradients, null, '#000') as string;
+        ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as string | CanvasGradient | CanvasPattern;
         ctx.lineWidth = strokeWidth;
         ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
         ctx.strokeText(text, tx, y);
@@ -2512,7 +2873,7 @@ export function renderShape(
 
   // fill y stroke comunes
   if (fill !== 'none') {
-    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000') as any;
+    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as any;
     const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
@@ -2521,7 +2882,7 @@ export function renderShape(
     ctx.globalAlpha = paintAlpha;
   }
   if (stroke && stroke !== 'none') {
-    const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
+    const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as any;
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
     const deviceStrokeContours = vectorEffectStrokeContours?.length ? vectorEffectStrokeContours : null;

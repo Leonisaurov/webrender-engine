@@ -26,10 +26,23 @@ pasan frente a Chromium; `test:css-svg-group-opacity`,
 `test:css-svg-filter-primitive-styles`, `test:css-svg-external-references` (filtros, clip, masks y filter CSS en SVG; hit-testing),
 `test:css-svg-3d-depth`, `test:css-svg-filters` y `test:svg-clip-path` cubren opacidad, estilos de
 primitivas, proyección, filtros y clipping SVG.
-La cobertura CSS sigue incompleta: quedan pattern y `filter:url()` en gráficos SVG,
-capas de mask y `mask-composite` SVG, CSS interno y dependencias de filtros SVG
-externos, combinaciones con clipping/transforms y los demás límites enumerados en
-`COMPATIBILITY.md`.
+Esta ronda añade patrones SVG para `fill`/`stroke`: `patternUnits` y
+`patternContentUnits`, porcentajes, `viewBox`, `patternTransform`, herencia de
+atributos/contenido mediante `href`, referencias locales/externas y fallback de
+pintura. Los filtros `url(#id)` ahora se aplican a grupos y formas SVG junto con
+funciones CSS; el orden y `color-interpolation-filters` siguen la salida de
+Chromium en los casos medidos. Las máscaras SVG de CSS aceptan capas de
+referencias `<mask>` con modos alfa/luminancia y `mask-composite`.
+
+Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
+`test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,
+`test:css-svg-group-opacity`, `test:svg-clip-path` y
+`test:svg-shape-hit-testing` pasan; `npm test` pasa 152/152 y
+`test:features` pasa 186/186. La pintura de patrones, filtros y máscaras
+combinadas coincide en las muestras comparadas con Chromium.
+La cobertura CSS sigue incompleta; quedan el resto de límites enumerados en
+`COMPATIBILITY.md`, incluidas integraciones SVG con efectos simultáneos,
+referencias/dependencias de filtro fuera del subárbol y geometrías 3D complejas.
 
 ## Actualización de esta ronda (fidelidad + optimización)
 
