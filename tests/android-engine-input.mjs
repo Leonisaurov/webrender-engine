@@ -116,6 +116,17 @@ await globalThis.AuroraAndroid.load(httpHtml, 320, 480, 'http://plain.example/pa
 assert.deepEqual(nativeRequests.map(request => request.url), ['http://resources.example/page.css'],
   'HTTP pages may request HTTP resources through the native backend');
 
+const stressHtml = `<!doctype html><html><head><style>
+  body { margin: 0; font: 14px sans-serif; }
+  .row { height: 28px; border-bottom: 1px solid #bbb; }
+</style></head><body>${Array.from({ length: 900 }, (_, index) =>
+  `<div class="row">STRESS_ROW_${String(index).padStart(4, '0')}</div>`).join('')}</body></html>`;
+const stressBefore = JSON.parse(await globalThis.AuroraAndroid.load(
+  stressHtml, 320, 480, 'https://aurora.test/touch-stress'));
+const stressAfter = JSON.parse(globalThis.AuroraAndroid.scrollAt(160, 300, 0, 160));
+assert.ok(textY(stressAfter, 'STRESS_ROW_0010') < textY(stressBefore, 'STRESS_ROW_0010'),
+  'scrolling a large static page must not trigger a redundant full recascade');
+
 nativeRequests.length = 0;
 await globalThis.AuroraAndroid.load(null, 320, 480, 'http://redirect.example/start');
 assert.deepEqual(nativeRequests.map(request => request.url), ['http://redirect.example/start'],

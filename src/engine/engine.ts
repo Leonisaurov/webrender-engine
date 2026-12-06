@@ -946,7 +946,13 @@ export class RenderEngine {
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
     this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
-    this.invalidate('style');
+    // DOMContentLoaded/load handlers can mutate document styles or structure
+    // when page scripting is available. The static Android runtime has no page
+    // ScriptRuntime, so the initial cascade/layout/paint above is already final;
+    // avoid forcing a second full-document recascade on the first user gesture.
+    if (this.mediaFeatures.scripting !== 'none' || this.scriptRuntime !== null) {
+      this.invalidate('style');
+    }
     this.emit('ready', null);
     this.emit('status-changed', this.status);
     this.emit('dom-changed', null);
