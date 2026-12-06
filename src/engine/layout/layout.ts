@@ -6,8 +6,9 @@
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterStyle, formatExtendedCounterStyle } from '../css/counter-styles';
-import { createBasicShapeLineBounds, createImageShapeLineBounds } from '../css/clip-path';
-import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
+import { createBasicShapeLineBounds, createGradientShapeLineBounds, createImageShapeLineBounds } from '../css/clip-path';
+import { orderImageSetImages, parseImageSet } from '../css/image-set';
+import { parseGradient, parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
@@ -1251,8 +1252,41 @@ export class LayoutEngine {
           if (shapeOutside && shapeOutside !== 'none') {
             const shapeMargin = Math.max(0, this.resolveLen(cs, cs.get('shape-margin'), geom.width, geom.cbHeight ?? undefined, 'x') ?? 0);
             const imageMatch = shapeOutside.trim().match(/^url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)])*))\s*\)(?:\s+(margin|border|padding|content)-box)?$/i);
+            const gradientMatch = shapeOutside.trim().match(/^((?:repeating-)?(?:linear|radial|conic)-gradient\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
+            const imageSetMatch = shapeOutside.trim().match(/^((?:-webkit-)?image-set\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             let shapeBoundsAtY: ReturnType<typeof createBasicShapeLineBounds> = null;
-            if (imageMatch) {
+            const gradientImage = gradientMatch ? parseGradient(gradientMatch[1]) : null;
+            const imageSetCandidates = imageSetMatch ? parseImageSet(imageSetMatch[1]) : null;
+            if (gradientMatch && gradientImage) {
+              const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+              shapeBoundsAtY = createGradientShapeLineBounds(childBox, gradientImage, gradientMatch[1], threshold, shapeMargin,
+                `${gradientMatch[2]?.toLowerCase() ?? 'margin'}-box`);
+            } else if (imageSetMatch && imageSetCandidates) {
+              const resources = (this as any).engine?.resources;
+              const resourceBases = (cs as any)._resourceBases as Map<string, string | null> | undefined;
+              const sourceBase = resourceBases?.has('shape-outside')
+                ? resourceBases.get('shape-outside') || (this as any).engine?.baseUrl || '/'
+                : (this as any).engine?.baseUrl || '/';
+              const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+              const geometryBox = `${imageSetMatch[2]?.toLowerCase() ?? 'margin'}-box`;
+              for (const candidate of orderImageSetImages(imageSetCandidates, window.devicePixelRatio || 1)) {
+                if (candidate.kind === 'gradient') {
+                  shapeBoundsAtY = createGradientShapeLineBounds(childBox, candidate.gradient, candidate.source,
+                    threshold, shapeMargin, geometryBox);
+                  if (shapeBoundsAtY) break;
+                  continue;
+                }
+                const absoluteUrl = resources?.resolveUrl?.(candidate.url, sourceBase) ?? candidate.url;
+                const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+                if (image) {
+                  shapeBoundsAtY = createImageShapeLineBounds(childBox, image, threshold, shapeMargin, geometryBox);
+                  if (shapeBoundsAtY) break;
+                } else if (resources?.loadImage && requestedShapeImageUrls.get(child.element) !== absoluteUrl) {
+                  requestedShapeImageUrls.set(child.element, absoluteUrl);
+                  void resources.loadImage(absoluteUrl);
+                }
+              }
+            } else if (imageMatch) {
               const rawUrl = (imageMatch[1] ?? imageMatch[2] ?? imageMatch[3] ?? '').trim();
               const url = rawUrl.replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[\t\n\f\r ])?|\\([\s\S])/g,
                 (_match, hex: string | undefined, escaped: string | undefined) => {

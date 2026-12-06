@@ -17,6 +17,13 @@ const cases = {
   path: { shape: 'path("M 50 0 L 100 120 L 0 120 Z")', margin: '0' },
   shape: { shape: 'shape(from 50% 0, line to 100% 100%, line to 0% 100%, close)', margin: '0' },
   image: { shape: `url("${shapeImageUrl}")`, margin: '4px', threshold: '0.5' },
+  imageSet: { shape: `image-set(url("${shapeImageUrl}") 1x, url("${shapeImageUrl}") 2x)`, margin: '4px', threshold: '0.5' },
+  gradientLinear: { shape: 'linear-gradient(to right, #000 50%, transparent 50%)', margin: '0', threshold: '0.5' },
+  gradientMarginBox: { shape: 'linear-gradient(to right, #000 50%, transparent 50%) content-box', margin: '6px', threshold: '0.5' },
+  gradientRepeating: { shape: 'repeating-linear-gradient(90deg, #000 0%, transparent 20%)', margin: '0', threshold: '0.5' },
+  gradientRadial: { shape: 'radial-gradient(circle closest-side at 50% 50%, #000 0%, transparent 100%)', margin: '0', threshold: '0.5' },
+  gradientRadialEllipse: { shape: 'radial-gradient(ellipse 35px 50px at 25% 50%, #000 50%, transparent 100%)', margin: '0', threshold: '0.5' },
+  gradientConic: { shape: 'conic-gradient(from 0deg at 50% 50%, #000 0%, transparent 50%)', margin: '0', threshold: '0.5' },
 };
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
@@ -34,7 +41,7 @@ try {
       float.style.setProperty('shape-image-threshold', spec.threshold ?? '0');
       float.style.setProperty('shape-outside', spec.shape);
       float.style.setProperty('shape-margin', spec.margin);
-      if (name === 'image') {
+      if (name === 'image' || name === 'imageSet') {
         await engine.resources.loadImage(engine.resources.resolveUrl(shapeImageUrl, engine.baseUrl || '/'));
       }
       engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
@@ -47,6 +54,10 @@ try {
       CSS.supports('shape-outside','polygon(50% 0, 100% 100%, 0 100%)'),
       CSS.supports('shape-outside','path("M 0 0 L 100 120 L 0 120 Z")'),
       CSS.supports('shape-outside','shape(from 50% 0, line to 100% 100%, line to 0% 100%, close)'),
+      CSS.supports('shape-outside','linear-gradient(to right, #000, transparent)'),
+      CSS.supports('shape-outside','repeating-radial-gradient(circle, #000, transparent)'),
+      CSS.supports('shape-outside','conic-gradient(from 20deg, #000, transparent) content-box'),
+      CSS.supports('shape-outside','image-set(url("a.png") 1x, url("b.png") 2x)'),
       CSS.supports('shape-margin','2px'), CSS.supports('shape-image-threshold','0.5'),
       CSS.supports('shape-outside','url("not-loaded.png")')
     ])`));
@@ -64,7 +75,7 @@ try {
       float.style.setProperty('shape-image-threshold', spec.threshold ?? '0');
       float.style.setProperty('shape-outside', spec.shape);
       float.style.setProperty('shape-margin', spec.margin);
-      if (name === 'image') {
+      if (name === 'image' || name === 'imageSet') {
         const image = new Image(); image.src = shapeImageUrl; await image.decode();
       }
       results[name] = Array.from({ length: 7 }, (_, i) => {
@@ -76,11 +87,14 @@ try {
   }, { html: markup, cases, shapeImageUrl });
   const withinPixel = Object.keys(cases).every(name => actual.results[name].every((point, index) =>
     Math.abs(point.x - reference[name][index].x) <= 1 && Math.abs(point.y - reference[name][index].y) <= 1));
-  const shapeWraps = Object.entries(actual.results).filter(([name]) => name !== 'image')
+  const shapeWraps = Object.entries(actual.results).filter(([name]) => !name.startsWith('gradient') && name !== 'image')
     .every(([, values]) => values[0].x > 0 && values[6].x === 0);
   const imageWraps = actual.results.image.some(point => point.x > 0) && actual.results.image.at(-1).x === 0;
+  const imageSetWraps = actual.results.imageSet.some(point => point.x > 0) && actual.results.imageSet.at(-1).x === 0;
+  const gradientWraps = Object.keys(cases).filter(name => name.startsWith('gradient'))
+    .every(name => actual.results[name].some(point => point.x > 0) && actual.results[name].some(point => point.x === 0));
   const supportsWork = actual.supports.every(value => value === true);
-  const pass = withinPixel && shapeWraps && imageWraps && supportsWork;
+  const pass = withinPixel && shapeWraps && imageWraps && imageSetWraps && gradientWraps && supportsWork;
   console.log(`${pass ? 'PASS' : 'FAIL'} CSS shape-outside basic shapes and alpha images match Chromium — ${JSON.stringify({ engine: actual, chromium: reference })}`);
   if (!pass) process.exitCode = 1;
   await referencePage.close();

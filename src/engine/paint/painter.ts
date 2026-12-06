@@ -9,7 +9,7 @@ import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -169,104 +169,6 @@ interface TextPaintInfo {
   shadows: Array<{ color: string; blur: number; x: number; y: number }>;
   fontSize: number;
   decoration: string;
-}
-
-/** Resolve CSS gradient stops after the gradient's actual line length is known. */
-function normalizedGradientStops(stops: GradientStop[], lineLength: number, style?: ComputedStyle, repeating = false): Array<{ color: Color; pos: number }> {
-  const positions: Array<number | null> = stops.map(stop => {
-    if (stop.pos !== null) return stop.pos;
-    if (stop.length === undefined) return null;
-    const node = parseLengthValue(`${stop.length}${stop.lengthUnit ?? 'px'}`);
-    const length = node ? resolveLength(node, {
-      fontSize: style?.fontSizePx ?? 16,
-      rootFontSize: style?.rootFontSizeRef ?? 16,
-      viewportW: style?.viewportRef?.width ?? 1280,
-      viewportH: style?.viewportRef?.height ?? 800,
-      queryContainerW: style?.queryContainerSizes?.width,
-      queryContainerH: style?.queryContainerSizes?.height,
-      queryContainerI: style?.queryContainerSizes?.inline,
-      queryContainerB: style?.queryContainerSizes?.block,
-    }, 'x') : null;
-    return length === null ? null : length / Math.max(lineLength, 0.001);
-  });
-  if (positions.length === 0) return [];
-  if (positions[0] === null) positions[0] = 0;
-  if (positions[positions.length - 1] === null) positions[positions.length - 1] = 1;
-
-  // CSS clamps later stops that precede an earlier explicit stop.
-  let previous = -Infinity;
-  for (let i = 0; i < positions.length; i++) {
-    if (positions[i] !== null) {
-      positions[i] = Math.max(previous, positions[i]!);
-      previous = positions[i]!;
-    }
-  }
-  // Evenly place omitted stops between their nearest explicit neighbors.
-  for (let i = 0; i < positions.length; i++) {
-    if (positions[i] !== null) continue;
-    let end = i + 1;
-    while (end < positions.length && positions[end] === null) end++;
-    const startPos = positions[i - 1] ?? 0;
-    const endPos = positions[end] ?? 1;
-    const count = end - i + 1;
-    for (let j = i; j < end; j++) positions[j] = startPos + (endPos - startPos) * (j - i + 1) / count;
-    i = end - 1;
-  }
-  const base = stops.map((stop, i) => ({ color: stop.color, pos: positions[i] ?? 0 }));
-  if (!repeating) {
-    for (const stop of base) stop.pos = Math.max(0, Math.min(1, stop.pos));
-    return base;
-  }
-
-  const first = base[0].pos;
-  const last = base[base.length - 1].pos;
-  const period = last - first;
-  if (period <= 1e-12) {
-    const color = base[base.length - 1].color;
-    return [{ color, pos: 0 }, { color, pos: 1 }];
-  }
-
-  const firstCycle = Math.floor(-first / period) - 1;
-  const lastCycle = Math.ceil((1 - first) / period) + 1;
-  const cycleCount = lastCycle - firstCycle + 1;
-  if (cycleCount * base.length > 4096) {
-    // Repetitions below pixel resolution collapse to their area-weighted color.
-    let r = 0, g = 0, b = 0, a = 0, total = 0;
-    for (let i = 0; i + 1 < base.length; i++) {
-      const width = Math.max(0, base[i + 1].pos - base[i].pos);
-      if (!width) continue;
-      const color = mixColors(base[i].color, base[i + 1].color, 0.5);
-      r += color.r * width; g += color.g * width; b += color.b * width; a += color.a * width; total += width;
-    }
-    const color = total > 0 ? { r: r / total, g: g / total, b: b / total, a: a / total } : base.at(-1)!.color;
-    return [{ color, pos: 0 }, { color, pos: 1 }];
-  }
-
-  const repeated: Array<{ color: Color; pos: number }> = [];
-  for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
-    for (const stop of base) repeated.push({ color: stop.color, pos: stop.pos + cycle * period });
-  }
-  const sampleAt = (position: number): Color => {
-    let before: { color: Color; pos: number } | null = null;
-    let after: { color: Color; pos: number } | null = null;
-    for (const stop of repeated) {
-      if (stop.pos <= position) before = stop;
-      else { after = stop; break; }
-    }
-    if (!before) return repeated[0]?.color ?? base[0].color;
-    if (!after || after.pos <= before.pos) return before.color;
-    return mixColors(before.color, after.color, (position - before.pos) / (after.pos - before.pos));
-  };
-  const atPosition = (position: number) => repeated.filter(stop => Math.abs(stop.pos - position) <= 1e-12);
-  const output: Array<{ color: Color; pos: number }> = [];
-  const atZero = atPosition(0);
-  if (atZero.length) output.push(...atZero);
-  else output.push({ color: sampleAt(0), pos: 0 });
-  for (const stop of repeated) if (stop.pos > 0 && stop.pos < 1) output.push(stop);
-  const atOne = atPosition(1);
-  if (atOne.length) output.push(...atOne);
-  else output.push({ color: sampleAt(1), pos: 1 });
-  return output;
 }
 
 export class PaintEngine {

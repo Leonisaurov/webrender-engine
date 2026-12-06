@@ -1,5 +1,5 @@
 import { Box } from '../layout/box';
-import { parseLengthValue, resolveLength, splitTopLevel } from './values';
+import { GradientImage, normalizedGradientStops, parseGradient, parseLengthValue, resolveLength, splitTopLevel } from './values';
 import { parseCssShapeFunction } from './shape-function';
 import { renderSvgClipPathElement, svgViewBoxMapping, traceSvgPathData } from '../svg/svgrender';
 import { svgGeometryBounds } from '../svg/geometry';
@@ -10,6 +10,7 @@ let pathHitContext: CanvasRenderingContext2D | null = null;
 interface ShapeImageRows { width: number; height: number; left: Int32Array; right: Int32Array }
 const shapeImageRows = new WeakMap<HTMLImageElement, Map<number, ShapeImageRows>>();
 const unreadableShapeImages = new WeakSet<HTMLImageElement>();
+const shapeGradientRows = new Map<string, ShapeImageRows>();
 
 type ClipFrame = { originX: number; originY: number };
 type ClipRadii = [[number, number], [number, number], [number, number], [number, number]];
@@ -159,6 +160,135 @@ export function createImageShapeLineBounds(box: Box, image: HTMLImageElement, th
     if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
     return { left: originX + left, right: originX + right };
   };
+}
+
+/** Resolves alpha silhouettes for CSS gradient images used by shape-outside. */
+export function createGradientShapeLineBounds(box: Box, gradient: GradientImage, raw: string,
+  threshold: number, margin = 0, geometryBox = 'margin-box'):
+  ((absoluteY: number) => { left: number; right: number } | null) | null {
+  const reference = parseBasicClip(`inset(0) ${geometryBox}`, box);
+  if (!reference || reference.kind !== 'inset' || reference.width <= 0 || reference.height <= 0) return null;
+  const alphaThreshold = Math.max(0, Math.min(1, threshold));
+  const style = box.style;
+  const styleKey = `${style.fontSizePx}:${style.rootFontSizeRef ?? 16}:${style.viewportRef?.width ?? 1280},${style.viewportRef?.height ?? 800}:` +
+    `${style.queryContainerSizes?.width ?? ''},${style.queryContainerSizes?.height ?? ''},${style.queryContainerSizes?.inline ?? ''},${style.queryContainerSizes?.block ?? ''}`;
+  const key = `${raw}:${reference.width}x${reference.height}:${alphaThreshold}:${styleKey}`;
+  let rows = shapeGradientRows.get(key);
+  if (!rows) {
+    const scale = Math.min(1, Math.sqrt(8_000_000 / (reference.width * reference.height)));
+    const width = Math.max(1, Math.floor(reference.width * scale));
+    const height = Math.max(1, Math.floor(reference.height * scale));
+    const lineLength = gradient.type === 'linear'
+      ? Math.abs(reference.width * Math.sin(gradient.angle * Math.PI / 180)) + Math.abs(reference.height * Math.cos(gradient.angle * Math.PI / 180))
+      : gradient.type === 'radial' ? gradientShapeRadii(gradient, reference.width, reference.height, style)[4] : 1;
+    const stops = normalizedGradientStops(gradient.stops, lineLength, style, !!gradient.repeating);
+    const alphaAt = (position: number): number => {
+      if (!stops.length) return 0;
+      let before = -1;
+      for (let index = 0; index < stops.length; index++) {
+        if (stops[index].pos <= position) before = index;
+        else break;
+      }
+      if (before < 0) return stops[0].color.a;
+      let after = before + 1;
+      while (after < stops.length && stops[after].pos === stops[before].pos) after++;
+      if (after >= stops.length) return stops[before].color.a;
+      const span = stops[after].pos - stops[before].pos;
+      const progress = span > 0 ? Math.max(0, Math.min(1, (position - stops[before].pos) / span)) : 1;
+      return stops[before].color.a + (stops[after].color.a - stops[before].color.a) * progress;
+    };
+    const linearPosition = (x: number, y: number): number => {
+      const angle = gradient.type === 'linear' ? gradient.angle * Math.PI / 180 : 0;
+      const length = Math.max(0.001, lineLength);
+      const dx = Math.sin(angle), dy = -Math.cos(angle);
+      return 0.5 + ((x - reference.width / 2) * dx + (y - reference.height / 2) * dy) / length;
+    };
+    const radial = gradient.type === 'radial'
+      ? gradientShapeRadii(gradient, reference.width, reference.height, style) : null;
+    const conicAngle = gradient.type === 'conic' ? gradient.from * Math.PI / 180 : 0;
+    const alphaThresholdRows = new Int32Array(height).fill(-1);
+    const right = new Int32Array(height).fill(-1);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const localX = (x + 0.5) * reference.width / width;
+        const localY = (y + 0.5) * reference.height / height;
+        let position: number;
+        if (gradient.type === 'linear') position = linearPosition(localX, localY);
+        else if (gradient.type === 'radial' && radial) {
+          const [cx, cy, rx, ry] = radial;
+          position = Math.hypot((localX - cx) / Math.max(rx, 1e-6), (localY - cy) / Math.max(ry, 1e-6));
+        } else {
+          const conic = gradient as Extract<GradientImage, { type: 'conic' }>;
+          const dx = localX - reference.width * conic.posX / 100;
+          const dy = localY - reference.height * conic.posY / 100;
+          const angle = (Math.atan2(dx, -dy) - conicAngle) / (Math.PI * 2);
+          position = ((angle % 1) + 1) % 1;
+        }
+        if (alphaAt(position) > alphaThreshold) {
+          if (alphaThresholdRows[y] < 0) alphaThresholdRows[y] = x;
+          right[y] = x;
+        }
+      }
+    }
+    rows = { width, height, left: alphaThresholdRows, right };
+    if (shapeGradientRows.size >= 64) shapeGradientRows.delete(shapeGradientRows.keys().next().value!);
+    shapeGradientRows.set(key, rows);
+  }
+  const originX = box.x + reference.originX, originY = box.y + reference.originY;
+  return (absoluteY: number) => {
+    const localY = absoluteY - originY;
+    let left = Infinity, right = -Infinity;
+    const steps = margin > 0 ? Math.min(64, Math.max(1, Math.ceil(margin * 2))) : 0;
+    for (let index = 0; index <= steps; index++) {
+      const deltaY = steps ? -margin + 2 * margin * index / steps : 0;
+      const sampleY = localY + deltaY;
+      if (sampleY < 0 || sampleY >= reference.height) continue;
+      const row = Math.min(rows.height - 1, Math.floor(sampleY / reference.height * rows.height));
+      if (rows.left[row] < 0) continue;
+      const horizontalReach = Math.sqrt(Math.max(0, margin * margin - deltaY * deltaY));
+      left = Math.min(left, reference.x + rows.left[row] / rows.width * reference.width - horizontalReach);
+      right = Math.max(right, reference.x + (rows.right[row] + 1) / rows.width * reference.width + horizontalReach);
+    }
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
+    return { left: originX + left, right: originX + right };
+  };
+}
+
+function gradientShapeRadii(gradient: Extract<GradientImage, { type: 'radial' }>, width: number, height: number,
+  style: Box['style']): [number, number, number, number, number] {
+  const cx = width * gradient.posX / 100, cy = height * gradient.posY / 100;
+  const left = Math.max(0, cx), right = Math.max(0, width - cx);
+  const top = Math.max(0, cy), bottom = Math.max(0, height - cy);
+  const explicit = splitTopLevel(gradient.size, ' ').filter(Boolean);
+  const explicitLength = !['closest-side', 'closest-corner', 'farthest-side', 'farthest-corner'].includes(gradient.size)
+    ? explicit : [];
+  let rx: number, ry: number;
+  if (explicitLength.length) {
+    const resolveRadius = (raw: string, axis: 'x' | 'y') => {
+      const node = parseLengthValue(raw);
+      if (!node) return 0;
+      return resolveLength(node, {
+        fontSize: style.fontSizePx, rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportW: style.viewportRef?.width ?? 1280, viewportH: style.viewportRef?.height ?? 800,
+        containerW: axis === 'x' ? width : height, containerH: axis === 'y' ? height : width,
+        queryContainerW: style.queryContainerSizes?.width, queryContainerH: style.queryContainerSizes?.height,
+        queryContainerI: style.queryContainerSizes?.inline, queryContainerB: style.queryContainerSizes?.block,
+      }, axis) ?? 0;
+    };
+    rx = resolveRadius(explicitLength[0], 'x');
+    ry = explicitLength[1] ? resolveRadius(explicitLength[1], 'y') : rx;
+  } else {
+    const radius = (side: number, other: number) => gradient.size === 'closest-side' || gradient.size === 'closest-corner'
+      ? Math.min(side, other) : Math.max(side, other);
+    rx = radius(left, right); ry = radius(top, bottom);
+    if (gradient.shape === 'circle') {
+      const distances = [left, right].flatMap(dx => [top, bottom].map(dy => Math.hypot(dx, dy)));
+      rx = ry = gradient.size === 'closest-side' ? Math.min(left, right, top, bottom)
+        : gradient.size === 'farthest-side' ? Math.max(left, right, top, bottom)
+          : gradient.size === 'closest-corner' ? Math.min(...distances) : Math.max(...distances);
+    }
+  }
+  return [cx, cy, Math.max(0.01, rx), Math.max(0.01, ry), Math.max(rx, ry)];
 }
 
 /** Analiza las formas de clip-path sobre la caja CSS indicada. */

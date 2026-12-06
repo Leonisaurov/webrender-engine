@@ -43,10 +43,10 @@ referencias externas y hit-testing de las marcas siguen sin cubrir.
 
 Se verificó `@font-face` con fuentes variables, `size-adjust` y selección de
 alternativas por `tech()`. CSS Shapes ya aplica `shape-outside` a círculos,
-elipses, `inset()`, polígonos, paths y URLs de imágenes con alfa, umbral y margen;
-la prueba de siete variantes de línea coincide con Chromium dentro de 1 px.
-Gradientes como forma y los intervalos múltiples de polígonos cóncavos siguen
-pendientes.
+elipses, `inset()`, polígonos, paths, URLs con alfa y gradientes lineales,
+radiales, cónicos, repetidos e `image-set()` raster/SVG/gradiente; dieciséis variantes coinciden con Chromium
+dentro de 1 px. Siguen pendientes `cross-fade()`, `image()`, los
+intervalos múltiples de polígonos cóncavos y las fuentes de imagen bloqueadas por CORS.
 
 Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
 `test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,

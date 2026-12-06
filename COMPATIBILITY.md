@@ -240,11 +240,12 @@ es fija y aproximada · ✅
 `scrollbar-width:auto/thin/none`
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con sizing
 shrink-to-fit y `shape-outside` para `circle()`, `ellipse()`, `inset()`, `polygon()`,
-`path()`/`shape()`, cajas de referencia e imágenes raster/SVG con `url()`; usa el
-alfa de la imagen, `shape-image-threshold` y `shape-margin`. Las posiciones de
-línea para formas básicas e imagen alpha coinciden con Chromium dentro de 1 px en
-los casos probados. Gradientes y otras fuentes `<image>`, CORS sin permiso de
-lectura y polígonos cóncavos con intervalos separados siguen pendientes.
+`path()`/`shape()`, cajas de referencia, URLs raster/SVG y gradientes lineales,
+radiales, cónicos, repetidos y candidatas `image-set()` raster/SVG/gradiente; las imágenes usan alpha, `shape-image-threshold`
+y `shape-margin`. Las dieciséis variantes de la prueba, incluidas seis imágenes de
+gradiente, coinciden con Chromium dentro de 1 px en las líneas muestreadas.
+`cross-fade()`, `image()`, CORS sin permiso de lectura y polígonos
+cóncavos que producen varios intervalos siguen pendientes.
 `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC aún
 son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
