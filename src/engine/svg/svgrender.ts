@@ -88,6 +88,7 @@ interface GradientDef {
   stops: Array<{ offset: number; color: string }>;
   units: 'objectBoundingBox' | 'userSpaceOnUse';
   transform: Matrix4;
+  spreadMethod: 'pad' | 'repeat' | 'reflect';
 }
 
 interface PatternDef { type: 'pattern'; element: Element }
@@ -1510,6 +1511,8 @@ function collectGradients(el: Element): Map<string, SvgPaintServer> {
       stops,
       units: attribute('gradientUnits', 'objectBoundingBox') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
       transform: svgAttributeTransformMatrix(attribute('gradientTransform', '')),
+      spreadMethod: attribute('spreadMethod', 'pad').toLowerCase() === 'repeat' ? 'repeat'
+        : attribute('spreadMethod', 'pad').toLowerCase() === 'reflect' ? 'reflect' : 'pad',
     };
     resolving.delete(id);
     map.set(id, result);
@@ -1730,6 +1733,52 @@ function svgGradientCoordinateValue(
   return resolveLength(length, context, axis === 'y' ? 'y' : 'x') ?? coordinate.value;
 }
 
+function addSvgGradientStops(gradient: CanvasGradient, definition: GradientDef, start = 0, end = 1): void {
+  const stops = definition.stops.map(stop => ({
+    offset: Math.max(0, Math.min(1, stop.offset)), color: stop.color,
+  })).reduce<Array<{ offset: number; color: string }>>((result, stop) => {
+    stop.offset = Math.max(result[result.length - 1]?.offset ?? 0, stop.offset);
+    result.push(stop);
+    return result;
+  }, []);
+  if (!stops.length) return;
+  if (definition.spreadMethod === 'pad' || !(end > start)) {
+    for (const stop of stops) gradient.addColorStop(stop.offset, stop.color);
+    return;
+  }
+  const first = stops[0], last = stops[stops.length - 1];
+  const firstCycle = Math.floor(start), lastCycle = Math.ceil(end);
+  const cycles = Math.max(1, lastCycle - firstCycle);
+  if (cycles > 256 || cycles * stops.length > 8192) {
+    const parsed = stops.map(stop => parseColor(stop.color)).filter((color): color is NonNullable<ReturnType<typeof parseColor>> => !!color);
+    const average = parsed.length ? colorToCss({
+      r: parsed.reduce((sum, color) => sum + color.r, 0) / parsed.length,
+      g: parsed.reduce((sum, color) => sum + color.g, 0) / parsed.length,
+      b: parsed.reduce((sum, color) => sum + color.b, 0) / parsed.length,
+      a: parsed.reduce((sum, color) => sum + color.a, 0) / parsed.length,
+    }) : last.color;
+    gradient.addColorStop(0, average);
+    gradient.addColorStop(1, average);
+    return;
+  }
+  const events: Array<{ position: number; color: string; order: number }> = [];
+  let order = 0;
+  for (let cycle = firstCycle; cycle < lastCycle; cycle++) {
+    const reversed = definition.spreadMethod === 'reflect' && Math.abs(cycle % 2) === 1;
+    events.push({ position: cycle, color: reversed ? last.color : first.color, order: order++ });
+    for (const stop of stops) events.push({
+      position: cycle + (reversed ? 1 - stop.offset : stop.offset), color: stop.color, order: order++,
+    });
+    events.push({ position: cycle + 1, color: reversed ? first.color : last.color, order: order++ });
+  }
+  events.sort((a, b) => a.position - b.position || a.order - b.order);
+  const span = lastCycle - firstCycle;
+  for (const event of events) {
+    if (event.position < firstCycle || event.position > lastCycle) continue;
+    gradient.addColorStop(Math.max(0, Math.min(1, (event.position - firstCycle) / span)), event.color);
+  }
+}
+
 function applyPaint(
   ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, SvgPaintServer>,
   bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string,
@@ -1772,7 +1821,25 @@ function applyPaint(
           const y2Value = svgGradientCoordinateValue(grad.y2, 'y', target, grad.units);
           const [x1, y1] = gradientPoint(x1Value, y1Value);
           const [x2, y2] = gradientPoint(x2Value, y2Value);
-          gradient = ctx.createLinearGradient(x1, y1, x2, y2);
+          let start = 0, end = 1;
+          if (grad.spreadMethod !== 'pad' && bbox) {
+            const dx = x2 - x1, dy = y2 - y1, lengthSquared = dx * dx + dy * dy;
+            if (lengthSquared > 1e-12) {
+              const parameters = [
+                [bbox.x, bbox.y], [bbox.x + bbox.w, bbox.y],
+                [bbox.x, bbox.y + bbox.h], [bbox.x + bbox.w, bbox.y + bbox.h],
+              ].map(([x, y]) => ((x - x1) * dx + (y - y1) * dy) / lengthSquared);
+              start = Math.min(...parameters);
+              end = Math.max(...parameters);
+            }
+          }
+          const repeatStart = grad.spreadMethod === 'pad' ? 0 : Math.floor(start);
+          const repeatEnd = grad.spreadMethod === 'pad' ? 1 : Math.ceil(end);
+          const gradientStart = repeatEnd > repeatStart ? repeatStart : repeatStart + 1;
+          const gradientEnd = repeatEnd > repeatStart ? repeatEnd : repeatStart + 1;
+          gradient = ctx.createLinearGradient(x1 + (x2 - x1) * gradientStart, y1 + (y2 - y1) * gradientStart,
+            x1 + (x2 - x1) * gradientEnd, y1 + (y2 - y1) * gradientEnd);
+          addSvgGradientStops(gradient, grad, gradientStart, gradientEnd);
         } else {
           const fxValue = svgGradientCoordinateValue(grad.fx, 'x', target, grad.units);
           const fyValue = svgGradientCoordinateValue(grad.fy, 'y', target, grad.units);
@@ -1788,7 +1855,7 @@ function applyPaint(
           const scale = Math.sqrt(Math.abs((axisXX - originX) * (axisYY - originY) - (axisXY - originY) * (axisYX - originX)));
           gradient = ctx.createRadialGradient(fx, fy, frValue * scale, cx, cy, Math.max(0, rValue * scale));
         }
-        for (const stop of grad.stops) gradient.addColorStop(Math.max(0, Math.min(1, stop.offset)), stop.color);
+        if (grad.type !== 'linear') addSvgGradientStops(gradient, grad);
         return gradient;
       } catch {
         return fallbackPaint;

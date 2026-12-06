@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 440, height = 390, dpr = Number(process.env.DPR) || 1;
+const width = 440, height = 500, dpr = Number(process.env.DPR) || 1;
 const cases = [
   {
     id: 'inherited-linear', x: 10, y: 10,
@@ -41,6 +41,18 @@ const cases = [
     id: 'user-space-radial-percent', x: 220, y: 250,
     gradients: [
       { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '50%' }, stops: [['0', '#fff'], ['1', '#00b4d8']] },
+    ], fill: 'url(#gradient)',
+  },
+  {
+    id: 'linear-repeat', x: 10, y: 370,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0%', y1: '0%', x2: '25%', y2: '0%', spreadMethod: 'repeat', gradientTransform: 'rotate(30 .5 .5)' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)',
+  },
+  {
+    id: 'linear-reflect', x: 220, y: 370,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0%', y1: '0%', x2: '25%', y2: '0%', spreadMethod: 'reflect' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
     ], fill: 'url(#gradient)',
   },
 ];
