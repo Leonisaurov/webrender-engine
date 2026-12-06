@@ -67,7 +67,7 @@ try {
     for (const test of cases) {
       const block = d.createElement('div');
       block.setAttribute('data-white-space-test', test.id);
-      block.style.cssText = `position:fixed;left:20px;top:20px;width:68px;font:16px/20px Arial;${test.declaration}`;
+      block.style.cssText = `position:fixed;left:20px;top:20px;width:96px;font:16px/20px Arial;${test.declaration}`;
       block.appendChild(d.createTextNode(text));
       d.body.appendChild(block);
       const innerTextProbe = d.createElement('div');
@@ -133,7 +133,7 @@ try {
     for (const test of cases) {
       const block = document.createElement('div');
       block.dataset.whiteSpaceTest = test.id;
-      block.style.cssText = `position:fixed;left:20px;top:20px;width:68px;font:16px/20px Arial;${test.referenceDeclaration ?? test.declaration}`;
+      block.style.cssText = `position:fixed;left:20px;top:20px;width:96px;font:16px/20px Arial;${test.referenceDeclaration ?? test.declaration}`;
       block.appendChild(document.createTextNode(test.referenceText ?? text));
       document.body.appendChild(block);
       const innerTextProbe = document.createElement('div');
