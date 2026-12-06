@@ -21,6 +21,8 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime } from './lua/runtime';
+import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 
@@ -387,6 +389,8 @@ export interface EngineOptions {
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+  /** Per-document script policy. Omitted languages remain enabled for compatibility. */
+  pageScripting?: { javascript?: boolean; lua?: boolean };
 }
 
 export interface MediaFeatures {
@@ -448,6 +452,7 @@ export class RenderEngine {
   showScrollbars: boolean;
   viewport: { width: number; height: number };
   mediaFeatures: MediaFeatures;
+  pageScripting: { javascript: boolean; lua: boolean };
   private environmentVariables = new Map<string, string>();
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
@@ -466,6 +471,7 @@ export class RenderEngine {
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
   scriptRuntime: ScriptRuntime | null = null;
+  luaRuntime: LuaScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -532,6 +538,13 @@ export class RenderEngine {
     }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
+    this.pageScripting = {
+      javascript: opts.pageScripting?.javascript ?? true,
+      lua: opts.pageScripting?.lua ?? true,
+    };
+    if (opts.mediaFeatures?.scripting === undefined) {
+      this.mediaFeatures.scripting = this.pageScripting.javascript || this.pageScripting.lua ? 'enabled' : 'none';
+    }
     for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
@@ -725,6 +738,12 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    // A new document gets fresh page-language contexts and cannot retain old
+    // globals, DOM handles, event closures, or scheduled callbacks.
+    this.scriptRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime?.dispose();
+    this.luaRuntime = null;
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -821,34 +840,58 @@ export class RenderEngine {
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
     this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
-    }
     for (const script of scripts) {
       const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+      const language = classifyScriptType(type);
+      if (!language) continue;
+      if (language === 'javascript' && !this.pageScripting.javascript) continue;
+      if (language === 'lua' && !this.pageScripting.lua) continue;
       const src = script.getAttribute('src');
+      const run = async (code: string, filename: string) => {
+        if (language === 'lua') {
+          this.runLuaScript(code, filename);
+          return;
+        }
+        if (!this.scriptRuntime) {
+          this.scriptRuntime = await ScriptRuntime.create(this);
+          this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+          this.scriptRuntime.onError = (err, source) => this.reportError(err, source);
+        }
+        if (isModule) this.scriptRuntime.evalModule(code, filename);
+        else this.scriptRuntime.evalScript(code, filename);
+      };
+      const isModule = language === 'javascript' && type === 'module';
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
           const res = await fetch(resolved);
           const code = await res.text();
-          this.runScript(code, resolved, type === 'module');
+          await run(code, resolved);
         } catch (err: any) {
-          this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+          this.log(`[${language}] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
         }
       } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
+        await run(script.textContent ?? '', url);
       }
+    }
+
+    // Preserve the existing JS-enabled document runtime contract for host
+    // diagnostics and APIs even when the document has no JS script element.
+    // Lua-only documents can disable this context through pageScripting.
+    if (this.pageScripting.javascript && !this.scriptRuntime) {
+      this.scriptRuntime = await ScriptRuntime.create(this);
+      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+      this.scriptRuntime.onError = (err, source) => this.reportError(err, source);
     }
 
     // 6. DOMContentLoaded
     this.document.readyState = 'interactive';
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
     dispatchEvent(this.document, dclEvent);
-    this.scriptRuntime?.fireWindowEvent(dclEvent);
+    const jsRuntimeAtDOMContentLoaded = this.scriptRuntime as ScriptRuntime | null;
+    const luaRuntimeAtDOMContentLoaded = this.luaRuntime as LuaScriptRuntime | null;
+    jsRuntimeAtDOMContentLoaded?.fireWindowEvent(dclEvent);
+    luaRuntimeAtDOMContentLoaded?.dispatchWindowEvent(dclEvent);
 
     // 7. Imágenes (async; cada carga invalida el layout)
     this.resources.loadDocumentImages(this.document, url).then(() => {
@@ -857,6 +900,7 @@ export class RenderEngine {
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
       this.scriptRuntime?.fireWindowEvent(loadEvent);
+      this.luaRuntime?.dispatchWindowEvent(loadEvent);
       this.emit('resources-loaded', null);
     });
 
@@ -880,6 +924,12 @@ export class RenderEngine {
     } else {
       this.scriptRuntime.evalScript(code, filename);
     }
+  }
+
+  runLuaScript(code: string, filename: string): boolean {
+    if (!this.pageScripting.lua) return false;
+    if (!this.luaRuntime) this.luaRuntime = new LuaScriptRuntime(this);
+    return this.luaRuntime.execute(code, filename);
   }
 
   navigate(url: string) {
@@ -2510,6 +2560,7 @@ export class RenderEngine {
     const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
     dispatchEvent(node, ev);
     this.scriptRuntime?.fireWindowEvent(ev);
+    this.luaRuntime?.dispatchWindowEvent(ev);
   }
 
   // -----------------------------------------------------------------------
@@ -2602,6 +2653,7 @@ export class RenderEngine {
     const resizeEv = new EngineEvent('resize', { bubbles: true });
     if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
+    this.luaRuntime?.dispatchWindowEvent(resizeEv);
     this.scriptRuntime?.fireMediaQueryChanges();
   }
 
@@ -2742,6 +2794,11 @@ export class RenderEngine {
     this.smoothElementScrolls.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.luaRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime = null;
+    for (const id of [...this.timers.keys()]) this.clearTimer(id);
+    this.rafCallbacks.clear();
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Aurora Polyglot · Lua</title>
+    <style>
+      body { font: 16px sans-serif; margin: 2rem; color: #172033; }
+      main { max-width: 40rem; margin: auto; padding: 2rem; border: 1px solid #ccd4e0; border-radius: 1rem; }
+      button { padding: .7rem 1rem; cursor: pointer; }
+      #status.active { color: #075c3b; font-weight: 700; }
+    </style>
+    <script type="text/lua">
+      window:addEventListener("DOMContentLoaded", function()
+        document:getElementById("status"):setAttribute("data-ready", "yes")
+      end)
+    </script>
+    <script type="text/lua" src="lua-polyglot.lua" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Lua en Aurora</h1>
+      <p id="status">Cargando Lua…</p>
+      <button id="action" type="button">Activar</button>
+    </main>
+  </body>
+</html>

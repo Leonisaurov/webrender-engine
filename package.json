@@ -10,6 +10,8 @@
     "serve": "node scripts/serve.mjs --port 3000 --dir dist",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node tests/unit-tests.mjs",
+    "test:lua-runtime": "node tests/lua-runtime.mjs",
+    "test:lua-differential": "node tests/lua-differential.mjs",
     "test:interactions": "node tests/interactions.mjs",
     "test:visual": "node tests/visual-compare.mjs",
     "test:geometry": "node tests/geometry-matrix.mjs",

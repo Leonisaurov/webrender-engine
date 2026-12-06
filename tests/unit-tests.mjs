@@ -6,6 +6,10 @@ import { writeFileSync } from 'fs';
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const quickJsTeardownErrors = [];
+page.on('console', (event) => {
+  if (/JS_FreeRuntime|gc_obj_list/.test(event.text)) quickJsTeardownErrors.push(event.text);
+});
 await page.goto(`${BASE}/?vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 await page.waitForTimeout(600);
@@ -13,13 +17,18 @@ await page.waitForTimeout(600);
 const results = await page.evaluate(async () => {
   const E = window.__ENGINE__;
   const cases = [];
-  const test = async (name, fn) => {
+  const pending = [];
+  const test = (name, fn) => {
+    const run = (async () => {
     try {
       const r = await fn();
       cases.push({ name, ok: r === true || (r && r.ok === true), info: r && r.ok === false ? r.info : (typeof r === 'string' ? r : '') });
     } catch (err) {
       cases.push({ name, ok: false, info: String(err?.message ?? err).slice(0, 120) });
     }
+    })();
+    pending.push(run);
+    return run;
   };
   const approx = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 
@@ -1928,7 +1937,7 @@ const results = await page.evaluate(async () => {
     const clock = E.document.getElementById('serverClock');
     return clock && /\d{2}:\d{2}:\d{2}/.test(clock.textContent);
   });
-  test('js: manipulación DOM desde JS (timer + textContent + rAF)', async () => {
+  await test('js: manipulación DOM desde JS (timer + textContent + rAF)', async () => {
     // prueba determinista del mecanismo que usa la página: setTimeout →
     // textContent y requestAnimationFrame ejecutados por el motor
     E.scriptRuntime.evalScript(`
@@ -1947,13 +1956,13 @@ const results = await page.evaluate(async () => {
       const state = E.scriptRuntime.evalScript('window.__m1');
       if (state === 'done') break;
     }
-    // verificación no acumulativa: el reloj (setInterval) y los contadores
-    // (rAF encadenado) sobrescriben los valores — lo determinista es que
-    // ambas callbacks ejecutaron y el reloj sigue avanzando
+    // El callback de setTimeout escribe un marcador en el mismo nodo del reloj;
+    // el callback de rAF escribe un marcador independiente en el contador.
     const state = E.scriptRuntime.evalScript('window.__m1');
     const clock = E.document.getElementById('serverClock').textContent;
-    const ticked = /\d{2}:\d{2}:\d{2}/.test(clock);
-    return state === 'done' && ticked;
+    const raf = E.document.querySelector('[data-count]')?.textContent;
+    return state === 'done' && clock === 'TIMER_OK' && /^RAF_/.test(raf ?? '') ? true
+      : { ok: false, info: `estado=${String(state)} timeout=${clock} raf=${raf}` };
   });
 
   // ------------------------------------------------------------------
@@ -1978,8 +1987,69 @@ const results = await page.evaluate(async () => {
     return E.styleSheets.length >= 1 && E.styleSheets[0].rules.length > 100;
   });
 
+  // Esperar los casos asíncronos de la página original antes de reemplazar su
+  // documento y comprobar el camino HTML real de scripts Lua.
+  await Promise.all(pending);
+  await test('lua: scripts HTML comparten DOM y no inicializan QuickJS', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    await E.loadDocument(`<!doctype html>
+      <html><head>
+        <script type="text/lua">
+          local out = document:getElementById("out")
+          out.textContent = "lua ready"
+          document:getElementById("go"):addEventListener("click", function(event)
+            out.textContent = "lua click"
+            event:preventDefault()
+          end, { once = true })
+          window:addEventListener("DOMContentLoaded", function()
+            out:setAttribute("data-dcl", "yes")
+          end)
+        </script>
+        <script type="application/lua">
+          document:getElementById("out").classList:add("loaded")
+        </script>
+        <script>document.getElementById("out").textContent = "javascript ran"</script>
+      </head><body><p id="out">initial</p><button id="go">Run</button></body></html>`,
+      'https://aurora.test/lua-page');
+    const out = E.document.getElementById('out');
+    const button = E.document.getElementById('go');
+    const isolated = E.scriptRuntime === null && E.luaRuntime !== null;
+    const loaded = out?.textContent === 'lua ready'
+      && out.classList.contains('loaded')
+      && out.getAttribute('data-dcl') === 'yes';
+    E.events.synthesizeClick(button);
+    return isolated && loaded && out.textContent === 'lua click';
+  });
+  await test('lua: carga externa y corrutina esperada', async () => {
+    const url = new URL('/target/lua-polyglot.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    await E.loadDocument(await response.text(), url);
+    const status = E.document.getElementById('status');
+    const button = E.document.getElementById('action');
+    const inlineAndExternal = status?.getAttribute('data-ready') === 'yes'
+      && status?.textContent === 'Script Lua externo ejecutado';
+    E.events.synthesizeClick(button);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const passed = E.scriptRuntime === null
+      && E.luaRuntime !== null
+      && inlineAndExternal
+      && status.textContent === 'Clicks Lua: 1'
+      && status.classList.contains('active')
+      && status.getAttribute('data-task') === 'resumed';
+    return passed ? true : { ok: false, info: `js=${!!E.scriptRuntime} text=${status?.textContent} task=${status?.getAttribute('data-task')}` };
+  });
+
   return cases;
 });
+
+if (quickJsTeardownErrors.length) {
+  results.push({
+    name: 'js: libera el runtime al navegar',
+    ok: false,
+    info: quickJsTeardownErrors[0].slice(0, 160),
+  });
+}
 
 const passed = results.filter(r => r.ok).length;
 const report = { total: results.length, passed, failed: results.length - passed, cases: results, fecha: new Date().toISOString() };

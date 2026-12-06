@@ -784,10 +784,13 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         parseBorderImageCrossFade(part.trim()) !== null);
     }
     case 'mask-image':
+      if (/,[\t\n\f\r ]*$/.test(value)) return false;
       return splitTopLevel(value, ',').every(layer => {
         const image = layer.trim();
-        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
-          parseImageSet(image) !== null || parseBorderImageCrossFade(image) !== null;
+        return image.length > 0 && (
+          image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
+          parseImageSet(image) !== null || parseBorderImageCrossFade(image) !== null
+        );
       });
     case 'clip-path': {
       if (value === 'none') return true;
