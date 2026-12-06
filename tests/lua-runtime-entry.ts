@@ -399,9 +399,15 @@ errors.length = 0;
 
 let finishHeadroomFetch: ((response: Response) => void) | null = null;
 globalThis.fetch = (() => new Promise<Response>((resolve) => { finishHeadroomFetch = resolve; })) as typeof fetch;
+button.setAttribute('data-close-count', '0');
 assert.equal(await runtime.execute(`task.spawn(function()
   local keep = {}
   for i = 1, 44 do keep[i] = string.rep(string.char(64 + (i % 26)), 256 * 1024) end
+  local resource <close> = setmetatable({}, { __close = function()
+    local node = document:getElementById('go')
+    local count = tonumber(node:getAttribute('data-close-count')) or 0
+    node:setAttribute('data-close-count', tostring(count + 1))
+  end })
   task.await(fetch("/headroom"))
 end)`, 'fetch-memory-headroom.lua'), true);
 runNextTimer();
@@ -418,6 +424,7 @@ finishHeadroomFetch?.({
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
 assert.match(String(errors.at(-1)?.error), /insufficient room/i, 'fetch response must not overrun the Lua memory quota');
+assert.equal(button.getAttribute('data-close-count'), '1', 'a suspended task failure closes its Lua to-be-closed resources exactly once');
 errors.length = 0;
 
 let disposedSignal: AbortSignal | null = null;

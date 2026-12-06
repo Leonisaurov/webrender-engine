@@ -2063,9 +2063,18 @@ const results = await page.evaluate(async () => {
     E.events.synthesizeClick(play);
     await new Promise(resolve => setTimeout(resolve, 60));
     const coroutineBinding = /Niebla en el río · nota [1-2]\/8/.test(status.textContent);
-    return isolated && stringBinding && scoreBinding && coroutineBinding
+    const otherSameOriginUrl = new URL('/target/seis-tonos-lua/other.html', location.href).href;
+    await E.loadDocument('<!doctype html><p>same-origin navigation</p>', otherSameOriginUrl);
+    const reloadResponse = await fetch(url);
+    await E.loadDocument(await reloadResponse.text(), url);
+    const restoredPiece = E.document.getElementById('piece-niebla')?.classList.contains('selected') === true;
+    const restoredString = E.document.getElementById('string-4')?.classList.contains('selected') === true;
+    const restoredScore = E.document.querySelectorAll('.score-note').length === 8;
+    const isolatedAfterReload = E.scriptRuntime === null && E.luaRuntime !== null;
+    const restoredPreferences = restoredPiece && restoredString && restoredScore && isolatedAfterReload;
+    return isolated && stringBinding && scoreBinding && coroutineBinding && restoredPreferences
       ? true
-      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} score=${scoreBinding} task=${status?.textContent}` };
+      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} score=${scoreBinding} task=${status?.textContent} restored=${restoredPreferences}` };
   });
   await test('Nebula: variante de producto se ejecuta con Lua sin JavaScript de página', async () => {
     E.pageScripting = { javascript: false, lua: true };

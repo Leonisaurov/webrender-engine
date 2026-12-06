@@ -31,7 +31,13 @@ Las operaciones están declaradas en `AURORA_WEB_IDL` y sus implementaciones en 
 - Los argumentos Lua enlazados como `DOMString` usan `tostring`, incluidos los metamétodos `__tostring`; nil se rechaza salvo que la definición sea nullable.
 - `print` escribe al logger de Aurora.
 
-La superficie de red anterior no es la Fetch API completa: no expone headers de respuesta, buffers, streams, `Request`, `Response`, `AbortSignal`, ni intercambio de promises arbitrarias con JavaScript. Tampoco existen módulos Lua, puente general Lua/JS o transferencia de buffers. Para scripts clásicos Lua/JS se respetan `async` y `defer`; los scripts clásicos añadidos dinámicamente también se ejecutan, mientras que los módulos ES siguen pendientes.
+## Módulos Lua
+
+Las páginas pueden declarar fuentes con `<script type="text/lua-module" src="./lib.lua"></script>`. Estas declaraciones estáticas solo precargan: el chunk se ejecuta la primera vez que `require("./lib")` lo solicita. `require` solo busca fuentes declaradas y precargadas del mismo origen virtual; no hace solicitudes síncronas. Resuelve nombres relativos al módulo llamador, acepta la extensión `.lua` omitida y `init.lua`, y devuelve el mismo valor cacheado para alias que resuelven a la misma URL. Un módulo sin `return` produce `true`. Las dependencias circulares se rechazan con error; aún no hay exports parciales. `package`, `io`, `load`, `loadfile` y `dofile` siguen sin exponerse.
+
+Por documento se admiten hasta 64 declaraciones y 4 MiB de fuentes agregadas; cada fuente se limita a 1 MiB. Solo funcionan declaraciones estáticas procesadas al cargar el documento; las inserciones dinámicas no precargan módulos.
+
+La superficie de red anterior no es la Fetch API completa: no expone headers de respuesta, buffers, streams, `Request`, `Response`, `AbortSignal`, ni intercambio de promises arbitrarias con JavaScript. Tampoco hay un puente general Lua/JS ni transferencia de buffers. Para scripts clásicos Lua/JS se respetan `async` y `defer`; los scripts clásicos añadidos dinámicamente también se ejecutan, mientras que los módulos ES siguen pendientes.
 
 ## Storage transitorio
 

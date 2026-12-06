@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node tests/unit-tests.mjs",
     "test:html-script-scheduling": "node tests/html-script-scheduling.mjs",
+    "test:lua-modules": "node tests/lua-modules.mjs",
     "test:lua-bindings": "node tests/lua-bindings.mjs",
     "test:lua-native": "bash scripts/build-lua-native-harness.sh",
     "test:lua-security-stress": "node tests/lua-security-stress.mjs",

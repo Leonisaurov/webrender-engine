@@ -23,6 +23,8 @@ interface LuaWasmModule {
   HEAP32: Int32Array;
   _aurora_lua_memory_remaining(state: number): number;
   _aurora_lua_force_gc(state: number): number;
+  _aurora_lua_load_module_source(state: number, source: number, length: number, chunkName: number): number;
+  _aurora_lua_push_caller_source(state: number): number;
   UTF8ToString(pointer: number, maxBytes?: number): string;
   stringToUTF8(value: string, pointer: number, maxBytes: number): void;
   lengthBytesUTF8(value: string): number;
@@ -108,6 +110,7 @@ const FETCH_RESUME_MEMORY_MARGIN = 64 * 1024;
 const MAX_FETCH_JSON_NODES = 32_768;
 const MAX_FETCH_JSON_DEPTH = 64;
 const FETCH_JSON_VALUE_OVERHEAD_BYTES = 192;
+const MAX_LUA_MODULE_SOURCE_BYTES = 1 * 1024 * 1024;
 
 const OP_PRINT = -1001;
 const OP_TASK_SPAWN = -1002;
@@ -119,6 +122,8 @@ const OP_GLOBAL_RAF = -1007;
 const OP_GLOBAL_CANCEL_RAF = -1008;
 const OP_GLOBAL_FETCH = -1009;
 const OP_GLOBAL_JSON_DECODE = -1010;
+const OP_GLOBAL_RESOLVE_LUA_MODULE = -1011;
+const OP_GLOBAL_LOAD_LUA_MODULE = -1012;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -162,6 +167,38 @@ local json_null = setmetatable({}, { __tostring = function() return "json.null" 
 local json_decode = __aurora_json_decode
 __aurora_json_decode = nil
 json = { null = json_null }
+
+local resolve_lua_module = __aurora_resolve_lua_module
+local load_lua_module = __aurora_load_lua_module
+__aurora_resolve_lua_module = nil
+__aurora_load_lua_module = nil
+local loaded_lua_modules = {}
+local loading_lua_modules = {}
+local active_lua_module_source = nil
+require = function(name)
+  if type(name) ~= "string" then
+    error("bad argument #1 to 'require' (string expected)", 2)
+  end
+  local module_id = resolve_lua_module(name, active_lua_module_source)
+  local cached = loaded_lua_modules[module_id]
+  if cached ~= nil then return cached end
+  if loading_lua_modules[module_id] then
+    error("circular require is not supported for module '" .. module_id .. "'", 2)
+  end
+  loading_lua_modules[module_id] = true
+  local previous_lua_module_source = active_lua_module_source
+  active_lua_module_source = module_id
+  local result = table.pack(pcall(function()
+    return load_lua_module(module_id)()
+  end))
+  active_lua_module_source = previous_lua_module_source
+  loading_lua_modules[module_id] = nil
+  if not result[1] then error(result[2], 2) end
+  local value = result[2]
+  if value == nil then value = true end
+  loaded_lua_modules[module_id] = value
+  return value
+end
 
 task.wait = function(delay)
   local milliseconds = tonumber(delay) or 0
@@ -460,6 +497,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('cancelAnimationFrame', OP_GLOBAL_CANCEL_RAF);
     this.registerGlobal('fetch', OP_GLOBAL_FETCH);
     this.registerGlobal('__aurora_json_decode', OP_GLOBAL_JSON_DECODE);
+    this.registerGlobal('__aurora_resolve_lua_module', OP_GLOBAL_RESOLVE_LUA_MODULE);
+    this.registerGlobal('__aurora_load_lua_module', OP_GLOBAL_LOAD_LUA_MODULE);
 
     const module = this.module!;
     const state = this.state;
@@ -531,6 +570,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
         }
         if (operationId === OP_GLOBAL_FETCH) return this.dispatchFetch(state);
         if (operationId === OP_GLOBAL_JSON_DECODE) return this.dispatchJsonDecode(state);
+        if (operationId === OP_GLOBAL_RESOLVE_LUA_MODULE) return this.dispatchResolveLuaModule(state);
+        if (operationId === OP_GLOBAL_LOAD_LUA_MODULE) return this.dispatchLoadLuaModule(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -546,6 +587,99 @@ export class LuaScriptRuntime implements LuaBindingContext {
     } catch (error) {
       this.pushLuaError(state, error);
       return -1;
+    }
+  }
+
+  private dispatchResolveLuaModule(state: number): number {
+    const request = this.readLuaString(state, 1);
+    if (request === null || request.length === 0) {
+      throw new Error("bad argument #1 to 'require' (non-empty module name expected)");
+    }
+    const callerSource = this.readLuaString(state, 2) ?? this.readCallerLuaSource(state);
+    const documentUrl = String(this.engine.currentUrl ?? 'about:blank');
+    const baseUrl = callerSource && /^[a-z][a-z\d+.-]*:/i.test(callerSource)
+      ? callerSource
+      : documentUrl;
+    let requestedUrl: URL;
+    try {
+      requestedUrl = new URL(request, baseUrl);
+    } catch {
+      throw new Error(`invalid Lua module name: ${request}`);
+    }
+
+    const candidateUrls = new Set<string>([requestedUrl.href]);
+    if (!/\.lua$/i.test(requestedUrl.pathname)) {
+      const withExtension = new URL(requestedUrl.href);
+      withExtension.pathname += '.lua';
+      candidateUrls.add(withExtension.href);
+      const initModule = new URL(requestedUrl.href);
+      if (!initModule.pathname.endsWith('/')) initModule.pathname += '/';
+      initModule.pathname += 'init.lua';
+      candidateUrls.add(initModule.href);
+    }
+
+    for (const candidate of candidateUrls) {
+      const resolved = new URL(resolveVirtualFetchUrl(documentUrl, candidate));
+      if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+        throw new Error('Lua modules require same-origin HTTP(S) source files');
+      }
+      resolved.hash = '';
+      const moduleId = resolved.href;
+      if (typeof this.engine.getPreloadedLuaModule === 'function'
+        && this.engine.getPreloadedLuaModule(moduleId) !== null) {
+        this.pushLuaString(state, moduleId);
+        return 1;
+      }
+    }
+
+    throw new Error(`Lua module '${request}' is not declared and preloaded for this document`);
+  }
+
+  private dispatchLoadLuaModule(state: number): number {
+    const moduleId = this.readLuaString(state, 1);
+    if (moduleId === null) throw new Error("bad argument #1 to 'require' (module id expected)");
+    const source = typeof this.engine.getPreloadedLuaModule === 'function'
+      ? this.engine.getPreloadedLuaModule(moduleId)
+      : null;
+    if (typeof source !== 'string') {
+      throw new Error(`Lua module '${moduleId}' is not declared and preloaded for this document`);
+    }
+    const bytes = new TextEncoder().encode(source);
+    if (bytes.byteLength > MAX_LUA_MODULE_SOURCE_BYTES) {
+      throw new Error(`Lua module source exceeds the ${MAX_LUA_MODULE_SOURCE_BYTES}-byte limit: ${moduleId}`);
+    }
+
+    const module = this.module!;
+    const top = module._lua_gettop(state);
+    const sourcePointer = module._malloc(bytes.length || 1);
+    if (!sourcePointer) throw new Error('Lua module source allocation failed');
+    try {
+      if (bytes.length) module.HEAPU8.set(bytes, sourcePointer);
+      let status = LUA_OK;
+      this.withCString(`@${moduleId}`, (chunkName) => {
+        status = module._aurora_lua_load_module_source(state, sourcePointer, bytes.length, chunkName);
+      });
+      if (status !== LUA_OK) {
+        const message = this.readLuaString(state, -1) ?? `Lua returned error status ${status}`;
+        module._lua_settop(state, top);
+        throw new Error(`could not compile Lua module ${moduleId}: ${message}`);
+      }
+      return 1;
+    } finally {
+      module._free(sourcePointer);
+    }
+  }
+
+  private readCallerLuaSource(state: number): string | null {
+    const module = this.module!;
+    const top = module._lua_gettop(state);
+    try {
+      if (!module._aurora_lua_push_caller_source(state)) return null;
+      const source = this.readLuaString(state, -1);
+      if (source === null) return null;
+      return source.startsWith('@') ? source.slice(1) : source;
+    } finally {
+      module._lua_settop(state, top);
     }
   }
 
@@ -1107,7 +1241,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private failTask(task: LuaTaskRecord, error: unknown): void {
     this.engine.reportError?.(error, 'lua:task');
-    this.finishTask(task);
+    // A host failure can terminate a coroutine while it is still suspended,
+    // before lua_resume has a chance to unwind its stack. Close it explicitly
+    // so pending Lua 5.4 to-be-closed values run their __close handlers.
+    this.closeTask(task);
   }
 
   private closeTask(task: LuaTaskRecord): void {

@@ -5,6 +5,7 @@
 #include <lualib.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define AURORA_MEMORY_LIMIT (12u * 1024u * 1024u)
 #define AURORA_INSTRUCTION_LIMIT 250000u
@@ -253,6 +254,36 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
   int status = luaL_loadbufferx(L, source, source_length, chunk_name, "t");
   if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
   return status;
+}
+
+/* Compile a preloaded module as text on the active Lua stack. This helper does
+   not execute code or read from a filesystem; the host must provide an
+   explicitly registered source buffer. */
+EMSCRIPTEN_KEEPALIVE int aurora_lua_load_module_source(
+    int state, const char *source, size_t source_length,
+    const char *chunk_name) {
+  lua_State *L = (lua_State *)(uintptr_t)state;
+  if (L == NULL || source == NULL || chunk_name == NULL) return LUA_ERRRUN;
+  return luaL_loadbufferx(L, source, source_length, chunk_name, "t");
+}
+
+/* Return only the nearest non-Aurora Lua chunk name to the active host call.
+   The page never receives the debug library or other stack inspection data. */
+EMSCRIPTEN_KEEPALIVE int aurora_lua_push_caller_source(int state) {
+  lua_State *L = (lua_State *)(uintptr_t)state;
+  if (L == NULL) return 0;
+  lua_Debug frame;
+  for (int level = 1; lua_getstack(L, level, &frame); level++) {
+    if (!lua_getinfo(L, "S", &frame) || frame.source == NULL) continue;
+    const char *source = frame.source;
+    if (source[0] == '@') source++;
+    if (strncmp(source, "<aurora-", 8) == 0 || source[0] == '=' ||
+        strcmp(source, "[C]") == 0) continue;
+    lua_pushstring(L, frame.source);
+    return 1;
+  }
+  lua_pushnil(L);
+  return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE int aurora_lua_pcall(int state, int argument_count,

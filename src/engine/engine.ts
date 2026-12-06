@@ -35,6 +35,14 @@ import {
 const MAX_PAGE_SCRIPT_BYTES = 1024 * 1024;
 const MAX_CONCURRENT_EXTERNAL_SCRIPTS = 8;
 const MAX_QUEUED_EXTERNAL_SCRIPTS = 64;
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+
+function canonicalLuaModuleUrl(value: string): string {
+  const url = new URL(value);
+  url.hash = '';
+  return url.href;
+}
 
 function browserPageUrl(): string {
   try { return new URL(window.location.href).href; }
@@ -615,8 +623,14 @@ export class RenderEngine {
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
   readonly storageManager = new EngineStorage();
+  private readonly preloadedLuaModuleSources = new Map<string, string>();
+  private preloadedLuaModuleBytes = 0;
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
+  getPreloadedLuaModule(url: string): string | null {
+    try { return this.preloadedLuaModuleSources.get(canonicalLuaModuleUrl(url)) ?? null; }
+    catch { return null; }
+  }
   /** Compatibility alias for callers that previously accessed shared storage. */
   get storageArea(): StorageArea { return this.localStorageArea; }
   scriptRuntime: ScriptRuntime | null = null;
@@ -922,6 +936,8 @@ export class RenderEngine {
 
   private async loadDocumentForGeneration(html: string, url: string, loadGeneration: number): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
+    this.preloadedLuaModuleSources.clear();
+    this.preloadedLuaModuleBytes = 0;
     this.storageManager.beginDocument(url, this.currentUrl);
     this.clearDynamicScriptObserver();
     // A new document gets fresh page-language contexts and cannot retain old
@@ -1112,6 +1128,51 @@ export class RenderEngine {
         }
         return null;
       });
+
+    // Explicit declarations authorize a bounded set of same-origin Lua source
+    // modules. Their chunks stay dormant until require() is called.
+    if (this.pageScripting.lua) {
+      const moduleDeclarations = [...scripts].filter((script) =>
+        (script.getAttribute('type') ?? '').trim().toLowerCase() === 'text/lua-module');
+      if (moduleDeclarations.length > MAX_PRELOADED_LUA_MODULES) {
+        this.log(`se permiten hasta ${MAX_PRELOADED_LUA_MODULES} módulos Lua precargados por documento`, 'error', 'engine');
+      }
+      const seenModuleUrls = new Set<string>();
+      for (const script of moduleDeclarations.slice(0, MAX_PRELOADED_LUA_MODULES)) {
+        if (!isCurrentDocument()) return;
+        const src = script.getAttribute('src');
+        if (!src) {
+          this.log('[lua] una declaración text/lua-module requiere src', 'error', 'engine');
+          continue;
+        }
+        const resolved = this.resources.resolveUrl(src, url);
+        let requestedModuleUrl: string;
+        try { requestedModuleUrl = canonicalLuaModuleUrl(resolved); }
+        catch {
+          this.log(`[lua] URL inválida para módulo ${src}`, 'error', 'engine');
+          continue;
+        }
+        if (seenModuleUrls.has(requestedModuleUrl)) continue;
+        seenModuleUrls.add(requestedModuleUrl);
+        const loaded = await loadExternalScriptSource(requestedModuleUrl, src);
+        if (!loaded || !isCurrentDocument()) continue;
+        const sourceBytes = new TextEncoder().encode(loaded.code).byteLength;
+        let moduleUrl: string;
+        try { moduleUrl = canonicalLuaModuleUrl(loaded.filename); }
+        catch {
+          this.log(`[lua] URL final inválida para módulo ${src}`, 'error', 'engine');
+          continue;
+        }
+        if (this.preloadedLuaModuleSources.has(moduleUrl)) continue;
+        if (this.preloadedLuaModuleSources.size >= MAX_PRELOADED_LUA_MODULES
+          || this.preloadedLuaModuleBytes + sourceBytes > MAX_PRELOADED_LUA_MODULE_BYTES) {
+          this.log(`[lua] se excedió el presupuesto de fuentes de módulos precargados: ${src}`, 'error', 'engine');
+          continue;
+        }
+        this.preloadedLuaModuleSources.set(moduleUrl, loaded.code);
+        this.preloadedLuaModuleBytes += sourceBytes;
+      }
+    }
     type DynamicScriptSource = {
       script: Element;
       language: 'javascript' | 'lua';

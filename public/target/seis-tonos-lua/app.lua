@@ -38,25 +38,60 @@ local status = document:getElementById("status")
 local description = document:getElementById("piece-description")
 local score = document:getElementById("score")
 local playButton = document:getElementById("play")
+local storage = window.localStorage
 local stringButtons = {}
 local stepButtons = {}
 local selected = 1
+local selectedString = 1
 local playing = false
+
+local function restorePreferences()
+  local pieceOk, savedPiece = pcall(function()
+    return storage:getItem("seis-tonos:selected-piece")
+  end)
+  if pieceOk and savedPiece ~= nil then
+    for index, piece in ipairs(pieces) do
+      if piece.id == savedPiece then selected = index end
+    end
+  end
+
+  local stringOk, savedString = pcall(function()
+    return storage:getItem("seis-tonos:selected-string")
+  end)
+  local stringIndex = stringOk and tonumber(savedString) or nil
+  if stringIndex and stringIndex >= 1 and stringIndex <= #strings and stringIndex == math.floor(stringIndex) then
+    selectedString = stringIndex
+  end
+end
+
+local function savePreferences()
+  pcall(function()
+    storage:setItem("seis-tonos:selected-piece", pieces[selected].id)
+    storage:setItem("seis-tonos:selected-string", tostring(selectedString))
+  end)
+end
+
+restorePreferences()
 
 for stringIndex = 1, #strings do
   local index = stringIndex
   stringButtons[index] = document:getElementById("string-" .. index)
   stringButtons[index]:addEventListener("click", function()
     if playing then return end
+    selectedString = index
     for buttonIndex = 1, #strings do
       stringButtons[buttonIndex].classList:toggle("selected", buttonIndex == index)
     end
+    savePreferences()
     status.textContent = strings[index].hanzi .. " · cuerda " .. index .. " · " .. strings[index].name
   end)
 end
 
 local function renderPiece()
   local piece = pieces[selected]
+  for i = 1, #strings do
+    stringButtons[i].classList:toggle("selected", i == selectedString)
+  end
   for i = 1, #pieces do
     document:getElementById("piece-" .. pieces[i].id).classList:toggle("selected", i == selected)
   end
@@ -81,6 +116,7 @@ for pieceIndex = 1, #pieces do
     if playing then return end
     selected = index
     renderPiece()
+    savePreferences()
     status.textContent = "Pieza seleccionada: " .. pieces[index].name
   end)
 end
@@ -102,6 +138,9 @@ local function playScore()
       task.wait(180)
     end
     for i = 1, #stepButtons do stepButtons[i].classList:remove("current") end
+    for i = 1, #stringButtons do
+      stringButtons[i].classList:toggle("selected", i == selectedString)
+    end
     playing = false
     playButton.disabled = false
     status.textContent = "Partitura terminada: " .. piece.name
