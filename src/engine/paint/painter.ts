@@ -12,7 +12,7 @@ import { Box, InlineFragment } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
-import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
+import { applyCanvasFontProperties, applyTextTransform, createWebTextBackend, measureText, fontMetrics, tabularDigitAdvance, FontStyle, TextBackend } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { hasPreserved3DContext } from '../css/preserve-3d';
@@ -174,6 +174,7 @@ interface TextPaintInfo {
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private imageResolver: (url: string) => HTMLImageElement | null;
+  private textBackend: TextBackend;
   private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
@@ -231,6 +232,7 @@ export class PaintEngine {
   constructor(
     ctx: CanvasRenderingContext2D,
     imageResolver: (url: string) => HTMLImageElement | null,
+    textBackend: TextBackend = createWebTextBackend(),
     resolveExternalSvgFilterDocument?: (url: string, baseUrl: string) => Element | null,
     requestExternalSvgFilterDocument?: (url: string, baseUrl: string) => void,
   ) {
@@ -238,6 +240,7 @@ export class PaintEngine {
     this.imageResolver = imageResolver;
     this.resolveExternalSvgFilterDocument = resolveExternalSvgFilterDocument ?? null;
     this.requestExternalSvgFilterDocument = requestExternalSvgFilterDocument ?? null;
+    this.textBackend = textBackend;
   }
 
   private ensureFilterMirrorDefs(): SVGDefsElement | null {
@@ -467,7 +470,7 @@ export class PaintEngine {
         // etiqueta
         const label = `${box.element.tagName.toLowerCase()}${box.element.id ? '#' + box.element.id : ''} ${Math.round(box.width)}×${Math.round(box.height)}`;
         ctx.font = '11px monospace';
-        const tw = ctx.measureText(label).width;
+        const tw = measureText(label, { family: 'monospace', size: 11, weight: 400, style: 'normal', letterSpacing: null }, this.textBackend);
         ctx.fillStyle = 'rgba(150, 80, 255, 0.9)';
         ctx.fillRect(box.x, box.y - 14, tw + 8, 14);
         ctx.fillStyle = '#fff';
@@ -590,7 +593,7 @@ export class PaintEngine {
       maskCtx.translate(-(box.x + origin.x), -(box.y + origin.y));
     }
     maskCtx.translate(box.x, box.y);
-    if (!renderSvgClipPathElement(clipPath, maskCtx, box.width, box.height)) return false;
+    if (!renderSvgClipPathElement(clipPath, maskCtx, box.width, box.height, this.textBackend)) return false;
 
     layerCtx.save();
     layerCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1231,7 +1234,7 @@ export class PaintEngine {
                   const svgMask = image.type === 'url' && this.isSvgFragmentReference(image.url)
                     ? this.svgMaskReference(box.element, image.url) : null;
                   if (svgMask) {
-                    renderSvgMaskElement(svgMask, sourceCtx, w, h);
+                    renderSvgMaskElement(svgMask, sourceCtx, w, h, this.textBackend);
                     const mode = listValue(maskModes, i);
                     const maskType = (svgMask._computedStyle?.get('mask-type') ??
                       svgMask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
@@ -3258,8 +3261,8 @@ export class PaintEngine {
     };
     const start = first < 0 ? 0 : first;
     const end = last < first ? start : last + 1;
-    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle);
-    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle) : 0;
+    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle, this.textBackend);
+    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle, this.textBackend) : 0;
     const leadingWidth = leadingSelected ? Math.max(0, frag.leadingSpaceWidth ?? 0) : 0;
     const x = leadingWidth > 0 ? frag.x - leadingWidth : textX;
     const width = leadingWidth + textWidth;
@@ -3412,7 +3415,7 @@ export class PaintEngine {
       style: source.style.fontStyle,
       letterSpacing: source.letterSpacing,
       fontVariantNumeric: source.style.get('font-variant-numeric'),
-    });
+    }, this.textBackend);
     const fragmentsByLine = new Map<number, InlineFragment[]>();
     for (const fragment of box.fragments) {
       const fragments = fragmentsByLine.get(fragment.lineIndex);
@@ -3486,7 +3489,18 @@ export class PaintEngine {
         // caret
         if (hasFocus) {
           const before = value.slice(0, (el as any)._caret ?? value.length);
-          const cw = ctx.measureText(before).width;
+          const cw = measureText(before, {
+            family: textStyle.fontFamilyList.join(', '),
+            size: textStyle.fontSizePx,
+            weight: textStyle.fontWeight,
+            style: textStyle.fontStyle,
+            letterSpacing: textStyle.letterSpacingPx,
+            fontStretch: textStyle.get('font-stretch'),
+            fontKerning: textStyle.get('font-kerning'),
+            fontVariantCaps: textStyle.get('font-variant-caps'),
+            textRendering: textStyle.get('text-rendering'),
+            fontVariantNumeric: textStyle.get('font-variant-numeric'),
+          }, this.textBackend);
           const blink = (Date.now() / 500) % 2 < 1;
           if (blink) {
             ctx.fillStyle = colorToCss(cs.color);
@@ -3701,7 +3715,7 @@ export class PaintEngine {
       applyTextFontProperties(ctx, cs);
       if (info.letterSpacing !== null && 'letterSpacing' in ctx) (ctx as any).letterSpacing = `${info.letterSpacing}px`;
       ctx.fillStyle = selectionStyle ? colorToCss(selectionStyle.color) : '#ffffff';
-      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle), frag.y);
+      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle, this.textBackend), frag.y);
       ctx.restore();
     }
     if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
@@ -3721,7 +3735,7 @@ export class PaintEngine {
         weight: source.fontWeight,
         style: source.fontStyle,
         letterSpacing: source.letterSpacingPx,
-      });
+      }, this.textBackend);
       const colorValue = source.get('text-decoration-color');
       const color = colorValue === 'currentColor' ? source.color : parseColor(colorValue) ?? source.color;
       const thicknessValue = source.get('text-decoration-thickness');
@@ -3786,13 +3800,13 @@ export class PaintEngine {
   /** Canvas no expone font-variant-numeric; emula tnum igualando los avances de dígitos. */
   private fillTextWithTabularDigits(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, style: FontStyle) {
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
-    const digitWidth = tabularDigitAdvance(style);
+    const digitWidth = tabularDigitAdvance(style, this.textBackend);
     const letterSpacing = style.letterSpacing ?? 0;
     let cursor = x;
     const chars = Array.from(text);
     for (let index = 0; index < chars.length; index++) {
       const char = chars[index];
-      const naturalWidth = ctx.measureText(char).width;
+      const naturalWidth = measureText(char, { ...style, letterSpacing: null, fontVariantNumeric: 'normal' }, this.textBackend);
       const isDigit = /^[0-9]$/.test(char);
       const advance = isDigit ? digitWidth : naturalWidth;
       ctx.fillText(char, cursor + (isDigit ? (advance - naturalWidth) / 2 : 0), y);
@@ -3815,7 +3829,7 @@ export class PaintEngine {
       roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
       ctx.clip();
     }
-    renderSvgElement(el, ctx, box.contentX, box.contentY, box.contentW, box.contentH);
+    renderSvgElement(el, ctx, box.contentX, box.contentY, box.contentW, box.contentH, undefined, undefined, undefined, this.textBackend);
     ctx.restore();
   }
 
@@ -3851,7 +3865,7 @@ export class PaintEngine {
     if (nativeImage) c.drawImage(nativeImage, 0, 0, w, h);
     else {
       // viewBox del SVG → caja destino (mismo criterio que renderSvgElement)
-      renderSvgElement(svgDoc, c, 0, 0, w, h);
+      renderSvgElement(svgDoc, c, 0, 0, w, h, undefined, undefined, undefined, this.textBackend);
     }
     this.svgRasterCache.set(key, { canvas, w: pw, h: ph });
     if (this.svgRasterCache.size > 24) {
@@ -3918,7 +3932,7 @@ export class PaintEngine {
       if (raster) {
         ctx.drawImage(raster, target.x, target.y, target.width, target.height);
       } else {
-        renderSvgElement(svgDoc, ctx, target.x, target.y, target.width, target.height);
+        renderSvgElement(svgDoc, ctx, target.x, target.y, target.width, target.height, undefined, undefined, undefined, this.textBackend);
       }
       ctx.restore();
       return;

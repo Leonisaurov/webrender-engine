@@ -231,8 +231,10 @@ export async function launch(options = {}) {
   const cleanupProfile = () => rmSync(profile, {
     recursive: true,
     force: true,
-    maxRetries: 8,
-    retryDelay: 100,
+    // Chromium subprocesses can still flush the profile briefly after its
+    // browser process exits. Give the OS a longer retry window on CI runners.
+    maxRetries: 50,
+    retryDelay: 200,
   });
   const emergencyCleanup = () => {
     try {

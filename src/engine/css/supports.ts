@@ -635,6 +635,37 @@ function acceptsCounterList(value: string, allowReversed = false): boolean {
   return true;
 }
 
+function splitValidCommaList(source: string): string[] | null {
+  const items: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') {
+      if (--depth < 0) return null;
+    } else if (ch === ',' && depth === 0) {
+      const item = source.slice(start, i).trim();
+      if (!item) return null;
+      items.push(item);
+      start = i + 1;
+    }
+  }
+
+  const last = source.slice(start).trim();
+  if (quote || depth !== 0 || !last) return null;
+  items.push(last);
+  return items;
+}
+
 function engineAcceptsValue(property: string, rawValue: string): boolean {
   const value = rawValue.trim().toLowerCase();
   if (!value || !balancedValue(value)) return false;
@@ -926,7 +957,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
         parseBorderImageCrossFade(part.trim()) !== null);
     }
     case 'mask-image': {
-      const layers = splitNonEmptyCommaList(value);
+      const layers = splitValidCommaList(value);
       return !!layers && layers.every(layer => {
         const image = layer.trim();
         return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||

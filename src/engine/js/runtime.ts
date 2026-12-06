@@ -1,4 +1,5 @@
 import { supportsCondition, supportsDeclaration } from '../css/supports';
+import { networkResponseOk, networkResponseText } from '../network';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 import {
@@ -88,13 +89,13 @@ export class ScriptRuntime {
     vm.setMemoryLimit?.(256 * 1024 * 1024);
     vm.setMaxStackSize?.(1024 * 1024);
     vm.setInterruptHandler(() => {
-      return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
+      return rt.engine.now() - rt.taskStartTime > rt.taskBudgetMs;
     });
     rt.ctx = vm.newContext();
     console.log('[aurora-js] contexto creado');
     // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
     // el reloj sigue en cero, una página lenta interrumpe el primer eval.
-    rt.taskStartTime = performance.now();
+    rt.taskStartTime = rt.engine.now();
     try {
       rt.installGlobals();
       console.log('[aurora-js] globals instalados');
@@ -145,7 +146,7 @@ export class ScriptRuntime {
   // -----------------------------------------------------------------------
   evalScript(code: string, filename = 'script.js'): any {
     if (!this.ctx) return undefined;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     try {
       const result = this.ctx.evalCode(code, filename);
       const unwrapped = this.ctx.unwrapResult(result);
@@ -167,18 +168,18 @@ export class ScriptRuntime {
   pumpJobs() {
     if (!this.vm) return;
     let guard = 0;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     while (guard++ < 10000) {
       const result = this.vm.executePendingJobs();
       if (typeof result !== 'number' || result <= 0) break;
-      if (performance.now() - this.taskStartTime > this.taskBudgetMs) break;
+      if (this.engine.now() - this.taskStartTime > this.taskBudgetMs) break;
     }
   }
 
   /** Llama a una función QuickJS (por handle) con argumentos host. */
   callFunction(fnHandle: QuickJSHandle, thisHandle: QuickJSHandle | null, args: QuickJSHandle[]): any {
     if (!this.ctx) return undefined;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     try {
       const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
       const unwrapped = this.ctx.unwrapResult(result);
@@ -1095,7 +1096,7 @@ export class ScriptRuntime {
             for (const fragment of current.fragments ?? []) {
               if (fragment.element === node) {
                 const style = fragment.style;
-                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style)) : null;
+                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style), this.engine.textBackend) : null;
                 matches.push({
                   owner: current,
                   line: current.lineInfos?.[fragment.lineIndex],
@@ -1601,7 +1602,7 @@ export class ScriptRuntime {
   private installGlobals() {
     const ctx = this.ctx!;
     const global = ctx.global;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
@@ -1619,7 +1620,7 @@ export class ScriptRuntime {
 
     // Guest-side Proxy traps keep DOMStringMap and DOMTokenList properties
     // live while delegating reads and writes to the engine's node wrappers.
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     const factories = ctx.evalCode(`({
       dataset(el) {
         const toAttr = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
@@ -2216,7 +2217,7 @@ export class ScriptRuntime {
     step('performance', () => {
     // performance
     const perf = ctx.newObject();
-    ctx.setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(performance.now())));
+    ctx.setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(this.engine.now())));
     setProp(global, 'performance', perf);
 
     });
@@ -2588,9 +2589,14 @@ export class ScriptRuntime {
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
-      const requestInit: RequestInit = {
+      const rawHeaders = Array.isArray(init.headers) ? init.headers : [];
+      const requestHeaders = Object.fromEntries(rawHeaders.map((entry: unknown) => {
+        const pair = Array.isArray(entry) ? entry : [];
+        return [String(pair[0] ?? ''), String(pair[1] ?? '')];
+      }).filter(([name]: [string, string]) => !!name));
+      const requestInit = {
         method: String(init.method || 'GET').toUpperCase(),
-        headers: Array.isArray(init.headers) ? init.headers : undefined,
+        headers: requestHeaders,
         body: init.body == null ? undefined : String(init.body),
         mode: 'cors',
         // El origen del canvas no es el origen de la página emulada; no filtrar
@@ -2599,13 +2605,18 @@ export class ScriptRuntime {
         redirect: init.redirect === 'manual' ? 'manual' : 'follow',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
       };
-      fetch(url, requestInit).then(async response => {
-        const body = await response.text();
+      this.engine.networkBackend.request({
+        url,
+        destination: 'fetch',
+        initiatorUrl: this.engine.currentUrl || undefined,
+        ...requestInit,
+      }).then(response => {
+        const body = networkResponseText(response);
         if (body.length > 16 * 1024 * 1024) throw new Error('La respuesta supera el límite de texto de 16 MiB');
         return JSON.stringify({
           body, status: response.status, statusText: response.statusText,
-          ok: response.ok, url: response.url || url, redirected: response.redirected,
-          type: response.type, headers: Array.from(response.headers.entries()),
+          ok: networkResponseOk(response), url: response.url || url, redirected: response.redirected,
+          type: response.type, headers: Object.entries(response.headers),
         });
       }).then(serialized => {
         deferred.resolve(ctx.newString(serialized));
