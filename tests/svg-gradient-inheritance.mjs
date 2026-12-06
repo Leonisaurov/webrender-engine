@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 440, height = 1220, dpr = Number(process.env.DPR) || 1;
+const width = 440, height = 1340, dpr = Number(process.env.DPR) || 1;
 const cases = [
   {
     id: 'inherited-linear', x: 10, y: 10,
@@ -117,17 +117,25 @@ const cases = [
       { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '65%', fx: '30%', fy: '40%', fr: '10%' }, stops: [['0', '#f72585'], ['1', '#4361ee']] },
     ], fill: 'url(#gradient)', rectStyle: 'transform-box:fill-box;transform:perspective(180px) rotateY(38deg);transform-origin:center',
   },
+  {
+    id: 'projected-radial-multi-stop-preserve3d', x: 10, y: 1210,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '50%' }, stops: [['0', '#f72585'], ['.4', '#00b4d8'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)',
+    groupStyle: 'perspective:180px;perspective-origin:50% 50%;transform-style:preserve-3d',
+    rectStyle: 'transform-box:fill-box;transform-style:preserve-3d;transform:rotateY(38deg);transform-origin:center',
+  },
 ];
 
 const qualified = (test, name, value) => name === 'id' ? `${test.id}-${value}`
   : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value;
 const qualifiedFill = test => test.fill.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${test.id}-${id})`);
 const svgShapes = test => test.shapes ?? [{ x: 0, y: 0, width: 100, height: test.rectHeight ?? 100 }];
-const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs>${svgShapes(test).map(shape => {
+const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs>${test.groupStyle ? `<g style="${test.groupStyle}">` : ''}${svgShapes(test).map(shape => {
   const tag = shape.tag ?? 'rect';
   const attrs = shape.attrs ?? (tag === 'path' ? { d: shape.d } : { x: shape.x, y: shape.y, width: shape.width, height: shape.height });
   return `<${tag} ${Object.entries({ ...attrs, fill: qualifiedFill(test), ...(test.stroke ? { stroke: qualifiedFill({ ...test, fill: test.stroke }), 'stroke-width': test.strokeWidth ?? 1 } : {}), ...(test.rectStyle ? { style: test.rectStyle } : {}) }).map(([name, value]) => `${name}="${value}"`).join(' ')}/>`;
-}).join('')}</svg>`;
+}).join('')}${test.groupStyle ? '</g>' : ''}</svg>`;
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
@@ -160,7 +168,9 @@ try {
         defs.appendChild(node);
       }
       svg.appendChild(defs);
-      for (const shape of svgShapes(test)) svg.appendChild(create(shape.tag ?? 'rect', {
+      const graphics = test.groupStyle ? create('g') : svg;
+      if (test.groupStyle) { graphics.setAttribute('style', test.groupStyle); svg.appendChild(graphics); }
+      for (const shape of svgShapes(test)) graphics.appendChild(create(shape.tag ?? 'rect', {
         ...(shape.attrs ?? (shape.tag === 'path' ? { d: shape.d } : { x: shape.x, y: shape.y, width: shape.width, height: shape.height })),
         fill: qualifiedFill(test),
         ...(test.stroke ? { stroke: qualifiedFill({ ...test, fill: test.stroke }), 'stroke-width': test.strokeWidth ?? 1 } : {}),
@@ -235,16 +245,17 @@ try {
       interiorColorDiffPercent: interiorPixels ? +(100 * interiorDiff / interiorPixels).toFixed(3) : 0,
       geometryMismatchPercent: +(100 * geometryMismatchPixels / (regionWidth * regionHeight)).toFixed(3) };
   });
-  const projectedIds = ['projected-linear', 'projected-radial', 'projected-radial-multi-stop', 'projected-radial-focal'];
+  const projectedIds = ['projected-linear', 'projected-radial', 'projected-radial-multi-stop', 'projected-radial-focal', 'projected-radial-multi-stop-preserve3d'];
   const pass = caseDiffs.filter(test => !projectedIds.includes(test.id)).every(test => test.diffPercent < 0.75) &&
     caseDiffs.find(test => test.id === 'projected-linear')?.overlapColorDiffPercent < 0.75 &&
     caseDiffs.find(test => test.id === 'projected-radial')?.overlapColorDiffPercent < 1.25 &&
-    caseDiffs.find(test => test.id === 'projected-radial-focal')?.overlapColorDiffPercent < 1.25;
+    caseDiffs.find(test => test.id === 'projected-radial-focal')?.overlapColorDiffPercent < 1.25 &&
+    caseDiffs.find(test => test.id === 'projected-radial-multi-stop-preserve3d')?.overlapColorDiffPercent < 1.25;
   const projectedGeometryDifference = Math.max(...projectedIds.map(id => caseDiffs.find(test => test.id === id)?.geometryMismatchPercent ?? 0));
-  console.log(`${pass ? 'PASS' : 'FAIL'} SVG projected linear and two-stop/focal radial fields match Chromium at DPR ${dpr} (whole-page diff ${diffPercent}%, projected geometry mismatch ${projectedGeometryDifference}%)`);
+  console.log(`${pass ? 'PASS' : 'FAIL'} SVG projected linear/radial fields, including multi-stop preserve-3d, match Chromium at DPR ${dpr} (whole-page diff ${diffPercent}%, projected geometry mismatch ${projectedGeometryDifference}%)`);
   console.log(JSON.stringify(caseDiffs));
   const multiStop = caseDiffs.find(test => test.id === 'projected-radial-multi-stop');
-  console.log(`KNOWN GAP projected multi-stop radial interior color diff: ${multiStop?.interiorColorDiffPercent ?? 'n/a'}%`);
+  console.log(`KNOWN GAP standalone 3D multi-stop radial interior color diff: ${multiStop?.interiorColorDiffPercent ?? 'n/a'}%`);
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
