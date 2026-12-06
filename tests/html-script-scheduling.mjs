@@ -543,6 +543,25 @@ try {
       const cspDefaultStylesBlocked = engine.styleSheets.length === 0
         && cspResourceRequests.length === resourceRequestsBeforeDefaultBlock;
 
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'; style-src-attr 'none'">
+        <style>#csp-style-attr-marker { display: block; }</style>
+        <div id="csp-style-attr-marker" style="display: none"></div>`,
+      'https://aurora.test/csp-style-attr-blocked-page');
+      const cspStyleAttrDirectiveWins = engine.getComputedStyleInfo(
+        engine.document.getElementById('csp-style-attr-marker'),
+      )?.computed.some(([property, value]) => property === 'display' && value === 'block');
+
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="style-src 'none'; style-src-attr 'unsafe-inline'">
+        <style>#csp-style-attr-marker { display: block; }</style>
+        <div id="csp-style-attr-marker" style="display: none"></div>`,
+      'https://aurora.test/csp-style-attr-allowed-page');
+      const cspStyleAttrUnsafeInlineAllowed = engine.getComputedStyleInfo(
+        engine.document.getElementById('csp-style-attr-marker'),
+      )?.computed.some(([property, value]) => property === 'display' && value === 'none');
+      const cspStyleElementStillBlocked = engine.styleSheets.length === 0;
+
       let cspImageConstructions = 0;
       const NativeImage = window.Image;
       window.Image = new Proxy(NativeImage, {
@@ -649,6 +668,9 @@ try {
         cspDynamicMetaBlocked,
         cspDynamicPolicyFetchCount,
         cspDefaultStylesBlocked,
+        cspStyleAttrDirectiveWins,
+        cspStyleAttrUnsafeInlineAllowed,
+        cspStyleElementStillBlocked,
         cspStyleSourceAllowed,
         cspInlineStyleAllowed,
         cspFontBlocked,
@@ -723,6 +745,9 @@ try {
   assert.equal(report.cspDynamicMetaBlocked, true, 'a CSP meta tag added after document load constrains later scripts');
   assert.equal(report.cspDynamicPolicyFetchCount, 0, 'scripts blocked by a dynamically added CSP meta tag are rejected before fetch');
   assert.equal(report.cspDefaultStylesBlocked, true, 'default-src none blocks inline and external stylesheets before fetch');
+  assert.equal(report.cspStyleAttrDirectiveWins, true, 'style-src-attr overrides style-src for inline style attributes');
+  assert.equal(report.cspStyleAttrUnsafeInlineAllowed, true, 'style-src-attr unsafe-inline permits inline declarations independently');
+  assert.equal(report.cspStyleElementStillBlocked, true, 'style-src-attr does not override style-src for style elements');
   assert.equal(report.cspStyleSourceAllowed, true, 'style-src permits a matching same-origin stylesheet');
   assert.equal(report.cspInlineStyleAllowed, true, 'style-src unsafe-inline permits a style block');
   assert.equal(report.cspFontBlocked, true, 'font-src none blocks @font-face before fetch');

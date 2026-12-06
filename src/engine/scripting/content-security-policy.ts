@@ -1,13 +1,14 @@
-import type { Document } from '../dom/nodes';
+import type { Document, Element } from '../dom/nodes';
 
 type Policy = Map<string, string[]>;
-export type CspDestination = 'script' | 'style' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
+export type CspDestination = 'script' | 'style' | 'style-attr' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
 export type CspPolicyChecker = (destination: CspDestination, resourceUrl: string | null) => boolean;
 const MAX_META_POLICIES = 64;
 const MAX_POLICY_CONTENT_LENGTH = 16 * 1024;
 const DIRECTIVE_FALLBACKS: Record<CspDestination, string[]> = {
   script: ['script-src-elem', 'script-src', 'default-src'],
   style: ['style-src-elem', 'style-src', 'default-src'],
+  'style-attr': ['style-src-attr', 'style-src', 'default-src'],
   image: ['img-src', 'default-src'],
   font: ['font-src', 'default-src'],
   connect: ['connect-src', 'default-src'],
@@ -144,10 +145,10 @@ export function createCspPolicyChecker(
       // Nonces, hashes, and strict-dynamic change script/style source
       // semantics. Since those mechanisms are not implemented, reject rather
       // than silently widening their policy.
-      if ((destination === 'script' || destination === 'style')
+      if ((destination === 'script' || destination === 'style' || destination === 'style-attr')
         && hasUnsupportedRestrictiveSource(sources)) return false;
       if (resourceUrl === null) {
-        if ((destination !== 'script' && destination !== 'style')
+        if ((destination !== 'script' && destination !== 'style' && destination !== 'style-attr')
           || !sources.some(source => source.toLowerCase() === "'unsafe-inline'")) return false;
         continue;
       }
@@ -158,4 +159,11 @@ export function createCspPolicyChecker(
     }
     return true;
   };
+}
+
+/** Inline style text is retained in the DOM but cannot affect rendering if CSP blocks it. */
+export function isInlineStyleAttributeAllowed(element: Element): boolean {
+  const engine = (element.ownerDocument as any)?._engine;
+  return typeof engine?.allowsCspResource !== 'function'
+    || engine.allowsCspResource('style-attr', null);
 }

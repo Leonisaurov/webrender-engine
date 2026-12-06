@@ -4,6 +4,7 @@
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
 import { Element, ELEMENT_NODE, TEXT_NODE } from '../dom/nodes';
+import { isInlineStyleAttributeAllowed } from '../scripting/content-security-policy';
 import { INITIAL_VALUES } from '../css/cascade';
 import { IDENTITY4, Matrix4, GradientImage, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
@@ -2679,7 +2680,7 @@ function applyTransform(ctx: CanvasRenderingContext2D, transformAttr: string | n
 }
 
 function hasSvgCssProperty(el: Element, ...properties: string[]): boolean {
-  const style = el.getAttribute('style') ?? '';
+  const style = isInlineStyleAttributeAllowed(el) ? el.getAttribute('style') ?? '' : '';
   if (properties.some(property => new RegExp(`(?:^|;)\\s*${property}\\s*:`, 'i').test(style))) return true;
   const computed = el._computedStyle;
   return properties.some(property => computed?._declaredProperties?.has(property) ?? false);
@@ -4130,7 +4131,7 @@ function svgMarkerContainsPoint(element: Element, x: number, y: number, svgRoot:
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
   let node: Element | null = el;
   while (node) {
-    const styleAttr = node.getAttribute('style');
+    const styleAttr = isInlineStyleAttributeAllowed(node) ? node.getAttribute('style') : null;
     if (styleAttr) {
       const m = styleAttr.match(new RegExp(prop + ':\\s*([^;]+)'));
       if (m) return m[1].trim();
@@ -4153,6 +4154,7 @@ function getInheritedAttr(el: Element, attr: string): string | null {
 }
 
 function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
+  if (!isInlineStyleAttributeAllowed(el)) return null;
   const style = el.getAttribute('style');
   if (!style) return null;
   const match = style.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i'));

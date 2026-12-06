@@ -5,6 +5,7 @@
 // para layout y pintura.
 
 import { Element, Document } from '../dom/nodes';
+import { isInlineStyleAttributeAllowed } from '../scripting/content-security-policy';
 import { matchForStyle, matchesComplex } from './matcher';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { ImageSetCandidate, parseImageSet } from './image-set';
@@ -2067,7 +2068,7 @@ export class StyleEngine {
       }
     }
     // Inline (solo para el elemento real)
-    if (!startingStyleOnly && pseudo === null && el.style) {
+    if (!startingStyleOnly && pseudo === null && el.style && isInlineStyleAttributeAllowed(el)) {
       let inlineOrder = 0;
       for (const [prop, value] of (el.style as any).entries()) {
         out.push({
