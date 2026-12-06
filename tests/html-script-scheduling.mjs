@@ -359,6 +359,9 @@ try {
         ['/csp-dynamic.js', `document.getElementById('csp-marker').setAttribute('data-dynamic-js', 'ran')`],
         ['/csp-default.js', `document.getElementById('csp-default-marker').setAttribute('data-external', 'ran')`],
         ['/csp-default.lua', `document:getElementById("csp-default-marker"):setAttribute("data-external-lua", "ran")`],
+        ['/csp-header.js', `document.getElementById('csp-header-marker').setAttribute('data-external-js', 'ran')`],
+        ['/csp-header.lua', `document:getElementById("csp-header-marker"):setAttribute("data-external-lua", "ran")`],
+        ['/csp-header-ambiguous.js', `document.getElementById('csp-header-marker').setAttribute('data-ambiguous', 'ran')`],
         ['/csp-strict.js', `document.getElementById('csp-extra-marker').setAttribute('data-strict', 'ran')`],
         ['/csp-nonce.js', `document.getElementById('csp-extra-marker').setAttribute('data-nonce', 'ran')`],
         ['/csp-elem.js', `document.getElementById('csp-extra-marker').setAttribute('data-elem', 'ran')`],
@@ -369,6 +372,25 @@ try {
       const cspFetches = [];
       window.fetch = async (input, init = {}) => {
         const requestUrl = new URL(String(input), location.href);
+        if (requestUrl.pathname === '/csp-header-page') {
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? "default-src 'none'; script-src 'self'" : null },
+            text: async () => `<!doctype html><p id="csp-header-marker">initial</p>
+              <script>document.getElementById('csp-header-marker').setAttribute('data-inline-js', 'ran')</script>
+              <script type="text/lua">document:getElementById("csp-header-marker"):setAttribute("data-inline-lua", "ran")</script>
+              <script src="/csp-header.js"></script><script type="text/lua" src="/csp-header.lua"></script>`,
+          };
+        }
+        if (requestUrl.pathname === '/csp-header-ambiguous-page') {
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy' ? "script-src 'self', script-src 'none'" : null },
+            text: async () => '<!doctype html><p id="csp-header-marker"></p><script src="/csp-header-ambiguous.js"></script>',
+          };
+        }
         if (!cspSources.has(requestUrl.pathname)) return nativeFetch(input, init);
         cspFetches.push(requestUrl.pathname);
         return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => cspSources.get(requestUrl.pathname) };
@@ -459,6 +481,18 @@ try {
       for (let attempt = 0; attempt < 20; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
       const cspDynamicMetaBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-dynamic-policy') === null;
       const cspDynamicPolicyFetchCount = cspFetches.length - fetchCountBeforeDynamicPolicy;
+
+      const fetchCountBeforeHeader = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-page');
+      const cspHeaderInlineBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-inline-js') === null
+        && engine.document.getElementById('csp-header-marker')?.getAttribute('data-inline-lua') === null;
+      const cspHeaderExternalAllowed = engine.document.getElementById('csp-header-marker')?.getAttribute('data-external-js') === 'ran'
+        && engine.document.getElementById('csp-header-marker')?.getAttribute('data-external-lua') === 'ran';
+      const cspHeaderFetchCount = cspFetches.length - fetchCountBeforeHeader;
+      const fetchCountBeforeAmbiguousHeader = cspFetches.length;
+      await engine.loadUrl('https://aurora.test/csp-header-ambiguous-page');
+      const cspAmbiguousHeaderBlocked = engine.document.getElementById('csp-header-marker')?.getAttribute('data-ambiguous') === null;
+      const cspAmbiguousHeaderFetchCount = cspFetches.length - fetchCountBeforeAmbiguousHeader;
       return {
         afterDcl,
         dclSnapshot,
@@ -509,6 +543,11 @@ try {
         cspPathFetchCount,
         cspDynamicMetaBlocked,
         cspDynamicPolicyFetchCount,
+        cspHeaderInlineBlocked,
+        cspHeaderExternalAllowed,
+        cspHeaderFetchCount,
+        cspAmbiguousHeaderBlocked,
+        cspAmbiguousHeaderFetchCount,
       };
     } finally {
       window.fetch = nativeFetch;
@@ -563,6 +602,11 @@ try {
   assert.equal(report.cspPathFetchCount, 1, 'only a script under the allowed URL source path is fetched');
   assert.equal(report.cspDynamicMetaBlocked, true, 'a CSP meta tag added after document load constrains later scripts');
   assert.equal(report.cspDynamicPolicyFetchCount, 0, 'scripts blocked by a dynamically added CSP meta tag are rejected before fetch');
+  assert.equal(report.cspHeaderInlineBlocked, true, 'a response CSP header blocks inline JavaScript and Lua');
+  assert.equal(report.cspHeaderExternalAllowed, true, 'a response CSP header permits matching same-origin external JavaScript and Lua');
+  assert.equal(report.cspHeaderFetchCount, 2, 'only the two external scripts allowed by the response header are fetched');
+  assert.equal(report.cspAmbiguousHeaderBlocked, true, 'a comma-combined CSP header fails closed when policy parsing is ambiguous');
+  assert.equal(report.cspAmbiguousHeaderFetchCount, 0, 'scripts are not fetched under an ambiguous multi-policy header');
   console.log('HTML scheduling and document-load races passed');
 } finally {
   await browser.close();

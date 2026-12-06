@@ -4,6 +4,24 @@ type Policy = Map<string, string[]>;
 const MAX_META_POLICIES = 64;
 const MAX_POLICY_CONTENT_LENGTH = 16 * 1024;
 
+function exceedsUtf8ByteLimit(value: string, maxBytes: number): boolean {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff
+      && index + 1 < value.length
+      && value.charCodeAt(index + 1) >= 0xdc00
+      && value.charCodeAt(index + 1) <= 0xdfff) {
+      bytes += 4;
+      index++;
+    } else bytes += 3;
+    if (bytes > maxBytes) return true;
+  }
+  return false;
+}
+
 function parsePolicy(content: string): Policy {
   const directives: Policy = new Map();
   for (const rawDirective of content.split(';')) {
@@ -39,22 +57,32 @@ function hasUnsupportedRestrictiveSource(sources: string[]): boolean {
 }
 
 /**
- * Applies recognized script-element source expressions from CSP meta tags.
- * Policies are retained once observed, so removing or editing a meta tag
- * cannot relax a policy already applied to the document.
+ * Applies recognized script-element source expressions from an HTTP CSP
+ * header and meta tags. Policies are retained once observed, so removing or
+ * editing a meta tag cannot relax a policy already applied to the document.
  */
-export function createMetaCspScriptChecker(document: Document, documentUrl: string): (scriptUrl: string | null) => boolean {
+export function createCspScriptChecker(
+  document: Document,
+  documentUrl: string,
+  headerPolicy: string | null = null,
+): (scriptUrl: string | null) => boolean {
   let parsedDocumentUrl: URL;
   try { parsedDocumentUrl = new URL(documentUrl); }
   catch { return () => false; }
   const policies: Policy[] = [];
   const observedContents = new WeakMap<object, Set<string>>();
-  let policyLimitExceeded = false;
+  let metaPolicyCount = 0;
+  // Response Headers.get() combines repeated CSP fields into a comma-list.
+  // This parser supports one serialized policy; reject ambiguous lists rather
+  // than accidentally treating multiple policies as a broader single one.
+  let policyLimitExceeded = !!headerPolicy
+    && (exceedsUtf8ByteLimit(headerPolicy, MAX_POLICY_CONTENT_LENGTH) || headerPolicy.includes(','));
+  if (headerPolicy && !policyLimitExceeded) policies.push(parsePolicy(headerPolicy));
   const refreshPolicies = () => {
     for (const meta of document.getElementsByTagName('meta')) {
       if ((meta.getAttribute('http-equiv') ?? '').trim().toLowerCase() !== 'content-security-policy') continue;
       const content = meta.getAttribute('content') ?? '';
-      if (content.length > MAX_POLICY_CONTENT_LENGTH) {
+      if (exceedsUtf8ByteLimit(content, MAX_POLICY_CONTENT_LENGTH)) {
         policyLimitExceeded = true;
         return;
       }
@@ -64,11 +92,12 @@ export function createMetaCspScriptChecker(document: Document, documentUrl: stri
         observedContents.set(meta, contents);
       }
       if (contents.has(content)) continue;
-      if (policies.length >= MAX_META_POLICIES) {
+      if (metaPolicyCount >= MAX_META_POLICIES) {
         policyLimitExceeded = true;
         return;
       }
       contents.add(content);
+      metaPolicyCount++;
       policies.push(parsePolicy(content));
     }
   };

@@ -27,7 +27,7 @@ import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { EngineStorage, StorageArea } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
-import { createMetaCspScriptChecker } from './scripting/content-security-policy';
+import { createCspScriptChecker } from './scripting/content-security-policy';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
   observeMutations,
@@ -824,10 +824,13 @@ export class RenderEngine {
       const documentUrl = new URL(url, browserPageUrl()).href;
       const res = await fetch(documentUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+      const cspHeader = typeof res.headers?.get === 'function'
+        ? res.headers.get('content-security-policy')
+        : null;
       const text = await res.text();
       if (this.documentLoadGeneration !== loadGeneration) return;
       const responseUrl = res.url ? new URL(res.url, documentUrl).href : documentUrl;
-      await this.loadDocumentForGeneration(text, responseUrl, loadGeneration);
+      await this.loadDocumentForGeneration(text, responseUrl, loadGeneration, cspHeader);
     } catch (err: any) {
       if (this.documentLoadGeneration !== loadGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -937,7 +940,12 @@ export class RenderEngine {
     return this.loadDocumentForGeneration(html, documentUrl, ++this.documentLoadGeneration);
   }
 
-  private async loadDocumentForGeneration(html: string, url: string, loadGeneration: number): Promise<void> {
+  private async loadDocumentForGeneration(
+    html: string,
+    url: string,
+    loadGeneration: number,
+    cspHeader: string | null = null,
+  ): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
     this.preloadedLuaModuleSources.clear();
     this.preloadedLuaModuleBytes = 0;
@@ -1048,7 +1056,7 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = loadedDocument.getElementsByTagName('script');
-    const allowsScript = createMetaCspScriptChecker(loadedDocument, url);
+    const allowsScript = createCspScriptChecker(loadedDocument, url, cspHeader);
     const logCspScriptBlock = (source: string) => this.log(`[csp] script blocked by the document policy: ${source}`, 'warn', 'engine');
     this.status = 'ejecutando scripts';
     const asyncScriptJobs = new Set<Promise<void>>();
