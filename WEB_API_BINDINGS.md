@@ -2,7 +2,7 @@
 
 Esta matriz describe el código de `feat/lua-runtime` y las pruebas que ya existen. “Core” es una implementación compartida por Aurora; “JS” son globals/wrappers del contexto QuickJS, no una afirmación de conformidad completa con los estándares; “Lua” son bindings de la VM oficial Lua 5.4.9 Wasm. Un API presente en el core no se considera enlazado a un lenguaje si el wrapper no lo expone.
 
-El contrato `AURORA_WEB_IDL` de [web-idl.ts](src/engine/scripting/web-idl.ts) es intencionalmente pequeño: diez interfaces, no un corpus WHATWG. Las definiciones listan los miembros que el binding Lua publica actualmente. Los wrappers JS existentes tienen una superficie distinta y más amplia en algunos casos.
+El contrato `AURORA_WEB_IDL` de [web-idl.ts](src/engine/scripting/web-idl.ts) es intencionalmente pequeño: diez interfaces, no un corpus WHATWG. `npm run test:lua-bindings` verifica cada padre, atributo, getter, setter y operación declarados contra `WEB_API_IMPLEMENTATIONS`, junto con nombres, tipos y posición de argumentos opcionales/variádicos. Las definiciones listan los miembros que el binding Lua publica actualmente; los wrappers JS existentes tienen una superficie distinta y más amplia en algunos casos.
 
 ## Superficie por familia de APIs
 

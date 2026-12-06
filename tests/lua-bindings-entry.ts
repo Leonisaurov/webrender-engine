@@ -2,6 +2,72 @@ import assert from 'node:assert/strict';
 import { Document, elementWithStyle } from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
+import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
+import { inheritedAttributes, inheritedOperations, WEB_API_IMPLEMENTATIONS } from '../src/engine/lua/bindings';
+
+const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
+const knownTypes = new Set<WebIDLTypeName>([
+  'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
+  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
+  'CSSStyleDeclaration', 'Storage', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'sequence<Node>', 'sequence<Element>',
+]);
+const declaredImplementations = new Set<string>();
+assert.equal(interfacesByName.size, AURORA_WEB_IDL.length, 'interface names are unique');
+
+for (const iface of AURORA_WEB_IDL) {
+  const visited = new Set([iface.name]);
+  let parentName = iface.inherits;
+  while (parentName) {
+    assert.ok(interfacesByName.has(parentName), `${iface.name} inherits unknown interface ${parentName}`);
+    assert.ok(!visited.has(parentName), `${iface.name} has a cyclic inheritance chain`);
+    visited.add(parentName);
+    parentName = interfacesByName.get(parentName)?.inherits;
+  }
+
+  const memberNames = new Set<string>();
+  for (const attribute of iface.attributes) {
+    assert.ok(!memberNames.has(attribute.name), `${iface.name}.${attribute.name} is declared more than once`);
+    memberNames.add(attribute.name);
+    assert.ok(knownTypes.has(attribute.type), `${iface.name}.${attribute.name} has unknown type ${attribute.type}`);
+    assert.equal(attribute.readonly, attribute.setter === undefined,
+      `${iface.name}.${attribute.name} readonly flag matches its setter`);
+    assert.ok(WEB_API_IMPLEMENTATIONS[attribute.getter], `missing getter implementation ${attribute.getter}`);
+    declaredImplementations.add(attribute.getter);
+    if (attribute.setter) {
+      assert.ok(WEB_API_IMPLEMENTATIONS[attribute.setter], `missing setter implementation ${attribute.setter}`);
+      declaredImplementations.add(attribute.setter);
+    }
+  }
+
+  for (const operation of iface.operations) {
+    assert.ok(!memberNames.has(operation.name), `${iface.name}.${operation.name} is declared more than once`);
+    memberNames.add(operation.name);
+    assert.ok(knownTypes.has(operation.returns), `${iface.name}.${operation.name} has unknown return type ${operation.returns}`);
+    assert.ok(WEB_API_IMPLEMENTATIONS[operation.implementation],
+      `missing operation implementation ${operation.implementation}`);
+    declaredImplementations.add(operation.implementation);
+
+    const argumentNames = new Set<string>();
+    let optionalSeen = false;
+    operation.arguments.forEach((argument, index) => {
+      assert.ok(!argumentNames.has(argument.name), `${iface.name}.${operation.name} repeats argument ${argument.name}`);
+      argumentNames.add(argument.name);
+      assert.ok(knownTypes.has(argument.type), `${iface.name}.${operation.name}.${argument.name} has unknown type ${argument.type}`);
+      assert.equal(typeof argument.optional, 'boolean', `${iface.name}.${operation.name}.${argument.name} records optionality`);
+      if (argument.optional || argument.defaultValue !== undefined) optionalSeen = true;
+      else assert.ok(!optionalSeen, `${iface.name}.${operation.name} has a required argument after an optional argument`);
+      if (argument.variadic) assert.equal(index, operation.arguments.length - 1,
+        `${iface.name}.${operation.name} has a non-final variadic argument`);
+    });
+  }
+
+  assert.ok(inheritedAttributes(iface).size >= iface.attributes.length);
+  assert.ok(inheritedOperations(iface).size >= iface.operations.length);
+}
+
+assert.deepEqual([...Object.keys(WEB_API_IMPLEMENTATIONS)].sort(), [...declaredImplementations].sort(),
+  'each Lua binding implementation is declared once in AURORA_WEB_IDL');
 
 const timers = new Map<number, () => void>();
 const errors: unknown[] = [];
@@ -119,4 +185,4 @@ assert.equal(errors.length, 0, errors.map(String).join('\n'));
 runtime.dispose();
 assert.equal(timers.size, 0);
 
-console.log('Lua Web IDL DOM bindings: node operations, queries, attributes, and separated storage passed');
+console.log('Lua Web IDL integrity and DOM bindings: descriptors, node operations, attributes, and separated storage passed');

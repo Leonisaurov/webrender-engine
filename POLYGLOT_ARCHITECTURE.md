@@ -2,7 +2,7 @@
 
 ## Estado
 
-La rama ejecuta Lua 5.4.9 oficial como VM C compilada a WebAssembly y conserva QuickJS para JavaScript. Es una integración vertical verificable, pero todavía no completa la misión: faltan módulos, más APIs web, un scheduler con `fetch`/`task.await`, interoperabilidad explícita Lua↔JS y backend nativo Android. El estado medido se mantiene en [POLYGLOT_STATUS.md](POLYGLOT_STATUS.md).
+La rama ejecuta Lua 5.4.9 oficial como VM C compilada a WebAssembly y conserva QuickJS para JavaScript. La integración incluye scripts clásicos inline, externos, dinámicos, `async`/`defer`, un `fetch` mínimo con `task.await`, `Storage` compartido y módulos Lua estáticos declarados con resolución relativa y caché. Sigue siendo parcial: faltan políticas CSP/Same-Origin completas, muchas APIs web, interoperabilidad general Lua↔JS, orden formal de scheduler y la migración completa de Seis Tonos. Android/JNI se desarrolla en otra rama y no forma parte de esta implementación web. El estado medido se mantiene en [POLYGLOT_STATUS.md](POLYGLOT_STATUS.md).
 
 ## Límites por lenguaje
 
@@ -18,7 +18,7 @@ HTML/CSS ──> HTMLParser ──> Document/DOM ──> estilos/layout/pintura
                  └── eventos/timers/DOM Aurora ──┘
 ```
 
-La página Lua y la página JavaScript operan sobre el mismo `Document`, nodos, CSSOM simplificado y sistema de eventos. Cada lenguaje conserva su representación interna. Lua corre en el C VM oficial y sus bindings usan userdata; no se traduce a JavaScript ni llama a QuickJS.
+La página Lua y la página JavaScript operan sobre el mismo `Document`, nodos, CSSOM simplificado, eventos y áreas Storage por origen. Cada lenguaje conserva su representación interna. Lua corre en el C VM oficial y sus bindings usan userdata; no se traduce a JavaScript ni llama a QuickJS.
 
 `AURORA_WEB_IDL` en `src/engine/scripting/web-idl.ts` es un contrato declarativo inspirado en Web IDL, limitado a las interfaces implementadas aquí. `src/engine/lua/bindings.ts` resuelve herencia y despacha a implementaciones del DOM real. No se presenta como corpus WHATWG ni genera por ahora los bindings JavaScript.
 
@@ -28,7 +28,7 @@ La página Lua y la página JavaScript operan sobre el mismo `Document`, nodos, 
 - QuickJS se prepara para documentos con JavaScript habilitado aunque no tengan etiquetas `<script>`, para conservar las APIs de diagnóstico y el ciclo de eventos existentes. Un documento Lua-only puede omitir QuickJS desactivando JavaScript en `pageScripting`.
 - El módulo Emscripten y el estado Lua se crean al ejecutar el primer script Lua habilitado; cada runtime de documento recibe su propia instancia Wasm.
 - Al cargar un documento nuevo se liberan ambos contextos y sus callbacks registrados.
-- El motor comparte timers y `requestAnimationFrame`; `task.spawn` y `task.wait` reanudan corrutinas Lua mediante `lua_resume`, sin Asyncify.
+- El motor comparte timers y `requestAnimationFrame`; `task.spawn` y `task.wait` reanudan corrutinas Lua mediante `lua_resume`, sin Asyncify. `task.await` solo espera el token de `fetch` propio de Aurora dentro de una tarea Lua; Promises JS arbitrarias todavía no se convierten en valores Lua.
 
 ## Ampliar con otro lenguaje
 
@@ -40,4 +40,4 @@ La página Lua y la página JavaScript operan sobre el mismo `Document`, nodos, 
 
 ## Límites actuales
 
-Solo un subconjunto de interfaces del DOM está descrito. No existe una tabla completa de capacidades por origen, puente general entre valores Lua/JS ni backend nativo Android. El Wasm generado y su build reproducible se documentan en [LUA_WASM_BUILD.md](LUA_WASM_BUILD.md); la decisión está en [ADR-0001](docs/adr/0001-lua-runtime.md). Ver [SCRIPT_RUNTIME_SPEC.md](SCRIPT_RUNTIME_SPEC.md), [WEB_API_BINDINGS.md](WEB_API_BINDINGS.md) y [LUA_SECURITY.md](LUA_SECURITY.md).
+Solo diez interfaces están descritas en el contrato y su cobertura no representa todas las APIs que Aurora tiene en su núcleo. No existe un broker completo de capacidades por origen ni un puente general entre valores Lua/JS. Las fuentes de red están restringidas al origen virtual y los redirects se rechazan, pero no hay CSP ni Same-Origin Policy completa; no declarar el runtime seguro para páginas hostiles. El backend nativo Android corresponde a su rama separada. El Wasm generado y su build reproducible se documentan en [LUA_WASM_BUILD.md](LUA_WASM_BUILD.md); la decisión está en [ADR-0001](docs/adr/0001-lua-runtime.md). Ver [SCRIPT_RUNTIME_SPEC.md](SCRIPT_RUNTIME_SPEC.md), [WEB_API_BINDINGS.md](WEB_API_BINDINGS.md), [POLYGLOT_STATUS.md](POLYGLOT_STATUS.md) y [LUA_SECURITY.md](LUA_SECURITY.md).
