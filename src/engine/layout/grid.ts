@@ -193,6 +193,7 @@ function namedSpanLine(
 
 function distributeGridContribution(
   sizes: number[], indices: number[], contribution: number, growthLimit: (index: number) => number,
+  allowBeyondGrowthLimits = false, beyondGrowthLimitIndices: number[] = indices,
 ): void {
   let remaining = Math.max(0, contribution);
   let active = [...new Set(indices)];
@@ -209,6 +210,11 @@ function distributeGridContribution(
       remaining -= growth;
     }
     active = active.filter(index => !limited.includes(index));
+  }
+  if (allowBeyondGrowthLimits && remaining > 0.01 && beyondGrowthLimitIndices.length > 0) {
+    const targets = [...new Set(beyondGrowthLimitIndices)];
+    const share = remaining / targets.length;
+    for (const index of targets) sizes[index] += share;
   }
 }
 
@@ -570,6 +576,16 @@ export function createGridLayout(engine: LayoutEngine) {
     // item's remaining max-content size across the intrinsic tracks it spans.
     const intrinsicColumnSizes = [...colSizes];
     const intrinsicColumnMinSizes = [...colSizes];
+    const intrinsicColumnGrowthLimits = new Array(colCount).fill(0);
+    const hasIntrinsicColumnGrowthLimit = new Array(colCount).fill(false);
+    const recordIntrinsicColumnGrowthLimit = (index: number, contribution: number) => {
+      if (!hasIntrinsicColumnGrowthLimit[index]) {
+        intrinsicColumnGrowthLimits[index] = contribution;
+        hasIntrinsicColumnGrowthLimit[index] = true;
+      } else {
+        intrinsicColumnGrowthLimits[index] = Math.max(intrinsicColumnGrowthLimits[index], contribution);
+      }
+    };
     const hasIntrinsicMax = (index: number) => {
       const track = sizingColTracks[index];
       return !track.isFr && !autoFitCollapsed.has(index) &&
@@ -577,13 +593,22 @@ export function createGridLayout(engine: LayoutEngine) {
     };
     const usesMinContentContribution = (index: number) =>
       sizingColTracks[index].min === 'min-content' && sizingColTracks[index].max === 'min-content';
-    const growthLimit = (index: number, current: number, floor: number): number => {
+    const growthLimit = (index: number, current: number, floor: number, allowFitContentGrowth = false): number => {
       const track = sizingColTracks[index];
       const trackLimit = resolveTrackSize(track.max, engine, cs, gridW, undefined);
-      let limit = trackLimit ?? Number.POSITIVE_INFINITY;
+      let limit = trackLimit ?? (hasIntrinsicColumnGrowthLimit[index]
+        ? intrinsicColumnGrowthLimits[index] : Number.POSITIVE_INFINITY);
       if (track.fitContentLimit !== undefined) {
         const fitLimit = engine.resolveLen(cs, track.fitContentLimit, gridW, undefined, 'x') ?? 0;
-        limit = Math.min(limit, Math.max(floor, fitLimit));
+        if (allowFitContentGrowth) {
+          // A spanning item can grow a fit-content track up to its fit limit,
+          // even when a smaller non-spanning item established its initial
+          // intrinsic growth limit. The cap is applied after contributions are
+          // distributed; min-content floors may still exceed it.
+          limit = Math.max(floor, fitLimit);
+        } else {
+          limit = Math.min(limit, Math.max(floor, fitLimit));
+        }
       }
       return Math.max(current, floor, limit);
     };
@@ -594,6 +619,7 @@ export function createGridLayout(engine: LayoutEngine) {
         if (index >= 0 && index < colCount && hasIntrinsicMax(index)) {
           const contribution = usesMinContentContribution(index)
             ? contributions[local].minContent : contributions[local].maxContent;
+          recordIntrinsicColumnGrowthLimit(index, contribution);
           intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contribution);
           intrinsicColumnMinSizes[index] = Math.max(intrinsicColumnMinSizes[index], contributions[local].minContent);
         }
@@ -624,20 +650,25 @@ export function createGridLayout(engine: LayoutEngine) {
       }
       const minContent = minContentBorder + item.margins.left + item.margins.right;
       const maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
-      const minSizedTracks = eligible.filter(index =>
-        ['auto', 'min-content'].includes(sizingColTracks[index].min));
+      if (item.colSpan === 1) {
+        const track = sizingColTracks[start];
+        recordIntrinsicColumnGrowthLimit(start,
+          track.max === 'min-content' ? minContent : maxContent);
+      }
+      const minContentTracks = eligible.filter(index => sizingColTracks[index].min === 'min-content');
+      const autoMinTracks = eligible.filter(index => sizingColTracks[index].min === 'auto');
       const maxContentMinTracks = eligible.filter(index => sizingColTracks[index].min === 'max-content');
-      if (minSizedTracks.length > 0) {
+      const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
+      const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
+      if (minimumTargets.length > 0) {
         // Resolve the minimum contribution before the maximum contribution.
-        const minDeficit = Math.max(0, minContent - usedMinTracks() - usedGaps);
-        const minContentTracks = minSizedTracks.filter(index => sizingColTracks[index].min === 'min-content');
-        const autoMinTracks = minSizedTracks.filter(index => sizingColTracks[index].min === 'auto');
-        const minimumTargets = minContentTracks.length > 0 ? minContentTracks :
-          [...autoMinTracks, ...maxContentMinTracks];
+        const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
+          maxContentMinTracks.length > 0 ? maxContent : minContent;
+        const minDeficit = Math.max(0, minimumContribution - usedMinTracks() - usedGaps);
         // Base sizes are a hard floor even when they exceed a track's growth
         // limit (for example, min-content larger than fit-content(limit)).
         distributeGridContribution(intrinsicColumnMinSizes, minimumTargets, minDeficit,
-          () => Number.POSITIVE_INFINITY);
+          index => growthLimit(index, intrinsicColumnMinSizes[index], intrinsicColumnMinSizes[index]), true);
         for (let index = start; index < end; index++) {
           intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]);
         }
@@ -647,17 +678,20 @@ export function createGridLayout(engine: LayoutEngine) {
               ['auto', 'max-content'].includes(sizingColTracks[index].max));
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
         distributeGridContribution(intrinsicColumnSizes, maxTargets, maxDeficit,
-          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]));
+          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+          maxTargets.filter(index => sizingColTracks[index].fitContentLimit === undefined));
       } else if (maxContentMinTracks.length > 0) {
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
         distributeGridContribution(intrinsicColumnSizes, maxContentMinTracks, maxDeficit,
-          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]));
+          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+          maxContentMinTracks.filter(index => sizingColTracks[index].fitContentLimit === undefined));
       } else {
         // A fixed minimum with an intrinsic maximum (such as minmax(40px,
         // auto)) can still grow to satisfy the spanning max-content size.
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
         distributeGridContribution(intrinsicColumnSizes, eligible, maxDeficit,
-          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]));
+          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+          eligible.filter(index => sizingColTracks[index].fitContentLimit === undefined));
       }
     }
     for (let i = 0; i < colCount; i++) {
