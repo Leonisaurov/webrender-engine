@@ -26,7 +26,7 @@
 - `npm run test:lua-security-stress`, `npm run benchmark:lua` y `npm run test:lua-native` pasan localmente. La revisión del adaptador C no encontró cierre de corrutina activa ni doble cierre en las rutas normales; falta una auditoría adversarial más amplia.
 - `npm run test:lua-wasm-differential`: 222/222 casos comparables pasan en la VM Wasm; seis se omiten por políticas explícitas (`os` ×2, `load` ×2, bucle de 3 millones y `collectgarbage`).
 - Corpus AST de Seis Tonos contra Lua 5.4.9: 224/224 casos comparables pasan; cuatro se omiten por límites documentados del intérprete auxiliar.
-- La rama y PR borrador #2 están publicadas en GitHub. Para el último commit publicado `885e075e75352f857e7a9eff276c30126876b061`, CI de `push` (run `47698923917`) y `pull_request` (run `47698929498`) terminó con éxito, incluidas las suites de navegador. La PR continúa abierta en borrador y no está fusionada.
+- La rama y PR borrador #2 están publicadas en GitHub. Como checkpoint anterior, `885e075e75352f857e7a9eff276c30126876b061` pasó CI de `push` (run `47698923917`) y `pull_request` (run `47698929498`), incluidas las suites de navegador. Consulta los checks de la PR para el estado del HEAD actual. La PR continúa abierta en borrador y no está fusionada.
 
 ## Criterios del plan que siguen abiertos
 
