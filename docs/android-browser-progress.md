@@ -95,8 +95,12 @@ visible surface. The browser uses a 64 MiB heap cap with a 96 MiB process PSS
 ceiling. Run `47691115328` passed the full emulated sequence: 400 touch moves
 produced one repaint at 88,796 KiB PSS. The workflow then went red because its
 post-instrumentation `dumpsys meminfo` ran after Android killed the process.
-The smoke script now saves the PSS line returned by instrumentation instead;
-a clean workflow result is pending.
+Run `47692183111` also passed instrumentation at 88,597 KiB PSS, but the shell
+failed on startup log markers that had aged out of the truncated logcat tail.
+The check now reads those render and Canvas results from the captured Activity
+accessibility tree. The post-test screenshot command was also removed because
+Android had returned to the launcher by then; the artifact keeps the correctly
+timed welcome capture. A clean full workflow result is pending.
 
 ## Build and test evidence
 
