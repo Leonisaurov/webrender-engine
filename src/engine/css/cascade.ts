@@ -232,7 +232,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       if (legacyValue) [collapse, mode] = legacyValue;
       else {
         for (const token of splitWhitespaceTopLevel(normalized)) {
-          if (/^(collapse|preserve|preserve-breaks|break-spaces)$/.test(token)) {
+          if (/^(collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces)$/.test(token)) {
             if (collapse !== null) return out;
             collapse = token;
           } else if (/^(wrap|nowrap)$/.test(token)) {
@@ -246,6 +246,8 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const computedWhiteSpace = collapse === 'collapse' ? (mode === 'nowrap' ? 'nowrap' : 'normal')
         : collapse === 'preserve' ? (mode === 'nowrap' ? 'pre' : 'pre-wrap')
         : collapse === 'preserve-breaks' ? (mode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line')
+        : collapse === 'discard' ? (mode === 'nowrap' ? 'discard nowrap' : 'discard')
+        : collapse === 'preserve-spaces' ? (mode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces')
         : (mode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces');
       out.push(['white-space', computedWhiteSpace], ['white-space-collapse', collapse], ['text-wrap-mode', mode]);
       break;
@@ -990,8 +992,10 @@ export class ComputedStyle {
       const collapse = this.longhands.get('white-space-collapse') ?? INITIAL_VALUES['white-space-collapse'] ?? 'collapse';
       const wrapMode = this.longhands.get('text-wrap-mode') ?? INITIAL_VALUES['text-wrap-mode'] ?? 'wrap';
       if (collapse === 'collapse') return wrapMode === 'nowrap' ? 'nowrap' : 'normal';
+      if (collapse === 'discard') return wrapMode === 'nowrap' ? 'discard nowrap' : 'discard';
       if (collapse === 'preserve') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
       if (collapse === 'preserve-breaks') return wrapMode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line';
+      if (collapse === 'preserve-spaces') return wrapMode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces';
       if (collapse === 'break-spaces') return wrapMode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces';
     }
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';

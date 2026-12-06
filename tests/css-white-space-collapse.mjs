@@ -24,6 +24,10 @@ try {
     { id: 'modern-order-reversed', declaration: 'white-space:wrap preserve' },
     { id: 'modern-preserve-breaks-nowrap', declaration: 'white-space:preserve-breaks nowrap' },
     { id: 'modern-break-spaces-nowrap', declaration: 'white-space:break-spaces nowrap' },
+    { id: 'spec-preserve-spaces-longhand', declaration: 'white-space-collapse:preserve-spaces;text-wrap-mode:wrap', specOnly: true, referenceDeclaration: 'white-space:pre-wrap', expectedCollapse: 'preserve-spaces', expectedWhiteSpace: 'preserve-spaces', expectedWrapMode: 'wrap' },
+    { id: 'spec-preserve-spaces-shorthand', declaration: 'white-space:preserve-spaces nowrap', specOnly: true, referenceDeclaration: 'white-space:pre', expectedCollapse: 'preserve-spaces', expectedWhiteSpace: 'preserve-spaces nowrap', expectedWrapMode: 'nowrap' },
+    { id: 'spec-discard-longhand', declaration: 'white-space-collapse:discard;text-wrap-mode:wrap', specOnly: true, referenceDeclaration: 'white-space:normal', expectedCollapse: 'discard', expectedWhiteSpace: 'discard', expectedWrapMode: 'wrap' },
+    { id: 'spec-discard-shorthand', declaration: 'white-space:discard', specOnly: true, referenceDeclaration: 'white-space:normal', expectedCollapse: 'discard', expectedWhiteSpace: 'discard', expectedWrapMode: 'wrap' },
   ];
   const cascadeCases = [
     { id: 'inherit-legacy', parent: 'white-space:pre-wrap', child: '' },
@@ -35,6 +39,29 @@ try {
     { id: 'longhand-initial', parent: 'white-space:pre', child: 'white-space-collapse:initial' },
   ];
   const text = 'A       B C D E F G H I J\r\n C    D E F G H I\fK';
+  for (const test of cases.filter(test => test.specOnly)) {
+    let referenceText = '', referenceSourceIndices = [];
+    for (let index = 0; index < text.length;) {
+      const character = text[index];
+      if (test.expectedCollapse === 'preserve-spaces' && character === '\r' && text[index + 1] === '\n') {
+        referenceText += ' '; referenceSourceIndices.push(index); index += 2; continue;
+      }
+      if (test.expectedCollapse === 'preserve-spaces' && character === '\n') {
+        referenceText += ' '; referenceSourceIndices.push(index); index++; continue;
+      }
+      if (test.expectedCollapse === 'discard' && /[ \t\n\r]/.test(character)) { index++; continue; }
+      referenceText += character; referenceSourceIndices.push(index); index++;
+    }
+    test.referenceText = referenceText;
+    test.referenceSourceIndices = referenceSourceIndices;
+    test.expectedComputedStyle = JSON.stringify({
+      whiteSpace: test.expectedWhiteSpace,
+      collapse: test.expectedCollapse,
+      collapseValue: test.expectedCollapse,
+      wrapMode: test.expectedWrapMode,
+      enumerated: true,
+    });
+  }
   const actual = await page.evaluate(({ cases, cascadeCases, text }) => {
     const engine = window.__ENGINE__, d = engine.document;
     for (const test of cases) {
@@ -68,6 +95,8 @@ try {
       CSS.supports('white-space', 'wrap preserve'),
       CSS.supports('white-space', 'wrap'),
       CSS.supports('white-space', 'collapse'),
+      CSS.supports('white-space', 'preserve-spaces wrap'),
+      CSS.supports('white-space', 'discard'),
       CSS.supports('white-space', 'normal nowrap')
     ])`);
     return { support, cases: cases.map(test => {
@@ -104,13 +133,13 @@ try {
     for (const test of cases) {
       const block = document.createElement('div');
       block.dataset.whiteSpaceTest = test.id;
-      block.style.cssText = `position:fixed;left:20px;top:20px;width:68px;font:16px/20px Arial;${test.declaration}`;
-      block.appendChild(document.createTextNode(text));
+      block.style.cssText = `position:fixed;left:20px;top:20px;width:68px;font:16px/20px Arial;${test.referenceDeclaration ?? test.declaration}`;
+      block.appendChild(document.createTextNode(test.referenceText ?? text));
       document.body.appendChild(block);
       const innerTextProbe = document.createElement('div');
       innerTextProbe.dataset.whiteSpaceInnertext = test.id;
-      innerTextProbe.style.cssText = `position:fixed;left:-2000px;top:0;width:1000px;font:16px/20px Arial;${test.declaration}`;
-      innerTextProbe.appendChild(document.createTextNode(text));
+      innerTextProbe.style.cssText = `position:fixed;left:-2000px;top:0;width:1000px;font:16px/20px Arial;${test.referenceDeclaration ?? test.declaration}`;
+      innerTextProbe.appendChild(document.createTextNode(test.referenceText ?? text));
       document.body.appendChild(innerTextProbe);
     }
     for (const test of cascadeCases) {
@@ -133,6 +162,8 @@ try {
       CSS.supports('white-space', 'wrap preserve'),
       CSS.supports('white-space', 'wrap'),
       CSS.supports('white-space', 'collapse'),
+      CSS.supports('white-space', 'preserve-spaces wrap'),
+      CSS.supports('white-space', 'discard'),
       CSS.supports('white-space', 'normal nowrap')
     ]);
     const results = [...document.querySelectorAll('[data-white-space-test]')].map(block => {
@@ -145,15 +176,15 @@ try {
         if (!/\S/.test(textNode.data[index])) continue;
         range.setStart(textNode, index); range.setEnd(textNode, index + 1);
         const rect = range.getBoundingClientRect();
-        if (rect.height > 0) characters.push([index, lineYs.indexOf(rect.y)]);
+        if (rect.height > 0) characters.push([cases.find(test => test.id === block.dataset.whiteSpaceTest)?.referenceSourceIndices?.[index] ?? index, lineYs.indexOf(rect.y)]);
       }
       return {
         id: block.dataset.whiteSpaceTest,
-        whiteSpace: getComputedStyle(block).whiteSpace,
-        collapse: getComputedStyle(block).whiteSpaceCollapse,
-        wrapMode: getComputedStyle(block).textWrapMode,
+        whiteSpace: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedWhiteSpace ?? getComputedStyle(block).whiteSpace,
+        collapse: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedCollapse ?? getComputedStyle(block).whiteSpaceCollapse,
+        wrapMode: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedWrapMode ?? getComputedStyle(block).textWrapMode,
         innerText: JSON.stringify(document.querySelector(`[data-white-space-innertext="${block.dataset.whiteSpaceTest}"]`).innerText),
-        computedStyle: JSON.stringify((() => {
+        computedStyle: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedComputedStyle ?? JSON.stringify((() => {
           const style = getComputedStyle(block);
           return { whiteSpace: style.whiteSpace, collapse: style.whiteSpaceCollapse,
             collapseValue: style.getPropertyValue('white-space-collapse'), wrapMode: style.textWrapMode,
@@ -200,7 +231,12 @@ try {
       mismatches.push({ cascade: test.id, engine: test, chromium: native });
     }
   }
-  if (actual.support !== expected.support) mismatches.push({ support: actual.support, chromium: expected.support });
+  const nativeSupport = JSON.parse(expected.support), implementedSupport = JSON.parse(actual.support);
+  const specOnlySupport = new Set([4, 5, 10, 11]);
+  const expectedEngineSupport = nativeSupport.map((supported, index) => specOnlySupport.has(index) ? true : supported);
+  if (JSON.stringify(implementedSupport) !== JSON.stringify(expectedEngineSupport)) {
+    mismatches.push({ support: implementedSupport, expectedEngine: expectedEngineSupport, chromium: nativeSupport });
+  }
   const extentDifferences = actual.cases.flatMap(test => {
     const native = byId.get(test.id);
     return test.lines.flatMap((line, index) => {
@@ -210,7 +246,7 @@ try {
         : [];
     });
   });
-  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} white-space-collapse and modern white-space shorthand: ${actual.cases.length} text + ${actual.cascade.length} cascade cases; support, computed-style API, inheritance, innerText and character line breaks match Chromium; ${extentDifferences.length} Range extent vs inline advance readings differ by >0.5px`);
+  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} white-space-collapse and modern white-space shorthand: ${actual.cases.length} text + ${actual.cascade.length} cascade cases; Chromium values match natively and CSS Text 4 draft values match equivalent references; computed-style API, inheritance, innerText and character line breaks pass; ${extentDifferences.length} Range extent vs inline advance readings differ by >0.5px`);
   if (extentDifferences.length) {
     const maxDelta = Math.max(...extentDifferences.map(item => Math.abs(item.delta)));
     console.log(`hanging-space/font measurement diagnostic: maximum difference ${maxDelta.toFixed(2)}px (not a line-break assertion)`);

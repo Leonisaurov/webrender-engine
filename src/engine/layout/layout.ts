@@ -66,18 +66,35 @@ function physicalInlineSide(style: ComputedStyle, side: string): string {
   return rtl ? 'left' : 'right';
 }
 
-function transformedTextSourceMap(raw: string, transform: string, collapseWhitespace: boolean): { text: string; offsets: number[]; ends: number[] } {
+function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpaceMode): { text: string; offsets: number[]; ends: number[] } {
   let source = '';
   const sourceRanges: Array<[number, number]> = [];
   for (let index = 0; index < raw.length;) {
-    if (!collapseWhitespace && raw[index] === '\r' && raw[index + 1] === '\n') {
+    if (mode === 'discard' && /[ \t\n\r]/.test(raw[index])) {
+      index++;
+      continue;
+    }
+    if (mode === 'preserve-spaces' && raw[index] === '\r' && raw[index + 1] === '\n') {
+      const start = index;
+      index += 2;
+      source += ' ';
+      sourceRanges.push([start, index]);
+      continue;
+    }
+    if (mode === 'preserve-spaces' && raw[index] === '\n') {
+      source += ' ';
+      sourceRanges.push([index, index + 1]);
+      index++;
+      continue;
+    }
+    if (mode !== 'normal' && mode !== 'nowrap' && raw[index] === '\r' && raw[index + 1] === '\n') {
       const start = index;
       index += 2;
       source += '\n';
       sourceRanges.push([start, index]);
       continue;
     }
-    if (collapseWhitespace && /[ \t\n\r]/.test(raw[index])) {
+    if ((mode === 'normal' || mode === 'nowrap') && /[ \t\n\r]/.test(raw[index])) {
       const start = index;
       while (index < raw.length && /[ \t\n\r]/.test(raw[index])) index++;
       source += ' ';
@@ -340,12 +357,21 @@ export function anonymousItemText(text: string, style: ComputedStyle): string | 
   // In collapsing modes, leading/trailing whitespace at an anonymous item
   // boundary is trimmed like whitespace at a line edge. Preserve it in the
   // preformatted modes, where it can affect both width and line breaks.
-  const value = collapse === 'collapse'
+  const value = collapse === 'discard'
+    ? text.replace(/[\t\n\r ]/g, '')
+    : collapse === 'collapse'
     ? text.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')
     : collapse === 'preserve-breaks'
       ? text.replace(/^[\t ]+|[\t ]+$/g, '')
     : text;
   return /[^\t\n\r ]/.test(value) ? value : null;
+}
+
+function isWhiteSpaceOnlyText(text: string, collapse: string): boolean {
+  if (!text) return true;
+  if (collapse === 'preserve' || collapse === 'preserve-spaces' || collapse === 'break-spaces') return false;
+  const collapsible = collapse === 'preserve-breaks' ? /[^\t\r ]/ : /[^\t\n\r ]/;
+  return !collapsible.test(text);
 }
 
 /** Ranuras de la memorización del modelo de caja. */
@@ -1176,7 +1202,7 @@ export class LayoutEngine {
       const textNode = entry.textNode!;
       const text = textNode.data;
       const parentStyle = entry.textStyle ?? el._computedStyle as ComputedStyle;
-      if (text.trim() === '') {
+      if (isWhiteSpaceOnlyText(text, parentStyle.get('white-space-collapse'))) {
         if (inlineBuffer.length > 0) {
           inlineBuffer.push({ node: textNode, style: parentStyle, itemType: 'text' });
         }
@@ -1828,7 +1854,7 @@ export class LayoutEngine {
 
     for (const node of el.childNodes) {
       if (node.nodeType === 3) {
-        if ((node as Text).data.trim()) return { value: own, nested: false };
+        if (!isWhiteSpaceOnlyText((node as Text).data, cs.get('white-space-collapse'))) return { value: own, nested: false };
         continue;
       }
       if (node.nodeType !== ELEMENT_NODE) continue;
@@ -1956,7 +1982,7 @@ export class LayoutEngine {
           const decorationSources = addDecorationSource(inheritedDecorationSources, item.style);
           const fontStyle = this.fontStyleOf(item.style);
           const ws = this.whiteSpaceMode(item.style);
-          const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws === 'normal' || ws === 'nowrap');
+          const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws);
           const transformed = mappedText.text;
           const words = segmentText(transformed, fontStyle, ws);
           let sourceCursor = 0;
@@ -2664,8 +2690,10 @@ export class LayoutEngine {
     const wrapMode = cs.get('text-wrap-mode') || 'wrap';
     const collapse = cs.get('white-space-collapse') || 'collapse';
     if (collapse === 'collapse') return 'normal';
+    if (collapse === 'discard') return 'discard';
     if (collapse === 'preserve') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
     if (collapse === 'preserve-breaks') return 'pre-line';
+    if (collapse === 'preserve-spaces') return 'preserve-spaces';
     if (collapse === 'break-spaces') return 'break-spaces';
     if (ws === 'pre') return wrapMode === 'wrap' ? 'pre-wrap' : 'pre';
     if (ws === 'pre-wrap') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
