@@ -80,7 +80,8 @@
     "test:css-svg-mask-image": "node tests/css-svg-mask-image.mjs",
     "test:css-svg-mask-cross-fade": "node tests/css-svg-mask-cross-fade.mjs",
     "test:css-svg-clip-basic-3d": "node tests/css-svg-clip-basic-3d.mjs",
-    "test:css-svg-pattern-3d": "node tests/css-svg-pattern-3d.mjs"
+    "test:css-svg-pattern-3d": "node tests/css-svg-pattern-3d.mjs",
+    "test:svg-pattern-rendering": "node tests/svg-pattern-rendering.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
