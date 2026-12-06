@@ -15,14 +15,14 @@ for attempt in $(seq 1 40); do
 done
 curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
 
-adb install -r "$output_dir/aurora-browser-smoke.apk"
-adb install -r "$output_dir/aurora-runtime-smoke-test.apk"
+timeout 90s adb install -r "$output_dir/aurora-browser-smoke.apk"
+timeout 90s adb install -r "$output_dir/aurora-runtime-smoke-test.apk"
 
-adb shell am start -W -n dev.aurora.browser/.MainActivity \
+timeout 60s adb shell am start -W -n dev.aurora.browser/.MainActivity \
   | tee "$output_dir/activity-start.log"
 for attempt in $(seq 1 40); do
-  adb shell uiautomator dump /sdcard/aurora-window.xml >/dev/null 2>&1 || true
-  adb shell cat /sdcard/aurora-window.xml > "$output_dir/activity-window.xml" 2>/dev/null || true
+  timeout 10s adb shell uiautomator dump /sdcard/aurora-window.xml >/dev/null 2>&1 || true
+  timeout 10s adb shell cat /sdcard/aurora-window.xml > "$output_dir/activity-window.xml" 2>/dev/null || true
   if grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"; then
     break
   fi
@@ -34,16 +34,16 @@ for attempt in $(seq 1 40); do
 done
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
 
-adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
+timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
-adb shell am instrument -w -r \
+timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/instrumentation.log"
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
-adb exec-out screencap -p > "$output_dir/aurora-http-page-emulator.png"
-adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-meminfo.txt"
-adb logcat -d -t 3000 > "$output_dir/logcat.txt"
+timeout 30s adb exec-out screencap -p > "$output_dir/aurora-http-page-emulator.png"
+timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-meminfo.txt"
+timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
 grep -Fq "AURORA_ENGINE_RENDER_OK" "$output_dir/logcat.txt"
 grep -Fq "SURFACE_FIXTURE_TEST Canvas fixture and path tests passed" "$output_dir/logcat.txt"

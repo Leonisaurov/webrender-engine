@@ -200,7 +200,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash scripts/run-android-emulator-smoke.sh
+          script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
 
       - name: Upload APKs and emulator results
         if: always()

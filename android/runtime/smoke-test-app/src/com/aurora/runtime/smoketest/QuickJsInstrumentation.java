@@ -26,13 +26,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onStart() {
         super.onStart();
+        phase("start");
         Bundle result = new Bundle();
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
+            phase("quickjs-primitives");
             assertEquals("42", runtime.evaluate("6 * 7", "arithmetic.js", 250));
             assertEquals("Aurora 🌌", runtime.evaluate("'Aurora 🌌'", "unicode.js", 250));
             assertEquals("resolved", runtime.evaluateAwaitingPromise(
                     "Promise.resolve('resolved')", "promise.js", 250));
 
+            phase("interrupt-start");
             boolean interrupted = false;
             try {
                 runtime.evaluate("while (true) {}", "busy-loop.js", 30);
@@ -41,11 +44,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             if (!interrupted) throw new AssertionError("interrupt budget did not stop an infinite loop");
             assertEquals("43", runtime.evaluate("6 * 7 + 1", "after-interrupt.js", 250));
+            phase("interrupt-complete");
 
+            phase("engine-bundle-start");
             Context browser = getTargetContext();
             String bundle = readAsset(browser, "aurora-engine.js");
             String html = readAsset(browser, "fixtures/hello.html");
             runtime.evaluate(bundle, "aurora-engine.js", 20_000);
+            phase("engine-bundle-complete");
             assertEquals("ready", runtime.evaluate(
                     "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
                             + "&& typeof AuroraAndroid.scrollAt === 'function' "
@@ -54,6 +60,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String displayListJson = runtime.evaluateAwaitingPromise(
                     "AuroraAndroid.load(" + JSONObject.quote(html) + ",320,600,'https://aurora.local/')",
                     "load.html.js", 20_000);
+            phase("bundled-fixture-complete");
             JSONArray displayList = new JSONArray(displayListJson);
             if (displayList.length() == 0) throw new AssertionError("Aurora returned an empty display list");
             boolean renderedFixtureText = false;
@@ -69,9 +76,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Aurora display list did not contain the fixture heading");
             }
 
+            phase("http-fixture-start");
             String networkPage = runtime.evaluateAwaitingPromise(
                     "AuroraAndroid.load(null,320,600,'http://10.0.2.2:4174/network.html')",
                     "load-local-network.html.js", 20_000);
+            phase("http-fixture-loaded");
             JSONArray networkDisplayList = new JSONArray(networkPage);
             boolean renderedNetworkDocument = false;
             boolean renderedLinkedStylesheet = false;
@@ -91,10 +100,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
             runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
 
+            phase("activity-launch-start");
             Intent launch = new Intent().setClassName(
                     "dev.aurora.browser", "dev.aurora.browser.MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             android.app.Activity browserActivity = startActivitySync(launch);
+            phase("activity-launch-complete");
             if (browserActivity == null) throw new AssertionError("Aurora Activity did not start");
             EditText address = findView(browserActivity.getWindow().getDecorView(), "Web address", EditText.class);
             Button load = findView(browserActivity.getWindow().getDecorView(),
@@ -104,10 +115,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Aurora address field, Load button, or status view is missing");
             }
             final String activityUrl = "http://10.0.2.2:4174/network.html";
+            phase("activity-navigation-start");
             runOnMainSync(() -> {
                 address.setText(activityUrl);
                 load.performClick();
             });
+            phase("activity-navigation-clicked");
             String activityStatus = "";
             for (int attempt = 0; attempt < 120; attempt++) {
                 final String[] currentStatus = new String[1];
@@ -123,18 +136,26 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 }
             }
             assertEquals("Aurora rendered " + activityUrl, activityStatus);
+            phase("activity-navigation-complete");
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
 
             result.putString("result", "QUICKJS_INSTRUMENTATION_OK");
             result.putString("runtime", "QuickJS-NG JNI loaded Aurora and rendered the bundled HTML and HTTP fixtures");
+            phase("complete");
             sendStatus(Activity.RESULT_OK, result);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
+            phase("failed: " + failure);
             result.putString("result", "QUICKJS_INSTRUMENTATION_FAILED");
             result.putString("failure", failure.toString());
             sendStatus(Activity.RESULT_CANCELED, result);
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private static void phase(String value) {
+        System.out.println("AURORA_PHASE " + value);
+        System.out.flush();
     }
 
     private static void assertEquals(String expected, String actual) {
