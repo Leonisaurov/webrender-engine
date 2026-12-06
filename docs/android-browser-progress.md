@@ -73,6 +73,14 @@ the persistent `adb logcat` child exited. The smoke now routes the fixture over
 `adb reverse` to emulator loopback and checks logcat from the device buffer at
 the end. The full run after these harness changes is still pending.
 
+With that harness in place, HTTP navigation passed, but loading the 900-row
+stress document failed before touch input with a `TypeError` caused by
+`RenderEngine.loadUrl` reading `.message` from a null rejection. This does not
+confirm a QuickJS out-of-memory condition, but it occurred with the browser's
+32 MiB heap cap. The browser now uses a 48 MiB cap, retains the separate 96 MiB
+process PSS ceiling, and stringifies null/string rejection values safely. The
+emulator stress has not been rerun with those changes yet.
+
 ## Build and test evidence
 
 The integrated build script is `scripts/build-android-runtime-smoke.sh`. It pins Leonisaurov/APKC at `e7bfd01bdd76f829fe6a714dabb0749298efb629` and QuickJS-NG at `6ec23107805f2bec02cd06d70eceee037c6095b9`. SDK platform/build-tools 36/36.1.0, NDK 28.2.13676358, CMake 3.31.6, and JDK 21 are required. The script builds `android/runtime/build/runtime-smoke/aurora-browser-smoke.apk` and `aurora-runtime-smoke-test.apk`, checks their zip archives/signatures, and confirms both JNI ABIs. CI signing uses an ephemeral test key; no production signing secret exists.
@@ -111,4 +119,4 @@ The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, w
 - 2026-12-06: Integrated upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb` at merge commit `a8ba3f2`; preserved its CSS/SVG/grid/runtime changes alongside Android platform seams and reran browser, SVG, Android bridge, APKC, and APK verification.
 - 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
 - 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
-- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after two flaky runs. Focused renderer/input tests and typechecking passed; APKC rebuilt and verified both APKs for arm64 and x86_64. The updated emulator stress result remains pending CI.
+- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after flaky runs. The first run over the large document exposed unsafe null error formatting; increased the browser heap cap from 32 to 48 MiB while retaining a 96 MiB process PSS ceiling. Focused renderer/input tests and typechecking passed; APKC rebuilt and verified both APKs for arm64 and x86_64. The stress test with the updated heap is pending CI.

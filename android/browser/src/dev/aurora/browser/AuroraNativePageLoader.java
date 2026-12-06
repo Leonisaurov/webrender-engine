@@ -27,6 +27,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     private static final long EVALUATION_BUDGET_MS = 40_000;
+    private static final long PAGE_MEMORY_LIMIT_BYTES = 48L * 1024L * 1024L;
     private static final int MAX_ASSET_BYTES = 4 * 1024 * 1024;
     private final Context appContext;
     private final ThreadPoolExecutor runtimeThread = new ThreadPoolExecutor(
@@ -363,7 +364,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private void ensureRuntimeLoaded() throws IOException {
         if (runtime != null) return;
         String bundle = readAsset("aurora-engine.js");
-        NativeQuickJsRuntime created = new NativeQuickJsRuntime();
+        NativeQuickJsRuntime created = new NativeQuickJsRuntime(
+                PAGE_MEMORY_LIMIT_BYTES, NativeQuickJsRuntime.DEFAULT_STACK_LIMIT_BYTES);
         try {
             created.evaluate(bundle, "aurora-engine.js", EVALUATION_BUDGET_MS);
             String ready = created.evaluate(

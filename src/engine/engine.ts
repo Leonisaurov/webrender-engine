@@ -685,7 +685,8 @@ export class RenderEngine {
       await this.loadDocument(text, res.url || url, options);
     } catch (err: any) {
       if (options.signal?.aborted) return;
-      this.loadError = `No se pudo cargar el documento: ${err.message}`;
+      const message = err?.message ?? String(err);
+      this.loadError = `No se pudo cargar el documento: ${message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
       this.emit('load-error', this.loadError);
@@ -913,7 +914,7 @@ export class RenderEngine {
             this.runScript(code, resolved, type === 'module');
           } catch (err: any) {
             if (options.signal?.aborted) continue;
-            this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+            this.log(`[js] fallo al cargar script ${src}: ${err?.message ?? String(err)}`, 'error', 'engine');
           }
         } else {
           this.runScript(script.textContent ?? '', url, type === 'module');
