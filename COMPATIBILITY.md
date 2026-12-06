@@ -129,11 +129,17 @@ linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/el
 🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
 🟡 box-shadow inset (capas con blur/spread y recorte interior; radios complejos
 aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · 🟡
-filter: `blur`, `brightness`, `contrast`, `grayscale`, `hue-rotate`, `invert`,
-`opacity`, `saturate`, `sepia` y `drop-shadow` se envían al filtro Canvas; las
-superficies superpuestas se filtran por operación de dibujo y `url()` no está
-implementado · 🟡 backdrop-filter (listas de funciones Canvas, con caché y
-resolución interna adaptativa para blur; `url()` no está implementado)
+`filter` admite las funciones estándar `blur`, `brightness`, `contrast`,
+`grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia` y
+`drop-shadow`, listas compuestas y `url(#id)` a filtros SVG locales. Los filtros
+locales copian el árbol de primitivas SVG al documento Canvas anfitrión y se
+refrescan cuando cambia su contenido; el efecto se aplica al grupo completo del
+elemento. Buffers mayores de 32 MP vuelven al pintado por operación. Las URLs
+externas, estilos CSS sobre primitivas y algunas combinaciones con clipping,
+masking y transforms aún requieren paridad adicional · 🟡 `backdrop-filter`
+admite las listas y referencias SVG locales probadas, con caché e intervalos de
+resolución adaptativa para blur; las referencias externas y combinaciones de
+efectos siguen parciales
 
 ## Layout
 🟡 Flujo de bloques con colapso entre hermanos y márgenes inferiores que escapan;

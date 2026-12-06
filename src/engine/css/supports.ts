@@ -523,7 +523,9 @@ function acceptsFilter(value: string): boolean {
     if (!fn) return false;
     const name = fn[1].toLowerCase();
     const args = fn[2].trim();
-    if (name === 'blur') {
+    if (name === 'url') {
+      if (!acceptsUrlImage(source)) return false;
+    } else if (name === 'blur') {
       if (!isFilterLength(args)) return false;
     } else if (/^(brightness|contrast|grayscale|invert|opacity|saturate|sepia)$/.test(name)) {
       if (!args) continue;

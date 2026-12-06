@@ -1762,7 +1762,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('filter acepta funciones CSS, crea contexto de apilado y altera la pintura',
-    result.support === '[true,true,false,false]' && result.computed === 'grayscale(100%)' &&
+    result.support === '[true,true,true,false]' && result.computed === 'grayscale(100%)' &&
       result.pixel[0] >= 45 && result.pixel[0] <= 65 && result.pixel[1] === result.pixel[0] &&
       result.pixel[2] === result.pixel[0] && result.stackingContext, JSON.stringify(result));
 }
@@ -1816,7 +1816,7 @@ const check = (name, ok, info = '') => {
     return { pixel, support, computed };
   });
   check('backdrop-filter compone filtros de color y valida la lista completa',
-    result.support === '[true,true,false]' && result.computed === 'brightness(50%) grayscale(100%)' &&
+    result.support === '[true,true,true]' && result.computed === 'brightness(50%) grayscale(100%)' &&
       result.pixel[0] > 15 && result.pixel[0] < 70 && result.pixel[0] === result.pixel[1] &&
       result.pixel[1] === result.pixel[2], JSON.stringify(result));
 }

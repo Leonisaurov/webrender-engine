@@ -21,6 +21,35 @@ const CSS_BLEND_OPERATIONS = new Set([
   'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
   'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'plus-lighter',
 ]);
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const CSS_URL_FUNCTION = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi;
+let nextFilterMirrorNamespace = 1;
+
+function unescapeCssReference(value: string): string {
+  return value.replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[\t\n\f\r ])?|\\([\s\S])/g,
+    (_match, hex: string | undefined, escaped: string | undefined) => {
+      if (!hex) return escaped ?? '';
+      const codePoint = parseInt(hex, 16);
+      return codePoint === 0 || codePoint > 0x10ffff || codePoint >= 0xd800 && codePoint <= 0xdfff
+        ? '\ufffd' : String.fromCodePoint(codePoint);
+    });
+}
+
+function rewriteLocalSvgReferences(value: string, ids: Map<string, string>): string {
+  const withUrls = value.replace(CSS_URL_FUNCTION, (whole, doubleQuoted: string | undefined,
+    singleQuoted: string | undefined, unquoted: string | undefined) => {
+    const payload = (doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim();
+    if (!payload.startsWith('#')) return whole;
+    const target = ids.get(unescapeCssReference(payload.slice(1)));
+    return target ? `url(#${target})` : whole;
+  });
+  const trimmed = withUrls.trim();
+  if (trimmed.startsWith('#')) {
+    const target = ids.get(unescapeCssReference(trimmed.slice(1)));
+    if (target) return `${withUrls.slice(0, withUrls.indexOf(trimmed))}#${target}`;
+  }
+  return withUrls;
+}
 
 function matrixHas3DComponent(matrix: Matrix4): boolean {
   return matrix[2] !== 0 || matrix[3] !== 0 || matrix[6] !== 0 || matrix[7] !== 0 ||
@@ -274,6 +303,11 @@ export class PaintEngine {
   }>();
   /** Capas enmascaradas: conservamos el árbol completo ya rasterizado para aplicar mask-image. */
   private maskCache = new Map<string, HTMLCanvasElement>();
+  private filterMirrorSvg: SVGSVGElement | null = null;
+  private filterMirrorDefs: SVGDefsElement | null = null;
+  private readonly filterMirrorPrefix = `aurora-filter-${nextFilterMirrorNamespace++}`;
+  private nextFilterMirrorId = 1;
+  private filterMirrors = new Map<string, { signature: string; nativeId: string; node: globalThis.Element }>();
   private isolationCanvasPool: HTMLCanvasElement[] = [];
   private clipPathCanvasPool: HTMLCanvasElement[] = [];
   private isolationDepth = 0;
@@ -287,6 +321,97 @@ export class PaintEngine {
   constructor(ctx: CanvasRenderingContext2D, imageResolver: (url: string) => HTMLImageElement | null) {
     this.ctx = ctx;
     this.imageResolver = imageResolver;
+  }
+
+  private ensureFilterMirrorDefs(): SVGDefsElement | null {
+    if (this.filterMirrorDefs?.isConnected) return this.filterMirrorDefs;
+    const hostDocument = (this.ctx.canvas as HTMLCanvasElement).ownerDocument ??
+      (typeof document !== 'undefined' ? document : null);
+    if (!hostDocument) return null;
+    const svg = hostDocument.createElementNS(SVG_NAMESPACE, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.position = 'fixed';
+    svg.style.left = '-10000px';
+    svg.style.top = '-10000px';
+    svg.style.width = '1px';
+    svg.style.height = '1px';
+    svg.style.overflow = 'hidden';
+    svg.style.visibility = 'hidden';
+    svg.style.pointerEvents = 'none';
+    const defs = hostDocument.createElementNS(SVG_NAMESPACE, 'defs');
+    svg.appendChild(defs);
+    const parent = hostDocument.body ?? hostDocument.documentElement;
+    if (!parent) return null;
+    parent.appendChild(svg);
+    this.filterMirrorSvg = svg;
+    this.filterMirrorDefs = defs;
+    return defs;
+  }
+
+  private mirrorSvgFilter(source: Element): string | null {
+    if (source.namespace !== 'svg' || source.tagName.toLowerCase() !== 'filter') return null;
+    const sourceId = source.getAttribute('id');
+    if (!sourceId) return null;
+    const defs = this.ensureFilterMirrorDefs();
+    if (!defs) return null;
+    const serialize = (node: any): unknown => [
+      node.nodeType === 1 ? node.tagName : node.nodeType,
+      node.nodeType === 1
+        ? node.getAttributeNames().sort().map((name: string) => [name, node.getAttribute(name)])
+        : String(node.data ?? ''),
+      Array.from(node.childNodes ?? []).map((child: any) => serialize(child)),
+    ];
+    const signature = JSON.stringify(serialize(source));
+    const cached = this.filterMirrors.get(sourceId);
+    if (cached?.signature === signature && cached.node.isConnected) return cached.nativeId;
+    cached?.node.parentNode?.removeChild(cached.node);
+
+    const nativeId = cached?.nativeId ?? `${this.filterMirrorPrefix}-${this.nextFilterMirrorId++}`;
+    const ids = new Map<string, string>([[sourceId, nativeId]]);
+    let childId = 0;
+    const collectIds = (node: any) => {
+      if (node.nodeType === 1) {
+        const id = node.getAttribute('id');
+        if (id && !ids.has(id)) ids.set(id, `${nativeId}-part-${++childId}`);
+      }
+      for (const child of node.childNodes ?? []) collectIds(child);
+    };
+    collectIds(source);
+    const cloneNode = (node: any): globalThis.Node | null => {
+      if (node.nodeType === 3 || node.nodeType === 4) return defs.ownerDocument!.createTextNode(String(node.data ?? ''));
+      if (node.nodeType !== 1) return null;
+      const clone = defs.ownerDocument!.createElementNS(SVG_NAMESPACE, String(node.tagName));
+      for (const name of node.getAttributeNames()) {
+        const value = String(node.getAttribute(name) ?? '');
+        clone.setAttribute(name, name === 'id' ? (ids.get(value) ?? value) : rewriteLocalSvgReferences(value, ids));
+      }
+      for (const child of node.childNodes ?? []) {
+        const cloneChild = cloneNode(child);
+        if (cloneChild) clone.appendChild(cloneChild);
+      }
+      return clone;
+    };
+    const mirror = cloneNode(source);
+    if (!mirror) return null;
+    defs.appendChild(mirror);
+    this.filterMirrors.set(sourceId, { signature, nativeId, node: mirror as globalThis.Element });
+    return nativeId;
+  }
+
+  private resolveFilterUrlReferences(raw: string, source: Element): string {
+    const ownerDocument = source.ownerDocument as any;
+    if (!ownerDocument?.getElementById || !/url\(/i.test(raw)) return raw;
+    return raw.replace(CSS_URL_FUNCTION, (whole, doubleQuoted: string | undefined,
+      singleQuoted: string | undefined, unquoted: string | undefined) => {
+      let url = (doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim();
+      if (!url.startsWith('#')) return whole;
+      try { url = decodeURIComponent(url); } catch { /* Keep a partially escaped fragment. */ }
+      const id = unescapeCssReference(url.slice(1));
+      const target = ownerDocument.getElementById(id) as Element | null;
+      if (!target) return whole;
+      const nativeId = this.mirrorSvgFilter(target);
+      return nativeId ? `url(#${nativeId})` : whole;
+    });
   }
 
   /**
@@ -340,6 +465,7 @@ export class PaintEngine {
       scrollY: -opts.scrollY,
       transformStack: [],
       filterFrames: [],
+      filterIsolationRoot: null,
       skipHtmlBodyBg: htmlBgPainted,
       runCollector: this.paintedRunsWithStyle,
     };
@@ -512,7 +638,7 @@ export class PaintEngine {
 
   private paintIsolatedGroup(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean, mixBlendMode: string,
-    parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean,
+    parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean, filterRaw = 'none',
   ): boolean {
     const original = pctx.ctx;
     const width = original.canvas.width, height = original.canvas.height;
@@ -527,6 +653,7 @@ export class PaintEngine {
     const layerCtx = layer.getContext('2d');
     if (!layerCtx) return false;
     const transform = original.getTransform();
+    const previousFilterIsolationRoot = pctx.filterIsolationRoot;
     this.isolationDepth++;
     try {
       layerCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -536,10 +663,12 @@ export class PaintEngine {
       layerCtx.clearRect(0, 0, width, height);
       layerCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
       try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
+      if (filterRaw !== 'none') pctx.filterIsolationRoot = box;
       pctx.ctx = layerCtx;
       this.paintStackingContext(box, pctx, isRoot, maskAlreadyApplied, true, false, parentPerspective, transform3DAlreadyApplied);
     } finally {
       pctx.ctx = original;
+      pctx.filterIsolationRoot = previousFilterIsolationRoot;
       this.isolationDepth--;
     }
     original.save();
@@ -548,6 +677,10 @@ export class PaintEngine {
       original.globalCompositeOperation = (mixBlendMode === 'plus-lighter' ? 'lighter' : mixBlendMode) as GlobalCompositeOperation;
     }
     original.globalAlpha *= box.opacity;
+    if (filterRaw !== 'none') {
+      try { original.filter = this.resolveFilterUrlReferences(filterRaw, box.element); }
+      catch { /* CanvasFilter no disponible */ }
+    }
     original.drawImage(layer, 0, 0);
     original.restore();
     return true;
@@ -1012,6 +1145,10 @@ export class PaintEngine {
     }
     if (!transform3DAlreadyApplied && this.paint3DGroup(box, pctx, isRoot, parentPerspective)) return;
     const mixBlendMode = box.style.get('mix-blend-mode') || 'normal';
+    const boxFilter = box.style.get('filter') || 'none';
+    if (!groupAlreadyApplied && boxFilter !== 'none' && pctx.filterIsolationRoot !== box &&
+        this.paintIsolatedGroup(box, pctx, isRoot, maskAlreadyApplied, mixBlendMode,
+          parentPerspective, transform3DAlreadyApplied, boxFilter)) return;
     // Opacity applies to the rendered stacking context as a whole. Applying
     // globalAlpha to every descendant separately produces the wrong color
     // wherever translucent 3D faces overlap.
@@ -1168,14 +1305,15 @@ export class PaintEngine {
     const ctx = pctx.ctx;
     this.stats.boxes++;
     ctx.save();
-    const ownFilter = box.style.get('filter') || 'none';
+    const ownFilter = pctx.filterIsolationRoot === box ? 'none' : (box.style.get('filter') || 'none');
     let filterFrame: { inherited: string; own: string; composed: string } | null = null;
     if (ownFilter !== 'none') {
       const inheritedFilter = pctx.filterFrames[pctx.filterFrames.length - 1]?.composed ?? 'none';
       const composedFilter = [inheritedFilter, ownFilter].filter(value => value && value !== 'none').join(' ');
       filterFrame = { inherited: inheritedFilter, own: ownFilter, composed: composedFilter };
       pctx.filterFrames.push(filterFrame);
-      try { ctx.filter = composedFilter; } catch { /* CanvasFilter no disponible */ }
+      try { ctx.filter = this.resolveFilterUrlReferences(composedFilter, box.element); }
+      catch { /* CanvasFilter no disponible */ }
     }
 
     // transform propio (afecta a descendientes)
@@ -1809,7 +1947,8 @@ export class PaintEngine {
         const filterScale = dpr * layerScale;
         const scaledFilter = raw.replace(/(blur|drop-shadow)\(([^)]*)\)/gi, (_source, name: string, args: string) =>
           `${name}(${args.replace(/([-+]?(?:\d*\.)?\d+)px/gi, (_length, number: string) => `${parseFloat(number) * filterScale}px`)})`);
-        try { blurCtx.filter = scaledFilter; } catch { blurCtx.filter = 'none'; }
+        try { blurCtx.filter = this.resolveFilterUrlReferences(scaledFilter, box.element); }
+        catch { blurCtx.filter = 'none'; }
         blurCtx.drawImage(source, 0, 0);
         blurCtx.filter = 'none';
         this.backdropLayerCache.set(box, { key: cacheKey, canvas: blurred });
@@ -2063,7 +2202,8 @@ export class PaintEngine {
         const filterFrame = pctx.filterFrames[pctx.filterFrames.length - 1];
         if (filterFrame) {
           const ownWithoutBlur = filterFrame.own.replace(/(?:^|\s)blur\([^)]*\)/gi, ' ').trim();
-          try { ctx.filter = [filterFrame.inherited, ownWithoutBlur].filter(value => value && value !== 'none').join(' ') || 'none'; }
+          const source = [filterFrame.inherited, ownWithoutBlur].filter(value => value && value !== 'none').join(' ') || 'none';
+          try { ctx.filter = this.resolveFilterUrlReferences(source, box.element); }
           catch { /* CanvasFilter no disponible */ }
         }
         ctx.drawImage(off, bgArea.clipX - pad, bgArea.clipY - pad, ow, oh);
@@ -4002,6 +4142,7 @@ interface PaintCtx {
   scrollY: number;
   transformStack: Matrix2D[];
   filterFrames: Array<{ inherited: string; own: string; composed: string }>;
+  filterIsolationRoot: Box | null;
   skipHtmlBodyBg: boolean;
   runCollector: PaintedRun[];
 }
