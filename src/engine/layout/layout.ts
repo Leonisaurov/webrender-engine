@@ -2156,7 +2156,11 @@ export class LayoutEngine {
     // -aurora-center (elemento <center>, Chrome: -webkit-center): centra texto
     // Y TAMBIÉN cajas bloque hijas (el bloque lo implementa layoutBlockChildrenFull)
     const align = cs.textAlign === '-aurora-center' ? 'center' : cs.textAlign;
-    const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
+    const textIndentTokens = splitWhitespaceTopLevel(cs.get('text-indent'));
+    const textIndentLength = textIndentTokens.find(token => !/^(hanging|each-line)$/i.test(token)) ?? '0px';
+    const indent = this.resolveLen(cs, textIndentLength, geom.width, undefined, 'x') ?? 0;
+    const indentHanging = textIndentTokens.some(token => token.toLowerCase() === 'hanging');
+    const indentEachLine = textIndentTokens.some(token => token.toLowerCase() === 'each-line');
     const strutStyle = this.fontStyleOf(cs);
     const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle, this.textBackend).lineHeight;
     const insideMarkerImage = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
@@ -2170,7 +2174,7 @@ export class LayoutEngine {
     const insideMarkerAdvance = insideMarkerImage ? insideMarkerImage.width + 4
       : insideMarker ? measureText(insideMarker, markerFontStyle, this.textBackend) + 4 : 0;
     const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
-    const lineRegion = insideMarkerAdvance > 0
+    const markerLineRegion = insideMarkerAdvance > 0
       ? (index: number, yOffset: number) => {
           const region = baseLineRegion?.(index, yOffset) ?? { offsetX: 0, maxWidth: geom.width };
           return index === 0
@@ -2179,6 +2183,23 @@ export class LayoutEngine {
             : region;
         }
       : baseLineRegion;
+    const lineRegion = indent !== 0
+      ? (index: number, yOffset: number, afterForcedBreak = false) => {
+          const region = markerLineRegion?.(index, yOffset) ?? { offsetX: 0, maxWidth: geom.width };
+          const applies = indentHanging && indentEachLine
+            ? index > 0 && !afterForcedBreak
+            : indentHanging
+              ? index > 0
+              : indentEachLine
+                ? index === 0 || afterForcedBreak
+                : index === 0;
+          if (!applies) return region;
+          return {
+            offsetX: region.offsetX + (cs.get('direction') === 'rtl' ? 0 : indent),
+            maxWidth: Math.max(0, region.maxWidth - indent),
+          };
+        }
+      : markerLineRegion;
     const needsStrutMetrics = lineItems.some(item => item.useMeasuredStrut);
     const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight, this.textBackend) : null;
 
@@ -2219,18 +2240,17 @@ export class LayoutEngine {
     });
 
     if (/^(?:vertical|sideways)-(?:rl|lr)$/.test(cs.get('writing-mode'))) {
-      return this.layoutVerticalInlineLines(box, cs, lines, geom, indent);
+      return this.layoutVerticalInlineLines(box, cs, lines, geom);
     }
 
     let y = geom.y;
-    let firstLine = true;
     box.lines = [];
     box.fragments = [];
     box.lineInfos = [];
     box.children = [];
 
     for (const line of lines) {
-      const lineXOffset = firstLine ? indent : 0;
+      const lineXOffset = 0;
       const lineBox: Box['lines'][0] = {
         items: [],
         height: line.height,
@@ -2369,7 +2389,6 @@ export class LayoutEngine {
         x: geom.x + (line.offsetX ?? 0), y, baseline: y + line.baseline, height: line.height, width: line.width,
       });
       y += line.height;
-      firstLine = false;
     }
     this.attachInlineDecorations(box, geom.width);
     return y - geom.y;
@@ -2378,7 +2397,7 @@ export class LayoutEngine {
   /** Calcula una caja decorada por línea para inline text, incluida en pintura y CSSOM. */
   private layoutVerticalInlineLines(
     box: Box, cs: ComputedStyle, lines: LineResult[],
-    geom: { x: number; y: number; width: number; blockWidth?: number }, indent: number,
+    geom: { x: number; y: number; width: number; blockWidth?: number },
   ): number {
     const mode = cs.get('writing-mode');
     const growsLeft = /-(?:rl)$/.test(mode);
@@ -2401,7 +2420,7 @@ export class LayoutEngine {
       const columnX = growsLeft
         ? geom.x + blockWidth - (lineIndex + 1) * line.height
         : geom.x + lineIndex * line.height;
-      const inlineOffset = (line.offsetX ?? 0) + (lineIndex === 0 ? indent : 0);
+      const inlineOffset = line.offsetX ?? 0;
       const lineBox: Box['lines'][0] = {
         items: [], height: line.height, baseline: line.baseline, x: columnX,
       };

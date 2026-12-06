@@ -271,7 +271,7 @@ aún no comparten por completo ese algoritmo
 con espacios colapsados · ✅ overflow-wrap/word-wrap conserva palabras si caben al inicio de una línea y aplica cortes de emergencia solo a palabras más anchas; word-break:break-all crea cortes por grafema · ✅ line-height (número, longitud, normal) con
 half-leading · ✅ letter-spacing / word-spacing · ✅ text-align
 left/center/right/start/end/justify (distribuye espacios colapsables en líneas
-justificadas; `start`/`end` siguen `direction`) · ✅ text-align-last
+justificadas; `start`/`end` siguen `direction`) · ✅ text-indent acepta longitudes y porcentajes con `hanging`/`each-line`; afecta los anchos disponibles al envolver y distingue los cortes suaves de los saltos forzados con `<br>` · ✅ text-align-last
 auto/start/end/left/right/center/justify; `start`/`end` siguen `direction` · ✅
 `text-justify` acepta e hereda `auto`/`none`/`inter-word`/`inter-character`; `auto` elige inter-caracteres para líneas con escrituras CJK e inter-palabras para las demás. Distribuye el espacio sobrante entre sus oportunidades y alinea hacia `start` cuando no hay ninguna ·
 `white-space`: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅

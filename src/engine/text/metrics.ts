@@ -857,7 +857,7 @@ export interface InlineFirstLetter {
 export interface LineLayoutOptions {
   maxWidth: number;
   /** Available horizontal band for a line at its current vertical offset. */
-  lineRegion?: (lineIndex: number, yOffset: number) => { offsetX: number; maxWidth: number };
+  lineRegion?: (lineIndex: number, yOffset: number, afterForcedBreak?: boolean) => { offsetX: number; maxWidth: number };
   textAlign: string;           // left|right|center|justify|start|end
   textJustify?: string;        // auto|none|inter-word|inter-character
   direction?: string;          // ltr|rtl, used to resolve logical text alignment
@@ -1019,6 +1019,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
   let x = 0;
   let lineHasContent = false;
   let pendingHardBreak: LayoutItemInput | null = null;
+  let lineAfterForcedBreak = false;
   /** espacio colapsable pendiente del fragmento anterior (se fusiona con
    * el espacio del siguiente aunque cambien de nodo/elemento). */
   let pendingSpace = 0;
@@ -1028,7 +1029,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
   const plannedStarts = opts.wrap && planningStyle && !opts.lineRegion
     ? plannedBreakStarts(items, opts.maxWidth, planningStyle)
     : new Set<LayoutItemInput>();
-  const region = () => opts.lineRegion?.(lines.length, lineOffsetY) ?? { offsetX: 0, maxWidth: opts.maxWidth };
+  const region = () => opts.lineRegion?.(lines.length, lineOffsetY, lineAfterForcedBreak) ?? { offsetX: 0, maxWidth: opts.maxWidth };
 
   const flushLine = (lastLineOfParagraph = false) => {
     if (current.length === 0) return;
@@ -1181,6 +1182,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
       baseline,
       height: Math.max(lineH, 0.01),
     });
+    lineAfterForcedBreak = false;
     lineOffsetY += Math.max(lineH, 0.01);
     current = [];
     x = 0;
@@ -1216,6 +1218,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
       pushEmptyLine(pendingHardBreak ?? source);
     }
     pendingHardBreak = source;
+    lineAfterForcedBreak = true;
   };
 
   for (const item of items) {

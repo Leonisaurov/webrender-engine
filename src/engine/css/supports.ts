@@ -897,6 +897,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);
     case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
     case 'text-justify': return /^(auto|none|inter-word|inter-character)$/.test(value);
+    case 'text-indent': {
+      const tokens = splitWhitespaceTopLevel(value);
+      const lengths = tokens.filter(token => isLengthOrPercentage(token));
+      const flags = tokens.filter(token => /^(hanging|each-line)$/.test(token));
+      return tokens.length > 0 && lengths.length === 1 && flags.length === tokens.length - 1 && new Set(flags).size === flags.length;
+    }
     case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
     case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
     case 'visibility': return /^(visible|hidden|collapse)$/.test(value);
