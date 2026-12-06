@@ -1,6 +1,6 @@
 # Aurora Browser Android compatibility and security matrix
 
-This matrix describes the current experimental APKC prototype. Baseline emulator evidence exists in GitHub Actions run `47634551279`; the latest memory and touch-coalescing changes have passed the stress instrumentation in runs `47691115328` and `47692183111`, but a clean full workflow rerun is pending.
+This matrix describes the current experimental APKC prototype. Baseline emulator evidence exists in GitHub Actions run `47634551279`; the latest memory and touch-coalescing changes also passed the complete workflow in run `47693262112`.
 
 | Capability | Current status | Evidence / next verification |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ This matrix describes the current experimental APKC prototype. Baseline emulator
 | Navigation controls and sessions | One address field, Load action, status/error text | Back/forward, stop/reload, tabs, history, bookmarks, downloads, session restore, private mode, and default-browser intents are not implemented. |
 | Android runtime safety | Browser QuickJS-NG context has a 64 MiB memory limit, 512 KiB stack limit, and per-evaluation time budget; page JS is disabled | JNI has owner-thread checks and an interrupt test. Android lifecycle, in-flight network cancellation, resource pressure, and malicious-document hardening need additional testing. |
 | APK and build | APKC creates installable signed smoke/debug APKs containing arm64-v8a and x86_64 JNI libraries | Script verifies archives and APK signatures. Signing uses an ephemeral CI key; there is no production release key or Play release configuration. No Gradle is used. |
-| Emulator CI | Pinned GitHub Actions workflow builds engine/native APKs, boots API 35 x86_64, launches app, instruments local HTTP rendering, and records the welcome screenshot, logcat, and memory | Run `47691115328` passed resize, 900-row page rendering, and 400 touch moves with one repaint at 88,796 KiB PSS. Run `47692183111` also passed at 88,597 KiB PSS; the shell then rejected startup markers missing from its truncated logcat tail. The collector now saves PSS from instrumentation and checks render results in the Activity accessibility tree. Artifacts are configured to retain for 30 days. |
+| Emulator CI | Pinned GitHub Actions workflow builds engine/native APKs, boots API 35 x86_64, launches app, instruments local HTTP rendering, and records the welcome screenshot, logcat, and memory | Run `47693262112` passed the complete workflow. Its synthetic 900-row page and 400 touch moves caused one repaint at 88,725 KiB PSS, below the configured 96 MiB test ceiling. The log collector checks render results in the Activity accessibility tree and saves PSS from instrumentation. Artifacts are retained for 30 days. This does not test YouTube or establish memory behavior on arbitrary devices/pages. |
 | Prohibited browser engines | No WebView/Chromium/Gecko/WebKit dependency is intended or staged | Inspect APK contents for prohibited engine packages/libraries on each build. Android Canvas is only the rasterizer; Aurora owns parsing/layout/paint decisions. |
 
 ## Required before general-purpose browsing

@@ -100,7 +100,11 @@ failed on startup log markers that had aged out of the truncated logcat tail.
 The check now reads those render and Canvas results from the captured Activity
 accessibility tree. The post-test screenshot command was also removed because
 Android had returned to the launcher by then; the artifact keeps the correctly
-timed welcome capture. A clean full workflow result is pending.
+timed welcome capture. Run `47693262112` passed the entire workflow: all engine
+regressions, APKC archive/signature checks, and emulator instrumentation passed.
+Its 900-row/400-move test measured one repaint and 88,725 KiB PSS against the
+96 MiB test ceiling. This is a synthetic static-page regression, not a YouTube
+reproduction or a general-device memory guarantee.
 
 ## Build and test evidence
 
@@ -121,6 +125,12 @@ Emulator evidence on head `e7c7de5`:
 - Reviewed both emulator captures: the welcome page shows Aurora-rendered content; the HTTP page shows the fixture heading and blue CSS text. The memory snapshot records 37,274 KB total PSS while the browser Activity was alive.
 - The final CI APK copied to the workspace is verified, installable, and signed with a temporary test key. SHA-256: `ee90e07a2a734ed07f0e843244130a9fb26f4704869ce46cc0a16804ab58dc6f`.
 - GitHub Actions retains APKs, screenshots, instrumentation output, logcat, and memory evidence for 30 days.
+
+Latest memory-fix verification on `6ac2f45`:
+
+- [GitHub Actions run 47693262112](https://github.com/Leonisaurov/webrender-engine/actions/runs/47693262112) passed every workflow step.
+- The API 35 x86_64 emulator reported `QUICKJS_INSTRUMENTATION_OK`, `AURORA_TOUCH_STRESS_OK frames=1 pss-kb=88725`, local HTTP navigation, and completion. The stress consists of 400 moves over a 900-row static page; the configured ceiling is 96 MiB.
+- The tested browser APK SHA-256 is `c66357a6dfcf2d9e4386cc17f7eff9288f1a946aad8e981b212ae9d46b2ab049`. It is copied as `/workspace/Aurora-Browser-touch-memory-fix.apk` for direct download. The CI artifact also contains the instrumentation APK and review logs/screenshots.
 
 The emulator workflow starts a local fixture server on the Actions runner,
 routes port 4174 through `adb reverse`, boots the emulator, installs both APKs,
