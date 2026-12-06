@@ -2336,6 +2336,12 @@ export function propertySyntaxMatches(syntax: string, rawValue: string): boolean
         : [value];
     if (values.some(part => !part)) return false;
     type ValueDimension = 'number' | 'length' | 'percentage' | 'length-percentage' | 'angle' | 'time' | 'resolution' | 'invalid';
+    const compatibleDimension = (dimensions: ValueDimension[]): ValueDimension => {
+      if (!dimensions.length || dimensions.includes('invalid')) return 'invalid';
+      if (dimensions.every(dimension => dimension === dimensions[0])) return dimensions[0];
+      return dimensions.every(dimension => dimension === 'length' || dimension === 'percentage' || dimension === 'length-percentage')
+        ? 'length-percentage' : 'invalid';
+    };
     const calcDimension = (node: CalcNode): ValueDimension => {
       if (node.t === 'num') return 'number';
       if (node.t === 'pct') return 'percentage';
@@ -2349,19 +2355,31 @@ export function propertySyntaxMatches(syntax: string, rawValue: string): boolean
       }
       if (node.t === 'fn') {
         const dimensions = node.args.map(calcDimension);
-        if (dimensions.some(dimension => dimension === 'invalid')) return 'invalid';
-        return dimensions.slice(1).reduce((combined, dimension) => {
-          if (combined === dimension) return combined;
-          if ([combined, dimension].every(value => value === 'length' || value === 'percentage' || value === 'length-percentage')) return 'length-percentage';
-          return 'invalid';
-        }, dimensions[0] ?? 'invalid' as ValueDimension);
+        if (dimensions.includes('invalid')) return 'invalid';
+        switch (node.kind) {
+          case 'min': case 'max': return dimensions.length >= 1 ? compatibleDimension(dimensions) : 'invalid';
+          case 'clamp': return dimensions.length === 3 ? compatibleDimension(dimensions) : 'invalid';
+          case 'round': case 'mod': case 'rem': return dimensions.length === 2 ? compatibleDimension(dimensions) : 'invalid';
+          case 'abs': return dimensions.length === 1 ? dimensions[0] : 'invalid';
+          case 'sign': return dimensions.length === 1 ? 'number' : 'invalid';
+          case 'sin': case 'cos': case 'tan':
+            return dimensions.length === 1 && (dimensions[0] === 'angle' || dimensions[0] === 'number') ? 'number' : 'invalid';
+          case 'asin': case 'acos': case 'atan':
+            return dimensions.length === 1 && dimensions[0] === 'number' ? 'angle' : 'invalid';
+          case 'atan2': return dimensions.length === 2 && compatibleDimension(dimensions) !== 'invalid' ? 'angle' : 'invalid';
+          case 'pow': return dimensions.length === 2 && dimensions.every(dimension => dimension === 'number') ? 'number' : 'invalid';
+          case 'sqrt': case 'exp':
+            return dimensions.length === 1 && dimensions[0] === 'number' ? 'number' : 'invalid';
+          case 'log':
+            return (dimensions.length === 1 || dimensions.length === 2) && dimensions.every(dimension => dimension === 'number')
+              ? 'number' : 'invalid';
+          case 'hypot': return dimensions.length >= 1 ? compatibleDimension(dimensions) : 'invalid';
+        }
       }
       if (node.t !== 'bin') return 'invalid';
       const left = calcDimension(node.l), right = calcDimension(node.r);
       if (node.op === '+' || node.op === '-') {
-        if (left === right) return left;
-        if ([left, right].every(dimension => dimension === 'length' || dimension === 'percentage' || dimension === 'length-percentage')) return 'length-percentage';
-        return 'invalid';
+        return compatibleDimension([left, right]);
       }
       if (node.op === '*') {
         if (left === 'number') return right;
@@ -2384,20 +2402,10 @@ export function propertySyntaxMatches(syntax: string, rawValue: string): boolean
         if (/^(?:dpi|dpcm|dppx|x)$/i.test(unit)) return 'resolution';
         return 'invalid';
       }
-      const calc = part.match(/^calc\(([\s\S]*)\)$/i);
-      if (calc) {
-        const expression = parseCalcExpression(calc[1]);
+      if (/^(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan|atan2|pow|sqrt|hypot|log|exp)\(/i.test(part)) {
+        const calc = part.match(/^calc\(([\s\S]*)\)$/i);
+        const expression = parseCalcExpression(calc ? calc[1] : part);
         return expression ? calcDimension(expression) : 'invalid';
-      }
-      const mathFunction = part.match(/^(min|max|clamp)\(([\s\S]*)\)$/i);
-      if (mathFunction) {
-        const values = splitTopLevel(mathFunction[2], ',').map(value => dimensionOf(value.trim()));
-        if (values.length < (mathFunction[1].toLowerCase() === 'clamp' ? 3 : 2) || values.some(value => value === 'invalid' || value === 'zero')) return 'invalid';
-        return values.slice(1).reduce((combined, dimension) => {
-          if (combined === dimension) return combined;
-          if ([combined, dimension].every(value => value === 'length' || value === 'percentage' || value === 'length-percentage')) return 'length-percentage';
-          return 'invalid';
-        }, values[0] as ValueDimension);
       }
       return 'invalid';
     };
@@ -2406,30 +2414,18 @@ export function propertySyntaxMatches(syntax: string, rawValue: string): boolean
       const numericCalculation = (value: string): number | null => {
         if (value === '0') return 0;
         const calc = value.match(/^calc\(([\s\S]*)\)$/i);
-        if (calc) {
-          const expression = parseCalcExpression(calc[1]);
-          if (!expression || calcDimension(expression) !== 'number') return null;
-          const result = resolveCalc(expression, { fontSize: 16, rootFontSize: 16, viewportW: 0, viewportH: 0 }, 'x');
-          return Number.isFinite(result) ? result : null;
-        }
-        const math = value.match(/^(min|max|clamp)\(([\s\S]*)\)$/i);
-        if (math) {
-          const args = splitTopLevel(math[2], ',').map(item => numericCalculation(item.trim()));
-          if (args.some(item => item === null)) return null;
-          const numbers = args as number[];
-          if (math[1].toLowerCase() === 'min') return numbers.length >= 2 ? Math.min(...numbers) : null;
-          if (math[1].toLowerCase() === 'max') return numbers.length >= 2 ? Math.max(...numbers) : null;
-          return numbers.length === 3 ? Math.max(numbers[0], Math.min(numbers[1], numbers[2])) : null;
-        }
         if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return Number(value);
-        return null;
+        const expression = parseCalcExpression(calc ? calc[1] : value);
+        if (!expression || calcDimension(expression) !== 'number') return null;
+        const result = resolveCalc(expression, { fontSize: 16, rootFontSize: 16, viewportW: 0, viewportH: 0 }, 'x');
+        return Number.isFinite(result) ? result : null;
       };
       if (type === '<number>') {
         return (dimension === 'number' || dimension === 'zero') && numericCalculation(part) !== null;
       }
       if (type === '<integer>') {
         if (/^[+-]?\d+$/.test(part)) return true;
-        if (!/^(?:calc|min|max|clamp)\(/i.test(part) || dimension !== 'number') return false;
+        if (!/^(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan|atan2|pow|sqrt|hypot|log|exp)\(/i.test(part) || dimension !== 'number') return false;
         return numericCalculation(part) !== null;
       }
       if (type === '<percentage>') return dimension === 'percentage';

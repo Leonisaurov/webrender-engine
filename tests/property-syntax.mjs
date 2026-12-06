@@ -32,6 +32,18 @@ try {
         integerCalc: register(unique('integer'), '<integer>', 'calc(2 / 3)'),
         angleCalc: register(unique('angle'), '<angle>', 'calc(1turn / 2)'),
         timeCalc: register(unique('time'), '<time>', 'calc(2s + 1s)'),
+        lengthTrig: register(unique('length-trig'), '<length>', 'calc(sin(45deg) * 10px)'),
+        invalidLengthTrig: register(unique('invalid-length-trig'), '<length>', 'calc(sin(1px) * 10px)'),
+        invalidLengthZeroMath: register(unique('invalid-length-zero-math'), '<length>', 'calc(0 + 1px)'),
+        numberSignLength: register(unique('number-sign-length'), '<number>', 'sign(5px)'),
+        angleAtan2: register(unique('angle-atan2'), '<angle>', 'calc(atan2(1, 1) + acos(0))'),
+        angleAtan2Lengths: register(unique('angle-atan2-lengths'), '<angle>', 'atan2(1px, 1px)'),
+        invalidAngleAtan2: register(unique('invalid-angle-atan2'), '<angle>', 'atan2(1px, 1)'),
+        invalidAngleSin: register(unique('invalid-angle-sin'), '<angle>', 'sin(30deg)'),
+        lengthAsin: register(unique('length-asin'), '<length>', 'calc(asin(0) * 1px)'),
+        timeMath: register(unique('time-math'), '<time>', 'calc(mod(5s, 2s) + rem(1s, 2s))'),
+        lengthRound: register(unique('length-round'), '<length>', 'round(up, 3px, 2px)'),
+        integerRound: register(unique('integer-round'), '<integer>', 'round(up, 3, 2)'),
         resolution: register(unique('resolution'), '<resolution>', '2dppx'),
         string: register(unique('string'), '<string>', '"ready"'),
         transformNone: register(unique('transform'), '<transform-list>', 'none'),
@@ -57,6 +69,12 @@ try {
     actual.api.zeroLength === 'ok' && actual.api.lengthPercentageCalc === 'ok' &&
     actual.api.numberCalc === 'ok' && actual.api.wrongNumberCalc === 'SyntaxError' &&
     actual.api.integerCalc === 'ok' && actual.api.angleCalc === 'ok' && actual.api.timeCalc === 'ok' &&
+    actual.api.lengthTrig === 'ok' && actual.api.invalidLengthTrig === 'SyntaxError' &&
+    actual.api.invalidLengthZeroMath === 'SyntaxError' &&
+    actual.api.numberSignLength === 'ok' && actual.api.angleAtan2 === 'ok' &&
+    actual.api.angleAtan2Lengths === 'ok' && actual.api.invalidAngleAtan2 === 'SyntaxError' &&
+    actual.api.invalidAngleSin === 'SyntaxError' && actual.api.lengthAsin === 'SyntaxError' &&
+    actual.api.timeMath === 'ok' && actual.api.lengthRound === 'ok' && actual.api.integerRound === 'ok' &&
     actual.api.resolution === 'ok' && actual.api.string === 'ok' && actual.api.transformNone === 'ok' &&
     actual.api.badMultiplier === 'SyntaxError' &&
     actual.computedLength === 'calc(4px + 2px)' && actual.computedString === '"live"';

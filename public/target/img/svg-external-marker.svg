@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <marker id="external-arrow" viewBox="0 0 10 10" markerWidth="10" markerHeight="10"
+    refX="8" refY="5" markerUnits="userSpaceOnUse" orient="auto">
+    <path d="M0 0L10 5L0 10Z" fill="#e8590c"/>
+  </marker>
+</svg>
