@@ -136,9 +136,12 @@ jobs:
           cmdline-tools-version: "15859902"
           packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
 
-      - name: Add pinned CMake to PATH
+      - name: Select pinned NDK and CMake
         shell: bash
-        run: echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
 
       - name: Build QuickJS-NG and package both APKs with APKC
         shell: bash
