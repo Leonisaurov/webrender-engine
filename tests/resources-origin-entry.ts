@@ -129,11 +129,11 @@ try {
         },
       },
       arrayBuffer: async () => {
-        if (url.endsWith('.css')) {
+        if (url.endsWith('.css') || url.startsWith('data:text/css')) {
           bodyReads.push(url);
           return new TextEncoder().encode('body { color: red }').buffer;
         }
-        if (url.endsWith('.svg')) {
+        if (url.endsWith('.svg') || url.startsWith('data:image/svg+xml')) {
           bodyReads.push(url);
           return new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><rect /></svg>').buffer;
         }
@@ -207,6 +207,10 @@ try {
   assert.equal(await resources.loadSvgDocument(oversizedDataSvg), null);
   assert.equal(await resources.loadSvgDocument(oversizedDataSvg), null, 'rejected SVG data URLs are cached without rescanning');
   assert.equal(fetchCalls.length, beforeOversizedData, 'oversized CSS/SVG data URLs are rejected before fetch decodes them');
+  const smallDataCss = 'data:text/css,body%20%7B%20color%3A%20red%20%7D';
+  const smallDataSvg = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%2F%3E%3C%2Fsvg%3E';
+  assert.equal(await resources.loadStylesheetText(smallDataCss), 'body { color: red }', 'small CSS data URLs still load');
+  assert.ok(await resources.loadSvgDocument(smallDataSvg), 'small SVG data URLs still load');
 
   const cssRedirect = 'https://virtual.example/redirect.css';
   const svgRedirect = 'https://virtual.example/redirect.svg';
