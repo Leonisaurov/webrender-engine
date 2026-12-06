@@ -37,7 +37,7 @@ This branch can load static HTML and CSS through Aurora, paint its current displ
 - Gradients, clipping, filters, shadows, compositing, offscreen surfaces, and other Canvas features are partial or absent.
 - CORS, SOP, CSP, origin storage, cookies/sessions, form POST, downloads, cancellation, and comprehensive permissions are absent.
 - There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, selection, or complete keyboard/IME support.
-- Viewport reflow is now connected to Android size changes, but resize/keyboard behavior still awaits emulator verification. Android Choreographer scheduling, animation, and performance benchmarks remain unverified.
+- Viewport reflow is connected to Android size changes and media-query reflow has passed the emulator instrumentation. Keyboard-specific resize behavior, Android Choreographer scheduling, animation, and performance benchmarks remain unverified.
 - The app is experimental and must not be recommended for untrusted general browsing.
 
 ## Follow-up: reported memory overflow during touch
@@ -66,6 +66,13 @@ stress measurement is pending GitHub Actions; the previous 37,274 KB PSS
 measurement was only the small welcome fixture and does not characterize YouTube
 or the reported failure.
 
+The first updated emulator run exposed a too-specific text-run assertion. After
+fixing it, the next run reached the resize test but could not connect to the
+runner's local HTTP fixture; a rerun then stopped before instrumentation because
+the persistent `adb logcat` child exited. The smoke now routes the fixture over
+`adb reverse` to emulator loopback and checks logcat from the device buffer at
+the end. The full run after these harness changes is still pending.
+
 ## Build and test evidence
 
 The integrated build script is `scripts/build-android-runtime-smoke.sh`. It pins Leonisaurov/APKC at `e7bfd01bdd76f829fe6a714dabb0749298efb629` and QuickJS-NG at `6ec23107805f2bec02cd06d70eceee037c6095b9`. SDK platform/build-tools 36/36.1.0, NDK 28.2.13676358, CMake 3.31.6, and JDK 21 are required. The script builds `android/runtime/build/runtime-smoke/aurora-browser-smoke.apk` and `aurora-runtime-smoke-test.apk`, checks their zip archives/signatures, and confirms both JNI ABIs. CI signing uses an ephemeral test key; no production signing secret exists.
@@ -86,7 +93,11 @@ Emulator evidence on head `e7c7de5`:
 - The final CI APK copied to the workspace is verified, installable, and signed with a temporary test key. SHA-256: `ee90e07a2a734ed07f0e843244130a9fb26f4704869ce46cc0a16804ab58dc6f`.
 - GitHub Actions retains APKs, screenshots, instrumentation output, logcat, and memory evidence for 30 days.
 
-The emulator workflow starts a local fixture server on the Actions runner, boots the emulator, installs both APKs, verifies the Activity, tests Aurora's HTTP document/CSS path and address field, and uploads results for 30 days.
+The emulator workflow starts a local fixture server on the Actions runner,
+routes port 4174 through `adb reverse`, boots the emulator, installs both APKs,
+verifies the Activity, tests Aurora's HTTP document/CSS path and address field,
+stresses 400 touch moves over 900 rows, and uploads screenshots, logcat, APKs,
+and memory results for 30 days.
 
 ## Cloud environment
 
@@ -100,4 +111,4 @@ The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, w
 - 2026-12-06: Integrated upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb` at merge commit `a8ba3f2`; preserved its CSS/SVG/grid/runtime changes alongside Android platform seams and reran browser, SVG, Android bridge, APKC, and APK verification.
 - 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
 - 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
-- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Focused renderer/input tests and typechecking passed; APKC rebuilt and verified both APKs for arm64 and x86_64. The updated emulator stress result remains pending CI.
+- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after two flaky runs. Focused renderer/input tests and typechecking passed; APKC rebuilt and verified both APKs for arm64 and x86_64. The updated emulator stress result remains pending CI.

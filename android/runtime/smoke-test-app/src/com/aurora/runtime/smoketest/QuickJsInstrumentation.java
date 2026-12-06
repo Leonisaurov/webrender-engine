@@ -115,7 +115,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
             phase("http-fixture-start");
             String networkPage = runtime.evaluateAwaitingPromise(
-                    "AuroraAndroid.load(null,320,600,'http://10.0.2.2:4174/network.html')",
+                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/network.html')",
                     "load-local-network.html.js", 20_000);
             phase("http-fixture-loaded");
             JSONArray networkDisplayList = new JSONArray(networkPage);
@@ -151,7 +151,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (address == null || load == null || status == null) {
                 throw new AssertionError("Aurora address field, Load button, or status view is missing");
             }
-            final String activityUrl = "http://10.0.2.2:4174/network.html";
+            final String activityUrl = "http://127.0.0.1:4174/network.html";
             phase("activity-navigation-start");
             runOnMainSync(() -> {
                 address.setText(activityUrl);
@@ -177,7 +177,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
 
             phase("touch-stress-navigation-start");
-            String stressUrl = "http://10.0.2.2:4174/touch-stress.html";
+            String stressUrl = "http://127.0.0.1:4174/touch-stress.html";
             runOnMainSync(() -> {
                 address.setText(stressUrl);
                 load.performClick();

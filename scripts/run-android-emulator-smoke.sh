@@ -27,18 +27,9 @@ python3 -m http.server 4174 --bind 0.0.0.0 \
   --directory "$fixture_root" \
   > "$output_dir/local-fixture-server.log" 2>&1 &
 fixture_server_pid=$!
-device_logcat_pid=
-stop_phase_logcat() {
-  if [[ -n "$device_logcat_pid" ]]; then
-    kill "$device_logcat_pid" 2>/dev/null || true
-    wait "$device_logcat_pid" 2>/dev/null || true
-    device_logcat_pid=
-  fi
-}
 cleanup() {
   status=$?
   trap - EXIT
-  stop_phase_logcat
   timeout 30s adb logcat -d -t 5000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
   kill "$fixture_server_pid" 2>/dev/null || true
   exit "$status"
@@ -50,6 +41,9 @@ for attempt in $(seq 1 40); do
 done
 curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
 curl --fail --silent http://127.0.0.1:4174/touch-stress.html | grep -Fq STRESS_ROW_0899
+timeout 30s adb reverse tcp:4174 tcp:4174
+adb reverse --list > "$output_dir/adb-reverse.txt"
+grep -Fq 'tcp:4174 tcp:4174' "$output_dir/adb-reverse.txt"
 
 timeout 90s adb install -r "$output_dir/aurora-browser-smoke.apk"
 timeout 90s adb install -r "$output_dir/aurora-runtime-smoke-test.apk"
@@ -58,12 +52,6 @@ adb shell pm list instrumentation > "$output_dir/instrumentation-components.txt"
 cat "$output_dir/instrumentation-components.txt"
 grep -Eq '^instrumentation:com\.aurora\.runtime\.smoketest/(com\.aurora\.runtime\.smoketest)?\.QuickJsInstrumentation \(target=dev\.aurora\.browser\)$' \
   "$output_dir/instrumentation-components.txt"
-
-adb logcat -v time > "$output_dir/emulator-logcat-live.txt" 2>&1 &
-device_logcat_pid=$!
-sleep 1
-kill -0 "$device_logcat_pid"
-echo "Aurora smoke: device logcat streaming (pid $device_logcat_pid)"
 
 timeout 60s adb shell am start -W -n dev.aurora.browser/.MainActivity \
   | tee "$output_dir/activity-start.log"
@@ -91,14 +79,13 @@ echo "Aurora smoke: starting instrumentation"
 timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/instrumentation.log"
-stop_phase_logcat
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_PHASE complete" "$output_dir/emulator-logcat-live.txt"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-touch-stress-emulator.png"
 timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-meminfo-after-touch-stress.txt"
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
+grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
 grep -Fq "AURORA_ENGINE_RENDER_OK" "$output_dir/logcat.txt"
 grep -Fq "SURFACE_FIXTURE_TEST Canvas fixture and path tests passed" "$output_dir/logcat.txt"
