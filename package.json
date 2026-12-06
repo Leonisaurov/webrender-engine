@@ -74,7 +74,8 @@
     "test:css-image-set-background": "node tests/css-image-set-background.mjs",
     "test:features": "node tests/features.mjs",
     "verify": "node scripts/final-verify.mjs",
-    "test:css-environment": "node tests/css-environment.mjs"
+    "test:css-environment": "node tests/css-environment.mjs",
+    "test:css-svg-clip-3d": "node tests/css-svg-clip-3d.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

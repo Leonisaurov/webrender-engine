@@ -1261,9 +1261,12 @@ function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry |
 }
 
 /** Applies a local CSS `clip-path: url(#...)` to one SVG graphics element. */
-function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element): boolean {
+function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element, projection?: Matrix4): boolean {
   const raw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
   if (!raw.toLowerCase().startsWith('url(')) {
+    // Basic-shape clips need their own projected path; applying them in the
+    // source plane would create a visibly incorrect flat clip in 3D.
+    if (projection) return false;
     const geometry = svgCssClipGeometry(element, raw);
     if (!geometry) return false;
     ctx.translate(geometry.bounds.x, geometry.bounds.y);
@@ -1310,14 +1313,104 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
     return value.endsWith('%') ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed;
   };
   const original = ctx.getTransform();
+  const combined = new Path2D();
+  const rules: string[] = [];
+  let traced = false;
   if (objectBoundingBox && bounds) {
     ctx.translate(bounds.x, bounds.y);
     ctx.scale(bounds.width, bounds.height);
   }
+  if (projection) {
+    let clipProjection = projection;
+    if (objectBoundingBox && bounds) {
+      clipProjection = matrix4Multiply(clipProjection,
+        matrix4Multiply(matrix4Translation(bounds.x, bounds.y, 0), matrix4Scale(bounds.width, bounds.height, 1)));
+    }
+    clipProjection = matrix4Multiply(clipProjection, svgElementTransformMatrix(clipPath));
+    const projectedPath = (d: string, matrix: Matrix4, target: Path2D) => {
+      if (!vectorEffectPathContext) vectorEffectPathContext = document.createElement('canvas').getContext('2d');
+      const scratch = vectorEffectPathContext;
+      if (!scratch) return false;
+      return pathD(scratch, d, matrix, undefined, target) !== null;
+    };
+    const projectedVisit = (node: Element, matrix: Matrix4, useStack = new Set<string>()) => {
+      if (isSvgGeometryHidden(node)) return;
+      const nodeMatrix = matrix4Multiply(matrix, svgElementTransformMatrix(node));
+      if (node.tagName === 'g') {
+        for (const child of node.children) projectedVisit(child, nodeMatrix, useStack);
+        return;
+      }
+      if (node.tagName === 'use') {
+        const href = node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? '';
+        let ref = '';
+        if (href.startsWith('#')) {
+          try { ref = decodeURIComponent(href.slice(1)); } catch { ref = href.slice(1); }
+        }
+        const source = ref && !useStack.has(ref) ? findSvgId(svgRoot, ref) : null;
+        if (source) {
+          const nextStack = new Set(useStack); nextStack.add(ref);
+          projectedVisit(source, matrix4Multiply(nodeMatrix,
+            matrix4Translation(num(node.getAttribute('x')), num(node.getAttribute('y')), 0)), nextStack);
+        }
+        return;
+      }
+      const path = new Path2D();
+      const basisX = objectBoundingBox ? 1 : userWidth;
+      const basisY = objectBoundingBox ? 1 : userHeight;
+      let d = '';
+      const point = (value: string, basis: number) => {
+        const parsed = Number.parseFloat(value);
+        if (!Number.isFinite(parsed)) return NaN;
+        return value.trim().endsWith('%') ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed;
+      };
+      switch (node.tagName) {
+        case 'rect': {
+          const x = coord(node, 'x', userWidth), y = coord(node, 'y', userHeight);
+          const width = coord(node, 'width', userWidth), height = coord(node, 'height', userHeight);
+          if (width < 0 || height < 0) return;
+          const rx = Math.min(width / 2, Math.max(0, coord(node, 'rx', userWidth, coord(node, 'ry', userHeight))));
+          const ry = Math.min(height / 2, Math.max(0, coord(node, 'ry', userHeight, coord(node, 'rx', userWidth))));
+          d = rx > 0 && ry > 0
+            ? `M${x + rx} ${y}H${x + width - rx}Q${x + width} ${y} ${x + width} ${y + ry}V${y + height - ry}Q${x + width} ${y + height} ${x + width - rx} ${y + height}H${x + rx}Q${x} ${y + height} ${x} ${y + height - ry}V${y + ry}Q${x} ${y} ${x + rx} ${y}Z`
+            : `M${x} ${y}H${x + width}V${y + height}H${x}Z`;
+          break;
+        }
+        case 'circle': case 'ellipse': {
+          const cx = coord(node, 'cx', userWidth), cy = coord(node, 'cy', userHeight);
+          const rx = node.tagName === 'circle' ? coord(node, 'r', Math.hypot(userWidth, userHeight) / Math.SQRT2) : coord(node, 'rx', userWidth);
+          const ry = node.tagName === 'circle' ? rx : coord(node, 'ry', userHeight);
+          if (rx < 0 || ry < 0) return;
+          const segments = Math.max(32, Math.min(256, Math.ceil(Math.PI * Math.max(rx, ry) / 2)));
+          d = Array.from({ length: segments }, (_, index) => {
+            const angle = 2 * Math.PI * index / segments;
+            return `${index ? 'L' : 'M'}${cx + Math.cos(angle) * rx} ${cy + Math.sin(angle) * ry}`;
+          }).join('') + 'Z';
+          break;
+        }
+        case 'polygon': case 'polyline': {
+          const values = (node.getAttribute('points') ?? '').trim().split(/[\s,]+/).filter(Boolean);
+          if (values.length < 4 || values.length % 2 !== 0) return;
+          const points = values.map((value, index) => point(value, index % 2 ? basisY : basisX));
+          if (points.some(value => !Number.isFinite(value))) return;
+          d = `M${points[0]} ${points[1]}`;
+          for (let index = 2; index < points.length; index += 2) d += `L${points[index]} ${points[index + 1]}`;
+          d += 'Z';
+          break;
+        }
+        case 'path': d = node.getAttribute('d') ?? ''; break;
+        default: return;
+      }
+      if (projectedPath(d, nodeMatrix, path)) {
+        // The projected coordinates are SVG user-space values. Convert them
+        // through the active viewBox/device transform before clipping.
+        combined.addPath(path, original);
+        rules.push((getInheritedAttr(node, 'clip-rule') ?? getInheritedStyleAttr(node, 'clip-rule') ?? 'nonzero').toLowerCase());
+        traced = true;
+      }
+    };
+    for (const shape of shapes) projectedVisit(shape, clipProjection);
+  } else {
   applyTransform(ctx, clipPath.getAttribute('transform'));
-  const combined = new Path2D();
-  const rules: string[] = [];
-  let traced = false;
   const visit = (node: Element, useStack = new Set<string>()) => {
     if (isSvgGeometryHidden(node)) return;
     const before = ctx.getTransform();
@@ -1403,6 +1496,7 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
     ctx.setTransform(before);
   };
   for (const shape of shapes) visit(shape);
+  }
   ctx.setTransform(original);
   if (traced) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2842,7 +2936,8 @@ interface SvgPathStrokeOptions {
   nonScalingStroke: boolean;
 }
 
-function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions):
+function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions,
+  projectedOutput?: Path2D):
   { x: number; y: number; w: number; h: number; strokeContours?: Array<Array<[number, number]>> } | null {
   const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
   let i = 0;
@@ -3083,9 +3178,10 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, s
         : projectSvgPolylineClipped(projection, sourcePath.points);
       for (const points of paths) {
         if (points.length < (sourcePath.close ? 3 : 2)) continue;
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let index = 1; index < points.length; index++) ctx.lineTo(points[index][0], points[index][1]);
-        if (sourcePath.close) ctx.closePath();
+        const target = projectedOutput ?? ctx;
+        target.moveTo(points[0][0], points[0][1]);
+        for (let index = 1; index < points.length; index++) target.lineTo(points[index][0], points[index][1]);
+        if (sourcePath.close) target.closePath();
         for (const [x, y] of points) trackProjected(x, y);
       }
     }
@@ -4235,7 +4331,9 @@ export function renderShape(
   ctx.setLineDash(dashArray ?? []);
   ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
-  if (!projectedElementMatrix && !extends3DContext && tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
+  if (projectedElementMatrix) applySvgClipPath(ctx, el, svgRoot, projectedElementMatrix);
+  else if (extends3DContext && childProjection) applySvgClipPath(ctx, el, svgRoot, childProjection);
+  else if (tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
 
   switch (tag) {
     case 'defs': case 'linearGradient': case 'radialGradient': case 'pattern': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
