@@ -79,11 +79,12 @@ null`, even after raising the browser's QuickJS heap cap from 32 to 48 MiB. The
 failure occurs before any synthetic touch is sent, so it is not yet evidence
 that the touch loop itself leaks memory. QuickJS-NG uses a null exception value
 for allocator exhaustion, making heap exhaustion plausible but not conclusive
-because the engine also catches errors at the document-load boundary. The next
-emulator run now reports QuickJS allocator usage and limit alongside page-load
-errors so the cause can be confirmed before changing limits again. APKC
-successfully rebuilt both APKs and both JNI ABIs with that diagnostic change;
-the new Actions run is pending.
+because the engine also catches errors at the document-load boundary. The
+diagnostic run measured 19,857,155 of 50,331,648 bytes in use after failure;
+QuickJS may have collected before that measurement, so it does not identify the
+cause alone. The browser now reports the current renderer phase and uses a
+64 MiB heap cap while retaining the 96 MiB process PSS ceiling. A new emulator
+run will check whether the document and its touch burst complete within budget.
 
 ## Build and test evidence
 

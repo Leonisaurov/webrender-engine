@@ -686,7 +686,8 @@ export class RenderEngine {
     } catch (err: any) {
       if (options.signal?.aborted) return;
       const message = err?.message ?? String(err);
-      this.loadError = `No se pudo cargar el documento: ${message}`;
+      const phase = this.status ? ` durante ${this.status}` : '';
+      this.loadError = `No se pudo cargar el documento${phase}: ${message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
       this.emit('load-error', this.loadError);
