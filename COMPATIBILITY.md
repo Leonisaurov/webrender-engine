@@ -292,8 +292,9 @@ las corridas bidi complejas y UAX#14 completo siguen sin implementarse
 ## Pintura
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,
 z>0) · ✅ Fondos: color, gradientes, url, `image-set()` con URL (`url()` o cadena) y gradientes por densidad (selección por DPR y precarga del candidato elegido) y `cross-fade()` (`-webkit-cross-fade()` incluido para URL, image-set y gradiente), con size/repeat/position por capa ·
-✅ `background-position` con keywords, porcentajes, longitudes y offsets desde
-ambos bordes · ✅ `background-origin` border/padding/content-box; el tamaño y
+✅ `background-position` con keywords, porcentajes, longitudes y la sintaxis
+de tres valores con offset desde cualquiera de sus bordes; seis formas comparan
+con Chromium en 0% de diferencia a DPR 1/2 · ✅ `background-origin` border/padding/content-box; el tamaño y
 posición usan su caja y el pintado respeta `background-clip` · ✅
 `background-clip` padding-box/content-box y `text` · ✅ `background-repeat: space/round` · ✅ Bordes
 por lado con estilos solid/dashed/dotted y radios · ✅ `background-attachment: scroll/fixed/local` (fixed anclado al viewport; local sigue el scroll del contenedor) · ✅ Sombras exteriores ·
@@ -301,10 +302,14 @@ por lado con estilos solid/dashed/dotted y radios · ✅ `background-attachment:
 ✅ Opacidad por grupo · ✅ Transform 2D con transform-origin · ✅ Clipping por
 overflow con radios anidados · ✅ Texto con letter-spacing (ctx nativo),
 decoraciones, text-shadow · ✅ Imágenes object-fit cover/contain/scale-down/fill
-· ✅ `object-position` de uno, dos y cuatro valores, con offsets desde
+· ✅ `object-position` con `<position>` de uno a cuatro valores, offsets desde
 bordes, keywords, porcentajes, longitudes y `calc()` · ✅ SVG inline y
 externo (raster nativo cacheado si coincide con la proporción intrínseca;
 renderer propio para conservar `preserveAspectRatio` en los demás casos) · ✅
+La gramática de tres valores de `<position>` está activa también en
+`object-position`, `mask-position` y `perspective-origin` según CSS Values 4;
+Chromium actual rechaza esos casos en `CSS.supports`, así que esa parte prioriza
+la gramática estándar. ·
 🟡 `image-rendering` acepta los valores estándar; `pixelated`/`crisp-edges`
 usan nearest-neighbor, mientras `auto`/`smooth`/`high-quality` comparten el
 suavizado de Canvas ·

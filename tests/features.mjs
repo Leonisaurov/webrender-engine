@@ -3288,10 +3288,15 @@ const check = (name, ok, info = '') => {
     reversed._svgDocument = svg;
     reversed.setAttribute('style', 'position:fixed;left:24px;top:140px;width:100px;height:100px;object-fit:cover;object-position:bottom 10px right 20px');
     engine.document.body.appendChild(reversed);
+    const threeValue = engine.document.createElement('img');
+    threeValue._svgDocument = svg;
+    threeValue.setAttribute('style', 'position:fixed;left:140px;top:24px;width:100px;height:100px;object-fit:cover;object-position:right 20px bottom');
+    engine.document.body.appendChild(threeValue);
     engine.flushLayout(); engine.paint();
     const dpr = engine.dpr ?? 1;
     const pixel = Array.from(engine.ctx2d.getImageData(Math.round(34 * dpr), Math.round(34 * dpr), 1, 1).data);
     const reversedPixel = Array.from(engine.ctx2d.getImageData(Math.round(34 * dpr), Math.round(150 * dpr), 1, 1).data);
+    const threeValuePixel = Array.from(engine.ctx2d.getImageData(Math.round(150 * dpr), Math.round(34 * dpr), 1, 1).data);
     const box = image._primaryBox;
     const support = engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('object-position','right 20px bottom 10px'),
@@ -3299,11 +3304,11 @@ const check = (name, ok, info = '') => {
       CSS.supports('object-position','right 20px bottom'),
       CSS.supports('object-position','right nope bottom 10px')
     ])`);
-    image.remove(); reversed.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
-    return { pixel, reversedPixel, support, box: box && [box.contentX, box.contentY, box.contentW, box.contentH] };
+    image.remove(); reversed.remove(); threeValue.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
+    return { pixel, reversedPixel, threeValuePixel, support, box: box && [box.contentX, box.contentY, box.contentW, box.contentH] };
   });
   check('object-position acepta offsets desde ambos bordes y cambia el recorte',
-    result.support === '[true,true,false,false]' && [result.pixel, result.reversedPixel].every(pixel =>
+    result.support === '[true,true,true,false]' && [result.pixel, result.reversedPixel, result.threeValuePixel].every(pixel =>
       pixel[1] > 180 && pixel[0] < 80 && pixel[2] < 80 && pixel[3] > 240),
     JSON.stringify(result));
 }

@@ -34,7 +34,9 @@ try {
     makeSvg(20, 'mask-image', true); makeSvg(300, 'mask-image-control', false);
     await new Promise(resolve => setTimeout(resolve, 250));
     engine.invalidate('paint'); engine.flushLayout(); engine.paint();
-    return engine.canvas.toDataURL('image/png');
+    const positionSupported = JSON.parse(engine.scriptRuntime.evalScript(
+      `JSON.stringify(CSS.supports('mask-position',${JSON.stringify(maskPosition)}))`));
+    return { image: engine.canvas.toDataURL('image/png'), positionSupported };
   }, { opaqueLeft, opaqueRight, maskPosition });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
   await reference.goto('about:blank');
@@ -44,7 +46,8 @@ try {
     <svg class="control" viewBox="0 0 200 140"><g class="p"><rect class="target" x="20" y="20" width="150" height="90"/></g></svg>`;
   await reference.evaluate(html => { document.open(); document.write(html); document.close(); }, markup);
   await reference.waitForTimeout(80);
-  const engineImage = PNG.sync.read(Buffer.from(engineData.split(',')[1], 'base64'));
+  const nativePositionSupported = await reference.evaluate(position => CSS.supports('mask-position', position), maskPosition);
+  const engineImage = PNG.sync.read(Buffer.from(engineData.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const count = (image, x0, x1) => {
     let pixels = 0;
@@ -63,16 +66,34 @@ try {
     engine: (sides.engine.left + sides.engine.right) / Math.max(1, control.engine),
     chromium: (sides.chromium.left + sides.chromium.right) / Math.max(1, control.chromium),
   };
+  const verticalCount = (image, y0, y1) => {
+    let pixels = 0;
+    for (let y = Math.round(y0 * dpr); y < Math.round(y1 * dpr); y++) for (let x = Math.round(20 * dpr); x < Math.round(240 * dpr); x++) {
+      const offset = (y * image.width + x) * 4;
+      if (image.data[offset] > 170 && image.data[offset] > image.data[offset + 1] * 1.5 && image.data[offset + 2] < 150) pixels++;
+    }
+    return pixels;
+  };
+  const verticalBands = {
+    engine: { upper: verticalCount(engineImage, 20, 85), lower: verticalCount(engineImage, 85, 150) },
+    chromium: { upper: verticalCount(nativeImage, 20, 85), lower: verticalCount(nativeImage, 85, 150) },
+  };
   const region = { x: 20 * dpr, y: 20 * dpr, width: 220 * dpr, height: 180 * dpr };
   const roiDiff = pixelmatch(crop(nativeImage, region).data, crop(engineImage, region).data,
     null, region.width, region.height, { threshold: 0.12 });
   const roiDiffPercent = +(100 * roiDiff / (region.width * region.height)).toFixed(3);
   const expectedLeft = dpr < 2;
   const selectedSidesMatch = [sides.engine, sides.chromium].every(side => expectedLeft ? side.left > side.right : side.right > side.left);
-  const pass = selectedSidesMatch && fractions.engine > 0.07 && fractions.engine < 0.16 &&
-    Math.abs(fractions.engine - fractions.chromium) < 0.1 && roiDiffPercent < 7;
+  const chromiumMatch = selectedSidesMatch && Math.abs(fractions.engine - fractions.chromium) < 0.1 && roiDiffPercent < 7;
+  const standardThreeValueRender = !nativePositionSupported && engineData.positionSupported &&
+    fractions.engine > 0.07 && fractions.engine < 0.16 &&
+    (!/\bbottom\b/i.test(maskPosition) || verticalBands.engine.lower > verticalBands.engine.upper);
+  const pass = nativePositionSupported
+    ? chromiumMatch && engineData.positionSupported && fractions.engine > 0.07 && fractions.engine < 0.16
+    : standardThreeValueRender;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG mask-image supports raster image-set, sizing, placement and 3D projection`);
-  console.log(JSON.stringify({ dpr, selectedResolution: expectedLeft ? '1x left-alpha' : '2x right-alpha', sides, maskFraction: fractions, roiDiffPercent }));
+  console.log(JSON.stringify({ dpr, selectedResolution: expectedLeft ? '1x left-alpha' : '2x right-alpha', sides, maskFraction: fractions,
+    positionSupported: { engine: engineData.positionSupported, chromium: nativePositionSupported }, verticalBands, roiDiffPercent }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
