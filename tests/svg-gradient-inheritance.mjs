@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 440, height = 960, dpr = Number(process.env.DPR) || 1;
+const width = 440, height = 1200, dpr = Number(process.env.DPR) || 1;
 const cases = [
   {
     id: 'inherited-linear', x: 10, y: 10,
@@ -93,13 +93,37 @@ const cases = [
       { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '45%', gradientTransform: 'translate(10 5) scale(.8 1.2)' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
     ], fill: 'url(#gradient)', rectHeight: 80,
   },
+  {
+    id: 'projected-linear', x: 10, y: 970,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0%', y1: '0%', x2: '100%', y2: '0%' }, stops: [['0', '#f72585'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectStyle: 'transform:perspective(180px) rotateY(38deg);transform-origin:center',
+  },
+  {
+    id: 'projected-radial', x: 220, y: 970,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '35%', cy: '60%', r: '65%', fx: '25%', fy: '40%', fr: '8%', gradientTransform: 'rotate(12 .5 .5)' }, stops: [['0', '#06d6a0'], ['1', '#073b4c']] },
+    ], fill: 'url(#gradient)', stroke: 'url(#gradient)', strokeWidth: 4,
+    rectStyle: 'transform:perspective(180px) rotateX(28deg) rotateY(-18deg);transform-origin:center',
+  },
+  {
+    id: 'projected-path-linear-repeat', x: 10, y: 1090,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0%', y1: '0%', x2: '35%', y2: '0%', spreadMethod: 'reflect' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', shapes: [{ tag: 'path', d: 'M 6 8 C 20 0 74 0 94 12 L 86 82 C 62 100 28 92 8 78 Z' }],
+    rectStyle: 'transform:perspective(180px) rotateY(-26deg);transform-origin:center',
+  },
 ];
 
 const qualified = (test, name, value) => name === 'id' ? `${test.id}-${value}`
   : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value;
 const qualifiedFill = test => test.fill.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${test.id}-${id})`);
 const svgShapes = test => test.shapes ?? [{ x: 0, y: 0, width: 100, height: test.rectHeight ?? 100 }];
-const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs>${svgShapes(test).map(rect => `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" fill="${qualifiedFill(test)}"/>`).join('')}</svg>`;
+const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs>${svgShapes(test).map(shape => {
+  const tag = shape.tag ?? 'rect';
+  const attrs = shape.attrs ?? (tag === 'path' ? { d: shape.d } : { x: shape.x, y: shape.y, width: shape.width, height: shape.height });
+  return `<${tag} ${Object.entries({ ...attrs, fill: qualifiedFill(test), ...(test.stroke ? { stroke: qualifiedFill({ ...test, fill: test.stroke }), 'stroke-width': test.strokeWidth ?? 1 } : {}), ...(test.rectStyle ? { style: test.rectStyle } : {}) }).map(([name, value]) => `${name}="${value}"`).join(' ')}/>`;
+}).join('')}</svg>`;
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
@@ -132,8 +156,11 @@ try {
         defs.appendChild(node);
       }
       svg.appendChild(defs);
-      for (const rect of svgShapes(test)) svg.appendChild(create('rect', {
-        x: rect.x, y: rect.y, width: rect.width, height: rect.height, fill: qualifiedFill(test),
+      for (const shape of svgShapes(test)) svg.appendChild(create(shape.tag ?? 'rect', {
+        ...(shape.attrs ?? (shape.tag === 'path' ? { d: shape.d } : { x: shape.x, y: shape.y, width: shape.width, height: shape.height })),
+        fill: qualifiedFill(test),
+        ...(test.stroke ? { stroke: qualifiedFill({ ...test, fill: test.stroke }), 'stroke-width': test.strokeWidth ?? 1 } : {}),
+        ...(test.rectStyle ? { style: test.rectStyle } : {}),
       }));
       doc.body.appendChild(svg);
     }
@@ -167,8 +194,8 @@ try {
     const regionDiff = pixelmatch(region(nativeImage), region(engineImage), null, regionWidth, regionHeight, { threshold: 0.1 });
     return { id: test.id, diffPercent: +(100 * regionDiff / (regionWidth * regionHeight)).toFixed(3) };
   });
-  const pass = diffPercent < 1.5;
-  console.log(`${pass ? 'PASS' : 'FAIL'} SVG gradient href inheritance, focal radii, and transforms match Chromium at DPR ${dpr} (${diffPercent}% differing pixels)`);
+  const pass = diffPercent < 1.5 && caseDiffs.every(test => test.diffPercent < 0.75);
+  console.log(`${pass ? 'PASS' : 'FAIL'} SVG gradients including projected 3D shapes match Chromium at DPR ${dpr} (${diffPercent}% differing pixels)`);
   console.log(JSON.stringify(caseDiffs));
   if (!pass) process.exitCode = 1;
 } finally {

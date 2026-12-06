@@ -1800,6 +1800,111 @@ function sampleSvgGradientStops(
     blend(lower.color.b, upper.color.b), alpha * 255];
 }
 
+/** Paints gradients in projected SVG coordinates by sampling their source plane. */
+function projectedSvgGradientPaint(
+  ctx: CanvasRenderingContext2D, gradient: GradientDef,
+  projectedBox: { x: number; y: number; w: number; h: number },
+  sourceBox: { x: number; y: number; w: number; h: number },
+  target: Element, projection: Matrix4,
+): CanvasPattern | null {
+  if (!(projectedBox.w > 0 && projectedBox.h > 0 && sourceBox.w > 0 && sourceBox.h > 0)) return null;
+  // Invert the 3x3 homography acting on the SVG z=0 plane.
+  const a = projection[0], b = projection[4], c = projection[12];
+  const d = projection[1], e = projection[5], f = projection[13];
+  const g = projection[3], h = projection[7], i = projection[15];
+  const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+  const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+  const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+  const determinant = a * A + b * D + c * G;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+  const sourcePoint = (x: number, y: number): [number, number] | null => {
+    const px = (A * x + B * y + C) / determinant;
+    const py = (D * x + E * y + F) / determinant;
+    const pw = (G * x + H * y + I) / determinant;
+    if (!Number.isFinite(px + py + pw) || pw <= 1e-8) return null;
+    return [px / pw, py / pw];
+  };
+  const transform = gradient.transform;
+  const transformDeterminant = transform[0] * transform[5] - transform[4] * transform[1];
+  if (!Number.isFinite(transformDeterminant) || Math.abs(transformDeterminant) < 1e-10) return null;
+  const gradientPoint = (x: number, y: number): [number, number] => {
+    const px = x - transform[12], py = y - transform[13];
+    return [(transform[5] * px - transform[4] * py) / transformDeterminant,
+      (-transform[1] * px + transform[0] * py) / transformDeterminant];
+  };
+  const units = gradient.units;
+  const coordinates = {
+    x1: svgGradientCoordinateValue(gradient.x1, 'x', target, units),
+    y1: svgGradientCoordinateValue(gradient.y1, 'y', target, units),
+    x2: svgGradientCoordinateValue(gradient.x2, 'x', target, units),
+    y2: svgGradientCoordinateValue(gradient.y2, 'y', target, units),
+    fx: svgGradientCoordinateValue(gradient.fx, 'x', target, units),
+    fy: svgGradientCoordinateValue(gradient.fy, 'y', target, units),
+    fr: svgGradientCoordinateValue(gradient.fr, 'r', target, units),
+    cx: svgGradientCoordinateValue(gradient.cx, 'x', target, units),
+    cy: svgGradientCoordinateValue(gradient.cy, 'y', target, units),
+    r: svgGradientCoordinateValue(gradient.r, 'r', target, units),
+  };
+  const stops = gradient.stops.map(stop => ({
+    offset: Math.max(0, Math.min(1, stop.offset)), color: parseColor(stop.color),
+  })).filter((stop): stop is { offset: number; color: NonNullable<ReturnType<typeof parseColor>> } => !!stop.color);
+  if (!stops.length) return null;
+  let previous = 0;
+  for (const stop of stops) { stop.offset = Math.max(previous, stop.offset); previous = stop.offset; }
+
+  const current = ctx.getTransform();
+  const resolution = Math.max(1, Math.hypot(current.a, current.b), Math.hypot(current.c, current.d));
+  let width = Math.max(1, Math.ceil(projectedBox.w * resolution));
+  let height = Math.max(1, Math.ceil(projectedBox.h * resolution));
+  if (width * height > 4_000_000) {
+    const shrink = Math.sqrt(4_000_000 / (width * height));
+    width = Math.max(1, Math.floor(width * shrink));
+    height = Math.max(1, Math.floor(height * shrink));
+  }
+  const key = `projected:${target.uid}:${width}x${height}:${projectedBox.x},${projectedBox.y},${projectedBox.w},${projectedBox.h}:` +
+    `${sourceBox.x},${sourceBox.y},${sourceBox.w},${sourceBox.h}:${projection.join(',')}:${Object.values(coordinates).join(',')}`;
+  let tiles = svgRadialGradientTiles.get(gradient);
+  let canvas = tiles?.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const tile = canvas.getContext('2d');
+    if (!tile) return null;
+    const pixels = tile.createImageData(width, height);
+    const objectUnits = units === 'objectBoundingBox';
+    const linearDx = coordinates.x2 - coordinates.x1, linearDy = coordinates.y2 - coordinates.y1;
+    const linearLength = linearDx * linearDx + linearDy * linearDy;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const projectedX = projectedBox.x + (x + 0.5) * projectedBox.w / width;
+      const projectedY = projectedBox.y + (y + 0.5) * projectedBox.h / height;
+      const point = sourcePoint(projectedX, projectedY);
+      if (!point) continue;
+      const unitX = objectUnits ? (point[0] - sourceBox.x) / sourceBox.w : point[0];
+      const unitY = objectUnits ? (point[1] - sourceBox.y) / sourceBox.h : point[1];
+      const [gx, gy] = gradientPoint(unitX, unitY);
+      const parameter = gradient.type === 'linear'
+        ? linearLength > 1e-12
+          ? ((gx - coordinates.x1) * linearDx + (gy - coordinates.y1) * linearDy) / linearLength : 0
+        : radialGradientParameter(gx, gy, gradient, coordinates);
+      const rgba = sampleSvgGradientStops(parameter, gradient, stops);
+      const offset = (y * width + x) * 4;
+      pixels.data[offset] = Math.max(0, Math.min(255, Math.round(rgba[0])));
+      pixels.data[offset + 1] = Math.max(0, Math.min(255, Math.round(rgba[1])));
+      pixels.data[offset + 2] = Math.max(0, Math.min(255, Math.round(rgba[2])));
+      pixels.data[offset + 3] = Math.max(0, Math.min(255, Math.round(rgba[3])));
+    }
+    tile.putImageData(pixels, 0, 0);
+    if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
+    if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
+    tiles.set(key, canvas);
+  }
+  const pattern = ctx.createPattern(canvas, 'no-repeat');
+  if (!pattern) return null;
+  pattern.setTransform({ a: projectedBox.w / width, d: projectedBox.h / height,
+    e: projectedBox.x, f: projectedBox.y });
+  return pattern;
+}
+
 function svgRadialGradientRasterPaint(
   ctx: CanvasRenderingContext2D, gradient: GradientDef, bbox: { x: number; y: number; w: number; h: number }, target: Element,
 ): CanvasPattern | null {
@@ -1944,7 +2049,7 @@ function addSvgGradientStops(gradient: CanvasGradient, definition: GradientDef, 
 function applyPaint(
   ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, SvgPaintServer>,
   bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string,
-  svgRoot: Element, useStack: Set<string>, target: Element,
+  svgRoot: Element, useStack: Set<string>, target: Element, projectedMatrix?: Matrix4 | null,
 ): string | CanvasGradient | CanvasPattern {
   if (paint === null) return defaultPaint;
   paint = paint.trim();
@@ -1963,6 +2068,11 @@ function applyPaint(
     if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack) ?? fallbackPaint;
     if (paintServer && paintServer.type !== 'pattern' && bbox) {
       const grad = paintServer;
+      if (projectedMatrix) {
+        const source = svgGeometryBounds(target);
+        const sourceBox = source ? { x: source.x, y: source.y, w: source.width, h: source.height } : bbox;
+        return projectedSvgGradientPaint(ctx, grad, bbox, sourceBox, target, projectedMatrix) ?? fallbackPaint;
+      }
       const objectBoundingBox = grad.units === 'objectBoundingBox';
       const gradientPoint = (x: number, y: number): [number, number] => {
         const transformedX = grad.transform[0] * x + grad.transform[4] * y + grad.transform[12];
@@ -4365,7 +4475,7 @@ export function renderShape(
   const paintFill = () => {
     if (fill === 'none') return;
     if (markersPainted) retraceShapePath();
-    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as any;
+    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el, projectedElementMatrix) as any;
     const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
@@ -4376,11 +4486,21 @@ export function renderShape(
   const paintStroke = () => {
     if (!stroke || stroke === 'none') return;
     if (markersPainted) retraceShapePath();
-    const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as any;
-    const paintAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
     const deviceStrokeContours = vectorEffectStrokeContours?.length ? vectorEffectStrokeContours : null;
     const strokeContours = deviceStrokeContours ?? projectedGeometry?.strokeContours ?? projectedPathStrokeContours;
+    let strokeBounds = bbox;
+    if (projectedElementMatrix && bbox && strokeContours?.length && !deviceStrokeContours) {
+      const points = strokeContours.flat();
+      if (points.length) {
+        const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+        const left = Math.min(bbox.x, ...xs), top = Math.min(bbox.y, ...ys);
+        const right = Math.max(bbox.x + bbox.w, ...xs), bottom = Math.max(bbox.y + bbox.h, ...ys);
+        strokeBounds = { x: left - 1, y: top - 1, w: right - left + 2, h: bottom - top + 2 };
+      }
+    }
+    const strokePaint = applyPaint(ctx, stroke, gradients, strokeBounds, '#000', svgRoot, useStack, el, projectedElementMatrix) as any;
+    const paintAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
     if (strokeContours?.length) {
       const previousTransform = deviceStrokeContours ? ctx.getTransform() : null;
       if (previousTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
