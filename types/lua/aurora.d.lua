@@ -302,6 +302,35 @@ function URLSearchParamsObject:sort() end
 ---@return string
 function URLSearchParamsObject:toString() end
 
+---@class FormData
+local FormDataObject = {}
+
+---@param name string
+---@param value string
+---@return nil
+function FormDataObject:append(name, value) end
+
+---@param name string
+---@return nil
+function FormDataObject:delete(name) end
+
+---@param name string
+---@return string|nil
+function FormDataObject:get(name) end
+
+---@param name string
+---@return string[]
+function FormDataObject:getAll(name) end
+
+---@param name string
+---@return boolean
+function FormDataObject:has(name) end
+
+---@param name string
+---@param value string
+---@return nil
+function FormDataObject:set(name, value) end
+
 ---@class Event
 ---@field type string (read-only)
 ---@field target Node|nil (read-only)
@@ -446,6 +475,9 @@ URL = nil
 
 ---@type fun(init?: string): URLSearchParams
 URLSearchParams = nil
+
+---@type fun(form?: Element): FormData
+FormData = nil
 
 ---@type AuroraTask
 task = nil

@@ -15,6 +15,7 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
+import { collectFormDataEntries } from '../scripting/form-data';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { fontMetrics } from '../text/metrics';
@@ -2405,24 +2406,7 @@ export class ScriptRuntime {
       // así `new FormData()` y `instanceof` funcionan igual que en el navegador.
       const hostEntries = ctx.newFunction('__hostFormDataEntries', (...args) => {
         const form = this.nodeFromWrapper(args[0]);
-        const pairs: [string, string][] = [];
-        if (form) {
-          const controls = form.tagName === 'form'
-            ? form.querySelectorAll('input,select,textarea')
-            : [];
-          for (const c of controls) {
-            const name = c.getAttribute('name');
-            if (!name || c.disabled) continue;
-            const type = (c.getAttribute('type') ?? '').toLowerCase();
-            if (type === 'submit' || type === 'button' || type === 'reset' || type === 'image') continue;
-            if (type === 'checkbox' || type === 'radio') {
-              if (!c.checked) continue;
-              pairs.push([name, c.value || 'on']);
-              continue;
-            }
-            pairs.push([name, String(c.value ?? '')]);
-          }
-        }
+        const pairs = collectFormDataEntries(form);
         return ctx.newString(JSON.stringify(pairs));
       });
       setProp(global, '__hostFormDataEntries', hostEntries);

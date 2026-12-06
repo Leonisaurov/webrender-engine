@@ -2,6 +2,7 @@ import { ClassList, Document, DomNode, Element } from '../dom/nodes';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
 import { StorageArea } from '../scripting/storage';
+import type { FormDataEntry } from '../scripting/form-data';
 import {
   disconnectMutationObserver,
   observeMutations,
@@ -52,6 +53,81 @@ export class LuaURLSearchParamsFacade {
   constructor(readonly params: URLSearchParams) {}
 }
 
+const MAX_LUA_FORM_DATA_ENTRIES = 4096;
+const MAX_LUA_FORM_DATA_BYTES = 4 * 1024 * 1024;
+const formDataEncoder = new TextEncoder();
+
+function formDataEntryBytes([name, value]: FormDataEntry): number {
+  return formDataEncoder.encode(name).byteLength + formDataEncoder.encode(value).byteLength;
+}
+
+export class LuaFormDataFacade {
+  readonly entries: FormDataEntry[];
+  private usedBytes = 0;
+
+  constructor(entries: FormDataEntry[] = []) {
+    this.entries = entries.map(([name, value]) => [name, value]);
+    this.assertCount(this.entries.length);
+    this.usedBytes = this.entries.reduce((sum, entry) => sum + formDataEntryBytes(entry), 0);
+    this.assertBytes(this.usedBytes);
+  }
+
+  append(name: string, value: string): void {
+    const entry: FormDataEntry = [name, value];
+    const entryBytes = formDataEntryBytes(entry);
+    this.assertCount(this.entries.length + 1);
+    this.assertBytes(this.usedBytes + entryBytes);
+    this.entries.push([name, value]);
+    this.usedBytes += entryBytes;
+  }
+
+  set(name: string, value: string): void {
+    const first = this.entries.findIndex(([key]) => key === name);
+    const replacement = this.entries.filter(([key]) => key !== name);
+    const entry: FormDataEntry = [name, value];
+    if (first < 0) replacement.push(entry);
+    else replacement.splice(first, 0, entry);
+    this.assertCount(replacement.length);
+    const nextBytes = replacement.reduce((sum, item) => sum + formDataEntryBytes(item), 0);
+    this.assertBytes(nextBytes);
+    this.entries.splice(0, this.entries.length, ...replacement);
+    this.usedBytes = nextBytes;
+  }
+
+  get(name: string): string | null {
+    return this.entries.find(([key]) => key === name)?.[1] ?? null;
+  }
+
+  getAll(name: string): string[] {
+    return this.entries.filter(([key]) => key === name).map(([, value]) => value);
+  }
+
+  has(name: string): boolean {
+    return this.entries.some(([key]) => key === name);
+  }
+
+  delete(name: string): void {
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      if (this.entries[index][0] === name) {
+        this.usedBytes -= formDataEntryBytes(this.entries[index]);
+        this.entries.splice(index, 1);
+      }
+    }
+  }
+
+  private assertCount(count: number): void {
+    if (count > MAX_LUA_FORM_DATA_ENTRIES) {
+      throw new Error(`Lua FormData exceeds the ${MAX_LUA_FORM_DATA_ENTRIES}-entry limit`);
+    }
+  }
+
+  private assertBytes(bytes: number): void {
+    if (bytes > MAX_LUA_FORM_DATA_BYTES) {
+      throw new Error(`Lua FormData exceeds the ${MAX_LUA_FORM_DATA_BYTES}-byte limit`);
+    }
+  }
+}
+
 export class LuaMutationObserver {
   constructor(readonly id: number) {}
 }
@@ -70,6 +146,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
+  if (value instanceof LuaFormDataFacade) return findInterface('FormData');
   if (value instanceof LuaURLFacade) return findInterface('URL');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
@@ -257,6 +334,13 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'URLSearchParams.set': (target, args) => (target as LuaURLSearchParamsFacade).params.set(String(args[0] ?? ''), String(args[1] ?? '')),
   'URLSearchParams.sort': (target) => (target as LuaURLSearchParamsFacade).params.sort(),
   'URLSearchParams.toString': (target) => (target as LuaURLSearchParamsFacade).params.toString(),
+
+  'FormData.append': (target, args) => (target as LuaFormDataFacade).append(String(args[0] ?? ''), String(args[1] ?? '')),
+  'FormData.delete': (target, args) => (target as LuaFormDataFacade).delete(String(args[0] ?? '')),
+  'FormData.get': (target, args) => (target as LuaFormDataFacade).get(String(args[0] ?? '')),
+  'FormData.getAll': (target, args) => (target as LuaFormDataFacade).getAll(String(args[0] ?? '')),
+  'FormData.has': (target, args) => (target as LuaFormDataFacade).has(String(args[0] ?? '')),
+  'FormData.set': (target, args) => (target as LuaFormDataFacade).set(String(args[0] ?? ''), String(args[1] ?? '')),
 
   'Event.type': (target) => target.type,
   'Event.target': (target) => target.target,

@@ -49,6 +49,7 @@ const baseTypes = {
   Location: 'Location',
   URL: 'URL',
   URLSearchParams: 'URLSearchParams',
+  FormData: 'FormData',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
   MutationObserverOptions: 'MutationObserverOptions',
@@ -86,7 +87,7 @@ const lines = [
 ];
 
 for (const iface of interfaces) {
-  const localName = iface.name === 'URL' || iface.name === 'URLSearchParams' ? `${iface.name}Object` : iface.name;
+  const localName = ['URL', 'URLSearchParams', 'FormData'].includes(iface.name) ? `${iface.name}Object` : iface.name;
   const parent = iface.inherits ? `: ${iface.inherits}` : '';
   lines.push(`---@class ${iface.name}${parent}`);
   for (const attribute of iface.attributes) {
@@ -157,6 +158,9 @@ lines.push(
   '',
   '---@type fun(init?: string): URLSearchParams',
   'URLSearchParams = nil',
+  '',
+  '---@type fun(form?: Element): FormData',
+  'FormData = nil',
   '',
   '---@type AuroraTask',
   'task = nil',

@@ -4,13 +4,13 @@ import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
-import { inheritedAttributes, inheritedOperations, WEB_API_IMPLEMENTATIONS } from '../src/engine/lua/bindings';
+import { inheritedAttributes, inheritedOperations, LuaFormDataFacade, WEB_API_IMPLEMENTATIONS } from '../src/engine/lua/bindings';
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
-  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>', 'sequence<DOMString>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
@@ -32,6 +32,7 @@ const expectedParents: Record<string, string | undefined> = {
   Location: undefined,
   URL: undefined,
   URLSearchParams: undefined,
+  FormData: undefined,
   Window: 'EventTarget',
   Console: undefined,
 };
@@ -125,6 +126,11 @@ for (const iface of AURORA_WEB_IDL) {
 
 assert.deepEqual([...Object.keys(WEB_API_IMPLEMENTATIONS)].sort(), [...declaredImplementations].sort(),
   'each Lua binding implementation is declared once in AURORA_WEB_IDL');
+
+const boundedFormData = new LuaFormDataFacade();
+for (let index = 0; index < 4096; index++) boundedFormData.append('k', 'v');
+assert.throws(() => boundedFormData.append('k', 'overflow'), /4096-entry limit/);
+assert.throws(() => new LuaFormDataFacade([['large', 'x'.repeat(4 * 1024 * 1024 + 1)]]), /4194304-byte limit/);
 
 const timers = new Map<number, () => void>();
 const errors: unknown[] = [];
@@ -273,6 +279,35 @@ const source = `
   assert(parsed.search == "?mode=lua&from=params")
   parsed.search = "?reset=yes"
   assert(liveParams:get("reset") == "yes" and not liveParams:has("from"))
+  local formData = FormData()
+  formData:append("name", "Ada")
+  formData:append("tag", "lua")
+  formData:append("tag", "aurora")
+  assert(formData:get("name") == "Ada" and #formData:getAll("tag") == 2)
+  formData:set("tag", "polyglot")
+  assert(#formData:getAll("tag") == 1 and formData:get("tag") == "polyglot")
+  formData:delete("tag")
+  assert(not formData:has("tag"))
+  local form = document:createElement("form")
+  local username = document:createElement("input")
+  username:setAttribute("name", "username")
+  username.value = "Ada"
+  local accepted = document:createElement("input")
+  accepted:setAttribute("name", "accepted")
+  accepted:setAttribute("type", "checkbox")
+  accepted.checked = true
+  accepted:setAttribute("value", "yes")
+  local ignoredSubmit = document:createElement("input")
+  ignoredSubmit:setAttribute("name", "submit")
+  ignoredSubmit:setAttribute("type", "submit")
+  form:appendChild(username)
+  form:appendChild(accepted)
+  form:appendChild(ignoredSubmit)
+  assert(ignoredSubmit:getAttribute("type") == "submit")
+  assert(#form:querySelectorAll("input,select,textarea") == 3)
+  local collected = FormData(form)
+  assert(collected:get("username") == "Ada" and collected:get("accepted") == "yes")
+  assert(not collected:has("submit"))
 
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))

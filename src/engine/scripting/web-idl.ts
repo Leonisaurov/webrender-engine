@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
-  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams'
+  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>' | 'sequence<DOMString>';
 
@@ -213,6 +213,16 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('set', 'URLSearchParams.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
       op('sort', 'URLSearchParams.sort', 'void'),
       op('toString', 'URLSearchParams.toString', 'DOMString'),
+    ],
+  },
+  {
+    name: 'FormData', attributes: [], operations: [
+      op('append', 'FormData.append', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('delete', 'FormData.delete', 'void', arg('name', 'DOMString')),
+      op('get', 'FormData.get', 'DOMString?', arg('name', 'DOMString')),
+      op('getAll', 'FormData.getAll', 'sequence<DOMString>', arg('name', 'DOMString')),
+      op('has', 'FormData.has', 'boolean', arg('name', 'DOMString')),
+      op('set', 'FormData.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
     ],
   },
   {
