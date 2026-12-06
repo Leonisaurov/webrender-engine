@@ -74,7 +74,7 @@ try {
   const boundsError = Object.fromEntries(['left', 'top', 'width', 'height'].map(key => [key,
     +(Math.abs(engineBounds[key] - chromiumBounds[key])).toFixed(2)]));
   const maxBoundsError = Math.max(...Object.values(boundsError));
-  const pass = pageDiffPercent < 1.5 && regionDiffPercent < 5 && maxBoundsError <= 16;
+  const pass = pageDiffPercent < 0.3 && regionDiffPercent < 0.5 && maxBoundsError <= 1.5;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG projected text transform/gradient comparison at DPR ${dpr}: page diff ${pageDiffPercent}%, text region diff ${regionDiffPercent}%, max text-bound delta ${maxBoundsError}px`);
   console.log(JSON.stringify({ engineBounds, chromiumBounds, boundsError }));
   if (!pass) process.exitCode = 1;
