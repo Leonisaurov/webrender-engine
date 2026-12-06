@@ -305,7 +305,7 @@ Estos estilos operan en párrafos de texto plano y caen al algoritmo normal con
 floats, contenido inline reemplazado o cortes de emergencia. `text-wrap-mode:
 wrap/nowrap` y el shorthand `text-wrap` admiten `auto`, `balance`, `stable`,
 `pretty` y `avoid-short-last-line` ·
-✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje) y `text-underline-offset` (auto/longitud/porcentaje) · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
+✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje), `text-decoration-skip-ink` (none/auto/all) y `text-underline-offset` (auto/longitud/porcentaje). `auto` omite el trazo bajo tinta que intersecta el subrayado; `all` aplica la misma separación a las otras líneas. La geometría por grafema aproxima grupos de glifos complejos · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
 ✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
 🟡 Alineación de baseline de inline-block con líneas internas (aprox) · 🟡
 `font-kerning:auto/normal/none` usa la métrica y el pintado de Canvas · 🟡

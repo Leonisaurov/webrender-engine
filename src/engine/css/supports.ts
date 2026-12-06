@@ -652,6 +652,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
     case 'text-align': return /^(start|end|left|right|center|justify|match-parent|justify-all)$/.test(value);
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);
+    case 'text-decoration-skip-ink': return /^(auto|none|all)$/.test(value);
     case 'text-decoration-line': {
       const lines = splitWhitespaceTopLevel(value);
       return lines.length === 1 && lines[0] === 'none' ||

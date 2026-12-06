@@ -103,7 +103,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'text-align': 'start', 'text-justify': 'auto', 'text-transform': 'none', 'text-decoration-line': 'none',
   'text-wrap-mode': 'wrap', 'text-wrap-style': 'auto',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
-  'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
+  'text-decoration-thickness': 'auto', 'text-decoration-skip-ink': 'auto', 'text-underline-offset': 'auto',
   'white-space': 'normal', 'white-space-collapse': 'collapse', 'white-space-trim': 'none', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%', 'transform-box': 'view-box',
@@ -176,7 +176,7 @@ const INHERITED = new Set([
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells', 'caption-side',
-  'user-select', 'accent-color',
+  'user-select', 'text-decoration-skip-ink', 'accent-color',
   'writing-mode', 'text-orientation',
   'image-rendering',
 ]);
