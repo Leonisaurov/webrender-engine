@@ -16,6 +16,9 @@ let svgVersionSeq = 0;
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
+  private svgDocumentCache = new Map<string, Element>();
+  private pendingSvgDocuments = new Map<string, Promise<Element | null>>();
+  private failedSvgDocuments = new Set<string>();
   private fontFaces: FontFace[] = [];
   engine: any;
 
@@ -99,22 +102,43 @@ export class ResourceLoader {
   }
 
   /** Carga un archivo SVG (para <img src="*.svg">) y lo parsea. */
-  async loadSvgDocument(url: string): Promise<Element | null> {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const text = await res.text();
-      // Buscar el elemento <svg> raíz
-      const m = text.match(/<svg[\s\S]*<\/svg>/i);
-      const svgText = m ? m[0] : text;
-      const frag = HTMLParser.parseFragment(svgText);
-      for (const child of frag.childNodes) {
-        if (child.nodeType === 1 && (child as Element).tagName === 'svg') return child as Element;
+  getCachedSvgDocument(url: string): Element | null {
+    return this.svgDocumentCache.get(url) ?? null;
+  }
+
+  loadSvgDocument(url: string): Promise<Element | null> {
+    const cached = this.svgDocumentCache.get(url);
+    if (cached) return Promise.resolve(cached);
+    const pending = this.pendingSvgDocuments.get(url);
+    if (pending) return pending;
+    if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
+    const request = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) { this.failedSvgDocuments.add(url); return null; }
+        const text = await res.text();
+        // Buscar el elemento <svg> raíz
+        const m = text.match(/<svg[\s\S]*<\/svg>/i);
+        const svgText = m ? m[0] : text;
+        const frag = HTMLParser.parseFragment(svgText);
+        for (const child of frag.childNodes) {
+          if (child.nodeType === 1 && (child as Element).tagName === 'svg') {
+            this.svgDocumentCache.set(url, child as Element);
+            return child as Element;
+          }
+        }
+        this.failedSvgDocuments.add(url);
+        return null;
+      } catch {
+        this.failedSvgDocuments.add(url);
+        return null;
       }
-      return null;
-    } catch {
-      return null;
-    }
+    })();
+    this.pendingSvgDocuments.set(url, request);
+    void request.then(() => {
+      if (this.pendingSvgDocuments.get(url) === request) this.pendingSvgDocuments.delete(url);
+    });
+    return request;
   }
 
   /** Registra las fuentes @font-face de las hojas y espera su carga. */
@@ -128,15 +152,23 @@ export class ResourceLoader {
 
     const jobs: Promise<void>[] = [];
     for (const rule of rules) {
-      if (!rule.sourceUrl) continue;
-      const url = this.resolveUrl(rule.sourceUrl, rule.sourceBaseUrl ?? baseUrl);
+      if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
       try {
+        const src = rule.src.replace(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi,
+          (_match, quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
+            const rawUrl = (quoted ?? unquoted ?? '').trim();
+            const url = this.resolveUrl(rawUrl, rule.sourceBaseUrl ?? baseUrl);
+            return `url("${url.replace(/["\\]/g, '\\$&')}")`;
+          });
         const weight = rule.weight === 'normal' ? '400' : rule.weight === 'bold' ? '700' : rule.weight;
-        const ff = new FontFace(rule.family, `url(${url})`, {
-          weight,
-          style: rule.style,
-          display: rule.display as any,
-        });
+        const descriptors = Object.fromEntries(Object.entries({
+          weight, style: rule.style, display: rule.display,
+          stretch: rule.stretch, unicodeRange: rule.unicodeRange, variant: rule.variant,
+          featureSettings: rule.featureSettings, variationSettings: rule.variationSettings,
+          ascentOverride: rule.ascentOverride, descentOverride: rule.descentOverride,
+          lineGapOverride: rule.lineGapOverride, sizeAdjust: rule.sizeAdjust,
+        }).filter(([, value]) => value !== undefined && value !== '')) as FontFaceDescriptors & Record<string, string>;
+        const ff = new FontFace(rule.family, src, descriptors);
         this.fontFaces.push(ff);
         jobs.push(
           ff.load().then(() => {

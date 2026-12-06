@@ -13,7 +13,8 @@ import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, Color, parseTransform, parseTransformProperties, Matrix2D, parseGradient, GradientImage, IDENTITY,
+  parseColor, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
@@ -40,6 +41,7 @@ interface CollectedDecl {
   inlineOrder: number;
   layerIndex: number | null;
   scopeProximity?: number;
+  sheetUrl?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +80,14 @@ export const INITIAL_VALUES: Record<string, string> = {
   'border-image-source': 'none', 'border-image-slice': '100%', 'border-image-width': '1',
   'border-image-outset': '0', 'border-image-repeat': 'stretch',
   'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
+  'fill': 'black', 'fill-opacity': '1', 'fill-rule': 'nonzero',
+  'stroke': 'none', 'stroke-opacity': '1', 'stroke-width': '1px',
+  'stop-color': 'black', 'stop-opacity': '1',
+  'flood-color': 'black', 'flood-opacity': '1', 'lighting-color': 'white',
+  'color-interpolation-filters': 'linearRGB',
+  'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
+  'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
+  'paint-order': 'normal', 'marker-start': 'none', 'marker-mid': 'none', 'marker-end': 'none', 'vector-effect': 'none',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
@@ -96,7 +106,9 @@ export const INITIAL_VALUES: Record<string, string> = {
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
   'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
-  'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%',
+  'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%', 'transform-box': 'view-box',
+  'perspective': 'none', 'perspective-origin': '50% 50%',
+  'transform-style': 'flat', 'backface-visibility': 'visible',
   'translate': 'none', 'rotate': 'none', 'scale': 'none',
   'overflow-x': 'visible', 'overflow-y': 'visible',
   'scroll-behavior': 'auto',
@@ -144,6 +156,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'aspect-ratio': 'auto', 'gap': 'normal',
   'container-name': 'none', 'container-type': 'normal',
   'contain': 'none', 'content-visibility': 'visible',
+  'shape-outside': 'none', 'shape-margin': '0px', 'shape-image-threshold': '0',
   'filter': 'none',
   'backdrop-filter': 'none', 'clip-path': 'none',
   'contain-intrinsic-width': 'none', 'contain-intrinsic-height': 'none',
@@ -151,7 +164,12 @@ export const INITIAL_VALUES: Record<string, string> = {
 };
 
 const INHERITED = new Set([
-  'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
+  'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+  'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
+  'clip-rule',
+  'paint-order', 'marker-start', 'marker-mid', 'marker-end',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
   'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break', 'quotes',
@@ -204,6 +222,10 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     case 'white-space': {
       const mode = /^(nowrap|pre)$/.test(s) ? 'nowrap' : 'wrap';
       out.push(['white-space', s], ['text-wrap-mode', mode]);
+      break;
+    }
+    case 'marker': {
+      out.push(['marker-start', s], ['marker-mid', s], ['marker-end', s]);
       break;
     }
     case 'text-wrap': {
@@ -922,7 +944,10 @@ export class ComputedStyle {
   queryContainerSizes: QueryContainerSizes | null = null;
   _parsed: Map<string, any> = new Map();
   _rulesUsed: Array<{ rule: StyleRule; declarations: Array<[string, string]>; pseudo: string | null }> = [];
+  _declaredProperties = new Set<string>();
   _source: 'normal' = 'normal';
+  /** Base stylesheet URLs for resource-valued winning declarations. */
+  _resourceBases = new Map<string, string | null>();
   _startingValues: Map<string, string> = new Map();
   /** Derivado de un estilo inline blockificado (layout flex/grid). */
   _blockified = false;
@@ -1061,6 +1086,7 @@ export class ComputedStyle {
     if (this.opacity < 1) return true;
     if (this.get('transform') !== 'none' && this.get('transform') !== '') return true;
     if (this.get('translate') !== 'none' || this.get('rotate') !== 'none' || this.get('scale') !== 'none') return true;
+    if (this.get('perspective') !== 'none' || this.get('transform-style') === 'preserve-3d') return true;
     if (this.get('filter') !== 'none' && this.get('filter') !== '') return true;
     if (this.get('isolation') === 'isolate') return true;
     if (this.get('mix-blend-mode') !== 'normal') return true;
@@ -1089,19 +1115,36 @@ export class ComputedStyle {
       return this.transformMatrixForSize(0, 0);
     });
   }
-  transformMatrixForSize(width: number, height: number): Matrix2D {
+  transformMatrixForSize(width: number, height: number, referenceWidth = width, referenceHeight = height): Matrix2D {
     const context: ResolveContext = {
       fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
       viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
       ...queryContainerResolveContext(this.queryContainerSizes),
-      containerW: width, containerH: height,
+      containerW: referenceWidth, containerH: referenceHeight,
     };
     return parseTransformProperties(
-      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), width, height,
+      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), referenceWidth, referenceHeight,
       (raw, axis) => {
         const node = parseLengthValue(raw);
         return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
-          ? resolveLength(node, context, axis)
+          ? resolveLength(node, context, axis === 'y' ? 'y' : 'x')
+          : null;
+      },
+    );
+  }
+  transformMatrix4ForSize(width: number, height: number, referenceWidth = width, referenceHeight = height): Matrix4 {
+    const context: ResolveContext = {
+      fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+      viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+      ...queryContainerResolveContext(this.queryContainerSizes),
+      containerW: referenceWidth, containerH: referenceHeight,
+    };
+    return parseTransformProperties4D(
+      this.get('transform'), this.get('translate'), this.get('rotate'), this.get('scale'), referenceWidth, referenceHeight,
+      (raw, axis) => {
+        const node = parseLengthValue(raw);
+        return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+          ? resolveLength(node, context, axis === 'y' ? 'y' : 'x')
           : null;
       },
     );
@@ -1412,7 +1455,7 @@ export class StyleEngine {
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
-        scopeProximity: d.scopeProximity,
+        scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
         const candidates = expandedCandidates.get(longhand) ?? [];
@@ -1436,6 +1479,7 @@ export class StyleEngine {
     }
     // 4b. Resolver el resto
     const selfCs = new ComputedStyle(el, computed, customProps);
+    selfCs._declaredProperties = new Set(decls.map(declaration => declaration.prop));
     selfCs.parentFontSize = parentFontSize;
     selfCs.parentWeight = parentWeight;
     selfCs.viewportRef = viewport;
@@ -1481,6 +1525,7 @@ export class StyleEngine {
         continue;
       }
       if (value !== null && value !== undefined && value !== '') computed.set(prop, value);
+      if (value !== null && value !== undefined && /url\(/i.test(value)) selfCs._resourceBases.set(prop, item.sheetUrl ?? null);
     }
 
     // font-size computado
@@ -1963,6 +2008,26 @@ export class StyleEngine {
         });
       }
     }
+    // SVG presentation attributes participate in the cascade below author
+    // stylesheet declarations and inherited values, just like CSS presentational hints.
+    if (!startingStyleOnly && pseudo === null && el.namespace === 'svg') {
+      const svgProperties = [
+        'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+        'stop-color', 'stop-opacity', 'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
+        'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
+        'clip-rule', 'paint-order', 'vector-effect', 'color-interpolation',
+        'font-family', 'font-size', 'font-style', 'font-weight', 'visibility', 'opacity',
+      ];
+      let hintOrder = 0;
+      for (const prop of svgProperties) {
+        const value = el.getAttribute(prop);
+        if (value === null) continue;
+        out.push({
+          prop, value, important: false, origin: 'presentational',
+          specificity: [0, 0, 0], order: -2000 + hintOrder++, inlineOrder: 0, layerIndex: null, pseudo: null,
+        });
+      }
+    }
     // Inline (solo para el elemento real)
     if (!startingStyleOnly && pseudo === null && el.style) {
       let inlineOrder = 0;
@@ -2048,6 +2113,7 @@ export class StyleEngine {
         origin, specificity: spec, order: (rule.cascadeOrder ?? rule.order) * 1_000_000 + selIndex * 1_000 + declarationIndex,
         inlineOrder: 0, layerIndex: rule.layerOrder ?? null, scopeProximity,
         pseudo: pe,
+        sheetUrl: rule.sheetUrl,
       });
     }
     // Registrar uso para devtools (solo reglas sin pseudoelemento)
@@ -2080,7 +2146,7 @@ export class StyleEngine {
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
-        scopeProximity: d.scopeProximity,
+        scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
         const candidates = expandedCandidates.get(longhand) ?? [];
@@ -2125,6 +2191,7 @@ export class StyleEngine {
         : CSS_WIDE_KEYWORDS.has(value) ? ''
         : this.computeValue(prop, value, resolveCtx, computed, parentCs);
       if (finalValue) computed.set(prop, finalValue);
+      if (finalValue && /url\(/i.test(finalValue)) selfCs._resourceBases.set(prop, selected.sheetUrl ?? null);
     }
     computed.set('font-size', `${Math.round(fontSizePx * 100) / 100}px`);
     for (const [p, v] of Object.entries(INITIAL_VALUES)) {
@@ -2154,6 +2221,7 @@ interface CascadeCandidate {
   inlineOrder: number;
   layerIndex: number | null;
   scopeProximity?: number;
+  sheetUrl?: string | null;
 }
 
 // Nivel de origen+importancia, de menor a mayor prioridad. Las prioridades de
@@ -2486,6 +2554,7 @@ export function isShorthand(prop: string): boolean {
 }
 
 export const SHORTHANDS = new Set([
+  'marker',
   'all', 'margin', 'padding', 'inset', 'border', 'border-width', 'border-style', 'border-color',
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'border-image', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',

@@ -1,5 +1,69 @@
 # ROADMAP — Etapas y objetivos
 
+## Actualización de cobertura CSS (2026-12-06)
+
+Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,
+en columnas y filas, incluidos aportes min-content/max-content y los límites de
+crecimiento de `fit-content()`. Se añadieron comparaciones de cinco combinaciones
+de filas intrínsecas contra Chromium. La opacidad CSS de grupos SVG ahora se
+compone como una capa aislada para conservar el color de las superposiciones.
+Los estilos CSS de color y alfa de primitivas `feFlood` y de interpolación de
+filtros se copian desde el estilo computado al grafo SVG nativo. Las referencias
+CSS `filter:url(...#id)` cargan SVG locales y externos, resuelven rutas relativas
+a la declaración ganadora y aplican el efecto al grupo completo; el render se
+invalida al terminar la carga externa. `clip-path:url(archivo.svg#id)` también
+resuelve `clipPath` externos para cajas HTML y gráficos/grupos SVG 2D; la misma
+referencia alimenta pintura y hit-testing. `mask-image:url(archivo.svg#id)` acepta
+`<mask>` externos y conserva el modo alfa/luminancia al aplicar la máscara al
+grupo CSS. En SVG inline, `mask`/`mask-image` ahora aísla formas y grupos, aplica
+referencias locales y externas, y respeta las unidades y el modo alfa/luminancia.
+Las funciones CSS `filter()` también se aplican a formas y grupos como unidad
+rasterizada; las referencias SVG `filter:url(#id)` en gráficos SVG quedan aparte.
+
+Verificación: `test:features` 186/186; `test:grid-intrinsic-rows`,
+`test:grid-intrinsic-spans`, `test:grid-complex` y `test:grid-fit-content`
+pasan frente a Chromium; `test:css-svg-group-opacity`,
+`test:css-svg-filter-primitive-styles`, `test:css-svg-external-references` (filtros, clip, masks y filter CSS en SVG; hit-testing),
+`test:css-svg-3d-depth`, `test:css-svg-filters` y `test:svg-clip-path` cubren opacidad, estilos de
+primitivas, proyección, filtros y clipping SVG.
+Esta ronda añade patrones SVG para `fill`/`stroke`: `patternUnits` y
+`patternContentUnits`, porcentajes, `viewBox`, `patternTransform`, herencia de
+atributos/contenido mediante `href`, referencias locales/externas y fallback de
+pintura. Los filtros `url(#id)` ahora se aplican a grupos y formas SVG junto con
+funciones CSS; el orden y `color-interpolation-filters` siguen la salida de
+Chromium en los casos medidos. Las máscaras SVG de CSS aceptan capas de
+referencias `<mask>` con modos alfa/luminancia y `mask-composite`. `paint-order`
+reordena fill/stroke/markers y hereda en grupos. Se añadieron los longhands SVG
+`marker-start/mid/end` y el shorthand `marker`, con `orient`, `markerUnits`,
+`viewBox`, referencias `refX/refY`, pinturas `context-fill/context-stroke` y
+marcadores para líneas, polilíneas, polígonos y paths. `test:svg-markers`
+compara colores y orden de pintura píxel a píxel con Chromium. Otra prueba
+confirma que Chromium deja sin pintar marcadores asignados a `<rect>`;
+referencias externas y hit-testing de las marcas siguen sin cubrir.
+
+Se verificó `@font-face` con fuentes variables, `size-adjust` y selección de
+alternativas por `tech()`. CSS Shapes ya aplica `shape-outside` a círculos,
+elipses, `inset()`, polígonos, paths, URLs con alfa y gradientes lineales,
+radiales, cónicos, repetidos e `image-set()`/`cross-fade()` raster/SVG/gradiente; diecisiete variantes coinciden con Chromium
+dentro de 1 px. Siguen pendientes `image()`, los
+intervalos múltiples de polígonos cóncavos y las fuentes de imagen bloqueadas por CORS.
+
+Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
+`test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,
+`test:css-svg-group-opacity`, `test:svg-clip-path` y
+`test:svg-shape-hit-testing` pasan; `test:svg-markers` pasa; `npm test` pasa 152/152 y
+`test:features` pasa 186/186. La pintura de patrones, filtros y máscaras
+combinadas coincide en las muestras comparadas con Chromium.
+La cobertura CSS sigue incompleta; quedan el resto de límites enumerados en
+`COMPATIBILITY.md`, incluidas integraciones SVG con efectos simultáneos,
+referencias/dependencias de filtro fuera del subárbol y geometrías 3D complejas.
+
+El texto SVG ya pinta tramos `<tspan>` con estilos y posiciones `x`/`y`/`dx`/`dy`,
+y recorre paths locales con `<textPath>`, `startOffset` y calibración `pathLength`.
+`test:svg-text-tspan` deja 176 píxeles distintos de 76 800 al comparar dos líneas,
+una curva y texto anclado con Chromium; `test:svg-external-use` coincide a cero
+píxeles al cargar grupos, símbolos y gradientes desde otro archivo SVG. El texto SVG también cubre `textLength`/`lengthAdjust` (`spacing` y `spacingAndGlyphs`), rotación por carácter y paths locales con transforms afines 2D. El hit-testing sigue celdas por glifo; quedan pendientes los contornos de tinta exactos, transforms 3D y paths transformados externos.
+
 ## Actualización de esta ronda (fidelidad + optimización)
 
 Corregidos y verificados: reinicio en bucle de animaciones ( ciclo de vida con

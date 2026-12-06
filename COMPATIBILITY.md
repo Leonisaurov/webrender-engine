@@ -26,7 +26,7 @@ comentarios · ✅ children/firstElementChild/nextElementSibling… · ✅ datas
 createDocumentFragment · ✅ append/prepend/before/after/replaceWith/remove ·
 ✅ cloneNode · ✅ Formularios: value/checked/disabled/readonly/required/
 maxLength/checkValidity/validity/form · ✅ getBoundingClientRect/
-getClientRects (con scroll del documento) · ✅ scrollTop/Left/scrollWidth/
+getClientRects (con scroll del documento) · 🟡 `document.elementFromPoint()` y `elementsFromPoint()` usan coordenadas de viewport, scroll raíz y orden de pintura inverso; `elementsFromPoint()` devuelve las cajas DOM superpuestas, incluidas transforms 3D. Las subformas SVG geométricas resuelven fill/stroke, transforms 2D/3D, orden, `fill-rule`, `pointer-events` y `clip-path:url(#id)` local; texto SVG y la lista de ancestros no geométricos en `elementsFromPoint()` siguen aproximados. Las cajas de texto anónimas también son aproximadas · ✅ scrollTop/Left/scrollWidth/
 scrollHeight/clientWidth/Height/offsetWidth/Height · 🟡 `Range`/`Selection`:
 límites en texto y elementos, comparación de puntos, `toString()`, inserción y
 borrado, y clone/extract parciales con markup. `Selection` conserva un rango,
@@ -50,9 +50,9 @@ no se reajusta el puntero de
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`
 (and/or/not/coma, comparaciones y rangos encadenados de Media Queries 4 para width/height/aspect-ratio/resolution,
 min/max-width/height, orientation); conserva reglas `@font-face`, `@keyframes` y `@property` dentro de grupos condicionales y recalcula su activación al cambiar viewport · ✅ @keyframes (from/to/%, múltiples
-selectores de frame) · ✅ @font-face (family/src/weight/style/display) ·
+selectores de frame) · ✅ `@font-face` parsea family/src/weight/style/display, rangos `font-weight`/`font-stretch`, `unicode-range`, `font-variant`, OpenType feature/variation settings y métricas ascent/descent/line-gap/`size-adjust`; resuelve URL relativas, conserva fuentes alternativas y delega la selección por `format()`/`tech()` y la aplicación de descriptores en `FontFace`. Verificado que `tech()` desconocido no solicita esa fuente y continúa con la alternativa; `font-variation-settings` modifica métricas de una fuente variable y `size-adjust` escala el texto en la proporción declarada. La selección de tecnologías disponibles y la rasterización dependen del host ·
 🟡 CSS Nesting: `&` explícito, descendientes implícitos, listas de selectores con la especificidad máxima del padre, orden de declaraciones intercaladas y reglas anidadas `@media`/`@supports`/`@layer`/`@container`/`@scope`; falta cubrir toda la gramática de reglas anidadas ·
-🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; falta la gramática completa de URL/condiciones y el alcance de capas para reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property: registro tipado, los tipos estándar, `+`/`#`, `calc()` y funciones matemáticas de longitud/número, herencia y valor inicial independiente; faltan formas avanzadas de la gramática de valores matemáticos y escapes CSS complejos · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
+🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; strings y `url()` interpretan escapes CSS y delimitadores dentro de comillas. Siguen pendientes algunas features avanzadas de media queries y propagar la capa importada a reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property: registro tipado, los tipos estándar, `+`/`#`, `calc()` y funciones matemáticas de longitud/número, herencia y valor inicial independiente; faltan formas avanzadas de la gramática de valores matemáticos y escapes CSS complejos · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
 ✅ Media features `prefers-color-scheme`, `prefers-reduced-motion`, `prefers-contrast`, `forced-colors`, `inverted-colors`, `hover`/`any-hover`, `pointer`/`any-pointer`, `display-mode`, `update` y `scripting`; toma las preferencias del navegador anfitrión y `EngineOptions.mediaFeatures`/`setMediaFeatures()` permiten fijar y actualizar el perfil. `any-pointer` conserva múltiples dispositivos apuntadores ·
 🟡 `env()` resuelve safe-area, teclado, escala de texto y `viewport-segment-*-0-0`; admite fallbacks, `var()`, `calc()` y cambios en caliente mediante `EngineOptions.environmentVariables`/`setEnvironmentVariables()`. Las insets sin configuración son cero y el embedding debe pasar los valores físicos del dispositivo; los nombres ambientales adicionales se pueden proporcionar manualmente ·
 🟡 @container: contenedores `size`/`inline-size`, consultas de tamaño, `style()` y `scroll-state()` para `scrollable`, `scrolled`, `stuck` y `snapped`; combina condiciones de tamaño y scroll seleccionando el contenedor elegible para cada parte, incluso si son ancestros distintos. Los cambios por scroll de entrada, `scrollTop`/`scrollLeft`, snap targets y scroll raíz recalculan consultas. El motor selecciona destinos en los ejes activos de Scroll Snap; `inline-size`/`block-size`, su elegibilidad y `contain-intrinsic-inline-size` siguen el eje lógico de `writing-mode`. Nombres, lógica `and`/`or`/`not`, tamaños de respaldo `contain-intrinsic-size` y unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` están implementados; las unidades recurren al viewport cuando no existe un contenedor elegible. El recálculo tras layout está limitado a cuatro pasadas. Faltan tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
@@ -78,7 +78,7 @@ la composición avanzada del marcador sigue parcial · 🟡 `::selection` pinta 
 el resaltado nativo por interacción de ratón/teclado aún no existe · 🟡 `::backdrop`
 pinta el fondo de diálogos modales y cubre el hit-test; el top layer general
 sigue fuera de soporte ·
-🟡 :lang/:dir (herencia y rangos de idioma; `dir=auto` usa una heurística de primer carácter fuerte)
+🟡 :lang/:dir: `:lang()` aplica herencia `lang`/`xml:lang`, rangos extendidos RFC 4647, escapes CSS, tags grandfathered/extlang y aliases del registro IANA; faltan fuentes de idioma del protocolo y reglas de otros lenguajes de documento. `:dir()` hereda `ltr`/`rtl`, resuelve `<bdi>`, controles y `dir=auto` con clases bidireccionales Unicode 18 y omite subárboles con dirección propia.
 
 ## Cascada y valores
 ✅ CSS counters: `counter-reset`, `counter-increment`, `counter-set`, `counter()`
@@ -124,17 +124,27 @@ coordenadas XYZ sin recortar hasta el pintado en canvas sRGB · 🟡 color-mix()
 `srgb-linear`, RGB amplios, XYZ, Lab/LCH, Oklab/Oklch, HSL y HWB; rutas de tono,
 colores anidados, pesos y alfa; conserva color amplio en los cálculos y recorta
 al pintar en canvas sRGB) · ✅ Gradientes
-linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · ✅
-Transforms 2D (translate/scale/rotate/skew/matrix + variantes) y propiedades independientes `translate`/`rotate`/`scale`, incluido el origen compartido y orden de composición CSS; rotaciones 3D se proyectan sin perspectiva, pero `perspective` y las matrices 3D proyectivas siguen sin renderizarse ·
+linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; patrones de frecuencia extrema se aproximan por su color medio · 🟡 Transforms 2D/3D: `translate`/`scale`/`rotate`/`skew`/`matrix` y variantes 3D (`translateZ`/`translate3d`, `scaleZ`/`scale3d`, `rotateX`/`rotateY`/`rotate3d`, `matrix3d`, `perspective()`); propiedades independientes 3D, `transform-origin` XYZ, `perspective`/`perspective-origin`, `transform-style:preserve-3d`, `backface-visibility` y `transform-box`. En cajas HTML se comparan pintura, hit-testing y `getBoundingClientRect()`/`getClientRects()` con ancestros que aplanan o conservan profundidad, scroll de página y scroll dentro de contenedores transformados; `getComputedStyle()` serializa matrices 2D/3D, resuelve `transform-origin`/`perspective-origin` y valores de perspectiva/transformaciones individuales como CSSOM y matrices descompuestas para sufijos incompatibles; `perspective()` interpola su coeficiente inverso. En gráficos SVG, transforms CSS 2D/3D y propiedades individuales aplican `transform-origin` y cajas `content-box`/`border-box`/`fill-box`/`stroke-box`/`view-box`; los grupos y formas rectangulares, circulares, lineales y poligonales tienen comparación visual directa con Chromium. Los límites de `<path>` calculan extremos geométricos de curvas cúbicas `C`/`S`, cuadráticas `Q`/`T` y arcos `A` rotados, incluso bajo transforms affine SVG, para que `transform-box:fill-box` y `transform-origin` usen la caja real; siguen pendientes límites precisos para texto, `<use>`, marcadores; `vector-effect:non-scaling-stroke` conserva el ancho en formas y paths bajo transforms SVG 2D afines y proyección 3D, también en trazos simples que cruzan el plano de cámara; el texto SVG aún no conserva el ancho del trazo y los contornos compuestos recortados siguen parciales. Los grupos SVG con `preserve-3d` proyectan los descendientes y ordenan por profundidad las hojas que comparten el contexto, también entre ramas anidadas que conservan profundidad. `perspective` y `rotateX()`/`rotateY()` proyectan `<rect>` con y sin radios, círculos/elipses y polígonos rellenos con color plano; círculos, curvas y esquinas redondeadas usan segmentos adaptativos. Polígonos cerrados, `<line>`, `<polyline>` y paths muestreados recortan geometría simple al cruzar el plano de cámara; el rectángulo y el path de prueba coinciden con Chromium en más del 98% del área a DPR 1 y 2. Los contornos compuestos que se separan en varias regiones al recortarse y los gradientes SVG proyectados siguen pendientes. Los trazos 3D sólidos y discontinuos de `<rect>`, `<line>`, `<polyline>`, `<polygon>` y `<path>`, además de `<circle>` y `<ellipse>`, se construyen en coordenadas SVG antes de la proyección; se respetan cap/join y `stroke-width`, `stroke-dasharray` y `stroke-dashoffset` resuelven longitudes CSS y porcentajes del `viewBox`. El caso anidado con `translateZ()` y `rotateY()` coincide píxel a píxel con su equivalente HTML a DPR 1 y 2; Chromium actual aplana SVG y pinta ese caso por orden del árbol, en desacuerdo con el comportamiento CSS esperado. Las transiciones individuales de `translate`/`rotate`/`scale`/`perspective` y `transform-origin` se comparan con animaciones nativas; las pruebas HTML 3D cubren DPR 1 y 2. Los contenedores de perspectiva crean el containing block de absolutos/fixed; el aplanado por propiedades de agrupación y la opacidad del grupo están cubiertos. `overflow:clip` conserva `preserve-3d` según [CSS Transforms 2, §7.1](https://drafts.csswg.org/css-transforms-2/#grouping-property-values); Chromium aplana ese caso en la prueba comparativa y devuelve otro resultado de hit-testing, así que la prueba verifica la regla especificada y deja visible la divergencia. El cruce del plano de cámara se compara visualmente con Chromium para rotateX/rotateY, perspectiva en función y propiedad, grupos con opacidad y DPR 1/2, y la geometría `getBoundingClientRect()` coincide; `elementFromPoint()` de Chromium omite entre 23% y 35% de los puntos interiores visibles en una cuadrícula de 10 px al cruzar la cámara; el hit-test del motor acierta todas las muestras interiores en DPR 1 y 2. La discrepancia nativa queda registrada y los bordes cercanos al plano requieren una malla de muestreo más fina; persisten diferencias de rasterización en otros efectos combinados ·
 ✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · 🟡 `border-image` con fuentes URL raster, `image-set()` (URL mediante `url()` o cadena, y gradientes) por densidad (`x`/`dppx`/`dpi`/`dpcm`, `type()`), gradientes lineales/radiales/cónicos y `cross-fade()` estándar y `-webkit-cross-fade()` (URLs, image-set y gradientes; compositado y cacheado según tamaño/DPR); shorthand y longhands `slice`/`fill`, `width`, `outset` y `stretch`/`repeat`/`round`/`space`, recortados en nueve zonas. Siguen pendientes comparación de radios y transforms complejos y otras fuentes CSS como `element()` · ✅ box-shadow exterior (blur/spread) ·
 🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
 🟡 box-shadow inset (capas con blur/spread y recorte interior; radios complejos
 aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · 🟡
-filter: `blur`, `brightness`, `contrast`, `grayscale`, `hue-rotate`, `invert`,
-`opacity`, `saturate`, `sepia` y `drop-shadow` se envían al filtro Canvas; las
-superficies superpuestas se filtran por operación de dibujo y `url()` no está
-implementado · 🟡 backdrop-filter (listas de funciones Canvas, con caché y
-resolución interna adaptativa para blur; `url()` no está implementado)
+`filter` admite las funciones estándar `blur`, `brightness`, `contrast`,
+`grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia` y
+`drop-shadow`, listas compuestas y referencias `url(...#id)` a filtros SVG
+locales o externos. Las referencias externas se cargan con CORS, se cachean y
+resuelven URLs relativas a la hoja CSS de la regla ganadora en la cascada; ambos árboles
+se copian al documento Canvas anfitrión. Los filtros se refrescan al mutar su subárbol y se aplican al
+grupo completo del elemento. Los estilos CSS `color`, `color-interpolation-filters`,
+`flood-color`, `flood-opacity` y `lighting-color` se resuelven en primitivas del
+documento del motor. El CSS interno de SVG externos y las referencias a recursos
+fuera del subárbol del filtro siguen parciales. Buffers mayores de 32 MP vuelven
+al pintado por operación; las combinaciones con clipping, masking y transforms
+requieren más paridad. En formas y grupos SVG, `filter:url(#id)` local y externo
+se integra con funciones CSS y respeta `color-interpolation-filters` en los casos
+comparados; filtros mayores de 32 MP conservan el fallback por dibujo · 🟡 `backdrop-filter` admite listas y referencias SVG
+locales y externas probadas, con caché e intervalos de resolución adaptativa
+para blur; las combinaciones complejas de efectos siguen parciales
 
 ## Layout
 🟡 Flujo de bloques con colapso entre hermanos y márgenes inferiores que escapan;
@@ -156,26 +166,36 @@ grow/shrink con congelación, basis, justify (5), align-items/self (6),
 align-content, gap, order; el mínimo automático conserva min-content si el
 overflow no crea un scroll container y permite encogimiento con `min-width:0`
 o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
-columnas (con colapso de pistas vacías y sus gaps, y límites mínimos)), minmax,
+columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
+y límites mínimos)), minmax,
 `fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres
 de línea con `repeat()`,
 `grid-template-areas` rectangulares, reserva de items con posiciones explícitas,
 colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 `grid-template`/`grid`, auto-flow por filas/columnas con `dense`, gap,
-`grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`, align/justify
+`grid-auto-rows`/`grid-auto-columns` con listas cíclicas de tracks `minmax()`,
+factores `fr` fraccionarios y congelamiento de filas flexibles por mínimos; align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
+`align-items`/`align-self` con primera o última baseline agrupa elementos de una
+misma fila horizontal y usa su aporte para dimensionar la pista; los ejes inline
+y writing-modes verticales siguen parciales;
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 los items de texto anónimos conservan su orden entre elementos hermanos;
 los anchos automáticos y porcentuales usan el área completa de celda, y el
-estiramiento descuenta márgenes, padding y bordes según `box-sizing`;
-índices de línea negativos desde el final explícito, pistas implícitas anteriores
-al grid por índices negativos fuera de rango, y spans auto-colocados mayores que
-la plantilla que crean pistas y continúan en la fila siguiente · reparte aportes intrínsecos
-de spans simples descontando tamaños fijos y gaps; reparte aportes min-content
-y max-content entre las pistas elegibles según sus funciones de dimensionado,
-e incluye los márgenes exteriores del item · `subgrid` hereda tamaños,
-gaps y nombres de línea, y transmite contribuciones min/max-content por pista
+estiramiento de filas solo reemplaza alturas `auto`, descontando márgenes,
+padding y bordes según `box-sizing`;
+índices de línea negativos desde el final explícito, referencias a ocurrencias de
+líneas nombradas fuera de la plantilla que extienden la cuadrícula implícita,
+incluidas las formas `name 4` y `4 name`, nombres Unicode y escapados, y spans
+nombrados desde ambos bordes;
+spans auto-colocados mayores que la plantilla que crean pistas y continúan en
+la fila siguiente · distribuye aportes min-content y max-content de spans entre
+pistas compatibles en ambos ejes según sus funciones, mínimos intrínsecos, gaps
+y topes de crecimiento, y redistribuye el excedente al alcanzar un tope;
+incluye los márgenes exteriores del item; los aportes de filas que abarcan varias
+pistas redistribuyen el excedente cuando una pista alcanza su máximo · `subgrid`
+hereda tamaños, gaps y nombres de línea, y transmite contribuciones min/max-content por pista
 para descendientes colocados directamente en ambos ejes; las columnas subgrid
 transmiten aportes de texto anónimo incluso junto a elementos. Los spans
 complejos, varias interacciones de colocación y dimensionado con pistas
@@ -218,10 +238,17 @@ y `behavior`, recorre contenedores anidados y usa `scroll-padding`/`scroll-margi
 `scrollTop`/`scrollLeft` interrumpen animaciones; la curva/duración smooth del motor
 es fija y aproximada · ✅
 `scrollbar-width:auto/thin/none`
-y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con exclusiones
-rectangulares y sizing shrink-to-fit; `float`/`clear` también resuelven
-inline-start/end por `direction` en escritura horizontal; solapamiento y BFC
-aún son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
+y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con sizing
+shrink-to-fit y `shape-outside` para `circle()`, `ellipse()`, `inset()`, `polygon()`,
+`path()`/`shape()`, cajas de referencia, URLs raster/SVG y gradientes lineales,
+radiales, cónicos, repetidos y candidatas `image-set()`/`cross-fade()` de fuentes raster/SVG/gradiente; combina el alfa ponderado y aplica
+`shape-image-threshold` y `shape-margin`. Las diecisiete variantes de la prueba, incluidas seis imágenes de
+gradiente y las composiciones `image-set()`/`cross-fade()`, coinciden con Chromium dentro de 1 px en las líneas muestreadas.
+`image()`, CORS sin permiso de lectura y polígonos
+cóncavos que producen varios intervalos siguen pendientes.
+`float`/`clear` también resuelven
+inline-start/end por `direction` en escritura horizontal; solapamiento y BFC aún
+son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
 `columns`, gap, `column-fill`, reglas, `column-span`, cortes forzados y
 fragmentación de líneas de párrafo; respeta `break-inside:avoid(-column)` y los
 cortes evitados en límites entre bloques; con altura fija el contenido puede
@@ -292,15 +319,28 @@ alpha/luminance/match-source`, repeat, size y position por capa;
 `mask-composite: add/subtract/intersect/exclude`; en recursos cross-origin sin
 CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SVG
 rasterizan formas SVG básicas, unidades `objectBoundingBox` y el `match-source`
-predeterminado de luminancia; filtros SVG y la integración completa de estilos
-dentro de la máscara siguen parciales · 🟡 `clip-path` pinta y filtra el
-hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()` y referencias
+predeterminado de luminancia. `url(archivo.svg#id)` también carga `<mask>` externo
+con CORS y resuelve la URL con la hoja de la regla ganadora; filtros SVG y la integración
+completa de estilos dentro de máscaras externas siguen parciales · 🟡 `clip-path` pinta y filtra el
+hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()`, `rect()`,
+`xywh()` y `shape()`; maneja radios elípticos por esquina y los comandos
+absolutos y relativos `move`, `line`, `hline`, `vline`, `curve`, `smooth`,
+`arc` y `close` en `shape()`, y referencias
 locales `url(#id)` a `<clipPath>` SVG; unidades `userSpaceOnUse`/
 `objectBoundingBox`, porcentajes, `clip-rule`, transforms, `<use>` y geometría
 `display:none`; `path()` con datos SVG y reglas `nonzero`/`evenodd`; admite
-`border-box`, `padding-box`, `content-box` y `margin-box`; faltan `fill-box`/
-`stroke-box`/`view-box`, referencias externas, integración completa de estilos
-SVG y el hit-test transformado
+`border-box`, `padding-box`, `content-box` y `margin-box`; `fill-box`,
+`stroke-box` y `view-box` resuelven el bounds geométrico del `<svg>` inline,
+incluido el ancho del trazo y el alineamiento del `viewBox`; en gráficos SVG
+individuales se aplican `inset()`, `circle()`, `ellipse()`, `polygon()`,
+`rect()`, `xywh()`, `shape()` y `path()` con `fill-box`, `stroke-box` o
+`view-box`, también al hit-test para
+gráficos SVG 2D; `url(#id)` recorta grupos y formas SVG con hijos geométricos
+locales. En cajas HTML, `url(archivo.svg#id)` también carga `clipPath` externo
+con CORS, resuelve la ruta respecto a la hoja CSS de la regla ganadora y sincroniza pintura con
+hit-testing; las formas y grupos SVG 2D también soportan referencias externas
+con la misma resolución de cascada. La mezcla de reglas de relleno en clips y
+clips bajo proyección 3D siguen pendientes
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
@@ -325,7 +365,7 @@ dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (memor
 · ✅ FormData (append/set/get/getAll/has/delete/entries/keys/values/forEach y
 constructor desde <form>) y URLSearchParams · ✅ document.write/writeln ·
 ✅ createEvent · ✅ propiedades booleanas del DOM como true/false
-· ✅ Límites: memoria, stack, tiempo por tarea; errores aislados a la consola ·
+· ✅ `DOMMatrix`/`DOMMatrixReadOnly` y `DOMPoint`/`DOMPointReadOnly`: constructores 2D/3D, secuencias y matrices CSS, banderas `is2D`/`isIdentity`, aliases `a`–`f`, multiplicación, transformaciones, inversión, proyección de puntos, arreglos Float32/Float64, `fromMatrix()`/`fromPoint()`, `toJSON()` y `WebKitCSSMatrix` · ✅ Límites: memoria, stack, tiempo por tarea; errores aislados a la consola ·
 ✅ fetch + Headers/Request/Response (texto, CORS/red del host y límites de
 tamaño) · 🟡 XMLHttpRequest (texto/JSON asíncrono, estados, headers y eventos
 básicos; sin sync, upload ni tipos binarios completos) · ✅ CSS.supports/CSS.escape/CSS.registerProperty · ❌ WebSocket · ❌
@@ -347,13 +387,21 @@ sombras se interpolan con crossfade · ❌ Web Animations API · ❌ spring phys
 ## SVG
 ✅ Shapes: rect(rx)/circle/ellipse/line/polyline/polygon/path · ✅
 Arcos elípticos (conversión a arcos de canvas) · ✅ g + transform (todos) ·
-✅ Gradientes lineales/radiales con unidades y `stop-opacity` · ✅ text con
-anchor · ✅ viewBox + preserveAspectRatio (meet/slice) · ✅ `<use>` para
-referencias locales y `symbol` con límites de recursión · ✅
-`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacity · 🟡 CSS
+✅ Gradientes lineales/radiales con unidades; `stop-color` y `stop-opacity` participan en la cascada CSS de los `<stop>` y aceptan clases, presentación SVG y colores CSS · 🟡 `<text>` con `text-anchor`, `<tspan>` y `<textPath href>` conserva estilos por tramo, colapsa espacios, resuelve posiciones `x`/`y`/`dx`/`dy`, `textLength`/`lengthAdjust` (`spacing` y `spacingAndGlyphs`) y `rotate` por carácter; recorre paths locales curvos con `startOffset` y `pathLength`, y sigue transforms afines 2D del path. El hit-testing de texto usa celdas por glifo, también para spans y paths; los contornos exactos de tinta, transforms 3D y paths transformados de otro documento aún son parciales · ✅ viewBox + preserveAspectRatio (meet/slice, alignments y none) · ✅ `<use>` para
+referencias locales y externas a grupos, formas y `symbol`, con gradientes del documento externo y límites de recursión · ✅
+`stroke-dasharray`/`stroke-dashoffset`, cap/join y opacidad por forma · CSS `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; las propiedades heredables llegan a los descendientes y `CSS.supports` valida los valores alpha y dash · trazos sólidos y discontinuos de `<rect>`, `<line>`, `<polyline>`, `<polygon>` y `<path>`, además de dash en `<circle>` y `<ellipse>`, se construyen en coordenadas SVG antes de proyectar las transformaciones 3D; las curvas de `<path>` se aplanan con error proyectado acotado; `em`, `calc()` y porcentajes de ancho y dash se resuelven según el tamaño de fuente y la diagonal normalizada del `viewBox` · las transformaciones CSS de clases y `opacity` de formas se aplican a SVG · 🟡 la opacidad CSS de grupos y formas se compone en una capa aislada y coincide con Chromium en superposiciones probadas; viewports de más de 32 MP usan el fallback por dibujo · 🟡 CSS
 `clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
-unidades SVG y filtra pintura/hit-test; falta la
-presentación SVG `clip-path`, `<mask>`, pattern, filter · ❌ Eventos por shape
+unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta `<g>` y formas con varios hijos geométricos locales; las reglas de relleno mezcladas y el recorte bajo proyección 3D siguen parciales. `<mask>`/`mask-image` en gráficos SVG aplica referencias URL locales o externas a formas y grupos aislados, respeta `objectBoundingBox`/`userSpaceOnUse`, modos alfa/luminancia y capas URL con `mask-composite`; las fuentes CSS de máscara que no sean referencias `<mask>` siguen pendientes. Las funciones CSS `filter()` y `filter:url(#id)` se rasterizan por grupo en formas/grupos SVG; referencias locales/externas y listas mixtas de URL con funciones coinciden en los casos medidos. Los paint servers `<pattern>` admiten `fill`/`stroke`, unidades object/user space, contenido object/user space, porcentajes, `viewBox`, `patternTransform`, `href` y URLs externas; límites grandes y efectos simultáneos con clipping/proyección 3D aún requieren más comparación · 🟡 Eventos por shape: fill/stroke, transforms y `pointer-events` en geometría básica; los límites de texto y clips complejos aún son aproximados
+
+`paint-order` reordena fill/stroke/markers y hereda en grupos. `marker-start`,
+`marker-mid`, `marker-end` y el shorthand `marker` dibujan referencias locales
+a `<marker>` en líneas, polilíneas, polígonos y paths; incluye
+`orient` fijo/`auto`/`auto-start-reverse`, `markerUnits`, `viewBox`, `refX`/
+`refY` y `context-fill`/`context-stroke`. Referencias externas no están medidas
+todavía. Chromium no pinta los marcadores asignados a `<rect>` (incluidos los
+redondeados), `<circle>` o `<ellipse>`; la prueba de rectángulos compara este
+comportamiento explícitamente. El hit-testing de la geometría del marcador y la
+proyección 3D aún son parciales.
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅

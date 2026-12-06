@@ -947,6 +947,35 @@ export class Document extends DomNode {
     }
     return null;
   }
+  elementFromPoint(x: number, y: number): Element | null {
+    const engine = this._engine;
+    const clientX = Number(x), clientY = Number(y);
+    const viewport = engine?.viewport;
+    if (!engine || !Number.isFinite(clientX + clientY) || !viewport ||
+        clientX < 0 || clientY < 0 || clientX >= viewport.width || clientY >= viewport.height) return null;
+    engine.flushLayout?.();
+    const scroll = engine.rootScroll ?? { x: 0, y: 0 };
+    const hit = engine.input?.hit({
+      clientX, clientY,
+      docX: clientX + scroll.x,
+      docY: clientY + scroll.y,
+    });
+    return hit?.element ?? null;
+  }
+  elementsFromPoint(x: number, y: number): Element[] {
+    const engine = this._engine;
+    const clientX = Number(x), clientY = Number(y);
+    const viewport = engine?.viewport;
+    if (!engine || !Number.isFinite(clientX + clientY) || !viewport ||
+        clientX < 0 || clientY < 0 || clientX >= viewport.width || clientY >= viewport.height) return [];
+    engine.flushLayout?.();
+    const scroll = engine.rootScroll ?? { x: 0, y: 0 };
+    return (engine.input?.hits({
+      clientX, clientY,
+      docX: clientX + scroll.x,
+      docY: clientY + scroll.y,
+    }) ?? []).map((hit: { element: Element }) => hit.element);
+  }
   getElementsByTagName(tag: string): Element[] {
     const lower = tag.toLowerCase();
     return [...this.descendants()].filter(n =>

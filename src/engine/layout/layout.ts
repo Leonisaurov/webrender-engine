@@ -6,7 +6,10 @@
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterStyle, formatExtendedCounterStyle } from '../css/counter-styles';
-import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
+import { CrossFadeShapeSource, createBasicShapeLineBounds, createCrossFadeShapeLineBounds, createGradientShapeLineBounds, createImageShapeLineBounds } from '../css/clip-path';
+import { orderImageSetImages, parseImageSet } from '../css/image-set';
+import { parseBorderImageCrossFade } from '../css/image-functions';
+import { parseGradient, parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
@@ -34,7 +37,19 @@ export interface GridSubgridAxis {
   lineNames: Map<string, number[]>;
 }
 
-interface FloatExclusion { x: number; y: number; width: number; height: number; side: 'left' | 'right' }
+interface FloatExclusion {
+  x: number; y: number; width: number; height: number; side: 'left' | 'right';
+  shapeBoundsAtY?: (absoluteY: number) => { left: number; right: number } | null;
+}
+const requestedShapeImageUrls = new WeakMap<Element, Set<string>>();
+function requestShapeImage(resources: any, element: Element, url: string) {
+  if (!resources?.loadImage || !url) return;
+  let requested = requestedShapeImageUrls.get(element);
+  if (!requested) { requested = new Set(); requestedShapeImageUrls.set(element, requested); }
+  if (requested.has(url)) return;
+  requested.add(url);
+  void resources.loadImage(url);
+}
 interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
 
 export const INTRINSIC_SENTINEL = 100000;
@@ -912,7 +927,8 @@ export class LayoutEngine {
       contentH = this.layoutInlineRun(box, el, cs, flow.inlineRun, {
         x: contentX, y: contentY, width: flowWidth, blockWidth: verticalInlineFlow ? innerW : undefined,
         cbHeight: ownDefiniteHeight, cb,
-        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth),
+        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth,
+          cs.lineHeight ?? fontMetrics(this.fontStyleOf(cs)).lineHeight),
       });
     } else {
       contentH = 0;
@@ -1241,6 +1257,115 @@ export class LayoutEngine {
             height: childBox.marginBoxH,
             side: floatSide,
           };
+          const shapeOutside = cs.get('shape-outside');
+          if (shapeOutside && shapeOutside !== 'none') {
+            const shapeMargin = Math.max(0, this.resolveLen(cs, cs.get('shape-margin'), geom.width, geom.cbHeight ?? undefined, 'x') ?? 0);
+            const imageMatch = shapeOutside.trim().match(/^url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)])*))\s*\)(?:\s+(margin|border|padding|content)-box)?$/i);
+            const gradientMatch = shapeOutside.trim().match(/^((?:repeating-)?(?:linear|radial|conic)-gradient\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
+            const imageSetMatch = shapeOutside.trim().match(/^((?:-webkit-)?image-set\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
+            const crossFadeMatch = shapeOutside.trim().match(/^((-webkit-)?cross-fade\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
+            let shapeBoundsAtY: ReturnType<typeof createBasicShapeLineBounds> = null;
+            const gradientImage = gradientMatch ? parseGradient(gradientMatch[1]) : null;
+            const imageSetCandidates = imageSetMatch ? parseImageSet(imageSetMatch[1]) : null;
+            const crossFadeInputs = crossFadeMatch ? parseBorderImageCrossFade(crossFadeMatch[1]) : null;
+            if (gradientMatch && gradientImage) {
+              const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+              shapeBoundsAtY = createGradientShapeLineBounds(childBox, gradientImage, gradientMatch[1], threshold, shapeMargin,
+                `${gradientMatch[2]?.toLowerCase() ?? 'margin'}-box`);
+            } else if (imageSetMatch && imageSetCandidates) {
+              const resources = (this as any).engine?.resources;
+              const resourceBases = (cs as any)._resourceBases as Map<string, string | null> | undefined;
+              const sourceBase = resourceBases?.has('shape-outside')
+                ? resourceBases.get('shape-outside') || (this as any).engine?.baseUrl || '/'
+                : (this as any).engine?.baseUrl || '/';
+              const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+              const geometryBox = `${imageSetMatch[2]?.toLowerCase() ?? 'margin'}-box`;
+              for (const candidate of orderImageSetImages(imageSetCandidates, window.devicePixelRatio || 1)) {
+                if (candidate.kind === 'gradient') {
+                  shapeBoundsAtY = createGradientShapeLineBounds(childBox, candidate.gradient, candidate.source,
+                    threshold, shapeMargin, geometryBox);
+                  if (shapeBoundsAtY) break;
+                  continue;
+                }
+                const absoluteUrl = resources?.resolveUrl?.(candidate.url, sourceBase) ?? candidate.url;
+                const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+                if (image) {
+                  shapeBoundsAtY = createImageShapeLineBounds(childBox, image, threshold, shapeMargin, geometryBox);
+                  if (shapeBoundsAtY) break;
+                } else requestShapeImage(resources, child.element, absoluteUrl);
+              }
+            } else if (crossFadeMatch && crossFadeInputs) {
+              const resources = (this as any).engine?.resources;
+              const resourceBases = (cs as any)._resourceBases as Map<string, string | null> | undefined;
+              const sourceBase = resourceBases?.has('shape-outside')
+                ? resourceBases.get('shape-outside') || (this as any).engine?.baseUrl || '/'
+                : (this as any).engine?.baseUrl || '/';
+              const sources: CrossFadeShapeSource[] = [];
+              let unresolved = false;
+              const resolveUrlImage = (url: string, weight: number) => {
+                const absoluteUrl = resources?.resolveUrl?.(url, sourceBase) ?? url;
+                const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+                if (image) sources.push({ kind: 'image', image, weight });
+                else {
+                  unresolved = true;
+                  requestShapeImage(resources, child.element, absoluteUrl);
+                }
+              };
+              for (const input of crossFadeInputs) {
+                if (input.image.kind === 'gradient') {
+                  sources.push({ kind: 'gradient', gradient: input.image.gradient, weight: input.weight });
+                } else if (input.image.kind === 'url') {
+                  resolveUrlImage(input.image.url, input.weight);
+                } else {
+                  let found = false, pendingUrl: string | null = null;
+                  for (const candidate of orderImageSetImages(input.image.candidates, window.devicePixelRatio || 1)) {
+                    if (candidate.kind === 'gradient') {
+                      sources.push({ kind: 'gradient', gradient: candidate.gradient, weight: input.weight });
+                      found = true; break;
+                    }
+                    const absoluteUrl = resources?.resolveUrl?.(candidate.url, sourceBase) ?? candidate.url;
+                    const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+                    if (image) { sources.push({ kind: 'image', image, weight: input.weight }); found = true; break; }
+                    pendingUrl ??= absoluteUrl;
+                  }
+                  if (!found) {
+                    unresolved = true;
+                    if (pendingUrl) requestShapeImage(resources, child.element, pendingUrl);
+                  }
+                }
+              }
+              if (!unresolved) {
+                const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+                shapeBoundsAtY = createCrossFadeShapeLineBounds(childBox, sources, crossFadeMatch[1], threshold, shapeMargin,
+                  `${crossFadeMatch[3]?.toLowerCase() ?? 'margin'}-box`);
+              }
+            } else if (imageMatch) {
+              const rawUrl = (imageMatch[1] ?? imageMatch[2] ?? imageMatch[3] ?? '').trim();
+              const url = rawUrl.replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[\t\n\f\r ])?|\\([\s\S])/g,
+                (_match, hex: string | undefined, escaped: string | undefined) => {
+                  if (!hex) return escaped ?? '';
+                  const point = Number.parseInt(hex, 16);
+                  return point === 0 || point > 0x10ffff || point >= 0xd800 && point <= 0xdfff
+                    ? '\ufffd' : String.fromCodePoint(point);
+                });
+              const resources = (this as any).engine?.resources;
+              const resourceBases = (cs as any)._resourceBases as Map<string, string | null> | undefined;
+              const sourceBase = resourceBases?.has('shape-outside')
+                ? resourceBases.get('shape-outside') || (this as any).engine?.baseUrl || '/'
+                : (this as any).engine?.baseUrl || '/';
+              const absoluteUrl = resources?.resolveUrl?.(url, sourceBase) ?? url;
+              const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+              if (image) {
+                const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+                shapeBoundsAtY = createImageShapeLineBounds(childBox, image, threshold, shapeMargin,
+                  `${imageMatch[4]?.toLowerCase() ?? 'margin'}-box`);
+              } else requestShapeImage(resources, child.element, absoluteUrl);
+            } else if (/^(?:inset|circle|ellipse|polygon|path|shape|rect|xywh)\(/i.test(shapeOutside) ||
+                /^(?:margin|border|padding|content)-box$/i.test(shapeOutside)) {
+              shapeBoundsAtY = createBasicShapeLineBounds(childBox, shapeOutside, shapeMargin);
+            }
+            if (shapeBoundsAtY) floatRect.shapeBoundsAtY = shapeBoundsAtY;
+          }
           floatRects.push(floatRect);
           floatBottom = Math.max(floatBottom, floatRect.y + floatRect.height);
           continue;
@@ -1326,7 +1451,8 @@ export class LayoutEngine {
         anonBox.x = geom.x;
         anonBox.y = runY;
         anonBox.display = 'block';
-        const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width);
+        const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width,
+          parentCs.lineHeight ?? fontMetrics(this.fontStyleOf(parentCs)).lineHeight);
         const nextBlock = flow.seq[seqIndex + 1];
         const runH = this.layoutInlineRun(anonBox, el, el._computedStyle as ComputedStyle, run, {
           x: geom.x, y: runY, width: geom.width, cbHeight: geom.cbHeight, cb: geom.cb,
@@ -1628,13 +1754,34 @@ export class LayoutEngine {
     return !!cs && !generated(el) && !decorated(cs) && !el.childNodes.some(hasVisibleFlow);
   }
 
-  private floatLineRegion(floats: FloatExclusion[], x: number, y: number, width: number) {
+  private floatLineRegion(floats: FloatExclusion[], x: number, y: number, width: number, lineHeight = 16) {
     if (floats.length === 0) return undefined;
     return (lineYOffset: number) => {
       const absY = y + lineYOffset;
-      const active = floats.filter(f => absY >= f.y - 0.01 && absY < f.y + f.height - 0.01);
+      const active = floats.filter(f => f.shapeBoundsAtY || absY >= f.y - 0.01 && absY < f.y + f.height - 0.01);
       let leftUsed = 0, rightUsed = 0;
       for (const f of active) {
+        if (f.shapeBoundsAtY) {
+          const band = Math.max(0, lineHeight);
+          const inset = Math.min(0.01, band / 4);
+          const offsets = band > 0 ? [inset, band / 2, band - inset] : [0];
+          const slices = offsets.map(offset => {
+            const sampleY = absY + offset;
+            if (sampleY < f.y || sampleY >= f.y + f.height) return null;
+            return f.shapeBoundsAtY!(sampleY);
+          }).filter(Boolean) as Array<{ left: number; right: number }>;
+          if (!slices.length) continue;
+          const shape = {
+            left: Math.max(f.x, Math.min(...slices.map(slice => slice.left))),
+            right: Math.min(f.x + f.width, Math.max(...slices.map(slice => slice.right))),
+          };
+          if (shape.left >= shape.right) continue;
+          const overlapLeft = Math.max(0, Math.min(x + width, shape.right) - x);
+          const overlapRight = Math.max(0, x + width - Math.max(x, shape.left));
+          if (f.side === 'left' && f.x <= x + 0.5) leftUsed += overlapLeft;
+          if (f.side === 'right' && f.x + f.width >= x + width - 0.5) rightUsed += overlapRight;
+          continue;
+        }
         const fRight = f.x + f.width;
         const overlapLeft = Math.max(0, Math.min(x + width, fRight) - x);
         const overlapRight = Math.max(0, x + width - Math.max(x, f.x));
@@ -2855,8 +3002,9 @@ export class LayoutEngine {
     if (maxW !== null) width = Math.min(width, toWidthSpace(maxW));
     if (minW !== null) width = Math.max(width, toWidthSpace(minW));
 
-    const cbX = isFixed ? 0 : cb.x;
-    const cbY = isFixed ? 0 : cb.y;
+    const fixedToViewport = isFixed && !cbInfo.box;
+    const cbX = fixedToViewport ? 0 : cb.x;
+    const cbY = fixedToViewport ? 0 : cb.y;
     let x: number;
     if (left !== null) {
       x = cbX + left + margins.left;
@@ -2959,9 +3107,15 @@ export class LayoutEngine {
     while (p) {
       const pBox = (p as any)._primaryBox as Box | undefined;
       const pStyle = p._computedStyle as ComputedStyle | undefined;
-      if (pStyle && (pStyle.position !== 'static' || pStyle.get('transform') !== 'none' ||
-          pStyle.get('translate') !== 'none' || pStyle.get('rotate') !== 'none' || pStyle.get('scale') !== 'none' ||
-          pStyle.hasContainment('layout') || pStyle.hasContainment('paint'))) {
+      const establishesTransformCB = pStyle && (
+        pStyle.get('transform') !== 'none' || pStyle.get('translate') !== 'none' ||
+        pStyle.get('rotate') !== 'none' || pStyle.get('scale') !== 'none' ||
+        pStyle.get('perspective') !== 'none' || pStyle.get('filter') !== 'none' ||
+        (pStyle.get('backdrop-filter') || 'none') !== 'none' ||
+        (pStyle.get('-webkit-backdrop-filter') || 'none') !== 'none' ||
+        pStyle.hasContainment('layout') || pStyle.hasContainment('paint'));
+      const establishesPositionCB = pStyle && cs.position === 'absolute' && pStyle.position !== 'static';
+      if (pStyle && (establishesTransformCB || establishesPositionCB)) {
         if (pBox) {
           return {
             cb: {

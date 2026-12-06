@@ -169,7 +169,8 @@ Sí se auditó su hoja Tailwind 4 localmente: 155,637 caracteres, 48 registros
 `@property`, cinco nombres de capa y 1,344 reglas de estilo que el parser
 reconoce. Eso permitió añadir cascada por `@layer`, registros `@property` y
 radiales elípticos. No implica fidelidad completa de Instabox: su CSS también
-usa transformaciones 3D, máscaras y APIs de dibujo todavía pendientes.
+usa máscaras y APIs de dibujo pendientes; la escena central usa WebGL y no se
+reproduce con transformaciones CSS 3D.
 
 Datos y capturas: `tests/comparisons/report.json`,
 `tests/comparisons/external-sites.json`, `tests/geometry-report-*.json` y
@@ -237,12 +238,18 @@ miden arranque, memoria, batería, red ni hardware Android.
 
 ## Orden de trabajo pendiente
 
-1. Cerrar la cobertura CSS de extremo a extremo. Siguen pendientes
-   transformaciones 3D, filtros CSS compuestos y referencias `url()`, multi-columna,
-   escritura vertical, casos avanzados de `@container`/`@scope` y más sintaxis y
-   valores del estándar. La matriz debe comprobar parseo, cascada, estilo
-   computado, layout, pintura e interacción para cada función. La suite actual
-   no demuestra soporte completo de CSS.
+1. Cerrar la cobertura CSS de extremo a extremo. Las transformaciones 3D ya
+   cubren proyección, perspectiva, preserve-3d, caras traseras, geometría JS,
+   hit-testing y animación compatible, comparadas con Chromium a DPR 1 y 2.
+   Siguen pendientes las cajas geométricas de referencia SVG para transforms.
+   `filter` ya compone funciones y referencias `url(#id)` a filtros SVG locales,
+   aplica el efecto al grupo del elemento y se compara con Chromium; faltan URLs
+   externas, estilos CSS sobre primitivas y paridad entre filtros, máscaras,
+   clipping y transforms. También faltan casos avanzados de multi-columna,
+   escritura vertical, `@container`/`@scope` y más sintaxis y valores del estándar. La
+   matriz debe comprobar parseo, cascada, estilo computado, layout, pintura e
+   interacción para cada función. La suite actual no demuestra soporte completo
+   de CSS.
 2. Después habilitar el grafo de módulos ES y WebGL/WebGL2, incluyendo sus
    contextos y recursos, para ejecutar y comparar Instabox de verdad.
 3. Al cerrar esos dos frentes, reducir los diffs finos de texto, bordes,

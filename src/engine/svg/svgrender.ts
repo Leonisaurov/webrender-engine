@@ -3,7 +3,14 @@
 // line, polyline, polygon, path (M L H V C S Q T A Z, abs/rel), g, text,
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
-import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { Element, ELEMENT_NODE, TEXT_NODE } from '../dom/nodes';
+import { INITIAL_VALUES } from '../css/cascade';
+import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { hasPreserved3DContext } from '../css/preserve-3d';
+import { svgGeometryBounds } from './geometry';
+import { svgPathBounds } from './path-bounds';
+import { parseCssShapeFunction } from '../css/shape-function';
+import { resolveSvgCssReference } from '../css/svg-reference';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -12,11 +19,59 @@ export interface SvgRenderContext {
 }
 
 const SVG_NS = 'svg';
+let vectorEffectPathContext: CanvasRenderingContext2D | null = null;
+
+function svgCanvasTransformMatrix(ctx: CanvasRenderingContext2D): Matrix4 {
+  const transform = ctx.getTransform();
+  const matrix = [...IDENTITY4] as Matrix4;
+  matrix[0] = transform.a; matrix[1] = transform.b;
+  matrix[4] = transform.c; matrix[5] = transform.d;
+  matrix[12] = transform.e; matrix[13] = transform.f;
+  return matrix;
+}
+
+function svgCanvasPixelRatio(ctx: CanvasRenderingContext2D): number {
+  const isolatedRatio = (ctx.canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio;
+  if (isolatedRatio !== undefined) return isolatedRatio;
+  const cssWidth = ctx.canvas.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
+  return cssWidth > 0 ? ctx.canvas.width / cssWidth : 1;
+}
 
 function num(v: string | null | undefined, def = 0): number {
   if (v === null || v === undefined) return def;
   const n = parseFloat(v);
   return isNaN(n) ? def : n;
+}
+
+export interface SvgViewBoxMapping {
+  viewBox: [number, number, number, number];
+  scaleX: number;
+  scaleY: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+/** Maps an SVG viewBox to its CSS viewport using all preserveAspectRatio alignments. */
+export function svgViewBoxMapping(svg: Element, width: number, height: number): SvgViewBoxMapping {
+  const values = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+  const valid = values?.length === 4 && values.every(Number.isFinite) && values[2] > 0 && values[3] > 0;
+  const viewBox: [number, number, number, number] = valid
+    ? [values![0], values![1], values![2], values![3]]
+    : [0, 0, width, height];
+  let scaleX = width / viewBox[2], scaleY = height / viewBox[3], offsetX = 0, offsetY = 0;
+  if (valid) {
+    const preserve = (svg.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet').trim();
+    if (!/\bnone\b/i.test(preserve)) {
+      const slice = /\bslice\b/i.test(preserve);
+      const scale = slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+      scaleX = scale; scaleY = scale;
+      const align = preserve.match(/x(min|mid|max)y(min|mid|max)/i);
+      const factor = (axis: string | undefined) => axis?.toLowerCase() === 'min' ? 0 : axis?.toLowerCase() === 'max' ? 1 : 0.5;
+      offsetX = (width - viewBox[2] * scaleX) * factor(align?.[1]);
+      offsetY = (height - viewBox[3] * scaleY) * factor(align?.[2]);
+    }
+  }
+  return { viewBox, scaleX, scaleY, offsetX, offsetY };
 }
 
 interface GradientDef {
@@ -27,33 +82,21 @@ interface GradientDef {
   units: 'objectBoundingBox' | 'userSpaceOnUse';
 }
 
+interface PatternDef { type: 'pattern'; element: Element }
+type SvgPaintServer = GradientDef | PatternDef;
+
 export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
-  inheritedGradients?: Map<string, GradientDef>, svgRoot?: Element, useStack?: Set<string>) {
+  inheritedGradients?: Map<string, SvgPaintServer>, svgRoot?: Element, useStack?: Set<string>) {
   const vbAttr = el.getAttribute('viewBox');
-  let scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;
   if (vbAttr) {
-    const vb = vbAttr.split(/[\s,]+/).map(parseFloat);
-    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
-      const preserve = el.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet';
-      const meet = !preserve.includes('slice');
-      scaleX = width / vb[2];
-      scaleY = height / vb[3];
-      if (!preserve.includes('none')) {
-        if (meet) {
-          const s = Math.min(scaleX, scaleY);
-          scaleX = s; scaleY = s;
-        } else {
-          const s = Math.max(scaleX, scaleY);
-          scaleX = s; scaleY = s;
-        }
-      }
-      offsetX = (width - vb[2] * scaleX) / 2;
-      offsetY = (height - vb[3] * scaleY) / 2;
+    const mapping = svgViewBoxMapping(el, width, height);
+    const [vbX, vbY] = mapping.viewBox;
+    if (mapping.viewBox[2] > 0 && mapping.viewBox[3] > 0) {
       // desplazar por el origen del viewBox
       ctx.save();
-      ctx.translate(x + offsetX, y + offsetY);
-      ctx.scale(scaleX, scaleY);
-      ctx.translate(-vb[0], -vb[1]);
+      ctx.translate(x + mapping.offsetX, y + mapping.offsetY);
+      ctx.scale(mapping.scaleX, mapping.scaleY);
+      ctx.translate(-vbX, -vbY);
       const gradients = inheritedGradients ?? collectGradients(el);
       renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
       ctx.restore();
@@ -65,6 +108,756 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
   const gradients = inheritedGradients ?? collectGradients(el);
   renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
   ctx.restore();
+}
+
+let svgHitContext: CanvasRenderingContext2D | null = null;
+const svgOpacityLayers: HTMLCanvasElement[] = [];
+let svgOpacityLayerDepth = 0;
+const svgMaskLayers: HTMLCanvasElement[] = [];
+const svgMaskBitmaps: HTMLCanvasElement[] = [];
+const svgMaskSourceLayers: HTMLCanvasElement[][] = [];
+let svgMaskLayerDepth = 0;
+const svgFilterLayers: HTMLCanvasElement[] = [];
+const svgFilterStageLayers: HTMLCanvasElement[][] = [];
+let svgFilterLayerDepth = 0;
+let svgMarkerContextPaint: { fill: string; stroke: string } | null = null;
+const svgMarkerStack = new Set<Element>();
+let svgNativeFilterDefs: SVGDefsElement | null = null;
+let svgNativeFilterSequence = 0;
+const svgNativeFilterCache = new WeakMap<Element, { signature: string; id: string; node: SVGFilterElement }>();
+const SVG_FILTER_STYLE_PROPERTIES = ['color', 'color-interpolation-filters', 'flood-color', 'flood-opacity', 'lighting-color'];
+const SVG_URL_FUNCTION = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi;
+
+/** Rasteriza un elemento con opacity como una sola unidad, como requiere SVG/CSS. */
+function renderSvgOpacityLayer(
+  el: Element, ctx: CanvasRenderingContext2D, opacity: number,
+  gradients: Map<string, SvgPaintServer>, parentOpacity: number, svgRoot: Element,
+  useStack: Set<string>, parentProjection: Matrix4 | null, maskAlreadyApplied = false,
+  filterAlreadyApplied = false,
+): boolean {
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (!(width > 0 && height > 0) || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const depth = svgOpacityLayerDepth++;
+  try {
+    let canvas = svgOpacityLayers[depth];
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      svgOpacityLayers[depth] = canvas;
+    }
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const layer = canvas.getContext('2d');
+    if (!layer) return false;
+    layer.save();
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.clearRect(0, 0, width, height);
+    layer.restore();
+    layer.setTransform(ctx.getTransform());
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    try { layer.filter = 'none'; } catch { /* CanvasFilter may be unavailable */ }
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+      true, maskAlreadyApplied, filterAlreadyApplied);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha *= opacity;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.restore();
+    return true;
+  } finally {
+    svgOpacityLayerDepth = depth;
+  }
+}
+
+function svgUserSpaceSize(element: Element): [number, number] {
+  let viewport: Element | null = element;
+  while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
+  const values = (viewport?.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (values.length === 4 && values[2] > 0 && values[3] > 0) return [values[2], values[3]];
+  return [num(viewport?.getAttribute('width'), 300), num(viewport?.getAttribute('height'), 150)];
+}
+
+function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  try {
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    for (let index = 0; index < data.length; index += 4) {
+      const luminance = 0.2125 * data[index] + 0.7154 * data[index + 1] + 0.0721 * data[index + 2];
+      data[index + 3] = Math.round(data[index + 3] * luminance / 255);
+    }
+    ctx.putImageData(pixels, 0, 0);
+  } catch { /* A tainted mask still contributes its alpha channel. */ }
+}
+
+/** Applies SVG mask references to a shape or group as one isolated paint unit. */
+function renderSvgMaskLayer(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null, filterAlreadyApplied: boolean,
+): boolean {
+  const maskValue = getOwnSvgProperty(el, 'mask-image') ?? getOwnSvgProperty(el, '-webkit-mask-image') ??
+    getOwnSvgProperty(el, 'mask');
+  if (!maskValue || maskValue.trim().toLowerCase() === 'none') return false;
+  const maskValues = splitTopLevel(maskValue, ',').map(value => value.trim());
+  const maskElements = maskValues.map(value => resolveSvgCssReference(el, value, 'mask', undefined, undefined,
+    ['mask-image', '-webkit-mask-image', 'mask']));
+  if (!maskElements.length || maskElements.some(mask => !mask)) return false;
+
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const bounds = svgGeometryBounds(el);
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
+  const depth = svgMaskLayerDepth++;
+  try {
+    let layerCanvas = svgMaskLayers[depth];
+    if (!layerCanvas) svgMaskLayers[depth] = layerCanvas = document.createElement('canvas');
+    if (layerCanvas.width !== width) layerCanvas.width = width;
+    if (layerCanvas.height !== height) layerCanvas.height = height;
+    let maskCanvas = svgMaskBitmaps[depth];
+    if (!maskCanvas) svgMaskBitmaps[depth] = maskCanvas = document.createElement('canvas');
+    if (maskCanvas.width !== width) maskCanvas.width = width;
+    if (maskCanvas.height !== height) maskCanvas.height = height;
+    const layer = layerCanvas.getContext('2d'), maskContext = maskCanvas.getContext('2d');
+    if (!layer || !maskContext) return false;
+
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    layer.filter = 'none';
+    layer.clearRect(0, 0, width, height);
+    layer.setTransform(ctx.getTransform());
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (layerCanvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+      false, true, filterAlreadyApplied);
+
+    maskContext.setTransform(1, 0, 0, 1, 0, 0);
+    maskContext.globalAlpha = 1;
+    maskContext.globalCompositeOperation = 'source-over';
+    maskContext.filter = 'none';
+    maskContext.clearRect(0, 0, width, height);
+    const modes = splitTopLevel(getOwnSvgProperty(el, 'mask-mode') ?? 'match-source', ',').map(value => value.trim().toLowerCase());
+    const composites = splitTopLevel(getOwnSvgProperty(el, 'mask-composite') ?? 'add', ',').map(value => value.trim().toLowerCase());
+    let sourceLayers = svgMaskSourceLayers[depth];
+    if (!sourceLayers) svgMaskSourceLayers[depth] = sourceLayers = [];
+    for (let index = maskElements.length - 1; index >= 0; index--) {
+      const mask = maskElements[index]!;
+      let sourceCanvas = sourceLayers[index];
+      if (!sourceCanvas) sourceLayers[index] = sourceCanvas = document.createElement('canvas');
+      if (sourceCanvas.width !== width) sourceCanvas.width = width;
+      if (sourceCanvas.height !== height) sourceCanvas.height = height;
+      const sourceContext = sourceCanvas.getContext('2d');
+      if (!sourceContext) return false;
+      sourceContext.setTransform(1, 0, 0, 1, 0, 0);
+      sourceContext.globalAlpha = 1;
+      sourceContext.globalCompositeOperation = 'source-over';
+      sourceContext.filter = 'none';
+      sourceContext.clearRect(0, 0, width, height);
+      sourceContext.setTransform(ctx.getTransform());
+      if (parentProjection) {
+        const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
+        if (!applySvgMatrix2D(sourceContext, projected)) return false;
+      } else applySvgElementTransform(sourceContext, el);
+
+      const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+      if (!isSvgGeometryHidden(mask)) {
+        const rendered = objectBoundingBox
+          ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
+          : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
+        if (!rendered) return false;
+      }
+      const mode = modes[index % modes.length] ?? 'match-source';
+      const maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
+      if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
+        applySvgMaskLuminance(sourceContext, width, height);
+      }
+
+      maskContext.globalCompositeOperation = index < maskElements.length - 1
+        ? composites[index % composites.length] === 'subtract' ? 'source-out'
+          : composites[index % composites.length] === 'intersect' ? 'source-in'
+            : composites[index % composites.length] === 'exclude' ? 'xor' : 'source-over'
+        : 'source-over';
+      maskContext.drawImage(sourceCanvas, 0, 0);
+    }
+    maskContext.globalCompositeOperation = 'source-over';
+
+    layer.save();
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'destination-in';
+    layer.filter = 'none';
+    layer.drawImage(maskCanvas, 0, 0);
+    layer.restore();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(layerCanvas, 0, 0);
+    ctx.restore();
+    return true;
+  } finally {
+    svgMaskLayerDepth = depth;
+  }
+}
+
+function nativeFilterDefinitions(): SVGDefsElement | null {
+  if (svgNativeFilterDefs?.isConnected) return svgNativeFilterDefs;
+  if (typeof document === 'undefined') return null;
+  const host = document.body ?? document.documentElement;
+  if (!host) return null;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.position = 'fixed'; svg.style.left = '-10000px'; svg.style.top = '0';
+  svg.style.width = '1px'; svg.style.height = '1px'; svg.style.overflow = 'hidden';
+  svg.style.visibility = 'hidden'; svg.style.pointerEvents = 'none';
+  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  svg.appendChild(defs);
+  host.appendChild(svg);
+  svgNativeFilterDefs = defs;
+  return defs;
+}
+
+function nativeFilterMirror(source: Element): string | null {
+  if (source.namespace !== 'svg' || source.tagName !== 'filter' || !source.id) return null;
+  const defs = nativeFilterDefinitions();
+  if (!defs) return null;
+  const serialize = (node: any): unknown => [
+    node.nodeType === 1 ? node.tagName : node.nodeType,
+    node.nodeType === 1 ? node.getAttributeNames().sort().map((name: string) => [name, node.getAttribute(name)]) : String(node.data ?? ''),
+    node.nodeType === 1 && node._computedStyle
+      ? SVG_FILTER_STYLE_PROPERTIES.map(property => [property, node._computedStyle.get(property)]) : null,
+    Array.from(node.childNodes ?? []).map((child: any) => serialize(child)),
+  ];
+  const signature = JSON.stringify(serialize(source));
+  const cached = svgNativeFilterCache.get(source);
+  if (cached?.signature === signature && cached.node.isConnected) return cached.id;
+  cached?.node.parentNode?.removeChild(cached.node);
+  const id = cached?.id ?? `aurora-svg-filter-${++svgNativeFilterSequence}`;
+  const ids = new Map<string, string>([[source.id, id]]);
+  let idIndex = 0;
+  const collectIds = (node: Element) => {
+    const childId = node.getAttribute('id');
+    if (childId && !ids.has(childId)) ids.set(childId, `${id}-part-${++idIndex}`);
+    for (const child of node.children) collectIds(child);
+  };
+  collectIds(source);
+  const rewrite = (value: string): string => {
+    const urls = value.replace(SVG_URL_FUNCTION, (whole, doubleQuoted: string | undefined,
+      singleQuoted: string | undefined, unquoted: string | undefined) => {
+      const reference = (doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim();
+      const replacement = reference.startsWith('#') ? ids.get(reference.slice(1)) : null;
+      return replacement ? `url(#${replacement})` : whole;
+    });
+    const trimmed = urls.trim();
+    if (trimmed.startsWith('#')) {
+      const replacement = ids.get(trimmed.slice(1));
+      if (replacement) return `${urls.slice(0, urls.indexOf(trimmed))}#${replacement}`;
+    }
+    return urls;
+  };
+  const clone = (node: Element): SVGElement | null => {
+    if (node.namespace !== 'svg') return null;
+    const output = document.createElementNS('http://www.w3.org/2000/svg', node.tagName) as SVGElement;
+    for (const name of node.getAttributeNames()) {
+      const value = node.getAttribute(name) ?? '';
+      output.setAttribute(name, name === 'id' ? (ids.get(value) ?? value) : rewrite(value));
+    }
+    const computedStyle = node._computedStyle;
+    if (computedStyle) for (const property of SVG_FILTER_STYLE_PROPERTIES) {
+      const value = computedStyle.get(property);
+      if (value) output.style.setProperty(property, value, 'important');
+    }
+    for (const child of node.childNodes) {
+      if (child.nodeType === ELEMENT_NODE) {
+        const nested = clone(child as Element);
+        if (nested) output.appendChild(nested);
+      } else if (child.nodeType === 3 || child.nodeType === 4) {
+        output.appendChild(document.createTextNode(child.textContent ?? ''));
+      }
+    }
+    return output;
+  };
+  const mirror = clone(source);
+  if (!mirror) return null;
+  defs.appendChild(mirror);
+  svgNativeFilterCache.set(source, { signature, id, node: mirror as SVGFilterElement });
+  return id;
+}
+
+type SvgFilterComponent = { type: 'function'; value: string } | { type: 'url'; value: string; source: Element };
+
+function resolveNativeFilterList(element: Element, raw: string): SvgFilterComponent[] | null {
+  const components: SvgFilterComponent[] = [];
+  for (const token of splitWhitespaceTopLevel(raw)) {
+    if (!/^url\(/i.test(token)) {
+      components.push({ type: 'function', value: token });
+      continue;
+    }
+    const source = resolveSvgCssReference(element, token, 'filter', undefined, undefined, ['filter']);
+    const id = source ? nativeFilterMirror(source) : null;
+    if (!id || !source) return null;
+    components.push({ type: 'url', value: `url(#${id})`, source });
+  }
+  return components;
+}
+
+function convertFilterCanvasColorSpace(canvas: HTMLCanvasElement, toLinear: boolean): void {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  try {
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const data = image.data;
+    for (let index = 0; index < data.length; index += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        const value = data[index + channel] / 255;
+        const converted = toLinear
+          ? value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+          : value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+        data[index + channel] = Math.round(Math.max(0, Math.min(1, converted)) * 255);
+      }
+    }
+    context.putImageData(image, 0, 0);
+  } catch { /* A tainted source cannot be color-converted; the canvas filter remains usable. */ }
+}
+
+/** Applies CSS filter functions to an SVG shape/group as one rasterized unit. */
+function renderSvgFilterLayer(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null,
+  maskAlreadyApplied: boolean, opacityAlreadyApplied: boolean,
+): boolean {
+  const raw = getOwnSvgProperty(el, 'filter')?.trim() ?? '';
+  if (!raw || raw === 'none' || !('filter' in ctx)) return false;
+  const components = /url\(/i.test(raw) ? resolveNativeFilterList(el, raw) : null;
+  if (/url\(/i.test(raw) && !components) return false;
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const depth = svgFilterLayerDepth++;
+  try {
+    let canvas = svgFilterLayers[depth];
+    if (!canvas) svgFilterLayers[depth] = canvas = document.createElement('canvas');
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const layer = canvas.getContext('2d');
+    if (!layer) return false;
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    layer.filter = 'none';
+    layer.clearRect(0, 0, width, height);
+    layer.setTransform(ctx.getTransform());
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+      true, maskAlreadyApplied, true);
+
+    let filteredCanvas = canvas;
+    const hasSvgUrl = !!components?.some(component => component.type === 'url');
+    if (hasSvgUrl) {
+      let stageCanvases = svgFilterStageLayers[depth];
+      if (!stageCanvases) svgFilterStageLayers[depth] = stageCanvases = [];
+      const nextCanvas = () => {
+        let stage = stageCanvases!.find(candidate => candidate !== filteredCanvas);
+        if (!stage) {
+          stage = document.createElement('canvas');
+          stageCanvases!.push(stage);
+        }
+        if (stage.width !== width) stage.width = width;
+        if (stage.height !== height) stage.height = height;
+        return stage;
+      };
+      let linear = false;
+      let sawSvgUrl = false;
+      for (const component of components!) {
+        const output = nextCanvas();
+        const outputContext = output.getContext('2d');
+        if (!outputContext) continue;
+        if (component.type === 'url') {
+          if (linear) {
+            convertFilterCanvasColorSpace(filteredCanvas, false);
+            linear = false;
+          }
+          sawSvgUrl = true;
+        } else if (sawSvgUrl && !linear && component.type === 'function') {
+          const interpolation = getOwnSvgProperty(components!.find(item => item.type === 'url')!.source,
+            'color-interpolation-filters')?.trim().toLowerCase() ?? 'linearrgb';
+          if (interpolation !== 'srgb') {
+            convertFilterCanvasColorSpace(filteredCanvas, true);
+            linear = true;
+          }
+        }
+        outputContext.setTransform(1, 0, 0, 1, 0, 0);
+        outputContext.globalAlpha = 1;
+        outputContext.globalCompositeOperation = 'source-over';
+        outputContext.filter = 'none';
+        outputContext.clearRect(0, 0, width, height);
+        outputContext.filter = component.value;
+        if (outputContext.filter === 'none') return false;
+        outputContext.drawImage(filteredCanvas, 0, 0);
+        filteredCanvas = output;
+      }
+      if (linear) convertFilterCanvasColorSpace(filteredCanvas, false);
+    } else {
+      const output = svgFilterStageLayers[depth]?.[0] ?? (svgFilterStageLayers[depth] ??= [document.createElement('canvas')])[0];
+      if (output.width !== width) output.width = width;
+      if (output.height !== height) output.height = height;
+      const outputContext = output.getContext('2d');
+      if (!outputContext) return false;
+      outputContext.setTransform(1, 0, 0, 1, 0, 0);
+      outputContext.globalAlpha = 1;
+      outputContext.globalCompositeOperation = 'source-over';
+      outputContext.filter = 'none';
+      outputContext.clearRect(0, 0, width, height);
+      outputContext.filter = raw;
+      if (outputContext.filter === 'none') return false;
+      outputContext.drawImage(canvas, 0, 0);
+      filteredCanvas = output;
+    }
+    const dpr = svgCanvasPixelRatio(ctx) || 1;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    if (!opacityAlreadyApplied) ctx.globalAlpha *= svgElementOpacity(el);
+    ctx.drawImage(filteredCanvas, 0, 0, width / dpr, height / dpr);
+    ctx.restore();
+    return true;
+  } finally {
+    svgFilterLayerDepth = depth;
+  }
+}
+
+const svgHitClipCache = new WeakMap<Element, { key: string; canvas: HTMLCanvasElement }>();
+const svgBasicClipCache = new WeakMap<Element, { key: string; geometry: SvgCssClipGeometry }>();
+
+interface SvgCssClipGeometry {
+  bounds: { x: number; y: number; width: number; height: number };
+  path: Path2D;
+  rule: CanvasFillRule;
+}
+
+/** Returns painted SVG graphics elements at a point, from top to bottom. */
+export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: number, height: number,
+  pointX: number, pointY: number): Element[] {
+  if (width <= 0 || height <= 0 || typeof Path2D === 'undefined') return [];
+  const mapping = svgViewBoxMapping(svg, width, height);
+  const [vbX, vbY] = mapping.viewBox;
+  let base = matrix4Multiply(matrix4Translation(x + mapping.offsetX, y + mapping.offsetY, 0),
+    matrix4Multiply(matrix4Scale(mapping.scaleX, mapping.scaleY, 1), matrix4Translation(-vbX, -vbY, 0)));
+  const rootPerspective = svgPerspectiveMatrix(svg);
+  if (rootPerspective) base = matrix4Multiply(base, rootPerspective);
+
+  const items: Array<{ element: Element; matrix: Matrix4; clips: Array<{ element: Element; matrix: Matrix4 }>; order: number; depth: number }> = [];
+  let order = 0;
+  const hiddenForDisplay = (element: Element) => {
+    let node: Element | null = element;
+    while (node && node.namespace === 'svg') {
+      if (getOwnSvgProperty(node, 'display')?.trim().toLowerCase() === 'none') return true;
+      node = node.parentElement;
+    }
+    return false;
+  };
+  const walk = (element: Element, parent: Matrix4, output: typeof items, parentClips: Array<{ element: Element; matrix: Matrix4 }>) => {
+    if (hiddenForDisplay(element)) return;
+    const tag = element.tagName;
+    if (['defs', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'pattern', 'style', 'title', 'desc'].includes(tag)) return;
+    const own = matrix4Multiply(parent, svgElementTransformMatrix(element));
+    const clipRaw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
+    const hasClip = clipRaw && clipRaw !== 'none' && (clipRaw.toLowerCase().startsWith('url(') || !!svgCssClipGeometry(element, clipRaw));
+    const clips = hasClip ? [...parentClips, { element, matrix: own }] : parentClips;
+    if (tag === 'g' || tag === 'svg') {
+      const start = output.length;
+      const perspective = svgPerspectiveMatrix(element);
+      const childrenMatrix = perspective ? matrix4Multiply(own, perspective) : own;
+      for (const child of element.children) walk(child, childrenMatrix, output, clips);
+      if (tag === 'g' && hasPreserved3DContext({ style: element._computedStyle, opacity: svgElementOpacity(element) })) {
+        output.splice(start, output.length - start, ...output.slice(start).sort((a, b) => a.depth - b.depth || a.order - b.order));
+      }
+      return;
+    }
+    if (!['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text'].includes(tag)) return;
+    const bounds = svgGeometryBounds(element);
+    const cx = bounds ? bounds.x + bounds.width / 2 : num(element.getAttribute('x'));
+    const cy = bounds ? bounds.y + bounds.height / 2 : num(element.getAttribute('y'));
+    const w = own[3] * cx + own[7] * cy + own[15];
+    const depth = Math.abs(w) > 1e-10 ? (own[2] * cx + own[6] * cy + own[14]) / w : 0;
+    output.push({ element, matrix: own, clips, order: order++, depth });
+  };
+  const rootClip = getOwnSvgProperty(svg, 'clip-path')?.trim() ?? '';
+  const initialClips = rootClip && rootClip !== 'none' && rootClip.toLowerCase().startsWith('url(')
+    ? [{ element: svg, matrix: base }]
+    : [];
+  for (const child of svg.children) walk(child, base, items, initialClips);
+  if (!items.length) return [];
+  if (!svgHitContext) svgHitContext = document.createElement('canvas').getContext('2d');
+  const context = svgHitContext;
+  if (!context) return [];
+  const inversePoint = (matrix: Matrix4): [number, number] | null => {
+    const a = matrix[0], b = matrix[4], c = matrix[12];
+    const d = matrix[1], e = matrix[5], f = matrix[13];
+    const g = matrix[3], h = matrix[7], i = matrix[15];
+    const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+    const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+    const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+    const determinant = a * A + b * D + c * G;
+    if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+    const px = (A * pointX + B * pointY + C) / determinant;
+    const py = (D * pointX + E * pointY + F) / determinant;
+    const pw = (G * pointX + H * pointY + I) / determinant;
+    if (!Number.isFinite(px + py + pw) || pw <= 1e-8) return null;
+    return [px / pw, py / pw];
+  };
+  const clipContainsPoint = (clipElement: Element, matrix: Matrix4): boolean | null => {
+    const raw = getOwnSvgProperty(clipElement, 'clip-path')?.trim() ?? '';
+    if (!raw.toLowerCase().startsWith('url(')) {
+      const geometry = svgCssClipGeometry(clipElement, raw);
+      if (!geometry) return null;
+      const local = inversePoint(matrix);
+      if (!local) return false;
+      try {
+        return context.isPointInPath(geometry.path, local[0] - geometry.bounds.x, local[1] - geometry.bounds.y, geometry.rule);
+      } catch { return false; }
+    }
+    const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+    const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+    let id: string;
+    try { id = decodeURIComponent(reference.slice(1)); }
+    catch { id = reference.slice(1); }
+    const clipPath = reference.startsWith('#')
+      ? findSvgId(svg, id)
+      : resolveSvgCssReference(clipElement, raw, 'clipPath');
+    if (!clipPath || clipPath.tagName !== 'clipPath') return null;
+    const local = inversePoint(matrix);
+    if (!local) return false;
+    const objectBoundingBox = (clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox';
+    const bounds = objectBoundingBox ? svgGeometryBounds(clipElement) : null;
+    if (objectBoundingBox && (!bounds || bounds.width <= 0 || bounds.height <= 0)) return false;
+    const viewBox = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    const userX = viewBox?.length === 4 && Number.isFinite(viewBox[0]) ? viewBox[0] : 0;
+    const userY = viewBox?.length === 4 && Number.isFinite(viewBox[1]) ? viewBox[1] : 0;
+    const userWidth = viewBox?.length === 4 && viewBox[2] > 0 ? viewBox[2] : num(svg.getAttribute('width'), 300);
+    const userHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(svg.getAttribute('height'), 150);
+    const width = Math.max(1, Math.ceil(objectBoundingBox ? bounds!.width : userWidth));
+    const height = Math.max(1, Math.ceil(objectBoundingBox ? bounds!.height : userHeight));
+    if (width * height > 4_000_000) return null;
+    const styleSignature = (element: Element): string => [
+      element.outerHTML,
+      ...['display', 'visibility', 'transform', 'clip-rule', 'fill-rule'].map(name => getOwnSvgProperty(element, name) ?? ''),
+      ...element.children.map(styleSignature),
+    ].join('|');
+    const key = `${width}x${height}:${clipPath.outerHTML}:${styleSignature(clipPath)}`;
+    let cached = svgHitClipCache.get(clipPath);
+    if (!cached || cached.key !== key) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const clipContext = canvas.getContext('2d');
+      if (!clipContext) return null;
+      clipContext.setTransform(1, 0, 0, 1, 0, 0);
+      clipContext.clearRect(0, 0, width, height);
+      if (!objectBoundingBox) clipContext.translate(-userX, -userY);
+      if (!renderSvgClipPathElement(clipPath, clipContext, objectBoundingBox ? bounds!.width : userWidth,
+        objectBoundingBox ? bounds!.height : userHeight)) return null;
+      cached = { key, canvas };
+      svgHitClipCache.set(clipPath, cached);
+    }
+    const sampleX = objectBoundingBox ? local[0] - bounds!.x : local[0] - userX;
+    const sampleY = objectBoundingBox ? local[1] - bounds!.y : local[1] - userY;
+    if (sampleX < 0 || sampleY < 0 || sampleX >= width || sampleY >= height) return false;
+    try { return cached.canvas.getContext('2d')!.getImageData(Math.floor(sampleX), Math.floor(sampleY), 1, 1).data[3] > 0; }
+    catch { return null; }
+  };
+  const makePath = (element: Element): Path2D | null => {
+    try {
+      const path = new Path2D();
+      const attr = (name: string) => num(element.getAttribute(name));
+      switch (element.tagName) {
+        case 'rect': {
+          const rx = Math.max(0, Math.min(attr('rx') || attr('ry'), attr('width') / 2));
+          const ry = Math.max(0, Math.min(attr('ry') || attr('rx'), attr('height') / 2));
+          if (rx > 0 && ry > 0) path.roundRect(attr('x'), attr('y'), attr('width'), attr('height'), [rx, ry]);
+          else path.rect(attr('x'), attr('y'), attr('width'), attr('height'));
+          return path;
+        }
+        case 'circle': path.arc(attr('cx'), attr('cy'), Math.max(0, attr('r')), 0, Math.PI * 2); return path;
+        case 'ellipse': path.ellipse(attr('cx'), attr('cy'), Math.max(0, attr('rx')), Math.max(0, attr('ry')), 0, 0, Math.PI * 2); return path;
+        case 'line': path.moveTo(attr('x1'), attr('y1')); path.lineTo(attr('x2'), attr('y2')); return path;
+        case 'polyline': case 'polygon': {
+          const values = (element.getAttribute('points') ?? '').trim().split(/[\s,]+/).map(Number);
+          if (values.length < 4 || values.length % 2 !== 0 || !values.every(Number.isFinite)) return null;
+          for (let index = 0; index < values.length; index += 2) {
+            if (index === 0) path.moveTo(values[index], values[index + 1]);
+            else path.lineTo(values[index], values[index + 1]);
+          }
+          if (element.tagName === 'polygon') path.closePath();
+          return path;
+        }
+        case 'path': return new Path2D(element.getAttribute('d') ?? '');
+        case 'text': {
+          if (!context) return null;
+          const glyphs = svgTextGlyphs(element);
+          if (!glyphs.length) return null;
+          const advances = new Map<SvgTextGlyph, number>();
+          let totalWidth = 0;
+          for (let index = 0; index < glyphs.length;) {
+            const first = glyphs[index], run: SvgTextGlyph[] = [];
+            let text = '';
+            while (index < glyphs.length && glyphs[index].owner === first.owner && glyphs[index].textPath === first.textPath) {
+              run.push(glyphs[index++]);
+              text += run[run.length - 1].value;
+            }
+            svgTextFont(first.owner, context);
+            let prefix = '', previousWidth = 0;
+            for (const glyph of run) {
+              prefix += glyph.value;
+              const width = context.measureText(prefix).width;
+              advances.set(glyph, Math.max(0, width - previousWidth));
+              previousWidth = width;
+            }
+            totalWidth += context.measureText(text).width;
+          }
+          const anchor = (getInheritedAttr(element, 'text-anchor') ?? 'start').trim().toLowerCase();
+          let cursorX = svgTextCoordinate(svgTextCoordinateList(element, 'x')[0] ?? element.getAttribute('x') ?? '0', element, 'x') ?? 0;
+          let cursorY = svgTextCoordinate(svgTextCoordinateList(element, 'y')[0] ?? element.getAttribute('y') ?? '0', element, 'y') ?? 0;
+          if (anchor === 'middle') cursorX -= totalWidth / 2;
+          else if (anchor === 'end') cursorX -= totalWidth;
+          const paths = new Map<Element, { metrics: SvgTextPathMetrics; distance: number; advances: number } | null>();
+          const addGlyphCell = (glyph: SvgTextGlyph, x: number, y: number, rotation: number) => {
+            svgTextFont(glyph.owner, context);
+            const metrics = context.measureText(glyph.value);
+            const left = x - (metrics.actualBoundingBoxLeft || 0);
+            const right = x + Math.max(metrics.width, metrics.actualBoundingBoxRight || 0);
+            const top = y - (metrics.actualBoundingBoxAscent || 0);
+            const bottom = y + (metrics.actualBoundingBoxDescent || 0);
+            if (right <= left || bottom <= top) return;
+            const corners: Array<[number, number]> = [[left, top], [right, top], [right, bottom], [left, bottom]];
+            if (rotation) {
+              const cosine = Math.cos(rotation), sine = Math.sin(rotation);
+              for (const point of corners) {
+                const dx = point[0] - x, dy = point[1] - y;
+                point[0] = x + dx * cosine - dy * sine;
+                point[1] = y + dx * sine + dy * cosine;
+              }
+            }
+            path.moveTo(corners[0][0], corners[0][1]);
+            for (let index = 1; index < corners.length; index++) path.lineTo(corners[index][0], corners[index][1]);
+            path.closePath();
+          };
+          for (const glyph of glyphs) {
+            if (glyph.textPath) {
+              let state = paths.get(glyph.textPath);
+              if (!paths.has(glyph.textPath)) {
+                const metrics = svgTextPathMetrics(glyph.textPath, element);
+                if (!metrics) state = null;
+                else {
+                  const pathGlyphs = glyphs.filter(item => item.textPath === glyph.textPath);
+                  const width = pathGlyphs.reduce((sum, item) => sum + (advances.get(item) ?? 0), 0);
+                  const rawOffset = (getOwnSvgProperty(glyph.textPath!, 'startOffset') ?? '0').trim();
+                  const offset = rawOffset.endsWith('%') ? Number.parseFloat(rawOffset) * metrics.length / 100
+                    : (svgTextCoordinate(rawOffset, glyph.textPath!, 'x') ?? 0) * metrics.distanceScale;
+                  const pathAnchor = (getInheritedAttr(glyph.textPath!, 'text-anchor') ?? 'start').trim().toLowerCase();
+                  state = { metrics, distance: offset - (pathAnchor === 'middle' ? width / 2 : pathAnchor === 'end' ? width : 0), advances: width };
+                }
+                paths.set(glyph.textPath, state ?? null);
+              }
+              if (!state) continue;
+              let dy = 0;
+              for (const scope of glyph.positions) {
+                const dxRaw = svgTextCoordinateList(scope.element, 'dx')[scope.index];
+                const dyRaw = svgTextCoordinateList(scope.element, 'dy')[scope.index];
+                const dx = dxRaw === undefined ? null : svgTextCoordinate(dxRaw, scope.element, 'x');
+                const offsetY = dyRaw === undefined ? null : svgTextCoordinate(dyRaw, scope.element, 'y');
+                if (dx !== null) state.distance += dx;
+                if (offsetY !== null) dy += offsetY;
+              }
+              if (state.distance >= 0 && state.distance <= state.metrics.length) {
+                const point = state.metrics.pointAtLength(state.distance);
+                const before = state.metrics.pointAtLength(Math.max(0, state.distance - 0.25));
+                const after = state.metrics.pointAtLength(Math.min(state.metrics.length, state.distance + 0.25));
+                const angle = Math.atan2(after.y - before.y, after.x - before.x);
+                addGlyphCell(glyph, point.x - Math.sin(angle) * dy, point.y + Math.cos(angle) * dy,
+                  angle + svgTextGlyphRotation(glyph));
+                state.distance += advances.get(glyph) ?? 0;
+              }
+              continue;
+            }
+            for (const scope of glyph.positions) {
+              for (const axis of ['x', 'y', 'dx', 'dy'] as const) {
+                const raw = svgTextCoordinateList(scope.element, axis)[scope.index];
+                if (raw === undefined || scope.element === element && scope.index === 0 && (axis === 'x' || axis === 'y')) continue;
+                const coordinate = svgTextCoordinate(raw, scope.element, axis === 'x' || axis === 'dx' ? 'x' : 'y');
+                if (coordinate === null) continue;
+                if (axis === 'x') cursorX = coordinate;
+                else if (axis === 'y') cursorY = coordinate;
+                else if (axis === 'dx') cursorX += coordinate;
+                else cursorY += coordinate;
+              }
+            }
+            addGlyphCell(glyph, cursorX, cursorY, svgTextGlyphRotation(glyph));
+            cursorX += advances.get(glyph) ?? 0;
+          }
+          return path;
+        }
+        default: return null;
+      }
+    } catch { return null; }
+  };
+  const hits: Element[] = [];
+  const seen = new Set<Element>();
+  const recordHit = (element: Element) => {
+    if (!seen.has(element)) { seen.add(element); hits.push(element); }
+  };
+  for (let index = items.length - 1; index >= 0; index--) {
+    const { element, matrix, clips } = items[index];
+    const pointerEvents = (getInheritedAttr(element, 'pointer-events') ?? getInheritedStyleAttr(element, 'pointer-events') ?? 'visiblePainted').trim().toLowerCase();
+    if (pointerEvents === 'none') continue;
+    const visibility = (getInheritedAttr(element, 'visibility') ?? getInheritedStyleAttr(element, 'visibility') ?? 'visible').toLowerCase();
+    if (visibility !== 'visible' && pointerEvents.startsWith('visible')) continue;
+    const local = inversePoint(matrix);
+    if (!local) continue;
+    let clipped = false;
+    for (const clip of clips) {
+      const inside = clipContainsPoint(clip.element, clip.matrix);
+      if (inside === false) { clipped = true; break; }
+    }
+    if (clipped) continue;
+    if (pointerEvents === 'bounding-box') {
+      const bounds = svgGeometryBounds(element);
+      if (bounds && local[0] >= bounds.x && local[0] <= bounds.x + bounds.width && local[1] >= bounds.y && local[1] <= bounds.y + bounds.height) recordHit(element);
+      continue;
+    }
+    const path = makePath(element);
+    if (!path) continue;
+    const fill = getInheritedFill(element) ?? '#000';
+    const stroke = getInheritedStroke(element);
+    const fillPainted = fill !== 'none';
+    const strokeWidth = getInheritedStrokeWidth(element);
+    const strokePainted = !!stroke && stroke !== 'none' && strokeWidth > 0;
+    const rule = (getInheritedAttr(element, 'fill-rule') ?? getInheritedStyleAttr(element, 'fill-rule') ?? 'nonzero').toLowerCase();
+    const wantsFill = ['fill', 'all', 'visible', 'visiblefill', 'visiblepainted', 'painted', 'auto'].includes(pointerEvents);
+    const wantsStroke = ['stroke', 'all', 'visible', 'visiblestroke', 'visiblepainted', 'painted', 'auto'].includes(pointerEvents);
+    if (wantsFill && (fillPainted || ['fill', 'all', 'visible', 'visiblefill'].includes(pointerEvents))) {
+      try { if (context.isPointInPath(path, local[0], local[1], rule === 'evenodd' ? 'evenodd' : 'nonzero')) recordHit(element); }
+      catch { if (context.isPointInPath(path, local[0], local[1])) recordHit(element); }
+    }
+    if (wantsStroke && (strokePainted || ['stroke', 'all', 'visible', 'visiblestroke'].includes(pointerEvents))) {
+      context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
+      context.lineWidth = strokeWidth;
+      context.lineCap = (getInheritedAttr(element, 'stroke-linecap') ?? 'butt') as CanvasLineCap;
+      context.lineJoin = (getInheritedAttr(element, 'stroke-linejoin') ?? 'miter') as CanvasLineJoin;
+      context.miterLimit = Number.parseFloat(getInheritedAttr(element, 'stroke-miterlimit') ?? '4') || 4;
+      const hit = context.isPointInStroke(path, local[0], local[1]);
+      context.restore();
+      if (hit) recordHit(element);
+    }
+  }
+  return hits;
+}
+
+/** Returns the topmost painted SVG graphics element at an inline SVG viewport point. */
+export function hitTestSvgSubtree(svg: Element, x: number, y: number, width: number, height: number,
+  pointX: number, pointY: number): Element | null {
+  return hitTestSvgSubtreeAll(svg, x, y, width, height, pointX, pointY)[0] ?? null;
 }
 
 /** Rasteriza los hijos de una referencia SVG <mask> sobre la caja enmascarada. */
@@ -170,6 +963,336 @@ export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRendering
   return true;
 }
 
+/** Builds CSS basic-shape clips in the local fill/stroke box of an SVG element. */
+function svgCssClipGeometry(element: Element, raw: string): SvgCssClipGeometry | null {
+  if (typeof Path2D === 'undefined') return null;
+  const value = raw.trim();
+  const geometryBoxes = ['fill-box', 'stroke-box', 'border-box', 'padding-box', 'content-box', 'margin-box', 'view-box'];
+  const bareBox = geometryBoxes.includes(value.toLowerCase()) ? value.toLowerCase() : null;
+  const match = value.match(/^(inset|circle|ellipse|polygon|path|rect|xywh|shape)\(([\s\S]*)\)(?:\s+(fill-box|stroke-box|border-box|padding-box|content-box|margin-box|view-box))?$/i);
+  if (!match && !bareBox) return null;
+  const boxName = (match?.[3] ?? bareBox ?? 'fill-box').toLowerCase();
+  let viewport: Element | null = element;
+  while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
+  const signature = (node: Element): string => [node.outerHTML,
+    ...['display', 'transform', 'transform-box', 'transform-origin', 'stroke', 'stroke-width', 'stroke-linejoin', 'stroke-linecap']
+      .map(name => getOwnSvgProperty(node, name) ?? ''),
+    ...node.children.map(signature)].join('|');
+  const key = `${value}:${viewport?.getAttribute('viewBox') ?? ''}:${signature(element)}`;
+  const cached = svgBasicClipCache.get(element);
+  if (cached?.key === key) return cached.geometry;
+  let bounds = svgGeometryBounds(element, boxName === 'stroke-box') ?? { x: 0, y: 0, width: 0, height: 0 };
+  if (boxName === 'view-box') {
+    if (!viewport) return null;
+    const values = viewport.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    if (values?.length === 4 && values.every(Number.isFinite) && values[2] > 0 && values[3] > 0) {
+      bounds = { x: values[0], y: values[1], width: values[2], height: values[3] };
+    } else {
+      bounds = { x: 0, y: 0, width: num(viewport.getAttribute('width'), 300), height: num(viewport.getAttribute('height'), 150) };
+    }
+  }
+  const context = { ...svgDashLengthContext(element), containerW: bounds.width, containerH: bounds.height };
+  const length = (token: string, axis: 'x' | 'y', basis: number): number | null => {
+    const value = token.trim().toLowerCase();
+    if (value.endsWith('%')) {
+      const number = Number.parseFloat(value);
+      return Number.isFinite(number) ? basis * number / 100 : null;
+    }
+    const node = parseLengthValue(value);
+    return node ? resolveLength(node, context, axis) : null;
+  };
+  const words = (source: string) => splitWhitespaceTopLevel(source.trim());
+  const expand = (values: number[]): [number, number, number, number] => values.length === 1
+    ? [values[0], values[0], values[0], values[0]]
+    : values.length === 2 ? [values[0], values[1], values[0], values[1]]
+      : values.length === 3 ? [values[0], values[1], values[2], values[1]]
+        : [values[0], values[1], values[2], values[3]];
+  const position = (token: string, axis: 'x' | 'y', basis: number): number | null => {
+    const value = token.toLowerCase();
+    if (value === 'center') return basis / 2;
+    if (axis === 'x' && value === 'left' || axis === 'y' && value === 'top') return 0;
+    if (axis === 'x' && value === 'right' || axis === 'y' && value === 'bottom') return basis;
+    return length(value, axis, basis);
+  };
+  const path = new Path2D();
+  let rule: CanvasFillRule = 'nonzero';
+  if (bareBox) path.rect(0, 0, bounds.width, bounds.height);
+  else {
+    const kind = match![1].toLowerCase();
+    const body = match![2].trim();
+    if (kind === 'shape') {
+      const parsed = parseCssShapeFunction(body, bounds.width, bounds.height, context);
+      if (!parsed) return null;
+      path.addPath(new Path2D(parsed.data));
+      rule = parsed.rule;
+    } else if (kind === 'inset' || kind === 'rect' || kind === 'xywh') {
+      const roundIndex = body.toLowerCase().indexOf(' round ');
+      const shapeTokens = words(roundIndex < 0 ? body : body.slice(0, roundIndex));
+      let x: number, y: number, width: number, height: number;
+      if (kind === 'inset') {
+        if (shapeTokens.length < 1 || shapeTokens.length > 4) return null;
+        const insetValues = shapeTokens.map((token, index) => length(token, index % 2 === 0 ? 'y' : 'x', index % 2 === 0 ? bounds.height : bounds.width));
+        if (insetValues.some(item => item === null)) return null;
+        const [top, right, bottom, left] = expand(insetValues as number[]);
+        x = left; y = top; width = bounds.width - left - right; height = bounds.height - top - bottom;
+      } else if (kind === 'rect') {
+        if (shapeTokens.length !== 4) return null;
+        const [topToken, rightToken, bottomToken, leftToken] = shapeTokens;
+        const top = topToken === 'auto' ? 0 : length(topToken, 'y', bounds.height);
+        const right = rightToken === 'auto' ? bounds.width : length(rightToken, 'x', bounds.width);
+        const bottom = bottomToken === 'auto' ? bounds.height : length(bottomToken, 'y', bounds.height);
+        const left = leftToken === 'auto' ? 0 : length(leftToken, 'x', bounds.width);
+        if (top === null || right === null || bottom === null || left === null) return null;
+        x = left; y = top; width = Math.max(0, right - left); height = Math.max(0, bottom - top);
+      } else {
+        if (shapeTokens.length !== 4) return null;
+        const [xToken, yToken, widthToken, heightToken] = shapeTokens;
+        const px = length(xToken, 'x', bounds.width), py = length(yToken, 'y', bounds.height);
+        const w = length(widthToken, 'x', bounds.width), h = length(heightToken, 'y', bounds.height);
+        if (px === null || py === null || w === null || h === null) return null;
+        x = px; y = py; width = Math.max(0, w); height = Math.max(0, h);
+      }
+      if (width > 0 && height > 0) {
+        if (roundIndex < 0) path.rect(x, y, width, height);
+        else {
+          const radiusText = body.slice(roundIndex + 7).trim();
+          const axes = splitTopLevel(radiusText, '/');
+          const xTokens = words(axes[0] ?? '');
+          const yTokens = words(axes[1] ?? axes[0] ?? '');
+          if (!xTokens.length || !yTokens.length || xTokens.length > 4 || yTokens.length > 4) return null;
+          const rx = xTokens.map(token => length(token, 'x', width));
+          const ry = yTokens.map(token => length(token, 'y', height));
+          if (rx.some(item => item === null) || ry.some(item => item === null)) return null;
+          const xr = expand(rx as number[]), yr = expand(ry as number[]);
+          const factor = Math.min(1,
+            width / (Math.max(0, xr[0]) + Math.max(0, xr[1]) || 1),
+            width / (Math.max(0, xr[3]) + Math.max(0, xr[2]) || 1),
+            height / (Math.max(0, yr[0]) + Math.max(0, yr[3]) || 1),
+            height / (Math.max(0, yr[1]) + Math.max(0, yr[2]) || 1));
+          path.roundRect(x, y, width, height, [
+            { x: Math.max(0, xr[0]) * factor, y: Math.max(0, yr[0]) * factor },
+            { x: Math.max(0, xr[1]) * factor, y: Math.max(0, yr[1]) * factor },
+            { x: Math.max(0, xr[2]) * factor, y: Math.max(0, yr[2]) * factor },
+            { x: Math.max(0, xr[3]) * factor, y: Math.max(0, yr[3]) * factor },
+          ]);
+        }
+      }
+    } else if (kind === 'circle' || kind === 'ellipse') {
+      const at = body.toLowerCase().lastIndexOf(' at ');
+      const radiusTokens = words(at < 0 ? body : body.slice(0, at));
+      const positionTokens = words(at < 0 ? 'center' : body.slice(at + 4));
+      let xToken = positionTokens[0] ?? '50%', yToken = positionTokens[1] ?? '50%';
+      if (positionTokens.length === 1 && ['left', 'right'].includes(xToken)) yToken = 'center';
+      else if (positionTokens.length === 1 && ['top', 'bottom'].includes(xToken)) { yToken = xToken; xToken = 'center'; }
+      const cx = position(xToken, 'x', bounds.width), cy = position(yToken, 'y', bounds.height);
+      if (cx === null || cy === null) return null;
+      if (kind === 'circle') {
+        const token = radiusTokens[0] ?? 'closest-side';
+        const closestSide = Math.min(cx, bounds.width - cx, cy, bounds.height - cy);
+        const farthestSide = Math.max(cx, bounds.width - cx, cy, bounds.height - cy);
+        const cornerDistances = [Math.hypot(cx, cy), Math.hypot(bounds.width - cx, cy),
+          Math.hypot(cx, bounds.height - cy), Math.hypot(bounds.width - cx, bounds.height - cy)];
+        const radius = token === 'closest-side' ? closestSide : token === 'farthest-side' ? farthestSide
+          : token === 'closest-corner' ? Math.min(...cornerDistances) : token === 'farthest-corner' ? Math.max(...cornerDistances)
+            : token.endsWith('%') ? Number.parseFloat(token) * Math.hypot(bounds.width, bounds.height) / Math.SQRT2 / 100
+              : length(token, 'x', bounds.width);
+        if (radius === null || radius === undefined || !Number.isFinite(radius)) return null;
+        path.arc(cx, cy, Math.max(0, radius), 0, Math.PI * 2);
+      } else {
+        const radii = radiusTokens.length === 0 ? ['closest-side', 'closest-side']
+          : radiusTokens.length === 1 ? [radiusTokens[0], radiusTokens[0]] : radiusTokens;
+        if (radii.length !== 2) return null;
+        const rx = radii[0] === 'closest-side' ? Math.min(cx, bounds.width - cx)
+          : radii[0] === 'farthest-side' ? Math.max(cx, bounds.width - cx) : length(radii[0], 'x', bounds.width);
+        const ry = radii[1] === 'closest-side' ? Math.min(cy, bounds.height - cy)
+          : radii[1] === 'farthest-side' ? Math.max(cy, bounds.height - cy) : length(radii[1], 'y', bounds.height);
+        if (rx === null || ry === null || rx === undefined || ry === undefined) return null;
+        path.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      }
+    } else if (kind === 'polygon') {
+      const points = splitTopLevel(body, ',');
+      if (points[0]?.toLowerCase() === 'evenodd' || points[0]?.toLowerCase() === 'nonzero') rule = points.shift()!.toLowerCase() as CanvasFillRule;
+      const parsed = points.map(point => {
+        const pair = words(point);
+        if (pair.length !== 2) return null;
+        const px = length(pair[0], 'x', bounds.width), py = length(pair[1], 'y', bounds.height);
+        return px === null || py === null ? null : [px, py] as [number, number];
+      });
+      if (parsed.length < 3 || parsed.some(point => point === null)) return null;
+      path.moveTo(parsed[0]![0], parsed[0]![1]);
+      for (let index = 1; index < parsed.length; index++) path.lineTo(parsed[index]![0], parsed[index]![1]);
+      path.closePath();
+    } else {
+      const args = splitTopLevel(body, ',');
+      let source = args[0] ?? '';
+      if (args.length === 2 && /^(evenodd|nonzero)$/i.test(args[0])) {
+        rule = args[0].toLowerCase() as CanvasFillRule;
+        source = args[1];
+      } else if (args.length !== 1) return null;
+      const quote = source[0];
+      if ((quote !== '"' && quote !== "'") || source[source.length - 1] !== quote) return null;
+      try { path.addPath(new Path2D(source.slice(1, -1))); }
+      catch { return null; }
+    }
+  }
+  const geometry = { bounds, path, rule };
+  svgBasicClipCache.set(element, { key, geometry });
+  return geometry;
+}
+
+/** Applies a local CSS `clip-path: url(#...)` to one SVG graphics element. */
+function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRoot: Element): boolean {
+  const raw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
+  if (!raw.toLowerCase().startsWith('url(')) {
+    const geometry = svgCssClipGeometry(element, raw);
+    if (!geometry) return false;
+    ctx.translate(geometry.bounds.x, geometry.bounds.y);
+    try { ctx.clip(geometry.path, geometry.rule); }
+    catch { ctx.translate(-geometry.bounds.x, -geometry.bounds.y); return false; }
+    ctx.translate(-geometry.bounds.x, -geometry.bounds.y);
+    return true;
+  }
+  const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+  const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+  let id: string;
+  try { id = decodeURIComponent(reference.slice(1)); }
+  catch { id = reference.slice(1); }
+  const clipPath = reference.startsWith('#')
+    ? findSvgId(svgRoot, id)
+    : resolveSvgCssReference(element, raw, 'clipPath');
+  if (!clipPath || clipPath.tagName !== 'clipPath') return false;
+  const applyEmptyClip = () => {
+    ctx.beginPath(); ctx.rect(0, 0, 0, 0); ctx.clip();
+    return true;
+  };
+  if (isSvgGeometryHidden(clipPath)) return applyEmptyClip();
+  const shapes = clipPath.children.filter(child => !isSvgGeometryHidden(child));
+  if (shapes.length === 0) return applyEmptyClip();
+  if (typeof Path2D === 'undefined') return false;
+
+  const objectBoundingBox = (clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox';
+  const bounds = objectBoundingBox ? svgGeometryBounds(element) : null;
+  if (objectBoundingBox && (!bounds || bounds.width <= 0 || bounds.height <= 0)) return false;
+  const viewport = (() => {
+    let node: Element | null = element;
+    while (node && !(node.namespace === 'svg' && node.tagName === 'svg')) node = node.parentElement;
+    return node;
+  })();
+  const viewBox = viewport?.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+  const userWidth = viewBox?.length === 4 && viewBox[2] > 0 ? viewBox[2] : num(viewport?.getAttribute('width'), 300);
+  const userHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(viewport?.getAttribute('height'), 150);
+  const coord = (element: Element, name: string, basis: number, fallback = 0): number => {
+    const rawValue = element.getAttribute(name);
+    if (rawValue === null) return fallback;
+    const value = rawValue.trim();
+    const parsed = Number.parseFloat(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return value.endsWith('%') ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed;
+  };
+  const original = ctx.getTransform();
+  if (objectBoundingBox && bounds) {
+    ctx.translate(bounds.x, bounds.y);
+    ctx.scale(bounds.width, bounds.height);
+  }
+  applyTransform(ctx, clipPath.getAttribute('transform'));
+  const combined = new Path2D();
+  const rules: string[] = [];
+  let traced = false;
+  const visit = (node: Element, useStack = new Set<string>()) => {
+    if (isSvgGeometryHidden(node)) return;
+    const before = ctx.getTransform();
+    applySvgElementTransform(ctx, node);
+    if (node.tagName === 'g') {
+      for (const child of node.children) visit(child, useStack);
+      ctx.setTransform(before);
+      return;
+    }
+    if (node.tagName === 'use') {
+      const href = node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? '';
+      let ref = '';
+      if (href.startsWith('#')) {
+        try { ref = decodeURIComponent(href.slice(1)); }
+        catch { ref = href.slice(1); }
+      }
+      const source = ref && !useStack.has(ref) ? findSvgId(svgRoot, ref) : null;
+      if (source) {
+        ctx.translate(num(node.getAttribute('x')), num(node.getAttribute('y')));
+        const nextStack = new Set(useStack); nextStack.add(ref);
+        visit(source, nextStack);
+      }
+      ctx.setTransform(before);
+      return;
+    }
+    const path = new Path2D();
+    let valid = true;
+    switch (node.tagName) {
+      case 'rect': {
+        const x = coord(node, 'x', userWidth), y = coord(node, 'y', userHeight);
+        const width = coord(node, 'width', userWidth), height = coord(node, 'height', userHeight);
+        if (width < 0 || height < 0) { valid = false; break; }
+        const rx = Math.min(width / 2, Math.max(0, coord(node, 'rx', userWidth, coord(node, 'ry', userHeight))));
+        const ry = Math.min(height / 2, Math.max(0, coord(node, 'ry', userHeight, coord(node, 'rx', userWidth))));
+        if (rx > 0 && ry > 0) {
+          path.moveTo(x + rx, y); path.lineTo(x + width - rx, y); path.quadraticCurveTo(x + width, y, x + width, y + ry);
+          path.lineTo(x + width, y + height - ry); path.quadraticCurveTo(x + width, y + height, x + width - rx, y + height);
+          path.lineTo(x + rx, y + height); path.quadraticCurveTo(x, y + height, x, y + height - ry);
+          path.lineTo(x, y + ry); path.quadraticCurveTo(x, y, x + rx, y); path.closePath();
+        } else path.rect(x, y, width, height);
+        break;
+      }
+      case 'circle': {
+        const radius = coord(node, 'r', Math.hypot(userWidth, userHeight) / Math.SQRT2);
+        if (radius < 0) valid = false;
+        else path.arc(coord(node, 'cx', userWidth), coord(node, 'cy', userHeight), radius, 0, Math.PI * 2);
+        break;
+      }
+      case 'ellipse': {
+        const rx = coord(node, 'rx', userWidth), ry = coord(node, 'ry', userHeight);
+        if (rx < 0 || ry < 0) valid = false;
+        else path.ellipse(coord(node, 'cx', userWidth), coord(node, 'cy', userHeight), rx, ry, 0, 0, Math.PI * 2);
+        break;
+      }
+      case 'polygon': case 'polyline': {
+        const values = (node.getAttribute('points') ?? '').trim().split(/[\s,]+/).filter(Boolean);
+        if (values.length < 4 || values.length % 2 !== 0) { valid = false; break; }
+        for (let index = 0; index < values.length; index += 2) {
+          const convert = (value: string, basis: number) => {
+            const parsed = Number.parseFloat(value);
+            return Number.isFinite(parsed) ? value.endsWith('%')
+              ? parsed * (objectBoundingBox ? 0.01 : basis / 100) : parsed : NaN;
+          };
+          const x = convert(values[index], userWidth), y = convert(values[index + 1], userHeight);
+          if (!Number.isFinite(x + y)) { valid = false; break; }
+          if (index === 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        if (valid && node.tagName === 'polygon') path.closePath();
+        break;
+      }
+      case 'path': {
+        try { const parsed = new Path2D(node.getAttribute('d') ?? ''); combined.addPath(parsed, ctx.getTransform()); }
+        catch { valid = false; }
+        break;
+      }
+      default: valid = false;
+    }
+    if (valid) {
+      if (node.tagName !== 'path') combined.addPath(path, ctx.getTransform());
+      rules.push((getInheritedAttr(node, 'clip-rule') ?? getInheritedStyleAttr(node, 'clip-rule') ?? 'nonzero').toLowerCase());
+      traced = true;
+    }
+    ctx.setTransform(before);
+  };
+  for (const shape of shapes) visit(shape);
+  ctx.setTransform(original);
+  if (traced) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    try { ctx.clip(combined, rules.length && rules.every(rule => rule === 'evenodd') ? 'evenodd' : 'nonzero'); }
+    catch { ctx.clip(combined); }
+  }
+  ctx.setTransform(original);
+  return traced;
+}
+
 /** Resolve SVG percentages against the referencing element before rasterizing a clip. */
 function resolveClipPathPercentages(element: Element, width: number, height: number, objectBoundingBox: boolean) {
   const diagonal = Math.sqrt((width * width + height * height) / 2);
@@ -197,8 +1320,8 @@ function resolveClipPathPercentages(element: Element, width: number, height: num
   for (const child of element.children) resolveClipPathPercentages(child, width, height, objectBoundingBox);
 }
 
-function collectGradients(el: Element): Map<string, GradientDef> {
-  const map = new Map<string, GradientDef>();
+function collectGradients(el: Element): Map<string, SvgPaintServer> {
+  const map = new Map<string, SvgPaintServer>();
   const walk = (node: Element) => {
     if (node.tagName === 'linearGradient' || node.tagName === 'radialGradient') {
       const id = node.getAttribute('id');
@@ -208,17 +1331,11 @@ function collectGradients(el: Element): Map<string, GradientDef> {
           if (child.tagName === 'stop') {
             const offsetRaw = child.getAttribute('offset') ?? '0';
             let offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
-            const styleAttr = child.getAttribute('style') ?? '';
-            let color = child.getAttribute('stop-color') ?? '#000';
-            const m = styleAttr.match(/stop-color:\s*([^;]+)/);
-            if (m) color = m[1].trim();
-            const m2 = styleAttr.match(/stop-opacity:\s*([^;]+)/);
-            const opacityRaw = m2 ? m2[1].trim() : child.getAttribute('stop-opacity');
-            if (opacityRaw !== null) {
-              const c = parseCssColor(color);
-              const opacity = parseFloat(opacityRaw);
-              if (c && Number.isFinite(opacity)) color = withAlpha(c, Math.max(0, Math.min(1, opacity)));
-            }
+            let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
+            if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
+            const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
+            const parsedColor = parseColor(color);
+            if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
             stops.push({ offset, color });
           }
         }
@@ -245,9 +1362,12 @@ function collectGradients(el: Element): Map<string, GradientDef> {
           });
         }
       }
+    } else if (node.tagName === 'pattern') {
+      const id = node.getAttribute('id');
+      if (id) map.set(id, { type: 'pattern', element: node });
     }
     for (const c of node.children) {
-      if (c.tagName === 'defs' || c.tagName === 'linearGradient' || c.tagName === 'radialGradient') walk(c);
+      if (c.tagName === 'defs' || c.tagName === 'linearGradient' || c.tagName === 'radialGradient' || c.tagName === 'pattern') walk(c);
     }
   };
   walk(el);
@@ -260,42 +1380,139 @@ function parseCoord(v: string): number {
   return isNaN(n) ? 0 : n;
 }
 
-function parseCssColor(s: string): [number, number, number, number] | null {
-  s = s.trim();
-  if (s.startsWith('#')) {
-    let h = s.slice(1);
-    if (h.length === 3) h = h.split('').map(c => c + c).join('');
-    if (h.length === 8) h = h.slice(0, 6);
-    if (h.length === 6) {
-      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1];
-    }
+function patternLength(raw: string, basis: number, objectUnits: boolean, target: Element, axis: 'x' | 'y'): number | null {
+  const value = raw.trim();
+  if (value.endsWith('%')) {
+    const number = Number.parseFloat(value);
+    return Number.isFinite(number) ? number * (objectUnits ? 0.01 : basis / 100) : null;
   }
-  const m = s.match(/rgba?\(([^)]+)\)/);
-  if (m) {
-    const parts = m[1].split(/[,\s/]+/).filter(Boolean).map(parseFloat);
-    if (parts.length >= 3) return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+  if (objectUnits) {
+    const number = Number.parseFloat(value);
+    return Number.isFinite(number) ? number : null;
   }
-  const named: Record<string, string> = {
-    black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff',
-    yellow: '#ffff00', orange: '#ffa500', purple: '#800080', gray: '#808080', teal: '#008080',
-    pink: '#ffc0cb', none: '',
+  const node = parseLengthValue(value);
+  if (!node) return null;
+  const style = target._computedStyle;
+  const context = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? 1280,
+    viewportH: style?.viewportRef?.height ?? 800,
+    containerW: basis,
+    containerH: basis,
   };
-  if (named[s]) return parseCssColor(named[s]);
-  return null;
+  return resolveLength(node, context, axis);
 }
 
-function withAlpha(c: [number, number, number, number], a: number): string {
-  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+function patternPaint(
+  ctx: CanvasRenderingContext2D, pattern: PatternDef, servers: Map<string, SvgPaintServer>,
+  bbox: { x: number; y: number; w: number; h: number }, target: Element, svgRoot: Element, useStack: Set<string>,
+): CanvasPattern | null {
+  const chain: Element[] = [];
+  const seen = new Set<Element>();
+  let current: Element | null = pattern.element;
+  let patternRoot: Element | null = current;
+  while (patternRoot?.parentElement?.namespace === 'svg') patternRoot = patternRoot.parentElement;
+  if (patternRoot?.tagName !== 'svg') patternRoot = svgRoot;
+  while (current && !seen.has(current)) {
+    chain.push(current);
+    seen.add(current);
+    const href = current.getAttribute('href') ?? current.getAttribute('xlink:href') ?? '';
+    if (!href.startsWith('#')) break;
+    let id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* Keep a partially escaped SVG fragment. */ }
+    const parent = findSvgId(patternRoot, id) ?? findSvgId(svgRoot, id);
+    current = parent?.tagName === 'pattern' ? parent : null;
+  }
+  const inheritedAttribute = (name: string): string | null => {
+    for (const definition of chain) {
+      const value = definition.getAttribute(name);
+      if (value !== null) return value;
+    }
+    return null;
+  };
+  const contentElement = chain.find(definition => definition.childNodes.some(child => child.nodeType === ELEMENT_NODE)) ?? chain[chain.length - 1];
+  if (!contentElement) return null;
+  const element = chain[0];
+  const objectUnits = (inheritedAttribute('patternUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+  if (objectUnits && (!(bbox.w > 0) || !(bbox.h > 0))) return null;
+  const [viewportWidth, viewportHeight] = svgUserSpaceSize(target);
+  const basisX = objectUnits ? bbox.w : viewportWidth;
+  const basisY = objectUnits ? bbox.h : viewportHeight;
+  const x = patternLength(inheritedAttribute('x') ?? '0', basisX, objectUnits, target, 'x');
+  const y = patternLength(inheritedAttribute('y') ?? '0', basisY, objectUnits, target, 'y');
+  const rawWidth = patternLength(inheritedAttribute('width') ?? '0', basisX, objectUnits, target, 'x');
+  const rawHeight = patternLength(inheritedAttribute('height') ?? '0', basisY, objectUnits, target, 'y');
+  if (x === null || y === null || rawWidth === null || rawHeight === null || rawWidth <= 0 || rawHeight <= 0) return null;
+  const tileWidth = objectUnits ? rawWidth * bbox.w : rawWidth;
+  const tileHeight = objectUnits ? rawHeight * bbox.h : rawHeight;
+  if (!(tileWidth > 0 && tileHeight > 0) || tileWidth * tileHeight > 4_000_000) return null;
+  const originX = objectUnits ? bbox.x + x * bbox.w : x;
+  const originY = objectUnits ? bbox.y + y * bbox.h : y;
+  const dpr = Math.max(1, svgCanvasPixelRatio(ctx));
+  const width = Math.max(1, Math.ceil(tileWidth * dpr)), height = Math.max(1, Math.ceil(tileHeight * dpr));
+  if (width * height > 4_000_000) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const tile = canvas.getContext('2d');
+  if (!tile) return null;
+  tile.clearRect(0, 0, tileWidth, tileHeight);
+  const viewBox = (inheritedAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
+    const viewBoxElement = element.cloneNode(false) as Element;
+    const preserveAspectRatio = inheritedAttribute('preserveAspectRatio');
+    if (preserveAspectRatio !== null) viewBoxElement.setAttribute('preserveAspectRatio', preserveAspectRatio);
+    viewBoxElement.setAttribute('viewBox', viewBox.join(' '));
+    const mapping = svgViewBoxMapping(viewBoxElement, tileWidth, tileHeight);
+    tile.setTransform(dpr, 0, 0, dpr, 0, 0);
+    tile.translate(mapping.offsetX, mapping.offsetY);
+    tile.scale(mapping.scaleX, mapping.scaleY);
+    tile.translate(-viewBox[0], -viewBox[1]);
+  } else if ((inheritedAttribute('patternContentUnits') ?? 'userSpaceOnUse') === 'objectBoundingBox') {
+    tile.setTransform(dpr * bbox.w, 0, 0, dpr * bbox.h,
+      dpr * (bbox.x - originX), dpr * (bbox.y - originY));
+  } else {
+    tile.setTransform(dpr, 0, 0, dpr, -dpr * originX, -dpr * originY);
+  }
+  (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = dpr;
+  const patternKey = `pattern:${element.id || element.uid}`;
+  if (useStack.has(patternKey)) return null;
+  const nextStack = new Set(useStack); nextStack.add(patternKey);
+  const patternServers = patternRoot === svgRoot ? servers : new Map([...collectGradients(patternRoot), ...servers]);
+  renderChildren(contentElement, tile, patternServers, 1, patternRoot, nextStack);
+  const result = ctx.createPattern(canvas, 'repeat');
+  if (!result) return null;
+  const transform = svgAttributeTransformMatrix(inheritedAttribute('patternTransform') ?? '');
+  result.setTransform({
+    a: transform[0] / dpr, b: transform[1] / dpr,
+    c: transform[4] / dpr, d: transform[5] / dpr,
+    e: originX + transform[12], f: originY + transform[13],
+  });
+  return result;
 }
 
-function applyPaint(ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, GradientDef>, bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string): string | CanvasGradient {
+function applyPaint(
+  ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, SvgPaintServer>,
+  bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string,
+  svgRoot: Element, useStack: Set<string>, target: Element,
+): string | CanvasGradient | CanvasPattern {
   if (paint === null) return defaultPaint;
   paint = paint.trim();
   if (paint === 'none') return 'rgba(0,0,0,0)';
-  const urlMatch = paint.match(/url\(#([^)]+)\)/);
+  const urlMatch = paint.match(/url\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)]*)\s*\)/i);
   if (urlMatch) {
-    const grad = gradients.get(urlMatch[1]);
-    if (grad && bbox) {
+    const fallbackPaint = paint.slice(urlMatch.index! + urlMatch[0].length).trim() || defaultPaint;
+    const fragment = urlMatch[0].match(/#([^)'"\s]+)/)?.[1];
+    let id = fragment ?? '';
+    try { id = decodeURIComponent(id); } catch { /* Keep partially escaped IDs. */ }
+    let paintServer = gradients.get(id);
+    if (!paintServer && fragment) {
+      const externalPattern = resolveSvgCssReference(target, urlMatch[0], 'pattern', undefined, undefined, ['fill', 'stroke']);
+      if (externalPattern) paintServer = { type: 'pattern', element: externalPattern };
+    }
+    if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack) ?? fallbackPaint;
+    if (paintServer && paintServer.type !== 'pattern' && bbox) {
+      const grad = paintServer;
       if (grad.type === 'linear') {
         let x1: number, y1: number, x2: number, y2: number;
         if (grad.units === 'objectBoundingBox') {
@@ -317,7 +1534,7 @@ function applyPaint(ctx: CanvasRenderingContext2D, paint: string | null, gradien
       for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
       return g;
     }
-    return defaultPaint;
+    return fallbackPaint;
   }
   return paint;
 }
@@ -358,16 +1575,722 @@ function applyTransform(ctx: CanvasRenderingContext2D, transformAttr: string | n
   void saved;
 }
 
-interface PathBuilder { x: number; y: number; startX: number; startY: number; lastCp: { x: number; y: number } | null; }
+function hasSvgCssProperty(el: Element, ...properties: string[]): boolean {
+  const style = el.getAttribute('style') ?? '';
+  if (properties.some(property => new RegExp(`(?:^|;)\\s*${property}\\s*:`, 'i').test(style))) return true;
+  const computed = el._computedStyle;
+  return properties.some(property => computed?._declaredProperties?.has(property) ?? false);
+}
 
-function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number; w: number; h: number } | null {
+function svgAttributeTransformMatrix(raw: string): Matrix4 {
+  let result = [...IDENTITY4] as Matrix4;
+  const functions = raw.match(/([a-zA-Z]+)\s*\(([^)]*)\)/g) ?? [];
+  for (const fn of functions) {
+    const match = fn.match(/^([a-zA-Z]+)\s*\(([^)]*)\)$/);
+    if (!match) continue;
+    const name = match[1].toLowerCase();
+    const args = (match[2].match(/[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:e[+-]?\d+)?/gi) ?? []).map(Number);
+    let next = [...IDENTITY4] as Matrix4;
+    if (name === 'matrix' && args.length === 6) {
+      next = [args[0], args[1], 0, 0, args[2], args[3], 0, 0, 0, 0, 1, 0, args[4], args[5], 0, 1];
+    } else if (name === 'translate' && args.length >= 1) {
+      next = matrix4Translation(args[0], args[1] ?? 0, 0);
+    } else if (name === 'scale' && args.length >= 1) {
+      next[0] = args[0]; next[5] = args[1] ?? args[0];
+    } else if (name === 'rotate' && args.length >= 1) {
+      const rotation = [...IDENTITY4] as Matrix4;
+      const angle = args[0] * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+      rotation[0] = cos; rotation[1] = sin; rotation[4] = -sin; rotation[5] = cos;
+      next = args.length >= 3
+        ? matrix4Multiply(matrix4Translation(args[1], args[2], 0), matrix4Multiply(rotation, matrix4Translation(-args[1], -args[2], 0)))
+        : rotation;
+    } else if (name === 'skewx' && args.length >= 1) {
+      next[4] = Math.tan(args[0] * Math.PI / 180);
+    } else if (name === 'skewy' && args.length >= 1) {
+      next[1] = Math.tan(args[0] * Math.PI / 180);
+    } else continue;
+    result = matrix4Multiply(result, next);
+  }
+  return result;
+}
+
+function svgTransformReferenceBox(el: Element, box: string): { x: number; y: number; width: number; height: number } {
+  if (box === 'fill-box' || box === 'content-box') {
+    const bounds = svgGeometryBounds(el, false);
+    if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  } else if (box === 'stroke-box' || box === 'border-box') {
+    const bounds = svgGeometryBounds(el, true);
+    if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  }
+  let viewport: Element | null = el.parentElement;
+  while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
+  const viewBox = (viewport?.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] >= 0 && viewBox[3] >= 0) {
+    return { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] };
+  }
+  return {
+    x: 0, y: 0,
+    width: num(viewport?.getAttribute('width'), 300), height: num(viewport?.getAttribute('height'), 150),
+  };
+}
+
+function svgCssTransformInfo(el: Element) {
+  const computed = el._computedStyle;
+  if (!computed?.transformMatrix4ForSize || !hasSvgCssProperty(el, 'transform', 'translate', 'rotate', 'scale')) return null;
+  const reference = svgTransformReferenceBox(el, computed.get('transform-box') || 'view-box');
+  const explicitOrigin = hasSvgCssProperty(el, 'transform-origin');
+  const origin = explicitOrigin
+    ? resolveCssTransformOrigin(computed.get('transform-origin'), reference.width, reference.height, {
+      fontSize: computed.fontSizePx,
+      rootFontSize: computed.rootFontSizeRef ?? 16,
+      viewportW: computed.viewportRef?.width ?? 1280,
+      viewportH: computed.viewportRef?.height ?? 800,
+      queryContainerW: computed.queryContainerSizes?.width,
+      queryContainerH: computed.queryContainerSizes?.height,
+      queryContainerI: computed.queryContainerSizes?.inline,
+      queryContainerB: computed.queryContainerSizes?.block,
+      containerW: reference.width, containerH: reference.height,
+    })
+    : { x: 0, y: 0, z: 0 };
+  if (!origin) return null;
+  let matrix = computed.transformMatrix4ForSize(reference.width, reference.height, reference.width, reference.height) as Matrix4;
+  if (!hasSvgCssProperty(el, 'transform')) {
+    const attrTransform = el.getAttribute('transform');
+    if (attrTransform) matrix = matrix4Multiply(matrix, svgAttributeTransformMatrix(attrTransform));
+  }
+  return { computed, reference, origin, matrix };
+}
+
+function svgCssTransformAroundMatrix(info: NonNullable<ReturnType<typeof svgCssTransformInfo>>): Matrix4 {
+  const x = info.reference.x + info.origin.x, y = info.reference.y + info.origin.y, z = info.origin.z;
+  return matrix4Multiply(matrix4Translation(x, y, z),
+    matrix4Multiply(info.matrix, matrix4Translation(-x, -y, -z)));
+}
+
+function svgElementTransformMatrix(el: Element): Matrix4 {
+  const info = svgCssTransformInfo(el);
+  if (info) return svgCssTransformAroundMatrix(info);
+  const attribute = el.getAttribute('transform');
+  return attribute ? svgAttributeTransformMatrix(attribute) : [...IDENTITY4] as Matrix4;
+}
+
+function svgPerspectiveMatrix(el: Element): Matrix4 | null {
+  const style = el._computedStyle;
+  const raw = style?.get('perspective')?.trim();
+  if (!raw || raw === 'none') return null;
+  const node = parseLengthValue(raw);
+  if (!node || node.type === 'percent' || node.type === 'keyword') return null;
+  const bounds = svgGeometryBounds(el);
+  const reference = bounds ?? svgTransformReferenceBox(el, style.get('transform-box') || 'view-box');
+  const context = {
+    fontSize: style.fontSizePx,
+    rootFontSize: style.rootFontSizeRef ?? 16,
+    viewportW: style.viewportRef?.width ?? 1280,
+    viewportH: style.viewportRef?.height ?? 800,
+    queryContainerW: style.queryContainerSizes?.width,
+    queryContainerH: style.queryContainerSizes?.height,
+    queryContainerI: style.queryContainerSizes?.inline,
+    queryContainerB: style.queryContainerSizes?.block,
+    containerW: reference.width,
+    containerH: reference.height,
+  };
+  const distance = resolveLength(node, context, 'x');
+  if (distance === null || distance <= 0) return null;
+  const origin = resolveCssPosition(style.get('perspective-origin') || '50% 50%', reference.width, reference.height, context)
+    ?? { x: reference.width / 2, y: reference.height / 2 };
+  const perspective: Matrix4 = [...IDENTITY4];
+  perspective[11] = -1 / distance;
+  const ox = reference.x + origin.x, oy = reference.y + origin.y;
+  return matrix4Multiply(matrix4Translation(ox, oy, 0),
+    matrix4Multiply(perspective, matrix4Translation(-ox, -oy, 0)));
+}
+
+function svgDepth(el: Element, parentPerspective: Matrix4 | null): number {
+  const bounds = svgGeometryBounds(el);
+  if (!bounds) return 0;
+  const own = svgElementTransformMatrix(el);
+  const world = parentPerspective ? matrix4Multiply(parentPerspective, own) : own;
+  const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+  const z = world[2] * x + world[6] * y + world[14];
+  const w = world[3] * x + world[7] * y + world[15];
+  return Number.isFinite(z + w) && Math.abs(w) > 1e-10 ? z / w : 0;
+}
+
+interface SvgDepthItem {
+  element: Element;
+  projection: Matrix4;
+  order: number;
+}
+
+function collectSvgDepthItems(el: Element, projection: Matrix4, output: SvgDepthItem[], nextOrder: { value: number }): void {
+  if (isSvgGeometryHidden(el)) return;
+  const style = el._computedStyle;
+  const opacity = svgElementOpacity(el);
+  const preservesDepth = el.tagName === 'g' && hasPreserved3DContext({
+    style,
+    opacity: Number.isFinite(opacity) ? opacity : 1,
+  });
+  if (preservesDepth) {
+    let childProjection = matrix4Multiply(projection, svgElementTransformMatrix(el));
+    const perspective = svgPerspectiveMatrix(el);
+    if (perspective) childProjection = matrix4Multiply(childProjection, perspective);
+    for (const child of el.childNodes) {
+      if (child.nodeType === ELEMENT_NODE) collectSvgDepthItems(child as Element, childProjection, output, nextOrder);
+    }
+    return;
+  }
+  output.push({ element: el, projection, order: nextOrder.value++ });
+}
+
+function applySvgMatrix2D(ctx: CanvasRenderingContext2D, matrix: Matrix4): boolean {
+  if (Math.abs(matrix[3]) > 1e-10 || Math.abs(matrix[7]) > 1e-10 || Math.abs(matrix[15]) < 1e-10) return false;
+  const inverseW = 1 / matrix[15];
+  ctx.transform(matrix[0] * inverseW, matrix[1] * inverseW, matrix[4] * inverseW,
+    matrix[5] * inverseW, matrix[12] * inverseW, matrix[13] * inverseW);
+  return true;
+}
+
+interface SvgProjectedGeometry {
+  points: Array<[number, number]>;
+  close: boolean;
+  subpaths?: Array<{ points: Array<[number, number]>; close: boolean }>;
+  strokeContours?: Array<Array<[number, number]>>;
+  strokeFillRule?: CanvasFillRule;
+}
+
+function projectSvgPoints(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> | null {
+  const projected: Array<[number, number]> = [];
+  for (const [x, y] of points) {
+    const point = projectSvgPoint(matrix, x, y);
+    if (!point) return null;
+    projected.push(point);
+  }
+  return projected;
+}
+
+// CSS clips projected content at the perspective camera plane. Keep a small
+// positive homogeneous w so paths close to the horizon remain finite; the
+// rest of the clipped polygon lies far outside any practical viewport.
+const SVG_CAMERA_NEAR_W = 0.005;
+
+function projectSvgClosedPolygon(matrix: Matrix4, points: Array<[number, number]>): Array<[number, number]> {
+  const homogeneous = points.map(([x, y]) => ({
+    x, y, w: matrix[3] * x + matrix[7] * y + matrix[15],
+  }));
+  if (homogeneous.some(point => !Number.isFinite(point.w))) return [];
+  const clipped: typeof homogeneous = [];
+  for (let i = 0; i < homogeneous.length; i++) {
+    const start = homogeneous[i], end = homogeneous[(i + 1) % homogeneous.length];
+    const startInside = start.w >= SVG_CAMERA_NEAR_W, endInside = end.w >= SVG_CAMERA_NEAR_W;
+    if (startInside) clipped.push(start);
+    if (startInside !== endInside) {
+      const t = (SVG_CAMERA_NEAR_W - start.w) / (end.w - start.w);
+      clipped.push({
+        x: start.x + (end.x - start.x) * t,
+        y: start.y + (end.y - start.y) * t,
+        w: SVG_CAMERA_NEAR_W,
+      });
+    }
+  }
+  const projected: Array<[number, number]> = [];
+  for (const point of clipped) {
+    const x = (matrix[0] * point.x + matrix[4] * point.y + matrix[12]) / point.w;
+    const y = (matrix[1] * point.x + matrix[5] * point.y + matrix[13]) / point.w;
+    if (!Number.isFinite(x + y)) return [];
+    projected.push([x, y]);
+  }
+  return projected;
+}
+
+function projectSvgSegmentClipped(matrix: Matrix4, a: [number, number], b: [number, number]): Array<[number, number]> {
+  let [ax, ay] = a, [bx, by] = b;
+  let aw = matrix[3] * ax + matrix[7] * ay + matrix[15];
+  let bw = matrix[3] * bx + matrix[7] * by + matrix[15];
+  if (!Number.isFinite(aw + bw) || aw < SVG_CAMERA_NEAR_W && bw < SVG_CAMERA_NEAR_W) return [];
+  if (aw < SVG_CAMERA_NEAR_W || bw < SVG_CAMERA_NEAR_W) {
+    const t = (SVG_CAMERA_NEAR_W - aw) / (bw - aw);
+    const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+    if (aw < SVG_CAMERA_NEAR_W) { ax = x; ay = y; aw = SVG_CAMERA_NEAR_W; }
+    else { bx = x; by = y; bw = SVG_CAMERA_NEAR_W; }
+  }
+  const project = (x: number, y: number, w: number): [number, number] => [
+    (matrix[0] * x + matrix[4] * y + matrix[12]) / w,
+    (matrix[1] * x + matrix[5] * y + matrix[13]) / w,
+  ];
+  const projected = [project(ax, ay, aw), project(bx, by, bw)];
+  return projected.every(point => Number.isFinite(point[0] + point[1])) ? projected : [];
+}
+
+function projectSvgPolylineClipped(matrix: Matrix4, source: Array<[number, number]>): Array<Array<[number, number]>> {
+  const paths: Array<Array<[number, number]>> = [];
+  let path: Array<[number, number]> = [];
+  const finish = () => {
+    if (path.length >= 2) paths.push(path);
+    path = [];
+  };
+  for (let i = 1; i < source.length; i++) {
+    const a = source[i - 1], b = source[i];
+    const aw = matrix[3] * a[0] + matrix[7] * a[1] + matrix[15];
+    const bw = matrix[3] * b[0] + matrix[7] * b[1] + matrix[15];
+    const aInside = Number.isFinite(aw) && aw >= SVG_CAMERA_NEAR_W;
+    const bInside = Number.isFinite(bw) && bw >= SVG_CAMERA_NEAR_W;
+    if (aInside && bInside) {
+      const pa = projectSvgPoint(matrix, a[0], a[1], SVG_CAMERA_NEAR_W);
+      const pb = projectSvgPoint(matrix, b[0], b[1], SVG_CAMERA_NEAR_W);
+      if (!pa || !pb) { finish(); continue; }
+      if (!path.length) path.push(pa);
+      else if (Math.hypot(path[path.length - 1][0] - pa[0], path[path.length - 1][1] - pa[1]) > 1e-6) path.push(pa);
+      path.push(pb);
+    } else if (aInside !== bInside) {
+      const t = (SVG_CAMERA_NEAR_W - aw) / (bw - aw);
+      const intersection: [number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const projectedIntersection = projectSvgPoint(matrix, intersection[0], intersection[1], SVG_CAMERA_NEAR_W);
+      if (aInside) {
+        const pa = projectSvgPoint(matrix, a[0], a[1], SVG_CAMERA_NEAR_W);
+        if (pa && !path.length) path.push(pa);
+        if (projectedIntersection) path.push(projectedIntersection);
+        finish();
+      } else {
+        const pb = projectSvgPoint(matrix, b[0], b[1], SVG_CAMERA_NEAR_W);
+        if (projectedIntersection && pb) path = [projectedIntersection, pb];
+        else finish();
+      }
+    } else finish();
+  }
+  finish();
+  return paths;
+}
+
+function projectSvgPoint(matrix: Matrix4, x: number, y: number, minW = 1e-8): [number, number] | null {
+  const w = matrix[3] * x + matrix[7] * y + matrix[15];
+  if (!Number.isFinite(w) || w < minW) return null;
+  const px = (matrix[0] * x + matrix[4] * y + matrix[12]) / w;
+  const py = (matrix[1] * x + matrix[5] * y + matrix[13]) / w;
+  return Number.isFinite(px + py) ? [px, py] : null;
+}
+
+function svgStrokeContours(points: Array<[number, number]>, width: number, closed: boolean,
+  linecap: string, linejoin: string, miterLimit: number, projection: Matrix4): Array<Array<[number, number]>> {
+  if (points.length < 2 || width <= 0) return [];
+  const half = width / 2;
+  const contours: Array<Array<[number, number]>> = [];
+  const normalize = (contour: Array<[number, number]>) => {
+    let area = 0;
+    for (let i = 0; i < contour.length; i++) {
+      const a = contour[i], b = contour[(i + 1) % contour.length];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    return area < 0 ? contour.reverse() : contour;
+  };
+  const addSourceContour = (contour: Array<[number, number]>) => {
+    const projected = projectSvgClosedPolygon(projection, normalize(contour));
+    if (projected.length >= 3) contours.push(normalize(projected));
+  };
+  const addCircle = (cx: number, cy: number) => {
+    const segments = svgCurveSegments(projection, cx, cy, half);
+    addSourceContour(Array.from({ length: segments }, (_, i) => {
+      const angle = i * Math.PI * 2 / segments;
+      return [cx + Math.cos(angle) * half, cy + Math.sin(angle) * half] as [number, number];
+    }));
+  };
+  const segmentCount = closed ? points.length : points.length - 1;
+  const directions: Array<{ x: number; y: number } | null> = [];
+  for (let i = 0; i < segmentCount; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+    if (length <= 1e-10) { directions.push(null); continue; }
+    const ux = dx / length, uy = dy / length;
+    directions.push({ x: ux, y: uy });
+    const startExtension = !closed && i === 0 && linecap === 'square' ? half : 0;
+    const endExtension = !closed && i === segmentCount - 1 && linecap === 'square' ? half : 0;
+    const sx = a[0] - ux * startExtension, sy = a[1] - uy * startExtension;
+    const ex = b[0] + ux * endExtension, ey = b[1] + uy * endExtension;
+    const nx = -uy * half, ny = ux * half;
+    addSourceContour([[sx + nx, sy + ny], [ex + nx, ey + ny], [ex - nx, ey - ny], [sx - nx, sy - ny]]);
+  }
+  if (!closed && linecap === 'round') {
+    addCircle(points[0][0], points[0][1]);
+    addCircle(points[points.length - 1][0], points[points.length - 1][1]);
+  }
+  const firstJoin = closed ? 0 : 1;
+  const lastJoin = closed ? points.length : points.length - 1;
+  for (let i = firstJoin; i < lastJoin; i++) {
+    const previous = directions[(i - 1 + segmentCount) % segmentCount];
+    const next = directions[i % segmentCount];
+    if (!previous || !next) continue;
+    const cross = previous.x * next.y - previous.y * next.x;
+    if (Math.abs(cross) <= 1e-9) continue;
+    const vertex = points[i % points.length];
+    if (linejoin === 'round') { addCircle(vertex[0], vertex[1]); continue; }
+    const side = cross > 0 ? -1 : 1;
+    const prevNormal: [number, number] = [-previous.y * half * side, previous.x * half * side];
+    const nextNormal: [number, number] = [-next.y * half * side, next.x * half * side];
+    const a: [number, number] = [vertex[0] + prevNormal[0], vertex[1] + prevNormal[1]];
+    const b: [number, number] = [vertex[0] + nextNormal[0], vertex[1] + nextNormal[1]];
+    if (linejoin === 'miter') {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const along = (dx * next.y - dy * next.x) / cross;
+      const miter: [number, number] = [a[0] + previous.x * along, a[1] + previous.y * along];
+      if (Math.hypot(miter[0] - vertex[0], miter[1] - vertex[1]) <= Math.max(1, miterLimit) * half) {
+        addSourceContour([a, miter, b]);
+        continue;
+      }
+    }
+    addSourceContour([[vertex[0], vertex[1]], a, b]);
+  }
+  return contours;
+}
+
+function splitSvgDashValues(raw: string): string[] {
+  const values: string[] = [];
+  let start = 0, depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '(') depth++;
+    else if (raw[i] === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (raw[i] === ',' || /\s/.test(raw[i]))) {
+      const value = raw.slice(start, i).trim();
+      if (value) values.push(value);
+      start = i + 1;
+    }
+  }
+  const last = raw.slice(start).trim();
+  if (last) values.push(last);
+  return values;
+}
+
+function svgDashLengthContext(el: Element) {
+  const style = el._computedStyle;
+  let viewportW = style?.viewportRef?.width ?? 1280;
+  let viewportH = style?.viewportRef?.height ?? 800;
+  let svg: Element | null = el;
+  while (svg && !(svg.namespace === 'svg' && svg.tagName === 'svg')) svg = svg.parentElement;
+  if (svg) {
+    const viewBox = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    if (viewBox?.length === 4 && viewBox[2] > 0 && viewBox[3] > 0) {
+      viewportW = viewBox[2];
+      viewportH = viewBox[3];
+    } else {
+      const width = Number.parseFloat(svg.getAttribute('width') ?? '');
+      const height = Number.parseFloat(svg.getAttribute('height') ?? '');
+      if (Number.isFinite(width) && width > 0) viewportW = width;
+      if (Number.isFinite(height) && height > 0) viewportH = height;
+    }
+  }
+  const normalizedDiagonal = Math.hypot(viewportW, viewportH) / Math.SQRT2;
+  return {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? 1280,
+    viewportH: style?.viewportRef?.height ?? 800,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+    // SVG dash percentages are based on the normalized diagonal of the
+    // current SVG viewport rather than the CSS layout viewport.
+    containerW: normalizedDiagonal,
+    containerH: normalizedDiagonal,
+  };
+}
+
+function resolveSvgDashValue(raw: string, el: Element): number | null {
+  const node = parseLengthValue(raw);
+  return node ? resolveLength(node, svgDashLengthContext(el), 'x') : null;
+}
+
+function svgDashPattern(raw: string | null, el: Element): number[] | null {
+  if (!raw || raw.trim().toLowerCase() === 'none') return null;
+  const resolved = splitSvgDashValues(raw).map(value => resolveSvgDashValue(value, el));
+  if (!resolved.length || resolved.some(value => value === null)) return null;
+  let pattern = resolved as number[];
+  if (pattern.some(value => !Number.isFinite(value) || value < 0)) return null;
+  if (!pattern.some(value => value > 0)) return null;
+  if (pattern.length % 2) pattern = pattern.concat(pattern);
+  return pattern;
+}
+
+function svgDashOffset(raw: string | null, el: Element): number {
+  if (!raw) return 0;
+  const value = resolveSvgDashValue(raw, el);
+  return value !== null && Number.isFinite(value) ? value : 0;
+}
+
+function splitSvgDashedPath(points: Array<[number, number]>, closed: boolean, pattern: number[], offset: number): Array<{ points: Array<[number, number]>; closed: boolean }> {
+  if (points.length < 2) return [];
+  const path = points.map(point => [point[0], point[1]] as [number, number]);
+  if (closed && (path[0][0] !== path[path.length - 1][0] || path[0][1] !== path[path.length - 1][1])) path.push(path[0]);
+  const cumulative = [0];
+  for (let i = 1; i < path.length; i++) cumulative.push(cumulative[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  const totalLength = cumulative[cumulative.length - 1];
+  const patternLength = pattern.reduce((sum, value) => sum + value, 0);
+  if (totalLength <= 1e-10 || patternLength <= 1e-10) return [];
+  const pointAt = (distance: number): [number, number] => {
+    if (distance <= 0) return path[0];
+    if (distance >= totalLength) return path[path.length - 1];
+    let segment = 1;
+    while (segment < cumulative.length - 1 && cumulative[segment] < distance) segment++;
+    const start = path[segment - 1], end = path[segment];
+    const length = cumulative[segment] - cumulative[segment - 1];
+    const ratio = length > 0 ? (distance - cumulative[segment - 1]) / length : 0;
+    return [start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio];
+  };
+  const intervals: Array<[number, number]> = [];
+  let phase = ((offset % patternLength) + patternLength) % patternLength;
+  let patternIndex = 0;
+  let guard = 0;
+  while (guard++ < pattern.length && phase >= pattern[patternIndex] && pattern[patternIndex] >= 0) {
+    if (pattern[patternIndex] > 0) phase -= pattern[patternIndex];
+    patternIndex = (patternIndex + 1) % pattern.length;
+    if (pattern[patternIndex] === 0 && pattern.every(value => value === 0)) break;
+  }
+  let remaining = Math.max(0, pattern[patternIndex] - phase);
+  let distance = 0;
+  guard = 0;
+  while (distance < totalLength - 1e-10 && guard++ < 100000) {
+    if (remaining <= 1e-10) {
+      patternIndex = (patternIndex + 1) % pattern.length;
+      remaining = pattern[patternIndex];
+      continue;
+    }
+    const length = Math.min(remaining, totalLength - distance);
+    if (patternIndex % 2 === 0 && length > 1e-10) intervals.push([distance, distance + length]);
+    distance += length;
+    remaining -= length;
+  }
+  const paths = intervals.map(([start, end]) => {
+    const result: Array<[number, number]> = [pointAt(start)];
+    for (let i = 1; i < cumulative.length - 1; i++) {
+      if (cumulative[i] > start + 1e-10 && cumulative[i] < end - 1e-10) result.push(path[i]);
+    }
+    result.push(pointAt(end));
+    return { points: result, closed: false };
+  });
+  if (closed && paths.length === 1 && intervals[0][0] <= 1e-10 && intervals[0][1] >= totalLength - 1e-10) {
+    paths[0].closed = true;
+  } else if (closed && paths.length > 1 && intervals[0][0] <= 1e-10 && intervals.at(-1)![1] >= totalLength - 1e-10) {
+    const merged = { points: [...paths.at(-1)!.points, ...paths[0].points.slice(1)], closed: false };
+    paths.splice(paths.length - 1, 1);
+    paths.splice(0, 1, merged);
+  }
+  return paths;
+}
+
+function projectedSvgStrokeContours(points: Array<[number, number]>, width: number, closed: boolean,
+  linecap: string, linejoin: string, miterLimit: number, dashArray: number[] | null, dashOffset: number, projection: Matrix4,
+  nonScalingStroke = false): Array<Array<[number, number]>> {
+  const pattern = dashArray;
+  const paths = pattern ? splitSvgDashedPath(points, closed, pattern, dashOffset) : [{ points, closed }];
+  return paths.flatMap(path => {
+    if (!nonScalingStroke) return svgStrokeContours(path.points, width, path.closed, linecap, linejoin, miterLimit, projection);
+    const projected = path.points.map(point => projectSvgPoint(projection, point[0], point[1]));
+    if (projected.every((point): point is [number, number] => point !== null)) {
+      return svgStrokeContours(projected, width, path.closed, linecap, linejoin, miterLimit, IDENTITY4);
+    }
+    const clippedCenterline = path.closed && (path.points[0][0] !== path.points.at(-1)?.[0] || path.points[0][1] !== path.points.at(-1)?.[1])
+      ? [...path.points, path.points[0]]
+      : path.points;
+    return projectSvgPolylineClipped(projection, clippedCenterline).flatMap(points =>
+      svgStrokeContours(points, width, false, linecap, linejoin, miterLimit, IDENTITY4));
+  });
+}
+
+function svgCurveSegments(matrix: Matrix4, cx: number, cy: number, radius: number): number {
+  const center = projectSvgPoint(matrix, cx, cy);
+  const alongX = projectSvgPoint(matrix, cx + 1, cy);
+  const alongY = projectSvgPoint(matrix, cx, cy + 1);
+  if (!center || !alongX || !alongY) return 128;
+  // Bound the projected curve error to about 0.2 CSS px. The Frobenius norm
+  // overestimates the largest local scale, keeping this adaptive mesh safe.
+  const scale = Math.hypot(Math.hypot(alongX[0] - center[0], alongX[1] - center[1]),
+    Math.hypot(alongY[0] - center[0], alongY[1] - center[1]));
+  const projectedRadius = radius * scale;
+  if (!Number.isFinite(projectedRadius) || projectedRadius <= 0.2) return 16;
+  const angle = Math.acos(Math.max(-1, Math.min(1, 1 - 0.2 / projectedRadius)));
+  return Math.max(16, Math.min(256, Math.ceil(Math.PI / Math.max(angle, 1e-4))));
+}
+
+function projectSvgPrimitive(el: Element, matrix: Matrix4, strokeWidth = 0, hasStroke = false, dashArray: number[] | null = null,
+  linecap = 'butt', linejoin = 'miter', miterLimit = 4, dashOffset = 0, nonScalingStroke = false): SvgProjectedGeometry | null {
+  const tag = el.tagName;
+  let points: Array<[number, number]>;
+  let close = false;
+  let strokeSourceContours: Array<Array<[number, number]>> = [];
+  if (tag === 'rect') {
+    const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+    const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
+    const rawRx = el.getAttribute('rx'), rawRy = el.getAttribute('ry');
+    const rx = Math.max(0, Math.min(width / 2, num(rawRx, num(rawRy))));
+    const ry = Math.max(0, Math.min(height / 2, num(rawRy, num(rawRx))));
+    if (rx <= 0 || ry <= 0) {
+      points = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+    } else {
+      const quarterSegments = Math.max(4, Math.ceil(svgCurveSegments(matrix, x + width / 2, y + height / 2, Math.max(rx, ry)) / 4));
+      points = [[x + rx, y], [x + width - rx, y]];
+      const corners: Array<{ cx: number; cy: number; start: number }> = [
+        { cx: x + width - rx, cy: y + ry, start: -Math.PI / 2 },
+        { cx: x + width - rx, cy: y + height - ry, start: 0 },
+        { cx: x + rx, cy: y + height - ry, start: Math.PI / 2 },
+        { cx: x + rx, cy: y + ry, start: Math.PI },
+      ];
+      for (let corner = 0; corner < corners.length; corner++) {
+        const { cx, cy, start } = corners[corner];
+        for (let i = 1; i <= quarterSegments; i++) {
+          const angle = start + Math.PI / 2 * i / quarterSegments;
+          points.push([cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry]);
+        }
+        if (corner === 0) points.push([x + width, y + height - ry]);
+        else if (corner === 1) points.push([x + rx, y + height]);
+        else if (corner === 2) points.push([x, y + ry]);
+      }
+    }
+    close = true;
+  } else if (tag === 'circle' || tag === 'ellipse') {
+    const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+    const rx = tag === 'circle' ? num(el.getAttribute('r')) : num(el.getAttribute('rx'));
+    const ry = tag === 'circle' ? rx : num(el.getAttribute('ry'));
+    if (rx < 0 || ry < 0) return null;
+    const segments = svgCurveSegments(matrix, cx, cy, Math.max(rx, ry));
+    points = Array.from({ length: segments }, (_, i) => {
+      const angle = i * Math.PI * 2 / segments;
+      return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
+    });
+    if (hasStroke && strokeWidth > 0 && !dashArray && !nonScalingStroke) {
+      const half = strokeWidth / 2;
+      const radii = [[rx + half, ry + half], [Math.max(0, rx - half), Math.max(0, ry - half)]];
+      strokeSourceContours = radii.filter(([sx, sy]) => sx > 0 && sy > 0).map(([sx, sy]) =>
+        Array.from({ length: segments }, (_, i) => {
+          const angle = i * Math.PI * 2 / segments;
+          return [cx + Math.cos(angle) * sx, cy + Math.sin(angle) * sy] as [number, number];
+        }));
+    }
+    close = true;
+  } else if (tag === 'line') {
+    points = [[num(el.getAttribute('x1')), num(el.getAttribute('y1'))],
+      [num(el.getAttribute('x2')), num(el.getAttribute('y2'))]];
+  } else if (tag === 'polyline' || tag === 'polygon') {
+    const values = (el.getAttribute('points') ?? '').trim().split(/[\s,]+/).map(Number);
+    if (values.length < 4 || values.length % 2 !== 0 || !values.every(Number.isFinite)) return null;
+    points = [];
+    for (let i = 0; i < values.length; i += 2) points.push([values[i], values[i + 1]]);
+    close = tag === 'polygon';
+  } else return null;
+  const hasProjectedStroke = hasStroke && strokeWidth > 0 &&
+    (tag === 'rect' || tag === 'line' || tag === 'polyline' || tag === 'polygon' ||
+      ((tag === 'circle' || tag === 'ellipse') && (dashArray !== null || nonScalingStroke)));
+  const solidStrokeContours = hasProjectedStroke
+    ? projectedSvgStrokeContours(points, strokeWidth, tag === 'rect' || tag === 'polygon' || tag === 'circle' || tag === 'ellipse',
+      linecap, linejoin, miterLimit, dashArray, dashOffset, matrix, nonScalingStroke)
+    : [];
+  if (tag === 'polyline') {
+    const subpaths = projectSvgPolylineClipped(matrix, points).map(path => ({ points: path, close: false }));
+    return { points: subpaths.flatMap(path => path.points), close: false, subpaths,
+      strokeContours: solidStrokeContours.length ? solidStrokeContours : undefined,
+      strokeFillRule: solidStrokeContours.length ? 'nonzero' : undefined };
+  }
+  const projected = close
+    ? projectSvgClosedPolygon(matrix, points)
+    : tag === 'line'
+      ? projectSvgSegmentClipped(matrix, points[0], points[1])
+      : projectSvgPoints(matrix, points);
+  const strokeContours = strokeSourceContours.map(contour => projectSvgClosedPolygon(matrix, contour))
+    .filter(contour => contour.length >= 3);
+  strokeContours.push(...solidStrokeContours);
+  return projected ? { points: projected, close, strokeContours: strokeContours.length ? strokeContours : undefined,
+    strokeFillRule: solidStrokeContours.length ? 'nonzero' : strokeContours.length ? 'evenodd' : undefined } : null;
+}
+
+function svgProjectedBounds(points: Array<[number, number]>): { x: number; y: number; w: number; h: number } {
+  const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** Apply CSS transforms to SVG graphics in SVG user coordinates. */
+function applySvgElementTransform(ctx: CanvasRenderingContext2D, el: Element): boolean {
+  const info = svgCssTransformInfo(el);
+  if (!info) return applyTransform(ctx, el.getAttribute('transform'));
+  const matrix = svgCssTransformAroundMatrix(info);
+  if (matrix.every((value, index) => Math.abs(value - IDENTITY4[index]) <= 1e-10)) return false;
+  const x = matrix[12], y = matrix[13];
+  ctx.transform(matrix[0], matrix[1], matrix[4], matrix[5], x, y);
+  return true;
+}
+
+interface PathBuilder { x: number; y: number; startX: number; startY: number; lastCp: { x: number; y: number } | null; lastCpType: 'cubic' | 'quadratic' | null }
+
+interface SvgPathStrokeOptions {
+  width: number;
+  linecap: string;
+  linejoin: string;
+  miterLimit: number;
+  dashArray: number[] | null;
+  dashOffset: number;
+  nonScalingStroke: boolean;
+}
+
+function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions):
+  { x: number; y: number; w: number; h: number; strokeContours?: Array<Array<[number, number]>> } | null {
   const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
   let i = 0;
-  const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null };
+  const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null, lastCpType: null };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const track = (x: number, y: number) => {
+  let projectionFailed = false;
+  const projectedSourcePaths: Array<{ points: Array<[number, number]>; close: boolean }> = [];
+  const projected = (x: number, y: number): [number, number] | null => projection ? projectSvgPoint(projection, x, y) : [x, y];
+  const trackProjected = (x: number, y: number) => {
     minX = Math.min(minX, x); minY = Math.min(minY, y);
     maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  };
+  const track = (x: number, y: number) => {
+    const point = projected(x, y);
+    if (point) trackProjected(point[0], point[1]);
+    else if (!projection) projectionFailed = true;
+  };
+  const moveTo = (x: number, y: number) => {
+    if (projection) {
+      projectedSourcePaths.push({ points: [[x, y]], close: false });
+      return;
+    }
+    const point = projected(x, y);
+    if (!point) { projectionFailed = true; return; }
+    ctx.moveTo(point[0], point[1]); trackProjected(point[0], point[1]);
+  };
+  const lineTo = (x: number, y: number) => {
+    if (projection) {
+      projectedSourcePaths.at(-1)?.points.push([x, y]);
+      return;
+    }
+    const point = projected(x, y);
+    if (!point) { projectionFailed = true; return; }
+    ctx.lineTo(point[0], point[1]); trackProjected(point[0], point[1]);
+  };
+  const cubicTo = (x1: number, y1: number, x2: number, y2: number, x: number, y: number) => {
+    if (!projection) {
+      ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+      track(x1, y1); track(x2, y2); track(x, y);
+      return;
+    }
+    const controlRadius = Math.max(Math.hypot(x1 - p.x, y1 - p.y), Math.hypot(x2 - p.x, y2 - p.y), Math.hypot(x - p.x, y - p.y));
+    const segments = svgCurveSegments(projection, (p.x + x) / 2, (p.y + y) / 2, controlRadius);
+    const x0 = p.x, y0 = p.y;
+    for (let i = 1; i <= segments; i++) {
+      const t = i / segments, u = 1 - t;
+      lineTo(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x,
+        u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y);
+    }
+  };
+  const quadraticTo = (cx: number, cy: number, x: number, y: number) => {
+    if (!projection) {
+      ctx.quadraticCurveTo(cx, cy, x, y);
+      track(cx, cy); track(x, y);
+      return;
+    }
+    const controlRadius = Math.max(Math.hypot(cx - p.x, cy - p.y), Math.hypot(x - p.x, y - p.y));
+    const segments = svgCurveSegments(projection, (p.x + x) / 2, (p.y + y) / 2, controlRadius);
+    const x0 = p.x, y0 = p.y;
+    for (let i = 1; i <= segments; i++) {
+      const t = i / segments, u = 1 - t;
+      lineTo(u * u * x0 + 2 * u * t * cx + t * t * x, u * u * y0 + 2 * u * t * cy + t * t * y);
+    }
   };
   const next = () => tokens[i++];
   const nextNum = () => parseFloat(next() ?? '0') || 0;
@@ -384,106 +2307,147 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
       case 'M': {
         p.x = nextNum(); p.y = nextNum();
         p.startX = p.x; p.startY = p.y;
-        ctx.moveTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        moveTo(p.x, p.y);
         curCmd = 'L';
         break;
       }
       case 'm': {
         p.x += nextNum(); p.y += nextNum();
         p.startX = p.x; p.startY = p.y;
-        ctx.moveTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        moveTo(p.x, p.y);
         curCmd = 'l';
         break;
       }
       case 'L': {
         p.x = nextNum(); p.y = nextNum();
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        lineTo(p.x, p.y);
         break;
       }
       case 'l': {
         p.x += nextNum(); p.y += nextNum();
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        lineTo(p.x, p.y);
         break;
       }
       case 'H': {
         p.x = nextNum();
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        lineTo(p.x, p.y);
         break;
       }
       case 'h': {
         p.x += nextNum();
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        lineTo(p.x, p.y);
         break;
       }
       case 'V': {
         p.y = nextNum();
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        lineTo(p.x, p.y);
         break;
       }
       case 'v': {
         p.y += nextNum();
-        ctx.lineTo(p.x, p.y); track(p.x, p.y);
+        p.lastCp = null; p.lastCpType = null;
+        lineTo(p.x, p.y);
         break;
       }
       case 'C': {
         const x1 = nextNum(), y1 = nextNum(), x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum();
-        ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+        cubicTo(x1, y1, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 };
-        p.x = x; p.y = y; track(x1, y1); track(x2, y2); track(x, y);
+        p.lastCpType = 'cubic';
+        p.x = x; p.y = y;
         break;
       }
       case 'c': {
         const x1 = p.x + nextNum(), y1 = p.y + nextNum(), x2 = p.x + nextNum(), y2 = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
-        ctx.bezierCurveTo(x1, y1, x2, y2, x, y);
+        cubicTo(x1, y1, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 };
-        p.x = x; p.y = y; track(x1, y1); track(x2, y2); track(x, y);
+        p.lastCpType = 'cubic';
+        p.x = x; p.y = y;
         break;
       }
       case 'S': {
         const x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum();
-        const c1x = p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
-        const c1y = p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
-        ctx.bezierCurveTo(c1x, c1y, x2, y2, x, y);
+        const c1x = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
+        const c1y = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
+        cubicTo(c1x, c1y, x2, y2, x, y);
         p.lastCp = { x: x2, y: y2 };
-        p.x = x; p.y = y; track(x, y);
+        p.lastCpType = 'cubic';
+        p.x = x; p.y = y;
+        break;
+      }
+      case 's': {
+        const x2 = p.x + nextNum(), y2 = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
+        const c1x = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
+        const c1y = p.lastCpType === 'cubic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
+        cubicTo(c1x, c1y, x2, y2, x, y);
+        p.lastCp = { x: x2, y: y2 }; p.lastCpType = 'cubic';
+        p.x = x; p.y = y;
         break;
       }
       case 'Q': {
         const cx = nextNum(), cy = nextNum(), x = nextNum(), y = nextNum();
-        ctx.quadraticCurveTo(cx, cy, x, y);
-        p.lastCp = { x: cx, y: cy };
-        p.x = x; p.y = y; track(cx, cy); track(x, y);
+        quadraticTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
+        p.x = x; p.y = y;
         break;
       }
       case 'q': {
         const cx = p.x + nextNum(), cy = p.y + nextNum(), x = p.x + nextNum(), y = p.y + nextNum();
-        ctx.quadraticCurveTo(cx, cy, x, y);
-        p.lastCp = { x: cx, y: cy };
-        p.x = x; p.y = y; track(x, y);
+        quadraticTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
+        p.x = x; p.y = y;
         break;
       }
       case 'T': {
         const x = nextNum(), y = nextNum();
-        const cx = p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
-        const cy = p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
-        ctx.quadraticCurveTo(cx, cy, x, y);
-        p.lastCp = { x: cx, y: cy };
-        p.x = x; p.y = y; track(x, y);
+        const cx = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
+        const cy = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
+        quadraticTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
+        p.x = x; p.y = y;
+        break;
+      }
+      case 't': {
+        const x = p.x + nextNum(), y = p.y + nextNum();
+        const cx = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.x - p.lastCp.x : p.x;
+        const cy = p.lastCpType === 'quadratic' && p.lastCp ? 2 * p.y - p.lastCp.y : p.y;
+        quadraticTo(cx, cy, x, y);
+        p.lastCp = { x: cx, y: cy }; p.lastCpType = 'quadratic';
+        p.x = x; p.y = y;
         break;
       }
       case 'A': case 'a': {
         const rx = nextNum(), ry = nextNum(), rot = nextNum(), laf = nextNum(), sf = nextNum();
         const ex = curCmd === 'a' ? p.x + nextNum() : nextNum();
         const ey = curCmd === 'a' ? p.y + nextNum() : nextNum();
-        drawArc(ctx, p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey);
-        p.x = ex; p.y = ey; track(ex, ey);
+        if (projection) {
+          const points = svgArcPoints(p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey, projection);
+          if (points) for (const [x, y] of points) lineTo(x, y);
+          else projectionFailed = true;
+        } else {
+          drawArc(ctx, p.x, p.y, rx, ry, rot, laf === 1, sf === 1, ex, ey);
+          track(ex, ey);
+        }
+        p.lastCp = null; p.lastCpType = null;
+        p.x = ex; p.y = ey;
         curCmd = curCmd === 'a' ? 'a' : 'A';
         if (curCmd === 'A') curCmd = 'A';
         break;
       }
       case 'Z': case 'z': {
-        ctx.closePath();
+        if (projection) {
+          const lastPath = projectedSourcePaths.at(-1);
+          if (lastPath) lastPath.close = true;
+        } else ctx.closePath();
         p.x = p.startX; p.y = p.startY;
+        p.lastCp = null; p.lastCpType = null;
         curCmd = '';
         break;
       }
@@ -496,6 +2460,31 @@ function pathD(ctx: CanvasRenderingContext2D, d: string): { x: number; y: number
     if (curCmd === 'Z' || curCmd === 'z') curCmd = '';
     void curCmd;
   }
+  if (projectionFailed) return null;
+  if (projection) {
+    for (const sourcePath of projectedSourcePaths) {
+      const paths = sourcePath.close
+        ? [projectSvgClosedPolygon(projection, sourcePath.points)]
+        : projectSvgPolylineClipped(projection, sourcePath.points);
+      for (const points of paths) {
+        if (points.length < (sourcePath.close ? 3 : 2)) continue;
+        ctx.moveTo(points[0][0], points[0][1]);
+        for (let index = 1; index < points.length; index++) ctx.lineTo(points[index][0], points[index][1]);
+        if (sourcePath.close) ctx.closePath();
+        for (const [x, y] of points) trackProjected(x, y);
+      }
+    }
+    if (minX === Infinity) return null;
+    const strokeContours = strokeOptions && strokeOptions.width > 0
+      ? projectedSourcePaths.flatMap(path => projectedSvgStrokeContours(path.points, strokeOptions.width, path.close,
+        strokeOptions.linecap, strokeOptions.linejoin, strokeOptions.miterLimit, strokeOptions.dashArray, strokeOptions.dashOffset,
+        projection, strokeOptions.nonScalingStroke))
+      : [];
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY,
+      strokeContours: strokeContours.length ? strokeContours : undefined };
+  }
+  const precise = svgPathBounds(d);
+  if (precise) return { x: precise.x, y: precise.y, w: precise.width, h: precise.height };
   if (minX === Infinity) return null;
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
@@ -542,11 +2531,62 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   ctx.restore();
 }
 
-function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>) {
-  for (const child of el.childNodes) {
-    if (child.nodeType !== ELEMENT_NODE) continue;
-    renderShape(child as Element, ctx, gradients, opacity, svgRoot, useStack);
+function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: number,
+  largeArc: boolean, sweep: boolean, x2: number, y2: number, projection: Matrix4): Array<[number, number]> | null {
+  if (rx === 0 || ry === 0 || x1 === x2 && y1 === y2) return [[x2, y2]];
+  const phi = angleDeg * Math.PI / 180;
+  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const x1p = cosPhi * dx + sinPhi * dy, y1p = -sinPhi * dx + cosPhi * dy;
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const lambda = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry);
+  if (lambda > 1) { const scale = Math.sqrt(lambda); rx *= scale; ry *= scale; }
+  const sign = largeArc !== sweep ? 1 : -1;
+  const numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+  const denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  const coefficient = Math.sqrt(Math.max(0, sign * numerator / denominator));
+  const cxp = coefficient * rx * y1p / ry, cyp = -coefficient * ry * x1p / rx;
+  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
+  const theta1 = Math.atan2((y1p - cyp) / ry, (x1p - cxp) / rx);
+  const theta2 = Math.atan2((-y1p - cyp) / ry, (-x1p - cxp) / rx);
+  let delta = theta2 - theta1;
+  if (!sweep && delta > 0) delta -= Math.PI * 2;
+  else if (sweep && delta < 0) delta += Math.PI * 2;
+  const segments = svgCurveSegments(projection, cx, cy, Math.max(rx, ry));
+  const points: Array<[number, number]> = [];
+  for (let i = 1; i <= segments; i++) {
+    const theta = theta1 + delta * i / segments;
+    points.push([cx + cosPhi * rx * Math.cos(theta) - sinPhi * ry * Math.sin(theta),
+      cy + sinPhi * rx * Math.cos(theta) + cosPhi * ry * Math.sin(theta)]);
   }
+  return points;
+}
+
+function renderChildren(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, opacity: number,
+  svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null,
+  groupingOpacity = opacity,
+) {
+  const children = el.childNodes.filter(child => child.nodeType === ELEMENT_NODE) as Element[];
+  const preserve3D = hasPreserved3DContext({ style: el._computedStyle, opacity: groupingOpacity });
+  const perspective = svgPerspectiveMatrix(el);
+  let childProjection = perspective ?? (preserve3D ? IDENTITY4 : null);
+  if (inheritedProjection) childProjection = matrix4Multiply(inheritedProjection, childProjection ?? IDENTITY4);
+  // SVG graphics children share the parent's 3D rendering context. CSS paints
+  // farther planes first, then nearer planes; DOM order breaks equal-depth ties.
+  if (preserve3D) {
+    const items: SvgDepthItem[] = [];
+    const nextOrder = { value: 0 };
+    for (const child of children) collectSvgDepthItems(child, childProjection ?? IDENTITY4, items, nextOrder);
+    items.sort((a, b) => {
+      const difference = svgDepth(a.element, a.projection) - svgDepth(b.element, b.projection);
+      return Math.abs(difference) > 1e-8 ? difference : a.order - b.order;
+    });
+    for (const item of items) renderShape(item.element, ctx, gradients, opacity, svgRoot, useStack, item.projection);
+    return;
+  }
+  for (const child of children) renderShape(child, ctx, gradients, opacity, svgRoot, useStack, childProjection);
 }
 
 function findSvgId(root: Element, id: string): Element | null {
@@ -561,7 +2601,7 @@ function findSvgId(root: Element, id: string): Element | null {
 function copyUseInheritance(source: Element, use: Element, clone: Element) {
   // SVG presentation properties inherited by a referenced subtree. Explicit
   // values on the referenced element win; values on <use> fill the gaps.
-  const attrs = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'visibility'];
+  const attrs = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'paint-order', 'marker-start', 'marker-mid', 'marker-end', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'visibility'];
   for (const attr of attrs) {
     if (source.hasAttribute(attr)) continue;
     const useValue = getInheritedAttr(use, attr) ?? getInheritedStyleAttr(use, attr);
@@ -572,31 +2612,329 @@ function copyUseInheritance(source: Element, use: Element, clone: Element) {
 }
 
 function getInheritedFill(el: Element): string | null {
-  let node: Element | null = el;
-  while (node) {
-    const f = node.getAttribute('fill');
-    if (f !== null) return f;
-    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
-  }
-  return null;
+  const fill = getInheritedAttr(el, 'fill');
+  if (fill?.trim().toLowerCase() === 'context-fill') return svgMarkerContextPaint?.fill ?? 'none';
+  if (fill?.trim().toLowerCase() === 'context-stroke') return svgMarkerContextPaint?.stroke ?? 'none';
+  return fill?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : fill;
 }
 function getInheritedStroke(el: Element): string | null {
-  let node: Element | null = el;
-  while (node) {
-    const s = node.getAttribute('stroke');
-    if (s !== null) return s;
-    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
-  }
-  return null;
+  const stroke = getInheritedAttr(el, 'stroke');
+  if (stroke?.trim().toLowerCase() === 'context-fill') return svgMarkerContextPaint?.fill ?? 'none';
+  if (stroke?.trim().toLowerCase() === 'context-stroke') return svgMarkerContextPaint?.stroke ?? 'none';
+  return stroke?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : stroke;
 }
 function getInheritedStrokeWidth(el: Element): number {
-  let node: Element | null = el;
-  while (node) {
-    const s = node.getAttribute('stroke-width');
-    if (s !== null) return parseFloat(s) || 1;
-    node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
+  const width = resolveSvgDashValue(getInheritedAttr(el, 'stroke-width') ?? '1', el);
+  return width !== null && Number.isFinite(width) && width >= 0 ? width : 1;
+}
+
+function svgPaintOrder(el: Element): Array<'fill' | 'stroke' | 'markers'> {
+  const normal: Array<'fill' | 'stroke' | 'markers'> = ['fill', 'stroke', 'markers'];
+  const raw = (getInheritedAttr(el, 'paint-order') ?? getInheritedStyleAttr(el, 'paint-order') ?? 'normal').trim().toLowerCase();
+  if (raw === 'normal') return normal;
+  const parts = splitWhitespaceTopLevel(raw);
+  if (!parts.length || parts.some(part => !normal.includes(part as typeof normal[number])) || new Set(parts).size !== parts.length) {
+    return normal;
   }
-  return 1;
+  return [...parts, ...normal.filter(part => !parts.includes(part))] as Array<'fill' | 'stroke' | 'markers'>;
+}
+
+interface SvgMarkerVertex { x: number; y: number; incoming: number | null; outgoing: number | null }
+interface SvgMarkerSubpath { vertices: SvgMarkerVertex[]; closed: boolean }
+
+function svgVectorAngle(dx: number, dy: number): number | null {
+  return Math.hypot(dx, dy) > 1e-9 ? Math.atan2(dy, dx) : null;
+}
+
+function svgArcEndpointTangents(x1: number, y1: number, rx: number, ry: number, rotation: number,
+  largeArc: boolean, sweep: boolean, x2: number, y2: number): [[number, number], [number, number]] {
+  if (rx === 0 || ry === 0 || x1 === x2 && y1 === y2) {
+    const chord: [number, number] = [x2 - x1, y2 - y1];
+    return [chord, chord];
+  }
+  const phi = rotation * Math.PI / 180, cos = Math.cos(phi), sin = Math.sin(phi);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const xp = cos * dx + sin * dy, yp = -sin * dx + cos * dy;
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const lambda = xp * xp / (rx * rx) + yp * yp / (ry * ry);
+  if (lambda > 1) { const scale = Math.sqrt(lambda); rx *= scale; ry *= scale; }
+  const sign = largeArc !== sweep ? 1 : -1;
+  const numerator = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp;
+  const denominator = rx * rx * yp * yp + ry * ry * xp * xp;
+  const coefficient = denominator > 0 ? Math.sqrt(Math.max(0, sign * numerator / denominator)) : 0;
+  const cxp = coefficient * rx * yp / ry, cyp = -coefficient * ry * xp / rx;
+  const cx = cos * cxp - sin * cyp + (x1 + x2) / 2, cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
+  const theta1 = Math.atan2((yp - cyp) / ry, (xp - cxp) / rx);
+  const theta2 = Math.atan2((-yp - cyp) / ry, (-xp - cxp) / rx);
+  let delta = theta2 - theta1;
+  if (!sweep && delta > 0) delta -= Math.PI * 2;
+  else if (sweep && delta < 0) delta += Math.PI * 2;
+  const tangent = (theta: number): [number, number] => {
+    const direction = delta < 0 ? -1 : 1;
+    return [direction * (-cos * rx * Math.sin(theta) - sin * ry * Math.cos(theta)),
+      direction * (-sin * rx * Math.sin(theta) + cos * ry * Math.cos(theta))];
+  };
+  return [tangent(theta1), tangent(theta1 + delta)];
+}
+
+function svgBisectAngle(incoming: number | null, outgoing: number | null): number {
+  if (incoming === null) return outgoing ?? 0;
+  if (outgoing === null) return incoming;
+  const x = Math.cos(incoming) + Math.cos(outgoing), y = Math.sin(incoming) + Math.sin(outgoing);
+  return Math.hypot(x, y) > 1e-7 ? Math.atan2(y, x) : outgoing;
+}
+
+/** Collects the authored SVG path vertices and endpoint tangents for markers. */
+function svgPathMarkerSubpaths(data: string): SvgMarkerSubpath[] {
+  const tokens = data.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi) ?? [];
+  const paths: SvgMarkerSubpath[] = [];
+  let index = 0, command = '', x = 0, y = 0, startX = 0, startY = 0;
+  let cubicControl: [number, number] | null = null, quadraticControl: [number, number] | null = null;
+  let previousKind = '';
+  let current: SvgMarkerSubpath | null = null;
+  const isCommand = (value: string | undefined) => !!value && /^[a-z]$/i.test(value);
+  const take = () => Number.parseFloat(tokens[index++] ?? '0') || 0;
+  const addMove = (nx: number, ny: number) => {
+    x = nx; y = ny; startX = x; startY = y;
+    current = { vertices: [{ x, y, incoming: null, outgoing: null }], closed: false };
+    paths.push(current);
+    cubicControl = quadraticControl = null; previousKind = 'M';
+  };
+  const addSegment = (nx: number, ny: number, startTangent: [number, number], endTangent: [number, number]) => {
+    if (!current) addMove(x, y);
+    const vertices = current!.vertices;
+    const start = vertices[vertices.length - 1];
+    start.outgoing = svgVectorAngle(...startTangent) ?? start.outgoing;
+    vertices.push({ x: nx, y: ny, incoming: svgVectorAngle(...endTangent), outgoing: null });
+    x = nx; y = ny;
+  };
+  while (index < tokens.length) {
+    if (isCommand(tokens[index])) command = tokens[index++];
+    if (!command) { index++; continue; }
+    const relative = command === command.toLowerCase(), upper = command.toUpperCase();
+    if (upper === 'Z') {
+      const activePath = current as SvgMarkerSubpath | null;
+      if (activePath?.vertices.length) {
+        const first = activePath.vertices[0], last = activePath.vertices[activePath.vertices.length - 1];
+        if (activePath.vertices.length > 1 && first.x === last.x && first.y === last.y) {
+          first.incoming = last.incoming;
+          activePath.vertices.pop();
+        } else {
+          const closing = svgVectorAngle(first.x - last.x, first.y - last.y);
+          if (closing !== null) {
+            last.outgoing = closing;
+            first.incoming = closing;
+          }
+        }
+        activePath.closed = true;
+        x = startX; y = startY;
+      }
+      cubicControl = quadraticControl = null; previousKind = 'Z'; command = '';
+      continue;
+    }
+    if (upper === 'M') {
+      if (index >= tokens.length || isCommand(tokens[index])) { command = ''; continue; }
+      const nx = take() + (relative ? x : 0), ny = take() + (relative ? y : 0);
+      addMove(nx, ny);
+      command = relative ? 'l' : 'L';
+      continue;
+    }
+    if (index >= tokens.length || isCommand(tokens[index])) { command = ''; continue; }
+    const sx = x, sy = y;
+    let ex = x, ey = y, stx = 0, sty = 0, etx = 0, ety = 0;
+    switch (upper) {
+      case 'L': {
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        stx = etx = ex - sx; sty = ety = ey - sy; break;
+      }
+      case 'H': {
+        ex = take() + (relative ? x : 0); ey = y;
+        stx = etx = ex - sx; break;
+      }
+      case 'V': {
+        ex = x; ey = take() + (relative ? y : 0);
+        sty = ety = ey - sy; break;
+      }
+      case 'C': {
+        const c1x = take() + (relative ? x : 0), c1y = take() + (relative ? y : 0);
+        const c2x = take() + (relative ? x : 0), c2y = take() + (relative ? y : 0);
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        [stx, sty] = [c1x - sx, c1y - sy]; [etx, ety] = [ex - c2x, ey - c2y];
+        if (Math.hypot(stx, sty) < 1e-9) [stx, sty] = [c2x - sx, c2y - sy];
+        if (Math.hypot(etx, ety) < 1e-9) [etx, ety] = [ex - c1x, ey - c1y];
+        cubicControl = [c2x, c2y]; break;
+      }
+      case 'S': {
+        const c1x = (previousKind === 'C' || previousKind === 'S') && cubicControl ? 2 * x - cubicControl[0] : x;
+        const c1y = (previousKind === 'C' || previousKind === 'S') && cubicControl ? 2 * y - cubicControl[1] : y;
+        const c2x = take() + (relative ? x : 0), c2y = take() + (relative ? y : 0);
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        [stx, sty] = [c1x - sx, c1y - sy]; [etx, ety] = [ex - c2x, ey - c2y];
+        if (Math.hypot(stx, sty) < 1e-9) [stx, sty] = [c2x - sx, c2y - sy];
+        if (Math.hypot(etx, ety) < 1e-9) [etx, ety] = [ex - c1x, ey - c1y];
+        cubicControl = [c2x, c2y]; break;
+      }
+      case 'Q': case 'T': {
+        const cx = upper === 'Q' ? take() + (relative ? x : 0)
+          : (previousKind === 'Q' || previousKind === 'T') && quadraticControl ? 2 * x - quadraticControl[0] : x;
+        const cy = upper === 'Q' ? take() + (relative ? y : 0)
+          : (previousKind === 'Q' || previousKind === 'T') && quadraticControl ? 2 * y - quadraticControl[1] : y;
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        [stx, sty] = [cx - sx, cy - sy]; [etx, ety] = [ex - cx, ey - cy];
+        quadraticControl = [cx, cy]; break;
+      }
+      case 'A': {
+        const rx = take(), ry = take(), rotation = take(), largeArc = take() === 1, sweep = take() === 1;
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        const [startTangent, endTangent] = svgArcEndpointTangents(sx, sy, rx, ry, rotation, largeArc, sweep, ex, ey);
+        [stx, sty] = startTangent; [etx, ety] = endTangent; break;
+      }
+      default:
+        command = ''; continue;
+    }
+    addSegment(ex, ey, [stx, sty], [etx, ety]);
+    if (upper !== 'C' && upper !== 'S') cubicControl = null;
+    if (upper !== 'Q' && upper !== 'T') quadraticControl = null;
+    previousKind = upper;
+  }
+  return paths.filter(path => path.vertices.length > 1);
+}
+
+function svgShapeMarkerSubpaths(el: Element): SvgMarkerSubpath[] {
+  const pointPath = (points: Array<[number, number]>, closed: boolean): SvgMarkerSubpath[] => {
+    if (points.length < 2) return [];
+    const vertices: SvgMarkerVertex[] = points.map(([x, y]) => ({ x, y, incoming: null, outgoing: null }));
+    for (let index = 0; index + 1 < vertices.length; index++) {
+      const start = vertices[index], end = vertices[index + 1];
+      const angle = svgVectorAngle(end.x - start.x, end.y - start.y);
+      start.outgoing = angle; end.incoming = angle;
+    }
+    if (closed) {
+      const first = vertices[0], last = vertices[vertices.length - 1];
+      const angle = svgVectorAngle(first.x - last.x, first.y - last.y);
+      if (angle !== null) { last.outgoing = angle; first.incoming = angle; }
+    }
+    return [{ vertices, closed }];
+  };
+  if (el.tagName === 'path') return svgPathMarkerSubpaths(el.getAttribute('d') ?? '');
+  if (el.tagName === 'line') return pointPath([
+    [num(el.getAttribute('x1')), num(el.getAttribute('y1'))],
+    [num(el.getAttribute('x2')), num(el.getAttribute('y2'))],
+  ], false);
+  if (el.tagName === 'polyline' || el.tagName === 'polygon') {
+    const numbers = (el.getAttribute('points') ?? '').match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
+    const points: Array<[number, number]> = [];
+    for (let index = 0; index + 1 < numbers.length; index += 2) points.push([numbers[index], numbers[index + 1]]);
+    return pointPath(points, el.tagName === 'polygon');
+  }
+  return [];
+}
+
+function svgMarkerReference(el: Element, property: string): Element | null {
+  const value = getInheritedAttr(el, property) ?? getInheritedStyleAttr(el, property) ?? 'none';
+  if (value.trim().toLowerCase() === 'none') return null;
+  return resolveSvgCssReference(el, value, 'marker', undefined, undefined, [property]);
+}
+
+function svgMarkerAngle(raw: string, fallback: number, start: boolean): number {
+  const value = raw.trim().toLowerCase();
+  if (value === 'auto' || value === 'auto-start-reverse') return fallback + (start && value === 'auto-start-reverse' ? Math.PI : 0);
+  const match = value.match(/^([-+]?(?:\d*\.\d+|\d+\.?\d*))(deg|rad|grad|turn)?$/);
+  if (!match) return 0;
+  const number = Number(match[1]);
+  switch (match[2]) {
+    case 'rad': return number;
+    case 'grad': return number * Math.PI / 200;
+    case 'turn': return number * Math.PI * 2;
+    default: return number * Math.PI / 180;
+  }
+}
+
+function svgMarkerLength(raw: string | null, basis: number, fallback: number): number {
+  if (!raw) return fallback;
+  const value = raw.trim();
+  if (value.endsWith('%')) return Number.parseFloat(value) * basis / 100 || 0;
+  return Number.parseFloat(value) || 0;
+}
+
+function renderSvgMarkerAt(
+  marker: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, svgRoot: Element,
+  useStack: Set<string>, point: SvgMarkerVertex, angle: number, strokeWidth: number, sourceFill: string, sourceStroke: string,
+): void {
+  if (svgMarkerStack.has(marker)) return;
+  const markerWidth = svgMarkerLength(marker.getAttribute('markerWidth'), 3, 3);
+  const markerHeight = svgMarkerLength(marker.getAttribute('markerHeight'), 3, 3);
+  const units = (marker.getAttribute('markerUnits') ?? 'strokeWidth').trim();
+  const unitScale = units === 'userSpaceOnUse' ? 1 : strokeWidth;
+  if (!(markerWidth > 0 && markerHeight > 0 && unitScale > 0)) return;
+  const viewBox = marker.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number) ?? [];
+  const map = viewBox.length === 4 && viewBox[2] > 0 && viewBox[3] > 0
+    ? svgViewBoxMapping(marker, markerWidth, markerHeight) : null;
+  const refX = svgMarkerLength(marker.getAttribute('refX'), map?.viewBox[2] ?? markerWidth, 0);
+  const refY = svgMarkerLength(marker.getAttribute('refY'), map?.viewBox[3] ?? markerHeight, 0);
+  svgMarkerStack.add(marker);
+  const previousPaint = svgMarkerContextPaint;
+  svgMarkerContextPaint = { fill: sourceFill, stroke: sourceStroke };
+  try {
+    ctx.save();
+    ctx.translate(point.x, point.y);
+    ctx.rotate(angle);
+    ctx.scale(unitScale, unitScale);
+    let clipX = 0, clipY = 0, clipWidth = markerWidth, clipHeight = markerHeight;
+    if (map) {
+      const [vx, vy] = map.viewBox;
+      clipX = vx + (0 - map.offsetX) / map.scaleX;
+      clipY = vy + (0 - map.offsetY) / map.scaleY;
+      clipWidth = markerWidth / map.scaleX;
+      clipHeight = markerHeight / map.scaleY;
+      ctx.translate(map.offsetX, map.offsetY);
+      ctx.scale(map.scaleX, map.scaleY);
+      ctx.translate(-vx, -vy);
+    }
+    ctx.translate(-refX, -refY);
+    const overflow = getOwnSvgProperty(marker, 'overflow') ?? marker.getAttribute('overflow');
+    if (overflow?.trim().toLowerCase() !== 'visible') {
+      ctx.beginPath();
+      ctx.rect(clipX, clipY, clipWidth, clipHeight);
+      ctx.clip();
+    }
+    renderShape(marker, ctx, gradients, 1, svgRoot, useStack);
+    ctx.restore();
+  } finally {
+    svgMarkerContextPaint = previousPaint;
+    svgMarkerStack.delete(marker);
+  }
+}
+
+function renderSvgMarkers(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>,
+  svgRoot: Element, useStack: Set<string>, strokeWidth: number): void {
+  const startMarker = svgMarkerReference(el, 'marker-start');
+  const midMarker = svgMarkerReference(el, 'marker-mid');
+  const endMarker = svgMarkerReference(el, 'marker-end');
+  if (!startMarker && !midMarker && !endMarker) return;
+  const subpaths = svgShapeMarkerSubpaths(el);
+  if (!subpaths.length) return;
+  const sourceFill = getInheritedFill(el) ?? 'none';
+  const sourceStroke = getInheritedStroke(el) ?? 'none';
+  for (const subpath of subpaths) {
+    const vertices = subpath.vertices;
+    const start = vertices[0], end = vertices[vertices.length - 1];
+    if (startMarker) renderSvgMarkerAt(startMarker, ctx, gradients, svgRoot, useStack, start,
+      svgMarkerAngle(startMarker.getAttribute('orient') ?? '0', start.outgoing ?? 0, true), strokeWidth, sourceFill, sourceStroke);
+    const midLimit = subpath.closed ? vertices.length : vertices.length - 1;
+    for (let index = 1; index < midLimit; index++) {
+      if (midMarker) renderSvgMarkerAt(midMarker, ctx, gradients, svgRoot, useStack, vertices[index],
+        svgMarkerAngle(midMarker.getAttribute('orient') ?? '0', svgBisectAngle(vertices[index].incoming, vertices[index].outgoing), false),
+        strokeWidth, sourceFill, sourceStroke);
+    }
+    if (subpath.closed && endMarker) {
+      renderSvgMarkerAt(endMarker, ctx, gradients, svgRoot, useStack, start,
+        svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', start.incoming ?? 0, false), strokeWidth, sourceFill, sourceStroke);
+    } else if (endMarker) {
+      renderSvgMarkerAt(endMarker, ctx, gradients, svgRoot, useStack, end,
+        svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', end.incoming ?? 0, false), strokeWidth, sourceFill, sourceStroke);
+    }
+  }
 }
 
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
@@ -615,11 +2953,13 @@ function getInheritedStyleAttr(el: Element, prop: string): string | null {
 function getInheritedAttr(el: Element, attr: string): string | null {
   let node: Element | null = el;
   while (node) {
+    if (node._computedStyle?._declaredProperties?.has(attr)) return node._computedStyle.get(attr);
     const v = node.getAttribute(attr);
     if (v !== null) return v;
     node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
   }
-  return null;
+  const computed = el._computedStyle?.get(attr);
+  return computed && computed !== INITIAL_VALUES[attr] ? computed : null;
 }
 
 function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
@@ -629,48 +2969,350 @@ function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
   return match?.[1].replace(/\s*!important\s*$/i, '').trim() ?? null;
 }
 
+function getOwnSvgProperty(el: Element, prop: string): string | null {
+  const style = el._computedStyle;
+  if (style?._declaredProperties?.has(prop)) return style.get(prop);
+  return getOwnSvgStyleAttr(el, prop) ?? el.getAttribute(prop) ?? null;
+}
+
+function svgAlpha(raw: string | null | undefined): number {
+  if (raw === null || raw === undefined) return 1;
+  const value = raw.trim();
+  const number = Number.parseFloat(value);
+  if (!Number.isFinite(number)) return 1;
+  const alpha = value.endsWith('%') ? number / 100 : number;
+  return Math.max(0, Math.min(1, alpha));
+}
+
+function svgElementOpacity(el: Element): number {
+  return svgAlpha(getOwnSvgProperty(el, 'opacity'));
+}
+
+interface SvgTextGlyph {
+  value: string;
+  owner: Element;
+  positions: Array<{ element: Element; index: number }>;
+  textPath: Element | null;
+}
+
+interface SvgTextPathMetrics {
+  data: string;
+  authoredLength: string;
+  transformKey: string;
+  path: SVGPathElement;
+  length: number;
+  distanceScale: number;
+  pointAtLength(distance: number): { x: number; y: number };
+}
+
+const svgTextPathCache = new WeakMap<Element, SvgTextPathMetrics>();
+
+function svgTextPathReference(textPath: Element): Element | null {
+  const href = textPath.getAttribute('href') ?? textPath.getAttribute('xlink:href') ?? '';
+  if (!href) return null;
+  if (href.startsWith('#')) {
+    let id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* Keep partially escaped fragment IDs. */ }
+    let root: Element | null = textPath;
+    while (root && !(root.namespace === 'svg' && root.tagName === 'svg')) root = root.parentElement;
+    const local = root ? findSvgId(root, id) : null;
+    if (local?.tagName === 'path') return local;
+  }
+  return resolveSvgCssReference(textPath, href, 'path', undefined, undefined, ['href']);
+}
+
+function svgTextPathRelativeMatrix(pathElement: Element, textElement: Element): Matrix4 {
+  const textAncestors = new Set<Element>();
+  for (let node: Element | null = textElement; node; node = node.parentElement) textAncestors.add(node);
+  let common: Element | null = pathElement;
+  while (common && !textAncestors.has(common)) common = common.parentElement;
+  if (!common) return [...IDENTITY4] as Matrix4;
+  const accumulate = (element: Element): Matrix4 => {
+    const chain: Element[] = [];
+    for (let node: Element | null = element; node && node !== common; node = node.parentElement) chain.push(node);
+    let matrix = [...IDENTITY4] as Matrix4;
+    for (let index = chain.length - 1; index >= 0; index--) {
+      matrix = matrix4Multiply(matrix, svgElementTransformMatrix(chain[index]));
+    }
+    return matrix;
+  };
+  const textMatrix = accumulate(textElement);
+  const pathMatrix = accumulate(pathElement);
+  const a = textMatrix[0], b = textMatrix[1], c = textMatrix[4], d = textMatrix[5];
+  const determinant = a * d - b * c;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) return [...IDENTITY4] as Matrix4;
+  const inverse: Matrix4 = [...IDENTITY4] as Matrix4;
+  inverse[0] = d / determinant;
+  inverse[1] = -b / determinant;
+  inverse[4] = -c / determinant;
+  inverse[5] = a / determinant;
+  inverse[12] = -(inverse[0] * textMatrix[12] + inverse[4] * textMatrix[13]);
+  inverse[13] = -(inverse[1] * textMatrix[12] + inverse[5] * textMatrix[13]);
+  return matrix4Multiply(inverse, pathMatrix);
+}
+
+function svgTextPathMetrics(textPath: Element, textElement: Element): SvgTextPathMetrics | null {
+  const pathElement = svgTextPathReference(textPath);
+  const data = pathElement?.getAttribute('d') ?? '';
+  const authoredLength = pathElement?.getAttribute('pathLength') ?? '';
+  if (!pathElement || !data || typeof document.createElementNS !== 'function') return null;
+  const relative = svgTextPathRelativeMatrix(pathElement, textElement);
+  const transformKey = relative.join(',');
+  const cached = svgTextPathCache.get(pathElement);
+  if (cached?.data === data && cached.authoredLength === authoredLength && cached.transformKey === transformKey) return cached;
+  try {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path') as SVGPathElement;
+    path.setAttribute('d', data);
+    const localLength = path.getTotalLength();
+    if (!Number.isFinite(localLength) || localLength <= 0) return null;
+    const a = relative[0], b = relative[1], c = relative[4], d = relative[5];
+    const scaleX = Math.hypot(a, b), scaleY = Math.hypot(c, d);
+    const uniformScale = Math.abs(scaleX - scaleY) < 1e-8 && Math.abs(a * c + b * d) < 1e-8;
+    let length = localLength * (uniformScale ? scaleX : 1);
+    let pointAtLength: SvgTextPathMetrics['pointAtLength'];
+    const transformPoint = (point: { x: number; y: number }) => ({
+      x: a * point.x + c * point.y + relative[12],
+      y: b * point.x + d * point.y + relative[13],
+    });
+    if (uniformScale) {
+      pointAtLength = distance => transformPoint(path.getPointAtLength(
+        Math.max(0, Math.min(localLength, distance / Math.max(scaleX, 1e-12)))));
+    } else {
+      const projectedScale = Math.max(scaleX, scaleY, 1e-6);
+      const sampleCount = Math.max(1, Math.min(16384, Math.ceil(localLength * projectedScale / 0.5)));
+      const samples: Array<{ distance: number; x: number; y: number }> = [];
+      let previous = transformPoint(path.getPointAtLength(0));
+      samples.push({ distance: 0, ...previous });
+      let measuredLength = 0;
+      for (let index = 1; index <= sampleCount; index++) {
+        const local = path.getPointAtLength(localLength * index / sampleCount);
+        const current = transformPoint(local);
+        measuredLength += Math.hypot(current.x - previous.x, current.y - previous.y);
+        samples.push({ distance: measuredLength, ...current });
+        previous = current;
+      }
+      length = measuredLength;
+      pointAtLength = distance => {
+        const target = Math.max(0, Math.min(length, distance));
+        let low = 0, high = samples.length - 1;
+        while (low + 1 < high) {
+          const middle = (low + high) >> 1;
+          if (samples[middle].distance < target) low = middle;
+          else high = middle;
+        }
+        const before = samples[low], after = samples[high];
+        const span = after.distance - before.distance;
+        const progress = span > 0 ? (target - before.distance) / span : 0;
+        return { x: before.x + (after.x - before.x) * progress, y: before.y + (after.y - before.y) * progress };
+      };
+    }
+    if (!Number.isFinite(length) || length <= 0) return null;
+    const authoredLengthNumber = Number.parseFloat(authoredLength);
+    const distanceScale = Number.isFinite(authoredLengthNumber) && authoredLengthNumber > 0 ? length / authoredLengthNumber : 1;
+    const metrics = { data, authoredLength, transformKey, path, length, distanceScale, pointAtLength };
+    svgTextPathCache.set(pathElement, metrics);
+    return metrics;
+  } catch { return null; }
+}
+
+/** Flattens SVG text content while retaining the style and position scope of each tspan. */
+function svgTextGlyphs(text: Element): SvgTextGlyph[] {
+  const result: SvgTextGlyph[] = [];
+  const scopes: Array<{ element: Element; index: number }> = [{ element: text, index: 0 }];
+  let pendingSpace: SvgTextGlyph | null = null;
+  const walk = (element: Element, textPath: Element | null = null) => {
+    for (const child of element.childNodes) {
+      if (child.nodeType === TEXT_NODE) {
+        const owner = element === text ? text : element;
+        let spaceNode: Element | null = owner;
+        let preserve = false;
+        while (spaceNode && spaceNode.namespace === 'svg') {
+          const xmlSpace = spaceNode.getAttribute('xml:space');
+          if (xmlSpace) { preserve = xmlSpace === 'preserve'; break; }
+          spaceNode = spaceNode.parentElement;
+        }
+        preserve ||= ['pre', 'pre-wrap', 'break-spaces'].includes(getInheritedAttr(owner, 'white-space') ?? '');
+        for (const value of (child as any).data as string) {
+          const positions = scopes.map(scope => ({ ...scope }));
+          for (const scope of scopes) scope.index++;
+          if (!preserve && /[\t\n\r ]/.test(value)) {
+            if (result.length) pendingSpace ??= { value: ' ', owner, positions, textPath };
+            continue;
+          }
+          if (pendingSpace) { result.push(pendingSpace); pendingSpace = null; }
+          result.push({ value, owner, positions, textPath });
+        }
+      } else if (child.nodeType === ELEMENT_NODE && (child as Element).namespace === 'svg') {
+        const nested = child as Element;
+        if (nested.tagName === 'tspan' || nested.tagName === 'a' || nested.tagName === 'textPath') {
+          scopes.push({ element: nested, index: 0 });
+          walk(nested, nested.tagName === 'textPath' ? nested : textPath);
+          scopes.pop();
+        }
+      }
+    }
+  };
+  walk(text);
+  return result;
+}
+
+function svgTextCoordinate(raw: string, element: Element, axis: 'x' | 'y'): number | null {
+  const value = raw.trim();
+  if (value.endsWith('%')) {
+    let svg: Element | null = element;
+    while (svg && !(svg.namespace === 'svg' && svg.tagName === 'svg')) svg = svg.parentElement;
+    const viewBox = svg?.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    const basis = viewBox?.length === 4 && viewBox[axis === 'x' ? 2 : 3] > 0
+      ? viewBox[axis === 'x' ? 2 : 3]
+      : Number.parseFloat(svg?.getAttribute(axis === 'x' ? 'width' : 'height') ?? '') || (axis === 'x' ? 300 : 150);
+    return Number.parseFloat(value) * basis / 100;
+  }
+  return resolveSvgDashValue(value, element);
+}
+
+function svgTextCoordinateList(element: Element, name: string): string[] {
+  const raw = element.getAttribute(name)?.trim();
+  return raw ? raw.split(/[\s,]+/).filter(Boolean) : [];
+}
+
+function svgTextAngle(raw: string): number {
+  const match = raw.trim().toLowerCase().match(/^([-+]?(?:\d*\.\d+|\d+\.?\d*))(deg|rad|grad|turn)?$/);
+  if (!match) return 0;
+  const value = Number(match[1]);
+  switch (match[2]) {
+    case 'rad': return value;
+    case 'grad': return value * Math.PI / 200;
+    case 'turn': return value * Math.PI * 2;
+    default: return value * Math.PI / 180;
+  }
+}
+
+function svgTextGlyphRotation(glyph: SvgTextGlyph): number {
+  for (let index = glyph.positions.length - 1; index >= 0; index--) {
+    const position = glyph.positions[index];
+    const values = svgTextCoordinateList(position.element, 'rotate');
+    if (values.length) return svgTextAngle(values[Math.min(position.index, values.length - 1)]);
+  }
+  return 0;
+}
+
+function svgTextFont(element: Element, context: CanvasRenderingContext2D): { font: string; size: number } {
+  const sizeValue = getInheritedAttr(element, 'font-size') ?? '16px';
+  const computedSize = Number(element._computedStyle?.fontSizePx);
+  const size = Math.max(0, Number.isFinite(computedSize) && computedSize > 0
+    ? computedSize : svgTextCoordinate(sizeValue, element, 'y') ?? (Number.parseFloat(sizeValue) || 16));
+  const family = getInheritedAttr(element, 'font-family') ?? 'sans-serif';
+  const weight = getInheritedAttr(element, 'font-weight') ?? '400';
+  const style = getInheritedAttr(element, 'font-style') ?? 'normal';
+  const font = `${style} ${weight} ${size}px ${family}`;
+  context.font = font;
+  return { font, size };
+}
+
 function isSvgGeometryHidden(el: Element): boolean {
   let node: Element | null = el;
   let visibility: string | null = null;
   while (node && node.namespace === 'svg') {
-    const display = (getOwnSvgStyleAttr(node, 'display') ?? node.getAttribute('display'))?.toLowerCase();
+    const display = getOwnSvgProperty(node, 'display')?.toLowerCase();
     if (display === 'none') return true;
-    visibility ??= (getOwnSvgStyleAttr(node, 'visibility') ?? node.getAttribute('visibility'))?.toLowerCase() ?? null;
+    visibility ??= getOwnSvgProperty(node, 'visibility')?.toLowerCase() ?? null;
     node = node.parentElement;
   }
   return visibility === 'hidden' || visibility === 'collapse';
 }
 
-export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set()) {
+export function renderShape(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
+  svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
+  opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false,
+) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
-  const opacityAttr = el.getAttribute('opacity');
-  const opacity = parentOpacity * (opacityAttr !== null ? parseFloat(opacityAttr) || 1 : 1);
-  const styleOpacity = getInheritedStyleAttr(el, 'opacity');
-  const finalOpacity = opacity * (styleOpacity ? parseFloat(styleOpacity) || 1 : 1);
+  const ownOpacity = svgElementOpacity(el);
+  if (!maskAlreadyApplied && renderSvgMaskLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+    parentProjection, filterAlreadyApplied)) return;
+  if (!filterAlreadyApplied && renderSvgFilterLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+    parentProjection, maskAlreadyApplied, opacityIsolated)) return;
+  if (!opacityIsolated && ownOpacity < 1 &&
+      renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+        maskAlreadyApplied, filterAlreadyApplied)) return;
+  const nonScalingStroke = (getOwnSvgProperty(el, 'vector-effect') ?? 'none').trim().toLowerCase() === 'non-scaling-stroke';
+  const finalOpacity = parentOpacity * (opacityIsolated ? 1 : ownOpacity);
+  const groupingOpacity = parentOpacity * ownOpacity;
+  const extends3DContext = tag === 'g' && parentProjection !== null && hasPreserved3DContext({ style: el._computedStyle, opacity: groupingOpacity });
+  const childProjection = extends3DContext
+    ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
+    : null;
+  let projectedGeometry: SvgProjectedGeometry | null = null;
+  let projectedPathMatrix: Matrix4 | null = null;
+  let projectedElementMatrix: Matrix4 | null = null;
+  let projectedPathStrokeContours: Array<Array<[number, number]>> | null = null;
+  let vectorEffectStrokeContours: Array<Array<[number, number]>> | null = null;
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
-  applyTransform(ctx, el.getAttribute('transform'));
+  if (extends3DContext) {
+    // Keep nested preserve-3d groups in the shared projection; their local
+    // transform is composed into the matrix passed to descendant graphics.
+  } else if (parentProjection) {
+    const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
+    if (!applySvgMatrix2D(ctx, projected)) {
+      projectedElementMatrix = projected;
+      if (tag === 'path') projectedPathMatrix = projected;
+      else {
+        const strokeWidth = getInheritedStrokeWidth(el);
+        const stroke = getInheritedStroke(el);
+        const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
+        const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+        const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+        const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+        const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
+        projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
+          stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
+      }
+      if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
+    }
+  } else applySvgElementTransform(ctx, el);
+
+  if (projectedGeometry && projectedGeometry.points.length < (projectedGeometry.close ? 3 : 2)) {
+    ctx.restore();
+    return;
+  }
 
   const fill = getInheritedFill(el) ?? '#000';
   const stroke = getInheritedStroke(el);
   const strokeWidth = getInheritedStrokeWidth(el);
-  const dashArray = getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray');
-  const dashOffset = getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset');
-  if (dashArray !== null) {
-    if (dashArray.trim().toLowerCase() === 'none') {
-      ctx.setLineDash([]);
+  const dashArray = svgDashPattern(getInheritedAttr(el, 'stroke-dasharray') ?? getInheritedStyleAttr(el, 'stroke-dasharray'), el);
+  const dashOffset = svgDashOffset(getInheritedAttr(el, 'stroke-dashoffset') ?? getInheritedStyleAttr(el, 'stroke-dashoffset'), el);
+  if (nonScalingStroke && stroke && stroke !== 'none' && strokeWidth > 0) {
+    const canvasProjection = svgCanvasTransformMatrix(ctx);
+    const deviceProjection = projectedElementMatrix
+      ? matrix4Multiply(canvasProjection, projectedElementMatrix)
+      : canvasProjection;
+    const deviceStrokeWidth = strokeWidth * svgCanvasPixelRatio(ctx);
+    const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+    const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+    const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+    if (tag === 'path') {
+      if (!vectorEffectPathContext) vectorEffectPathContext = document.createElement('canvas').getContext('2d');
+      const pathGeometry = vectorEffectPathContext
+        ? pathD(vectorEffectPathContext, el.getAttribute('d') ?? '', deviceProjection,
+          { width: deviceStrokeWidth, linecap, linejoin, miterLimit, dashArray, dashOffset, nonScalingStroke: true })
+        : null;
+      vectorEffectStrokeContours = pathGeometry?.strokeContours ?? null;
     } else {
-      const pattern = dashArray.split(/[\s,]+/).map(parseFloat).filter(value => Number.isFinite(value) && value >= 0);
-      ctx.setLineDash(pattern.some(value => value > 0) ? pattern : []);
+      const geometry = projectSvgPrimitive(el, deviceProjection, deviceStrokeWidth, true, dashArray,
+        linecap, linejoin, miterLimit, dashOffset, true);
+      vectorEffectStrokeContours = geometry?.strokeContours ?? null;
     }
   }
-  if (dashOffset !== null) ctx.lineDashOffset = parseFloat(dashOffset) || 0;
+  ctx.setLineDash(dashArray ?? []);
+  ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
+  if (!projectedElementMatrix && !extends3DContext && tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
 
   switch (tag) {
-    case 'defs': case 'linearGradient': case 'radialGradient': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
+    case 'defs': case 'linearGradient': case 'radialGradient': case 'pattern': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
       ctx.restore();
       return;
     case 'svg': {
@@ -681,7 +3323,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       return;
     }
     case 'g': {
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, childProjection, groupingOpacity);
       ctx.restore();
       return;
     }
@@ -689,88 +3331,370 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
       const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
       const rx = num(el.getAttribute('rx'), num(el.getAttribute('ry'), 0));
-      bbox = { x, y, w, h };
       ctx.beginPath();
-      roundRectPath(ctx, x, y, w, h, rx);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        for (let i = 1; i < projectedGeometry.points.length; i++) ctx.lineTo(projectedGeometry.points[i][0], projectedGeometry.points[i][1]);
+        ctx.closePath();
+      } else {
+        bbox = { x, y, w, h };
+        roundRectPath(ctx, x, y, w, h, rx);
+      }
       break;
     }
     case 'circle': {
       const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), r = num(el.getAttribute('r'));
-      bbox = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        for (let i = 1; i < projectedGeometry.points.length; i++) ctx.lineTo(projectedGeometry.points[i][0], projectedGeometry.points[i][1]);
+        ctx.closePath();
+      } else {
+        bbox = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
+        ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+      }
       break;
     }
     case 'ellipse': {
       const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
       const rx = num(el.getAttribute('rx')), ry = num(el.getAttribute('ry'));
-      bbox = { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 };
       ctx.beginPath();
-      ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        for (let i = 1; i < projectedGeometry.points.length; i++) ctx.lineTo(projectedGeometry.points[i][0], projectedGeometry.points[i][1]);
+        ctx.closePath();
+      } else {
+        bbox = { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 };
+        ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+      }
       break;
     }
     case 'line': {
+      const x1 = num(el.getAttribute('x1')), y1 = num(el.getAttribute('y1'));
+      const x2 = num(el.getAttribute('x2')), y2 = num(el.getAttribute('y2'));
       ctx.beginPath();
-      ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
-      ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        ctx.moveTo(projectedGeometry.points[0][0], projectedGeometry.points[0][1]);
+        ctx.lineTo(projectedGeometry.points[1][0], projectedGeometry.points[1][1]);
+      } else {
+        bbox = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      }
       break;
     }
     case 'polyline': case 'polygon': {
       const points = (el.getAttribute('points') ?? '').split(/[\s,]+/).map(parseFloat).filter(n => !isNaN(n));
       ctx.beginPath();
-      for (let i = 0; i + 1 < points.length; i += 2) {
-        if (i === 0) ctx.moveTo(points[i], points[i + 1]);
-        else ctx.lineTo(points[i], points[i + 1]);
-        trackPoint(points[i], points[i + 1]);
+      if (projectedGeometry) {
+        bbox = svgProjectedBounds(projectedGeometry.points);
+        for (const subpath of projectedGeometry.subpaths ?? [{ points: projectedGeometry.points, close: projectedGeometry.close }]) {
+          subpath.points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+          if (subpath.close) ctx.closePath();
+        }
+      } else {
+        if (points.length >= 2) {
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (let index = 0; index + 1 < points.length; index += 2) {
+            minX = Math.min(minX, points[index]); maxX = Math.max(maxX, points[index]);
+            minY = Math.min(minY, points[index + 1]); maxY = Math.max(maxY, points[index + 1]);
+          }
+          bbox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+        }
+        for (let i = 0; i + 1 < points.length; i += 2) {
+          if (i === 0) ctx.moveTo(points[i], points[i + 1]);
+          else ctx.lineTo(points[i], points[i + 1]);
+          trackPoint(points[i], points[i + 1]);
+        }
       }
-      if (tag === 'polygon') ctx.closePath();
+      if (projectedGeometry ? projectedGeometry.close : tag === 'polygon') ctx.closePath();
       break;
     }
     case 'path': {
-      bbox = pathD(ctx, el.getAttribute('d') ?? '');
+      const linecap = getInheritedAttr(el, 'stroke-linecap') ?? getInheritedStyleAttr(el, 'stroke-linecap') ?? 'butt';
+      const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? getInheritedStyleAttr(el, 'stroke-linejoin') ?? 'miter';
+      const miterLimit = Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4;
+      const pathGeometry = pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix ?? undefined,
+        projectedPathMatrix && stroke && stroke !== 'none'
+          ? { width: strokeWidth, linecap, linejoin, miterLimit, dashArray, dashOffset, nonScalingStroke }
+          : undefined);
+      bbox = pathGeometry;
+      projectedPathStrokeContours = pathGeometry?.strokeContours ?? null;
       break;
     }
     case 'text': {
-      const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
-      const fontSize = num(el.getAttribute('font-size'), 16);
-      const anchor = el.getAttribute('text-anchor') ?? 'start';
-      const fontFamily = getInheritedAttr(el, 'font-family') ?? 'sans-serif';
-      const fontWeight = getInheritedAttr(el, 'font-weight') ?? '400';
-      ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-      const text = el.textContent ?? '';
-      let tx = x;
-      if (anchor === 'middle' || anchor === 'end') {
-        const w = ctx.measureText(text).width;
-        tx = anchor === 'middle' ? x - w / 2 : x - w;
+      const glyphs = svgTextGlyphs(el);
+      if (!glyphs.length) { ctx.restore(); return; }
+      const chunks: Array<{ owner: Element; text: string; width: number }> = [];
+      for (const glyph of glyphs) {
+        const previous = chunks[chunks.length - 1];
+        if (previous?.owner === glyph.owner) previous.text += glyph.value;
+        else chunks.push({ owner: glyph.owner, text: glyph.value, width: 0 });
       }
+      let totalWidth = 0;
+      for (const chunk of chunks) {
+        svgTextFont(chunk.owner, ctx);
+        chunk.width = ctx.measureText(chunk.text).width;
+        totalWidth += chunk.width;
+      }
+      const glyphBaseAdvances = new Map<SvgTextGlyph, number>();
+      for (let index = 0; index < glyphs.length;) {
+        const first = glyphs[index];
+        const run: SvgTextGlyph[] = [];
+        let text = '';
+        while (index < glyphs.length && glyphs[index].owner === first.owner && glyphs[index].textPath === first.textPath) {
+          run.push(glyphs[index++]);
+          text += run[run.length - 1].value;
+        }
+        svgTextFont(first.owner, ctx);
+        let prefix = '', previousWidth = 0;
+        for (const item of run) {
+          prefix += item.value;
+          const width = ctx.measureText(prefix).width;
+          glyphBaseAdvances.set(item, Math.max(0, width - previousWidth));
+          previousWidth = width;
+        }
+      }
+      const glyphAdjustments = new Map<SvgTextGlyph, { scale: number; spacing: number }>();
+      const textScopes = [...new Set(glyphs.flatMap(glyph => glyph.positions.map(scope => scope.element)))];
+      for (const scope of textScopes) {
+        const rawLength = scope.getAttribute('textLength');
+        if (rawLength === null) continue;
+        const scopedGlyphs = glyphs.filter(glyph => glyph.positions.some(position => position.element === scope));
+        if (!scopedGlyphs.length) continue;
+        const targetLength = svgTextCoordinate(rawLength, scope, 'x');
+        if (targetLength === null || targetLength < 0) continue;
+        let naturalLength = 0;
+        for (let index = 0; index < scopedGlyphs.length;) {
+          const first = scopedGlyphs[index];
+          let run = '';
+          while (index < scopedGlyphs.length && scopedGlyphs[index].owner === first.owner && scopedGlyphs[index].textPath === first.textPath) {
+            run += scopedGlyphs[index++].value;
+          }
+          svgTextFont(first.owner, ctx);
+          naturalLength += ctx.measureText(run).width;
+        }
+        if (naturalLength <= 0) continue;
+        const lengthAdjust = (scope.getAttribute('lengthAdjust') ?? 'spacing').trim().toLowerCase();
+        const scale = lengthAdjust === 'spacingandglyphs' ? targetLength / naturalLength : 1;
+        const extraSpacing = lengthAdjust === 'spacing' && scopedGlyphs.length > 1
+          ? (targetLength - naturalLength) / (scopedGlyphs.length - 1) : 0;
+        scopedGlyphs.forEach((glyph, index) => {
+          const current = glyphAdjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+          current.scale *= scale;
+          if (index > 0) current.spacing += extraSpacing;
+          glyphAdjustments.set(glyph, current);
+        });
+      }
+      const hasTextRotation = glyphs.some(glyph => glyph.positions.some(position => position.element.hasAttribute('rotate')));
+      const hasCharacterLayout = hasTextRotation || glyphAdjustments.size > 0;
+      if (glyphAdjustments.size) {
+        totalWidth = glyphs.reduce((sum, glyph) => {
+          const adjustment = glyphAdjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+          return sum + (glyphBaseAdvances.get(glyph) ?? 0) * adjustment.scale + adjustment.spacing;
+        }, 0);
+      }
+      const anchor = (getInheritedAttr(el, 'text-anchor') ?? 'start').trim().toLowerCase();
+      let cursorX = svgTextCoordinate(svgTextCoordinateList(el, 'x')[0] ?? el.getAttribute('x') ?? '0', el, 'x') ?? 0;
+      let cursorY = svgTextCoordinate(svgTextCoordinateList(el, 'y')[0] ?? el.getAttribute('y') ?? '0', el, 'y') ?? 0;
+      if (anchor === 'middle') cursorX -= totalWidth / 2;
+      else if (anchor === 'end') cursorX -= totalWidth;
+      const paintTextRun = (owner: Element, text: string, x: number, y: number) => {
+        if (!text) return;
+        const { size } = svgTextFont(owner, ctx);
+        const metrics = ctx.measureText(text);
+        const ascent = metrics.actualBoundingBoxAscent || size * 0.8;
+        const descent = metrics.actualBoundingBoxDescent || size * 0.2;
+        const runBounds = {
+          x: x - (metrics.actualBoundingBoxLeft || 0), y: y - ascent,
+          w: metrics.width, h: ascent + descent,
+        };
+        const runFill = getInheritedFill(owner) ?? '#000';
+        const runStroke = getInheritedStroke(owner);
+        const runStrokeWidth = getInheritedStrokeWidth(owner);
+        const textAlpha = ctx.globalAlpha;
+        ctx.textBaseline = 'alphabetic';
+        for (const paint of svgPaintOrder(owner)) {
+          if (paint === 'fill' && runFill !== 'none') {
+            ctx.fillStyle = applyPaint(ctx, runFill, gradients, runBounds, '#000', svgRoot, useStack, owner) as string | CanvasGradient | CanvasPattern;
+            ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(owner, 'fill-opacity') ?? getInheritedStyleAttr(owner, 'fill-opacity'));
+            ctx.fillText(text, x, y);
+            ctx.globalAlpha = textAlpha;
+          } else if (paint === 'stroke' && runStroke && runStroke !== 'none') {
+            ctx.strokeStyle = applyPaint(ctx, runStroke, gradients, runBounds, '#000', svgRoot, useStack, owner) as string | CanvasGradient | CanvasPattern;
+            ctx.lineWidth = runStrokeWidth;
+            ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(owner, 'stroke-opacity') ?? getInheritedStyleAttr(owner, 'stroke-opacity'));
+            ctx.strokeText(text, x, y);
+            ctx.globalAlpha = textAlpha;
+          }
+        }
+      };
+      const paintTextGlyph = (glyph: SvgTextGlyph, x: number, y: number, scale: number, rotation: number) => {
+        ctx.save();
+        ctx.translate(x, y);
+        if (rotation) ctx.rotate(rotation);
+        if (scale !== 1) ctx.scale(scale, 1);
+        paintTextRun(glyph.owner, glyph.value, 0, 0);
+        ctx.restore();
+      };
+      const glyphRotation = (glyph: SvgTextGlyph): number => {
+        return svgTextGlyphRotation(glyph);
+      };
       ctx.textBaseline = 'alphabetic';
-      const paintF = applyPaint(ctx, fill, gradients, null, '#000');
-      ctx.fillStyle = paintF as string;
-      ctx.fillText(text, tx, y);
-      if (stroke && stroke !== 'none') {
-        ctx.strokeStyle = applyPaint(ctx, stroke, gradients, null, '#000') as string;
-        ctx.lineWidth = strokeWidth;
-        ctx.strokeText(text, tx, y);
+      const textPathOffsets = new Map<Element, { metrics: SvgTextPathMetrics; distance: number; advances: Map<SvgTextGlyph, number> } | null>();
+      const pathTextState = (textPath: Element) => {
+        if (textPathOffsets.has(textPath)) return textPathOffsets.get(textPath) ?? null;
+        const metrics = svgTextPathMetrics(textPath, el);
+        if (!metrics) { textPathOffsets.set(textPath, null); return null; }
+        const pathGlyphs = glyphs.filter(item => item.textPath === textPath);
+        const pathChunks: Array<{ owner: Element; glyphs: SvgTextGlyph[]; text: string }> = [];
+        for (const item of pathGlyphs) {
+          const last = pathChunks[pathChunks.length - 1];
+          if (last?.owner === item.owner) { last.text += item.value; last.glyphs.push(item); }
+          else pathChunks.push({ owner: item.owner, glyphs: [item], text: item.value });
+        }
+        const advances = new Map<SvgTextGlyph, number>();
+        const totalPathTextWidth = pathChunks.reduce((sum, chunk) => {
+          for (const item of chunk.glyphs) {
+            const adjustment = glyphAdjustments.get(item) ?? { scale: 1, spacing: 0 };
+            // pathLength calibrates authored distances (such as startOffset), not
+            // the actual advance of the text glyphs laid along the path.
+            const advance = (glyphBaseAdvances.get(item) ?? 0) * adjustment.scale + adjustment.spacing;
+            advances.set(item, advance);
+            sum += advance;
+          }
+          return sum;
+        }, 0);
+        const rawOffset = (getOwnSvgProperty(textPath, 'startOffset') ?? '0').trim();
+        const distance = rawOffset.endsWith('%')
+          ? Number.parseFloat(rawOffset) * metrics.length / 100
+          : (svgTextCoordinate(rawOffset, textPath, 'x') ?? 0) * metrics.distanceScale;
+        const textAnchor = (getInheritedAttr(textPath, 'text-anchor') ?? 'start').trim().toLowerCase();
+        const anchorShift = textAnchor === 'middle' ? totalPathTextWidth / 2 : textAnchor === 'end' ? totalPathTextWidth : 0;
+        const state = { metrics, distance: distance - anchorShift, advances };
+        textPathOffsets.set(textPath, state);
+        return state;
+      };
+      let glyphIndex = 0;
+      while (glyphIndex < glyphs.length) {
+        const glyph = glyphs[glyphIndex];
+        if (glyph.textPath) {
+          const state = pathTextState(glyph.textPath);
+          if (state) {
+            let dx = 0, dy = 0;
+            for (const scope of glyph.positions) {
+              for (const axis of ['dx', 'dy'] as const) {
+                const raw = svgTextCoordinateList(scope.element, axis)[scope.index];
+                if (raw === undefined) continue;
+                const offset = svgTextCoordinate(raw, scope.element, axis === 'dx' ? 'x' : 'y');
+                if (offset !== null) { if (axis === 'dx') dx += offset; else dy += offset; }
+              }
+            }
+            state.distance += dx;
+            const { metrics } = state;
+            if (state.distance >= 0 && state.distance <= metrics.length) {
+              const point = metrics.pointAtLength(state.distance);
+              const before = metrics.pointAtLength(Math.max(0, state.distance - 0.25));
+              const after = metrics.pointAtLength(Math.min(metrics.length, state.distance + 0.25));
+              const angle = Math.atan2(after.y - before.y, after.x - before.x);
+              ctx.save();
+              ctx.translate(point.x, point.y);
+              ctx.rotate(angle + glyphRotation(glyph));
+              const adjustment = glyphAdjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+              if (adjustment.scale !== 1) ctx.scale(adjustment.scale, 1);
+              paintTextRun(glyph.owner, glyph.value, 0, dy);
+              ctx.restore();
+              state.distance += state.advances.get(glyph) ?? 0;
+            }
+          }
+          glyphIndex++;
+          continue;
+        }
+        let positioned = false;
+        for (const scope of glyph.positions) {
+          for (const axis of ['x', 'y', 'dx', 'dy'] as const) {
+            const values = svgTextCoordinateList(scope.element, axis);
+            const raw = values[scope.index];
+            if (raw === undefined) continue;
+            if (scope.element === el && scope.index === 0 && (axis === 'x' || axis === 'y')) continue;
+            const coordinate = svgTextCoordinate(raw, scope.element, axis === 'x' || axis === 'dx' ? 'x' : 'y');
+            if (coordinate === null) continue;
+            if (axis === 'x') cursorX = coordinate;
+            else if (axis === 'y') cursorY = coordinate;
+            else if (axis === 'dx') cursorX += coordinate;
+            else cursorY += coordinate;
+            positioned = true;
+          }
+        }
+        if (hasCharacterLayout) {
+          const adjustment = glyphAdjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+          paintTextGlyph(glyph, cursorX, cursorY, adjustment.scale, glyphRotation(glyph));
+          cursorX += (glyphBaseAdvances.get(glyph) ?? 0) * adjustment.scale + adjustment.spacing;
+          glyphIndex++;
+          continue;
+        }
+        if (positioned) {
+          const owner = glyph.owner;
+          const value = glyph.value;
+          paintTextRun(owner, value, cursorX, cursorY);
+          svgTextFont(owner, ctx);
+          cursorX += ctx.measureText(value).width;
+          glyphIndex++;
+          continue;
+        }
+        let run = glyph.value;
+        const owner = glyph.owner;
+        glyphIndex++;
+        while (glyphIndex < glyphs.length && glyphs[glyphIndex].owner === owner &&
+          !glyphs[glyphIndex].positions.some(scope => ['x', 'y', 'dx', 'dy'].some(axis => {
+            const values = svgTextCoordinateList(scope.element, axis);
+            return values[scope.index] !== undefined;
+          }))) {
+          run += glyphs[glyphIndex++].value;
+        }
+        paintTextRun(owner, run, cursorX, cursorY);
+        svgTextFont(owner, ctx);
+        cursorX += ctx.measureText(run).width;
       }
       ctx.restore();
       return;
     }
     case 'use': {
       const href = el.getAttribute('href') ?? el.getAttribute('xlink:href') ?? '';
-      const id = href.startsWith('#') ? decodeURIComponent(href.slice(1)) : '';
-      if (!id || useStack.has(id)) {
+      const hash = href.lastIndexOf('#');
+      let id = hash >= 0 ? href.slice(hash + 1) : '';
+      try { id = decodeURIComponent(id); } catch { /* Keep partially escaped fragment IDs. */ }
+      const documentReference = hash >= 0 ? href.slice(0, hash).trim() : '';
+      const useKey = documentReference ? href : id;
+      if (!id || useStack.has(useKey)) {
         ctx.restore();
         return;
       }
-      const source = findSvgId(svgRoot, id);
+      let source = documentReference ? null : findSvgId(svgRoot, id);
+      if (!source && documentReference) {
+        for (const tag of ['g', 'symbol', 'svg', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'use', 'a']) {
+          source = resolveSvgCssReference(el, href, tag, undefined, undefined, ['href']);
+          if (source) break;
+        }
+      }
       if (!source || source.tagName === 'defs' || source.tagName === 'symbol' && source === svgRoot) {
         ctx.restore();
         return;
       }
+      let sourceRoot: Element = source;
+      while (sourceRoot.parentElement?.namespace === 'svg') sourceRoot = sourceRoot.parentElement;
+      if (sourceRoot.tagName !== 'svg') sourceRoot = svgRoot;
+      const sourceGradients = sourceRoot === svgRoot
+        ? gradients : new Map([...gradients, ...collectGradients(sourceRoot)]);
       const clone = source.cloneNode(true) as Element;
       copyUseInheritance(source, el, clone);
       const nextStack = new Set(useStack);
-      nextStack.add(id);
+      nextStack.add(useKey);
+      if (documentReference) nextStack.add(id);
       const useX = num(el.getAttribute('x')), useY = num(el.getAttribute('y'));
       if (source.tagName === 'symbol' || source.tagName === 'svg') {
         const width = num(el.getAttribute('width'), num(source.getAttribute('width'), 100));
@@ -779,10 +3703,10 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
           clone.setAttribute('width', String(width));
           clone.setAttribute('height', String(height));
         }
-        renderSvgElement(clone, ctx, useX, useY, width, height, gradients, svgRoot, nextStack);
+        renderSvgElement(clone, ctx, useX, useY, width, height, sourceGradients, sourceRoot, nextStack);
       } else {
         ctx.translate(useX, useY);
-        renderShape(clone, ctx, gradients, 1, svgRoot, nextStack);
+        renderShape(clone, ctx, sourceGradients, 1, sourceRoot, nextStack);
       }
       ctx.restore();
       return;
@@ -795,21 +3719,106 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     }
   }
 
-  // fill y stroke comunes
-  if (fill !== 'none') {
-    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000') as any;
+  let markersPainted = false;
+  const retraceShapePath = () => {
+    ctx.beginPath();
+    if (projectedGeometry) {
+      for (const subpath of projectedGeometry.subpaths ?? [{ points: projectedGeometry.points, close: projectedGeometry.close }]) {
+        subpath.points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+        if (subpath.close) ctx.closePath();
+      }
+      return;
+    }
+    if (projectedPathMatrix && tag === 'path') {
+      pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix);
+      return;
+    }
+    switch (tag) {
+      case 'rect': {
+        const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+        const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
+        roundRectPath(ctx, x, y, w, h, num(el.getAttribute('rx'), num(el.getAttribute('ry'), 0)));
+        break;
+      }
+      case 'circle': {
+        const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), r = num(el.getAttribute('r'));
+        ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+        break;
+      }
+      case 'ellipse': {
+        const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+        ctx.ellipse(cx, cy, Math.max(0, num(el.getAttribute('rx'))), Math.max(0, num(el.getAttribute('ry'))), 0, 0, Math.PI * 2);
+        break;
+      }
+      case 'line':
+        ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
+        ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+        break;
+      case 'polyline': case 'polygon': {
+        const points = (el.getAttribute('points') ?? '').split(/[\s,]+/).map(parseFloat).filter(Number.isFinite);
+        for (let index = 0; index + 1 < points.length; index += 2) {
+          if (index === 0) ctx.moveTo(points[index], points[index + 1]);
+          else ctx.lineTo(points[index], points[index + 1]);
+        }
+        if (tag === 'polygon') ctx.closePath();
+        break;
+      }
+      case 'path': pathD(ctx, el.getAttribute('d') ?? ''); break;
+    }
+  };
+
+  // SVG paint-order controls whether the outline covers the fill at their overlap.
+  const paintFill = () => {
+    if (fill === 'none') return;
+    if (markersPainted) retraceShapePath();
+    ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as any;
     const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
+    const paintAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
     try { ctx.fill(fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
     catch { ctx.fill(); }
-  }
-  if (stroke && stroke !== 'none') {
-    ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000') as any;
-    ctx.lineWidth = strokeWidth;
-    const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? 'miter';
-    ctx.lineJoin = linejoin as CanvasLineJoin;
-    const linecap = getInheritedAttr(el, 'stroke-linecap') ?? 'butt';
-    ctx.lineCap = linecap as CanvasLineCap;
-    ctx.stroke();
+    ctx.globalAlpha = paintAlpha;
+  };
+  const paintStroke = () => {
+    if (!stroke || stroke === 'none') return;
+    if (markersPainted) retraceShapePath();
+    const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as any;
+    const paintAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
+    const deviceStrokeContours = vectorEffectStrokeContours?.length ? vectorEffectStrokeContours : null;
+    const strokeContours = deviceStrokeContours ?? projectedGeometry?.strokeContours ?? projectedPathStrokeContours;
+    if (strokeContours?.length) {
+      const previousTransform = deviceStrokeContours ? ctx.getTransform() : null;
+      if (previousTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = strokePaint;
+      ctx.beginPath();
+      for (const contour of strokeContours) {
+        ctx.moveTo(contour[0][0], contour[0][1]);
+        for (let i = 1; i < contour.length; i++) ctx.lineTo(contour[i][0], contour[i][1]);
+        ctx.closePath();
+      }
+      const fillRule = projectedGeometry?.strokeFillRule ?? 'nonzero';
+      try { ctx.fill(fillRule); } catch { ctx.fill(); }
+      if (previousTransform) ctx.setTransform(previousTransform);
+    } else {
+      ctx.strokeStyle = strokePaint;
+      ctx.lineWidth = strokeWidth;
+      const linejoin = getInheritedAttr(el, 'stroke-linejoin') ?? 'miter';
+      ctx.lineJoin = linejoin as CanvasLineJoin;
+      ctx.miterLimit = Math.max(1, Number.parseFloat(getInheritedAttr(el, 'stroke-miterlimit') ?? '4') || 4);
+      const linecap = getInheritedAttr(el, 'stroke-linecap') ?? 'butt';
+      ctx.lineCap = linecap as CanvasLineCap;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = paintAlpha;
+  };
+  for (const paint of svgPaintOrder(el)) {
+    if (paint === 'fill') paintFill();
+    else if (paint === 'stroke') paintStroke();
+    else if (paint === 'markers') {
+      renderSvgMarkers(el, ctx, gradients, svgRoot, useStack, strokeWidth);
+      markersPainted = true;
+    }
   }
   ctx.restore();
 }

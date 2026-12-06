@@ -6,6 +6,8 @@ import {
   parseSelectorList, parseNth, parseNthSelectorArgument,
   SelectorList, Complex, SimpleSelector, NamespaceBindings,
 } from './selector';
+import { strongBidiDirection } from './unicode-bidi';
+import { canonicalizeLanguageTag, languageRangeMatches, parseCssLanguageRanges } from './language';
 export { parseSelectorList };
 
 export interface ElementState {
@@ -60,46 +62,60 @@ function nthChildMatches(
   return nthMatches(index, nth.formula);
 }
 
-function inheritedLanguage(el: Element): string | null {
+function inheritedLanguage(el: Element): { value: string | null; tagged: boolean } {
   let current: Element | null = el;
   while (current) {
     const language = current.getAttribute('lang') ?? current.getAttribute('xml:lang');
-    if (language !== null) return language.trim().toLowerCase() || null;
+    if (language !== null) {
+      const value = language.trim();
+      return value ? { value: canonicalizeLanguageTag(value), tagged: true } : { value: null, tagged: false };
+    }
     current = current.parentElement;
+  }
+  return { value: null, tagged: false };
+}
+
+function firstStrongDirection(text: string): 'ltr' | 'rtl' | null {
+  for (const char of text) {
+    const direction = strongBidiDirection(char.codePointAt(0)!);
+    if (direction) return direction;
   }
   return null;
 }
 
-function languageRangeMatches(language: string, range: string): boolean {
-  if (range === '*') return true;
-  const tagParts = language.split('-');
-  const rangeParts = range.split('-');
-  if (!rangeParts.length || !tagParts.length) return false;
-  if (rangeParts[0] !== '*' && rangeParts[0] !== tagParts[0]) return false;
-  let ti = 1;
-  for (let ri = 1; ri < rangeParts.length; ri++) {
-    const part = rangeParts[ri];
-    if (part === '*') { if (ti >= tagParts.length) return false; ti++; continue; }
-    while (ti < tagParts.length && tagParts[ti] !== part) ti++;
-    if (ti >= tagParts.length) return false;
-    ti++;
+function autoDirection(el: Element): 'ltr' | 'rtl' {
+  if (el.tagName === 'input') {
+    const type = (el.getAttribute('type') ?? 'text').toLowerCase();
+    if (type === 'tel') return 'ltr';
+    return firstStrongDirection(String((el as any).value ?? '')) ?? 'ltr';
   }
-  return true;
+  if (el.tagName === 'textarea' && (el as any)._value !== null) {
+    return firstStrongDirection(String((el as any).value ?? '')) ?? 'ltr';
+  }
+
+  const stack = [...el.childNodes].reverse();
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.nodeType === 3) {
+      const direction = firstStrongDirection(node.textContent ?? '');
+      if (direction) return direction;
+      continue;
+    }
+    if (node.nodeType !== 1) continue;
+    const child = node as Element;
+    if (child.hasAttribute('dir') || child.tagName === 'bdi' ||
+        child.tagName === 'script' || child.tagName === 'style' || child.tagName === 'template') continue;
+    for (let i = child.childNodes.length - 1; i >= 0; i--) stack.push(child.childNodes[i]);
+  }
+  return 'ltr';
 }
 
 function directionFor(el: Element): 'ltr' | 'rtl' {
   let current: Element | null = el;
   while (current) {
-    const raw = current.getAttribute('dir')?.trim().toLowerCase();
+    const raw = (current.getAttribute('dir') ?? (current.tagName === 'bdi' ? 'auto' : null))?.trim().toLowerCase();
     if (raw === 'ltr' || raw === 'rtl') return raw;
-    if (raw === 'auto') {
-      const text = current.textContent ?? '';
-      for (const char of text) {
-        if (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u.test(char)) return 'rtl';
-        if (/[A-Za-z\u00c0-\u058f\u0900-\u1fff]/u.test(char)) return 'ltr';
-      }
-      return 'ltr';
-    }
+    if (raw === 'auto') return autoDirection(current);
     current = current.parentElement;
   }
   return 'ltr';
@@ -375,11 +391,10 @@ export function matchesSimple(
         case 'lang': {
           if (!s.args) return false;
           const language = inheritedLanguage(el);
-          if (!language) return false;
-          return splitTopLevel(s.args).some(raw => {
-            const range = raw.trim().replace(/^(?:"([^"]*)"|'([^']*)')$/, '$1$2').toLowerCase();
-            return !!range && languageRangeMatches(language, range);
-          });
+          const ranges = parseCssLanguageRanges(s.args);
+          if (!ranges) return false;
+          return ranges.some(range => range.value === '' ? range.isString && !language.tagged
+            : language.tagged && language.value !== null && languageRangeMatches(language.value, range.value));
         }
         case 'scope': return el === scopeRoot;
         case 'indeterminate': return false;

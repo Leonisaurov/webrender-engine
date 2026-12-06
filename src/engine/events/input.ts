@@ -3,7 +3,7 @@
 // acciones por defecto (labels, checkboxes, enlaces, submit).
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
-import { EngineEvent, dispatchEvent, hitTest, isFocusable, HitResult } from './events';
+import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box } from '../layout/box';
 
 export class InputController {
@@ -516,6 +516,13 @@ export class InputController {
       // en modo inspector el hit-test se usa para selección (llamado aparte)
     }
     return hitTest(root, p.docX, p.docY, p.clientX, p.clientY, scroll.x, scroll.y);
+  }
+
+  hits(p: { clientX: number; clientY: number; docX: number; docY: number }): HitResult[] {
+    const root = this.engine.rootBox;
+    if (!root) return [];
+    const scroll = this.engine.rootScroll;
+    return hitTestAll(root, p.docX, p.docY, p.clientX, p.clientY, scroll.x, scroll.y);
   }
 
   /** Encuentra el contenedor scrollable más profundo bajo el punto. */
