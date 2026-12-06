@@ -20,6 +20,10 @@ export interface SvgRenderContext {
 
 const SVG_NS = 'svg';
 let vectorEffectPathContext: CanvasRenderingContext2D | null = null;
+let svgTextMeasureContext: CanvasRenderingContext2D | null = null;
+let svgProjectedTextSourceCanvas: HTMLCanvasElement | null = null;
+let svgProjectedTextTargetCanvas: HTMLCanvasElement | null = null;
+let svgProjectedTextImageData: ImageData | null = null;
 
 function svgCanvasTransformMatrix(ctx: CanvasRenderingContext2D): Matrix4 {
   const transform = ctx.getTransform();
@@ -2222,11 +2226,16 @@ function svgAttributeTransformMatrix(raw: string): Matrix4 {
 
 function svgTransformReferenceBox(el: Element, box: string): { x: number; y: number; width: number; height: number } {
   if (box === 'fill-box' || box === 'content-box') {
-    const bounds = svgGeometryBounds(el, false);
+    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, false);
     if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
   } else if (box === 'stroke-box' || box === 'border-box') {
-    const bounds = svgGeometryBounds(el, true);
-    if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, true);
+    if (bounds) {
+      const strokeWidth = el.tagName === 'text' && (getInheritedStroke(el) ?? 'none') !== 'none'
+        ? getInheritedStrokeWidth(el) / 2 : 0;
+      return { x: bounds.x - strokeWidth, y: bounds.y - strokeWidth,
+        width: bounds.width + strokeWidth * 2, height: bounds.height + strokeWidth * 2 };
+    }
   }
   let viewport: Element | null = el.parentElement;
   while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
@@ -3895,6 +3904,227 @@ function svgTextFont(element: Element, context: CanvasRenderingContext2D): { fon
   return { font, size };
 }
 
+/** Approximate the text ink box used by transform-box:fill-box/stroke-box. */
+function svgTextElementBounds(element: Element): { x: number; y: number; width: number; height: number } | null {
+  const glyphs = svgTextGlyphs(element);
+  if (!glyphs.length || glyphs.some(glyph => glyph.textPath)) return null;
+  if (!svgTextMeasureContext) svgTextMeasureContext = document.createElement('canvas').getContext('2d');
+  const context = svgTextMeasureContext;
+  if (!context) return null;
+  const chunks: Array<{ owner: Element; text: string; width: number }> = [];
+  for (const glyph of glyphs) {
+    const last = chunks[chunks.length - 1];
+    if (last?.owner === glyph.owner) last.text += glyph.value;
+    else chunks.push({ owner: glyph.owner, text: glyph.value, width: 0 });
+  }
+  let totalWidth = 0;
+  for (const chunk of chunks) {
+    svgTextFont(chunk.owner, context);
+    chunk.width = context.measureText(chunk.text).width;
+    totalWidth += chunk.width;
+  }
+  let cursorX = svgTextCoordinate(svgTextCoordinateList(element, 'x')[0] ?? element.getAttribute('x') ?? '0', element, 'x') ?? 0;
+  let cursorY = svgTextCoordinate(svgTextCoordinateList(element, 'y')[0] ?? element.getAttribute('y') ?? '0', element, 'y') ?? 0;
+  const anchor = (getInheritedAttr(element, 'text-anchor') ?? 'start').trim().toLowerCase();
+  if (anchor === 'middle') cursorX -= totalWidth / 2;
+  else if (anchor === 'end') cursorX -= totalWidth;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const glyph of glyphs) {
+    for (const scope of glyph.positions) {
+      for (const axis of ['x', 'y', 'dx', 'dy'] as const) {
+        const values = svgTextCoordinateList(scope.element, axis);
+        const raw = values[scope.index];
+        if (raw === undefined || scope.element === element && scope.index === 0 && (axis === 'x' || axis === 'y')) continue;
+        const value = svgTextCoordinate(raw, scope.element, axis === 'x' || axis === 'dx' ? 'x' : 'y');
+        if (value === null) continue;
+        if (axis === 'x') cursorX = value;
+        else if (axis === 'y') cursorY = value;
+        else if (axis === 'dx') cursorX += value;
+        else cursorY += value;
+      }
+    }
+    svgTextFont(glyph.owner, context);
+    const metrics = context.measureText(glyph.value);
+    const hasInkMetrics = !!(metrics.actualBoundingBoxAscent || metrics.actualBoundingBoxDescent ||
+      metrics.actualBoundingBoxLeft || metrics.actualBoundingBoxRight);
+    if (hasInkMetrics || glyph.value.trim()) {
+      const fontSize = Number(glyph.owner._computedStyle?.fontSizePx) || 16;
+      const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.8;
+      const descent = metrics.actualBoundingBoxDescent || fontSize * 0.2;
+      const left = metrics.actualBoundingBoxLeft || 0;
+      const right = hasInkMetrics ? metrics.actualBoundingBoxRight || metrics.width : metrics.width;
+      const rotation = svgTextGlyphRotation(glyph), cosine = Math.cos(rotation), sine = Math.sin(rotation);
+      for (const [cornerX, cornerY] of [[cursorX - left, cursorY - ascent], [cursorX + right, cursorY - ascent],
+        [cursorX + right, cursorY + descent], [cursorX - left, cursorY + descent]] as Array<[number, number]>) {
+        const dx = cornerX - cursorX, dy = cornerY - cursorY;
+        const rotatedX = cursorX + dx * cosine - dy * sine;
+        const rotatedY = cursorY + dx * sine + dy * cosine;
+        minX = Math.min(minX, rotatedX); maxX = Math.max(maxX, rotatedX);
+        minY = Math.min(minY, rotatedY); maxY = Math.max(maxY, rotatedY);
+      }
+    }
+    cursorX += metrics.width;
+  }
+  return Number.isFinite(minX + minY + maxX + maxY)
+    ? { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) }
+    : null;
+}
+
+type SvgHomography = [number, number, number, number, number, number, number, number, number];
+
+function multiplySvgHomography(a: SvgHomography, b: SvgHomography): SvgHomography {
+  return [
+    a[0] * b[0] + a[1] * b[3] + a[2] * b[6], a[0] * b[1] + a[1] * b[4] + a[2] * b[7], a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+    a[3] * b[0] + a[4] * b[3] + a[5] * b[6], a[3] * b[1] + a[4] * b[4] + a[5] * b[7], a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+    a[6] * b[0] + a[7] * b[3] + a[8] * b[6], a[6] * b[1] + a[7] * b[4] + a[8] * b[7], a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+  ];
+}
+
+function invertSvgHomography(matrix: SvgHomography): SvgHomography | null {
+  const [a, b, c, d, e, f, g, h, i] = matrix;
+  const A = e * i - f * h, B = c * h - b * i, C = b * f - c * e;
+  const D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+  const G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+  const determinant = a * A + b * D + c * G;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) return null;
+  const inverse = 1 / determinant;
+  return [A * inverse, B * inverse, C * inverse, D * inverse, E * inverse, F * inverse,
+    G * inverse, H * inverse, I * inverse];
+}
+
+/** Rasterize SVG text in its local plane, then inverse-map pixels through its 3D transform. */
+function renderProjectedSvgText(
+  element: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, projection: Matrix4, opacityIsolated: boolean, inheritedAlpha: number,
+): boolean {
+  const targetCanvas = ctx.canvas;
+  const width = targetCanvas.width, height = targetCanvas.height;
+  if (!width || !height) return true;
+  const transform = ctx.getTransform();
+  const determinant = transform.a * transform.d - transform.b * transform.c;
+  if (Math.abs(determinant) < 1e-12) return false;
+  const localFromDevice = (x: number, y: number): [number, number] => [
+    (transform.d * (x - transform.e) - transform.c * (y - transform.f)) / determinant,
+    (-transform.b * (x - transform.e) + transform.a * (y - transform.f)) / determinant,
+  ];
+  let localBounds = svgTextElementBounds(element);
+  if (!localBounds) {
+    const corners = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => localFromDevice(x, y));
+    const xs = corners.map(point => point[0]), ys = corners.map(point => point[1]);
+    localBounds = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  }
+  const fontSize = Number(element._computedStyle?.fontSizePx) || 16;
+  const stroke = getInheritedStroke(element);
+  const pad = Math.max(3, fontSize, stroke && stroke !== 'none' ? getInheritedStrokeWidth(element) : 0);
+  const sourceCorners: Array<[number, number]> = [
+    [localBounds.x - pad, localBounds.y - pad], [localBounds.x + localBounds.width + pad, localBounds.y - pad],
+    [localBounds.x + localBounds.width + pad, localBounds.y + localBounds.height + pad],
+    [localBounds.x - pad, localBounds.y + localBounds.height + pad],
+  ];
+  const toDevice = (x: number, y: number): [number, number] => [
+    transform.a * x + transform.c * y + transform.e, transform.b * x + transform.d * y + transform.f,
+  ];
+  const sourceDeviceCorners = sourceCorners.map(point => toDevice(point[0], point[1]));
+  const sourceLeft = Math.max(0, Math.floor(Math.min(...sourceDeviceCorners.map(point => point[0])) - 2));
+  const sourceTop = Math.max(0, Math.floor(Math.min(...sourceDeviceCorners.map(point => point[1])) - 2));
+  const sourceRight = Math.min(width, Math.ceil(Math.max(...sourceDeviceCorners.map(point => point[0])) + 2));
+  const sourceBottom = Math.min(height, Math.ceil(Math.max(...sourceDeviceCorners.map(point => point[1])) + 2));
+  const sourceWidth = sourceRight - sourceLeft, sourceHeight = sourceBottom - sourceTop;
+  if (sourceWidth <= 0 || sourceHeight <= 0) return true;
+  if (sourceWidth * sourceHeight > 8_000_000) return false;
+
+  const sourceCanvas = svgProjectedTextSourceCanvas ??= document.createElement('canvas');
+  if (sourceCanvas.width !== sourceWidth) sourceCanvas.width = sourceWidth;
+  if (sourceCanvas.height !== sourceHeight) sourceCanvas.height = sourceHeight;
+  const sourceContext = sourceCanvas.getContext('2d');
+  if (!sourceContext) return false;
+  sourceContext.setTransform(1, 0, 0, 1, 0, 0);
+  sourceContext.globalAlpha = 1;
+  sourceContext.globalCompositeOperation = 'source-over';
+  sourceContext.filter = 'none';
+  sourceContext.clearRect(0, 0, sourceWidth, sourceHeight);
+  sourceContext.setTransform(transform.a, transform.b, transform.c, transform.d,
+    transform.e - sourceLeft, transform.f - sourceTop);
+  sourceContext.globalAlpha = inheritedAlpha;
+  renderShape(element, sourceContext, gradients, parentOpacity, svgRoot, useStack, null,
+    opacityIsolated, true, true, true);
+  let sourcePixels: Uint8ClampedArray;
+  try { sourcePixels = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight).data; }
+  catch { return false; }
+
+  const contextMap: SvgHomography = [transform.a, transform.c, transform.e,
+    transform.b, transform.d, transform.f, 0, 0, 1];
+  const projectionMap: SvgHomography = [projection[0], projection[4], projection[12],
+    projection[1], projection[5], projection[13], projection[3], projection[7], projection[15]];
+  const sourceToTarget = multiplySvgHomography(contextMap, projectionMap);
+  const targetFromScreen = invertSvgHomography(sourceToTarget);
+  if (!targetFromScreen) return false;
+  const projectedCorners = sourceCorners.map(([x, y]) => {
+    const point = projectSvgPoint(projection, x, y, SVG_CAMERA_NEAR_W);
+    return point ? toDevice(point[0], point[1]) : null;
+  });
+  const clippedByCamera = projectedCorners.some(point => !point);
+  const targetLeft = clippedByCamera ? 0 : Math.max(0, Math.floor(Math.min(...(projectedCorners as Array<[number, number]>).map(point => point[0])) - 2));
+  const targetTop = clippedByCamera ? 0 : Math.max(0, Math.floor(Math.min(...(projectedCorners as Array<[number, number]>).map(point => point[1])) - 2));
+  const targetRight = clippedByCamera ? width : Math.min(width, Math.ceil(Math.max(...(projectedCorners as Array<[number, number]>).map(point => point[0])) + 2));
+  const targetBottom = clippedByCamera ? height : Math.min(height, Math.ceil(Math.max(...(projectedCorners as Array<[number, number]>).map(point => point[1])) + 2));
+  const targetWidth = targetRight - targetLeft, targetHeight = targetBottom - targetTop;
+  if (targetWidth <= 0 || targetHeight <= 0) return true;
+  if (targetWidth * targetHeight > 8_000_000) return false;
+  const projectedCanvas = svgProjectedTextTargetCanvas ??= document.createElement('canvas');
+  if (projectedCanvas.width !== targetWidth) projectedCanvas.width = targetWidth;
+  if (projectedCanvas.height !== targetHeight) projectedCanvas.height = targetHeight;
+  const projectedContext = projectedCanvas.getContext('2d');
+  if (!projectedContext) return false;
+  if (!svgProjectedTextImageData || svgProjectedTextImageData.width !== targetWidth || svgProjectedTextImageData.height !== targetHeight) {
+    svgProjectedTextImageData = projectedContext.createImageData(targetWidth, targetHeight);
+  }
+  const output = svgProjectedTextImageData;
+  output.data.fill(0);
+  const outputPixels = output.data;
+  for (let y = 0; y < targetHeight; y++) for (let x = 0; x < targetWidth; x++) {
+    const px = targetLeft + x + 0.5, py = targetTop + y + 0.5;
+    const denominator = targetFromScreen[6] * px + targetFromScreen[7] * py + targetFromScreen[8];
+    if (Math.abs(denominator) < 1e-12) continue;
+    const localX = (targetFromScreen[0] * px + targetFromScreen[1] * py + targetFromScreen[2]) / denominator;
+    const localY = (targetFromScreen[3] * px + targetFromScreen[4] * py + targetFromScreen[5]) / denominator;
+    const cameraW = projection[3] * localX + projection[7] * localY + projection[15];
+    if (cameraW < SVG_CAMERA_NEAR_W) continue;
+    const sx = transform.a * localX + transform.c * localY + transform.e - sourceLeft - 0.5;
+    const sy = transform.b * localX + transform.d * localY + transform.f - sourceTop - 0.5;
+    if (sx < -1 || sy < -1 || sx > sourceWidth || sy > sourceHeight) continue;
+    const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
+    const samples = [
+      [x0, y0, (1 - fx) * (1 - fy)], [x0 + 1, y0, fx * (1 - fy)],
+      [x0, y0 + 1, (1 - fx) * fy], [x0 + 1, y0 + 1, fx * fy],
+    ] as const;
+    let alpha = 0, red = 0, green = 0, blue = 0;
+    for (const [sampleX, sampleY, weight] of samples) {
+      if (sampleX < 0 || sampleY < 0 || sampleX >= sourceWidth || sampleY >= sourceHeight || weight <= 0) continue;
+      const offset = (sampleY * sourceWidth + sampleX) * 4;
+      const sampleAlpha = sourcePixels[offset + 3] / 255;
+      const contribution = weight * sampleAlpha;
+      alpha += contribution;
+      red += sourcePixels[offset] * contribution;
+      green += sourcePixels[offset + 1] * contribution;
+      blue += sourcePixels[offset + 2] * contribution;
+    }
+    if (alpha <= 0) continue;
+    const outputOffset = (y * targetWidth + x) * 4;
+    outputPixels[outputOffset] = Math.round(red / alpha);
+    outputPixels[outputOffset + 1] = Math.round(green / alpha);
+    outputPixels[outputOffset + 2] = Math.round(blue / alpha);
+    outputPixels[outputOffset + 3] = Math.round(alpha * 255);
+  }
+  projectedContext.putImageData(output, 0, 0);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(projectedCanvas, targetLeft, targetTop);
+  ctx.restore();
+  return true;
+}
+
 function isSvgGeometryHidden(el: Element): boolean {
   let node: Element | null = el;
   let visibility: string | null = null;
@@ -3910,8 +4140,9 @@ function isSvgGeometryHidden(el: Element): boolean {
 export function renderShape(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
-  opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false,
+  opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false, forceLocalText = false,
 ) {
+  const inheritedCanvasAlpha = ctx.globalAlpha;
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const ownOpacity = svgElementOpacity(el);
@@ -3937,11 +4168,13 @@ export function renderShape(
 
   ctx.save();
   if (finalOpacity < 1) ctx.globalAlpha = Math.max(0, Math.min(1, finalOpacity));
-  if (extends3DContext) {
+  if (forceLocalText) {
+    // Rasterize SVG text in its own user plane before the caller projects it.
+  } else if (extends3DContext) {
     // Keep nested preserve-3d groups in the shared projection; their local
     // transform is composed into the matrix passed to descendant graphics.
   } else {
-    const ownTransform = svgElementTransformMatrix(el);
+    const ownTransform = forceLocalText ? [...IDENTITY4] as Matrix4 : svgElementTransformMatrix(el);
     const projected = parentProjection ? matrix4Multiply(parentProjection, ownTransform) : ownTransform;
     const projectiveInPlane = Math.abs(projected[3]) > 1e-10 || Math.abs(projected[7]) > 1e-10 ||
       Math.abs(projected[15] - 1) > 1e-10;
@@ -3960,9 +4193,9 @@ export function renderShape(
           projectedGeometry = projectSvgPrimitive(el, projected, strokeWidth,
             stroke !== null && stroke !== 'none', dashArray, linecap, linejoin, miterLimit, dashOffset, nonScalingStroke);
         }
-        if (!projectedGeometry && !projectedPathMatrix) applySvgElementTransform(ctx, el);
+        if (!projectedGeometry && !projectedPathMatrix && tag !== 'text') applySvgElementTransform(ctx, el);
       }
-    } else {
+    } else if (!forceLocalText) {
       applySvgElementTransform(ctx, el);
     }
   }
@@ -4120,6 +4353,17 @@ export function renderShape(
       break;
     }
     case 'text': {
+      if (projectedElementMatrix) {
+        if (renderProjectedSvgText(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+          projectedElementMatrix, opacityIsolated, inheritedCanvasAlpha)) {
+          ctx.restore();
+          return;
+        }
+        const inverseW = Math.abs(projectedElementMatrix[15]) > 1e-10 ? 1 / projectedElementMatrix[15] : 1;
+        ctx.transform(projectedElementMatrix[0] * inverseW, projectedElementMatrix[1] * inverseW,
+          projectedElementMatrix[4] * inverseW, projectedElementMatrix[5] * inverseW,
+          projectedElementMatrix[12] * inverseW, projectedElementMatrix[13] * inverseW);
+      }
       const glyphs = svgTextGlyphs(el);
       if (!glyphs.length) { ctx.restore(); return; }
       const chunks: Array<{ owner: Element; text: string; width: number }> = [];

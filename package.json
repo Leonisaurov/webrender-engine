@@ -64,6 +64,7 @@
     "test:css-dom-matrix": "node tests/css-dom-matrix.mjs",
     "test:css-svg-transform-box": "node tests/css-svg-transform-box.mjs",
     "test:css-svg-3d-depth": "node tests/css-svg-3d-depth.mjs",
+    "test:css-svg-text-3d": "node tests/css-svg-text-3d.mjs",
     "test:css-svg-gradient-stops": "node tests/css-svg-gradient-stops.mjs",
     "test:css-svg-3d-strokes": "node tests/css-svg-3d-strokes.mjs",
     "test:font-face-descriptors": "node tests/font-face-descriptors.mjs",
