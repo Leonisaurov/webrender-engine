@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 440, height = 500, dpr = Number(process.env.DPR) || 1;
+const width = 440, height = 840, dpr = Number(process.env.DPR) || 1;
 const cases = [
   {
     id: 'inherited-linear', x: 10, y: 10,
@@ -55,12 +55,45 @@ const cases = [
       { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0%', y1: '0%', x2: '25%', y2: '0%', spreadMethod: 'reflect' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
     ], fill: 'url(#gradient)',
   },
+  {
+    id: 'radial-repeat', x: 10, y: 490,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '25%', spreadMethod: 'repeat' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectHeight: 80,
+  },
+  {
+    id: 'radial-reflect', x: 220, y: 490,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '25%', spreadMethod: 'reflect' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectHeight: 80,
+  },
+  {
+    id: 'user-space-radial-repeat', x: 10, y: 610,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '25%', spreadMethod: 'repeat' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectHeight: 80,
+  },
+  {
+    id: 'user-space-radial-reflect', x: 220, y: 610,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '25%', spreadMethod: 'reflect', gradientTransform: 'translate(10 5) scale(.8 1.2)' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectHeight: 80,
+  },
+  {
+    id: 'user-space-radial-shared', x: 10, y: 730,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '25%', spreadMethod: 'repeat' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', shapes: [
+      { x: 0, y: 0, width: 50, height: 80 }, { x: 50, y: 0, width: 50, height: 80 },
+    ],
+  },
 ];
 
 const qualified = (test, name, value) => name === 'id' ? `${test.id}-${value}`
   : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value;
 const qualifiedFill = test => test.fill.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${test.id}-${id})`);
-const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs><rect width="100" height="${test.rectHeight ?? 100}" fill="${qualifiedFill(test)}"/></svg>`;
+const svgShapes = test => test.shapes ?? [{ x: 0, y: 0, width: 100, height: test.rectHeight ?? 100 }];
+const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs>${svgShapes(test).map(rect => `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" fill="${qualifiedFill(test)}"/>`).join('')}</svg>`;
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
@@ -72,6 +105,7 @@ try {
     const qualified = (test, name, value) => name === 'id' ? `${test.id}-${value}`
       : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value;
     const qualifiedFill = test => test.fill.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${test.id}-${id})`);
+    const svgShapes = test => test.shapes ?? [{ x: 0, y: 0, width: 100, height: test.rectHeight ?? 100 }];
     engine.setViewport(width, height);
     while (doc.body.firstChild) doc.body.removeChild(doc.body.firstChild);
     doc.documentElement.style.cssText = 'margin:0;background:white';
@@ -92,7 +126,9 @@ try {
         defs.appendChild(node);
       }
       svg.appendChild(defs);
-      svg.appendChild(create('rect', { width: 100, height: test.rectHeight ?? 100, fill: qualifiedFill(test) }));
+      for (const rect of svgShapes(test)) svg.appendChild(create('rect', {
+        x: rect.x, y: rect.y, width: rect.width, height: rect.height, fill: qualifiedFill(test),
+      }));
       doc.body.appendChild(svg);
     }
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
@@ -112,8 +148,22 @@ try {
     ? pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.1 })
     : Infinity;
   const diffPercent = +(100 * diff / (nativeImage.width * nativeImage.height)).toFixed(3);
+  const caseDiffs = cases.map(test => {
+    const x = test.x * dpr, y = test.y * dpr, regionWidth = 200 * dpr, regionHeight = 100 * dpr;
+    const region = image => {
+      const data = Buffer.alloc(regionWidth * regionHeight * 4);
+      for (let row = 0; row < regionHeight; row++) {
+        const from = ((y + row) * image.width + x) * 4;
+        image.data.copy(data, row * regionWidth * 4, from, from + regionWidth * 4);
+      }
+      return data;
+    };
+    const regionDiff = pixelmatch(region(nativeImage), region(engineImage), null, regionWidth, regionHeight, { threshold: 0.1 });
+    return { id: test.id, diffPercent: +(100 * regionDiff / (regionWidth * regionHeight)).toFixed(3) };
+  });
   const pass = diffPercent < 1.5;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG gradient href inheritance, focal radii, and transforms match Chromium at DPR ${dpr} (${diffPercent}% differing pixels)`);
+  console.log(JSON.stringify(caseDiffs));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

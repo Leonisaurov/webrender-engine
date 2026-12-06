@@ -1674,15 +1674,66 @@ function objectBoundingRadialGradientPaint(
     const tile = canvas.getContext('2d');
     if (!tile) return null;
     const xScale = width / rangeX, yScale = height / rangeY;
-    const radial = tile.createRadialGradient(
-      (gradient.fx.value - minX) * xScale, (gradient.fy.value - minY) * yScale, gradient.fr.value * Math.sqrt(xScale * yScale),
-      (gradient.cx.value - minX) * xScale, (gradient.cy.value - minY) * yScale, gradient.r.value * Math.sqrt(xScale * yScale),
-    );
-    try {
-      for (const stop of gradient.stops) radial.addColorStop(Math.max(0, Math.min(1, stop.offset)), stop.color);
-    } catch { return null; }
-    tile.fillStyle = radial;
-    tile.fillRect(0, 0, width, height);
+    if (gradient.spreadMethod === 'pad') {
+      const radial = tile.createRadialGradient(
+        (gradient.fx.value - minX) * xScale, (gradient.fy.value - minY) * yScale, gradient.fr.value * Math.sqrt(xScale * yScale),
+        (gradient.cx.value - minX) * xScale, (gradient.cy.value - minY) * yScale, gradient.r.value * Math.sqrt(xScale * yScale),
+      );
+      try {
+        for (const stop of gradient.stops) radial.addColorStop(Math.max(0, Math.min(1, stop.offset)), stop.color);
+      } catch { return null; }
+      tile.fillStyle = radial;
+      tile.fillRect(0, 0, width, height);
+    } else {
+      const stops = gradient.stops.map(stop => ({
+        offset: Math.max(0, Math.min(1, stop.offset)), color: parseColor(stop.color),
+      })).filter((stop): stop is { offset: number; color: NonNullable<typeof stop.color> } => !!stop.color);
+      if (!stops.length) return null;
+      let previous = 0;
+      for (const stop of stops) { stop.offset = Math.max(previous, stop.offset); previous = stop.offset; }
+      const pixels = tile.createImageData(width, height);
+      const dx = gradient.cx.value - gradient.fx.value, dy = gradient.cy.value - gradient.fy.value;
+      const dr = gradient.r.value - gradient.fr.value;
+      const qa = dx * dx + dy * dy - dr * dr;
+      const spread = (value: number) => {
+        if (gradient.spreadMethod === 'repeat') return value - Math.floor(value);
+        const phase = ((value % 2) + 2) % 2;
+        return phase <= 1 ? phase : 2 - phase;
+      };
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const px = minX + (x + 0.5) / xScale - gradient.fx.value;
+        const py = minY + (y + 0.5) / yScale - gradient.fy.value;
+        const qb = -2 * (px * dx + py * dy + gradient.fr.value * dr);
+        const qc = px * px + py * py - gradient.fr.value * gradient.fr.value;
+        let parameter: number;
+        if (Math.abs(qa) < 1e-12) parameter = Math.abs(qb) > 1e-12 ? -qc / qb : 0;
+        else {
+          const discriminant = qb * qb - 4 * qa * qc;
+          if (discriminant < 0) parameter = 1;
+          else {
+            const root = Math.sqrt(discriminant);
+            parameter = Math.max((-qb - root) / (2 * qa), (-qb + root) / (2 * qa));
+          }
+        }
+        const t = spread(Number.isFinite(parameter) ? parameter : 1);
+        let lower = stops[0], upper = stops[stops.length - 1];
+        for (let index = 1; index < stops.length; index++) {
+          if (t <= stops[index].offset) { upper = stops[index]; lower = stops[index - 1]; break; }
+        }
+        const interval = upper.offset - lower.offset;
+        const amount = interval > 0 ? Math.max(0, Math.min(1, (t - lower.offset) / interval)) : 1;
+        const alphaA = lower.color.a, alphaB = upper.color.a;
+        const alpha = alphaA + (alphaB - alphaA) * amount;
+        const mix = (a: number, b: number) => alpha > 0
+          ? (a * alphaA * (1 - amount) + b * alphaB * amount) / alpha : 0;
+        const offset = (y * width + x) * 4;
+        pixels.data[offset] = Math.round(mix(lower.color.r, upper.color.r));
+        pixels.data[offset + 1] = Math.round(mix(lower.color.g, upper.color.g));
+        pixels.data[offset + 2] = Math.round(mix(lower.color.b, upper.color.b));
+        pixels.data[offset + 3] = Math.round(alpha * 255);
+      }
+      tile.putImageData(pixels, 0, 0);
+    }
     if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
     if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
     tiles.set(key, canvas);
@@ -1698,6 +1749,117 @@ function objectBoundingRadialGradientPaint(
     e: bbox.x + bbox.w * (matrix[0] * minX + matrix[4] * minY + matrix[12]),
     f: bbox.y + bbox.h * (matrix[1] * minX + matrix[5] * minY + matrix[13]),
   });
+  return pattern;
+}
+
+function radialGradientParameter(
+  x: number, y: number, gradient: GradientDef,
+  coordinates = { fx: gradient.fx.value, fy: gradient.fy.value, fr: gradient.fr.value,
+    cx: gradient.cx.value, cy: gradient.cy.value, r: gradient.r.value },
+): number {
+  const dx = coordinates.cx - coordinates.fx, dy = coordinates.cy - coordinates.fy;
+  const dr = coordinates.r - coordinates.fr;
+  const qx = x - coordinates.fx, qy = y - coordinates.fy;
+  const a = dx * dx + dy * dy - dr * dr;
+  const b = -2 * (qx * dx + qy * dy + coordinates.fr * dr);
+  const c = qx * qx + qy * qy - coordinates.fr * coordinates.fr;
+  if (Math.abs(a) < 1e-12) return Math.abs(b) > 1e-12 ? -c / b : 0;
+  const discriminant = b * b - 4 * a * c;
+  if (discriminant < 0) return 1;
+  const root = Math.sqrt(discriminant);
+  return Math.max((-b - root) / (2 * a), (-b + root) / (2 * a));
+}
+
+function sampleSvgGradientStops(
+  parameter: number, gradient: GradientDef,
+  stops: Array<{ offset: number; color: NonNullable<ReturnType<typeof parseColor>> }>,
+): [number, number, number, number] {
+  let value = parameter;
+  if (gradient.spreadMethod === 'repeat') value -= Math.floor(value);
+  else if (gradient.spreadMethod === 'reflect') {
+    const phase = ((value % 2) + 2) % 2;
+    value = phase <= 1 ? phase : 2 - phase;
+  }
+  if (value <= stops[0].offset) {
+    const color = stops[0].color;
+    return [color.r, color.g, color.b, color.a * 255];
+  }
+  let upperIndex = 1;
+  while (upperIndex < stops.length && value > stops[upperIndex].offset) upperIndex++;
+  if (upperIndex >= stops.length) {
+    const color = stops[stops.length - 1].color;
+    return [color.r, color.g, color.b, color.a * 255];
+  }
+  const lower = stops[upperIndex - 1], upper = stops[upperIndex];
+  const span = upper.offset - lower.offset;
+  const amount = span > 0 ? Math.max(0, Math.min(1, (value - lower.offset) / span)) : 1;
+  const alpha = lower.color.a + (upper.color.a - lower.color.a) * amount;
+  const blend = (a: number, b: number) => alpha > 0
+    ? (a * lower.color.a * (1 - amount) + b * upper.color.a * amount) / alpha : 0;
+  return [blend(lower.color.r, upper.color.r), blend(lower.color.g, upper.color.g),
+    blend(lower.color.b, upper.color.b), alpha * 255];
+}
+
+function objectBoundingRadialSpreadPaint(
+  ctx: CanvasRenderingContext2D, gradient: GradientDef, bbox: { x: number; y: number; w: number; h: number }, target: Element,
+): CanvasPattern | null {
+  const objectBoundingBox = gradient.units === 'objectBoundingBox';
+  const matrix = gradient.transform;
+  const determinant = matrix[0] * matrix[5] - matrix[4] * matrix[1];
+  if (!(bbox.w > 0 && bbox.h > 0) || Math.abs(determinant) < 1e-10) return null;
+  let resolution = Math.max(1, svgCanvasPixelRatio(ctx));
+  if (bbox.w * bbox.h * resolution * resolution > 4_000_000) {
+    resolution = Math.sqrt(4_000_000 / (bbox.w * bbox.h));
+  }
+  const width = Math.max(1, Math.ceil(bbox.w * resolution));
+  const height = Math.max(1, Math.ceil(bbox.h * resolution));
+  if (width * height > 4_000_000) return null;
+  const origin = objectBoundingBox ? '' : `:${bbox.x}:${bbox.y}`;
+  const key = `radial-spread:${width}x${height}:${bbox.w}x${bbox.h}${origin}`;
+  let tiles = svgRadialGradientTiles.get(gradient);
+  let canvas = tiles?.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const tile = canvas.getContext('2d');
+    if (!tile) return null;
+    const stops = gradient.stops.map(stop => ({
+      offset: Math.max(0, Math.min(1, stop.offset)), color: parseColor(stop.color),
+    })).filter((stop): stop is { offset: number; color: NonNullable<ReturnType<typeof parseColor>> } => !!stop.color);
+    if (!stops.length) return null;
+    let previous = 0;
+    for (const stop of stops) { stop.offset = Math.max(previous, stop.offset); previous = stop.offset; }
+    const pixels = tile.createImageData(width, height);
+    const coordinates = {
+      fx: svgGradientCoordinateValue(gradient.fx, 'x', target, gradient.units),
+      fy: svgGradientCoordinateValue(gradient.fy, 'y', target, gradient.units),
+      fr: svgGradientCoordinateValue(gradient.fr, 'r', target, gradient.units),
+      cx: svgGradientCoordinateValue(gradient.cx, 'x', target, gradient.units),
+      cy: svgGradientCoordinateValue(gradient.cy, 'y', target, gradient.units),
+      r: svgGradientCoordinateValue(gradient.r, 'r', target, gradient.units),
+    };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const px = objectBoundingBox ? (x + 0.5) / width : bbox.x + (x + 0.5) * bbox.w / width;
+      const py = objectBoundingBox ? (y + 0.5) / height : bbox.y + (y + 0.5) * bbox.h / height;
+      const gx = matrix[5] * (px - matrix[12]) - matrix[4] * (py - matrix[13]);
+      const gy = -matrix[1] * (px - matrix[12]) + matrix[0] * (py - matrix[13]);
+      const parameter = radialGradientParameter(gx / determinant, gy / determinant, gradient, coordinates);
+      const rgba = sampleSvgGradientStops(parameter, gradient, stops);
+      const index = (y * width + x) * 4;
+      pixels.data[index] = Math.max(0, Math.min(255, Math.round(rgba[0])));
+      pixels.data[index + 1] = Math.max(0, Math.min(255, Math.round(rgba[1])));
+      pixels.data[index + 2] = Math.max(0, Math.min(255, Math.round(rgba[2])));
+      pixels.data[index + 3] = Math.max(0, Math.min(255, Math.round(rgba[3])));
+    }
+    tile.putImageData(pixels, 0, 0);
+    if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
+    if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
+    tiles.set(key, canvas);
+  }
+  const pattern = ctx.createPattern(canvas, 'no-repeat');
+  if (!pattern) return null;
+  pattern.setTransform({ a: bbox.w / width, d: bbox.h / height, e: bbox.x, f: bbox.y });
   return pattern;
 }
 
@@ -1812,7 +1974,12 @@ function applyPaint(
       try {
         let gradient: CanvasGradient;
         if (grad.type === 'radial' && objectBoundingBox) {
-          return objectBoundingRadialGradientPaint(ctx, grad, bbox) ?? fallbackPaint;
+          return (grad.spreadMethod === 'pad'
+            ? objectBoundingRadialGradientPaint(ctx, grad, bbox)
+            : objectBoundingRadialSpreadPaint(ctx, grad, bbox, target)) ?? fallbackPaint;
+        }
+        if (grad.type === 'radial' && grad.spreadMethod !== 'pad') {
+          return objectBoundingRadialSpreadPaint(ctx, grad, bbox, target) ?? fallbackPaint;
         }
         if (grad.type === 'linear') {
           const x1Value = svgGradientCoordinateValue(grad.x1, 'x', target, grad.units);
