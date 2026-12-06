@@ -76,7 +76,8 @@
     "verify": "node scripts/final-verify.mjs",
     "test:css-environment": "node tests/css-environment.mjs",
     "test:css-svg-clip-3d": "node tests/css-svg-clip-3d.mjs",
-    "test:css-svg-mask-3d": "node tests/css-svg-mask-3d.mjs"
+    "test:css-svg-mask-3d": "node tests/css-svg-mask-3d.mjs",
+    "test:css-svg-mask-image": "node tests/css-svg-mask-image.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

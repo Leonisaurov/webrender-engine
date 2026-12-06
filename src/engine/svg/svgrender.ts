@@ -10,7 +10,8 @@ import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
 import { parseCssShapeFunction } from '../css/shape-function';
-import { resolveSvgCssReference } from '../css/svg-reference';
+import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
+import { orderImageSetImages, parseImageSet } from '../css/image-set';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -371,6 +372,135 @@ function paintSvgMaskGradient(ctx: CanvasRenderingContext2D, gradient: GradientI
   return true;
 }
 
+function resolveSvgMaskRasterImage(element: Element, rawUrl: string): HTMLImageElement | null {
+  const engine = (element.ownerDocument as any)?._engine;
+  const resources = engine?.resources;
+  if (!resources?.resolveUrl || !resources?.getCachedImage) return null;
+  const baseUrl = cssReferenceBaseUrl(element, ['mask-image', '-webkit-mask-image', 'mask']);
+  const url = resources.resolveUrl(rawUrl, baseUrl || engine.baseUrl || '/');
+  const cached = resources.getCachedImage(url);
+  if (cached?.complete && cached.naturalWidth > 0 && cached.naturalHeight > 0) return cached;
+  if (resources.loadImage) {
+    void resources.loadImage(url).then((image: HTMLImageElement | null) => {
+      if (image) engine.invalidate?.('paint');
+    });
+  }
+  return null;
+}
+
+function paintSvgMaskRaster(ctx: CanvasRenderingContext2D, image: HTMLImageElement | null, resolution: number,
+  bounds: { x: number; y: number; width: number; height: number }, element: Element,
+  rawSize = 'auto', rawRepeat = 'repeat', rawPosition = '0% 0%'): boolean {
+  if (!image?.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0 ||
+      bounds.width <= 0 || bounds.height <= 0) return false;
+  const width = bounds.width, height = bounds.height;
+  const style = element._computedStyle;
+  const context = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? 1280,
+    viewportH: style?.viewportRef?.height ?? 800,
+    containerW: width,
+    containerH: height,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+  };
+  const imageWidth = image.naturalWidth / Math.max(0.01, resolution);
+  const imageHeight = image.naturalHeight / Math.max(0.01, resolution);
+  const sizeTokens = splitWhitespaceTopLevel(rawSize);
+  let tileWidth = imageWidth, tileHeight = imageHeight;
+  const resolveSize = (token: string, axis: 'x' | 'y', basis: number): number | null => {
+    const value = token.trim().toLowerCase();
+    if (value === 'auto') return null;
+    if (value.endsWith('%')) return basis * Number.parseFloat(value) / 100;
+    const parsed = parseLengthValue(value);
+    return parsed ? resolveLength(parsed, context, axis) : null;
+  };
+  if (sizeTokens[0] === 'cover' || sizeTokens[0] === 'contain') {
+    const ratio = sizeTokens[0] === 'cover'
+      ? Math.max(width / imageWidth, height / imageHeight)
+      : Math.min(width / imageWidth, height / imageHeight);
+    tileWidth = imageWidth * ratio; tileHeight = imageHeight * ratio;
+  } else {
+    const specifiedWidth = resolveSize(sizeTokens[0] ?? 'auto', 'x', width);
+    const specifiedHeight = resolveSize(sizeTokens[1] ?? 'auto', 'y', height);
+    if (specifiedWidth !== null && specifiedHeight !== null) {
+      tileWidth = specifiedWidth; tileHeight = specifiedHeight;
+    } else if (specifiedWidth !== null) {
+      tileWidth = specifiedWidth; tileHeight = specifiedWidth * imageHeight / imageWidth;
+    } else if (specifiedHeight !== null) {
+      tileHeight = specifiedHeight; tileWidth = specifiedHeight * imageWidth / imageHeight;
+    }
+  }
+  if (!(tileWidth > 0 && tileHeight > 0) || !Number.isFinite(tileWidth + tileHeight)) return false;
+  let repeatTokens = splitWhitespaceTopLevel(rawRepeat);
+  if (repeatTokens.length === 1 && repeatTokens[0] === 'repeat-x') repeatTokens = ['repeat', 'no-repeat'];
+  else if (repeatTokens.length === 1 && repeatTokens[0] === 'repeat-y') repeatTokens = ['no-repeat', 'repeat'];
+  const repeatX = repeatTokens[0] ?? 'repeat', repeatY = repeatTokens[1] ?? repeatX;
+  const positionTokens = splitWhitespaceTopLevel(rawPosition);
+  let positionX = positionTokens[0] ?? '0%', positionY = positionTokens[1] ?? '50%';
+  if (positionTokens.length === 1 && ['top', 'bottom'].includes(positionX)) {
+    positionY = positionX; positionX = '50%';
+  }
+  const positionOffset = (raw: string, axis: 'x' | 'y', area: number, tile: number) => {
+    const value = raw.trim().toLowerCase();
+    if (value === 'center') return (area - tile) / 2;
+    if (value === 'right' || value === 'bottom') return area - tile;
+    if (value === 'left' || value === 'top') return 0;
+    if (value.endsWith('%')) return (area - tile) * Number.parseFloat(value) / 100;
+    const parsed = parseLengthValue(value);
+    return parsed ? resolveLength(parsed, context, axis) ?? 0 : 0;
+  };
+  let offsetX = positionOffset(positionX, 'x', width, tileWidth);
+  let offsetY = positionOffset(positionY, 'y', height, tileHeight);
+  const layoutAxis = (area: number, tile: number, repeat: string, offset: number) => {
+    if (repeat === 'round') {
+      const count = Math.max(1, Math.round(area / tile));
+      return { size: area / count, gap: 0, start: 0, count };
+    }
+    if (repeat === 'space') {
+      const count = Math.floor(area / tile);
+      if (count > 1) return { size: tile, gap: (area - count * tile) / (count - 1), start: 0, count };
+      return { size: tile, gap: 0, start: offset, count: 1 };
+    }
+    if (repeat === 'no-repeat') return { size: tile, gap: 0, start: offset, count: 1 };
+    let start = offset;
+    while (start > 0) start -= tile;
+    while (start + tile <= 0) start += tile;
+    return { size: tile, gap: 0, start, count: Math.ceil((area - start) / tile) + 1 };
+  };
+  const xAxis = layoutAxis(width, tileWidth, repeatX, offsetX);
+  const yAxis = layoutAxis(height, tileHeight, repeatY, offsetY);
+  if (repeatX === 'round') tileWidth = xAxis.size;
+  if (repeatY === 'round') tileHeight = yAxis.size;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height); ctx.clip();
+  if (repeatX === 'repeat' && repeatY === 'repeat' && xAxis.count * yAxis.count > 8192) {
+    const pattern = ctx.createPattern(image, 'repeat');
+    if (pattern?.setTransform && typeof DOMMatrix !== 'undefined') {
+      pattern.setTransform(new DOMMatrix([tileWidth / imageWidth, 0, 0, tileHeight / imageHeight,
+        bounds.x + offsetX, bounds.y + offsetY]));
+      ctx.fillStyle = pattern;
+      ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.restore();
+      return true;
+    }
+    ctx.restore();
+    return false;
+  }
+  for (let yi = 0; yi < yAxis.count; yi++) {
+    const y = bounds.y + yAxis.start + yi * (yAxis.size + yAxis.gap);
+    for (let xi = 0; xi < xAxis.count; xi++) {
+      const x = bounds.x + xAxis.start + xi * (xAxis.size + xAxis.gap);
+      ctx.drawImage(image, x, y, tileWidth, tileHeight);
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
 /** Applies SVG mask references to a shape or group as one isolated paint unit. */
 function renderSvgMaskLayer(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
@@ -380,14 +510,33 @@ function renderSvgMaskLayer(
     getOwnSvgProperty(el, 'mask');
   if (!maskValue || maskValue.trim().toLowerCase() === 'none') return false;
   const maskValues = splitTopLevel(maskValue, ',').map(value => value.trim());
+  const resolveUrlLayer = (url: string, resolution = 1) => {
+    const svgReference = url.startsWith('#') || /\.svg(?:\?[^#]*)?#/i.test(url) || /^data:image\/svg\+xml(?:,|;)[\s\S]*#/i.test(url);
+    if (svgReference) {
+      const mask = resolveSvgCssReference(el, `url("${url.replace(/"/g, '\\"')}")`, 'mask', undefined, undefined,
+        ['mask-image', '-webkit-mask-image', 'mask']);
+      return { kind: 'svg' as const, mask };
+    }
+    return { kind: 'image' as const, image: resolveSvgMaskRasterImage(el, url), resolution };
+  };
   const maskLayers = maskValues.map(value => {
     if (value.toLowerCase() === 'none') return { kind: 'none' as const };
     const gradient = parseGradient(value);
     if (gradient) return { kind: 'gradient' as const, gradient };
-    if (!/^url\(/i.test(value)) return null;
-    const mask = resolveSvgCssReference(el, value, 'mask', undefined, undefined,
-      ['mask-image', '-webkit-mask-image', 'mask']);
-    return mask ? { kind: 'svg' as const, mask } : null;
+    const imageSet = parseImageSet(value);
+    if (imageSet) {
+      let fallback: ReturnType<typeof resolveUrlLayer> | null = null;
+      for (const candidate of orderImageSetImages(imageSet, svgCanvasPixelRatio(ctx))) {
+        if (candidate.kind === 'gradient') return { kind: 'gradient' as const, gradient: candidate.gradient };
+        const resolved = resolveUrlLayer(candidate.url, candidate.resolution);
+        if (resolved?.kind === 'svg' || resolved?.kind === 'image' && resolved.image) return resolved;
+        fallback ??= resolved;
+      }
+      return fallback;
+    }
+    const urlMatch = value.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+    if (!urlMatch) return null;
+    return resolveUrlLayer((urlMatch[1] ?? urlMatch[2] ?? urlMatch[3] ?? '').trim().replace(/\\(.)/g, '$1'));
   });
   if (!maskLayers.length || maskLayers.some(mask => !mask)) return false;
 
@@ -425,6 +574,9 @@ function renderSvgMaskLayer(
     maskContext.filter = 'none';
     maskContext.clearRect(0, 0, width, height);
     const modes = splitTopLevel(getOwnSvgProperty(el, 'mask-mode') ?? 'match-source', ',').map(value => value.trim().toLowerCase());
+    const sizes = splitTopLevel(getOwnSvgProperty(el, 'mask-size') ?? 'auto', ',');
+    const repeats = splitTopLevel(getOwnSvgProperty(el, 'mask-repeat') ?? 'repeat', ',');
+    const positions = splitTopLevel(getOwnSvgProperty(el, 'mask-position') ?? '0% 0%', ',');
     const composites = splitTopLevel(getOwnSvgProperty(el, 'mask-composite') ?? 'add', ',').map(value => value.trim().toLowerCase());
     let sourceLayers = svgMaskSourceLayers[depth];
     if (!sourceLayers) svgMaskSourceLayers[depth] = sourceLayers = [];
@@ -452,17 +604,23 @@ function renderSvgMaskLayer(
       let maskType = 'alpha';
       if (maskLayer.kind === 'svg') {
         const mask = maskLayer.mask;
-        const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
-        if (!isSvgGeometryHidden(mask)) {
-          const rendered = objectBoundingBox
-            ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
-            : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
-          if (!rendered) return false;
+        if (mask) {
+          const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+          if (!isSvgGeometryHidden(mask)) {
+            const rendered = objectBoundingBox
+              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
+              : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
+            if (!rendered) return false;
+          }
+          maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
         }
-        maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
       } else if (maskLayer.kind === 'gradient') {
         if (!paintSvgMaskGradient(sourceContext, maskLayer.gradient,
           bounds.x, bounds.y, bounds.width, bounds.height, el)) return false;
+      } else if (maskLayer.kind === 'image') {
+        if (maskLayer.image && !paintSvgMaskRaster(sourceContext, maskLayer.image, maskLayer.resolution,
+          bounds, el, sizes[index % sizes.length] ?? 'auto', repeats[index % repeats.length] ?? 'repeat',
+          positions[index % positions.length] ?? '0% 0%')) return false;
       }
       if (needsProjection && !projectSvgMaskBitmap(sourceContext, ctx, maskProjection, el)) return false;
       const mode = modes[index % modes.length] ?? 'match-source';
