@@ -246,6 +246,26 @@ function Location:assign(url) end
 ---@return nil
 function Location:reload() end
 
+---@class URL
+---@field href string
+---@field origin string (read-only)
+---@field protocol string
+---@field username string
+---@field password string
+---@field host string
+---@field hostname string
+---@field port string
+---@field pathname string
+---@field search string
+---@field hash string
+local URLObject = {}
+
+---@return string
+function URLObject:toString() end
+
+---@return string
+function URLObject:toJSON() end
+
 ---@class Event
 ---@field type string (read-only)
 ---@field target Node|nil (read-only)
@@ -384,6 +404,9 @@ console = nil
 
 ---@type fun(callback: fun(records: MutationRecord[], observer: MutationObserver): any): MutationObserver
 MutationObserver = nil
+
+---@type fun(url: string, base?: string): URL
+URL = nil
 
 ---@type AuroraTask
 task = nil

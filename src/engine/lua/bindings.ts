@@ -40,6 +40,10 @@ export class LuaLocationFacade {
   constructor(readonly engine: any) {}
 }
 
+export class LuaURLFacade {
+  constructor(readonly url: URL) {}
+}
+
 export class LuaMutationObserver {
   constructor(readonly id: number) {}
 }
@@ -57,6 +61,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
+  if (value instanceof LuaURLFacade) return findInterface('URL');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
   if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
@@ -220,6 +225,20 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'Location.reload': (target) => (target as LuaLocationFacade).engine.reloadDocument(),
 
+  'URL.href': (target, args) => setOrReadUrlValue(target, args, 'href'),
+  'URL.origin': (target) => (target as LuaURLFacade).url.origin,
+  'URL.protocol': (target, args) => setOrReadUrlValue(target, args, 'protocol'),
+  'URL.username': (target, args) => setOrReadUrlValue(target, args, 'username'),
+  'URL.password': (target, args) => setOrReadUrlValue(target, args, 'password'),
+  'URL.host': (target, args) => setOrReadUrlValue(target, args, 'host'),
+  'URL.hostname': (target, args) => setOrReadUrlValue(target, args, 'hostname'),
+  'URL.port': (target, args) => setOrReadUrlValue(target, args, 'port'),
+  'URL.pathname': (target, args) => setOrReadUrlValue(target, args, 'pathname'),
+  'URL.search': (target, args) => setOrReadUrlValue(target, args, 'search'),
+  'URL.hash': (target, args) => setOrReadUrlValue(target, args, 'hash'),
+  'URL.toString': (target) => (target as LuaURLFacade).url.toString(),
+  'URL.toJSON': (target) => (target as LuaURLFacade).url.toJSON(),
+
   'Event.type': (target) => target.type,
   'Event.target': (target) => target.target,
   'Event.currentTarget': (target) => target.currentTarget,
@@ -290,6 +309,17 @@ function locationUrl(target: unknown): URL | null {
   if (!(target instanceof LuaLocationFacade)) return null;
   try { return new URL(String(target.engine.currentUrl ?? 'about:blank')); }
   catch { return null; }
+}
+
+type MutableURLComponent = 'href' | 'protocol' | 'username' | 'password' | 'host' | 'hostname' | 'port' | 'pathname' | 'search' | 'hash';
+
+function setOrReadUrlValue(target: unknown, args: unknown[], property: MutableURLComponent): string | void {
+  const url = (target as LuaURLFacade).url;
+  if (args.length) {
+    (url[property] as unknown as string) = String(args[0] ?? '');
+    return;
+  }
+  return String(url[property]);
 }
 
 export function formatNodeName(node: DomNode): string {

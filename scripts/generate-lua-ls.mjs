@@ -47,6 +47,7 @@ const baseTypes = {
   CSSStyleDeclaration: 'CSSStyleDeclaration',
   Storage: 'Storage',
   Location: 'Location',
+  URL: 'URL',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
   MutationObserverOptions: 'MutationObserverOptions',
@@ -83,13 +84,14 @@ const lines = [
 ];
 
 for (const iface of interfaces) {
+  const localName = iface.name === 'URL' ? 'URLObject' : iface.name;
   const parent = iface.inherits ? `: ${iface.inherits}` : '';
   lines.push(`---@class ${iface.name}${parent}`);
   for (const attribute of iface.attributes) {
     const readOnly = attribute.readonly ? ' (read-only)' : '';
     lines.push(`---@field ${attribute.name} ${luaType(attribute.type)}${readOnly}`);
   }
-  lines.push(`local ${iface.name} = {}`, '');
+  lines.push(`local ${localName} = {}`, '');
 
   for (const operation of iface.operations) {
     for (const argument of operation.arguments) {
@@ -106,7 +108,7 @@ for (const iface of interfaces) {
     const args = operation.arguments.filter((argument) => !argument.variadic).map((argument) => argument.name);
     const hasVarargs = operation.arguments.some((argument) => argument.variadic);
     if (hasVarargs) args.push('...');
-    lines.push(`function ${iface.name}:${operation.name}(${args.join(', ')}) end`, '');
+    lines.push(`function ${localName}:${operation.name}(${args.join(', ')}) end`, '');
   }
 }
 
@@ -147,6 +149,9 @@ lines.push(
   '',
   '---@type fun(callback: fun(records: MutationRecord[], observer: MutationObserver): any): MutationObserver',
   'MutationObserver = nil',
+  '',
+  '---@type fun(url: string, base?: string): URL',
+  'URL = nil',
   '',
   '---@type AuroraTask',
   'task = nil',

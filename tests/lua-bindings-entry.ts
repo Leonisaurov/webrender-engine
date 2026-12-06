@@ -10,7 +10,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
-  'CSSStyleDeclaration', 'Storage', 'Location', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
@@ -30,6 +30,7 @@ const expectedParents: Record<string, string | undefined> = {
   MutationObserver: undefined,
   MutationRecord: undefined,
   Location: undefined,
+  URL: undefined,
   Window: 'EventTarget',
   Console: undefined,
 };
@@ -237,6 +238,22 @@ const source = `
   location:assign("../next.html?from=lua")
   assert(location.href == "https://aurora.test/next.html?from=lua")
   location:reload()
+
+  local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
+  assert(parsed.href == "https://aurora.test/next?q=two#anchor")
+  assert(parsed.origin == "https://aurora.test" and parsed.pathname == "/next")
+  assert(parsed.search == "?q=two" and parsed.hash == "#anchor")
+  parsed.pathname = "/updated path"
+  parsed.search = "?mode=lua"
+  parsed.hash = "#end"
+  parsed.protocol = "http:"
+  assert(parsed.href == "http://aurora.test/updated%20path?mode=lua#end")
+  assert(parsed:toString() == parsed.href and parsed:toJSON() == parsed.href)
+  assert(not pcall(function() URL("relative/path") end))
+  assert(not pcall(function() URL("relative/path", "not a base") end))
+  local oversizedUrl = string.rep("a", 1000001)
+  assert(not pcall(function() URL(oversizedUrl) end))
+  assert(not pcall(function() URL("next", oversizedUrl) end))
 
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))

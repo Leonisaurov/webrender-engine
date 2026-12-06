@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
-  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location'
+  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>';
 
@@ -182,6 +182,24 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ], operations: [
       op('assign', 'Location.assign', 'void', arg('url', 'DOMString')),
       op('reload', 'Location.reload', 'void'),
+    ],
+  },
+  {
+    name: 'URL', attributes: [
+      attr('href', 'DOMString', 'URL.href', 'URL.href'),
+      attr('origin', 'DOMString', 'URL.origin'),
+      attr('protocol', 'DOMString', 'URL.protocol', 'URL.protocol'),
+      attr('username', 'DOMString', 'URL.username', 'URL.username'),
+      attr('password', 'DOMString', 'URL.password', 'URL.password'),
+      attr('host', 'DOMString', 'URL.host', 'URL.host'),
+      attr('hostname', 'DOMString', 'URL.hostname', 'URL.hostname'),
+      attr('port', 'DOMString', 'URL.port', 'URL.port'),
+      attr('pathname', 'DOMString', 'URL.pathname', 'URL.pathname'),
+      attr('search', 'DOMString', 'URL.search', 'URL.search'),
+      attr('hash', 'DOMString', 'URL.hash', 'URL.hash'),
+    ], operations: [
+      op('toString', 'URL.toString', 'DOMString'),
+      op('toJSON', 'URL.toJSON', 'DOMString'),
     ],
   },
   {

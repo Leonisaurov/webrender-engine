@@ -8,6 +8,7 @@ import {
   LuaMutationObserver,
   LuaMutationRecord,
   LuaLocationFacade,
+  LuaURLFacade,
   WEB_API_IMPLEMENTATIONS,
   inheritedAttributes,
   inheritedOperations,
@@ -120,6 +121,8 @@ const MAX_FETCH_JSON_NODES = 32_768;
 const MAX_FETCH_JSON_DEPTH = 64;
 const FETCH_JSON_VALUE_OVERHEAD_BYTES = 192;
 const MAX_LUA_MODULE_SOURCE_BYTES = 1 * 1024 * 1024;
+const MAX_LUA_URL_INPUT_CHARS = 1_000_000;
+const MAX_LUA_URL_INPUT_BYTES = MAX_LUA_URL_INPUT_CHARS * 3;
 const MAX_LUA_MUTATION_OBSERVERS = 128;
 const MAX_LUA_MUTATION_RECORDS = 512;
 const MAX_LUA_TOTAL_MUTATION_RECORDS = 4096;
@@ -137,6 +140,7 @@ const OP_GLOBAL_JSON_DECODE = -1010;
 const OP_GLOBAL_RESOLVE_LUA_MODULE = -1011;
 const OP_GLOBAL_LOAD_LUA_MODULE = -1012;
 const OP_GLOBAL_MUTATION_OBSERVER = -1013;
+const OP_GLOBAL_URL_CONSTRUCTOR = -1014;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -540,6 +544,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('__aurora_resolve_lua_module', OP_GLOBAL_RESOLVE_LUA_MODULE);
     this.registerGlobal('__aurora_load_lua_module', OP_GLOBAL_LOAD_LUA_MODULE);
     this.registerGlobal('MutationObserver', OP_GLOBAL_MUTATION_OBSERVER);
+    this.registerGlobal('URL', OP_GLOBAL_URL_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -614,6 +619,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_RESOLVE_LUA_MODULE) return this.dispatchResolveLuaModule(state);
         if (operationId === OP_GLOBAL_LOAD_LUA_MODULE) return this.dispatchLoadLuaModule(state);
         if (operationId === OP_GLOBAL_MUTATION_OBSERVER) return this.dispatchCreateMutationObserver(state);
+        if (operationId === OP_GLOBAL_URL_CONSTRUCTOR) return this.dispatchCreateURL(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -838,6 +844,21 @@ export class LuaScriptRuntime implements LuaBindingContext {
       this.releaseFunction(callback);
       throw error;
     }
+  }
+
+  private dispatchCreateURL(state: number): number {
+    const module = this.module!;
+    if (module._lua_gettop(state) < 1) throw new Error("bad argument #1 to 'URL' (string expected)");
+    const input = String(this.readLuaArgument(state, 1, 'DOMString', MAX_LUA_URL_INPUT_BYTES));
+    const base = module._lua_gettop(state) >= 2 && module._lua_type(state, 2) !== LUA_TNIL
+      ? String(this.readLuaArgument(state, 2, 'DOMString', MAX_LUA_URL_INPUT_BYTES))
+      : undefined;
+    if (input.length > MAX_LUA_URL_INPUT_CHARS || (base?.length ?? 0) > MAX_LUA_URL_INPUT_CHARS) {
+      throw new Error(`URL input exceeds the ${MAX_LUA_URL_INPUT_CHARS}-character limit`);
+    }
+    const url = base === undefined ? new URL(input) : new URL(input, base);
+    this.pushHostValue(state, new LuaURLFacade(url));
+    return 1;
   }
 
   private dispatchFetch(state: number): number {
@@ -1366,7 +1387,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return output;
   }
 
-  private readLuaArgument(state: number, index: number, rawType: string): unknown {
+  private readLuaArgument(state: number, index: number, rawType: string, maxStringBytes?: number): unknown {
     const module = this.module!;
     const nullable = rawType.endsWith('?');
     const type = nullable ? rawType.slice(0, -1) : rawType;
@@ -1381,7 +1402,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'any':
         return this.formatLuaValue(state, index);
       case 'DOMString':
-        return this.formatLuaValue(state, index);
+        return this.formatLuaValue(state, index, maxStringBytes);
       case 'boolean':
         return !!module._lua_toboolean(state, index);
       case 'byte':
@@ -1647,7 +1668,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
-  private formatLuaValue(state: number, index: number): string {
+  private formatLuaValue(state: number, index: number, maxStringBytes?: number): string {
     const module = this.module!;
     const top = module._lua_gettop(state);
     const status = module._aurora_lua_tostring(state, index);
@@ -1655,13 +1676,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
       if (status !== LUA_OK) {
         throw new Error(this.readLuaString(state, -1) ?? 'Lua tostring metamethod failed');
       }
-      return this.readLuaString(state, -1) ?? '';
+      return this.readLuaString(state, -1, maxStringBytes) ?? '';
     } finally {
       module._lua_settop(state, top);
     }
   }
 
-  private readLuaString(state: number, index: number): string | null {
+  private readLuaString(state: number, index: number, maxBytes?: number): string | null {
     const module = this.module!;
     const lengthPointer = module._malloc(4);
     if (!lengthPointer) throw new Error('Lua string conversion allocation failed');
@@ -1670,6 +1691,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
       const pointer = module._lua_tolstring(state, index, lengthPointer) as number;
       if (!pointer) return null;
       const length = module.HEAPU32[lengthPointer >>> 2];
+      if (maxBytes !== undefined && length > maxBytes) {
+        throw new Error(`Lua string exceeds the ${maxBytes}-byte conversion limit`);
+      }
       return new TextDecoder().decode(module.HEAPU8.slice(pointer, pointer + length));
     } finally {
       module._free(lengthPointer);
