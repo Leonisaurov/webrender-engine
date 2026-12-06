@@ -30,6 +30,8 @@ function svgCanvasTransformMatrix(ctx: CanvasRenderingContext2D): Matrix4 {
 }
 
 function svgCanvasPixelRatio(ctx: CanvasRenderingContext2D): number {
+  const isolatedRatio = (ctx.canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio;
+  if (isolatedRatio !== undefined) return isolatedRatio;
   const cssWidth = ctx.canvas.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
   return cssWidth > 0 ? ctx.canvas.width / cssWidth : 1;
 }
@@ -105,6 +107,50 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
 }
 
 let svgHitContext: CanvasRenderingContext2D | null = null;
+const svgOpacityLayers: HTMLCanvasElement[] = [];
+let svgOpacityLayerDepth = 0;
+
+/** Rasteriza un elemento con opacity como una sola unidad, como requiere SVG/CSS. */
+function renderSvgOpacityLayer(
+  el: Element, ctx: CanvasRenderingContext2D, opacity: number,
+  gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element,
+  useStack: Set<string>, parentProjection: Matrix4 | null,
+): boolean {
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (!(width > 0 && height > 0) || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const depth = svgOpacityLayerDepth++;
+  try {
+    let canvas = svgOpacityLayers[depth];
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      svgOpacityLayers[depth] = canvas;
+    }
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const layer = canvas.getContext('2d');
+    if (!layer) return false;
+    layer.save();
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.clearRect(0, 0, width, height);
+    layer.restore();
+    layer.setTransform(ctx.getTransform());
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    try { layer.filter = 'none'; } catch { /* CanvasFilter may be unavailable */ }
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection, true);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha *= opacity;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.restore();
+    return true;
+  } finally {
+    svgOpacityLayerDepth = depth;
+  }
+}
+
 const svgHitClipCache = new WeakMap<Element, { key: string; canvas: HTMLCanvasElement }>();
 const svgBasicClipCache = new WeakMap<Element, { key: string; geometry: SvgCssClipGeometry }>();
 
@@ -1918,9 +1964,13 @@ function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: 
   return points;
 }
 
-function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null) {
+function renderChildren(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number,
+  svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null,
+  groupingOpacity = opacity,
+) {
   const children = el.childNodes.filter(child => child.nodeType === ELEMENT_NODE) as Element[];
-  const preserve3D = hasPreserved3DContext({ style: el._computedStyle, opacity });
+  const preserve3D = hasPreserved3DContext({ style: el._computedStyle, opacity: groupingOpacity });
   const perspective = svgPerspectiveMatrix(el);
   let childProjection = perspective ?? (preserve3D ? IDENTITY4 : null);
   if (inheritedProjection) childProjection = matrix4Multiply(inheritedProjection, childProjection ?? IDENTITY4);
@@ -2038,12 +2088,20 @@ function isSvgGeometryHidden(el: Element): boolean {
   return visibility === 'hidden' || visibility === 'collapse';
 }
 
-export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null) {
+export function renderShape(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
+  svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
+  opacityIsolated = false,
+) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
+  const ownOpacity = svgElementOpacity(el);
+  if (!opacityIsolated && ownOpacity < 1 &&
+      renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection)) return;
   const nonScalingStroke = (getOwnSvgProperty(el, 'vector-effect') ?? 'none').trim().toLowerCase() === 'non-scaling-stroke';
-  const finalOpacity = parentOpacity * svgElementOpacity(el);
-  const extends3DContext = tag === 'g' && parentProjection !== null && hasPreserved3DContext({ style: el._computedStyle, opacity: finalOpacity });
+  const finalOpacity = parentOpacity * (opacityIsolated ? 1 : ownOpacity);
+  const groupingOpacity = parentOpacity * ownOpacity;
+  const extends3DContext = tag === 'g' && parentProjection !== null && hasPreserved3DContext({ style: el._computedStyle, opacity: groupingOpacity });
   const childProjection = extends3DContext
     ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
     : null;
@@ -2127,7 +2185,7 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       return;
     }
     case 'g': {
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, childProjection);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, childProjection, groupingOpacity);
       ctx.restore();
       return;
     }
