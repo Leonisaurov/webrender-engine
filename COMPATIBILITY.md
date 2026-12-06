@@ -402,9 +402,10 @@ marcadores en las uniones entre segmentos rectos y arcos de su contorno; la
 prueba compara el rectángulo con un `<path>` equivalente porque
 Chromium no pinta actualmente los marcadores en los shapes. Incluye
 `orient` fijo/`auto`/`auto-start-reverse`, `markerUnits`, `viewBox`, `refX`/
-`refY` y `context-fill`/`context-stroke`. Referencias externas no están medidas
-todavía. El hit-testing de la geometría del marcador y la proyección 3D aún son
-parciales.
+`refY` y `context-fill`/`context-stroke`. Una referencia externa absoluta con
+un marcador de color plano se compara con su equivalente inline. Los recursos
+anidados dentro de un marcador externo, el hit-testing de marcadores y su
+proyección 3D aún son parciales.
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅
