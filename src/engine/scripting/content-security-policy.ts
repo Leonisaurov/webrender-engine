@@ -33,18 +33,36 @@ function parsePolicy(content: string): Policy {
   return directives;
 }
 
+function pathMatches(allowedPath: string, scriptPath: string): boolean {
+  return allowedPath.endsWith('/')
+    ? scriptPath.startsWith(allowedPath)
+    : scriptPath === allowedPath || scriptPath.startsWith(`${allowedPath}/`);
+}
+
 function sourceMatches(source: string, documentUrl: URL, scriptUrl: URL): boolean {
   if (source === "'self'") return scriptUrl.origin === documentUrl.origin;
   if (source === '*') return scriptUrl.protocol === 'http:' || scriptUrl.protocol === 'https:';
   if (/^[a-z][a-z0-9+.-]*:$/.test(source)) return scriptUrl.protocol === source;
-  if (source.startsWith("'")) return false;
+  if (source.startsWith("'") || source.startsWith('/')) return false;
   try {
-    const allowed = new URL(source);
+    // Host sources without a scheme inherit the document scheme. The supported
+    // wildcard form matches subdomains but never the apex host itself.
+    const normalized = /^[a-z][a-z0-9+.-]*:\/\//.test(source)
+      ? source
+      : source.startsWith('//') ? '' : `${documentUrl.protocol}//${source}`;
+    if (!normalized) return false;
+    const wildcard = /^(?<scheme>[a-z][a-z0-9+.-]*):\/\/\*\.(?<host>[^/]+)(?<path>\/.*)?$/.exec(normalized);
+    if (wildcard?.groups) {
+      const allowed = new URL(`${wildcard.groups.scheme}://csp-wildcard.${wildcard.groups.host}${wildcard.groups.path ?? ''}`);
+      if (allowed.username || allowed.password || allowed.search || allowed.hash) return false;
+      const suffix = allowed.hostname.slice('csp-wildcard.'.length);
+      if (!suffix || scriptUrl.protocol !== allowed.protocol || scriptUrl.port !== allowed.port
+        || scriptUrl.hostname === suffix || !scriptUrl.hostname.endsWith(`.${suffix}`)) return false;
+      return pathMatches(allowed.pathname, scriptUrl.pathname);
+    }
+    const allowed = new URL(normalized);
     if (allowed.username || allowed.password || allowed.search || allowed.hash || allowed.origin !== scriptUrl.origin) return false;
-    const prefix = allowed.pathname;
-    return prefix.endsWith('/')
-      ? scriptUrl.pathname.startsWith(prefix)
-      : scriptUrl.pathname === prefix || scriptUrl.pathname.startsWith(`${prefix}/`);
+    return pathMatches(allowed.pathname, scriptUrl.pathname);
   } catch {
     return false;
   }

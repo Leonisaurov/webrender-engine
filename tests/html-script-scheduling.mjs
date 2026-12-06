@@ -367,6 +367,9 @@ try {
         ['/csp-elem.js', `document.getElementById('csp-extra-marker').setAttribute('data-elem', 'ran')`],
         ['/scripts/app.js', `document.getElementById('csp-extra-marker').setAttribute('data-path', 'ran')`],
         ['/scripts-private.js', `document.getElementById('csp-extra-marker').setAttribute('data-path-private', 'ran')`],
+        ['/csp-host.js', `document.getElementById('csp-extra-marker').setAttribute('data-host', 'ran')`],
+        ['/csp-wildcard.js', `document.getElementById('csp-extra-marker').setAttribute('data-wildcard', 'ran')`],
+        ['/csp-wildcard-apex.js', `document.getElementById('csp-extra-marker').setAttribute('data-wildcard-apex', 'ran')`],
         ['/csp-dynamic-policy.js', `document.getElementById('csp-extra-marker').setAttribute('data-dynamic-policy', 'ran')`],
       ]);
       const cspFetches = [];
@@ -468,6 +471,26 @@ try {
         && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-path-private') === null;
       const cspPathFetchCount = cspFetches.length - fetchCountBeforePath;
 
+      const fetchCountBeforeHost = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src aurora.test">
+        <p id="csp-extra-marker"></p><script>document.getElementById('csp-extra-marker').setAttribute('data-inline', 'ran')</script>
+        <script src="/csp-host.js"></script>`, 'https://aurora.test/csp-host-page');
+      const cspHostSource = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-inline') === null
+        && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-host') === 'ran';
+      const cspHostFetchCount = cspFetches.length - fetchCountBeforeHost;
+
+      const fetchCountBeforeWildcard = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src *.aurora.test">
+        <p id="csp-extra-marker"></p><script src="/csp-wildcard.js"></script>`, 'https://sub.aurora.test/csp-wildcard-page');
+      const cspWildcardHost = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-wildcard') === 'ran';
+      const cspWildcardFetchCount = cspFetches.length - fetchCountBeforeWildcard;
+
+      const fetchCountBeforeWildcardApex = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src *.aurora.test">
+        <p id="csp-extra-marker"></p><script src="/csp-wildcard-apex.js"></script>`, 'https://aurora.test/csp-wildcard-apex-page');
+      const cspWildcardApexBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-wildcard-apex') === null;
+      const cspWildcardApexFetchCount = cspFetches.length - fetchCountBeforeWildcardApex;
+
       const fetchCountBeforeDynamicPolicy = cspFetches.length;
       await engine.loadDocument('<!doctype html><p id="csp-extra-marker"></p>', 'https://aurora.test/csp-dynamic-policy-page');
       const dynamicCspMeta = engine.document.createElement('meta');
@@ -541,6 +564,12 @@ try {
         cspScriptSrcElemFetchCount,
         cspPathBoundary,
         cspPathFetchCount,
+        cspHostSource,
+        cspHostFetchCount,
+        cspWildcardHost,
+        cspWildcardFetchCount,
+        cspWildcardApexBlocked,
+        cspWildcardApexFetchCount,
         cspDynamicMetaBlocked,
         cspDynamicPolicyFetchCount,
         cspHeaderInlineBlocked,
@@ -600,6 +629,12 @@ try {
   assert.equal(report.cspScriptSrcElemFetchCount, 1, 'script-src-elem permits its matching same-origin external script');
   assert.equal(report.cspPathBoundary, true, 'URL source paths match directory boundaries rather than arbitrary prefixes');
   assert.equal(report.cspPathFetchCount, 1, 'only a script under the allowed URL source path is fetched');
+  assert.equal(report.cspHostSource, true, 'scheme-less host sources inherit the document scheme');
+  assert.equal(report.cspHostFetchCount, 1, 'a matching host-source fetches its same-origin script');
+  assert.equal(report.cspWildcardHost, true, 'wildcard host sources permit matching subdomains');
+  assert.equal(report.cspWildcardFetchCount, 1, 'a matching wildcard-host script is fetched');
+  assert.equal(report.cspWildcardApexBlocked, true, 'wildcard host sources do not match the apex host');
+  assert.equal(report.cspWildcardApexFetchCount, 0, 'an apex host outside the wildcard source is rejected before fetch');
   assert.equal(report.cspDynamicMetaBlocked, true, 'a CSP meta tag added after document load constrains later scripts');
   assert.equal(report.cspDynamicPolicyFetchCount, 0, 'scripts blocked by a dynamically added CSP meta tag are rejected before fetch');
   assert.equal(report.cspHeaderInlineBlocked, true, 'a response CSP header blocks inline JavaScript and Lua');
