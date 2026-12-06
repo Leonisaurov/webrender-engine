@@ -1,0 +1,452 @@
+package dev.aurora.browser;
+
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/** Immutable, versioned draw commands that a native surface can consume as one frame. */
+public final class DisplayList {
+    private static final int MAX_JSON_CHARS = 1_048_576;
+    private static final int MAX_COMMANDS = 10_000;
+    private static final float MAX_COORDINATE = 1_000_000f;
+
+    public enum Operation { CLEAR, RECT, TEXT, LINE, PATH }
+
+    public static final class PathSegment {
+        public final String verb;
+        public final float x1;
+        public final float y1;
+        public final float x2;
+        public final float y2;
+        public final float x3;
+        public final float y3;
+
+        private PathSegment(String verb, float x1, float y1, float x2, float y2, float x3, float y3) {
+            this.verb = verb;
+            this.x1 = x1;
+            this.y1 = y1;
+            this.x2 = x2;
+            this.y2 = y2;
+            this.x3 = x3;
+            this.y3 = y3;
+        }
+    }
+
+    public static final class Command {
+        public final Operation operation;
+        public final float x;
+        public final float y;
+        public final float width;
+        public final float height;
+        public final float x2;
+        public final float y2;
+        public final float alpha;
+        public final int color;
+        public final String text;
+        public final float fontSize;
+        public final String fontFamily;
+        public final int fontWeight;
+        public final boolean italic;
+        public final Paint.Align align;
+        public final String baseline;
+        public final boolean transparentClear;
+        public final boolean clearHasBounds;
+        public final List<PathSegment> pathSegments;
+        public final boolean pathStroke;
+        public final Path.FillType pathFillType;
+        public final Paint.Cap lineCap;
+        public final Paint.Join lineJoin;
+
+        private Command(Operation operation, float x, float y, float width, float height,
+                        float x2, float y2, float alpha, int color, String text,
+                        float fontSize, String fontFamily, int fontWeight,
+                        boolean italic, Paint.Align align, String baseline,
+                        boolean transparentClear, boolean clearHasBounds) {
+            this(operation, x, y, width, height, x2, y2, alpha, color, text,
+                    fontSize, fontFamily, fontWeight, italic, align, baseline,
+                    transparentClear, clearHasBounds, Collections.emptyList(), false,
+                    Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER);
+        }
+
+        private Command(Operation operation, float x, float y, float width, float height,
+                        float x2, float y2, float alpha, int color, String text,
+                        float fontSize, String fontFamily, int fontWeight,
+                        boolean italic, Paint.Align align, String baseline,
+                        boolean transparentClear, boolean clearHasBounds,
+                        List<PathSegment> pathSegments, boolean pathStroke,
+                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin) {
+            this.operation = operation;
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.x2 = x2;
+            this.y2 = y2;
+            this.alpha = alpha;
+            this.color = color;
+            this.text = text;
+            this.fontSize = fontSize;
+            this.fontFamily = fontFamily;
+            this.fontWeight = fontWeight;
+            this.italic = italic;
+            this.align = align;
+            this.baseline = baseline;
+            this.transparentClear = transparentClear;
+            this.clearHasBounds = clearHasBounds;
+            this.pathSegments = Collections.unmodifiableList(new ArrayList<>(pathSegments));
+            this.pathStroke = pathStroke;
+            this.pathFillType = pathFillType;
+            this.lineCap = lineCap;
+            this.lineJoin = lineJoin;
+        }
+    }
+
+    private final List<Command> commands;
+
+    private DisplayList(List<Command> commands) {
+        this.commands = Collections.unmodifiableList(new ArrayList<>(commands));
+    }
+
+    public List<Command> commands() {
+        return commands;
+    }
+
+    /** Parse one JSON array. The bridge should call this once per frame, not per command. */
+    public static DisplayList parse(String json) throws JSONException {
+        if (json == null || json.length() > MAX_JSON_CHARS) {
+            throw new JSONException("Display list is missing or exceeds the size limit");
+        }
+
+        JSONTokener tokener = new JSONTokener(json);
+        Object value = tokener.nextValue();
+        if (!(value instanceof JSONArray) || tokener.nextClean() != 0) {
+            throw new JSONException("Display list must be a single JSON array");
+        }
+
+        JSONArray source = (JSONArray) value;
+        if (source.length() > MAX_COMMANDS) {
+            throw new JSONException("Display list contains too many commands");
+        }
+
+        List<Command> commands = new ArrayList<>(source.length());
+        for (int i = 0; i < source.length(); i++) {
+            commands.add(parseCommand(source.getJSONObject(i)));
+        }
+        return new DisplayList(commands);
+    }
+
+    private static Command parseCommand(JSONObject source) throws JSONException {
+        String op = source.getString("op").toLowerCase(Locale.ROOT);
+        int color = parseColor(source.getString("color"));
+        float alpha = optionalAlpha(source);
+
+        switch (op) {
+            case "clear":
+                return parseClear(source, color, alpha);
+            case "rect": {
+                float x = coordinate(source, "x");
+                float y = coordinate(source, "y");
+                float width = dimension(source, "width");
+                float height = dimension(source, "height");
+                return command(Operation.RECT, x, y, width, height, 0, 0, alpha,
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+            }
+            case "text": {
+                float x = coordinate(source, "x");
+                float y = coordinate(source, "y");
+                String text = source.getString("text");
+                if (text.length() > 16_384) throw new JSONException("Text command is too long");
+                float fontSize = dimension(source, "fontSize");
+                String family = source.optString("fontFamily", "sans-serif");
+                if (family.length() > 128) throw new JSONException("Font family is too long");
+                int weight = source.optInt("fontWeight", 400);
+                if (weight < 100 || weight > 900 || weight % 100 != 0) {
+                    throw new JSONException("fontWeight must be a multiple of 100 from 100 to 900");
+                }
+                String style = source.optString("fontStyle", "normal");
+                if (!"normal".equals(style) && !"italic".equals(style)) {
+                    throw new JSONException("fontStyle must be normal or italic");
+                }
+                Paint.Align align = parseAlign(source.optString("align", "left"));
+                String baseline = source.optString("baseline", "alphabetic");
+                if (!"alphabetic".equals(baseline) && !"top".equals(baseline)
+                        && !"middle".equals(baseline) && !"bottom".equals(baseline)) {
+                    throw new JSONException("Unsupported text baseline");
+                }
+                return command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
+                        text, fontSize, family, weight, "italic".equals(style), align, baseline);
+            }
+            case "line": {
+                float x1 = coordinate(source, "x1");
+                float y1 = coordinate(source, "y1");
+                float x2 = coordinate(source, "x2");
+                float y2 = coordinate(source, "y2");
+                float width = dimension(source, "width");
+                if (width == 0) throw new JSONException("Line width must be positive");
+                return command(Operation.LINE, x1, y1, width, 0, x2, y2, alpha,
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+            }
+            case "path":
+                return parsePath(source, color, alpha);
+            default:
+                throw new JSONException("Unsupported display operation: " + op);
+        }
+    }
+
+    private static Command parsePath(JSONObject source, int color, float alpha) throws JSONException {
+        String mode = source.optString("mode", "fill");
+        if (!"fill".equals(mode) && !"stroke".equals(mode)) {
+            throw new JSONException("path mode must be fill or stroke");
+        }
+        JSONArray sourceSegments = source.optJSONArray("segments");
+        if (sourceSegments == null || sourceSegments.length() == 0 || sourceSegments.length() > 4096) {
+            throw new JSONException("path must contain between 1 and 4096 segments");
+        }
+        List<PathSegment> segments = new ArrayList<>(sourceSegments.length());
+        for (int index = 0; index < sourceSegments.length(); index++) {
+            JSONArray raw = sourceSegments.optJSONArray(index);
+            if (raw == null || raw.length() == 0) throw new JSONException("Invalid path segment at index " + index);
+            String verb = raw.optString(0, "").toUpperCase(Locale.ROOT);
+            int coordinateCount;
+            switch (verb) {
+                case "M":
+                case "L": coordinateCount = 2; break;
+                case "Q": coordinateCount = 4; break;
+                case "C": coordinateCount = 6; break;
+                case "Z": coordinateCount = 0; break;
+                default: throw new JSONException("Unsupported path segment: " + verb);
+            }
+            if (raw.length() != coordinateCount + 1) throw new JSONException("Invalid coordinate count for path segment " + verb);
+            if (index == 0 && !"M".equals(verb)) throw new JSONException("A path must start with moveTo");
+            float[] values = new float[coordinateCount];
+            for (int coordinate = 0; coordinate < coordinateCount; coordinate++) {
+                values[coordinate] = finiteCoordinate(raw, coordinate + 1);
+            }
+            segments.add(new PathSegment(verb,
+                    values.length > 0 ? values[0] : 0,
+                    values.length > 1 ? values[1] : 0,
+                    values.length > 2 ? values[2] : 0,
+                    values.length > 3 ? values[3] : 0,
+                    values.length > 4 ? values[4] : 0,
+                    values.length > 5 ? values[5] : 0));
+        }
+
+        boolean stroke = "stroke".equals(mode);
+        float width = stroke ? dimension(source, "width") : 0;
+        if (stroke && width == 0) throw new JSONException("Stroke path width must be positive");
+        String rule = source.optString("fillRule", "nonzero");
+        if (!"nonzero".equals(rule) && !"evenodd".equals(rule)) {
+            throw new JSONException("path fillRule must be nonzero or evenodd");
+        }
+        Paint.Cap cap = parseLineCap(source.optString("lineCap", "butt"));
+        Paint.Join join = parseLineJoin(source.optString("lineJoin", "miter"));
+        return new Command(Operation.PATH, 0, 0, width, 0, 0, 0, alpha, color,
+                null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
+                false, false, segments, stroke,
+                "evenodd".equals(rule) ? Path.FillType.EVEN_ODD : Path.FillType.WINDING, cap, join);
+    }
+
+    private static float finiteCoordinate(JSONArray source, int index) throws JSONException {
+        Object raw = source.get(index);
+        if (!(raw instanceof Number)) throw new JSONException("Path coordinates must be numeric");
+        float value = ((Number) raw).floatValue();
+        if (Float.isNaN(value) || Float.isInfinite(value) || Math.abs(value) > MAX_COORDINATE) {
+            throw new JSONException("Path coordinate is out of range");
+        }
+        return value;
+    }
+
+    private static Paint.Cap parseLineCap(String value) throws JSONException {
+        switch (value) {
+            case "butt": return Paint.Cap.BUTT;
+            case "round": return Paint.Cap.ROUND;
+            case "square": return Paint.Cap.SQUARE;
+            default: throw new JSONException("path lineCap must be butt, round, or square");
+        }
+    }
+
+    private static Paint.Join parseLineJoin(String value) throws JSONException {
+        switch (value) {
+            case "miter": return Paint.Join.MITER;
+            case "round": return Paint.Join.ROUND;
+            case "bevel": return Paint.Join.BEVEL;
+            default: throw new JSONException("path lineJoin must be miter, round, or bevel");
+        }
+    }
+
+    private static Command parseClear(JSONObject source, int color, float alpha) throws JSONException {
+        boolean hasBounds = source.has("x") || source.has("y")
+                || source.has("width") || source.has("height");
+        String mode = source.optString("mode", hasBounds ? "clear" : "color");
+        if (!"color".equals(mode) && !"clear".equals(mode)) {
+            throw new JSONException("clear mode must be color or clear");
+        }
+        if (!hasBounds) {
+            return command(Operation.CLEAR, 0, 0, 0, 0, 0, 0, alpha,
+                    color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
+                    "clear".equals(mode), false);
+        }
+        float x = coordinate(source, "x");
+        float y = coordinate(source, "y");
+        float width = dimension(source, "width");
+        float height = dimension(source, "height");
+        if (!"clear".equals(mode)) {
+            throw new JSONException("bounded clear commands require mode clear");
+        }
+        return command(Operation.CLEAR, x, y, width, height, 0, 0, alpha,
+                color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", true, true);
+    }
+
+    private static Command command(Operation operation, float x, float y, float width,
+                                   float height, float x2, float y2, float alpha, int color,
+                                   String text, float fontSize, String fontFamily, int fontWeight,
+                                   boolean italic, Paint.Align align, String baseline) {
+        return new Command(operation, x, y, width, height, x2, y2, alpha, color, text,
+                fontSize, fontFamily, fontWeight, italic, align, baseline, false, false);
+    }
+
+    private static Command command(Operation operation, float x, float y, float width,
+                                   float height, float x2, float y2, float alpha, int color,
+                                   String text, float fontSize, String fontFamily, int fontWeight,
+                                   boolean italic, Paint.Align align, String baseline,
+                                   boolean transparentClear, boolean clearHasBounds) {
+        return new Command(operation, x, y, width, height, x2, y2, alpha, color, text,
+                fontSize, fontFamily, fontWeight, italic, align, baseline,
+                transparentClear, clearHasBounds);
+    }
+
+    private static float coordinate(JSONObject source, String key) throws JSONException {
+        float value = finiteFloat(source, key);
+        if (Math.abs(value) > MAX_COORDINATE) throw new JSONException(key + " is out of range");
+        return value;
+    }
+
+    private static float dimension(JSONObject source, String key) throws JSONException {
+        float value = finiteFloat(source, key);
+        if (value < 0 || value > MAX_COORDINATE) throw new JSONException(key + " is out of range");
+        return value;
+    }
+
+    private static float finiteFloat(JSONObject source, String key) throws JSONException {
+        Object raw = source.get(key);
+        if (!(raw instanceof Number)) throw new JSONException(key + " must be numeric");
+        float value = ((Number) raw).floatValue();
+        if (Float.isNaN(value) || Float.isInfinite(value)) {
+            throw new JSONException(key + " must be finite");
+        }
+        return value;
+    }
+
+    private static float optionalAlpha(JSONObject source) throws JSONException {
+        if (!source.has("alpha")) return 1f;
+        float alpha = finiteFloat(source, "alpha");
+        if (alpha < 0 || alpha > 1) throw new JSONException("alpha must be between 0 and 1");
+        return alpha;
+    }
+
+    private static Paint.Align parseAlign(String value) throws JSONException {
+        switch (value) {
+            case "left": return Paint.Align.LEFT;
+            case "center": return Paint.Align.CENTER;
+            case "right": return Paint.Align.RIGHT;
+            default: throw new JSONException("align must be left, center, or right");
+        }
+    }
+
+    /** CSS hex colors are RGB(A)/RRGGBB(RRGGBBAA); alpha may also be supplied separately. */
+    private static int parseColor(String value) throws JSONException {
+        if (value.startsWith("#")) {
+            String hex = value.substring(1);
+            try {
+                if (hex.length() == 3 || hex.length() == 4) {
+                    int r = Integer.parseInt(hex.substring(0, 1), 16) * 17;
+                    int g = Integer.parseInt(hex.substring(1, 2), 16) * 17;
+                    int b = Integer.parseInt(hex.substring(2, 3), 16) * 17;
+                    int a = hex.length() == 4 ? Integer.parseInt(hex.substring(3, 4), 16) * 17 : 255;
+                    return Color.argb(a, r, g, b);
+                }
+                if (hex.length() == 6 || hex.length() == 8) {
+                    int r = Integer.parseInt(hex.substring(0, 2), 16);
+                    int g = Integer.parseInt(hex.substring(2, 4), 16);
+                    int b = Integer.parseInt(hex.substring(4, 6), 16);
+                    int a = hex.length() == 8 ? Integer.parseInt(hex.substring(6, 8), 16) : 255;
+                    return Color.argb(a, r, g, b);
+                }
+            } catch (NumberFormatException error) {
+                throw new JSONException("Invalid CSS hex color: " + value);
+            }
+            throw new JSONException("Invalid CSS hex color: " + value);
+        }
+
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("rgb(") || lower.startsWith("rgba(")) return parseRgbColor(value);
+        try {
+            return Color.parseColor(value);
+        } catch (IllegalArgumentException error) {
+            throw new JSONException("Unsupported color: " + value);
+        }
+    }
+
+    private static int parseRgbColor(String value) throws JSONException {
+        int open = value.indexOf('(');
+        if (!value.endsWith(")")) throw new JSONException("Invalid RGB color: " + value);
+        String[] parts = value.substring(open + 1, value.length() - 1).split(",");
+        boolean hasAlpha = value.substring(0, open).equalsIgnoreCase("rgba");
+        if (parts.length != (hasAlpha ? 4 : 3)) throw new JSONException("Invalid RGB color: " + value);
+        int red = parseRgbChannel(parts[0]);
+        int green = parseRgbChannel(parts[1]);
+        int blue = parseRgbChannel(parts[2]);
+        int alpha = hasAlpha ? Math.round(parseAlpha(parts[3]) * 255f) : 255;
+        return Color.argb(alpha, red, green, blue);
+    }
+
+    private static int parseRgbChannel(String raw) throws JSONException {
+        String value = raw.trim();
+        try {
+            if (value.endsWith("%")) {
+                return clampColor(Math.round(Float.parseFloat(value.substring(0, value.length() - 1)) * 2.55f));
+            }
+            return clampColor(Math.round(Float.parseFloat(value)));
+        } catch (NumberFormatException error) {
+            throw new JSONException("Invalid RGB channel: " + raw);
+        }
+    }
+
+    private static float parseAlpha(String raw) throws JSONException {
+        String value = raw.trim();
+        try {
+            float alpha = value.endsWith("%")
+                    ? Float.parseFloat(value.substring(0, value.length() - 1)) / 100f
+                    : Float.parseFloat(value);
+            if (Float.isNaN(alpha) || Float.isInfinite(alpha)) throw new NumberFormatException();
+            return Math.max(0, Math.min(1, alpha));
+        } catch (NumberFormatException error) {
+            throw new JSONException("Invalid RGB alpha: " + raw);
+        }
+    }
+
+    private static int clampColor(int value) {
+        return Math.max(0, Math.min(255, value));
+    }
+
+    public static String fixtureJson() {
+        return "["
+                + "{\"op\":\"clear\",\"color\":\"#f8fafc\"},"
+                + "{\"op\":\"rect\",\"x\":16,\"y\":16,\"width\":56,\"height\":32,\"color\":\"#6750a4\"},"
+                + "{\"op\":\"text\",\"x\":16,\"y\":70,\"text\":\"Aurora\",\"color\":\"#111827\",\"fontSize\":18,\"fontFamily\":\"sans-serif\",\"fontWeight\":400,\"fontStyle\":\"normal\",\"align\":\"left\",\"baseline\":\"alphabetic\"},"
+                + "{\"op\":\"line\",\"x1\":16,\"y1\":88,\"x2\":88,\"y2\":88,\"color\":\"#008577\",\"width\":4,\"alpha\":1},"
+                + "{\"op\":\"path\",\"mode\":\"fill\",\"segments\":[[\"M\",80,16],[\"L\",112,16],[\"L\",96,44],[\"Z\"]],\"color\":\"#008000\",\"alpha\":1}"
+                + "]";
+    }
+}

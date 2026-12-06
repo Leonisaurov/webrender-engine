@@ -1,0 +1,8 @@
+build/
+smoke-app/build/
+smoke-app/jar/*.jar
+smoke-app/lib/*/*.so
+smoke-app/assets/licenses/QUICKJS-NG-MIT.txt
+smoke-test-app/build/
+smoke-test-app/jar/*.jar
+smoke-test-app/lib/*/*.so

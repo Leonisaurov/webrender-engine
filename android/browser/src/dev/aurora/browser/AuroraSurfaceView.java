@@ -1,0 +1,319 @@
+package dev.aurora.browser;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.view.View;
+
+import org.json.JSONException;
+
+/** Native Android Canvas surface for Aurora-compatible JSON display-list batches. */
+public final class AuroraSurfaceView extends View {
+    public interface ViewportListener {
+        void onViewportChanged(float widthCssPx, float heightCssPx, float density);
+    }
+
+    public interface InputListener {
+        void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx);
+        void onTap(float xCssPx, float yCssPx);
+    }
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final float density;
+    private final int touchSlop;
+    private volatile DisplayList displayList = emptyDisplayList();
+    private ViewportListener viewportListener;
+    private InputListener inputListener;
+    private float downX;
+    private float downY;
+    private float lastX;
+    private float lastY;
+    private boolean touchMoved;
+
+    public AuroraSurfaceView(Context context) {
+        this(context, null);
+    }
+
+    public AuroraSurfaceView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        density = getResources().getDisplayMetrics().density;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        setWillNotDraw(false);
+        setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        setFocusable(true);
+        setClickable(true);
+        setContentDescription("Native Android Canvas surface");
+    }
+
+    public void setDisplayListJson(String json) throws JSONException {
+        setDisplayList(DisplayList.parse(json));
+    }
+
+    /** Replacing the whole list is the bridge boundary. Individual commands stay on the UI side. */
+    public void setDisplayList(DisplayList next) {
+        if (next == null) throw new IllegalArgumentException("Display list cannot be null");
+        displayList = next;
+        postInvalidateOnAnimation();
+    }
+
+    public DisplayList getDisplayList() {
+        return displayList;
+    }
+
+    public float getCssViewportWidth() {
+        return density == 0 ? 0 : getWidth() / density;
+    }
+
+    public float getCssViewportHeight() {
+        return density == 0 ? 0 : getHeight() / density;
+    }
+
+    public float getDensity() {
+        return density;
+    }
+
+    public void setViewportListener(ViewportListener listener) {
+        viewportListener = listener;
+        notifyViewportChanged();
+    }
+
+    public void setInputListener(InputListener listener) {
+        inputListener = listener;
+        setClickable(listener != null);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        InputListener listener = inputListener;
+        if (listener == null) return super.onTouchEvent(event);
+        float x = event.getX();
+        float y = event.getY();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = lastX = x;
+                downY = lastY = y;
+                touchMoved = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!touchMoved && Math.hypot(x - downX, y - downY) > touchSlop) touchMoved = true;
+                if (touchMoved) {
+                    listener.onScroll(x / density, y / density,
+                            (lastX - x) / density, (lastY - y) / density);
+                }
+                lastX = x;
+                lastY = y;
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (!touchMoved && Math.hypot(x - downX, y - downY) <= touchSlop) {
+                    listener.onTap(x / density, y / density);
+                    performClick();
+                }
+                touchMoved = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                touchMoved = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        return true;
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        notifyViewportChanged();
+    }
+
+    private void notifyViewportChanged() {
+        ViewportListener listener = viewportListener;
+        if (listener != null) {
+            listener.onViewportChanged(getCssViewportWidth(), getCssViewportHeight(), density);
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        int save = canvas.save();
+        canvas.scale(density, density);
+        drawCommands(canvas, displayList, paint);
+        canvas.restoreToCount(save);
+    }
+
+    private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {
+        for (DisplayList.Command command : list.commands()) {
+            switch (command.operation) {
+                case CLEAR:
+                    if (command.transparentClear) {
+                        if (command.clearHasBounds) {
+                            int clearSave = canvas.save();
+                            canvas.clipRect(command.x, command.y,
+                                    command.x + command.width, command.y + command.height);
+                            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+                            canvas.restoreToCount(clearSave);
+                        } else {
+                            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+                        }
+                    } else {
+                        canvas.drawColor(withOpacity(command.color, command.alpha), PorterDuff.Mode.SRC);
+                    }
+                    break;
+                case RECT:
+                    configurePaint(paint, command.color, command.alpha);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawRect(command.x, command.y, command.x + command.width,
+                            command.y + command.height, paint);
+                    break;
+                case TEXT:
+                    configurePaint(paint, command.color, command.alpha);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setTextSize(command.fontSize);
+                    paint.setTextAlign(command.align);
+                    paint.setTypeface(createTypeface(command));
+                    canvas.drawText(command.text, command.x, textBaseline(command, paint), paint);
+                    break;
+                case LINE:
+                    configurePaint(paint, command.color, command.alpha);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(command.width);
+                    paint.setStrokeCap(Paint.Cap.BUTT);
+                    paint.setStrokeJoin(Paint.Join.MITER);
+                    canvas.drawLine(command.x, command.y, command.x2, command.y2, paint);
+                    break;
+                case PATH:
+                    configurePaint(paint, command.color, command.alpha);
+                    Path path = buildPath(command);
+                    if (command.pathStroke) {
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(command.width);
+                        paint.setStrokeCap(command.lineCap);
+                        paint.setStrokeJoin(command.lineJoin);
+                    } else {
+                        paint.setStyle(Paint.Style.FILL);
+                    }
+                    canvas.drawPath(path, paint);
+                    break;
+            }
+        }
+    }
+
+    private static Path buildPath(DisplayList.Command command) {
+        Path path = new Path();
+        path.setFillType(command.pathFillType);
+        for (DisplayList.PathSegment segment : command.pathSegments) {
+            switch (segment.verb) {
+                case "M": path.moveTo(segment.x1, segment.y1); break;
+                case "L": path.lineTo(segment.x1, segment.y1); break;
+                case "Q": path.quadTo(segment.x1, segment.y1, segment.x2, segment.y2); break;
+                case "C": path.cubicTo(segment.x1, segment.y1, segment.x2, segment.y2,
+                        segment.x3, segment.y3); break;
+                case "Z": path.close(); break;
+                default: throw new IllegalStateException("Unsupported path verb: " + segment.verb);
+            }
+        }
+        return path;
+    }
+
+    private static void configurePaint(Paint paint, int color, float opacity) {
+        int alpha = Math.round((color >>> 24) * opacity);
+        paint.reset();
+        paint.setAntiAlias(true);
+        paint.setSubpixelText(true);
+        paint.setColor((color & 0x00ffffff) | (alpha << 24));
+    }
+
+    static boolean bitmapContainsTextColor(Bitmap bitmap, DisplayList.Command command) {
+        Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        configurePaint(textPaint, command.color, command.alpha);
+        textPaint.setTextSize(command.fontSize);
+        textPaint.setTextAlign(command.align);
+        textPaint.setTypeface(createTypeface(command));
+
+        Rect glyphBounds = new Rect();
+        textPaint.getTextBounds(command.text, 0, command.text.length(), glyphBounds);
+        float textWidth = textPaint.measureText(command.text);
+        float alignedLeft = command.align == Paint.Align.CENTER ? command.x - textWidth / 2f
+                : command.align == Paint.Align.RIGHT ? command.x - textWidth : command.x;
+        float baseline = textBaseline(command, textPaint);
+        int left = Math.max(0, (int) Math.floor(alignedLeft + glyphBounds.left) - 2);
+        int right = Math.min(bitmap.getWidth(), (int) Math.ceil(alignedLeft + glyphBounds.right) + 2);
+        int top = Math.max(0, (int) Math.floor(baseline + glyphBounds.top) - 2);
+        int bottom = Math.min(bitmap.getHeight(), (int) Math.ceil(baseline + glyphBounds.bottom) + 2);
+
+        int expectedRed = Color.red(command.color);
+        int expectedGreen = Color.green(command.color);
+        int expectedBlue = Color.blue(command.color);
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                int pixel = bitmap.getPixel(x, y);
+                if (Color.alpha(pixel) >= 200
+                        && Math.abs(Color.red(pixel) - expectedRed) <= 24
+                        && Math.abs(Color.green(pixel) - expectedGreen) <= 24
+                        && Math.abs(Color.blue(pixel) - expectedBlue) <= 24) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Typeface createTypeface(DisplayList.Command command) {
+        int legacyStyle = (command.fontWeight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
+                | (command.italic ? Typeface.ITALIC : Typeface.NORMAL);
+        Typeface family = Typeface.create(command.fontFamily, legacyStyle);
+        if (Build.VERSION.SDK_INT >= 28) {
+            return Typeface.create(family, command.fontWeight, command.italic);
+        }
+        return family;
+    }
+
+    private static float textBaseline(DisplayList.Command command, Paint paint) {
+        Paint.FontMetrics metrics = paint.getFontMetrics();
+        switch (command.baseline) {
+            case "top": return command.y - metrics.ascent;
+            case "middle": return command.y - (metrics.ascent + metrics.descent) / 2f;
+            case "bottom": return command.y - metrics.descent;
+            default: return command.y;
+        }
+    }
+
+    private static int withOpacity(int color, float opacity) {
+        int alpha = Math.round((color >>> 24) * opacity);
+        return (color & 0x00ffffff) | (alpha << 24);
+    }
+
+    private static DisplayList emptyDisplayList() {
+        try {
+            return DisplayList.parse("[]");
+        } catch (JSONException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    static Bitmap renderForFixtureTest(DisplayList list, int width, int height) {
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint testPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        drawCommands(canvas, list, testPaint);
+        return bitmap;
+    }
+}

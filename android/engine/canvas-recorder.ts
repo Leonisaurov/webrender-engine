@@ -1,0 +1,293 @@
+type ColorLike = string | { stops?: Array<{ color: string }> } | null | undefined;
+
+interface CanvasState {
+  fillStyle: ColorLike;
+  strokeStyle: ColorLike;
+  font: string;
+  textAlign: string;
+  textBaseline: string;
+  lineWidth: number;
+  lineCap: 'butt' | 'round' | 'square';
+  lineJoin: 'miter' | 'round' | 'bevel';
+  globalAlpha: number;
+  matrix: [number, number, number, number, number, number];
+}
+
+type PathSegment = [string, ...number[]];
+
+type HostListener = ((event: any) => void) | { handleEvent(event: any): void };
+
+interface HostListenerRecord {
+  listener: HostListener;
+  capture: boolean;
+  once: boolean;
+  passive: boolean;
+}
+
+/** Minimal Canvas 2D recording surface for the Android display-list bridge. */
+export class CanvasRecorder {
+  readonly commands: Array<Record<string, unknown>> = [];
+  readonly canvas: any;
+  readonly context: any;
+  private readonly eventListeners = new Map<string, HostListenerRecord[]>();
+  private state: CanvasState = {
+    fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
+    textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+    matrix: [1, 0, 0, 1, 0, 0],
+  };
+  private readonly stack: CanvasState[] = [];
+  private path: PathSegment[] = [];
+
+  constructor(width: number, height: number) {
+    this.canvas = {
+      width, height, style: {},
+      getContext: (kind: string) => kind === '2d' ? this.context : null,
+      addEventListener: (type: string, listener: HostListener | null, options?: boolean | Record<string, unknown>) =>
+        this.addEventListener(type, listener, options),
+      removeEventListener: (type: string, listener: HostListener | null, options?: boolean | Record<string, unknown>) =>
+        this.removeEventListener(type, listener, options),
+      dispatchEvent: (event: any) => this.dispatchEvent(event),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: this.canvas.width, height: this.canvas.height }),
+      focus() {}, blur() {},
+    };
+    this.context = this.makeContext();
+    this.context.canvas = this.canvas;
+  }
+
+  toJSON(): string {
+    return JSON.stringify(this.commands);
+  }
+
+  resetCommands(): void {
+    this.commands.length = 0;
+  }
+
+  /** Host-side event target used by Android to feed the engine's InputController. */
+  dispatchHostEvent(type: string, init: Record<string, unknown> = {}): boolean {
+    return this.dispatchEvent({ ...init, type });
+  }
+
+  private listenerOptions(options?: boolean | Record<string, unknown>) {
+    if (typeof options === 'boolean') return { capture: options, once: false, passive: false };
+    return {
+      capture: Boolean(options?.capture),
+      once: Boolean(options?.once),
+      passive: Boolean(options?.passive),
+    };
+  }
+
+  private addEventListener(type: string, listener: HostListener | null, options?: boolean | Record<string, unknown>) {
+    if (!type || !listener) return;
+    const records = this.eventListeners.get(type) ?? [];
+    const { capture, once, passive } = this.listenerOptions(options);
+    if (records.some(record => record.listener === listener && record.capture === capture)) return;
+    records.push({ listener, capture, once, passive });
+    this.eventListeners.set(type, records);
+  }
+
+  private removeEventListener(type: string, listener: HostListener | null, options?: boolean | Record<string, unknown>) {
+    if (!type || !listener) return;
+    const records = this.eventListeners.get(type);
+    if (!records) return;
+    const { capture } = this.listenerOptions(options);
+    const remaining = records.filter(record => record.listener !== listener || record.capture !== capture);
+    if (remaining.length) this.eventListeners.set(type, remaining);
+    else this.eventListeners.delete(type);
+  }
+
+  private dispatchEvent(source: any): boolean {
+    if (!source || typeof source.type !== 'string' || source.type.length === 0) {
+      throw new TypeError('CanvasRecorder events require a non-empty type');
+    }
+    const event: any = {
+      ...source,
+      target: this.canvas,
+      currentTarget: this.canvas,
+      defaultPrevented: false,
+      propagationStopped: false,
+      immediateStopped: false,
+      preventDefault() {
+        if (this.cancelable !== false && !this._passiveListener) this.defaultPrevented = true;
+      },
+      stopPropagation() { this.propagationStopped = true; },
+      stopImmediatePropagation() {
+        this.propagationStopped = true;
+        this.immediateStopped = true;
+      },
+    };
+    const records = [...(this.eventListeners.get(event.type) ?? [])];
+    for (const record of records) {
+      if (!(this.eventListeners.get(event.type) ?? []).includes(record)) continue;
+      event._passiveListener = record.passive;
+      if (record.once) this.removeEventListener(event.type, record.listener, record.capture);
+      if (typeof record.listener === 'function') record.listener.call(this.canvas, event);
+      else record.listener.handleEvent(event);
+      if (event.immediateStopped) break;
+    }
+    delete event._passiveListener;
+    return !event.defaultPrevented;
+  }
+
+  private snapshot(): CanvasState {
+    return { ...this.state, matrix: [...this.state.matrix] as CanvasState['matrix'] };
+  }
+
+  private color(value: ColorLike): string {
+    if (typeof value === 'string') return value;
+    return value?.stops?.[0]?.color ?? '#000000';
+  }
+
+  private point(x: number, y: number): [number, number] {
+    const [a, b, c, d, e, f] = this.state.matrix;
+    return [a * x + c * y + e, b * x + d * y + f];
+  }
+
+  private rect(x: number, y: number, width: number, height: number) {
+    const corners = [this.point(x, y), this.point(x + width, y), this.point(x, y + height), this.point(x + width, y + height)];
+    const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
+    const left = Math.min(...xs), top = Math.min(...ys);
+    return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+  }
+
+  private append(command: Record<string, unknown>) {
+    if (this.commands.length < 100_000) this.commands.push(command);
+  }
+
+  private emitLine(x1: number, y1: number, x2: number, y2: number) {
+    const [ax, ay] = this.point(x1, y1), [bx, by] = this.point(x2, y2);
+    this.append({ op: 'line', x1: ax, y1: ay, x2: bx, y2: by, color: this.color(this.state.strokeStyle), width: this.state.lineWidth, alpha: this.state.globalAlpha });
+  }
+
+  private makeContext(): any {
+    const recorder = this;
+    const context: any = {
+      globalCompositeOperation: 'source-over', imageSmoothingEnabled: true,
+      filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)', shadowOffsetX: 0, shadowOffsetY: 0,
+      lineDashOffset: 0,
+      save() { recorder.stack.push(recorder.snapshot()); },
+      restore() { const state = recorder.stack.pop(); if (state) recorder.state = state; },
+      beginPath() { recorder.path = []; },
+      closePath() { recorder.path.push(['Z']); },
+      moveTo(x: number, y: number) { recorder.path.push(['M', ...recorder.point(x, y)]); },
+      lineTo(x: number, y: number) {
+        if (recorder.path.length === 0) recorder.path.push(['M', ...recorder.point(x, y)]);
+        else recorder.path.push(['L', ...recorder.point(x, y)]);
+      },
+      rect(x: number, y: number, w: number, h: number) {
+        recorder.path.push(['M', ...recorder.point(x, y)], ['L', ...recorder.point(x + w, y)],
+          ['L', ...recorder.point(x + w, y + h)], ['L', ...recorder.point(x, y + h)], ['Z']);
+      },
+      roundRect(x: number, y: number, w: number, h: number) { this.rect(x, y, w, h); },
+      arc(x: number, y: number, radius: number, startAngle = 0, endAngle = Math.PI * 2, anticlockwise = false) {
+        recorder.appendArc(x, y, radius, radius, 0, startAngle, endAngle, anticlockwise);
+      },
+      ellipse(x: number, y: number, rx: number, ry: number, rotation = 0,
+        startAngle = 0, endAngle = Math.PI * 2, anticlockwise = false) {
+        recorder.appendArc(x, y, rx, ry, rotation, startAngle, endAngle, anticlockwise);
+      },
+      arcTo(x1: number, y1: number, x2: number, y2: number) {
+        if (recorder.path.length === 0) recorder.path.push(['M', ...recorder.point(x1, y1)]);
+        else recorder.path.push(['L', ...recorder.point(x1, y1)]);
+        recorder.path.push(['L', ...recorder.point(x2, y2)]);
+      },
+      quadraticCurveTo(cpx: number, cpy: number, x: number, y: number) {
+        recorder.path.push(['Q', ...recorder.point(cpx, cpy), ...recorder.point(x, y)]);
+      },
+      bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number) {
+        recorder.path.push(['C', ...recorder.point(cp1x, cp1y), ...recorder.point(cp2x, cp2y), ...recorder.point(x, y)]);
+      },
+      clip() {},
+      fill(rule: string = 'nonzero') {
+        if (!recorder.path.length) return;
+        recorder.append({ op: 'path', mode: 'fill', segments: recorder.path.map(segment => [...segment]),
+          fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero',
+          color: recorder.color(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+      },
+      stroke() {
+        if (!recorder.path.length) return;
+        recorder.append({ op: 'path', mode: 'stroke', segments: recorder.path.map(segment => [...segment]),
+          color: recorder.color(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
+          width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin });
+      },
+      fillRect(x: number, y: number, w: number, h: number) {
+        recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+      },
+      clearRect(x: number, y: number, w: number, h: number) {
+        recorder.append({ op: 'clear', ...recorder.rect(x, y, w, h), color: 'transparent' });
+      },
+      strokeRect(x: number, y: number, w: number, h: number) {
+        recorder.emitLine(x, y, x + w, y); recorder.emitLine(x + w, y, x + w, y + h);
+        recorder.emitLine(x + w, y + h, x, y + h); recorder.emitLine(x, y + h, x, y);
+      },
+      fillText(text: string, x: number, y: number) {
+        const [tx, ty] = recorder.point(x, y);
+        const size = Number(recorder.state.font.match(/(?:^|\s)([0-9]+(?:\.[0-9]+)?)px(?:\s|\/|$)/)?.[1] ?? 10);
+        const family = recorder.state.font.replace(/.*?\d+(?:\.\d+)?px\s*(?:\/\s*[^ ]+\s*)?/, '').replace(/["']/g, '').split(',')[0].trim() || 'sans-serif';
+        const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
+        const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
+        const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
+        recorder.append({ op: 'text', x: tx, y: ty, text: String(text), color: recorder.color(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, alpha: recorder.state.globalAlpha });
+      },
+      strokeText(text: string, x: number, y: number) {
+        const old = recorder.state.fillStyle;
+        recorder.state.fillStyle = recorder.state.strokeStyle;
+        this.fillText(text, x, y);
+        recorder.state.fillStyle = old;
+      },
+      translate(x: number, y: number) { const [a, b, c, d, e, f] = recorder.state.matrix; recorder.state.matrix = [a, b, c, d, e + a * x + c * y, f + b * x + d * y]; },
+      scale(x: number, y: number) { const [a, b, c, d, e, f] = recorder.state.matrix; recorder.state.matrix = [a * x, b * x, c * y, d * y, e, f]; },
+      rotate(angle: number) { this.transform(Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0); },
+      transform(a: number, b: number, c: number, d: number, e: number, f: number) {
+        const [oa, ob, oc, od, oe, of] = recorder.state.matrix;
+        recorder.state.matrix = [oa * a + oc * b, ob * a + od * b, oa * c + oc * d, ob * c + od * d, oa * e + oc * f + oe, ob * e + od * f + of];
+      },
+      setTransform(a: number | { a: number; b: number; c: number; d: number; e: number; f: number }, b?: number, c?: number, d?: number, e?: number, f?: number) {
+        if (typeof a === 'object') recorder.state.matrix = [a.a, a.b, a.c, a.d, a.e, a.f];
+        else recorder.state.matrix = [a, b ?? 0, c ?? 0, d ?? 1, e ?? 0, f ?? 0];
+      },
+      resetTransform() { recorder.state.matrix = [1, 0, 0, 1, 0, 0]; },
+      getTransform() { const [a, b, c, d, e, f] = recorder.state.matrix; return { a, b, c, d, e, f }; },
+      setLineDash() {},
+      createLinearGradient(x0: number, y0: number, x1: number, y1: number) { return { kind: 'gradient', type: 'linear', args: [x0, y0, x1, y1], stops: [] as Array<{ offset: number; color: string }>, addColorStop(offset: number, color: string) { this.stops.push({ offset, color }); } }; },
+      createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) { return { kind: 'gradient', type: 'radial', args: [x0, y0, r0, x1, y1, r1], stops: [] as Array<{ offset: number; color: string }>, addColorStop(offset: number, color: string) { this.stops.push({ offset, color }); } }; },
+      createConicGradient(angle: number, x: number, y: number) { return { kind: 'gradient', type: 'conic', args: [angle, x, y], stops: [] as Array<{ offset: number; color: string }>, addColorStop(offset: number, color: string) { this.stops.push({ offset, color }); } }; },
+      createPattern() { return null; },
+      drawImage() {}, getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
+      measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
+      getImageSmoothingQuality() { return 'low'; },
+    };
+    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'lineWidth', 'lineCap', 'lineJoin', 'globalAlpha'] as const) {
+      Object.defineProperty(context, property, {
+        enumerable: true,
+        get() { return recorder.state[property]; },
+        set(value) { (recorder.state as any)[property] = value; },
+      });
+    }
+    return context;
+  }
+
+  private appendArc(x: number, y: number, rx: number, ry: number, rotation: number,
+    startAngle: number, endAngle: number, anticlockwise: boolean) {
+    if (![x, y, rx, ry, rotation, startAngle, endAngle].every(Number.isFinite) || rx < 0 || ry < 0) return;
+    const tau = Math.PI * 2;
+    let sweep = endAngle - startAngle;
+    if (!anticlockwise) {
+      if (sweep >= tau) sweep = tau;
+      else while (sweep < 0) sweep += tau;
+    } else {
+      if (sweep <= -tau) sweep = -tau;
+      else while (sweep > 0) sweep -= tau;
+    }
+    const sampleCount = Math.max(1, Math.min(96, Math.ceil(Math.abs(sweep) / (Math.PI / 18))));
+    const cosRotation = Math.cos(rotation), sinRotation = Math.sin(rotation);
+    for (let i = 0; i <= sampleCount; i++) {
+      const angle = startAngle + sweep * i / sampleCount;
+      const localX = rx * Math.cos(angle), localY = ry * Math.sin(angle);
+      const px = x + localX * cosRotation - localY * sinRotation;
+      const py = y + localX * sinRotation + localY * cosRotation;
+      const point = this.point(px, py);
+      if (i === 0 && this.path.length === 0) this.path.push(['M', ...point]);
+      else this.path.push(['L', ...point]);
+    }
+  }
+}

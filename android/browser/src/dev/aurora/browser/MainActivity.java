@@ -1,0 +1,305 @@
+package dev.aurora.browser;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.net.Uri;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Small native browser shell with HTTP(S) navigation through Aurora's renderer. */
+public final class MainActivity extends Activity {
+    private static final String LOG_TAG = "AuroraBrowser";
+    private static final int INK = Color.rgb(31, 41, 55);
+    private static final int MUTED = Color.rgb(100, 116, 139);
+    private static final int SURFACE = Color.rgb(248, 247, 252);
+    private static final int ACCENT = Color.rgb(103, 80, 164);
+
+    private EditText addressField;
+    private TextView statusView;
+    private TextView surfaceCaption;
+    private AuroraSurfaceView surfaceView;
+    private AuroraNativePageLoader pageLoader;
+    private String surfaceFixtureResult;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(SURFACE);
+        getWindow().setNavigationBarColor(SURFACE);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(SURFACE);
+        root.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        LinearLayout addressRow = new LinearLayout(this);
+        addressRow.setOrientation(LinearLayout.HORIZONTAL);
+        addressRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        addressField = new EditText(this);
+        addressField.setSingleLine(true);
+        addressField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addressField.setImeOptions(EditorInfo.IME_ACTION_GO);
+        addressField.setHint("https://example.com/");
+        addressField.setText(savedInstanceState == null
+                ? "" : savedInstanceState.getString("address", ""));
+        addressField.setContentDescription("Web address");
+        addressRow.addView(addressField, new LinearLayout.LayoutParams(0, dp(52), 1));
+
+        Button loadButton = new Button(this);
+        loadButton.setText("Load");
+        loadButton.setAllCaps(false);
+        loadButton.setTextColor(Color.WHITE);
+        loadButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        loadButton.setContentDescription("Load the HTTP or HTTPS address with Aurora");
+        addressRow.addView(loadButton, new LinearLayout.LayoutParams(dp(88), dp(48)));
+        root.addView(addressRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        statusView = new TextView(this);
+        statusView.setContentDescription("Aurora status");
+        statusView.setTextColor(MUTED);
+        statusView.setTextSize(13);
+        statusView.setPadding(dp(4), dp(6), dp(4), dp(8));
+        surfaceFixtureResult = AuroraSurfaceFixtureTest.run();
+        Log.i(LOG_TAG, "SURFACE_FIXTURE_TEST " + surfaceFixtureResult);
+        statusView.setText(surfaceFixtureResult
+                + " · loading the bundled Aurora fixture");
+        root.addView(statusView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        surfaceView = new AuroraSurfaceView(this);
+        surfaceView.setBackgroundColor(Color.WHITE);
+        try {
+            surfaceView.setDisplayListJson(DisplayList.fixtureJson());
+        } catch (org.json.JSONException error) {
+            throw new IllegalStateException("Bundled surface fixture is invalid", error);
+        }
+        LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        surfaceParams.topMargin = dp(4);
+        surfaceView.setLayoutParams(surfaceParams);
+        root.addView(surfaceView);
+
+        surfaceCaption = new TextView(this);
+        surfaceCaption.setText("Native Canvas fixture · waiting for the Aurora bridge");
+        surfaceCaption.setTextColor(INK);
+        surfaceCaption.setTextSize(12);
+        surfaceCaption.setGravity(Gravity.CENTER);
+        surfaceCaption.setPadding(dp(4), dp(8), dp(4), dp(4));
+        root.addView(surfaceCaption, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+        loadButton.setOnClickListener(view -> requestNavigation());
+        addressField.setOnEditorActionListener((textView, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                requestNavigation();
+                return true;
+            }
+            return false;
+        });
+        pageLoader = new AuroraNativePageLoader(this);
+        surfaceView.setInputListener(new AuroraSurfaceView.InputListener() {
+            @Override
+            public void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx) {
+                if (pageLoader != null) {
+                    pageLoader.scrollAt(xCssPx, yCssPx, deltaXCssPx, deltaYCssPx, inputCallback());
+                }
+            }
+
+            @Override
+            public void onTap(float xCssPx, float yCssPx) {
+                if (pageLoader != null) pageLoader.tapAt(xCssPx, yCssPx, inputCallback());
+            }
+        });
+        surfaceView.post(this::loadBundledAuroraFixture);
+    }
+
+    private void loadBundledAuroraFixture() {
+        if (pageLoader == null || surfaceView == null) return;
+        float width = surfaceView.getCssViewportWidth();
+        float height = surfaceView.getCssViewportHeight();
+        statusView.setText("Loading the bundled HTML fixture in Aurora…");
+        pageLoader.loadBundledFixture(width, height, new AuroraNativePageLoader.Callback() {
+            @Override
+            public void onDisplayList(DisplayList displayList) {
+                String report;
+                try {
+                    report = AuroraEngineRenderTest.verify(displayList, width, height);
+                } catch (RuntimeException error) {
+                    String message = error.getMessage() == null
+                            ? error.getClass().getSimpleName() : error.getMessage();
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) showRendererFallback(message);
+                    });
+                    return;
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    surfaceView.setDisplayList(displayList);
+                    statusView.setText("Aurora fixture verified · " + surfaceFixtureResult);
+                    surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
+                    Log.i(LOG_TAG, "AURORA_ENGINE_RENDER_OK " + report);
+                });
+            }
+
+            @Override
+            public void onError(String message) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showRendererFallback(message);
+                });
+            }
+
+            @Override
+            public void onNavigationRequested(String address) {
+                runOnUiThread(() -> loadPageFromLink(address));
+            }
+        });
+    }
+
+    private void showRendererFallback(String reason) {
+        String shortReason = reason.length() > 240 ? reason.substring(0, 240) : reason;
+        Log.e(LOG_TAG, "AURORA_ENGINE_RENDER_FAILED " + shortReason);
+        statusView.setText("Aurora fixture load failed: " + shortReason);
+        surfaceCaption.setText("Showing deterministic Canvas test fixture; no webpage is loaded");
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString("address", addressField.getText().toString());
+        super.onSaveInstanceState(outState);
+    }
+
+    private void requestNavigation() {
+        String candidate = addressField.getText().toString().trim();
+        if (candidate.isEmpty()) {
+            statusView.setText("Enter an HTTP or HTTPS address.");
+            return;
+        }
+
+        if (!candidate.matches("(?i)^https?://.*")) candidate = "https://" + candidate;
+        Uri uri = Uri.parse(candidate);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null || host.isEmpty()
+                || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+                || uri.getUserInfo() != null) {
+            statusView.setText("Only valid HTTP or HTTPS addresses without user-info are accepted.");
+            return;
+        }
+
+        String normalized = uri.normalizeScheme().toString();
+        hideKeyboard();
+        loadAddress(normalized);
+    }
+
+    private void loadPageFromLink(String address) {
+        Uri uri = Uri.parse(address);
+        String scheme = uri.getScheme();
+        if (uri.getHost() == null || uri.getHost().isEmpty() || uri.getUserInfo() != null
+                || scheme == null
+                || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+            statusView.setText("This link uses an unsupported address.");
+            return;
+        }
+        loadAddress(uri.normalizeScheme().toString());
+    }
+
+    private void loadAddress(String normalized) {
+        if (pageLoader == null || surfaceView == null) {
+            statusView.setText("Aurora navigation is not ready yet.");
+            return;
+        }
+        addressField.setText(normalized);
+        statusView.setText("Loading " + normalized + " with Aurora…");
+        pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),
+                surfaceView.getCssViewportHeight(), navigationCallback(normalized));
+    }
+
+    private AuroraNativePageLoader.Callback navigationCallback(String address) {
+        return new AuroraNativePageLoader.Callback() {
+                    @Override
+                    public void onDisplayList(DisplayList displayList) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            surfaceView.setDisplayList(displayList);
+                            statusView.setText("Aurora rendered " + address);
+                            surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
+                        });
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        String shortReason = message.length() > 240
+                                ? message.substring(0, 240) : message;
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            statusView.setText("Navigation failed: " + shortReason);
+                        });
+                    }
+                    @Override
+                    public void onNavigationRequested(String nextAddress) {
+                        runOnUiThread(() -> loadPageFromLink(nextAddress));
+                    }
+                };
+    }
+
+    private AuroraNativePageLoader.Callback inputCallback() {
+        return new AuroraNativePageLoader.Callback() {
+            @Override
+            public void onDisplayList(DisplayList displayList) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    surfaceView.setDisplayList(displayList);
+                    statusView.setText("Aurora page updated from touch input");
+                });
+            }
+
+            @Override
+            public void onError(String message) {
+                String shortReason = message.length() > 240 ? message.substring(0, 240) : message;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    statusView.setText("Aurora input failed: " + shortReason);
+                });
+            }
+
+            @Override
+            public void onNavigationRequested(String address) {
+                runOnUiThread(() -> loadPageFromLink(address));
+            }
+        };
+    }
+
+    private void hideKeyboard() {
+        View focused = getCurrentFocus();
+        if (focused == null) return;
+        InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) manager.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+        focused.clearFocus();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (pageLoader != null) pageLoader.close();
+        super.onDestroy();
+    }
+}
