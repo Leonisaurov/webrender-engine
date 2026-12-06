@@ -1,6 +1,6 @@
 # Aurora Browser Android compatibility and security matrix
 
-This matrix describes the current experimental APKC prototype. Baseline emulator evidence exists in GitHub Actions runs `47634551279` and `47693262112`. The latest upstream merge `913405c` and Canvas-layer changes await a fresh full emulator run.
+This matrix describes the current experimental APKC prototype. The latest upstream merge `913405c` and Canvas-layer changes passed GitHub Actions run `47702750002` on commit `ccc4e3f`.
 
 | Capability | Current status | Evidence / next verification |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ This matrix describes the current experimental APKC prototype. Baseline emulator
 | Navigation controls and sessions | One address field, Load action, status/error text | Back/forward, stop/reload, tabs, history, bookmarks, downloads, session restore, private mode, and default-browser intents are not implemented. |
 | Android runtime safety | Browser QuickJS-NG context has a 64 MiB memory limit, 512 KiB stack limit, and per-evaluation time budget; page JS is disabled | JNI has owner-thread checks and an interrupt test. Android lifecycle, in-flight network cancellation, resource pressure, and malicious-document hardening need additional testing. |
 | APK and build | APKC creates installable signed smoke/debug APKs containing arm64-v8a and x86_64 JNI libraries | Script verifies archives and APK signatures. Signing uses an ephemeral CI key; there is no production release key or Play release configuration. No Gradle is used. |
-| Emulator CI | Pinned GitHub Actions workflow builds engine/native APKs, boots API 35 x86_64, launches app, instruments local HTTP rendering, and records the welcome screenshot, logcat, and memory | Run `47693262112` passed the prior complete workflow. The latest workflow now also runs the SVG textPath transform-box regression and awaits a new result. The previous synthetic 900-row page and 400 touch moves caused one repaint at 88,725 KiB PSS, below the configured 96 MiB test ceiling. This does not test YouTube or establish memory behavior on arbitrary devices/pages. |
+| Emulator CI | Pinned GitHub Actions workflow builds engine/native APKs, boots API 35 x86_64, launches app, instruments local HTTP rendering, and records the welcome screenshot, logcat, and memory | [Run `47702750002`](https://github.com/Leonisaurov/webrender-engine/actions/runs/47702750002) passed. Its synthetic 900-row page and 400 touch moves caused one repaint at 87,676 KiB PSS, below the configured 96 MiB test ceiling. The workflow runs SVG transform-box/clip regressions and the latest multicolumn fragmentation test. This does not test YouTube or establish memory behavior on arbitrary devices/pages. |
 | Main-branch sync | Draft workflow PR #3 adds automatic merges from `main` to `feat/android-browser` and dispatches emulator CI | GitHub only activates it after PR #3 lands in `main`. A clean merge pushes to the feature branch; merge conflicts stop the job with filenames. Actions requires write access to the target branch. |
 | Prohibited browser engines | No WebView/Chromium/Gecko/WebKit dependency is intended or staged | Inspect APK contents for prohibited engine packages/libraries on each build. Android Canvas is only the rasterizer; Aurora owns parsing/layout/paint decisions. |
 
