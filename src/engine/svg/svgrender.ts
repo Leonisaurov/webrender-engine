@@ -12,6 +12,7 @@ import { svgPathBounds } from './path-bounds';
 import { parseCssShapeFunction } from '../css/shape-function';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { orderImageSetImages, parseImageSet } from '../css/image-set';
+import { parseBorderImageCrossFade } from '../css/image-functions';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -523,6 +524,26 @@ function renderSvgMaskLayer(
     if (value.toLowerCase() === 'none') return { kind: 'none' as const };
     const gradient = parseGradient(value);
     if (gradient) return { kind: 'gradient' as const, gradient };
+    const crossFade = parseBorderImageCrossFade(value);
+    if (crossFade) {
+      const inputs = crossFade.map(input => {
+        const component = input.image;
+        if (component.kind === 'gradient') return { source: { kind: 'gradient' as const, gradient: component.gradient }, weight: input.weight };
+        const candidates = component.kind === 'image-set'
+          ? orderImageSetImages(component.candidates, svgCanvasPixelRatio(ctx))
+          : [{ kind: 'url' as const, url: component.url, resolution: 1 }];
+        for (const candidate of candidates) {
+          if (candidate.kind === 'gradient') return { source: { kind: 'gradient' as const, gradient: candidate.gradient }, weight: input.weight };
+          const source = resolveUrlLayer(candidate.url, candidate.resolution);
+          if (source.kind === 'svg' || source.kind === 'image' && source.image) return { source, weight: input.weight };
+        }
+        const fallback = candidates[0];
+        return fallback && fallback.kind === 'url'
+          ? { source: resolveUrlLayer(fallback.url, fallback.resolution), weight: input.weight }
+          : null;
+      }).filter((input): input is NonNullable<typeof input> => input !== null);
+      return { kind: 'cross-fade' as const, inputs };
+    }
     const imageSet = parseImageSet(value);
     if (imageSet) {
       let fallback: ReturnType<typeof resolveUrlLayer> | null = null;
@@ -621,6 +642,33 @@ function renderSvgMaskLayer(
         if (maskLayer.image && !paintSvgMaskRaster(sourceContext, maskLayer.image, maskLayer.resolution,
           bounds, el, sizes[index % sizes.length] ?? 'auto', repeats[index % repeats.length] ?? 'repeat',
           positions[index % positions.length] ?? '0% 0%')) return false;
+      } else if (maskLayer.kind === 'cross-fade') {
+        sourceContext.save();
+        sourceContext.globalCompositeOperation = 'lighter';
+        for (const input of maskLayer.inputs) {
+          sourceContext.save();
+          sourceContext.globalAlpha *= input.weight;
+          const source = input.source;
+          if (source.kind === 'gradient') {
+            if (!paintSvgMaskGradient(sourceContext, source.gradient, bounds.x, bounds.y, bounds.width, bounds.height, el)) {
+              sourceContext.restore(); sourceContext.restore(); return false;
+            }
+          } else if (source.kind === 'image') {
+            if (source.image && !paintSvgMaskRaster(sourceContext, source.image, source.resolution, bounds, el,
+              sizes[index % sizes.length] ?? 'auto', repeats[index % repeats.length] ?? 'repeat',
+              positions[index % positions.length] ?? '0% 0%')) {
+              sourceContext.restore(); sourceContext.restore(); return false;
+            }
+          } else if (source.kind === 'svg' && source.mask) {
+            const objectBoundingBox = (source.mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+            const rendered = objectBoundingBox
+              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(source.mask, sourceContext, bounds.width, bounds.height))
+              : renderSvgMaskElement(source.mask, sourceContext, ...svgUserSpaceSize(el));
+            if (!rendered) { sourceContext.restore(); sourceContext.restore(); return false; }
+          }
+          sourceContext.restore();
+        }
+        sourceContext.restore();
       }
       if (needsProjection && !projectSvgMaskBitmap(sourceContext, ctx, maskProjection, el)) return false;
       const mode = modes[index % modes.length] ?? 'match-source';
