@@ -19,7 +19,7 @@
 - `npm run test:html-script-scheduling` pasa con casos para orden `async`/`defer`, navegación concurrente resuelta fuera de orden y CSS obsoleto. `npm run test:lua-runtime`, `npm run test:lua-security-stress`, `npm run benchmark:lua` y `npm run test:lua-native` pasan localmente.
 - `npm run test:lua-wasm-differential`: 222/222 casos comparables pasan en la VM Wasm; seis se omiten por políticas explícitas (`os` ×2, `load` ×2, bucle de 3 millones y `collectgarbage`).
 - Corpus AST de Seis Tonos contra Lua 5.4.9: 224/228 pasan; cuatro límites documentados del intérprete auxiliar.
-- La rama y PR borrador #2 están publicadas en GitHub. Ambos workflows (`push` y `pull_request`) pasaron para el checkpoint anterior `266d061`; la revisión del checkpoint actual queda pendiente de publicarse y correr.
+- La rama y PR borrador #2 están publicadas en GitHub. Los workflows remotos (`push` y `pull_request`) pasaron para `f567bd0`; la PR continúa abierta en borrador y no está fusionada.
 
 ## Criterios del plan que siguen abiertos
 
