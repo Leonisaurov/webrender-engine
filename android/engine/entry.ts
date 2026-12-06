@@ -158,6 +158,16 @@ host.AuroraAndroid = Object.freeze({
     });
     return repaintActivePage();
   },
+  setViewport(width: number, height: number): string {
+    if (!activeRecorder || !activeEngine) throw new Error('No Aurora page is loaded');
+    const viewportWidth = Math.max(1, Math.ceil(width));
+    const viewportHeight = Math.max(1, Math.ceil(height));
+    activeRecorder.canvas.width = viewportWidth;
+    activeRecorder.canvas.height = viewportHeight;
+    activeRecorder.resetCommands();
+    activeEngine.setViewport(width, height);
+    return repaintActivePage();
+  },
   tapAt(x: number, y: number): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();
@@ -168,10 +178,10 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.dispatchHostEvent('mouseup', {
       clientX: x, clientY: y, button: 0, buttons: 0, cancelable: true,
     });
-    const displayList = repaintActivePage();
     const navigation = pendingNavigation;
     pendingNavigation = null;
-    return JSON.stringify({ displayList: JSON.parse(displayList), navigation });
+    if (navigation) return `${JSON.stringify(navigation)}\n`;
+    return `null\n${repaintActivePage()}`;
   },
   close(): void {
     clearActivePage();

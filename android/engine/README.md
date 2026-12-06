@@ -11,10 +11,13 @@ list for the Java `AuroraSurfaceView`; the Java view rasterizes those
 Aurora-selected operations with Android Canvas.
 The entry retains the current `RenderEngine` for the lifetime of the loaded
 page. `scrollAt` feeds a wheel event through the engine's `InputController`,
-and `tapAt` feeds mouse down/up events so fragment links use the existing
-same-page scroll behavior. External `engine.navigate` requests are returned
-to Java, which starts the next HTTP(S) document load. After each input the
-entry flushes layout and paints synchronously before serializing the frame.
+`tapAt` feeds mouse down/up events so fragment links use the existing
+same-page scroll behavior, and `setViewport` triggers a reflow after Android
+changes the available surface size. External `engine.navigate` requests are
+returned to Java, which starts the next HTTP(S) document load. The Java loader
+coalesces queued scroll deltas and resize events, then schedules one full
+repaint at a time. The recorder rejects a frame before serialization when it
+would exceed 10,000 commands or 1 MiB.
 The display list covers clear, solid rectangles, text, lines, and fill/stroke
 paths with move, line, quadratic, cubic and close segments. Android Canvas
 preserves command alpha and path fill rules. Circular arcs are sampled into

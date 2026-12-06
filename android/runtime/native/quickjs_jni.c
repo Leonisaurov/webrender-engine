@@ -6,6 +6,8 @@
 
 #include "quickjs.h"
 
+#define AURORA_MAX_JAVA_RESULT_BYTES (1024 * 1024)
+
 typedef struct {
     JSRuntime *runtime;
     JSContext *context;
@@ -230,6 +232,12 @@ static jstring quickjs_value_to_java(JNIEnv *env, JSContext *context, JSValue va
     size_t length = 0;
     const char *utf8 = JS_ToCStringLen2(context, &length, value, 0);
     if (utf8 == NULL) return NULL;
+    if (length > AURORA_MAX_JAVA_RESULT_BYTES) {
+        JS_FreeCString(context, utf8);
+        throw_java(env, "java/lang/IllegalStateException",
+                   "QuickJS result exceeds the 1 MiB Android bridge limit");
+        return NULL;
+    }
     jstring result = utf8_to_java_string(env, utf8, length);
     JS_FreeCString(context, utf8);
     return result;

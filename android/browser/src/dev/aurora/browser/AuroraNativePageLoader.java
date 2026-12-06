@@ -11,9 +11,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Loads bundled Aurora JavaScript and a local HTML page on one confined QuickJS thread. */
 final class AuroraNativePageLoader implements AutoCloseable {
@@ -26,13 +29,49 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private static final long EVALUATION_BUDGET_MS = 40_000;
     private static final int MAX_ASSET_BYTES = 4 * 1024 * 1024;
     private final Context appContext;
-    private final ExecutorService runtimeThread = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "aurora-quickjs");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final ThreadPoolExecutor runtimeThread = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(16), runnable -> {
+                Thread thread = new Thread(runnable, "aurora-quickjs");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.AbortPolicy());
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final AtomicLong pageGeneration = new AtomicLong();
+    private final AtomicLong scrollFrameCount = new AtomicLong();
+    private final Object scrollLock = new Object();
+    private final Object viewportLock = new Object();
+    private float pendingScrollX;
+    private float pendingScrollY;
+    private float pendingScrollDeltaX;
+    private float pendingScrollDeltaY;
+    private long pendingScrollGeneration;
+    private Callback pendingScrollCallback;
+    private boolean scrollDrainQueued;
+    private float pendingViewportWidth;
+    private float pendingViewportHeight;
+    private long pendingViewportGeneration;
+    private Callback pendingViewportCallback;
+    private boolean viewportDrainQueued;
     private NativeQuickJsRuntime runtime;
+    private volatile boolean pageLoaded;
+
+    private static final class ScrollInput {
+        final float x;
+        final float y;
+        final float deltaX;
+        final float deltaY;
+        final long generation;
+        final Callback callback;
+
+        ScrollInput(float x, float y, float deltaX, float deltaY, long generation, Callback callback) {
+            this.x = x;
+            this.y = y;
+            this.deltaX = deltaX;
+            this.deltaY = deltaY;
+            this.generation = generation;
+            this.callback = callback;
+        }
+    }
 
     AuroraNativePageLoader(Context context) {
         appContext = context.getApplicationContext();
@@ -56,8 +95,21 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Aurora bridge is closed");
             return;
         }
-        runtimeThread.execute(() -> {
-            if (closed.get()) return;
+        final long generation = pageGeneration.incrementAndGet();
+        pageLoaded = false;
+        runtimeThread.getQueue().clear(); // Only the latest requested page remains queued.
+        synchronized (scrollLock) {
+            pendingScrollCallback = null;
+            pendingScrollDeltaX = 0;
+            pendingScrollDeltaY = 0;
+            scrollDrainQueued = false;
+        }
+        synchronized (viewportLock) {
+            pendingViewportCallback = null;
+            viewportDrainQueued = false;
+        }
+        executeTask(callback, () -> {
+            if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 ensureRuntimeLoaded();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
@@ -69,22 +121,185 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if (json == null || !json.trim().startsWith("[")) {
                     throw new IllegalStateException("Aurora returned no JSON display-list array");
                 }
-                callback.onDisplayList(DisplayList.parse(json));
+                DisplayList displayList = DisplayList.parse(json);
+                pageLoaded = true;
+                if (generation == pageGeneration.get()) callback.onDisplayList(displayList);
             } catch (Exception | LinkageError error) {
-                callback.onError(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+                pageLoaded = false;
+                if (generation == pageGeneration.get()) {
+                    callback.onError(error.getMessage() == null
+                            ? error.getClass().getSimpleName() : error.getMessage());
+                }
             }
         });
     }
 
     void scrollAt(float x, float y, float deltaX, float deltaY, Callback callback) {
-        evaluateInput("AuroraAndroid.scrollAt(" + finiteJsCoordinate(x) + ","
-                + finiteJsCoordinate(y) + "," + finiteJsCoordinate(deltaX) + ","
-                + finiteJsCoordinate(deltaY) + ")", "android-scroll.js", false, callback);
+        if (closed.get()) return;
+        boolean scheduleDrain = false;
+        synchronized (scrollLock) {
+            pendingScrollX = x;
+            pendingScrollY = y;
+            pendingScrollDeltaX = clampScrollDelta(pendingScrollDeltaX + deltaX);
+            pendingScrollDeltaY = clampScrollDelta(pendingScrollDeltaY + deltaY);
+            pendingScrollGeneration = pageGeneration.get();
+            pendingScrollCallback = callback;
+            if (!scrollDrainQueued) {
+                scrollDrainQueued = true;
+                scheduleDrain = true;
+            }
+        }
+        if (scheduleDrain) {
+            if (!executeTask(callback, this::drainScrollInput)) {
+                synchronized (scrollLock) {
+                    pendingScrollCallback = null;
+                    pendingScrollDeltaX = 0;
+                    pendingScrollDeltaY = 0;
+                    scrollDrainQueued = false;
+                }
+            }
+        }
     }
 
     void tapAt(float x, float y, Callback callback) {
         evaluateInput("AuroraAndroid.tapAt(" + finiteJsCoordinate(x) + ","
                 + finiteJsCoordinate(y) + ")", "android-tap.js", true, callback);
+    }
+
+    void setViewport(float widthCssPx, float heightCssPx, Callback callback) {
+        if (closed.get()) return;
+        boolean scheduleDrain = false;
+        synchronized (viewportLock) {
+            pendingViewportWidth = widthCssPx;
+            pendingViewportHeight = heightCssPx;
+            pendingViewportGeneration = pageGeneration.get();
+            pendingViewportCallback = callback;
+            if (!viewportDrainQueued) {
+                viewportDrainQueued = true;
+                scheduleDrain = true;
+            }
+        }
+        if (scheduleDrain && !executeTask(callback, this::drainViewportChanges)) {
+            synchronized (viewportLock) {
+                pendingViewportCallback = null;
+                viewportDrainQueued = false;
+            }
+        }
+    }
+
+    private void drainScrollInput() {
+        ScrollInput input;
+        synchronized (scrollLock) {
+            if (closed.get() || pendingScrollCallback == null) {
+                pendingScrollCallback = null;
+                pendingScrollDeltaX = 0;
+                pendingScrollDeltaY = 0;
+                scrollDrainQueued = false;
+                return;
+            }
+            input = new ScrollInput(pendingScrollX, pendingScrollY,
+                    pendingScrollDeltaX, pendingScrollDeltaY,
+                    pendingScrollGeneration, pendingScrollCallback);
+            pendingScrollCallback = null;
+            pendingScrollDeltaX = 0;
+            pendingScrollDeltaY = 0;
+        }
+        if (input.generation == pageGeneration.get() && runtime != null && pageLoaded) {
+            try {
+                String expression = "AuroraAndroid.scrollAt(" + finiteJsCoordinate(input.x) + ","
+                        + finiteJsCoordinate(input.y) + "," + finiteJsCoordinate(input.deltaX) + ","
+                        + finiteJsCoordinate(input.deltaY) + ")";
+                String result = runtime.evaluate(expression, "android-scroll.js", EVALUATION_BUDGET_MS);
+                input.callback.onDisplayList(DisplayList.parse(result));
+                scrollFrameCount.incrementAndGet();
+            } catch (Exception | LinkageError error) {
+                input.callback.onError(error.getMessage() == null
+                        ? error.getClass().getSimpleName() : error.getMessage());
+            }
+        }
+        rescheduleScrollDrainIfNeeded();
+    }
+
+    private void drainViewportChanges() {
+        float width;
+        float height;
+        long generation;
+        Callback callback;
+        synchronized (viewportLock) {
+            if (closed.get() || pendingViewportCallback == null) {
+                pendingViewportCallback = null;
+                viewportDrainQueued = false;
+                return;
+            }
+            width = pendingViewportWidth;
+            height = pendingViewportHeight;
+            generation = pendingViewportGeneration;
+            callback = pendingViewportCallback;
+            pendingViewportCallback = null;
+        }
+        if (generation == pageGeneration.get() && pageLoaded) {
+            try {
+                String expression = "AuroraAndroid.setViewport(" + finiteJsNumber(width) + ","
+                        + finiteJsNumber(height) + ")";
+                String result = runtime.evaluate(expression, "android-resize.js", EVALUATION_BUDGET_MS);
+                callback.onDisplayList(DisplayList.parse(result));
+            } catch (Exception | LinkageError error) {
+                callback.onError(error.getMessage() == null
+                        ? error.getClass().getSimpleName() : error.getMessage());
+            }
+        }
+        rescheduleViewportDrainIfNeeded();
+    }
+
+    private void rescheduleScrollDrainIfNeeded() {
+        Callback callback;
+        synchronized (scrollLock) {
+            if (closed.get() || pendingScrollCallback == null) {
+                pendingScrollCallback = null;
+                pendingScrollDeltaX = 0;
+                pendingScrollDeltaY = 0;
+                scrollDrainQueued = false;
+                return;
+            }
+            callback = pendingScrollCallback;
+        }
+        if (!executeTask(callback, this::drainScrollInput)) {
+            synchronized (scrollLock) {
+                pendingScrollCallback = null;
+                pendingScrollDeltaX = 0;
+                pendingScrollDeltaY = 0;
+                scrollDrainQueued = false;
+            }
+        }
+    }
+
+    private void rescheduleViewportDrainIfNeeded() {
+        Callback callback;
+        synchronized (viewportLock) {
+            if (closed.get() || pendingViewportCallback == null) {
+                pendingViewportCallback = null;
+                viewportDrainQueued = false;
+                return;
+            }
+            callback = pendingViewportCallback;
+        }
+        if (!executeTask(callback, this::drainViewportChanges)) {
+            synchronized (viewportLock) {
+                pendingViewportCallback = null;
+                viewportDrainQueued = false;
+            }
+        }
+    }
+
+    private static float clampScrollDelta(float delta) {
+        if (Float.isNaN(delta)) return 0;
+        if (delta > 1_000_000f) return 1_000_000f;
+        if (delta < -1_000_000f) return -1_000_000f;
+        return delta;
+    }
+
+    long scrollFrameCount() {
+        return scrollFrameCount.get();
     }
 
     private void evaluateInput(String expression, String filename, boolean includesNavigation,
@@ -93,23 +308,25 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Aurora bridge is closed");
             return;
         }
-        runtimeThread.execute(() -> {
-            if (closed.get()) return;
+        final long generation = pageGeneration.get();
+        executeTask(callback, () -> {
+            if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 if (runtime == null) throw new IllegalStateException("No Aurora page is loaded");
                 String result = runtime.evaluate(expression, filename, EVALUATION_BUDGET_MS);
                 if (includesNavigation) {
-                    JSONObject response = new JSONObject(result);
-                    Object navigation = response.opt("navigation");
+                    int separator = result == null ? -1 : result.indexOf('\n');
+                    if (separator < 0) throw new IllegalStateException("Aurora tap returned an invalid response");
+                    Object navigation = new org.json.JSONTokener(result.substring(0, separator)).nextValue();
                     if (navigation instanceof String && !((String) navigation).isEmpty()) {
                         callback.onNavigationRequested((String) navigation);
                         return;
                     }
-                    Object commands = response.opt("displayList");
-                    if (!(commands instanceof org.json.JSONArray)) {
+                    String commands = result.substring(separator + 1);
+                    if (!commands.trim().startsWith("[")) {
                         throw new IllegalStateException("Aurora tap returned no display-list array");
                     }
-                    callback.onDisplayList(DisplayList.parse(commands.toString()));
+                    callback.onDisplayList(DisplayList.parse(commands));
                     return;
                 }
                 if (result == null || !result.trim().startsWith("[")) {
@@ -121,6 +338,16 @@ final class AuroraNativePageLoader implements AutoCloseable {
                         ? error.getClass().getSimpleName() : error.getMessage());
             }
         });
+    }
+
+    private boolean executeTask(Callback callback, Runnable task) {
+        try {
+            runtimeThread.execute(task);
+            return true;
+        } catch (RejectedExecutionException rejected) {
+            callback.onError("Aurora is busy processing the current page; try again shortly.");
+            return false;
+        }
     }
 
     private static boolean isSafeHttpAddress(String address) {
@@ -136,18 +363,25 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private void ensureRuntimeLoaded() throws IOException {
         if (runtime != null) return;
         String bundle = readAsset("aurora-engine.js");
-        runtime = new NativeQuickJsRuntime();
-        runtime.evaluate(bundle, "aurora-engine.js", EVALUATION_BUDGET_MS);
-        String ready = runtime.evaluate(
-                "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' ? 'ready' : 'missing'",
-                "aurora-bridge-check.js", EVALUATION_BUDGET_MS);
-        if (!"ready".equals(ready)) {
-            throw new IllegalStateException("AuroraAndroid.load is missing from the engine bundle");
-        }
-        String nativeBridgeVisibility = runtime.evaluate(
-                "typeof __auroraNativeResourceRequest", "aurora-native-bridge-check.js", EVALUATION_BUDGET_MS);
-        if (!"undefined".equals(nativeBridgeVisibility)) {
-            throw new IllegalStateException("Android native resource bridge leaked into the engine global scope");
+        NativeQuickJsRuntime created = new NativeQuickJsRuntime();
+        try {
+            created.evaluate(bundle, "aurora-engine.js", EVALUATION_BUDGET_MS);
+            String ready = created.evaluate(
+                    "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
+                            + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
+                    "aurora-bridge-check.js", EVALUATION_BUDGET_MS);
+            if (!"ready".equals(ready)) {
+                throw new IllegalStateException("AuroraAndroid browser bridge is incomplete");
+            }
+            String nativeBridgeVisibility = created.evaluate(
+                    "typeof __auroraNativeResourceRequest", "aurora-native-bridge-check.js", EVALUATION_BUDGET_MS);
+            if (!"undefined".equals(nativeBridgeVisibility)) {
+                throw new IllegalStateException("Android native resource bridge leaked into the engine global scope");
+            }
+            runtime = created;
+        } catch (RuntimeException | LinkageError error) {
+            created.close();
+            throw error;
         }
     }
 
@@ -183,6 +417,18 @@ final class AuroraNativePageLoader implements AutoCloseable {
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
+        pageGeneration.incrementAndGet();
+        runtimeThread.getQueue().clear();
+        synchronized (scrollLock) {
+            pendingScrollCallback = null;
+            pendingScrollDeltaX = 0;
+            pendingScrollDeltaY = 0;
+            scrollDrainQueued = false;
+        }
+        synchronized (viewportLock) {
+            pendingViewportCallback = null;
+            viewportDrainQueued = false;
+        }
         runtimeThread.execute(() -> {
             if (runtime != null) {
                 try {

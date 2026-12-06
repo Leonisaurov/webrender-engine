@@ -5,7 +5,10 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Debug;
+import android.os.SystemClock;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -53,6 +56,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("43", runtime.evaluate("6 * 7 + 1", "after-interrupt.js", 250));
             phase("interrupt-complete");
 
+            phase("result-size-limit-start");
+            boolean resultSizeLimited = false;
+            try {
+                runtime.evaluate("'x'.repeat(1048577)", "oversized-result.js", 2_000);
+            } catch (IllegalStateException expected) {
+                resultSizeLimited = expected.getMessage() != null
+                        && expected.getMessage().contains("1 MiB Android bridge limit");
+            }
+            if (!resultSizeLimited) throw new AssertionError("JNI did not reject a result above 1 MiB");
+            assertEquals("44", runtime.evaluate("6 * 7 + 2", "after-size-limit.js", 250));
+            phase("result-size-limit-complete");
+
             phase("engine-bundle-start");
             Context browser = getTargetContext();
             String bundle = readAsset(browser, "aurora-engine.js");
@@ -62,7 +77,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("ready", runtime.evaluate(
                     "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
                             + "&& typeof AuroraAndroid.scrollAt === 'function' "
-                            + "&& typeof AuroraAndroid.tapAt === 'function' ? 'ready' : 'missing'",
+                            + "&& typeof AuroraAndroid.tapAt === 'function' "
+                            + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
                     "aurora-bridge-check.js", 250));
             String displayListJson = runtime.evaluateAwaitingPromise(
                     "AuroraAndroid.load(" + JSONObject.quote(html) + ",320,600,'https://aurora.local/')",
@@ -82,6 +98,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!renderedFixtureText) {
                 throw new AssertionError("Aurora display list did not contain the fixture heading");
             }
+
+            phase("viewport-resize-start");
+            String responsiveHtml = "<!doctype html><html><head><style>"
+                    + "@media (max-width:200px){#probe{font-size:12px}}"
+                    + "</style></head><body><p id=probe>Viewport probe</p></body></html>";
+            String wideJson = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(responsiveHtml)
+                            + ",320,600,'https://aurora.local/resize')",
+                    "load-resize-fixture.js", 20_000);
+            assertEquals("16.0", Double.toString(findTextCommand(new JSONArray(wideJson), "Viewport probe").optDouble("fontSize")));
+            String narrowJson = runtime.evaluate(
+                    "AuroraAndroid.setViewport(180,240)", "resize-viewport.js", 20_000);
+            assertEquals("12.0", Double.toString(findTextCommand(new JSONArray(narrowJson), "Viewport probe").optDouble("fontSize")));
+            phase("viewport-resize-complete");
 
             phase("http-fixture-start");
             String networkPage = runtime.evaluateAwaitingPromise(
@@ -146,6 +176,35 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("activity-navigation-complete");
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
 
+            phase("touch-stress-navigation-start");
+            String stressUrl = "http://10.0.2.2:4174/touch-stress.html";
+            runOnMainSync(() -> {
+                address.setText(stressUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
+            assertEquals("Aurora rendered " + stressUrl, activityStatus);
+            View surface = findView(browserActivity.getWindow().getDecorView(),
+                    "Native Android Canvas surface", View.class);
+            if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            long scrollFramesBefore = scrollFrameCount(browserActivity);
+            dispatchScrollBurst(surface, 400);
+            activityStatus = waitForStatus(status, "Aurora page updated from touch input", 120);
+            assertEquals("Aurora page updated from touch input", activityStatus);
+            long scrollFrames = scrollFrameCount(browserActivity) - scrollFramesBefore;
+            if (scrollFrames > 4) {
+                throw new AssertionError("400 touch moves caused " + scrollFrames
+                        + " full-page Aurora repaints; expected at most 4 coalesced frames");
+            }
+            Debug.MemoryInfo memoryInfo = new Debug.MemoryInfo();
+            Debug.getMemoryInfo(memoryInfo);
+            int pssKb = memoryInfo.getTotalPss();
+            if (pssKb > 96 * 1024) {
+                throw new AssertionError("Android browser exceeded the 96 MiB touch-stress PSS ceiling: " + pssKb + " KiB");
+            }
+            phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb);
+            result.putString("touch", "AURORA_TOUCH_STRESS_OK frames=" + scrollFrames + " pss-kb=" + pssKb);
+
             result.putString("result", "QUICKJS_INSTRUMENTATION_OK");
             result.putString("runtime", "QuickJS-NG JNI loaded Aurora and rendered the bundled HTML and HTTP fixtures");
             phase("complete");
@@ -196,5 +255,64 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
         }
         return null;
+    }
+
+    private String waitForStatus(TextView status, String expected, int attempts) {
+        String current = "";
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            final String[] value = new String[1];
+            runOnMainSync(() -> value[0] = status.getText().toString());
+            current = value[0];
+            if (expected.equals(current) || current.startsWith("Navigation failed:")) return current;
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while waiting for Aurora Activity status", interrupted);
+            }
+        }
+        return current;
+    }
+
+    private static JSONObject findTextCommand(JSONArray commands, String text) throws Exception {
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.getJSONObject(index);
+            if ("text".equals(command.optString("op")) && command.optString("text").contains(text)) {
+                return command;
+            }
+        }
+        throw new AssertionError("Aurora display list is missing text: " + text);
+    }
+
+    private void dispatchScrollBurst(View surface, int moveCount) {
+        long downTime = SystemClock.uptimeMillis();
+        runOnMainSync(() -> {
+            dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 160, 580);
+            for (int index = 1; index <= moveCount; index++) {
+                float y = 580 - (index * 0.4f);
+                dispatchTouch(surface, downTime, downTime + index, MotionEvent.ACTION_MOVE, 160, y);
+            }
+            dispatchTouch(surface, downTime, downTime + moveCount + 1,
+                    MotionEvent.ACTION_UP, 160, 580 - (moveCount * 0.4f));
+        });
+    }
+
+    private static void dispatchTouch(View surface, long downTime, long eventTime,
+                                      int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
+        try {
+            surface.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static long scrollFrameCount(Activity activity) throws Exception {
+        java.lang.reflect.Field loaderField = activity.getClass().getDeclaredField("pageLoader");
+        loaderField.setAccessible(true);
+        Object loader = loaderField.get(activity);
+        java.lang.reflect.Method countMethod = loader.getClass().getDeclaredMethod("scrollFrameCount");
+        countMethod.setAccessible(true);
+        return (Long) countMethod.invoke(loader);
     }
 }

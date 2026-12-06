@@ -26,6 +26,10 @@ interface HostListenerRecord {
 
 /** Minimal Canvas 2D recording surface for the Android display-list bridge. */
 export class CanvasRecorder {
+  private static readonly MAX_COMMANDS = 10_000;
+  private static readonly MAX_SERIALIZED_BYTES = 1_048_576;
+  private static readonly MAX_PATH_SEGMENTS = 4_096;
+  private static readonly MAX_TEXT_CHARACTERS = 16_384;
   readonly commands: Array<Record<string, unknown>> = [];
   readonly canvas: any;
   readonly context: any;
@@ -37,6 +41,7 @@ export class CanvasRecorder {
   };
   private readonly stack: CanvasState[] = [];
   private path: PathSegment[] = [];
+  private serializedBytes = 2; // ASCII JSON array brackets.
 
   constructor(width: number, height: number) {
     this.canvas = {
@@ -60,6 +65,7 @@ export class CanvasRecorder {
 
   resetCommands(): void {
     this.commands.length = 0;
+    this.serializedBytes = 2;
   }
 
   /** Host-side event target used by Android to feed the engine's InputController. */
@@ -150,7 +156,40 @@ export class CanvasRecorder {
   }
 
   private append(command: Record<string, unknown>) {
-    if (this.commands.length < 100_000) this.commands.push(command);
+    if (this.commands.length >= CanvasRecorder.MAX_COMMANDS) {
+      throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands`);
+    }
+    const separatorCharacters = this.commands.length === 0 ? 0 : 1;
+    const commandJson = JSON.stringify(command);
+    const commandBytes = CanvasRecorder.utf8ByteLength(commandJson);
+    if (this.serializedBytes + separatorCharacters + commandBytes >
+        CanvasRecorder.MAX_SERIALIZED_BYTES) {
+      throw new Error('Android display list exceeds the 1 MiB serialization limit');
+    }
+    this.commands.push(command);
+    this.serializedBytes += separatorCharacters + commandBytes;
+  }
+
+  private static utf8ByteLength(value: string): number {
+    let bytes = 0;
+    for (let index = 0; index < value.length; index++) {
+      const code = value.charCodeAt(index);
+      if (code <= 0x7f) bytes++;
+      else if (code <= 0x7ff) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length
+          && value.charCodeAt(index + 1) >= 0xdc00 && value.charCodeAt(index + 1) <= 0xdfff) {
+        bytes += 4;
+        index++;
+      } else bytes += 3;
+    }
+    return bytes;
+  }
+
+  private appendPathSegment(segment: PathSegment) {
+    if (this.path.length >= CanvasRecorder.MAX_PATH_SEGMENTS) {
+      throw new Error(`Android Canvas path exceeds ${CanvasRecorder.MAX_PATH_SEGMENTS} segments`);
+    }
+    this.path.push(segment);
   }
 
   private emitLine(x1: number, y1: number, x2: number, y2: number) {
@@ -167,15 +206,18 @@ export class CanvasRecorder {
       save() { recorder.stack.push(recorder.snapshot()); },
       restore() { const state = recorder.stack.pop(); if (state) recorder.state = state; },
       beginPath() { recorder.path = []; },
-      closePath() { recorder.path.push(['Z']); },
-      moveTo(x: number, y: number) { recorder.path.push(['M', ...recorder.point(x, y)]); },
+      closePath() { recorder.appendPathSegment(['Z']); },
+      moveTo(x: number, y: number) { recorder.appendPathSegment(['M', ...recorder.point(x, y)]); },
       lineTo(x: number, y: number) {
-        if (recorder.path.length === 0) recorder.path.push(['M', ...recorder.point(x, y)]);
-        else recorder.path.push(['L', ...recorder.point(x, y)]);
+        if (recorder.path.length === 0) recorder.appendPathSegment(['M', ...recorder.point(x, y)]);
+        else recorder.appendPathSegment(['L', ...recorder.point(x, y)]);
       },
       rect(x: number, y: number, w: number, h: number) {
-        recorder.path.push(['M', ...recorder.point(x, y)], ['L', ...recorder.point(x + w, y)],
-          ['L', ...recorder.point(x + w, y + h)], ['L', ...recorder.point(x, y + h)], ['Z']);
+        recorder.appendPathSegment(['M', ...recorder.point(x, y)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x + w, y)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x + w, y + h)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x, y + h)]);
+        recorder.appendPathSegment(['Z']);
       },
       roundRect(x: number, y: number, w: number, h: number) { this.rect(x, y, w, h); },
       arc(x: number, y: number, radius: number, startAngle = 0, endAngle = Math.PI * 2, anticlockwise = false) {
@@ -186,15 +228,15 @@ export class CanvasRecorder {
         recorder.appendArc(x, y, rx, ry, rotation, startAngle, endAngle, anticlockwise);
       },
       arcTo(x1: number, y1: number, x2: number, y2: number) {
-        if (recorder.path.length === 0) recorder.path.push(['M', ...recorder.point(x1, y1)]);
-        else recorder.path.push(['L', ...recorder.point(x1, y1)]);
-        recorder.path.push(['L', ...recorder.point(x2, y2)]);
+        if (recorder.path.length === 0) recorder.appendPathSegment(['M', ...recorder.point(x1, y1)]);
+        else recorder.appendPathSegment(['L', ...recorder.point(x1, y1)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x2, y2)]);
       },
       quadraticCurveTo(cpx: number, cpy: number, x: number, y: number) {
-        recorder.path.push(['Q', ...recorder.point(cpx, cpy), ...recorder.point(x, y)]);
+        recorder.appendPathSegment(['Q', ...recorder.point(cpx, cpy), ...recorder.point(x, y)]);
       },
       bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number) {
-        recorder.path.push(['C', ...recorder.point(cp1x, cp1y), ...recorder.point(cp2x, cp2y), ...recorder.point(x, y)]);
+        recorder.appendPathSegment(['C', ...recorder.point(cp1x, cp1y), ...recorder.point(cp2x, cp2y), ...recorder.point(x, y)]);
       },
       clip() {},
       fill(rule: string = 'nonzero') {
@@ -221,12 +263,16 @@ export class CanvasRecorder {
       },
       fillText(text: string, x: number, y: number) {
         const [tx, ty] = recorder.point(x, y);
+        const renderedText = String(text);
+        if (renderedText.length > CanvasRecorder.MAX_TEXT_CHARACTERS) {
+          throw new Error(`Android Canvas text exceeds ${CanvasRecorder.MAX_TEXT_CHARACTERS} characters`);
+        }
         const size = Number(recorder.state.font.match(/(?:^|\s)([0-9]+(?:\.[0-9]+)?)px(?:\s|\/|$)/)?.[1] ?? 10);
         const family = recorder.state.font.replace(/.*?\d+(?:\.\d+)?px\s*(?:\/\s*[^ ]+\s*)?/, '').replace(/["']/g, '').split(',')[0].trim() || 'sans-serif';
         const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
         const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
         const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
-        recorder.append({ op: 'text', x: tx, y: ty, text: String(text), color: recorder.color(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, alpha: recorder.state.globalAlpha });
+        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, alpha: recorder.state.globalAlpha });
       },
       strokeText(text: string, x: number, y: number) {
         const old = recorder.state.fillStyle;
@@ -286,8 +332,8 @@ export class CanvasRecorder {
       const px = x + localX * cosRotation - localY * sinRotation;
       const py = y + localX * sinRotation + localY * cosRotation;
       const point = this.point(px, py);
-      if (i === 0 && this.path.length === 0) this.path.push(['M', ...point]);
-      else this.path.push(['L', ...point]);
+      if (i === 0 && this.path.length === 0) this.appendPathSegment(['M', ...point]);
+      else this.appendPathSegment(['L', ...point]);
     }
   }
 }

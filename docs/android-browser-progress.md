@@ -37,8 +37,34 @@ This branch can load static HTML and CSS through Aurora, paint its current displ
 - Gradients, clipping, filters, shadows, compositing, offscreen surfaces, and other Canvas features are partial or absent.
 - CORS, SOP, CSP, origin storage, cookies/sessions, form POST, downloads, cancellation, and comprehensive permissions are absent.
 - There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, selection, or complete keyboard/IME support.
-- Android Choreographer scheduling, animation, rotation/resize behavior, and performance benchmarks remain unverified.
+- Viewport reflow is now connected to Android size changes, but resize/keyboard behavior still awaits emulator verification. Android Choreographer scheduling, animation, and performance benchmarks remain unverified.
 - The app is experimental and must not be recommended for untrusted general browsing.
+
+## Follow-up: reported memory overflow during touch
+
+The user reported an out-of-memory/overflow symptom after touching YouTube. I have
+not reproduced it on YouTube. The code review found a credible memory-growth path:
+every drag event queued a full-page paint on an unbounded executor, and the JS
+recorder allowed 100,000 commands while the Java parser accepted only 10,000 and
+1 MiB. A tap also parsed and re-serialized the entire display list inside
+QuickJS before crossing JNI.
+
+The current follow-up changes coalesce scroll and viewport events, bound the
+worker queue, skip stale queued input after navigation, cap display lists before
+serialization and JNI copying, and send tap output without building a duplicate
+JavaScript command tree. The resize callback now calls `RenderEngine.setViewport`
+so media queries and layout rerun after keyboard/window changes. QuickJS
+initialization failure now closes the partially created runtime.
+
+GitHub Actions instrumentation now generates a 900-row local page, injects 400
+touch moves, asserts at most four full-page repaints and a 96 MiB PSS ceiling,
+and records post-stress memory. The updated APKC build has succeeded locally for
+both APKs and both native ABIs, and the APKC script verified archive integrity
+and signatures. TypeScript typechecking and focused Android renderer/input tests
+passed. The local emulator cannot start in this Cloud workspace, so the new
+stress measurement is pending GitHub Actions; the previous 37,274 KB PSS
+measurement was only the small welcome fixture and does not characterize YouTube
+or the reported failure.
 
 ## Build and test evidence
 
@@ -74,3 +100,4 @@ The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, w
 - 2026-12-06: Integrated upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb` at merge commit `a8ba3f2`; preserved its CSS/SVG/grid/runtime changes alongside Android platform seams and reran browser, SVG, Android bridge, APKC, and APK verification.
 - 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
 - 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
+- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Focused renderer/input tests and typechecking passed; APKC rebuilt and verified both APKs for arm64 and x86_64. The updated emulator stress result remains pending CI.

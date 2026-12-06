@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private AuroraSurfaceView surfaceView;
     private AuroraNativePageLoader pageLoader;
     private String surfaceFixtureResult;
+    private String restoredAddress;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -55,6 +56,7 @@ public final class MainActivity extends Activity {
         addressField.setHint("https://example.com/");
         addressField.setText(savedInstanceState == null
                 ? "" : savedInstanceState.getString("address", ""));
+        restoredAddress = savedInstanceState == null ? "" : savedInstanceState.getString("address", "");
         addressField.setContentDescription("Web address");
         addressRow.addView(addressField, new LinearLayout.LayoutParams(0, dp(52), 1));
 
@@ -112,6 +114,11 @@ public final class MainActivity extends Activity {
             return false;
         });
         pageLoader = new AuroraNativePageLoader(this);
+        surfaceView.setViewportListener((widthCssPx, heightCssPx, density) -> {
+            if (pageLoader != null && widthCssPx > 0 && heightCssPx > 0) {
+                pageLoader.setViewport(widthCssPx, heightCssPx, viewportCallback());
+            }
+        });
         surfaceView.setInputListener(new AuroraSurfaceView.InputListener() {
             @Override
             public void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx) {
@@ -125,7 +132,10 @@ public final class MainActivity extends Activity {
                 if (pageLoader != null) pageLoader.tapAt(xCssPx, yCssPx, inputCallback());
             }
         });
-        surfaceView.post(this::loadBundledAuroraFixture);
+        surfaceView.post(() -> {
+            if (isSafeHttpAddress(restoredAddress)) loadAddress(Uri.parse(restoredAddress).normalizeScheme().toString());
+            else loadBundledAuroraFixture();
+        });
     }
 
     private void loadBundledAuroraFixture() {
@@ -283,6 +293,36 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> loadPageFromLink(address));
             }
         };
+    }
+
+    private AuroraNativePageLoader.Callback viewportCallback() {
+        return new AuroraNativePageLoader.Callback() {
+            @Override
+            public void onDisplayList(DisplayList displayList) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    surfaceView.setDisplayList(displayList);
+                });
+            }
+
+            @Override
+            public void onError(String message) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String shortReason = message.length() > 180 ? message.substring(0, 180) : message;
+                    statusView.setText("Aurora resize failed: " + shortReason);
+                });
+            }
+        };
+    }
+
+    private static boolean isSafeHttpAddress(String address) {
+        if (address == null || address.trim().isEmpty()) return false;
+        Uri uri = Uri.parse(address.trim());
+        String scheme = uri.getScheme();
+        return uri.getHost() != null && !uri.getHost().isEmpty() && uri.getUserInfo() == null
+                && scheme != null
+                && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"));
     }
 
     private void hideKeyboard() {

@@ -68,6 +68,13 @@ const textY = (commands, text) => {
   assert.ok(command, `expected a text command containing ${text}`);
   return command.y;
 };
+const parseTapResult = response => {
+  const separator = response.indexOf('\n');
+  assert.ok(separator >= 0, 'tap response has a bounded navigation header');
+  const navigation = JSON.parse(response.slice(0, separator));
+  const displayList = response.slice(separator + 1);
+  return { navigation, displayList: displayList ? JSON.parse(displayList) : [] };
+};
 const targetBeforeScroll = textY(initial, 'probe');
 
 const scrollCommands = JSON.parse(globalThis.AuroraAndroid.scrollAt(80, 120, 0, 80));
@@ -75,15 +82,28 @@ const targetAfterScroll = textY(scrollCommands, 'probe');
 assert.ok(targetAfterScroll < targetBeforeScroll - 50,
   `wheel input should move page content upward (${targetBeforeScroll} -> ${targetAfterScroll})`);
 
+const responsiveHtml = `<!doctype html><html><head><style>
+  @media (max-width: 200px) { #probe { font-size: 12px; color: #ff0000; } }
+</style></head><body><div id="probe">Viewport probe</div></body></html>`;
+const wideViewport = JSON.parse(await globalThis.AuroraAndroid.load(
+  responsiveHtml, 320, 480, 'https://aurora.test/viewport'));
+assert.equal(wideViewport.find(command => command.op === 'text' && command.text.includes('Viewport')).fontSize,
+  16, 'initial viewport uses the wide media query');
+const narrowViewport = JSON.parse(globalThis.AuroraAndroid.setViewport(180, 240));
+const narrowText = narrowViewport.find(command => command.op === 'text' && command.text.includes('Viewport'));
+assert.equal(narrowText.fontSize, 12, 'resizing updates responsive layout');
+assert.equal(narrowText.color.replaceAll(' ', ''), 'rgb(255,0,0)',
+  'resizing reapplies media-query styles');
+
 await globalThis.AuroraAndroid.load(html, 320, 480, 'https://aurora.test/');
-const samePageResult = JSON.parse(globalThis.AuroraAndroid.tapAt(20, 20));
+const samePageResult = parseTapResult(globalThis.AuroraAndroid.tapAt(20, 20));
 assert.equal(samePageResult.navigation, null, 'fragment taps stay in the current page');
 assert.ok(textY(samePageResult.displayList, 'Destination') < 480,
   'fragment tap scrolls its target into view');
 
 const externalHtml = '<!doctype html><html><body><a style="display:block;height:60px" href="http://links.example/path">External</a></body></html>';
 await globalThis.AuroraAndroid.load(externalHtml, 320, 480, 'https://aurora.test/start');
-const externalResult = JSON.parse(globalThis.AuroraAndroid.tapAt(12, 20));
+const externalResult = parseTapResult(globalThis.AuroraAndroid.tapAt(12, 20));
 assert.equal(externalResult.navigation, 'http://links.example/path',
   'external HTTP(S) navigation is returned to the Java callback instead of fetched in QuickJS');
 
