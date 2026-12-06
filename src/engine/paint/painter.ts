@@ -14,6 +14,7 @@ import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNa
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
+import { resolveSvgCssReference } from '../css/svg-reference';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 
@@ -633,13 +634,14 @@ export class PaintEngine {
   }
 
   private svgClipPathReference(element: Element, raw: string): Element | null {
-    const url = cssImageUrl(raw);
-    if (!url?.startsWith('#') || !element.ownerDocument) return null;
-    let id: string;
-    try { id = decodeURIComponent(url.slice(1)); }
-    catch { id = url.slice(1); }
-    const target = element.ownerDocument.getElementById(id);
-    return target?.namespace === 'svg' && target.tagName === 'clipPath' ? target : null;
+    return resolveSvgCssReference(
+      element,
+      raw,
+      'clipPath',
+      this.resolveExternalSvgFilterDocument ?? undefined,
+      this.requestExternalSvgFilterDocument ?? undefined,
+      ['clip-path'],
+    );
   }
 
   private paintSvgClipPathGroup(

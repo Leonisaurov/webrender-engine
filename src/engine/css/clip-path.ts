@@ -3,6 +3,7 @@ import { parseLengthValue, resolveLength, splitTopLevel } from './values';
 import { parseCssShapeFunction } from './shape-function';
 import { renderSvgClipPathElement, svgViewBoxMapping, traceSvgPathData } from '../svg/svgrender';
 import { svgGeometryBounds } from '../svg/geometry';
+import { resolveSvgCssReference } from './svg-reference';
 
 const svgClipHitCache = new WeakMap<object, { key: string; canvas: HTMLCanvasElement }>();
 let pathHitContext: CanvasRenderingContext2D | null = null;
@@ -360,7 +361,7 @@ export function pointInsideBasicClip(
   return inside;
 }
 
-/** Raster hit-test for local SVG clip-path references; null means unsupported or unresolved. */
+/** Raster hit-test for SVG clip-path references; null means unsupported or unresolved. */
 export function pointInsideSvgClipPath(
   box: Box,
   raw: string,
@@ -369,14 +370,8 @@ export function pointInsideSvgClipPath(
   boxX = box.x,
   boxY = box.y,
 ): boolean | null {
-  const urlMatch = raw.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
-  const url = (urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3] ?? '').trim();
-  if (!url.startsWith('#') || !box.element.ownerDocument) return null;
-  let id: string;
-  try { id = decodeURIComponent(url.slice(1)); }
-  catch { id = url.slice(1); }
-  const clipPath = box.element.ownerDocument.getElementById(id);
-  if (!clipPath || clipPath.namespace !== 'svg' || clipPath.tagName !== 'clipPath') return null;
+  const clipPath = resolveSvgCssReference(box.element, raw, 'clipPath');
+  if (!clipPath) return null;
   const x = absoluteX - boxX, y = absoluteY - boxY;
   const width = Math.ceil(box.width), height = Math.ceil(box.height);
   if (x < 0 || y < 0 || x >= width || y >= height || width <= 0 || height <= 0) return false;

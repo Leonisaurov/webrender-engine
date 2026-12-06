@@ -3,8 +3,8 @@ import pw from './cdp.mjs';
 import { PNG } from 'pngjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 180, height = 90;
-const filterSvg = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="external-gray"><feColorMatrix type="saturate" values="0"/></filter></svg>`;
+const width = 240, height = 90;
+const filterSvg = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="external-gray"><feColorMatrix type="saturate" values="0"/></filter><clipPath id="external-circle" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></svg>`;
 const resourceServer = createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
@@ -24,7 +24,7 @@ try {
     doc.documentElement.setAttribute('style', 'margin:0;background:white');
     doc.body.setAttribute('style', 'margin:0;background:white');
     const sheet = window.__auroraParseCSS(
-      '.external-relative { filter: url("filters.svg#external-gray"); }', `${externalBase}/css/theme.css`);
+      '.external-relative { filter: url("filters.svg#external-gray"); } .external-clip { clip-path: url("filters.svg#external-circle"); }', `${externalBase}/css/theme.css`);
     engine.styleSheets.push(sheet);
     engine.styleSheets.push(window.__auroraParseCSS(
       '.external-backdrop { backdrop-filter: url("filters.svg#external-gray"); }', `${externalBase}/css/theme.css`));
@@ -42,6 +42,10 @@ try {
     const backdrop = doc.createElement('div'); backdrop.className = 'external-backdrop';
     backdrop.style.cssText = 'position:absolute;inset:0';
     backdropHost.append(underlay, backdrop); doc.body.appendChild(backdropHost);
+    const clipped = doc.createElement('div');
+    clipped.id = 'external-clip-target'; clipped.className = 'external-clip';
+    clipped.style.cssText = 'position:fixed;left:200px;top:20px;width:32px;height:32px;background:blue';
+    doc.body.appendChild(clipped);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
   }, { externalBase });
 
@@ -50,26 +54,41 @@ try {
     const first = engine.ctx2d.getImageData(Math.round(36 * dpr), Math.round(36 * dpr), 1, 1).data;
     const second = engine.ctx2d.getImageData(Math.round(96 * dpr), Math.round(36 * dpr), 1, 1).data;
     const third = engine.ctx2d.getImageData(Math.round(156 * dpr), Math.round(36 * dpr), 1, 1).data;
+    const clipCenter = engine.ctx2d.getImageData(Math.round(216 * dpr), Math.round(36 * dpr), 1, 1).data;
+    const clipCorner = engine.ctx2d.getImageData(Math.round(202 * dpr), Math.round(22 * dpr), 1, 1).data;
     return first[0] === first[1] && first[1] === first[2] && first[0] > 45 &&
       second[0] === second[1] && second[1] === second[2] && second[0] > 45 &&
-      third[0] === third[1] && third[1] === third[2] && third[0] > 45;
+      third[0] === third[1] && third[1] === third[2] && third[0] > 45 &&
+      clipCenter[2] > 245 && clipCenter[0] < 10 && clipCenter[1] < 10 &&
+      clipCorner[0] > 245 && clipCorner[1] > 245 && clipCorner[2] > 245;
   }, null, { timeout: 15000 });
   const actual = await page.evaluate(() => {
     const engine = window.__ENGINE__, dpr = engine.dpr ?? 1;
     const sample = x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data];
-    return [sample(36), sample(96), sample(156)];
+    const target = engine.document.getElementById('external-clip-target');
+    return {
+      filters: [sample(36), sample(96), sample(156)],
+      clipCenter: sample(216),
+      clipCorner: [...engine.ctx2d.getImageData(Math.round(202 * dpr), Math.round(22 * dpr), 1, 1).data],
+      hitInside: engine.document.elementFromPoint(216, 36) === target,
+      hitOutside: engine.document.elementFromPoint(202, 22) === target,
+    };
   });
 
   const reference = await browser.newPage({ viewport: { width, height } });
   await reference.goto('about:blank');
   await reference.evaluate(markup => {
     document.open(); document.write(markup); document.close();
-  }, `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}</style><svg style="position:fixed;left:-1000px;top:0;width:1px;height:1px"><defs><filter id="native-gray"><feColorMatrix type="saturate" values="0"/></filter></defs></svg><div style="position:fixed;left:20px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:80px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:140px;top:20px;width:32px;height:32px"><div style="position:absolute;inset:0;background:red"></div><div style="position:absolute;inset:0;backdrop-filter:url(#native-gray)"></div></div>`);
+  }, `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}</style><svg style="position:fixed;left:-1000px;top:0;width:1px;height:1px"><defs><filter id="native-gray"><feColorMatrix type="saturate" values="0"/></filter><clipPath id="native-circle" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs></svg><div style="position:fixed;left:20px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:80px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:140px;top:20px;width:32px;height:32px"><div style="position:absolute;inset:0;background:red"></div><div style="position:absolute;inset:0;backdrop-filter:url(#native-gray)"></div></div><div style="position:fixed;left:200px;top:20px;width:32px;height:32px;background:blue;clip-path:url(#native-circle)"></div>`);
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pixel = x => [...nativeImage.data.slice((36 * nativeImage.width + x) * 4, (36 * nativeImage.width + x) * 4 + 4)];
-  const native = [pixel(36), pixel(96), pixel(156)];
-  const pass = actual.every((sample, box) => sample.every((channel, index) => Math.abs(channel - native[box][index]) <= 1));
-  console.log(`${pass ? 'PASS' : 'FAIL'} CSS filter y backdrop-filter resuelven referencias SVG externas absolutas y relativas a la hoja — ${JSON.stringify({ actual, native })}`);
+  const native = { filters: [pixel(36), pixel(96), pixel(156)], clipCenter: pixel(216), clipCorner: [...nativeImage.data.slice((22 * nativeImage.width + 202) * 4, (22 * nativeImage.width + 202) * 4 + 4)] };
+  const pixelMatches = [...actual.filters, actual.clipCenter, actual.clipCorner].every((sample, index) => {
+    const expected = [...native.filters, native.clipCenter, native.clipCorner][index];
+    return sample.every((channel, channelIndex) => Math.abs(channel - expected[channelIndex]) <= 1);
+  });
+  const pass = pixelMatches && actual.hitInside && !actual.hitOutside;
+  console.log(`${pass ? 'PASS' : 'FAIL'} filtros, backdrop-filter y recorte resuelven referencias SVG externas relativas a la hoja; el recorte coincide en pintura e hit-testing — ${JSON.stringify({ actual, native })}`);
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

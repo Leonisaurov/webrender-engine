@@ -11,17 +11,20 @@ Los estilos CSS de color y alfa de primitivas `feFlood` y de interpolación de
 filtros se copian desde el estilo computado al grafo SVG nativo. Las referencias
 CSS `filter:url(...#id)` cargan SVG locales y externos, resuelven rutas relativas
 a la hoja y aplican el efecto al grupo completo; el render se invalida al terminar
-la carga externa.
+la carga externa. `clip-path:url(archivo.svg#id)` también resuelve `clipPath`
+externos para cajas HTML; el recurso compartido alimenta la máscara de pintura y
+el hit-testing, con resolución relativa a la hoja CSS.
 
 Verificación: `test:features` 186/186; `test:grid-intrinsic-rows`,
 `test:grid-intrinsic-spans`, `test:grid-complex` y `test:grid-fit-content`
 pasan frente a Chromium; `test:css-svg-group-opacity`,
-`test:css-svg-filter-primitive-styles`, `test:css-svg-external-filters`,
+`test:css-svg-filter-primitive-styles`, `test:css-svg-external-filters` (filter, clip externo e hit-testing),
 `test:css-svg-3d-depth`, `test:css-svg-filters` y `test:svg-clip-path` cubren opacidad, estilos de
 primitivas, proyección, filtros y clipping SVG.
 La cobertura CSS sigue incompleta: quedan estilos CSS de otras primitivas, CSS
-interno y dependencias de filtros SVG externos, combinaciones con máscaras/
-clipping/transforms y los demás límites enumerados en `COMPATIBILITY.md`.
+interno y dependencias de filtros SVG externos, clipPath externo en gráficos SVG,
+combinaciones con máscaras/clipping/transforms y los demás límites enumerados en
+`COMPATIBILITY.md`.
 
 ## Actualización de esta ronda (fidelidad + optimización)
 

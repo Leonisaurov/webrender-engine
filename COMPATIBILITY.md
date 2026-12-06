@@ -326,8 +326,10 @@ individuales se aplican `inset()`, `circle()`, `ellipse()`, `polygon()`,
 `rect()`, `xywh()`, `shape()` y `path()` con `fill-box`, `stroke-box` o
 `view-box`, también al hit-test para
 gráficos SVG 2D; `url(#id)` recorta grupos y formas SVG con hijos geométricos
-locales; faltan referencias externas, mezcla de reglas de relleno en clips SVG
-y clips bajo proyección 3D
+locales. En cajas HTML, `url(archivo.svg#id)` también carga `clipPath` externo
+con CORS, resuelve la ruta respecto a la hoja CSS y sincroniza pintura con
+hit-testing; en gráficos SVG, referencias externas, mezcla de reglas de relleno
+en clips y clips bajo proyección 3D siguen pendientes
 
 ## Interacción
 ✅ Hit-testing con orden de pintura, transforms y scroll · ✅ mousemove/hover
