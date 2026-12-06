@@ -5,7 +5,7 @@
 
 import { Element, ELEMENT_NODE, TEXT_NODE } from '../dom/nodes';
 import { INITIAL_VALUES } from '../css/cascade';
-import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { IDENTITY4, Matrix4, GradientImage, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
@@ -192,6 +192,90 @@ function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, hei
   } catch { /* A tainted mask still contributes its alpha channel. */ }
 }
 
+function paintSvgMaskGradient(ctx: CanvasRenderingContext2D, gradient: GradientImage, x: number, y: number,
+  width: number, height: number, element: Element): boolean {
+  if (!(width > 0 && height > 0)) return false;
+  const computed = element._computedStyle;
+  const style = computed ? {
+    fontSizePx: computed.fontSizePx,
+    rootFontSizeRef: computed.rootFontSizeRef,
+    viewportRef: computed.viewportRef,
+    queryContainerSizes: computed.queryContainerSizes,
+  } : undefined;
+  const addStops = (canvasGradient: CanvasGradient, lineLength: number) => {
+    const stops = normalizedGradientStops(gradient.stops, lineLength, style, !!gradient.repeating);
+    for (const stop of stops) canvasGradient.addColorStop(Math.max(0, Math.min(1, stop.pos)), colorToCss(stop.color));
+    if (gradient.stops.length === 1) canvasGradient.addColorStop(1, colorToCss(gradient.stops[0].color));
+  };
+  if (gradient.type === 'linear') {
+    const angle = gradient.angle * Math.PI / 180;
+    const cx = x + width / 2, cy = y + height / 2;
+    const lineLength = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+    const dx = Math.sin(angle) * lineLength / 2, dy = -Math.cos(angle) * lineLength / 2;
+    const canvasGradient = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+    addStops(canvasGradient, lineLength);
+    ctx.fillStyle = canvasGradient;
+    ctx.fillRect(x, y, width, height);
+    return true;
+  }
+  if (gradient.type === 'conic') {
+    if (typeof ctx.createConicGradient !== 'function') return false;
+    const cx = x + width * gradient.posX / 100, cy = y + height * gradient.posY / 100;
+    const canvasGradient = ctx.createConicGradient((gradient.from - 90) * Math.PI / 180, cx, cy);
+    addStops(canvasGradient, 1);
+    ctx.fillStyle = canvasGradient;
+    ctx.fillRect(x, y, width, height);
+    return true;
+  }
+  const cx = x + width * gradient.posX / 100, cy = y + height * gradient.posY / 100;
+  const left = Math.max(0, cx - x), right = Math.max(0, x + width - cx);
+  const top = Math.max(0, cy - y), bottom = Math.max(0, y + height - cy);
+  const corners = [{ x: left, y: top }, { x: right, y: top }, { x: left, y: bottom }, { x: right, y: bottom }];
+  let radiusX: number, radiusY: number;
+  const isKeyword = /^(closest-side|closest-corner|farthest-side|farthest-corner)$/.test(gradient.size);
+  const explicit = isKeyword ? [] : splitWhitespaceTopLevel(gradient.size);
+  if (explicit.length) {
+    const context = {
+      fontSize: style?.fontSizePx ?? 16, rootFontSize: style?.rootFontSizeRef ?? 16,
+      viewportW: style?.viewportRef?.width ?? 1280, viewportH: style?.viewportRef?.height ?? 800,
+      queryContainerW: style?.queryContainerSizes?.width, queryContainerH: style?.queryContainerSizes?.height,
+      queryContainerI: style?.queryContainerSizes?.inline, queryContainerB: style?.queryContainerSizes?.block,
+      containerW: width, containerH: height,
+    };
+    const radius = (raw: string, axis: 'x' | 'y') => {
+      const node = parseLengthValue(raw);
+      return node ? Math.max(0, resolveLength(node, context, axis) ?? 0) : 0;
+    };
+    radiusX = radius(explicit[0], 'x'); radiusY = explicit[1] ? radius(explicit[1], 'y') : radiusX;
+  } else if (gradient.shape === 'circle') {
+    const distances = corners.map(corner => Math.hypot(corner.x, corner.y));
+    const value = gradient.size === 'closest-side' ? Math.min(left, right, top, bottom)
+      : gradient.size === 'farthest-side' ? Math.max(left, right, top, bottom)
+        : gradient.size === 'closest-corner' ? Math.min(...distances) : Math.max(...distances);
+    radiusX = radiusY = value;
+  } else if (gradient.size === 'closest-side') {
+    radiusX = Math.min(left, right); radiusY = Math.min(top, bottom);
+  } else if (gradient.size === 'farthest-side') {
+    radiusX = Math.max(left, right); radiusY = Math.max(top, bottom);
+  } else if (gradient.size === 'closest-corner') {
+    const nearest = corners.reduce((best, corner) => Math.hypot(corner.x, corner.y) < Math.hypot(best.x, best.y) ? corner : best);
+    radiusX = nearest.x; radiusY = nearest.y;
+  } else if (gradient.size === 'farthest-corner') {
+    const farthest = corners.reduce((best, corner) => Math.hypot(corner.x, corner.y) > Math.hypot(best.x, best.y) ? corner : best);
+    radiusX = farthest.x; radiusY = farthest.y;
+  } else {
+    radiusX = Math.max(left, right); radiusY = Math.max(top, bottom);
+  }
+  radiusX = Math.max(0.01, radiusX); radiusY = Math.max(0.01, radiusY);
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(radiusX, radiusY);
+  const canvasGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  addStops(canvasGradient, Math.max(radiusX, radiusY));
+  ctx.fillStyle = canvasGradient;
+  ctx.fillRect((x - cx) / radiusX, (y - cy) / radiusY, width / radiusX, height / radiusY);
+  ctx.restore();
+  return true;
+}
+
 /** Applies SVG mask references to a shape or group as one isolated paint unit. */
 function renderSvgMaskLayer(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
@@ -201,9 +285,16 @@ function renderSvgMaskLayer(
     getOwnSvgProperty(el, 'mask');
   if (!maskValue || maskValue.trim().toLowerCase() === 'none') return false;
   const maskValues = splitTopLevel(maskValue, ',').map(value => value.trim());
-  const maskElements = maskValues.map(value => resolveSvgCssReference(el, value, 'mask', undefined, undefined,
-    ['mask-image', '-webkit-mask-image', 'mask']));
-  if (!maskElements.length || maskElements.some(mask => !mask)) return false;
+  const maskLayers = maskValues.map(value => {
+    if (value.toLowerCase() === 'none') return { kind: 'none' as const };
+    const gradient = parseGradient(value);
+    if (gradient) return { kind: 'gradient' as const, gradient };
+    if (!/^url\(/i.test(value)) return null;
+    const mask = resolveSvgCssReference(el, value, 'mask', undefined, undefined,
+      ['mask-image', '-webkit-mask-image', 'mask']);
+    return mask ? { kind: 'svg' as const, mask } : null;
+  });
+  if (!maskLayers.length || maskLayers.some(mask => !mask)) return false;
 
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
@@ -242,8 +333,8 @@ function renderSvgMaskLayer(
     const composites = splitTopLevel(getOwnSvgProperty(el, 'mask-composite') ?? 'add', ',').map(value => value.trim().toLowerCase());
     let sourceLayers = svgMaskSourceLayers[depth];
     if (!sourceLayers) svgMaskSourceLayers[depth] = sourceLayers = [];
-    for (let index = maskElements.length - 1; index >= 0; index--) {
-      const mask = maskElements[index]!;
+    for (let index = maskLayers.length - 1; index >= 0; index--) {
+      const maskLayer = maskLayers[index]!;
       let sourceCanvas = sourceLayers[index];
       if (!sourceCanvas) sourceLayers[index] = sourceCanvas = document.createElement('canvas');
       if (sourceCanvas.width !== width) sourceCanvas.width = width;
@@ -261,20 +352,30 @@ function renderSvgMaskLayer(
         if (!applySvgMatrix2D(sourceContext, projected)) return false;
       } else applySvgElementTransform(sourceContext, el);
 
-      const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
-      if (!isSvgGeometryHidden(mask)) {
-        const rendered = objectBoundingBox
-          ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
-          : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
-        if (!rendered) return false;
+      let maskType = 'alpha';
+      if (maskLayer.kind === 'svg') {
+        const mask = maskLayer.mask;
+        const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+        if (!isSvgGeometryHidden(mask)) {
+          const rendered = objectBoundingBox
+            ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
+            : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
+          if (!rendered) return false;
+        }
+        maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
+      } else if (maskLayer.kind === 'gradient') {
+        const transformApplied = parentProjection
+          ? applySvgMatrix2D(sourceContext, matrix4Multiply(parentProjection, svgElementTransformMatrix(el)))
+          : (applySvgElementTransform(sourceContext, el), true);
+        if (!transformApplied || !paintSvgMaskGradient(sourceContext, maskLayer.gradient,
+          bounds.x, bounds.y, bounds.width, bounds.height, el)) return false;
       }
       const mode = modes[index % modes.length] ?? 'match-source';
-      const maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
       if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
         applySvgMaskLuminance(sourceContext, width, height);
       }
 
-      maskContext.globalCompositeOperation = index < maskElements.length - 1
+      maskContext.globalCompositeOperation = index < maskLayers.length - 1
         ? composites[index % composites.length] === 'subtract' ? 'source-out'
           : composites[index % composites.length] === 'intersect' ? 'source-in'
             : composites[index % composites.length] === 'exclude' ? 'xor' : 'source-over'

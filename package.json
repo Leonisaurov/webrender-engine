@@ -32,6 +32,7 @@
     "test:css-svg-external-references": "node tests/css-svg-external-filters.mjs",
     "test:css-svg-filter-primitive-styles": "node tests/css-svg-filter-primitive-styles.mjs",
     "test:css-svg-group-opacity": "node tests/css-svg-group-opacity.mjs",
+    "test:css-svg-gradient-mask": "node tests/css-svg-gradient-mask.mjs",
     "test:css-lang-dir": "node tests/css-lang-dir.mjs",
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
