@@ -184,13 +184,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
             assertEquals("Aurora rendered " + stressUrl, activityStatus);
+            phase("touch-stress-page-loaded");
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
             if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
             long scrollFramesBefore = scrollFrameCount(browserActivity);
+            phase("touch-stress-input-start");
             dispatchScrollBurst(surface, 400);
             activityStatus = waitForStatus(status, "Aurora page updated from touch input", 120);
             assertEquals("Aurora page updated from touch input", activityStatus);
+            phase("touch-stress-input-complete");
             long scrollFrames = scrollFrameCount(browserActivity) - scrollFramesBefore;
             if (scrollFrames > 4) {
                 throw new AssertionError("400 touch moves caused " + scrollFrames

@@ -84,7 +84,12 @@ diagnostic run measured 19,857,155 of 50,331,648 bytes in use after failure;
 QuickJS may have collected before that measurement, so it does not identify the
 cause alone. The browser now reports the current renderer phase and uses a
 64 MiB heap cap while retaining the 96 MiB process PSS ceiling. A new emulator
-run will check whether the document and its touch burst complete within budget.
+run loaded the 900-row page, then reported `Aurora resize failed: null` during
+the touch-stress step. The long navigation status can wrap and change the
+surface viewport, provoking an extra layout. The status line is now fixed to
+one ellipsized line, and resize/input failures include the current QuickJS heap
+usage. The next run marks page-load and gesture phases separately so a resize
+cannot be mistaken for a touch-render failure.
 
 ## Build and test evidence
 
@@ -124,4 +129,4 @@ The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, w
 - 2026-12-06: Integrated upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb` at merge commit `a8ba3f2`; preserved its CSS/SVG/grid/runtime changes alongside Android platform seams and reran browser, SVG, Android bridge, APKC, and APK verification.
 - 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
 - 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
-- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after flaky runs. The first run over the large document exposed unsafe null error formatting; increased the browser heap cap from 32 to 48 MiB while retaining a 96 MiB process PSS ceiling. Focused renderer/input tests and typechecking passed; APKC rebuilt and verified both APKs for arm64 and x86_64. The stress test with the updated heap is pending CI.
+- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after flaky runs. A 48 MiB browser heap failed on the large fixture with a null error; heap diagnostics measured 19.9 MiB after the failure. With a 64 MiB cap, CI loaded the page but an automatic viewport resize failed during the touch-stress phase. The browser status line now stays one line to avoid a URL-triggered height change, and emulator phases identify page-load and input separately. APKC and engine regression validation passed; final stress/PSS evidence is pending.

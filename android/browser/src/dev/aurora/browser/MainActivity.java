@@ -10,6 +10,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.net.Uri;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -74,6 +75,8 @@ public final class MainActivity extends Activity {
         statusView.setContentDescription("Aurora status");
         statusView.setTextColor(MUTED);
         statusView.setTextSize(13);
+        statusView.setSingleLine(true);
+        statusView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         statusView.setPadding(dp(4), dp(6), dp(4), dp(8));
         surfaceFixtureResult = AuroraSurfaceFixtureTest.run();
         Log.i(LOG_TAG, "SURFACE_FIXTURE_TEST " + surfaceFixtureResult);
