@@ -458,6 +458,22 @@ function paintSvgMaskRaster(ctx: CanvasRenderingContext2D, image: HTMLImageEleme
   };
   let offsetX = positionOffset(positionX, 'x', width, tileWidth);
   let offsetY = positionOffset(positionY, 'y', height, tileHeight);
+  if (positionTokens.length === 4) {
+    const horizontal = (value: string) => value === 'left' || value === 'right';
+    const vertical = (value: string) => value === 'top' || value === 'bottom';
+    let xEdge = positionTokens[0], xOffset = positionTokens[1];
+    let yEdge = positionTokens[2], yOffset = positionTokens[3];
+    if (vertical(xEdge) && horizontal(yEdge)) {
+      [xEdge, yEdge] = [yEdge, xEdge];
+      [xOffset, yOffset] = [yOffset, xOffset];
+    }
+    if (horizontal(xEdge) && vertical(yEdge)) {
+      const horizontalOffset = resolveSize(xOffset, 'x', width) ?? 0;
+      const verticalOffset = resolveSize(yOffset, 'y', height) ?? 0;
+      offsetX = xEdge === 'right' ? width - tileWidth - horizontalOffset : horizontalOffset;
+      offsetY = yEdge === 'bottom' ? height - tileHeight - verticalOffset : verticalOffset;
+    }
+  }
   const layoutAxis = (area: number, tile: number, repeat: string, offset: number) => {
     if (repeat === 'round') {
       const count = Math.max(1, Math.round(area / tile));

@@ -5,13 +5,14 @@ import pixelmatch from 'pixelmatch';
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const dpr = Number(process.env.DPR) || 1;
 const width = 560, height = 220;
+const maskPosition = process.env.MASK_POSITION || 'right 12px bottom 8px';
 const opaqueLeft = makeMaskPng(true), opaqueRight = makeMaskPng(false);
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
   await page.goto(`${base}/?vw=${width}&vh=${height}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  const engineData = await page.evaluate(async ({ opaqueLeft, opaqueRight }) => {
+  const engineData = await page.evaluate(async ({ opaqueLeft, opaqueRight, maskPosition }) => {
     const engine = window.__ENGINE__, doc = engine.document;
     while (doc.body.firstChild) doc.body.removeChild(doc.body.firstChild);
     doc.documentElement.setAttribute('style', 'margin:0;background:#fff');
@@ -27,18 +28,18 @@ try {
       const group = make('g');
       group.style.cssText = 'perspective:500px;perspective-origin:100px 70px;transform-style:preserve-3d';
       const target = make('rect', { x: '20', y: '20', width: '150', height: '90', fill: '#e43f5a' });
-      target.style.cssText = `transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(28px) rotateY(24deg)${masked ? `;mask-image:image-set(url("${opaqueLeft}") 1x,url("${opaqueRight}") 2x);mask-mode:alpha;mask-size:100% 100%;mask-repeat:no-repeat;mask-position:center` : ''}`;
+      target.style.cssText = `transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(28px) rotateY(24deg)${masked ? `;mask-image:image-set(url("${opaqueLeft}") 1x,url("${opaqueRight}") 2x);mask-mode:alpha;mask-size:50% 50%;mask-repeat:no-repeat;mask-position:${maskPosition}` : ''}`;
       group.appendChild(target); svg.appendChild(group); doc.body.appendChild(svg);
     };
     makeSvg(20, 'mask-image', true); makeSvg(300, 'mask-image-control', false);
     await new Promise(resolve => setTimeout(resolve, 250));
     engine.invalidate('paint'); engine.flushLayout(); engine.paint();
     return engine.canvas.toDataURL('image/png');
-  }, { opaqueLeft, opaqueRight });
+  }, { opaqueLeft, opaqueRight, maskPosition });
   const reference = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
   await reference.goto('about:blank');
   const selected = dpr >= 2 ? opaqueRight : opaqueLeft;
-  const markup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:white}svg{position:fixed;top:30px;width:220px;height:154px}.masked{left:20px}.control{left:300px}.p{perspective:500px;perspective-origin:100px 70px;transform-style:preserve-3d}rect.target{transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(28px) rotateY(24deg);fill:#e43f5a}.masked rect.target{mask-image:image-set(url("${opaqueLeft}") 1x,url("${opaqueRight}") 2x);mask-mode:alpha;mask-size:100% 100%;mask-repeat:no-repeat;mask-position:center}</style>
+  const markup = `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:white}svg{position:fixed;top:30px;width:220px;height:154px}.masked{left:20px}.control{left:300px}.p{perspective:500px;perspective-origin:100px 70px;transform-style:preserve-3d}rect.target{transform-box:fill-box;transform-origin:50% 50%;transform:translateZ(28px) rotateY(24deg);fill:#e43f5a}.masked rect.target{mask-image:image-set(url("${opaqueLeft}") 1x,url("${opaqueRight}") 2x);mask-mode:alpha;mask-size:50% 50%;mask-repeat:no-repeat;mask-position:${maskPosition}}</style>
     <svg class="masked" viewBox="0 0 200 140"><g class="p"><rect class="target" x="20" y="20" width="150" height="90"/></g></svg>
     <svg class="control" viewBox="0 0 200 140"><g class="p"><rect class="target" x="20" y="20" width="150" height="90"/></g></svg>`;
   await reference.evaluate(html => { document.open(); document.write(html); document.close(); }, markup);
@@ -68,7 +69,7 @@ try {
   const roiDiffPercent = +(100 * roiDiff / (region.width * region.height)).toFixed(3);
   const expectedLeft = dpr < 2;
   const selectedSidesMatch = [sides.engine, sides.chromium].every(side => expectedLeft ? side.left > side.right : side.right > side.left);
-  const pass = selectedSidesMatch && fractions.engine > 0.2 && fractions.engine < 0.8 &&
+  const pass = selectedSidesMatch && fractions.engine > 0.07 && fractions.engine < 0.16 &&
     Math.abs(fractions.engine - fractions.chromium) < 0.1 && roiDiffPercent < 7;
   console.log(`${pass ? 'PASS' : 'FAIL'} SVG mask-image supports raster image-set, sizing, placement and 3D projection`);
   console.log(JSON.stringify({ dpr, selectedResolution: expectedLeft ? '1x left-alpha' : '2x right-alpha', sides, maskFraction: fractions, roiDiffPercent }));
