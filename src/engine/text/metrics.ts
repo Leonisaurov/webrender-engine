@@ -459,7 +459,7 @@ export function alignedBaselineShift(
 // Procesamiento de texto en blanco y salto de línea
 // ---------------------------------------------------------------------------
 
-export type WhiteSpaceMode = 'normal' | 'pre' | 'pre-wrap' | 'pre-line' | 'break-spaces' | 'nowrap';
+export type WhiteSpaceMode = 'normal' | 'pre' | 'pre-wrap' | 'pre-line' | 'preserve-spaces' | 'discard' | 'break-spaces' | 'nowrap';
 
 export interface Word {
   text: string;
@@ -580,7 +580,7 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
     return words;
   }
 
-  if (mode === 'pre-wrap' || mode === 'pre-line') {
+  if (mode === 'pre-wrap' || mode === 'pre-line' || mode === 'preserve-spaces') {
     // preservar espacios pero permitir salto
     let buf = '';
     let spaceBefore = 0;
@@ -595,8 +595,11 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
           preLineSpacePending = false;
         } else {
           if (mode === 'pre-line' && preLineSpacePending) continue;
-          const spaceCount = ch === '\t' && mode === 'pre-wrap' ? 2 : 1;
-          const w = (mode === 'pre-wrap' ? measureText(ch === '\t' ? '  ' : ' ', style, backend) : measureText(' ', style, backend)) + (style.wordSpacing ?? 0) * spaceCount;
+          const preservedSpaces = mode === 'pre-wrap' || mode === 'preserve-spaces';
+          const spaceCount = ch === '\t' && preservedSpaces ? 2 : 1;
+          const w = (preservedSpaces
+            ? measureText(ch === '\t' ? '  ' : ' ', style, backend)
+            : measureText(' ', style, backend)) + (style.wordSpacing ?? 0) * spaceCount;
           spaceBefore += w;
           if (mode === 'pre-line') preLineSpacePending = true;
         }

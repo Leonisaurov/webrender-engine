@@ -104,7 +104,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'text-wrap-mode': 'wrap', 'text-wrap-style': 'auto',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
-  'white-space': 'normal', 'white-space-collapse': 'collapse', 'word-break': 'normal', 'overflow-wrap': 'normal',
+  'white-space': 'normal', 'white-space-collapse': 'collapse', 'white-space-trim': 'none', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%', 'transform-box': 'view-box',
   'perspective': 'none', 'perspective-origin': '50% 50%',
@@ -228,16 +228,23 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       };
       let collapse: string | null = null;
       let mode: string | null = null;
+      let trim: string[] = [];
       const legacyValue = legacy[normalized];
       if (legacyValue) [collapse, mode] = legacyValue;
       else {
         for (const token of splitWhitespaceTopLevel(normalized)) {
-          if (/^(collapse|preserve|preserve-breaks|break-spaces)$/.test(token)) {
+          if (/^(collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces)$/.test(token)) {
             if (collapse !== null) return out;
             collapse = token;
           } else if (/^(wrap|nowrap)$/.test(token)) {
             if (mode !== null) return out;
             mode = token;
+          } else if (token === 'none') {
+            if (trim.length) return out;
+            trim = ['none'];
+          } else if (/^(discard-before|discard-after|discard-inner)$/.test(token)) {
+            if (trim.includes('none') || trim.includes(token)) return out;
+            trim.push(token);
           } else return out;
         }
         collapse ??= 'collapse';
@@ -246,8 +253,13 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const computedWhiteSpace = collapse === 'collapse' ? (mode === 'nowrap' ? 'nowrap' : 'normal')
         : collapse === 'preserve' ? (mode === 'nowrap' ? 'pre' : 'pre-wrap')
         : collapse === 'preserve-breaks' ? (mode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line')
+        : collapse === 'discard' ? (mode === 'nowrap' ? 'discard nowrap' : 'discard')
+        : collapse === 'preserve-spaces' ? (mode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces')
         : (mode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces');
-      out.push(['white-space', computedWhiteSpace], ['white-space-collapse', collapse], ['text-wrap-mode', mode]);
+      const trimValue = trim.length && !trim.includes('none')
+        ? ['discard-before', 'discard-after', 'discard-inner'].filter(token => trim.includes(token)).join(' ')
+        : 'none';
+      out.push(['white-space', computedWhiteSpace], ['white-space-collapse', collapse], ['text-wrap-mode', mode], ['white-space-trim', trimValue]);
       break;
     }
     case 'marker': {
@@ -864,7 +876,7 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
       .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, flow));
   }
   const longhands: Record<string, string[]> = {
-    'white-space': ['white-space', 'white-space-collapse', 'text-wrap-mode'],
+    'white-space': ['white-space', 'white-space-collapse', 'text-wrap-mode', 'white-space-trim'],
     'text-wrap': ['text-wrap-mode', 'text-wrap-style'],
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
@@ -986,13 +998,25 @@ export class ComputedStyle {
   }
 
   get(prop: string): string {
+    if (prop === 'white-space-trim') {
+      const trim = this.longhands.get(prop) ?? 'none';
+      if (trim === 'none') return trim;
+      return ['discard-before', 'discard-after', 'discard-inner']
+        .filter(token => trim.split(/\s+/).includes(token)).join(' ');
+    }
     if (prop === 'white-space') {
       const collapse = this.longhands.get('white-space-collapse') ?? INITIAL_VALUES['white-space-collapse'] ?? 'collapse';
       const wrapMode = this.longhands.get('text-wrap-mode') ?? INITIAL_VALUES['text-wrap-mode'] ?? 'wrap';
-      if (collapse === 'collapse') return wrapMode === 'nowrap' ? 'nowrap' : 'normal';
-      if (collapse === 'preserve') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
-      if (collapse === 'preserve-breaks') return wrapMode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line';
-      if (collapse === 'break-spaces') return wrapMode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces';
+      const trim = this.get('white-space-trim');
+      const base = collapse === 'collapse' ? (wrapMode === 'nowrap' ? 'nowrap' : 'normal')
+        : collapse === 'discard' ? (wrapMode === 'nowrap' ? 'discard nowrap' : 'discard')
+        : collapse === 'preserve' ? (wrapMode === 'nowrap' ? 'pre' : 'pre-wrap')
+        : collapse === 'preserve-breaks' ? (wrapMode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line')
+        : collapse === 'preserve-spaces' ? (wrapMode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces')
+        : (wrapMode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces');
+      if (trim === 'none') return base;
+      const modernBase = `${collapse} ${wrapMode}`;
+      return `${modernBase} ${trim}`;
     }
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';
   }

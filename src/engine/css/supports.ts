@@ -868,13 +868,22 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': {
       const tokens = splitWhitespaceTopLevel(value.toLowerCase());
-      if (tokens.length === 1) return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap|collapse|preserve|preserve-breaks|wrap)$/.test(tokens[0]);
-      if (tokens.length !== 2) return false;
-      const collapse = tokens.filter(token => /^(collapse|preserve|preserve-breaks|break-spaces)$/.test(token));
+      if (tokens.length === 1 && /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(tokens[0])) return true;
+      const collapse = tokens.filter(token => /^(collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces)$/.test(token));
       const wrapMode = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
-      return collapse.length === 1 && wrapMode.length === 1;
+      const trim = tokens.filter(token => /^(none|discard-before|discard-after|discard-inner)$/.test(token));
+      const hasNone = trim.includes('none');
+      return tokens.length > 0 && collapse.length <= 1 && wrapMode.length <= 1 && trim.length <= 3 &&
+        new Set(trim).size === trim.length && !(hasNone && trim.length > 1) &&
+        collapse.length + wrapMode.length + trim.length === tokens.length;
     }
-    case 'white-space-collapse': return /^(collapse|preserve|preserve-breaks|break-spaces)$/.test(value);
+    case 'white-space-collapse': return /^(collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces)$/.test(value);
+    case 'white-space-trim': {
+      const tokens = splitWhitespaceTopLevel(value);
+      if (tokens.length === 1 && tokens[0] === 'none') return true;
+      return tokens.length > 0 && new Set(tokens).size === tokens.length &&
+        tokens.every(token => /^(discard-before|discard-after|discard-inner)$/.test(token));
+    }
     case 'word-break': return /^(normal|break-all|keep-all|break-word)$/.test(value);
     case 'overflow-wrap':
     case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);
@@ -1079,6 +1088,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'shape-outside' &&
+      name !== 'white-space' && name !== 'white-space-collapse' && name !== 'white-space-trim' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&

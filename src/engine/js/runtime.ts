@@ -1336,7 +1336,7 @@ export class ScriptRuntime {
       text += value;
       for (let index = 0; index < value.length; index++) {
         const character = value[index];
-        if ((collapse === 'preserve' || collapse === 'break-spaces') && /[\t\n\r\f ]/.test(character) ||
+        if ((collapse === 'preserve' || collapse === 'preserve-spaces' || collapse === 'break-spaces') && /[\t\n\r\f ]/.test(character) ||
             collapse === 'preserve-breaks' && character === '\n') {
           preservedWhitespace.add(start + index);
         }
@@ -1354,8 +1354,11 @@ export class ScriptRuntime {
         while (parent && parent.nodeType !== 1) parent = parent.parentNode;
         const parentStyle = parent?._computedStyle;
         const collapse = parentStyle?.get('white-space-collapse') ?? 'collapse';
-        let value = transform(node.data ?? '', parentStyle?.get('text-transform') ?? 'none');
-        if (collapse === 'preserve-breaks') value = value.replace(/\r\n/g, '\n').replace(/\r/g, ' ').replace(/[\t ]+/g, ' ');
+        const trimRange = this.engine.layoutEngine.whiteSpaceTrimRange(node);
+        let value = transform((node.data ?? '').slice(trimRange.start, trimRange.end), parentStyle?.get('text-transform') ?? 'none');
+        if (collapse === 'discard') value = value.replace(/[\t\n\r ]/g, '');
+        else if (collapse === 'preserve-spaces') value = value.replace(/\r\n|\n/g, ' ');
+        else if (collapse === 'preserve-breaks') value = value.replace(/\r\n/g, '\n').replace(/\r/g, ' ').replace(/[\t ]+/g, ' ');
         else if (collapse === 'collapse') value = value.replace(/[\t\n\r ]+/g, ' ');
         appendText(value, collapse);
         return;
