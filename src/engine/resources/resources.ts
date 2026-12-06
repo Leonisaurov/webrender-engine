@@ -50,7 +50,7 @@ function dataUrlExceedsByteLimit(value: string, maximumBytes: number): boolean {
   // 4x when each character is itself escaped. Bound the encoded input too, so
   // arbitrarily long padding/whitespace cannot force an unbounded scan.
   if (end - comma - 1 > maximumBytes * 4 + 32) return true;
-  const base64 = /(?:^|;)base64$/i.test(value.slice(5, comma));
+  const base64 = comma >= 12 && value.slice(comma - 7, comma).toLowerCase() === ';base64';
   let bytes = 0;
 
   if (base64) {
