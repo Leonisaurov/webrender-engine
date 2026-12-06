@@ -152,7 +152,13 @@ export class InputController {
         bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
-      const notPrevented = focused ? dispatchEvent(focused, ev) : true;
+      let notPrevented = focused ? dispatchEvent(focused, ev) : !ev.defaultPrevented;
+      if (ev.bubbles) {
+        this.engine.scriptRuntime?.fireWindowEvent(ev);
+        this.engine.luaRuntime?.dispatchWindowEvent(ev);
+        notPrevented = notPrevented && !ev.defaultPrevented;
+      }
+      if (!notPrevented) e.preventDefault();
       if (e.key === 'Escape' || e.key === 'Esc') {
         const openModal = (this.engine.document?.querySelectorAll('dialog') ?? [])
           .filter((dialog: Element) => dialog.hasAttribute('open') && dialog._state.modal)
@@ -196,10 +202,15 @@ export class InputController {
       const ev = new EngineEvent('keyup', {
         key: e.key, code: e.code,
         altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
-        bubbles: true,
+        bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       if (focused) dispatchEvent(focused, ev);
+      if (ev.bubbles) {
+        this.engine.scriptRuntime?.fireWindowEvent(ev);
+        this.engine.luaRuntime?.dispatchWindowEvent(ev);
+      }
+      if (ev.defaultPrevented) e.preventDefault();
     });
 
     // mantener foco en el canvas para recibir teclado

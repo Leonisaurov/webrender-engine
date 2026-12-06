@@ -47,7 +47,7 @@
 
       <section class="panel" aria-labelledby="score-title">
         <h2 id="score-title">Partitura breve</h2>
-        <p class="muted">Elige una pieza; la secuencia muestra la cuerda de cada nota.</p>
+        <p class="muted">Elige una pieza; la secuencia muestra la cuerda de cada nota. También puedes cambiar de cuerda con las teclas 1–7.</p>
         <div class="pieces">
           <button id="piece-escalera" type="button">La escalera</button>
           <button id="piece-niebla" type="button">Niebla en el río</button>
@@ -58,8 +58,9 @@
       </section>
 
       <button id="play" type="button">Recorrer la partitura</button>
+      <p class="muted">Atajos: 1–7 selecciona una cuerda y espacio recorre la pieza. El sonido y el juego de ritmo del sitio original siguen fuera de este recorte.</p>
       <p id="status" role="status" aria-live="polite">Iniciando runtime Lua…</p>
-      <p class="muted">Este recorte usa Lua oficial de Aurora sobre Wasm y el DOM compartido. No carga el JavaScript interactivo del sitio original, no reproduce audio y no guarda datos.</p>
+      <p class="muted">Este recorte usa Lua oficial de Aurora sobre Wasm y el DOM compartido. No carga el JavaScript interactivo del sitio original, no reproduce audio y guarda pieza/cuerda solo en la memoria de la instancia del motor.</p>
     </main>
   </body>
 </html>

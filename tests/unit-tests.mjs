@@ -2057,6 +2057,11 @@ const results = await page.evaluate(async () => {
     E.events.synthesizeClick(firstString);
     const stringBinding = firstString.classList.contains('selected')
       && status.textContent.includes('cuerda 4');
+    const keydown = new KeyboardEvent('keydown', { key: '5', bubbles: true, cancelable: true });
+    const keydownNotPrevented = E.canvas.dispatchEvent(keydown);
+    const keyboardBinding = E.document.getElementById('string-5').classList.contains('selected')
+      && status.textContent.includes('Teclado ·')
+      && keydown.defaultPrevented && !keydownNotPrevented;
     E.events.synthesizeClick(piece);
     const scoreBinding = E.document.querySelectorAll('.score-note').length === 8
       && status.textContent === 'Pieza seleccionada: Niebla en el río';
@@ -2068,13 +2073,13 @@ const results = await page.evaluate(async () => {
     const reloadResponse = await fetch(url);
     await E.loadDocument(await reloadResponse.text(), url);
     const restoredPiece = E.document.getElementById('piece-niebla')?.classList.contains('selected') === true;
-    const restoredString = E.document.getElementById('string-4')?.classList.contains('selected') === true;
+    const restoredString = E.document.getElementById('string-5')?.classList.contains('selected') === true;
     const restoredScore = E.document.querySelectorAll('.score-note').length === 8;
     const isolatedAfterReload = E.scriptRuntime === null && E.luaRuntime !== null;
     const restoredPreferences = restoredPiece && restoredString && restoredScore && isolatedAfterReload;
-    return isolated && stringBinding && scoreBinding && coroutineBinding && restoredPreferences
+    return isolated && stringBinding && keyboardBinding && scoreBinding && coroutineBinding && restoredPreferences
       ? true
-      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} score=${scoreBinding} task=${status?.textContent} restored=${restoredPreferences}` };
+      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} keyboard=${keyboardBinding} score=${scoreBinding} task=${status?.textContent} restored=${restoredPreferences}` };
   });
   await test('Nebula: variante de producto se ejecuta con Lua sin JavaScript de página', async () => {
     E.pageScripting = { javascript: false, lua: true };

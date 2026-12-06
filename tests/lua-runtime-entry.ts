@@ -109,6 +109,10 @@ const source = `
     resizeCount = resizeCount + 1
     assert(event.currentTarget == window)
   end)
+  window:addEventListener("keyup", function(event)
+    lastReleasedKey = event.key
+    event:preventDefault()
+  end)
   task.spawn(function()
     button.textContent = "task-start"
     task.wait(5)
@@ -141,6 +145,10 @@ dispatchEvent(button, click2);
 assert.equal(button.textContent, 'clicked');
 
 runtime.dispatchWindowEvent(new EngineEvent('resize'));
+const keyup = new EngineEvent('keyup', { key: '5', cancelable: true });
+runtime.dispatchWindowEvent(keyup);
+assert.equal(keyup.defaultPrevented, true, 'Lua window keyup listeners can cancel keyboard defaults');
+assert.equal(await runtime.execute('assert(lastReleasedKey == "5")', 'keyup-window-listener.lua'), true);
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 
 const runNextTimer = () => {

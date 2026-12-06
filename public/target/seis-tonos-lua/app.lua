@@ -148,5 +148,22 @@ local function playScore()
 end
 
 playButton:addEventListener("click", playScore)
+window:addEventListener("keydown", function(event)
+  if playing then return end
+  local key = event.key
+  local stringIndex = key and tonumber(key) or nil
+  if stringIndex and stringIndex >= 1 and stringIndex <= #strings and stringIndex == math.floor(stringIndex) then
+    selectedString = stringIndex
+    for index = 1, #strings do
+      stringButtons[index].classList:toggle("selected", index == selectedString)
+    end
+    savePreferences()
+    status.textContent = "Teclado · " .. strings[selectedString].hanzi .. " · cuerda " .. selectedString
+    event:preventDefault()
+  elseif key == " " then
+    playScore()
+    event:preventDefault()
+  end
+end)
 renderPiece()
-status.textContent = "Lua listo: elige una cuerda o recorre la partitura."
+status.textContent = "Lua listo: elige una cuerda o usa 1–7; espacio recorre la partitura."
