@@ -243,8 +243,10 @@ miden arranque, memoria, batería, red ni hardware Android.
    hit-testing y animación compatible, comparadas con Chromium a DPR 1 y 2.
    Siguen pendientes las cajas geométricas de referencia SVG para transforms.
    `filter` ya compone funciones y referencias `url(#id)` a filtros SVG locales,
-   aplica el efecto al grupo del elemento y se compara con Chromium; faltan URLs
-   externas, estilos CSS sobre primitivas y paridad entre filtros, máscaras,
+   aplica el efecto al grupo del elemento y se compara con Chromium; el clip SVG
+   que mezcla reglas `evenodd` y `nonzero` ya conserva ambas bajo `preserve-3d`
+   y se verifica con comparación visual y hit-testing a DPR 1 y 2. Faltan URLs
+   externas, estilos CSS sobre primitivas y más paridad entre filtros, máscaras,
    clipping y transforms. También faltan casos avanzados de multi-columna,
    escritura vertical, `@container`/`@scope` y más sintaxis y valores del estándar. La
    matriz debe comprobar parseo, cascada, estilo computado, layout, pintura e

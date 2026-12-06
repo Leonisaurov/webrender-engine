@@ -4666,9 +4666,11 @@ function renderSvgMixedClipRuleLayer(
   svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null, opacityIsolated: boolean,
   maskAlreadyApplied: boolean, filterAlreadyApplied: boolean, forceLocalText: boolean,
 ): boolean {
-  if (parentProjection) return false;
   const clipPath = referencedSvgClipPath(el, svgRoot);
   if (!clipPath || !hasMixedSvgClipRules(clipPath)) return false;
+  const clipProjection = parentProjection
+    ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
+    : null;
   const units = clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse';
   if (units !== 'userSpaceOnUse' && units !== 'objectBoundingBox') return false;
   const width = ctx.canvas.width, height = ctx.canvas.height;
@@ -4707,7 +4709,9 @@ function renderSvgMixedClipRuleLayer(
     mask.filter = 'none';
     mask.clearRect(0, 0, width, height);
     mask.setTransform(baseTransform);
-    applySvgElementTransform(mask, el);
+    // In a preserved 3D context, keep the mask in the target's local plane;
+    // projectSvgMaskBitmap applies the complete element and ancestor matrix.
+    if (!clipProjection) applySvgElementTransform(mask, el);
     let clipWidth: number, clipHeight: number;
     if (bounds) {
       mask.translate(bounds.x, bounds.y);
@@ -4718,6 +4722,7 @@ function renderSvgMixedClipRuleLayer(
       clipHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(svgRoot.getAttribute('height'), 150);
     }
     if (!renderSvgClipPathElement(clipPath, mask, clipWidth, clipHeight)) return false;
+    if (clipProjection && !projectSvgMaskBitmap(mask, ctx, clipProjection, el)) return false;
 
     layer.save();
     layer.setTransform(1, 0, 0, 1, 0, 0);
