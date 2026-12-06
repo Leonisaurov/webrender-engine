@@ -107,6 +107,36 @@ const externalResult = parseTapResult(globalThis.AuroraAndroid.tapAt(12, 20));
 assert.equal(externalResult.navigation, 'http://links.example/path',
   'external HTTP(S) navigation is returned to the Java callback instead of fetched in QuickJS');
 
+const imeHtml = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  #ime-field { position:absolute; left:12px; top:12px; width:220px; height:36px; font-size:16px; }
+  #ime-area { position:absolute; left:12px; top:64px; width:220px; height:80px; }
+</style></head><body><input id="ime-field" type="text"><textarea id="ime-area"></textarea></body></html>`;
+await globalThis.AuroraAndroid.load(imeHtml, 320, 480, 'https://aurora.test/ime');
+const imeTap = parseTapResult(globalThis.AuroraAndroid.tapAt(32, 28));
+assert.equal(imeTap.navigation, null, 'focusing a form control does not navigate');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).editable, true,
+  'a focused text input is reported to Android as an editable text target');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).inputType, 'text',
+  'focused input type is provided to the Android IME');
+globalThis.AuroraAndroid.setComposingText('au');
+globalThis.AuroraAndroid.setComposingText('aur');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'aur',
+  'repeated IME composing updates replace the existing composition');
+globalThis.AuroraAndroid.commitText('Aurora 🌌');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'Aurora 🌌',
+  'committing text replaces the composing span and preserves Unicode');
+globalThis.AuroraAndroid.setTextSelection(1, 4);
+globalThis.AuroraAndroid.commitText('X');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'AXra 🌌',
+  'IME selection and replacement update the engine control');
+globalThis.AuroraAndroid.deleteSurroundingText(1, 0);
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'Ara 🌌',
+  'IME deletion removes text before the caret');
+const finalImeCommands = JSON.parse(globalThis.AuroraAndroid.commitText(' done'));
+assert.equal(finalImeCommands.filter(command => command.op === 'text' && command.text.includes('A donera 🌌')).length, 1,
+  'committed form text is present once in Aurora’s freshly repainted native display list');
+
 const mixedHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/mixed.css"></head><body>Secure page</body></html>';
 await globalThis.AuroraAndroid.load(mixedHtml, 320, 480, 'https://secure.example/page');
 assert.equal(nativeRequests.length, 0, 'HTTPS pages must not request cleartext HTTP subresources');

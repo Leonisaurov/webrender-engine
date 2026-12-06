@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private AuroraNativePageLoader pageLoader;
     private String surfaceFixtureResult;
     private String restoredAddress;
+    private volatile boolean showKeyboardAfterTap;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -132,7 +133,40 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onTap(float xCssPx, float yCssPx) {
-                if (pageLoader != null) pageLoader.tapAt(xCssPx, yCssPx, inputCallback());
+                if (pageLoader != null) {
+                    showKeyboardAfterTap = true;
+                    pageLoader.tapAt(xCssPx, yCssPx, inputCallback());
+                }
+            }
+
+            @Override
+            public void onCommitText(String text) {
+                if (pageLoader != null) pageLoader.commitText(text, inputCallback());
+            }
+
+            @Override
+            public void onSetComposingText(String text) {
+                if (pageLoader != null) pageLoader.setComposingText(text, inputCallback());
+            }
+
+            @Override
+            public void onFinishComposingText() {
+                if (pageLoader != null) pageLoader.finishComposingText(inputCallback());
+            }
+
+            @Override
+            public void onDeleteSurroundingText(int beforeLength, int afterLength) {
+                if (pageLoader != null) pageLoader.deleteSurroundingText(beforeLength, afterLength, inputCallback());
+            }
+
+            @Override
+            public void onSetTextSelection(int start, int end) {
+                if (pageLoader != null) pageLoader.setTextSelection(start, end, inputCallback());
+            }
+
+            @Override
+            public void onKey(String key, String code) {
+                if (pageLoader != null) pageLoader.dispatchKey(key, code, inputCallback());
             }
         });
         surfaceView.post(() -> {
@@ -237,6 +271,15 @@ public final class MainActivity extends Activity {
             statusView.setText("Aurora navigation is not ready yet.");
             return;
         }
+        showKeyboardAfterTap = false;
+        hideKeyboard();
+        try {
+            surfaceView.setTextInputState("{\"editable\":false}");
+        } catch (org.json.JSONException impossible) {
+            throw new AssertionError(impossible);
+        }
+        InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) manager.restartInput(surfaceView);
         addressField.setText(normalized);
         statusView.setText("Loading " + normalized + " with Aurora…");
         pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),
@@ -268,6 +311,11 @@ public final class MainActivity extends Activity {
                     public void onNavigationRequested(String nextAddress) {
                         runOnUiThread(() -> loadPageFromLink(nextAddress));
                     }
+
+                    @Override
+                    public void onTextInputState(String json) {
+                        updateTextInputState(json);
+                    }
                 };
     }
 
@@ -295,7 +343,39 @@ public final class MainActivity extends Activity {
             public void onNavigationRequested(String address) {
                 runOnUiThread(() -> loadPageFromLink(address));
             }
+
+            @Override
+            public void onTextInputState(String json) {
+                updateTextInputState(json);
+            }
         };
+    }
+
+    private void updateTextInputState(String json) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || surfaceView == null) return;
+            boolean wasEditable = surfaceView.isTextInputActive();
+            boolean requestedByTap = showKeyboardAfterTap;
+            showKeyboardAfterTap = false;
+            try {
+                surfaceView.setTextInputState(json);
+            } catch (org.json.JSONException error) {
+                statusView.setText("Aurora text input state failed: " + error.getMessage());
+                return;
+            }
+            boolean editable = surfaceView.isTextInputActive();
+            InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (editable && (!wasEditable || requestedByTap)) {
+                surfaceView.requestFocus();
+                if (manager != null) {
+                    manager.restartInput(surfaceView);
+                    manager.showSoftInput(surfaceView, InputMethodManager.SHOW_IMPLICIT);
+                }
+            } else if (!editable && wasEditable) {
+                if (manager != null) manager.hideSoftInputFromWindow(surfaceView.getWindowToken(), 0);
+                surfaceView.clearFocus();
+            }
+        });
     }
 
     private AuroraNativePageLoader.Callback viewportCallback() {

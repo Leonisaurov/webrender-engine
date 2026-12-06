@@ -7,7 +7,7 @@ This checkpoint tracks the mission in [`android-browser-mission.md`](android-bro
 - Feature branch: `feat/android-browser`
 - Worktree: `/workspace/webrender-android`
 - Feature work started from `origin/main` at `94438a63e8b532da01bc47da458a8a77c217ae53`.
-- Integrated `origin/main` at `7b60ea8a587471f716f9ba68f5bed0cf53dda7cb` in merge commit `913405c`.
+- Integrated `origin/main` at `c291a2a6b9288510939159fa541618e5fc0f67c7` in merge commit `ff062ec`.
 - Draft PR #1 is open at `https://github.com/Leonisaurov/webrender-engine/pull/1`; it must remain unmerged.
 - Draft PR #3 adds the `main` push sync workflow at `https://github.com/Leonisaurov/webrender-engine/pull/3`; GitHub only activates it after that small PR lands in `main`.
 - The original `/workspace/webrender-engine` checkout is not the working tree for this project.
@@ -38,8 +38,9 @@ This branch can load static HTML and CSS through Aurora, paint its current displ
 - Raster images and web fonts are not decoded/rendered; Android text measurement is heuristic.
 - Canvas gradients, path clipping, opacity layers, and recorder-owned offscreen canvases are connected. Filters, blend modes, shadows, line dashes, bitmap images, pixel readback/writeback, and other Canvas features remain incomplete.
 - CORS, SOP, CSP, origin storage, cookies/sessions, form POST, downloads, cancellation, and comprehensive permissions are absent.
-- There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, selection, or complete keyboard/IME support.
-- Viewport reflow is connected to Android size changes and media-query reflow has passed the emulator instrumentation. Keyboard-specific resize behavior, Android Choreographer scheduling, animation, and performance benchmarks remain unverified.
+- Android's soft keyboard is connected to focused text controls with composition, Unicode commits, selection, deletion, editor actions, and keyboard navigation. Broader browser editing features such as caret hit-testing, clipboard, and selection handles remain incomplete.
+- There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, or complete browser controls.
+- Viewport reflow is connected to Android size changes and media-query reflow has passed emulator instrumentation. Keyboard-specific resize behavior, Android Choreographer scheduling, animation, and performance benchmarks remain unverified.
 - The app is experimental and must not be recommended for untrusted general browsing.
 
 ## Follow-up: reported memory overflow during touch
@@ -149,6 +150,13 @@ and memory results for 30 days.
 - [GitHub Actions run 47702750002](https://github.com/Leonisaurov/webrender-engine/actions/runs/47702750002) passed on `ccc4e3f`. The emulator reported `QUICKJS_INSTRUMENTATION_OK`, local HTTP navigation, and `AURORA_TOUCH_STRESS_OK frames=1 pss-kb=87676` (85.6 MiB, below the 96 MiB test ceiling). The [30-day artifact](https://github.com/Leonisaurov/webrender-engine/actions/runs/47702750002/artifacts/16010436482) contains both APKs, screenshots, logs, and memory results. Browser APK SHA-256: `23eedf7e8f4ffd3459b842539217c529e364c7b7c851beee7abc76f4301df46c`; it is copied to `/workspace/Aurora-Browser-main-sync.apk`. The Cloud machine lacks `javac`, so native compilation runs on the JDK 21 Actions runner.
 - Draft PR #3 must merge before GitHub will run the new sync workflow on future `main` pushes. Once active, clean merges push to `feat/android-browser` and dispatch the Android emulator workflow. Conflicts stop with affected filenames; the branch must permit Actions write access.
 - Raster `Image` sources, `getImageData`/`putImageData`, SVG luminance-mask pixel paths, filters, blending, shadows, line dashes, guest JavaScript, web fonts, browser-origin policy, and full browser controls remain uncovered.
+
+## Android soft-keyboard integration
+
+- Added an `AuroraAndroid` text-input bridge that reports the focused editable control and routes committed text, IME composition, selection, deletion, and keyboard keys through the engine's existing `InputController`. The native Canvas view now advertises `onCheckIsTextEditor`, creates an Android `InputConnection`, and selects suitable keyboard modes for text, email, URL, phone, number, search, password, and multiline controls.
+- Added JavaScript bridge coverage for composition replacement, Unicode, selection, deletion, and updated display-list text. The API 35 emulator test taps the rendered field, obtains an `InputConnection`, composes and commits Unicode, and waits for the resulting text state to return from QuickJS.
+- Local validation so far: `npm run typecheck`, `npm run test:android-engine-input`, `npm run build:android-engine -- /tmp/aurora-engine-ime-check.js`, and `git diff --check` pass. Android Java compilation and emulator validation require the JDK-enabled Actions runner because this cloud machine does not have `javac`; the new run is pending.
+- This completes native text entry for the current static Android slice. It does not enable guest page JavaScript, image decoding, web fonts, POST/form submission, or browser security policies; those still need separate integrations and tests.
 
 ## Cloud environment
 

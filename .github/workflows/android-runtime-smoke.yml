@@ -16,6 +16,8 @@ on:
       - "tests/css-svg-clip-mixed-3d.mjs"
       - "tests/css-svg-transform-box.mjs"
       - "tests/multicol-breaks.mjs"
+      - "tests/css-white-space-collapse.mjs"
+      - "tests/css-writing-mode-blocks.mjs"
       - "tests/network-backend.mjs"
       - "tests/cdp.mjs"
       - "tests/text-backend.mjs"
@@ -39,6 +41,8 @@ on:
       - "tests/css-svg-clip-mixed-3d.mjs"
       - "tests/css-svg-transform-box.mjs"
       - "tests/multicol-breaks.mjs"
+      - "tests/css-white-space-collapse.mjs"
+      - "tests/css-writing-mode-blocks.mjs"
       - "tests/network-backend.mjs"
       - "tests/cdp.mjs"
       - "tests/text-backend.mjs"
@@ -116,6 +120,8 @@ jobs:
           npm run test:css-svg-transform-box 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:css-svg-clip-mixed-3d 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:multicol-breaks 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:css-white-space-collapse 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:css-writing-mode-blocks 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:scheduler-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:network-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
@@ -190,6 +196,7 @@ jobs:
           grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.css" <<< "$entries"
+          grep -Fxq "assets/fixtures/input.html" <<< "$entries"
 
       - name: Enable KVM access
         shell: bash

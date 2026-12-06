@@ -24,6 +24,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         void onDisplayList(DisplayList displayList);
         void onError(String message);
         default void onNavigationRequested(String address) {}
+        default void onTextInputState(String json) {}
     }
 
     private static final long EVALUATION_BUDGET_MS = 40_000;
@@ -124,7 +125,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
                 DisplayList displayList = DisplayList.parse(json);
                 pageLoaded = true;
-                if (generation == pageGeneration.get()) callback.onDisplayList(displayList);
+                if (generation == pageGeneration.get()) {
+                    callback.onDisplayList(displayList);
+                    callback.onTextInputState(runtime.evaluate(
+                            "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
+                }
             } catch (Exception | LinkageError error) {
                 pageLoaded = false;
                 if (generation == pageGeneration.get()) {
@@ -173,6 +178,35 @@ final class AuroraNativePageLoader implements AutoCloseable {
     void tapAt(float x, float y, Callback callback) {
         evaluateInput("AuroraAndroid.tapAt(" + finiteJsCoordinate(x) + ","
                 + finiteJsCoordinate(y) + ")", "android-tap.js", true, callback);
+    }
+
+    void commitText(String text, Callback callback) {
+        evaluateInput("AuroraAndroid.commitText(" + JSONObject.quote(boundedInputText(text)) + ")",
+                "android-ime-commit.js", false, callback);
+    }
+
+    void setComposingText(String text, Callback callback) {
+        evaluateInput("AuroraAndroid.setComposingText(" + JSONObject.quote(boundedInputText(text)) + ")",
+                "android-ime-compose.js", false, callback);
+    }
+
+    void finishComposingText(Callback callback) {
+        evaluateInput("AuroraAndroid.finishComposingText()", "android-ime-finish-compose.js", false, callback);
+    }
+
+    void deleteSurroundingText(int beforeLength, int afterLength, Callback callback) {
+        evaluateInput("AuroraAndroid.deleteSurroundingText(" + boundedInputLength(beforeLength) + ","
+                + boundedInputLength(afterLength) + ")", "android-ime-delete.js", false, callback);
+    }
+
+    void setTextSelection(int start, int end, Callback callback) {
+        evaluateInput("AuroraAndroid.setTextSelection(" + boundedInputLength(start) + ","
+                + boundedInputLength(end) + ")", "android-ime-selection.js", false, callback);
+    }
+
+    void dispatchKey(String key, String code, Callback callback) {
+        evaluateInput("AuroraAndroid.dispatchKey(" + JSONObject.quote(boundedKey(key)) + ","
+                + JSONObject.quote(boundedKey(code)) + ")", "android-ime-key.js", false, callback);
     }
 
     void setViewport(float widthCssPx, float heightCssPx, Callback callback) {
@@ -305,6 +339,20 @@ final class AuroraNativePageLoader implements AutoCloseable {
         return delta;
     }
 
+    private static String boundedInputText(String text) {
+        if (text == null) return "";
+        return text.length() <= 4096 ? text : text.substring(0, 4096);
+    }
+
+    private static int boundedInputLength(int length) {
+        return Math.max(0, Math.min(65_536, length));
+    }
+
+    private static String boundedKey(String key) {
+        if (key == null) return "";
+        return key.length() <= 64 ? key : key.substring(0, 64);
+    }
+
     private String withMemoryDiagnostic(Throwable error) {
         String message = error.getMessage() == null
                 ? error.getClass().getSimpleName() : error.getMessage();
@@ -347,12 +395,16 @@ final class AuroraNativePageLoader implements AutoCloseable {
                         throw new IllegalStateException("Aurora tap returned no display-list array");
                     }
                     callback.onDisplayList(DisplayList.parse(commands));
+                    callback.onTextInputState(runtime.evaluate(
+                            "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
                     return;
                 }
                 if (result == null || !result.trim().startsWith("[")) {
                     throw new IllegalStateException("Aurora input returned no JSON display-list array");
                 }
                 callback.onDisplayList(DisplayList.parse(result));
+                callback.onTextInputState(runtime.evaluate(
+                        "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
             } catch (Exception | LinkageError error) {
                 callback.onError(error.getMessage() == null
                         ? error.getClass().getSimpleName() : error.getMessage());

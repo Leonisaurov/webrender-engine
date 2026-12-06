@@ -11,10 +11,19 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
+import android.text.Editable;
+import android.text.SpannableStringBuilder;
+import android.view.KeyEvent;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.View;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
+import android.view.inputmethod.InputConnection;
+import android.text.InputType;
 
 import org.json.JSONException;
 
@@ -27,6 +36,12 @@ public final class AuroraSurfaceView extends View {
     public interface InputListener {
         void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx);
         void onTap(float xCssPx, float yCssPx);
+        void onCommitText(String text);
+        void onSetComposingText(String text);
+        void onFinishComposingText();
+        void onDeleteSurroundingText(int beforeLength, int afterLength);
+        void onSetTextSelection(int start, int end);
+        void onKey(String key, String code);
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -34,12 +49,19 @@ public final class AuroraSurfaceView extends View {
     private final int touchSlop;
     private volatile DisplayList displayList = emptyDisplayList();
     private ViewportListener viewportListener;
-    private InputListener inputListener;
+    private volatile InputListener inputListener;
     private float downX;
     private float downY;
     private float lastX;
     private float lastY;
     private boolean touchMoved;
+    private volatile boolean textInputEditable;
+    private volatile boolean textInputMultiline;
+    private volatile String textInputType = "text";
+    private volatile String textInputValue = "";
+    private volatile int selectionStart;
+    private volatile int selectionEnd;
+    private volatile AuroraInputConnection inputConnection;
 
     public AuroraSurfaceView(Context context) {
         this(context, null);
@@ -52,6 +74,7 @@ public final class AuroraSurfaceView extends View {
         setWillNotDraw(false);
         setLayerType(View.LAYER_TYPE_HARDWARE, null);
         setFocusable(true);
+        setFocusableInTouchMode(true);
         setClickable(true);
         setContentDescription("Native Android Canvas surface");
     }
@@ -91,6 +114,195 @@ public final class AuroraSurfaceView extends View {
     public void setInputListener(InputListener listener) {
         inputListener = listener;
         setClickable(listener != null);
+    }
+
+    public void setTextInputState(String json) throws JSONException {
+        org.json.JSONObject state = new org.json.JSONObject(json);
+        textInputEditable = state.optBoolean("editable", false);
+        textInputMultiline = state.optBoolean("multiline", false);
+        textInputType = state.optString("inputType", "text");
+        textInputValue = state.optString("value", "");
+        selectionStart = Math.max(0, Math.min(textInputValue.length(), state.optInt("selectionStart", textInputValue.length())));
+        selectionEnd = Math.max(selectionStart, Math.min(textInputValue.length(), state.optInt("selectionEnd", selectionStart)));
+        if (inputConnection != null) inputConnection.updateSnapshot(textInputValue, selectionStart, selectionEnd);
+        if (!textInputEditable) inputConnection = null;
+    }
+
+    public boolean isTextInputActive() {
+        return textInputEditable;
+    }
+
+    @Override
+    public boolean onCheckIsTextEditor() {
+        return textInputEditable;
+    }
+
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+        if (!textInputEditable) return null;
+        outAttrs.inputType = androidInputType();
+        outAttrs.imeOptions = textInputMultiline
+                ? EditorInfo.IME_ACTION_NONE
+                : EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        inputConnection = new AuroraInputConnection(this);
+        return inputConnection;
+    }
+
+    private int androidInputType() {
+        if ("number".equals(textInputType)) {
+            return InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
+        }
+        if ("tel".equals(textInputType)) return InputType.TYPE_CLASS_PHONE;
+        int type = InputType.TYPE_CLASS_TEXT;
+        if (textInputMultiline) return type | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        if ("email".equals(textInputType)) return type | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+        if ("url".equals(textInputType)) return type | InputType.TYPE_TEXT_VARIATION_URI;
+        if ("password".equals(textInputType)) return type | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        if ("search".equals(textInputType)) return type | InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT;
+        return type;
+    }
+
+    private static final class AuroraInputConnection extends BaseInputConnection {
+        private final AuroraSurfaceView surface;
+        private final SpannableStringBuilder editable;
+        private int start;
+        private int end;
+        private int composingStart = -1;
+        private int composingEnd = -1;
+
+        AuroraInputConnection(AuroraSurfaceView surface) {
+            super(surface, true);
+            this.surface = surface;
+            editable = new SpannableStringBuilder(surface.textInputValue);
+            start = surface.selectionStart;
+            end = surface.selectionEnd;
+        }
+
+        synchronized void updateSnapshot(String value, int selectionStart, int selectionEnd) {
+            editable.replace(0, editable.length(), value);
+            start = Math.max(0, Math.min(editable.length(), selectionStart));
+            end = Math.max(start, Math.min(editable.length(), selectionEnd));
+            if (composingStart >= 0 && (composingEnd > editable.length()
+                    || composingStart > composingEnd)) {
+                composingStart = composingEnd = -1;
+            }
+        }
+
+        private void replaceRange(int from, int to, CharSequence text) {
+            int boundedFrom = Math.max(0, Math.min(editable.length(), from));
+            int boundedTo = Math.max(boundedFrom, Math.min(editable.length(), to));
+            editable.replace(boundedFrom, boundedTo, text == null ? "" : text);
+            start = end = boundedFrom + (text == null ? 0 : text.length());
+        }
+
+        @Override
+        public synchronized Editable getEditable() {
+            return editable;
+        }
+
+        @Override
+        public synchronized boolean commitText(CharSequence text, int newCursorPosition) {
+            int from = composingStart >= 0 ? composingStart : start;
+            int to = composingEnd >= 0 ? composingEnd : end;
+            replaceRange(from, to, text);
+            composingStart = composingEnd = -1;
+            InputListener listener = surface.inputListener;
+            if (listener != null) listener.onCommitText(text == null ? "" : text.toString());
+            return true;
+        }
+
+        @Override
+        public synchronized boolean setComposingText(CharSequence text, int newCursorPosition) {
+            int from = composingStart >= 0 ? composingStart : start;
+            int to = composingEnd >= 0 ? composingEnd : end;
+            composingStart = from;
+            replaceRange(from, to, text);
+            composingEnd = end;
+            InputListener listener = surface.inputListener;
+            if (listener != null) listener.onSetComposingText(text == null ? "" : text.toString());
+            return true;
+        }
+
+        @Override
+        public synchronized boolean finishComposingText() {
+            composingStart = composingEnd = -1;
+            InputListener listener = surface.inputListener;
+            if (listener != null) listener.onFinishComposingText();
+            return true;
+        }
+
+        @Override
+        public synchronized boolean deleteSurroundingText(int beforeLength, int afterLength) {
+            int from = Math.max(0, start - Math.max(0, beforeLength));
+            int to = Math.min(editable.length(), end + Math.max(0, afterLength));
+            replaceRange(from, to, "");
+            composingStart = composingEnd = -1;
+            InputListener listener = surface.inputListener;
+            if (listener != null) listener.onDeleteSurroundingText(beforeLength, afterLength);
+            return true;
+        }
+
+        @Override
+        public synchronized boolean setSelection(int start, int end) {
+            this.start = Math.max(0, Math.min(editable.length(), start));
+            this.end = Math.max(this.start, Math.min(editable.length(), end));
+            InputListener listener = surface.inputListener;
+            if (listener != null) listener.onSetTextSelection(this.start, this.end);
+            return true;
+        }
+
+        @Override
+        public synchronized CharSequence getTextBeforeCursor(int length, int flags) {
+            int cursor = Math.max(0, start);
+            return editable.subSequence(Math.max(0, cursor - Math.max(0, length)), cursor);
+        }
+
+        @Override
+        public synchronized CharSequence getTextAfterCursor(int length, int flags) {
+            return editable.subSequence(end, Math.min(editable.length(), end + Math.max(0, length)));
+        }
+
+        @Override
+        public synchronized CharSequence getSelectedText(int flags) {
+            return start == end ? "" : editable.subSequence(start, end);
+        }
+
+        @Override
+        public synchronized ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+            ExtractedText result = new ExtractedText();
+            result.text = editable;
+            result.startOffset = 0;
+            result.selectionStart = start;
+            result.selectionEnd = end;
+            return result;
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+            String key;
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_DEL: key = "Backspace"; break;
+                case KeyEvent.KEYCODE_FORWARD_DEL: key = "Delete"; break;
+                case KeyEvent.KEYCODE_DPAD_LEFT: key = "ArrowLeft"; break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: key = "ArrowRight"; break;
+                case KeyEvent.KEYCODE_MOVE_HOME: key = "Home"; break;
+                case KeyEvent.KEYCODE_MOVE_END: key = "End"; break;
+                case KeyEvent.KEYCODE_ENTER: key = "Enter"; break;
+                default: return false;
+            }
+            InputListener listener = surface.inputListener;
+            if (listener != null) listener.onKey(key, KeyEvent.keyCodeToString(event.getKeyCode()));
+            return true;
+        }
+
+        @Override
+        public boolean performEditorAction(int actionCode) {
+            InputListener listener = surface.inputListener;
+            if (listener == null) return false;
+            listener.onKey("Enter", "Enter");
+            return true;
+        }
     }
 
     @Override

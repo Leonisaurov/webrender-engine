@@ -26,6 +26,130 @@ export class InputController {
     this._detach = [];
   }
 
+  private focusedTextControl(): Element | null {
+    const focused = this.engine.focusedElement as Element | null;
+    if (!focused || (focused.tagName !== 'input' && focused.tagName !== 'textarea')
+        || focused.disabled || focused.readOnly) return null;
+    if (focused.tagName === 'input' && !['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(focused.type)) {
+      return null;
+    }
+    return focused;
+  }
+
+  private selectionFor(input: Element): { start: number; end: number } {
+    const value = input.value ?? '';
+    const state = input as any;
+    const caret = Math.max(0, Math.min(value.length, Number.isFinite(state._caret) ? state._caret : value.length));
+    const start = Math.max(0, Math.min(value.length, Number.isFinite(state._selectionStart) ? state._selectionStart : caret));
+    const end = Math.max(start, Math.min(value.length, Number.isFinite(state._selectionEnd) ? state._selectionEnd : caret));
+    return { start, end };
+  }
+
+  private dispatchBeforeInput(input: Element, data: string | null, inputType: string): boolean {
+    return dispatchEvent(input, new EngineEvent('beforeinput', {
+      data, inputType, bubbles: true, cancelable: true,
+    }));
+  }
+
+  private dispatchInput(input: Element, data: string | null, inputType: string): void {
+    dispatchEvent(input, new EngineEvent('input', {
+      data, inputType, bubbles: true, cancelable: false,
+    }));
+  }
+
+  /** Applies committed text received from the host IME to the focused control. */
+  commitText(text: string): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const value = input.value ?? '';
+    const selection = this.selectionFor(input);
+    const state = input as any;
+    const hasComposition = Number.isFinite(state._compositionStart) && Number.isFinite(state._compositionEnd);
+    const start = hasComposition ? state._compositionStart : selection.start;
+    const end = hasComposition ? state._compositionEnd : selection.end;
+    const inserted = String(text);
+    if (!this.dispatchBeforeInput(input, inserted, 'insertText')) return false;
+    const maxLength = input.maxLength;
+    const available = maxLength >= 0 ? Math.max(0, maxLength - (value.length - (end - start))) : inserted.length;
+    const accepted = inserted.slice(0, available);
+    input.value = value.slice(0, start) + accepted + value.slice(end);
+    const caret = start + accepted.length;
+    (input as any)._caret = caret;
+    (input as any)._selectionStart = caret;
+    (input as any)._selectionEnd = caret;
+    delete (input as any)._compositionStart;
+    delete (input as any)._compositionEnd;
+    this.dispatchInput(input, accepted, 'insertText');
+    this.engine.requestPaint();
+    return true;
+  }
+
+  /** Replaces the current IME composing span without duplicating intermediate text. */
+  setComposingText(text: string): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const value = input.value ?? '';
+    const state = input as any;
+    const hasComposition = Number.isFinite(state._compositionStart) && Number.isFinite(state._compositionEnd);
+    const selection = this.selectionFor(input);
+    const start = hasComposition ? state._compositionStart : selection.start;
+    const end = hasComposition ? state._compositionEnd : selection.end;
+    const inserted = String(text);
+    if (!this.dispatchBeforeInput(input, inserted, 'insertCompositionText')) return false;
+    const maxLength = input.maxLength;
+    const available = maxLength >= 0 ? Math.max(0, maxLength - (value.length - (end - start))) : inserted.length;
+    const accepted = inserted.slice(0, available);
+    input.value = value.slice(0, start) + accepted + value.slice(end);
+    const caret = start + accepted.length;
+    state._compositionStart = start;
+    state._compositionEnd = caret;
+    state._caret = caret;
+    state._selectionStart = caret;
+    state._selectionEnd = caret;
+    this.dispatchInput(input, accepted, 'insertCompositionText');
+    this.engine.requestPaint();
+    return true;
+  }
+
+  finishComposingText(): void {
+    const input = this.focusedTextControl();
+    if (!input) return;
+    delete (input as any)._compositionStart;
+    delete (input as any)._compositionEnd;
+  }
+
+  deleteSurroundingText(beforeLength: number, afterLength: number): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const value = input.value ?? '';
+    const { start, end } = this.selectionFor(input);
+    const from = Math.max(0, start - Math.max(0, Math.floor(beforeLength)));
+    const to = Math.min(value.length, end + Math.max(0, Math.floor(afterLength)));
+    if (from === to) return true;
+    if (!this.dispatchBeforeInput(input, null, beforeLength > 0 ? 'deleteContentBackward' : 'deleteContentForward')) return false;
+    input.value = value.slice(0, from) + value.slice(to);
+    (input as any)._caret = from;
+    (input as any)._selectionStart = from;
+    (input as any)._selectionEnd = from;
+    delete (input as any)._compositionStart;
+    delete (input as any)._compositionEnd;
+    this.dispatchInput(input, null, beforeLength > 0 ? 'deleteContentBackward' : 'deleteContentForward');
+    this.engine.requestPaint();
+    return true;
+  }
+
+  setSelection(start: number, end: number): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const length = (input.value ?? '').length;
+    const selectionStart = Math.max(0, Math.min(length, Math.floor(start)));
+    const selectionEnd = Math.max(selectionStart, Math.min(length, Math.floor(end)));
+    (input as any)._selectionStart = selectionStart;
+    (input as any)._selectionEnd = selectionEnd;
+    (input as any)._caret = selectionEnd;
+    return true;
+  }
+
   private on(target: any, type: string, fn: (e: any) => void, opts?: any) {
     target.addEventListener(type, fn, opts);
     this._detach.push(() => target.removeEventListener(type, fn, opts));
@@ -217,34 +341,45 @@ export class InputController {
     void keyNotPrevented;
     const isMultiline = input.tagName === 'textarea';
     let value = input.value ?? '';
-    let caret = (input as any)._caret ?? value.length;
+    const selection = this.selectionFor(input);
+    let start = selection.start;
+    let end = selection.end;
+    let caret = end;
     let changed = false;
-
-    const moveCaret = (delta: number) => {
-      caret = Math.max(0, Math.min(value.length, caret + delta));
-    };
+    let inputType = 'insertText';
 
     if (e.key === 'Backspace') {
-      if (caret > 0) {
+      inputType = 'deleteContentBackward';
+      if (start !== end) {
+        value = value.slice(0, start) + value.slice(end);
+        caret = start;
+        changed = true;
+      } else if (caret > 0) {
         value = value.slice(0, caret - 1) + value.slice(caret);
         caret--;
         changed = true;
       }
     } else if (e.key === 'Delete') {
-      if (caret < value.length) {
+      inputType = 'deleteContentForward';
+      if (start !== end) {
+        value = value.slice(0, start) + value.slice(end);
+        caret = start;
+        changed = true;
+      } else if (caret < value.length) {
         value = value.slice(0, caret) + value.slice(caret + 1);
         changed = true;
       }
     } else if (e.key === 'ArrowLeft') {
-      moveCaret(-1);
+      caret = start === end ? Math.max(0, caret - 1) : start;
     } else if (e.key === 'ArrowRight') {
-      moveCaret(1);
+      caret = start === end ? Math.min(value.length, caret + 1) : end;
     } else if (e.key === 'Home') {
       caret = 0;
     } else if (e.key === 'End') {
       caret = value.length;
     } else if (e.key === 'Enter') {
       if (isMultiline) {
+        inputType = 'insertLineBreak';
         value = value.slice(0, caret) + '\n' + value.slice(caret);
         caret++;
         changed = true;
@@ -261,16 +396,27 @@ export class InputController {
         }
       }
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      value = value.slice(0, caret) + e.key + value.slice(caret);
-      caret++;
+      const maxLength = input.maxLength;
+      if (maxLength >= 0 && value.length - (end - start) >= maxLength) {
+        (input as any)._caret = caret;
+        (input as any)._selectionStart = caret;
+        (input as any)._selectionEnd = caret;
+        this.engine.requestPaint();
+        return;
+      }
+      const accepted = maxLength >= 0 ? e.key.slice(0, Math.max(0, maxLength - (value.length - (end - start)))) : e.key;
+      if (start !== end) value = value.slice(0, start) + accepted + value.slice(end);
+      else value = value.slice(0, caret) + accepted + value.slice(caret);
+      caret = start + accepted.length;
       changed = true;
     }
 
     (input as any)._caret = caret;
+    (input as any)._selectionStart = caret;
+    (input as any)._selectionEnd = caret;
     if (changed) {
       input.value = value;
-      const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
-      dispatchEvent(input, inputEv);
+      this.dispatchInput(input, e.key.length === 1 ? e.key : null, inputType);
     }
     this.engine.requestPaint();
   }

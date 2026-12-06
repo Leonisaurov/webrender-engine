@@ -11,6 +11,9 @@ import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.text.InputType;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -208,6 +211,62 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb);
             result.putString("touch", "AURORA_TOUCH_STRESS_OK frames=" + scrollFrames + " pss-kb=" + pssKb);
 
+            phase("ime-input-navigation-start");
+            String inputUrl = "http://127.0.0.1:4174/input.html";
+            runOnMainSync(() -> {
+                address.setText(inputUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + inputUrl, 120);
+            assertEquals("Aurora rendered " + inputUrl, activityStatus);
+            phase("ime-input-page-loaded");
+            float inputDensity = surface.getResources().getDisplayMetrics().density;
+            long inputTapTime = SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, inputTapTime, inputTapTime, MotionEvent.ACTION_DOWN,
+                        32 * inputDensity, 28 * inputDensity);
+                dispatchTouch(surface, inputTapTime, inputTapTime + 1, MotionEvent.ACTION_UP,
+                        32 * inputDensity, 28 * inputDensity);
+            });
+            boolean editorReady = false;
+            for (int attempt = 0; attempt < 80; attempt++) {
+                final boolean[] current = new boolean[1];
+                runOnMainSync(() -> current[0] = surface.onCheckIsTextEditor());
+                if (current[0]) {
+                    editorReady = true;
+                    break;
+                }
+                SystemClock.sleep(100);
+            }
+            if (!editorReady) throw new AssertionError("Aurora text input did not activate Android's text editor");
+            final InputConnection[] inputConnection = new InputConnection[1];
+            final EditorInfo[] inputEditorInfo = new EditorInfo[1];
+            runOnMainSync(() -> {
+                inputEditorInfo[0] = new EditorInfo();
+                inputConnection[0] = surface.onCreateInputConnection(inputEditorInfo[0]);
+            });
+            if (inputConnection[0] == null) throw new AssertionError("Aurora did not provide an Android InputConnection");
+            if ((inputEditorInfo[0].inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
+                throw new AssertionError("Aurora text field exposed the wrong Android IME input type");
+            }
+            inputConnection[0].setComposingText("Au", 1);
+            inputConnection[0].setComposingText("Aur", 1);
+            inputConnection[0].commitText("Aurora 🌌", 1);
+            boolean typedTextReachedAurora = false;
+            for (int attempt = 0; attempt < 80; attempt++) {
+                if ("Aurora 🌌".equals(surfaceInputValue(surface))) {
+                    typedTextReachedAurora = true;
+                    break;
+                }
+                SystemClock.sleep(100);
+            }
+            if (!typedTextReachedAurora) {
+                throw new AssertionError("Android IME text did not reach Aurora's focused control: "
+                        + surfaceInputValue(surface));
+            }
+            result.putString("ime", "AURORA_ANDROID_IME_OK composition and Unicode text reached the page control");
+            phase("ime-input-complete");
+
             result.putString("result", "QUICKJS_INSTRUMENTATION_OK");
             result.putString("runtime", "QuickJS-NG JNI loaded Aurora and rendered the bundled HTML and HTTP fixtures");
             phase("complete");
@@ -311,6 +370,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
         } finally {
             event.recycle();
         }
+    }
+
+    private static String surfaceInputValue(View surface) throws Exception {
+        java.lang.reflect.Field valueField = surface.getClass().getDeclaredField("textInputValue");
+        valueField.setAccessible(true);
+        return (String) valueField.get(surface);
     }
 
     private static long scrollFrameCount(Activity activity) throws Exception {

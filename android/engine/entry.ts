@@ -112,6 +112,29 @@ function repaintActivePage(operation: string): string {
   }
 }
 
+function getTextInputState(): string {
+  const focused = activeEngine?.focusedElement;
+  const supportedTypes = ['text', 'search', 'email', 'url', 'tel', 'number', 'password'];
+  const editable = Boolean(focused && (focused.tagName === 'textarea'
+    || focused.tagName === 'input' && supportedTypes.includes(focused.type))
+    && !focused.disabled && !focused.readOnly);
+  const value = editable ? String(focused.value ?? '').slice(0, 65_536) : '';
+  const caret = editable ? Math.max(0, Math.min(value.length,
+    Number.isFinite(focused._caret) ? focused._caret : value.length)) : 0;
+  const selectionStart = editable ? Math.max(0, Math.min(value.length,
+    Number.isFinite(focused._selectionStart) ? focused._selectionStart : caret)) : 0;
+  const selectionEnd = editable ? Math.max(selectionStart, Math.min(value.length,
+    Number.isFinite(focused._selectionEnd) ? focused._selectionEnd : caret)) : 0;
+  return JSON.stringify({
+    editable,
+    multiline: editable && focused.tagName === 'textarea',
+    inputType: editable && focused.tagName === 'input' ? focused.type : 'text',
+    value,
+    selectionStart,
+    selectionEnd,
+  });
+}
+
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
     clearActivePage();
@@ -193,6 +216,52 @@ host.AuroraAndroid = Object.freeze({
     pendingNavigation = null;
     if (navigation) return `${JSON.stringify(navigation)}\n`;
     return `null\n${repaintActivePage('tap')}`;
+  },
+  textInputState(): string {
+    return getTextInputState();
+  },
+  commitText(text: string): string {
+    if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    activeRecorder.resetCommands();
+    const boundedText = String(text).slice(0, 4096);
+    activeEngine.input.commitText(boundedText);
+    return repaintActivePage('text input');
+  },
+  setComposingText(text: string): string {
+    if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    activeRecorder.resetCommands();
+    activeEngine.input.setComposingText(String(text).slice(0, 4096));
+    return repaintActivePage('composing text');
+  },
+  finishComposingText(): string {
+    if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    activeRecorder.resetCommands();
+    activeEngine.input.finishComposingText();
+    return repaintActivePage('finish composing text');
+  },
+  deleteSurroundingText(beforeLength: number, afterLength: number): string {
+    if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    activeRecorder.resetCommands();
+    activeEngine.input.deleteSurroundingText(
+      Math.max(0, Math.min(65_536, Math.floor(Number(beforeLength) || 0))),
+      Math.max(0, Math.min(65_536, Math.floor(Number(afterLength) || 0))),
+    );
+    return repaintActivePage('delete text');
+  },
+  setTextSelection(start: number, end: number): string {
+    if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    activeRecorder.resetCommands();
+    activeEngine.input.setSelection(Number(start) || 0, Number(end) || 0);
+    return repaintActivePage('select text');
+  },
+  dispatchKey(key: string, code = ''): string {
+    if (!activeRecorder) throw new Error('No Aurora page is loaded');
+    activeRecorder.resetCommands();
+    const normalizedKey = String(key).slice(0, 64);
+    const normalizedCode = String(code).slice(0, 64);
+    activeRecorder.dispatchHostEvent('keydown', { key: normalizedKey, code: normalizedCode, bubbles: true, cancelable: true });
+    activeRecorder.dispatchHostEvent('keyup', { key: normalizedKey, code: normalizedCode, bubbles: true });
+    return repaintActivePage('keyboard');
   },
   close(): void {
     clearActivePage();

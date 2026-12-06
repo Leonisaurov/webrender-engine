@@ -40,6 +40,7 @@ for attempt in $(seq 1 40); do
   sleep 1
 done
 curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
+curl --fail --silent http://127.0.0.1:4174/input.html | grep -Fq 'Aurora IME test field'
 curl --fail --silent http://127.0.0.1:4174/touch-stress.html | grep -Fq STRESS_ROW_0899
 timeout 30s adb reverse tcp:4174 tcp:4174
 adb reverse --list > "$output_dir/adb-reverse.txt"
@@ -83,6 +84,7 @@ grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
+grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
   > "$output_dir/browser-memory-after-touch-stress.txt"
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
