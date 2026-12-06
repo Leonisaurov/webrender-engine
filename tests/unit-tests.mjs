@@ -1944,9 +1944,11 @@ const results = await page.evaluate(async () => {
       window.__m1 = 'pending';
       setTimeout(function () {
         document.getElementById('serverClock').textContent = 'TIMER_OK';
+        window.__timerDomOK = document.getElementById('serverClock').textContent === 'TIMER_OK';
         window.__m1 = 'timer';
         requestAnimationFrame(function (ts) {
           document.querySelector('[data-count]').textContent = 'RAF_' + Math.round(ts);
+          window.__rafDomOK = /^RAF_/.test(document.querySelector('[data-count]').textContent);
           window.__m1 = 'done';
         });
       }, 80);
@@ -1959,10 +1961,12 @@ const results = await page.evaluate(async () => {
     // El callback de setTimeout escribe un marcador en el mismo nodo del reloj;
     // el callback de rAF escribe un marcador independiente en el contador.
     const state = E.scriptRuntime.evalScript('window.__m1');
+    const timerDomOK = E.scriptRuntime.evalScript('window.__timerDomOK');
+    const rafDomOK = E.scriptRuntime.evalScript('window.__rafDomOK');
     const clock = E.document.getElementById('serverClock').textContent;
     const raf = E.document.querySelector('[data-count]')?.textContent;
-    return state === 'done' && clock === 'TIMER_OK' && /^RAF_/.test(raf ?? '') ? true
-      : { ok: false, info: `estado=${String(state)} timeout=${clock} raf=${raf}` };
+    return state === 'done' && timerDomOK === true && rafDomOK === true ? true
+      : { ok: false, info: `estado=${String(state)} timer=${timerDomOK} raf=${rafDomOK} timeout=${clock} texto=${raf}` };
   });
 
   // ------------------------------------------------------------------
@@ -2039,6 +2043,23 @@ const results = await page.evaluate(async () => {
       && status.getAttribute('data-task') === 'resumed';
     return passed ? true : { ok: false, info: `js=${!!E.scriptRuntime} text=${status?.textContent} task=${status?.getAttribute('data-task')}` };
   });
+  await test('polyglot: JavaScript y Lua comparten DOM con runtimes separados', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><html><head>
+      <script>document.getElementById('out').textContent = 'JS';</script>
+      <script type="text/lua">
+        local out = document:getElementById("out")
+        out.textContent = out.textContent .. "+Lua"
+        out:addEventListener("click", function() out.textContent = "Lua event" end)
+      </script>
+      <script>document.getElementById('out').setAttribute('data-js-sees', document.getElementById('out').textContent);</script>
+    </head><body><button id="out">initial</button></body></html>`, 'https://aurora.test/polyglot-page');
+    const out = E.document.getElementById('out');
+    const bothRuntimes = E.scriptRuntime !== null && E.luaRuntime !== null;
+    const sameDom = out?.textContent === 'JS+Lua' && out.getAttribute('data-js-sees') === 'JS+Lua';
+    E.events.synthesizeClick(out);
+    return bothRuntimes && sameDom && out.textContent === 'Lua event';
+  });
 
   return cases;
 });
@@ -2059,3 +2080,4 @@ for (const r of results) {
   if (!r.ok) console.log('  FALLO:', r.name, '—', r.info);
 }
 await browser.close();
+if (passed !== results.length) process.exitCode = 1;

@@ -48,8 +48,9 @@ body.appendChild(button);
 document._engine = engine;
 engine.document = document;
 
-const runtime = new LuaScriptRuntime(engine);
+const runtime = await LuaScriptRuntime.create(engine);
 const source = `
+  assert(_VERSION == "Lua 5.4")
   assert(type(document:getElementById("go")) == "userdata")
   local button = document:getElementById("go")
   assert(button == document:querySelector("#go"))
@@ -70,6 +71,12 @@ const source = `
 
   local proxy = setmetatable({}, { __index = { answer = 42 } })
   assert(proxy.answer == 42)
+  local orderMeta = { __lt = function(a, b) return a.value < b.value end }
+  local orderA = setmetatable({ value = 1 }, orderMeta)
+  local orderB = setmetatable({ value = 2 }, orderMeta)
+  assert(orderA < orderB and orderA <= orderB and not (orderB < orderA))
+  local domStringElement = document:createElement(setmetatable({}, { __tostring = function() return "aside" end }))
+  assert(domStringElement.tagName == "aside")
   assert(0 and "")
   local large = 9223372036854775807
   assert(large + 0 == 9223372036854775807)
@@ -80,6 +87,7 @@ const source = `
   local ok2, finished = coroutine.resume(co)
   assert(ok1 and y == "pause" and n == 3 and ok2 and finished == "done")
   assert(io == nil and os == nil and debug == nil and package == nil and load == nil)
+  print("format", 7.0, setmetatable({}, { __tostring = function() return "custom tostring" end }))
 
   local clicks = 0
   button:addEventListener("click", function(event)
@@ -99,8 +107,10 @@ const source = `
   end)
 `;
 
-assert.equal(runtime.execute(source, 'inline.lua'), true);
+assert.equal(await runtime.execute(source, 'inline.lua'), true, errors.map((entry) => String((entry.error as Error)?.message ?? entry.error)).join('\n'));
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.deepEqual(logs[0], { parts: ['format', '7.0', 'custom tostring'], level: 'log' });
+logs.length = 0;
 assert.equal(button.textContent, 'Listo');
 assert.equal(button.classList.value, 'active ready');
 assert.equal(button.style.getPropertyValue('color'), 'red');
@@ -127,14 +137,26 @@ runNextTimer(); // start task, then yield in task.wait
 assert.equal(button.textContent, 'task-start');
 runNextTimer(); // resume after task.wait
 assert.equal(button.textContent, 'task-done');
+assert.equal(await runtime.execute('setTimeout(function() document:getElementById("go").textContent = "timeout-fired" end, 0)', 'timeout.lua'), true);
+runNextTimer();
+assert.equal(button.textContent, 'timeout-fired', 'one-shot timer retains its callback through invocation');
+assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 
-assert.equal(runtime.execute('assert(io == nil); while true do end', 'loop.lua'), false);
+assert.equal(await runtime.execute('local value <const> = 1; value = 2', 'const-write.lua'), false);
+assert.match(String(errors[0]?.error), /const/i, 'Lua rejects writes to <const> at compile time');
+errors.length = 0;
+assert.equal(await runtime.execute('local ok = pcall(function() return string.rep("x", 33554432) end); assert(not ok)', 'memory-limit.lua'), true);
+assert.equal(errors.length, 0, 'per-state allocator rejects oversized Lua allocations');
+assert.equal(await runtime.execute('pcall(function() while true do end end)', 'pcall-loop.lua'), false);
+assert.equal(errors.length, 1, 'pcall cannot swallow the instruction budget');
+errors.length = 0;
+assert.equal(await runtime.execute('assert(io == nil); while true do end', 'loop.lua'), false);
 assert.equal(errors.length, 1, 'instruction/time budget must stop a non-terminating Lua script');
 assert.throws(() => runtime.hostToLua({ secret: true }), /unregistered host object/);
 
 runtime.dispose();
 assert.equal(timers.size, 0, 'dispose cancels runtime-owned timers');
-assert.equal(runtime.execute('error("disposed")', 'after-dispose.lua'), false);
+assert.equal(await runtime.execute('error("disposed")', 'after-dispose.lua'), false);
 assert.equal(logs.length, 0);
 
-console.log('Lua runtime: 12 assertions passed');
+console.log('Lua runtime: official Wasm VM, bindings and resource guards passed');

@@ -23,6 +23,15 @@ jobs:
           tar -xzf "$RUNNER_TEMP/lua-5.4.9.tar.gz" -C "$RUNNER_TEMP"
           make -C "$RUNNER_TEMP/lua-5.4.9" linux
           echo "LUA_BIN=$RUNNER_TEMP/lua-5.4.9/src/lua" >> "$GITHUB_ENV"
+          echo "LUA_SRC=$RUNNER_TEMP/lua-5.4.9/src" >> "$GITHUB_ENV"
+      - name: Build official Lua 5.4.9 WebAssembly runtime
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 7.0.3 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.3
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.3
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          OUT_DIR="$RUNNER_TEMP/lua-5.4.9-wasm-smoke" RUNTIME_OUT_DIR=public/lua-wasm scripts/build-lua-wasm.sh
       - name: Typecheck and build
         run: |
           bun run typecheck
@@ -30,6 +39,7 @@ jobs:
       - name: Lua runtime and official differential corpus
         run: |
           bun run test:lua-runtime
+          bun run test:lua-wasm-differential
           bun run test:lua-differential
       - name: Run Aurora browser suites
         run: |

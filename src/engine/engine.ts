@@ -859,7 +859,7 @@ export class RenderEngine {
       const src = script.getAttribute('src');
       const run = async (code: string, filename: string) => {
         if (language === 'lua') {
-          this.runLuaScript(code, filename);
+          await this.runLuaScript(code, filename);
           return;
         }
         if (!this.scriptRuntime) {
@@ -936,10 +936,11 @@ export class RenderEngine {
     }
   }
 
-  runLuaScript(code: string, filename: string): boolean {
+  async runLuaScript(code: string, filename: string): Promise<boolean> {
     if (!this.pageScripting.lua) return false;
-    if (!this.luaRuntime) this.luaRuntime = new LuaScriptRuntime(this);
-    return this.luaRuntime.execute(code, filename);
+    const runtime = this.luaRuntime ?? await LuaScriptRuntime.create(this);
+    this.luaRuntime = runtime;
+    return runtime.execute(code, filename);
   }
 
   navigate(url: string) {

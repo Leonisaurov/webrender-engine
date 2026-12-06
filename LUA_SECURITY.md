@@ -2,22 +2,23 @@
 
 ## Controles actuales
 
-- Un `LuaScriptRuntime` independiente por documento; la carga siguiente dispone el anterior.
-- Rechazo de objetos anfitrión no incluidos en una lista explícita de bindings.
-- Código fuente de página limitado a 1.000.000 unidades UTF-16 (`string.length`).
-- Hasta 250.000 ticks por evaluación; comprobación de tiempo cada 512 ticks y presupuesto de 1.000 ms.
-- Profundidad de llamadas limitada a 180.
-- `task.wait` limitado a 60.000 ms.
-- Se eliminan `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile`, `load` y `collectgarbage`.
-- Timers, callbacks y listeners registrados se cancelan/liberan al disponer el runtime.
+- Un estado Lua oficial y una instancia Wasm por `LuaScriptRuntime`; al cambiar de documento se dispone el anterior.
+- Cada estado usa `lua_newstate` con allocator de 12 MiB. La memoria Wasm del módulo tiene 16 MiB iniciales y 128 MiB máximos por instancia.
+- Hook de Lua cada 1.000 instrucciones y presupuesto de 250.000 por chunk, callback protegido o reanudación de tarea. Los wrappers de `pcall`, `xpcall` y `coroutine.resume` propagan el agotamiento para evitar que Lua lo capture y siga ejecutando.
+- C stack de Emscripten configurado a 1 MiB.
+- El módulo abre solo las bibliotecas base, table, string, math, utf8 y coroutine. `io`, `os`, `debug`, `package`, `require`, `load`, `loadfile`, `dofile` y `collectgarbage` no se exponen. `print` se enlaza a la consola Aurora.
+- `loadbufferx` recibe modo `text`, así que los chunks binarios no se aceptan.
+- Los objetos host deben corresponder a interfaces registradas; se representan mediante userdata opaco y se validan en cada llamada. El finalizador C libera el handle host.
+- Timers, referencias de funciones y listeners se cancelan/liberan al disponer el runtime. Las llamadas de eventos se aplazan mientras Lua está en ejecución.
+- `task.wait` limita su retardo a 60.000 ms.
 
 ## Riesgos no resueltos
 
-- No hay límite de heap/asignador de Lua. Una primitiva de biblioteca puede hacer una asignación grande dentro de una sola llamada nativa.
+- El límite de 12 MiB es por `lua_State`; los estados de una instancia comparten la memoria lineal, limitada a 128 MiB. No hay cuota global entre documentos/runtime instances ni límites de tiempo para inicializar muchas instancias.
+- El hook no puede interrumpir una llamada C bloqueante ni una operación síncrona del host. Las bibliotecas Lua conservadas y las conversiones de bindings requieren revisión específica para coste adversarial.
 - CSP, CORS y Same-Origin Policy no filtran la carga ni exposición de scripts.
-- El modelo actual no separa documentos por origen con un broker explícito de capacidades.
-- No hay prueba adversarial de fuga, callback colgante, starvation ni cross-origin.
-- Los límites de ticks no interrumpen una llamada nativa bloqueante.
-- El intérprete no se ha auditado para código hostil y no debe considerarse sandbox listo para Internet.
+- Hay un estado por documento, pero no un broker de capacidades por origen ni pruebas de aislamiento cross-origin.
+- Aún faltan pruebas adversariales de agotamiento repetido, referencias stale, GC de userdata, starvation y acceso cruzado.
+- No se ha completado una auditoría del C adapter, de Emscripten ni de la frontera de callbacks; no considerar el runtime sandbox listo para Internet.
 
-El uso de WebAssembly por sí solo tampoco garantizaría aislamiento; el estado actual tiene aún menos garantías porque usa código TypeScript con asignaciones gestionadas por el host. No declare este runtime seguro para páginas no confiables hasta resolver estos puntos y añadir pruebas negativas.
+WebAssembly y estos límites de recursos reducen el alcance de fallos, pero no demuestran por sí solos aislamiento de seguridad. No afirmar que el runtime está listo para páginas no confiables hasta cerrar los puntos pendientes y completar una auditoría específica.

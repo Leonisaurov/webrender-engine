@@ -1,13 +1,15 @@
 # Semántica Lua implementada
 
-Aurora ejecuta la fuente Lua mediante el intérprete AST TypeScript adaptado de Seis Tonos. No transpila el programa a JavaScript, no invoca `eval`/`Function` y el path Lua no llama a QuickJS. Esto es un intérprete Lua, pero no una VM oficial de bytecode.
+Aurora ejecuta fuente Lua con la VM oficial Lua 5.4.9 compilada a WebAssembly. No transpila el programa a JavaScript, no invoca `eval`/`Function` y el path Lua no llama a QuickJS. La compilación de fuente usa `luaL_loadbufferx` en modo texto; no se acepta bytecode binario.
 
-## Semánticas cubiertas por el intérprete
+## Semánticas del VM
 
-El modelo importado implementa tablas Lua, metatablas y metamétodos, closures/upvalues, retornos múltiples, varargs, corrutinas (`yield`/`resume`), `pcall`/`xpcall`, `goto`, `<const>`/`<close>`, enteros con signo de 64 bits y flotantes, strings como bytes, operaciones bit a bit y truthiness propia de Lua. La batería oficial diferencial mide 215 casos aprobados y 13 omitidos por upstream; ver [LUA_COMPATIBILITY.md](LUA_COMPATIBILITY.md).
+El parser, bytecode, valores y recolector son los de PUC Lua 5.4.9: tablas y claves heterogéneas, metatablas/metamétodos, closures/upvalues, retornos múltiples, varargs, corrutinas, `pcall`/`xpcall`, `goto`, `<const>`/`<close>`, enteros con signo de 64 bits y flotantes, cadenas de bytes, operaciones bit a bit y truthiness de Lua. La interoperabilidad Aurora convierte valores solo en la frontera de bindings. Los handles del DOM son userdata; no sustituyen tablas ni metatablas.
+
+El corpus diferencial de Seis Tonos sigue midiendo ese intérprete auxiliar contra CLI Lua 5.4.9: 224/228 casos pasan y cuatro permanecen omitidos por discrepancias conocidas. Las pruebas del runtime oficial en [tests/lua-runtime-entry.ts](tests/lua-runtime-entry.ts) ejercitan la VM WASM directamente; todavía no comparan el corpus completo contra el runtime web.
 
 ## Diferencias de la integración web
 
-`collectgarbage`, `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile` y `load` se quitan de los globals de páginas. `collectgarbage` del upstream es una emulación, no un GC de la VM. La disponibilidad del lenguaje estándar no equivale a acceso al host.
+Se abren las bibliotecas base, table, string, math, utf8 y coroutine; se retiran `io`, `os`, `debug`, `package`, `require`, `load`, `loadfile`, `dofile` y `collectgarbage`. La biblioteca base sigue incluyendo `pcall`, `xpcall`, `tostring`, etc.; wrappers controlados propagan el error de presupuesto. El GC es el de la VM oficial, aunque `collectgarbage` no se ofrece a páginas.
 
-La fidelidad no es completa: hay 13 casos translator-only omitidos, no hay pruebas diferenciales de toda la biblioteca estándar ni una VM oficial, y las tablas Lua de páginas no tienen límite de memoria real. Las diferencias nuevas deben añadirse a pruebas y documentarse aquí.
+La VM oficial conserva semántica de lenguaje, pero la superficie del host es parcial y restringida. El corpus auxiliar no cubre todavía toda la biblioteca segura ni se ejecuta completo contra el runtime Wasm en CI. Las diferencias de bindings, scheduler o conversiones deben añadirse a pruebas y documentarse aquí.

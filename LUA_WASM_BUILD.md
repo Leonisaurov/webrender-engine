@@ -1,9 +1,10 @@
-# Lua 5.4.9 WebAssembly build foundation
+# Lua 5.4.9 WebAssembly runtime
 
-This isolated build smoke harness compiles the official Lua 5.4.9 C sources; it
-does not use the Seis Tonos AST interpreter or QuickJS to execute the sample.
-The generated files are build artifacts and default to
-`/tmp/aurora-lua-5.4.9-wasm`.
+Aurora compiles the official Lua 5.4.9 C sources to Wasm and runs Lua page
+source in that VM. Neither the Seis Tonos AST interpreter nor QuickJS executes
+Lua page programs. The production C adapter is
+`src/engine/lua/wasm/aurora_lua.c`; a separate CLI-free C smoke harness checks
+the underlying Lua C API and resource controls.
 
 ## Upstream source and license
 
@@ -14,6 +15,9 @@ The generated files are build artifacts and default to
 - The build script verifies the archive checksum and the source version before
   compiling. It accepts `LUA_SRC=/path/to/lua-5.4.9/src` to use a local source
   tree, including `/workspace/work/lua-5.4.9/src` when present.
+The compiler uses Lua's upstream default `-DLUA_COMPAT_5_3` profile, matching
+the official 5.4.9 CLI build for compatibility behaviors such as `__le` falling
+back to `__lt`.
 
 ## Build and smoke test
 
@@ -24,21 +28,29 @@ dependencies are added. Run:
 scripts/build-lua-wasm.sh
 ```
 
-The script emits a modularized Emscripten JavaScript loader and Wasm module,
-exports the Lua C API entry points needed by the prototype adapter, then runs
-`tests/lua-wasm-smoke.mjs`. Set `OUT_DIR` to change the output directory and
-`LUA_SRC` to select a local source tree.
+The script builds a Node smoke module under `${TMPDIR}/aurora-lua-5.4.9-wasm`,
+runs `tests/lua-wasm-smoke.mjs`, and generates the production Emscripten loader
+and Wasm module under `public/lua-wasm/`. The production artifact exposes a
+narrow `aurora_lua_*` adapter plus selected C API functions for stack values.
+`scripts/build.mjs` copies those artifacts to `dist/lua-wasm/`.
 
-The C harness creates a state with a 12 MiB custom allocator quota, opens only
-the base, table, string, math, UTF-8, and coroutine libraries, removes
-`loadfile`, `dofile`, and `collectgarbage`, and asserts that `io`, `os`, `debug`,
-`package`, and `require` are absent. It also exercises source loading,
-metatables, Lua integer semantics, printing, allocator failure, and an
-instruction-count hook. Lua 5.4.9 copies the installed hook and extraspace when
-creating standard coroutines, which the smoke test checks.
+Set `OUT_DIR` to change the temporary smoke output, `RUNTIME_OUT_DIR` to change
+the production artifact directory, and `LUA_SRC` to select a local source tree.
+The runtime factory is instantiated once per document, giving each Lua runtime
+its own Wasm memory.
 
-These controls demonstrate the C API and are not a complete page sandbox. The
-hook cannot interrupt a blocking C/host callback, separate Lua states in one
-Wasm instance share the instance's linear memory ceiling, and callbacks or
-custom-created threads need review when integrated into Aurora. The harness
-does not implement Aurora bindings, async script scheduling, or Android JNI.
+Both the smoke harness and production state use a 12 MiB per-state allocator
+quota and a host-owned instruction-count hook. The production module starts at
+16 MiB and has a 128 MiB Wasm memory ceiling per document. It opens only base,
+table, string, math, UTF-8, and coroutine libraries; removes file loading,
+`load`, and `collectgarbage`; and replaces `print` with Aurora's console bridge.
+The smoke harness also asserts `io`, `os`, `debug`, `package`, and `require` are
+absent, and exercises source loading, metatables, integer semantics, allocator
+failure, ordering metamethods, and hook inheritance by coroutines.
+
+These controls do not establish a complete page sandbox. The hook cannot
+interrupt a blocking C/host callback; total memory has no cross-document quota;
+CSP, CORS, and origin policies are not enforced by the script loader; and the
+host bindings still need adversarial review. The web runtime includes DOM
+userdata, event/timer references, `task.spawn`, and `task.wait`; Android JNI and
+a native backend are out of scope for this branch.

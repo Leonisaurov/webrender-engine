@@ -1,0 +1,33 @@
+# ADR-0001: Runtime Lua oficial en WebAssembly
+
+- Estado: Aceptada para la plataforma web; backend nativo pendiente.
+- Fecha: 2026-12-06.
+
+## Contexto
+
+Aurora debe ejecutar Lua como lenguaje propio, conservar su semántica y compartir el DOM con QuickJS sin traducir fuente Lua a JavaScript. El intérprete AST de Seis Tonos ofrece una base útil para integrar APIs y corpus, pero no es la VM oficial ni da garantías equivalentes de compatibilidad, GC o recursos.
+
+## Decisión
+
+- Usar Lua oficial PUC 5.4.9 compilado a WebAssembly con Emscripten para páginas web.
+- Crear un estado y una instancia Wasm por runtime de documento; cada estado tiene allocator de 12 MiB, hook de 250.000 instrucciones por llamada y límites del módulo de 16 MiB iniciales / 128 MiB máximos.
+- Ejecutar fuente con `luaL_loadbufferx` en modo texto. No ejecutar bytecode no confiable.
+- Exponer los servicios Aurora mediante C trampolines estáticos, imports host Emscripten, handles opacos, userdata y las implementaciones declaradas en `AURORA_WEB_IDL`.
+- Mantener Seis Tonos vendorizado solo como referencia del corpus diferencial; no es fallback del runtime de página.
+- No introducir una IR común ni LLVM: no hace falta para conservar dos semánticas independientes. WebAssembly empaqueta la VM oficial, no unifica los lenguajes.
+- Dejar Lua nativo Android a la rama/agente responsable. Esta rama no cambia dependencias, Gradle o manifiestos de Android.
+
+## Consecuencias
+
+- Una página Lua no necesita QuickJS; el VM ejecuta directamente Lua 5.4.9 y conserva userdata, enteros de 64 bits, metatablas, GC y corrutinas oficiales.
+- El build de regeneración requiere Emscripten. El sitio distribuye el loader y Wasm en `public/lua-wasm/`, conserva su licencia y los copia a `dist/lua-wasm/`.
+- El hook no puede interrumpir llamadas C/host bloqueantes; memoria total entre instancias no tiene cuota y CSP/CORS/origen no están completos. El runtime no se declara sandbox listo para páginas no confiables.
+- El contrato actual de bindings es portable a nivel de APIs, pero todavía no define una ABI nativa reutilizable por JNI.
+- `async`, `defer`, módulos, `fetch`/`task.await`, puente de valores Lua↔JS y la cobertura completa de APIs siguen fuera de esta entrega.
+
+## Evidencia
+
+- `scripts/build-lua-wasm.sh` verifica la fuente oficial por versión y SHA-256, compila el smoke harness y el adaptador de producción.
+- `tests/lua-wasm-smoke.mjs` verifica la API C de Lua oficial bajo Wasm, allocator e instrucciones.
+- `tests/lua-runtime.mjs` ejecuta el adaptador de producción con el DOM compartido, corrutinas y límites.
+- `npm test` cubre la carga HTML de scripts Lua inline/externos en Chromium con JavaScript de página desactivado.

@@ -7,9 +7,9 @@
 | HTML | Runtime | Estado |
 |---|---|---|
 | `<script>` / MIME JavaScript reconocido | QuickJS | Implementado |
-| `<script type="text/lua">` inline | LuaScriptRuntime | Implementado y probado |
-| `<script type="application/lua">` inline | LuaScriptRuntime | Implementado y probado |
-| Lua externo con `src` | LuaScriptRuntime | Implementado; demo en `public/target/lua-polyglot.html` |
+| `<script type="text/lua">` inline | Lua 5.4.9 oficial en Wasm | Implementado y probado |
+| `<script type="application/lua">` inline | Lua 5.4.9 oficial en Wasm | Implementado y probado |
+| Lua externo con `src` | Lua 5.4.9 oficial en Wasm | Implementado; demo en `public/target/lua-polyglot.html` |
 | atributos `async` y `defer` | — | Se ignoran; scripts se ejecutan secuencialmente |
 | módulo ES | QuickJS | No se implementa la carga/resolución estándar de módulos |
 | módulo Lua / `require` | — | No implementado |
@@ -18,6 +18,8 @@
 ## Orden y eventos
 
 Aurora recorre scripts del documento en orden del árbol, carga cada `src` de forma secuencial y ejecuta scripts inline en ese mismo orden. Al terminar todos los scripts reconocidos, dispara `DOMContentLoaded`; las imágenes continúan en paralelo y después se dispara `load`. `async`/`defer` aún no modifican este orden.
+
+El módulo Emscripten se importa e instancia de manera diferida al ejecutar el primer script Lua habilitado. Cada runtime de documento tiene un estado Lua y una memoria Wasm propios. En modo `pageScripting.javascript = false`, un documento Lua no inicializa QuickJS.
 
 Los eventos DOM se despachan mediante `src/engine/events/events.ts`. Eventos de ventana soportados para Lua incluyen `DOMContentLoaded`, `load` y `resize`; eventos de nodos usan los listeners del DOM compartido.
 
@@ -29,4 +31,4 @@ La política de ejecución JavaScript (`script-src` CSP), CORS y Same-Origin Pol
 
 ## Verificación
 
-`tests/unit-tests.mjs` comprueba carga HTML de `text/lua` y `application/lua`, ejecución Lua, listener DOM y que la página JavaScript está deshabilitada sin crear `scriptRuntime`. `tests/lua-runtime.mjs` cubre la ruta de runtime directamente.
+`tests/unit-tests.mjs` comprueba carga HTML de `text/lua` y `application/lua`, ejecución Lua oficial, listener DOM, corrutina, y que la página JavaScript está deshabilitada sin crear `scriptRuntime`. `tests/lua-runtime.mjs` ejecuta la VM oficial directamente con el DOM de Aurora. `scripts/build-lua-wasm.sh` compila y smoke-testea Lua 5.4.9 oficial antes de generar el artefacto servido por Aurora.

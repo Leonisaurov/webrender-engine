@@ -1,6 +1,6 @@
 {
-  "total": 152,
-  "passed": 152,
+  "total": 156,
+  "passed": 156,
   "failed": 0,
   "cases": [
     {
@@ -744,6 +744,11 @@
       "info": ""
     },
     {
+      "name": "js: manipulación DOM desde JS (timer + textContent + rAF)",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "svg: contenido svg inline renderizado (marcas de brand)",
       "ok": true,
       "info": ""
@@ -762,7 +767,22 @@
       "name": "recursos: hoja de estilo externa aplicada",
       "ok": true,
       "info": ""
+    },
+    {
+      "name": "lua: scripts HTML comparten DOM y no inicializan QuickJS",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "lua: carga externa y corrutina esperada",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "polyglot: JavaScript y Lua comparten DOM con runtimes separados",
+      "ok": true,
+      "info": ""
     }
   ],
-  "fecha": "2026-12-03T13:59:05.936Z"
+  "fecha": "2026-12-06T07:55:55.968Z"
 }

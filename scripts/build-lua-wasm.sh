@@ -10,6 +10,7 @@ LUA_SHA256="2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6"
 EMCC="${EMCC:-emcc}"
 NODE="${NODE:-node}"
 OUT_DIR="${OUT_DIR:-${TMPDIR:-/tmp}/aurora-lua-${LUA_VERSION}-wasm}"
+RUNTIME_OUT_DIR="${RUNTIME_OUT_DIR:-$REPO_ROOT/public/lua-wasm}"
 TEMP_DIR=""
 
 cleanup() {
@@ -74,6 +75,7 @@ fi
 printf 'Building official Lua %s from %s\n' "$LUA_VERSION" "$LUA_SRC"
 "$EMCC" \
   -O2 \
+  -DLUA_COMPAT_5_3 \
   -I"$LUA_SRC" \
   "$SCRIPT_DIR/lua-wasm-smoke.c" \
   "${LUA_C_SOURCES[@]}" \
@@ -94,3 +96,29 @@ if ! command -v "$NODE" >/dev/null 2>&1; then
   fail "Lua Wasm built, but Node '$NODE' is required to run the exported API smoke test."
 fi
 "$NODE" "$REPO_ROOT/tests/lua-wasm-smoke.mjs" "$OUT_DIR/lua-wasm-smoke.js"
+
+mkdir -p "$RUNTIME_OUT_DIR"
+printf 'Building Aurora Lua adapter %s into %s\n' "$LUA_VERSION" "$RUNTIME_OUT_DIR"
+"$EMCC" \
+  -O2 \
+  -DLUA_COMPAT_5_3 \
+  -I"$LUA_SRC" \
+  "$REPO_ROOT/src/engine/lua/wasm/aurora_lua.c" \
+  "${LUA_C_SOURCES[@]}" \
+  --no-entry \
+  -o "$RUNTIME_OUT_DIR/aurora-lua.js" \
+  -s WASM=1 \
+  -s WASM_BIGINT=1 \
+  -s MODULARIZE=1 \
+  -s EXPORT_ES6=1 \
+  -s EXPORT_NAME=createAuroraLuaModule \
+  -s ENVIRONMENT=web,worker,node \
+  -s ALLOW_MEMORY_GROWTH=1 \
+  -s INITIAL_MEMORY=16777216 \
+  -s MAXIMUM_MEMORY=134217728 \
+  -s STACK_SIZE=1048576 \
+  -s EXPORTED_RUNTIME_METHODS='["UTF8ToString","stringToUTF8","lengthBytesUTF8","HEAPU8","HEAPU32","HEAP32"]' \
+  -s EXPORTED_FUNCTIONS='["_aurora_lua_create","_aurora_lua_close","_aurora_lua_execute","_aurora_lua_pcall","_aurora_lua_register_interface","_aurora_lua_push_method","_aurora_lua_register_global","_aurora_lua_register_table_method","_aurora_lua_push_object","_aurora_lua_reference","_aurora_lua_push_reference","_aurora_lua_unref","_aurora_lua_registry_index","_aurora_lua_instruction_limit","_aurora_lua_resume","_aurora_lua_close_thread","_aurora_lua_tostring","_lua_gettop","_lua_settop","_lua_type","_lua_isinteger","_lua_toboolean","_lua_tointegerx","_lua_tonumberx","_lua_tolstring","_luaL_tolstring","_lua_rawlen","_lua_touserdata","_lua_tothread","_lua_topointer","_lua_getglobal","_lua_setglobal","_lua_pushnil","_lua_pushboolean","_lua_pushinteger","_lua_pushnumber","_lua_pushlstring","_lua_pushstring","_lua_pushvalue","_lua_createtable","_lua_rawseti","_lua_rawgeti","_lua_getfield","_lua_setfield","_lua_rawget","_lua_newthread","_lua_xmove","_malloc","_free"]'
+
+cp "$SCRIPT_DIR/lua-license.txt" "$RUNTIME_OUT_DIR/LUA-LICENSE.txt"
+chmod 644 "$RUNTIME_OUT_DIR/aurora-lua.js" "$RUNTIME_OUT_DIR/aurora-lua.wasm" "$RUNTIME_OUT_DIR/LUA-LICENSE.txt"
