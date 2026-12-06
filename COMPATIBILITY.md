@@ -273,7 +273,18 @@ half-leading · ✅ letter-spacing / word-spacing · ✅ text-align
 left/center/right/start/end/justify (distribuye espacios colapsables en líneas
 justificadas; `start`/`end` siguen `direction`) · ✅ text-align-last
 auto/start/end/left/right/center/justify; `start`/`end` siguen `direction` · ✅
-white-space: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅ text-transform · ✅
+`white-space`: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅
+`white-space-collapse`: collapse/discard/preserve/preserve-breaks/preserve-spaces/
+break-spaces; hereda y se integra al shorthand moderno `white-space` con sus
+componentes de colapso y ajuste de línea. `preserve-spaces` convierte saltos de
+segmento en espacios; `discard` elimina los espacios CSS, incluida la oportunidad
+de corte (la especificación CSS Text 4 deja ese detalle abierto). La prueba
+compara esos dos valores de CSS Text 4 con texto de referencia equivalente,
+porque Chromium aún no los acepta. El `white-space-trim` de CSS Text 4 aún no está
+implementado en el shorthand. En los valores que implementa Chromium, los saltos
+de caracteres no blancos e `innerText` coinciden en los modos medidos. El ancho
+de avance puede diferir del `Range` de Chromium para espacios colgantes al final
+de línea y por la medición subpíxel de fuentes. · 🟡 text-transform · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
 🟡 `text-wrap: balance` redistribuye cortes; `pretty` evita líneas finales de
