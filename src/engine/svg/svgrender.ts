@@ -206,6 +206,87 @@ function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, hei
   } catch { /* A tainted mask still contributes its alpha channel. */ }
 }
 
+/** Project a locally rendered SVG mask into the same 3D plane as its target. */
+function projectSvgMaskBitmap(
+  sourceContext: CanvasRenderingContext2D, targetContext: CanvasRenderingContext2D,
+  projection: Matrix4, element: Element,
+): boolean {
+  const canvas = sourceContext.canvas;
+  const width = canvas.width, height = canvas.height;
+  const bounds = svgGeometryBounds(element, true) ?? svgGeometryBounds(element);
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
+  const stroke = getInheritedStroke(element);
+  const pad = Math.max(2, stroke && stroke !== 'none' ? getInheritedStrokeWidth(element) / 2 : 0);
+  const localBounds = { x: bounds.x - pad, y: bounds.y - pad,
+    width: bounds.width + pad * 2, height: bounds.height + pad * 2 };
+  const corners: Array<[number, number]> = [
+    [localBounds.x, localBounds.y], [localBounds.x + localBounds.width, localBounds.y],
+    [localBounds.x + localBounds.width, localBounds.y + localBounds.height],
+    [localBounds.x, localBounds.y + localBounds.height],
+  ];
+  const base = targetContext.getTransform();
+  const baseMatrix = svgCanvasTransformMatrix(targetContext);
+  const deviceProjection = matrix4Multiply(baseMatrix, projection);
+  const projected = projectSvgClosedPolygon(deviceProjection, corners);
+  if (projected.length < 3) return true;
+  const left = Math.max(0, Math.floor(Math.min(...projected.map(point => point[0])) - 2));
+  const top = Math.max(0, Math.floor(Math.min(...projected.map(point => point[1])) - 2));
+  const right = Math.min(width, Math.ceil(Math.max(...projected.map(point => point[0])) + 2));
+  const bottom = Math.min(height, Math.ceil(Math.max(...projected.map(point => point[1])) + 2));
+  const outputWidth = right - left, outputHeight = bottom - top;
+  if (outputWidth <= 0 || outputHeight <= 0) return true;
+  if (outputWidth * outputHeight > 8_000_000) return false;
+
+  const sourceCorners = corners.map(([x, y]) => [
+    base.a * x + base.c * y + base.e, base.b * x + base.d * y + base.f,
+  ] as [number, number]);
+  const sourceLeft = Math.max(0, Math.floor(Math.min(...sourceCorners.map(point => point[0])) - 3));
+  const sourceTop = Math.max(0, Math.floor(Math.min(...sourceCorners.map(point => point[1])) - 3));
+  const sourceRight = Math.min(width, Math.ceil(Math.max(...sourceCorners.map(point => point[0])) + 3));
+  const sourceBottom = Math.min(height, Math.ceil(Math.max(...sourceCorners.map(point => point[1])) + 3));
+  const sourceWidth = sourceRight - sourceLeft, sourceHeight = sourceBottom - sourceTop;
+  if (sourceWidth <= 0 || sourceHeight <= 0) return true;
+  let sourcePixels: Uint8ClampedArray;
+  try { sourcePixels = sourceContext.getImageData(sourceLeft, sourceTop, sourceWidth, sourceHeight).data; }
+  catch { return false; }
+
+  const inverse = invertSvgHomography([
+    deviceProjection[0], deviceProjection[4], deviceProjection[12],
+    deviceProjection[1], deviceProjection[5], deviceProjection[13],
+    deviceProjection[3], deviceProjection[7], deviceProjection[15],
+  ]);
+  if (!inverse) return false;
+  const warped = sourceContext.createImageData(outputWidth, outputHeight);
+  const sample = (x: number, y: number, channel: number) => {
+    if (x < 0 || y < 0 || x >= sourceWidth || y >= sourceHeight) return 0;
+    return sourcePixels[(Math.floor(y) * sourceWidth + Math.floor(x)) * 4 + channel];
+  };
+  for (let y = 0; y < outputHeight; y++) {
+    for (let x = 0; x < outputWidth; x++) {
+      const deviceX = left + x + 0.5, deviceY = top + y + 0.5;
+      const denominator = inverse[6] * deviceX + inverse[7] * deviceY + inverse[8];
+      if (!Number.isFinite(denominator) || Math.abs(denominator) < 1e-10) continue;
+      const localX = (inverse[0] * deviceX + inverse[1] * deviceY + inverse[2]) / denominator;
+      const localY = (inverse[3] * deviceX + inverse[4] * deviceY + inverse[5]) / denominator;
+      const sourceX = base.a * localX + base.c * localY + base.e - sourceLeft - 0.5;
+      const sourceY = base.b * localX + base.d * localY + base.f - sourceTop - 0.5;
+      const x0 = Math.floor(sourceX), y0 = Math.floor(sourceY);
+      const fx = sourceX - x0, fy = sourceY - y0;
+      const offset = (y * outputWidth + x) * 4;
+      for (let channel = 0; channel < 4; channel++) {
+        const a = sample(x0, y0, channel), b = sample(x0 + 1, y0, channel);
+        const c = sample(x0, y0 + 1, channel), d = sample(x0 + 1, y0 + 1, channel);
+        warped.data[offset + channel] = Math.round((a * (1 - fx) + b * fx) * (1 - fy) +
+          (c * (1 - fx) + d * fx) * fy);
+      }
+    }
+  }
+  sourceContext.setTransform(1, 0, 0, 1, 0, 0);
+  sourceContext.clearRect(0, 0, width, height);
+  sourceContext.putImageData(warped, left, top);
+  return true;
+}
+
 function paintSvgMaskGradient(ctx: CanvasRenderingContext2D, gradient: GradientImage, x: number, y: number,
   width: number, height: number, element: Element): boolean {
   if (!(width > 0 && height > 0)) return false;
@@ -360,11 +441,13 @@ function renderSvgMaskLayer(
       sourceContext.globalCompositeOperation = 'source-over';
       sourceContext.filter = 'none';
       sourceContext.clearRect(0, 0, width, height);
-      sourceContext.setTransform(ctx.getTransform());
-      if (parentProjection) {
-        const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
-        if (!applySvgMatrix2D(sourceContext, projected)) return false;
-      } else applySvgElementTransform(sourceContext, el);
+      const baseTransform = ctx.getTransform();
+      sourceContext.setTransform(baseTransform);
+      const maskProjection = parentProjection
+        ? matrix4Multiply(parentProjection, svgElementTransformMatrix(el))
+        : svgElementTransformMatrix(el);
+      const needsProjection = !applySvgMatrix2D(sourceContext, maskProjection);
+      if (needsProjection) sourceContext.setTransform(baseTransform);
 
       let maskType = 'alpha';
       if (maskLayer.kind === 'svg') {
@@ -378,12 +461,10 @@ function renderSvgMaskLayer(
         }
         maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
       } else if (maskLayer.kind === 'gradient') {
-        const transformApplied = parentProjection
-          ? applySvgMatrix2D(sourceContext, matrix4Multiply(parentProjection, svgElementTransformMatrix(el)))
-          : (applySvgElementTransform(sourceContext, el), true);
-        if (!transformApplied || !paintSvgMaskGradient(sourceContext, maskLayer.gradient,
+        if (!paintSvgMaskGradient(sourceContext, maskLayer.gradient,
           bounds.x, bounds.y, bounds.width, bounds.height, el)) return false;
       }
+      if (needsProjection && !projectSvgMaskBitmap(sourceContext, ctx, maskProjection, el)) return false;
       const mode = modes[index % modes.length] ?? 'match-source';
       if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
         applySvgMaskLuminance(sourceContext, width, height);
