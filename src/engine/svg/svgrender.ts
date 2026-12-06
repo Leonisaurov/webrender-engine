@@ -2827,6 +2827,23 @@ function svgShapeMarkerSubpaths(el: Element): SvgMarkerSubpath[] {
     for (let index = 0; index + 1 < numbers.length; index += 2) points.push([numbers[index], numbers[index + 1]]);
     return pointPath(points, el.tagName === 'polygon');
   }
+  if (el.tagName === 'rect') {
+    const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+    const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
+    const rx = Math.max(0, num(el.getAttribute('rx'), num(el.getAttribute('ry'))));
+    const ry = Math.max(0, num(el.getAttribute('ry'), num(el.getAttribute('rx'))));
+    if (rx > 0 || ry > 0) return [];
+    return pointPath([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], true);
+  }
+  if (el.tagName === 'circle') {
+    const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), radius = Math.max(0, num(el.getAttribute('r')));
+    return pointPath([[cx + radius, cy], [cx, cy + radius], [cx - radius, cy], [cx, cy - radius]], true);
+  }
+  if (el.tagName === 'ellipse') {
+    const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+    const rx = Math.max(0, num(el.getAttribute('rx'))), ry = Math.max(0, num(el.getAttribute('ry')));
+    return pointPath([[cx + rx, cy], [cx, cy + ry], [cx - rx, cy], [cx, cy - ry]], true);
+  }
   return [];
 }
 
