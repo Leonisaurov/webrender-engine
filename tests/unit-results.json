@@ -1,6 +1,6 @@
 {
-  "total": 157,
-  "passed": 157,
+  "total": 159,
+  "passed": 159,
   "failed": 0,
   "cases": [
     {
@@ -784,10 +784,20 @@
       "info": ""
     },
     {
+      "name": "Nebula: variante de producto se ejecuta con Lua sin JavaScript de página",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "polyglot: JavaScript y Lua comparten DOM con runtimes separados",
+      "ok": true,
+      "info": ""
+    },
+    {
+      "name": "polyglot: JavaScript y Lua comparten Storage durante el documento",
       "ok": true,
       "info": ""
     }
   ],
-  "fecha": "2026-12-06T09:02:01.188Z"
+  "fecha": "2026-12-06T17:07:35.781Z"
 }

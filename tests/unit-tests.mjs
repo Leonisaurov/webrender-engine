@@ -2067,6 +2067,33 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} score=${scoreBinding} task=${status?.textContent}` };
   });
+  await test('Nebula: variante de producto se ejecuta con Lua sin JavaScript de página', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    const url = new URL('/target/nebula-lua.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    await E.loadDocument(await response.text(), url);
+    const noPageJs = E.scriptRuntime === null && E.luaRuntime !== null;
+    const theme = E.document.getElementById('themeToggle');
+    const annual = E.document.querySelector('.billing-btn[data-cycle="yearly"]');
+    const tab = E.document.querySelector('.tab-btn[data-tab="tab-tools"]');
+    const faq = E.document.querySelector('.faq-question');
+    const recalc = E.document.getElementById('recalcStat');
+    E.events.synthesizeClick(theme);
+    E.events.synthesizeClick(annual);
+    E.events.synthesizeClick(tab);
+    E.events.synthesizeClick(faq);
+    E.events.synthesizeClick(recalc);
+    const interactive = E.document.documentElement.classList.contains('theme-dark')
+      && E.document.getElementById('themeLabel').textContent === 'Oscuro'
+      && E.document.querySelector('.price-amount[data-monthly="49"]').textContent === '39'
+      && E.document.getElementById('tab-tools').classList.contains('is-active')
+      && E.document.querySelector('.faq-item').classList.contains('open')
+      && /^([3-6]\d|70) h$/.test(E.document.getElementById('miniStat').textContent);
+    return noPageJs && interactive
+      ? true
+      : { ok: false, info: `lua=${!!E.luaRuntime} js=${!!E.scriptRuntime} theme=${E.document.documentElement.classList.contains('theme-dark')} price=${E.document.querySelector('.price-amount[data-monthly="49"]').textContent} tab=${E.document.getElementById('tab-tools').classList.contains('is-active')} faq=${E.document.querySelector('.faq-item').classList.contains('open')}` };
+  });
   await test('polyglot: JavaScript y Lua comparten DOM con runtimes separados', async () => {
     E.pageScripting = { javascript: true, lua: true };
     await E.loadDocument(`<!doctype html><html><head>
@@ -2083,6 +2110,29 @@ const results = await page.evaluate(async () => {
     const sameDom = out?.textContent === 'JS+Lua' && out.getAttribute('data-js-sees') === 'JS+Lua';
     E.events.synthesizeClick(out);
     return bothRuntimes && sameDom && out.textContent === 'Lua event';
+  });
+  await test('polyglot: JavaScript y Lua comparten Storage durante el documento', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><p id="storage-result">waiting</p>
+      <script>
+        localStorage.setItem('created-in-js', 'visible-to-lua');
+        window.sessionStorage.setItem('same-area', 7);
+      </script>
+      <script type="text/lua">
+        assert(localStorage:getItem('created-in-js') == 'visible-to-lua')
+        assert(sessionStorage:getItem('same-area') == '7')
+        localStorage:setItem('created-in-lua', 'visible-to-js')
+      </script>
+      <script>
+        document.getElementById('storage-result').textContent =
+          localStorage.getItem('created-in-lua') + ':' + localStorage.length;
+      </script>`, 'https://aurora.test/polyglot-storage');
+    const result = E.document.getElementById('storage-result')?.textContent;
+    const passed = result === 'visible-to-js:3' && E.scriptRuntime !== null && E.luaRuntime !== null;
+    return passed ? true : {
+      ok: false,
+      info: `result=${result} js=${!!E.scriptRuntime} lua=${!!E.luaRuntime} logs=${JSON.stringify(E.consoleEntries.slice(-6).map(entry => entry.parts))}`,
+    };
   });
 
   return cases;

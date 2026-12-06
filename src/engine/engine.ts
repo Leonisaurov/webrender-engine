@@ -25,6 +25,11 @@ import { LuaScriptRuntime } from './lua/runtime';
 import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
+import { StorageArea } from './scripting/storage';
+import {
+  createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
+  observeMutations,
+} from './dom/mutation';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -470,9 +475,11 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
+  readonly storageArea = new StorageArea();
   scriptRuntime: ScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
   private documentLoadGeneration = 0;
+  private dynamicScriptObserverId: number | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -763,6 +770,8 @@ export class RenderEngine {
 
   private async loadDocumentForGeneration(html: string, url: string, loadGeneration: number): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
+    this.storageArea.clear();
+    this.clearDynamicScriptObserver();
     // A new document gets fresh page-language contexts and cannot retain old
     // globals, DOM handles, event closures, or scheduled callbacks.
     this.scriptRuntime?.dispose();
@@ -870,6 +879,9 @@ export class RenderEngine {
     const scripts = loadedDocument.getElementsByTagName('script');
     this.status = 'ejecutando scripts';
     const asyncScriptJobs: Promise<void>[] = [];
+    const dynamicScriptJobs: Promise<void>[] = [];
+    let orderedDynamicScriptJobs: Promise<void> = Promise.resolve();
+    const seenDynamicScripts = new Set<Element>(scripts);
     const deferredExternalScripts: Array<{
       source: Promise<{ code: string; filename: string } | null>;
       language: 'javascript' | 'lua';
@@ -919,6 +931,86 @@ export class RenderEngine {
       const runtime = await luaRuntimePromise;
       return isCurrentDocument() && this.luaRuntime === runtime ? runtime : null;
     };
+    type DynamicScriptSource = {
+      script: Element;
+      language: 'javascript' | 'lua';
+      filename: string;
+      code: string;
+    };
+    const loadDynamicScript = async (script: Element): Promise<DynamicScriptSource | null> => {
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      const language = classifyScriptType(type);
+      if (!language || language === 'javascript' && !this.pageScripting.javascript ||
+          language === 'lua' && !this.pageScripting.lua) return null;
+      // Dynamic ES modules need the module loader and are not treated as classic scripts.
+      if (language === 'javascript' && type === 'module') return null;
+
+      let code = script.textContent ?? '';
+      let filename = url;
+      const src = script.getAttribute('src');
+      if (src) {
+        const resolved = this.resources.resolveUrl(src, url);
+        filename = resolved;
+        try {
+          const response = await fetch(resolved);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          code = await response.text();
+        } catch (error: any) {
+          if (isCurrentDocument()) this.log(`[${language}] fallo al cargar script dinámico ${src}: ${error?.message ?? error}`, 'error', 'engine');
+          return null;
+        }
+      }
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      return { script, language, filename, code };
+    };
+    const executeDynamicScript = async (source: DynamicScriptSource | null): Promise<void> => {
+      if (!source) return;
+      const { script, language, filename, code } = source;
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return;
+      try {
+        if (language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument() && loadedDocument.contains(script)) runtime.execute(code, filename);
+        } else {
+          const runtime = await ensureJavascriptRuntime();
+          if (runtime && isCurrentDocument() && loadedDocument.contains(script)) runtime.evalScript(code, filename);
+        }
+      } catch (error: any) {
+        if (isCurrentDocument()) this.log(`[${language}] fallo al ejecutar script dinámico ${filename}: ${error?.message ?? error}`, 'error', 'engine');
+      }
+    };
+    const collectScripts = (node: DomNode, output: Element[]) => {
+      if (node.nodeType === 1) {
+        const element = node as Element;
+        if (element.tagName === 'script') output.push(element);
+      }
+      for (const child of node.childNodes) collectScripts(child, output);
+    };
+    const observerId = createMutationObserver(records => {
+      if (!isCurrentDocument()) return;
+      const addedScripts: Element[] = [];
+      for (const record of records) {
+        for (const node of record.addedNodes) collectScripts(node, addedScripts);
+      }
+      for (const script of addedScripts) {
+        if (seenDynamicScripts.has(script)) continue;
+        seenDynamicScripts.add(script);
+        // Start all downloads immediately. Scripts with async=false share an
+        // insertion-order execution chain; the default async scripts race.
+        const source = loadDynamicScript(script);
+        let job: Promise<void>;
+        if (script.async === false) {
+          job = orderedDynamicScriptJobs.then(() => source).then(executeDynamicScript);
+          orderedDynamicScriptJobs = job.catch(() => {});
+        } else {
+          job = source.then(executeDynamicScript);
+        }
+        dynamicScriptJobs.push(job);
+      }
+    }, { internal: true });
+    this.dynamicScriptObserverId = observerId;
+    observeMutations(observerId, loadedDocument, { childList: true, subtree: true });
     for (const script of scripts) {
       if (!isCurrentDocument()) return;
       const type = (script.getAttribute('type') ?? '').toLowerCase();
@@ -1020,10 +1112,19 @@ export class RenderEngine {
     luaRuntimeAtDOMContentLoaded?.dispatchWindowEvent(dclEvent);
 
     // 7. Imágenes (async; cada carga invalida el layout)
+    const waitForDynamicScripts = async () => {
+      let processed = 0;
+      while (isCurrentDocument() && processed < dynamicScriptJobs.length) {
+        const batch = dynamicScriptJobs.slice(processed);
+        processed = dynamicScriptJobs.length;
+        await Promise.all(batch);
+      }
+    };
     void Promise.all([
       this.resources.loadDocumentImages(loadedDocument, url),
       Promise.all(asyncScriptJobs),
-    ]).then(() => {
+    ]).then(async () => {
+      await waitForDynamicScripts();
       if (!isCurrentDocument()) return;
       this.invalidate('layout');
       loadedDocument.readyState = 'complete';
@@ -1045,6 +1146,13 @@ export class RenderEngine {
     this.ensureLoop();
     this.input = this.input ?? new InputController(this.canvas, this);
     this.events = this.input;
+  }
+
+  private clearDynamicScriptObserver(): void {
+    if (this.dynamicScriptObserverId === null) return;
+    disconnectMutationObserver(this.dynamicScriptObserverId);
+    destroyMutationObserver(this.dynamicScriptObserverId);
+    this.dynamicScriptObserverId = null;
   }
 
   runScript(code: string, filename: string, isModule: boolean) {
@@ -2921,6 +3029,7 @@ export class RenderEngine {
 
   destroy() {
     this.documentLoadGeneration++;
+    this.clearDynamicScriptObserver();
     this.running = false;
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();

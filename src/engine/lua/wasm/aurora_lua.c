@@ -234,6 +234,13 @@ EMSCRIPTEN_KEEPALIVE void aurora_lua_close(int state) {
   free(sandbox);
 }
 
+/* Host-only test hook: Lua pages cannot access this operation or collectgarbage. */
+EMSCRIPTEN_KEEPALIVE int aurora_lua_force_gc(int state) {
+  lua_State *L = (lua_State *)(uintptr_t)state;
+  if (L == NULL) return LUA_ERRRUN;
+  return lua_gc(L, LUA_GCCOLLECT, 0);
+}
+
 EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
                                              size_t source_length,
                                              const char *chunk_name) {

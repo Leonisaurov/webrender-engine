@@ -1,6 +1,7 @@
 import { ClassList, Document, DomNode, Element } from '../dom/nodes';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
+import { StorageArea } from '../scripting/storage';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 
@@ -31,6 +32,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Element) return findInterface('Element');
   if (value instanceof ClassList) return findInterface('DOMTokenList');
   if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
+  if (value instanceof StorageArea) return findInterface('Storage');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
   if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
@@ -76,11 +78,16 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.parentElement': (target) => target.parentElement,
   'Node.firstChild': (target) => target.firstChild,
   'Node.lastChild': (target) => target.lastChild,
+  'Node.previousSibling': (target) => target.previousSibling,
+  'Node.nextSibling': (target) => target.nextSibling,
   'Node.childNodes': (target) => target.childNodes,
   'Node.children': (target) => target instanceof Element
     ? target.children : target.childNodes.filter((child: DomNode) => child.nodeType === 1),
   'Node.appendChild': (target, args) => target.appendChild(args[0]),
+  'Node.insertBefore': (target, args) => target.insertBefore(args[0], args[1] ?? null),
+  'Node.replaceChild': (target, args) => target.replaceChild(args[0], args[1]),
   'Node.removeChild': (target, args) => target.removeChild(args[0]),
+  'Node.hasChildNodes': (target) => target.hasChildNodes(),
   'Node.contains': (target, args) => target.contains(args[0] ?? null),
   'Node.remove': (target) => target.remove(),
 
@@ -94,9 +101,13 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     else return target.title;
   },
   'Document.getElementById': (target, args) => target.getElementById(String(args[0] ?? '')),
+  'Document.getElementsByTagName': (target, args) => target.getElementsByTagName(String(args[0] ?? '')),
+  'Document.getElementsByClassName': (target, args) => target.getElementsByClassName(String(args[0] ?? '')),
   'Document.querySelector': (target, args) => target.querySelector(String(args[0] ?? '')),
   'Document.querySelectorAll': (target, args) => target.querySelectorAll(String(args[0] ?? '')),
   'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
+  'Document.createTextNode': (target, args) => target.createTextNode(String(args[0] ?? '')),
+  'Document.createComment': (target, args) => target.createComment(String(args[0] ?? '')),
 
   'Element.tagName': (target) => target.tagName,
   'Element.id': (target, args) => {
@@ -125,10 +136,16 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.disabled = !!args[0];
     else return target.disabled;
   },
+  'Element.async': (target, args) => {
+    if (args.length) target.async = !!args[0];
+    else return target.async;
+  },
   'Element.getAttribute': (target, args) => target.getAttribute(String(args[0] ?? '')),
   'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
   'Element.hasAttribute': (target, args) => target.hasAttribute(String(args[0] ?? '')),
   'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),
+  'Element.toggleAttribute': (target, args) => args[1] !== undefined
+    ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.matches': (target, args) => target.matches(String(args[0] ?? '')),
   'Element.closest': (target, args) => target.closest(String(args[0] ?? '')),
   'Element.querySelector': (target, args) => target.querySelector(String(args[0] ?? '')),
@@ -155,6 +172,13 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'CSSStyleDeclaration.setProperty': (target, args) => target.setProperty(String(args[0] ?? ''), args[1] as string | null, String(args[2] ?? '')),
   'CSSStyleDeclaration.removeProperty': (target, args) => target.removeProperty(String(args[0] ?? '')),
 
+  'Storage.length': (target) => target.length,
+  'Storage.key': (target, args) => target.key(Number(args[0] ?? 0)),
+  'Storage.getItem': (target, args) => target.getItem(String(args[0] ?? '')),
+  'Storage.setItem': (target, args) => target.setItem(String(args[0] ?? ''), String(args[1] ?? '')),
+  'Storage.removeItem': (target, args) => target.removeItem(String(args[0] ?? '')),
+  'Storage.clear': (target) => target.clear(),
+
   'Event.type': (target) => target.type,
   'Event.target': (target) => target.target,
   'Event.currentTarget': (target) => target.currentTarget,
@@ -172,6 +196,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.document': (_target, _args, context) => context.engine.document,
   'Window.innerWidth': (_target, _args, context) => context.engine.viewport.width,
   'Window.innerHeight': (_target, _args, context) => context.engine.viewport.height,
+  'Window.localStorage': (_target, _args, context) => context.engine.storageArea,
+  'Window.sessionStorage': (_target, _args, context) => context.engine.storageArea,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.clearTimeout': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),

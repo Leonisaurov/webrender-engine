@@ -5,9 +5,9 @@
  * of a full WHATWG IDL corpus and its Lua extensions are not web standards.
  */
 export type WebIDLTypeName =
-  | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'long' | 'double' | 'Function'
+  | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
-  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration'
+  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'sequence<Node>' | 'sequence<Element>';
 
@@ -77,12 +77,17 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('parentElement', 'Element?', 'Node.parentElement'),
       attr('firstChild', 'Node?', 'Node.firstChild'),
       attr('lastChild', 'Node?', 'Node.lastChild'),
+      attr('previousSibling', 'Node?', 'Node.previousSibling'),
+      attr('nextSibling', 'Node?', 'Node.nextSibling'),
       attr('childNodes', 'sequence<Node>', 'Node.childNodes'),
       attr('children', 'sequence<Element>', 'Node.children'),
     ],
     operations: [
       op('appendChild', 'Node.appendChild', 'Node', arg('child', 'Node')),
+      op('insertBefore', 'Node.insertBefore', 'Node', arg('node', 'Node'), arg('referenceNode', 'Node?', true)),
+      op('replaceChild', 'Node.replaceChild', 'Node', arg('newChild', 'Node'), arg('oldChild', 'Node')),
       op('removeChild', 'Node.removeChild', 'Node', arg('child', 'Node')),
+      op('hasChildNodes', 'Node.hasChildNodes', 'boolean'),
       op('contains', 'Node.contains', 'boolean', arg('other', 'Node?')),
       op('remove', 'Node.remove', 'void'),
     ],
@@ -99,9 +104,13 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
     operations: [
       op('getElementById', 'Document.getElementById', 'Element?', arg('id', 'DOMString')),
+      op('getElementsByTagName', 'Document.getElementsByTagName', 'sequence<Element>', arg('qualifiedName', 'DOMString')),
+      op('getElementsByClassName', 'Document.getElementsByClassName', 'sequence<Element>', arg('classNames', 'DOMString')),
       op('querySelector', 'Document.querySelector', 'Element?', arg('selector', 'DOMString')),
       op('querySelectorAll', 'Document.querySelectorAll', 'sequence<Element>', arg('selector', 'DOMString')),
       op('createElement', 'Document.createElement', 'Element', arg('tagName', 'DOMString')),
+      op('createTextNode', 'Document.createTextNode', 'Node', arg('data', 'DOMString')),
+      op('createComment', 'Document.createComment', 'Node', arg('data', 'DOMString')),
     ],
   },
   {
@@ -116,12 +125,14 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('value', 'DOMString', 'Element.value', 'Element.value'),
       attr('checked', 'boolean', 'Element.checked', 'Element.checked'),
       attr('disabled', 'boolean', 'Element.disabled', 'Element.disabled'),
+      attr('async', 'boolean', 'Element.async', 'Element.async'),
     ],
     operations: [
       op('getAttribute', 'Element.getAttribute', 'DOMString?', arg('name', 'DOMString')),
       op('setAttribute', 'Element.setAttribute', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
       op('hasAttribute', 'Element.hasAttribute', 'boolean', arg('name', 'DOMString')),
       op('removeAttribute', 'Element.removeAttribute', 'void', arg('name', 'DOMString')),
+      op('toggleAttribute', 'Element.toggleAttribute', 'boolean', arg('name', 'DOMString'), arg('force', 'boolean', true)),
       op('matches', 'Element.matches', 'boolean', arg('selectors', 'DOMString')),
       op('closest', 'Element.closest', 'Element?', arg('selectors', 'DOMString')),
       op('querySelector', 'Element.querySelector', 'Element?', arg('selectors', 'DOMString')),
@@ -152,6 +163,16 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
   },
   {
+    name: 'Storage', attributes: [attr('length', 'unsigned long', 'Storage.length')],
+    operations: [
+      op('key', 'Storage.key', 'DOMString?', arg('index', 'unsigned long')),
+      op('getItem', 'Storage.getItem', 'DOMString?', arg('key', 'DOMString')),
+      op('setItem', 'Storage.setItem', 'void', arg('key', 'DOMString'), arg('value', 'DOMString')),
+      op('removeItem', 'Storage.removeItem', 'void', arg('key', 'DOMString')),
+      op('clear', 'Storage.clear', 'void'),
+    ],
+  },
+  {
     name: 'Event',
     attributes: [
       attr('type', 'DOMString', 'Event.type'), attr('target', 'Node?', 'Event.target'),
@@ -172,6 +193,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('document', 'Document', 'Window.document'),
       attr('innerWidth', 'long', 'Window.innerWidth'),
       attr('innerHeight', 'long', 'Window.innerHeight'),
+      attr('localStorage', 'Storage', 'Window.localStorage'),
+      attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
     ],
     operations: [
       op('setTimeout', 'Window.setTimeout', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),

@@ -124,6 +124,14 @@ assert.equal(button.textContent, 'Listo');
 assert.equal(button.classList.value, 'active ready');
 assert.equal(button.style.getPropertyValue('color'), 'red');
 
+const runtimeInternals = runtime as any;
+const handlesBeforeCollection = runtimeInternals.objectsByHandle.size;
+assert.equal(await runtime.execute('do local transient = document:createElement("aside"); transient.id = "temporary" end', 'gc-host-handle.lua'), true);
+const handlesBeforeForcedCollection = runtimeInternals.objectsByHandle.size;
+assert(handlesBeforeForcedCollection > handlesBeforeCollection, 'Lua userdata keeps its opaque host handle alive');
+runtimeInternals.module._aurora_lua_force_gc(runtimeInternals.state);
+assert(runtimeInternals.objectsByHandle.size < handlesBeforeForcedCollection, 'forced Lua GC releases unreachable host handles');
+
 const click1 = new EngineEvent('click', { cancelable: true });
 dispatchEvent(button, click1);
 assert.equal(click1.defaultPrevented, true);
@@ -192,6 +200,78 @@ resolveFetch?.({
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+let resolveJsonFetch: ((response: Response) => void) | null = null;
+globalThis.fetch = (() => new Promise<Response>((resolve) => { resolveJsonFetch = resolve; })) as typeof fetch;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local response = task.await(fetch("/json"))
+    local data = response:json()
+    assert(data.message == "hola" and data.count == 2 and data.ready)
+    assert(data.optional == json.null)
+    assert(data.items[1] == 3 and data.items[2] == json.null and data.items[3] == "fin")
+    assert(data["nul\\0key"] == 7 and data["__proto__"] == "plain")
+    assert(response.bodyUsed)
+    assert(not pcall(function() response:text() end), "json() and text() share one body")
+  end)
+`, 'fetch-json.lua'), true);
+runNextTimer();
+resolveJsonFetch?.({
+  status: 200, ok: true, url: 'https://aurora.test/json', body: null,
+  text: async () => '{"message":"hola","count":2,"ready":true,"optional":null,"items":[3,null,"fin"],"nul\\u0000key":7,"__proto__":"plain"}',
+} as Response);
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+globalThis.fetch = (async () => ({
+  status: 200, ok: true, url: 'https://aurora.test/invalid-json', body: null,
+  text: async () => '{invalid json',
+}) as Response) as typeof fetch;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local response = task.await(fetch("/invalid-json"))
+    assert(not pcall(function() response:json() end))
+    assert(response.bodyUsed, "JSON parse failures still consume the body")
+    assert(not pcall(function() response:json() end))
+  end)
+`, 'fetch-invalid-json.lua'), true);
+runNextTimer();
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+async function assertJsonLimitError(path: string, body: string, expectedMessage: string): Promise<void> {
+  globalThis.fetch = (async () => ({
+    status: 200, ok: true, url: `https://aurora.test/${path}`, body: null,
+    text: async () => body,
+  }) as Response) as typeof fetch;
+  assert.equal(await runtime.execute(`
+    task.spawn(function()
+      local response = task.await(fetch("/${path}"))
+      local ok, err = pcall(function() response:json() end)
+      assert(not ok and string.find(tostring(err), "${expectedMessage}", 1, true))
+      assert(response.bodyUsed, "JSON limit errors still consume the body")
+      local secondOk, secondErr = pcall(function() response:json() end)
+      assert(not secondOk and string.find(tostring(secondErr), "already been consumed", 1, true))
+    end)
+  `, `${path}.lua`), true);
+  runNextTimer();
+  for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+  runNextTimer();
+  assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+}
+
+await assertJsonLimitError(
+  'json-too-many-values',
+  JSON.stringify(Array.from({ length: 32_769 }, (_, index) => index)),
+  '32768-value limit',
+);
+await assertJsonLimitError(
+  'json-too-deep',
+  `${'['.repeat(65)}0${']'.repeat(65)}`,
+  '64-level nesting limit',
+);
 
 globalThis.fetch = (async () => { throw new Error('offline for test'); }) as typeof fetch;
 assert.equal(await runtime.execute('task.spawn(function() task.await(fetch("/offline")) end)', 'fetch-reject.lua'), true);

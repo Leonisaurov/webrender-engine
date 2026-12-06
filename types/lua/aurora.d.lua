@@ -28,6 +28,8 @@ function EventTarget:removeEventListener(type, callback, options) end
 ---@field parentElement Element|nil (read-only)
 ---@field firstChild Node|nil (read-only)
 ---@field lastChild Node|nil (read-only)
+---@field previousSibling Node|nil (read-only)
+---@field nextSibling Node|nil (read-only)
 ---@field childNodes Node[] (read-only)
 ---@field children Element[] (read-only)
 local Node = {}
@@ -36,9 +38,22 @@ local Node = {}
 ---@return Node
 function Node:appendChild(child) end
 
+---@param node Node
+---@param referenceNode? Node|nil
+---@return Node
+function Node:insertBefore(node, referenceNode) end
+
+---@param newChild Node
+---@param oldChild Node
+---@return Node
+function Node:replaceChild(newChild, oldChild) end
+
 ---@param child Node
 ---@return Node
 function Node:removeChild(child) end
+
+---@return boolean
+function Node:hasChildNodes() end
 
 ---@param other Node|nil
 ---@return boolean
@@ -60,6 +75,14 @@ local Document = {}
 ---@return Element|nil
 function Document:getElementById(id) end
 
+---@param qualifiedName string
+---@return Element[]
+function Document:getElementsByTagName(qualifiedName) end
+
+---@param classNames string
+---@return Element[]
+function Document:getElementsByClassName(classNames) end
+
 ---@param selector string
 ---@return Element|nil
 function Document:querySelector(selector) end
@@ -72,6 +95,14 @@ function Document:querySelectorAll(selector) end
 ---@return Element
 function Document:createElement(tagName) end
 
+---@param data string
+---@return Node
+function Document:createTextNode(data) end
+
+---@param data string
+---@return Node
+function Document:createComment(data) end
+
 ---@class Element: Node
 ---@field tagName string (read-only)
 ---@field id string
@@ -82,6 +113,7 @@ function Document:createElement(tagName) end
 ---@field value string
 ---@field checked boolean
 ---@field disabled boolean
+---@field async boolean
 local Element = {}
 
 ---@param name string
@@ -100,6 +132,11 @@ function Element:hasAttribute(name) end
 ---@param name string
 ---@return nil
 function Element:removeAttribute(name) end
+
+---@param name string
+---@param force? boolean
+---@return boolean
+function Element:toggleAttribute(name, force) end
 
 ---@param selectors string
 ---@return boolean
@@ -162,6 +199,30 @@ function CSSStyleDeclaration:setProperty(property, value, priority) end
 ---@return string
 function CSSStyleDeclaration:removeProperty(property) end
 
+---@class Storage
+---@field length integer (read-only)
+local Storage = {}
+
+---@param index integer
+---@return string|nil
+function Storage:key(index) end
+
+---@param key string
+---@return string|nil
+function Storage:getItem(key) end
+
+---@param key string
+---@param value string
+---@return nil
+function Storage:setItem(key, value) end
+
+---@param key string
+---@return nil
+function Storage:removeItem(key) end
+
+---@return nil
+function Storage:clear() end
+
 ---@class Event
 ---@field type string (read-only)
 ---@field target Node|nil (read-only)
@@ -188,6 +249,8 @@ function Event:stopImmediatePropagation() end
 ---@field document Document (read-only)
 ---@field innerWidth integer (read-only)
 ---@field innerHeight integer (read-only)
+---@field localStorage Storage (read-only)
+---@field sessionStorage Storage (read-only)
 local Window = {}
 
 ---@param callback fun(...: any): any
@@ -249,6 +312,10 @@ function Console:error(...) end
 ---@field url string
 ---@field bodyUsed boolean
 ---@field text fun(): string
+---@field json fun(): any
+
+---@class AuroraJSON
+---@field null table Sentinel used for JSON null values returned by fetch().json().
 
 ---@class AuroraTask
 ---@field spawn fun(callback: fun(...: any): any, ...: any): thread
@@ -267,6 +334,9 @@ console = nil
 
 ---@type AuroraTask
 task = nil
+
+---@type AuroraJSON
+json = nil
 
 ---@param ... any
 ---@return nil

@@ -79,18 +79,78 @@ try {
       await engine.loadDocument('<!doctype html><p id="current-doc">new</p>', 'https://aurora.test/new-document');
       finishOldCss({ ok: true, text: async () => '#current-doc { color: red }' });
       await staleStylesheetDocument;
+      const currentDocumentAfterCss = engine.document.getElementById('current-doc')?.textContent;
+      const staleStylesheetsAfterCss = engine.styleSheets.length;
+      const readyStateAfterScheduling = engine.document.readyState;
+
+      engine.pageScripting = { javascript: true, lua: true };
+      await engine.loadDocument(`<!doctype html>
+        <script>window.addLuaScript = function(path) {
+          const script = document.createElement('script');
+          script.setAttribute('type', 'text/lua');
+          script.setAttribute('src', path);
+          script.async = false;
+          document.body.appendChild(script);
+        };</script>
+        <p id="dynamic-target">waiting</p><p id="dynamic-order"></p>`, 'https://aurora.test/dynamic-page');
+      const inlineLuaScript = engine.document.createElement('script');
+      inlineLuaScript.setAttribute('type', 'text/lua');
+      inlineLuaScript.textContent = 'document:getElementById("dynamic-target"):setAttribute("data-dynamic", "ran")';
+      engine.document.body.appendChild(inlineLuaScript);
+      for (let attempt = 0; attempt < 40 && !engine.document.getElementById('dynamic-target')?.getAttribute('data-dynamic'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const dynamicInlineRan = engine.document.getElementById('dynamic-target')?.getAttribute('data-dynamic') === 'ran';
+
+      let finishStaleDynamic;
+      window.fetch = input => {
+        const url = new URL(String(input), location.href);
+        if (url.pathname === '/dynamic-order-a.lua') return new Promise(resolve => setTimeout(() => resolve({
+          ok: true,
+          text: async () => 'local out = document:getElementById("dynamic-order"); out.textContent = out.textContent .. "A"',
+        }), 35));
+        if (url.pathname === '/dynamic-order-b.lua') return new Promise(resolve => setTimeout(() => resolve({
+          ok: true,
+          text: async () => 'local out = document:getElementById("dynamic-order"); out.textContent = out.textContent .. "B"',
+        }), 0));
+        if (url.pathname === '/stale-dynamic.lua') return new Promise(resolve => { finishStaleDynamic = resolve; });
+        return nativeFetch(input);
+      };
+      engine.scriptRuntime.evalScript('window.addLuaScript("/dynamic-order-a.lua"); window.addLuaScript("/dynamic-order-b.lua");');
+      for (let attempt = 0; attempt < 60 && engine.document.getElementById('dynamic-order')?.textContent !== 'AB'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const dynamicOrderedScriptsRan = engine.document.getElementById('dynamic-order')?.textContent === 'AB';
+      await engine.loadDocument('<!doctype html><p id="before-dynamic-nav">old</p>', 'https://aurora.test/dynamic-old-page');
+      const staleDynamicScript = engine.document.createElement('script');
+      staleDynamicScript.setAttribute('type', 'text/lua');
+      staleDynamicScript.setAttribute('src', '/stale-dynamic.lua');
+      engine.document.body.appendChild(staleDynamicScript);
+      for (let attempt = 0; attempt < 20 && !finishStaleDynamic; attempt++) await Promise.resolve();
+      const staleDynamicRequestStarted = !!finishStaleDynamic;
+      await engine.loadDocument('<!doctype html><p id="after-dynamic-nav">new</p>', 'https://aurora.test/dynamic-new-page');
+      finishStaleDynamic?.({
+        ok: true,
+        text: async () => 'document:getElementById("after-dynamic-nav"):setAttribute("data-stale", "ran")',
+      });
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const staleDynamicDidNotRun = engine.document.getElementById('after-dynamic-nav')?.getAttribute('data-stale') === null;
       return {
         afterDcl,
         dclSnapshot,
         loadBeforeAsync,
         afterLoad: output.textContent,
         loadSnapshot: output.getAttribute('data-load'),
-        readyState: engine.document.readyState,
+        readyState: readyStateAfterScheduling,
         jsRuntime: bothRuntimes,
         luaRuntime: bothRuntimes,
         navigationWinner,
-        currentDocument: engine.document.getElementById('current-doc')?.textContent,
-        staleStylesheets: engine.styleSheets.length,
+        currentDocument: currentDocumentAfterCss,
+        staleStylesheets: staleStylesheetsAfterCss,
+        dynamicInlineRan,
+        dynamicOrderedScriptsRan,
+        staleDynamicRequestStarted,
+        staleDynamicDidNotRun,
       };
     } finally {
       window.fetch = nativeFetch;
@@ -107,6 +167,10 @@ try {
   assert.equal(report.navigationWinner, 'B', 'a late response cannot replace a newer navigation');
   assert.equal(report.currentDocument, 'new', 'a stylesheet from an older document cannot replace the current document');
   assert.equal(report.staleStylesheets, 0, 'stale stylesheet completion cannot mutate the current stylesheet list');
+  assert.equal(report.dynamicInlineRan, true, 'dynamically inserted inline Lua executes on the shared DOM');
+  assert.equal(report.dynamicOrderedScriptsRan, true, 'external dynamic scripts with async=false execute in insertion order');
+  assert.equal(report.staleDynamicRequestStarted, true, 'dynamically inserted external Lua begins loading');
+  assert.equal(report.staleDynamicDidNotRun, true, 'an external script from an obsolete document cannot execute after navigation');
   console.log('HTML scheduling and document-load races passed');
 } finally {
   await browser.close();

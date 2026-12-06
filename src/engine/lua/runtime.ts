@@ -5,7 +5,6 @@ import { DomNode, Element } from '../dom/nodes';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import {
   WEB_API_IMPLEMENTATIONS,
-  findInterface,
   inheritedAttributes,
   inheritedOperations,
   interfaceForHost,
@@ -13,7 +12,7 @@ import {
   type LuaConsoleFacade,
   type LuaWindowFacade,
 } from './bindings';
-import type { WebIDLArgument, WebIDLInterface } from '../scripting/web-idl';
+import { AURORA_WEB_IDL, type WebIDLArgument, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 
 interface LuaWasmModule {
@@ -22,6 +21,7 @@ interface LuaWasmModule {
   HEAPU32: Uint32Array;
   HEAP32: Int32Array;
   _aurora_lua_memory_remaining(state: number): number;
+  _aurora_lua_force_gc(state: number): number;
   UTF8ToString(pointer: number, maxBytes?: number): string;
   stringToUTF8(value: string, pointer: number, maxBytes: number): void;
   lengthBytesUTF8(value: string): number;
@@ -102,6 +102,9 @@ const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
 const MAX_FETCH_REQUESTS = 64;
 const MAX_FETCH_RESPONSE_BYTES = 1 * 1024 * 1024;
 const FETCH_RESUME_MEMORY_MARGIN = 64 * 1024;
+const MAX_FETCH_JSON_NODES = 32_768;
+const MAX_FETCH_JSON_DEPTH = 64;
+const FETCH_JSON_VALUE_OVERHEAD_BYTES = 192;
 
 const OP_PRINT = -1001;
 const OP_TASK_SPAWN = -1002;
@@ -112,6 +115,7 @@ const OP_GLOBAL_CLEAR_TIMER = -1006;
 const OP_GLOBAL_RAF = -1007;
 const OP_GLOBAL_CANCEL_RAF = -1008;
 const OP_GLOBAL_FETCH = -1009;
+const OP_GLOBAL_JSON_DECODE = -1010;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -151,6 +155,10 @@ end
 const TASK_BOOTSTRAP_SOURCE = `
 local active_tasks = setmetatable({}, { __mode = "k" })
 local pack, unpack = table.pack, table.unpack
+local json_null = setmetatable({}, { __tostring = function() return "json.null" end })
+local json_decode = __aurora_json_decode
+__aurora_json_decode = nil
+json = { null = json_null }
 
 task.wait = function(delay)
   local milliseconds = tonumber(delay) or 0
@@ -171,16 +179,18 @@ task.await = function(promise)
   if not fulfilled then error(value, 2) end
   local body = value.body
   local response
+  local function consume_body()
+    if response.bodyUsed then error("response body has already been consumed", 2) end
+    response.bodyUsed = true
+    return body
+  end
   response = {
     status = value.status,
     ok = value.ok,
     url = value.url,
     bodyUsed = false,
-    text = function()
-      if response.bodyUsed then error("response body has already been consumed", 2) end
-      response.bodyUsed = true
-      return body
-    end,
+    text = function() return consume_body() end,
+    json = function() return json_decode(consume_body(), json_null) end,
   }
   return response
 end
@@ -446,6 +456,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('requestAnimationFrame', OP_GLOBAL_RAF);
     this.registerGlobal('cancelAnimationFrame', OP_GLOBAL_CANCEL_RAF);
     this.registerGlobal('fetch', OP_GLOBAL_FETCH);
+    this.registerGlobal('__aurora_json_decode', OP_GLOBAL_JSON_DECODE);
 
     const module = this.module!;
     const state = this.state;
@@ -456,6 +467,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.withCString('task', (name) => module._lua_setglobal(state, name));
 
     if (this.engine.document) this.setGlobal('document', this.engine.document);
+    this.setGlobal('localStorage', this.engine.storageArea);
+    this.setGlobal('sessionStorage', this.engine.storageArea);
     this.setGlobal('window', this.windowFacade);
     this.setGlobal('console', this.consoleFacade);
   }
@@ -514,6 +527,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
           return 0;
         }
         if (operationId === OP_GLOBAL_FETCH) return this.dispatchFetch(state);
+        if (operationId === OP_GLOBAL_JSON_DECODE) return this.dispatchJsonDecode(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -643,6 +657,97 @@ export class LuaScriptRuntime implements LuaBindingContext {
     module._lua_pushinteger(state, BigInt(id));
     this.withCString('__aurora_fetch_id', (name) => module._lua_setfield(state, -2, name));
     return 1;
+  }
+
+  private dispatchJsonDecode(state: number): number {
+    const module = this.module!;
+    if (module._lua_type(state, 1) !== LUA_TSTRING) {
+      throw new Error('response.json() requires a text response body');
+    }
+    if (module._lua_type(state, 2) !== LUA_TTABLE) {
+      throw new Error('response.json() received an invalid JSON null sentinel');
+    }
+    const source = this.readLuaString(state, 1);
+    if (source === null) throw new Error('response.json() requires a text response body');
+
+    const value: unknown = JSON.parse(source);
+    const estimate = { nodes: 0, stringBytes: 0 };
+    this.measureJsonValue(value, 0, estimate);
+    const estimatedBytes = estimate.nodes * FETCH_JSON_VALUE_OVERHEAD_BYTES + estimate.stringBytes;
+    const availableBytes = module._aurora_lua_memory_remaining(state);
+    if (estimatedBytes + FETCH_RESUME_MEMORY_MARGIN > availableBytes) {
+      throw new Error('JSON response exceeds the remaining Lua memory quota');
+    }
+    this.pushJsonValue(state, value, 2);
+    return 1;
+  }
+
+  private measureJsonValue(
+    value: unknown,
+    depth: number,
+    estimate: { nodes: number; stringBytes: number },
+  ): void {
+    if (depth > MAX_FETCH_JSON_DEPTH) {
+      throw new Error(`JSON response exceeds the ${MAX_FETCH_JSON_DEPTH}-level nesting limit`);
+    }
+    estimate.nodes++;
+    if (estimate.nodes > MAX_FETCH_JSON_NODES) {
+      throw new Error(`JSON response exceeds the ${MAX_FETCH_JSON_NODES}-value limit`);
+    }
+    if (typeof value === 'string') {
+      estimate.stringBytes += new TextEncoder().encode(value).byteLength;
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) this.measureJsonValue(item, depth + 1, estimate);
+      return;
+    }
+    if (value !== null && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) {
+        estimate.stringBytes += new TextEncoder().encode(key).byteLength;
+        this.measureJsonValue(item, depth + 1, estimate);
+      }
+    }
+  }
+
+  private pushJsonValue(state: number, value: unknown, nullSentinelIndex: number): void {
+    const module = this.module!;
+    if (value === null) {
+      module._lua_pushvalue(state, nullSentinelIndex);
+      return;
+    }
+    if (typeof value === 'boolean') {
+      module._lua_pushboolean(state, value ? 1 : 0);
+      return;
+    }
+    if (typeof value === 'string') {
+      this.pushLuaString(state, value);
+      return;
+    }
+    if (typeof value === 'number') {
+      if (Number.isSafeInteger(value)) module._lua_pushinteger(state, BigInt(value));
+      else module._lua_pushnumber(state, value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      module._lua_createtable(state, value.length, 0);
+      for (let index = 0; index < value.length; index++) {
+        this.pushJsonValue(state, value[index], nullSentinelIndex);
+        module._lua_rawseti(state, -2, BigInt(index + 1));
+      }
+      return;
+    }
+    if (value !== null && typeof value === 'object') {
+      const entries = Object.entries(value);
+      module._lua_createtable(state, 0, entries.length);
+      for (const [key, item] of entries) {
+        this.pushLuaString(state, key);
+        this.pushJsonValue(state, item, nullSentinelIndex);
+        module._lua_rawset(state, -3);
+      }
+      return;
+    }
+    throw new Error('JSON response contains an unsupported value');
   }
 
   private readFetchOptions(state: number, index: number): { method: string; body?: string; headers: Array<[string, string]> } {
@@ -1056,6 +1161,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
         return this.toInteger(state, index, 8, true);
       case 'unsigned short':
         return this.toInteger(state, index, 16, false);
+      case 'unsigned long':
+        return this.toInteger(state, index, 32, false);
       case 'long':
         return this.toInteger(state, index, 32, true);
       case 'double': {
@@ -1454,9 +1561,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 }
 
 function findAllInterfaces(): WebIDLInterface[] {
-  return ['EventTarget', 'Node', 'Document', 'Element', 'DOMTokenList', 'CSSStyleDeclaration', 'Event', 'Window', 'Console']
-    .map((name) => findInterface(name))
-    .filter((iface): iface is WebIDLInterface => !!iface);
+  return [...AURORA_WEB_IDL];
 }
 
 async function readFetchTextWithLimit(response: Response, maximumBytes: number): Promise<string> {

@@ -991,6 +991,9 @@ export class ScriptRuntime {
         node.className = ctx.getString(v);
         this.engine.invalidate('style');
       });
+      if (node.tagName === 'script') {
+        def('async', () => node.async ? ctx.true : ctx.false, (v) => { node.async = this.toBoolean(v); });
+      }
       if (node.tagName === 'dialog') {
         def('open', () => node.hasAttribute('open') ? ctx.true : ctx.false, (v) => {
           if (this.toBoolean(v)) node.setAttribute('open', '');
@@ -2257,19 +2260,27 @@ export class ScriptRuntime {
 
     });
     step('localstorage-stub-memoria', () => {
-    // localStorage stub (memoria)
+    // Storage shares the current document's in-memory area across runtimes.
     const storage = ctx.newObject();
-    const store = new Map<string, string>();
+    const store = this.engine.storageArea;
+    ctx.defineProp(storage, 'length', {
+      get: () => ctx.newNumber(store.length),
+      set: undefined, enumerable: true, configurable: true,
+    });
+    setProp(storage, 'key', ctx.newFunction('key', (...args) => {
+      const key = store.key(args[0] ? ctx.getNumber(args[0]) : 0);
+      return key === null ? ctx.null : ctx.newString(key);
+    }));
     setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
-      const v = store.get(ctx.getString(args[0]));
-      return v === undefined ? ctx.null : ctx.newString(v);
+      const v = store.getItem(args[0] ? ctx.getString(args[0]) : 'undefined');
+      return v === null ? ctx.null : ctx.newString(v);
     }));
     setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
-      store.set(ctx.getString(args[0]), ctx.getString(args[1]));
+      store.setItem(args[0] ? ctx.getString(args[0]) : 'undefined', args[1] ? ctx.getString(args[1]) : 'undefined');
       return ctx.undefined;
     }));
     setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
-      store.delete(ctx.getString(args[0]));
+      store.removeItem(args[0] ? ctx.getString(args[0]) : 'undefined');
       return ctx.undefined;
     }));
     setProp(storage, 'clear', ctx.newFunction('clear', () => {
