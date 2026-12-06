@@ -61,6 +61,9 @@ for attempt in $(seq 1 40); do
 done
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
 
+echo "Aurora smoke: capturing browser memory"
+timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-meminfo.txt"
+
 echo "Aurora smoke: welcome page verified, capturing screenshot"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
@@ -74,7 +77,6 @@ grep -Fq "AURORA_PHASE complete" "$output_dir/emulator-logcat-live.txt"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-http-page-emulator.png"
-timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-meminfo.txt"
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
 grep -Fq "AURORA_ENGINE_RENDER_OK" "$output_dir/logcat.txt"
 grep -Fq "SURFACE_FIXTURE_TEST Canvas fixture and path tests passed" "$output_dir/logcat.txt"
