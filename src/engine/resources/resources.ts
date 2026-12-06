@@ -14,6 +14,8 @@ import { invalidateTextMetrics } from '../text/metrics';
 let svgVersionSeq = 0;
 const MAX_FONT_RESOURCE_BYTES = 16 * 1024 * 1024;
 const MAX_FONT_LOAD_BYTES = 16 * 1024 * 1024;
+const MAX_STYLESHEET_RESOURCE_BYTES = 4 * 1024 * 1024;
+const MAX_SVG_RESOURCE_BYTES = 4 * 1024 * 1024;
 const SUPPORTED_FONT_TECH_HINTS = new Set([
   'color-cbdt', 'color-colrv0', 'color-colrv1', 'color-sbix', 'color-svg',
   'features-aat', 'features-graphite', 'features-opentype', 'incremental', 'palettes', 'variations',
@@ -123,6 +125,49 @@ async function readFontResponseBytes(response: Response, maximumBytes = MAX_FONT
     offset += chunk.byteLength;
   }
   return bytes;
+}
+
+async function readLimitedResponseText(response: Response, maximumBytes: number, resourceLabel: string): Promise<string> {
+  const declaredBytes = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(declaredBytes) && declaredBytes > maximumBytes) {
+    try { await response.body?.cancel(); } catch { /* Preserve the size error. */ }
+    throw new Error(`${resourceLabel} exceeds the ${maximumBytes}-byte resource limit`);
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maximumBytes) {
+      throw new Error(`${resourceLabel} exceeds the ${maximumBytes}-byte resource limit`);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maximumBytes) {
+        try { await reader.cancel(); } catch { /* Preserve the size error. */ }
+        throw new Error(`${resourceLabel} exceeds the ${maximumBytes}-byte resource limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* A cancelled stream may already be released. */ }
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function fontSourceHasUnsupportedTech(source: string): boolean {
@@ -240,7 +285,7 @@ export class ResourceLoader {
         redirect: 'error',
       });
       if (!res.ok || !isAllowedVirtualResponseUrl(res.url, url, documentUrl)) return null;
-      return await res.text();
+      return await readLimitedResponseText(res, MAX_STYLESHEET_RESOURCE_BYTES, 'stylesheet');
     } catch {
       return null;
     }
@@ -271,7 +316,7 @@ export class ResourceLoader {
           this.failedSvgDocuments.add(url);
           return null;
         }
-        const text = await res.text();
+        const text = await readLimitedResponseText(res, MAX_SVG_RESOURCE_BYTES, 'SVG resource');
         // Buscar el elemento <svg> raíz
         const m = text.match(/<svg[\s\S]*<\/svg>/i);
         const svgText = m ? m[0] : text;

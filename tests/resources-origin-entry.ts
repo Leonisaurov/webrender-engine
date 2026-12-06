@@ -18,6 +18,9 @@ const createdFontUrls: string[] = [];
 const revokedFontUrls: string[] = [];
 const streamingFontBytes = new Map<string, number>();
 const cancelledFontStreams: string[] = [];
+const streamingResourceBytes = new Map<string, number>();
+const declaredResourceBytes = new Map<string, number>();
+const cancelledResourceStreams: string[] = [];
 const sharedFontChunk = new Uint8Array(1024 * 1024);
 const images: Array<MockImage> = [];
 const responseUrls = new Map<string, string>();
@@ -86,7 +89,7 @@ try {
       });
     }
     const responseUrl = responseUrls.get(url) ?? url;
-    const streamSize = streamingFontBytes.get(url);
+    const streamSize = streamingFontBytes.get(url) ?? streamingResourceBytes.get(url);
     let streamOffset = 0;
     const text = async () => {
       bodyReads.push(url);
@@ -102,10 +105,14 @@ try {
         get(name: string) {
           if (name.toLowerCase() === 'content-type' && url.endsWith('.woff2')) return 'font/woff2';
           if (name.toLowerCase() === 'content-length' && url.includes('large-font')) return String(16 * 1024 * 1024 + 1);
+          if (name.toLowerCase() === 'content-length' && declaredResourceBytes.has(url)) {
+            return String(declaredResourceBytes.get(url));
+          }
           return null;
         },
       },
       body: streamSize === undefined ? null : {
+        async cancel() { cancelledResourceStreams.push(url); },
         getReader() {
           return {
             async read() {
@@ -113,12 +120,23 @@ try {
               streamOffset += sharedFontChunk.byteLength;
               return { done: false, value: sharedFontChunk };
             },
-            async cancel() { cancelledFontStreams.push(url); },
+            async cancel() {
+              if (streamingFontBytes.has(url)) cancelledFontStreams.push(url);
+              else cancelledResourceStreams.push(url);
+            },
             releaseLock() {},
           };
         },
       },
       arrayBuffer: async () => {
+        if (url.endsWith('.css')) {
+          bodyReads.push(url);
+          return new TextEncoder().encode('body { color: red }').buffer;
+        }
+        if (url.endsWith('.svg')) {
+          bodyReads.push(url);
+          return new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><rect /></svg>').buffer;
+        }
         fontBodyReads.push(url);
         return new Uint8Array([0, 1, 2, 3]).buffer;
       },
@@ -150,6 +168,37 @@ try {
     assert.equal(call?.init?.mode, 'cors');
     assert.equal(call?.init?.redirect, 'error', 'resource fetches must reject redirects before following them');
   }
+
+  const resourceLimitBytes = 4 * 1024 * 1024;
+  const oversizedCss = 'https://virtual.example/oversized.css';
+  const oversizedSvg = 'https://virtual.example/oversized.svg';
+  for (const url of [oversizedCss, oversizedSvg]) {
+    streamingResourceBytes.set(url, resourceLimitBytes + 1);
+    declaredResourceBytes.set(url, resourceLimitBytes + 1);
+  }
+  const beforeDeclaredLimit = bodyReads.length;
+  assert.equal(await resources.loadStylesheetText(oversizedCss), null);
+  assert.equal(await resources.loadSvgDocument(oversizedSvg), null);
+  assert.ok(cancelledResourceStreams.includes(oversizedCss), 'oversized CSS is cancelled from Content-Length before reading');
+  assert.ok(cancelledResourceStreams.includes(oversizedSvg), 'oversized SVG is cancelled from Content-Length before reading');
+  assert.equal(bodyReads.length, beforeDeclaredLimit, 'declared oversized CSS/SVG bodies are not read');
+  for (const url of [oversizedCss, oversizedSvg]) {
+    streamingResourceBytes.delete(url);
+    declaredResourceBytes.delete(url);
+  }
+
+  const streamingCss = 'https://virtual.example/streaming-oversized.css';
+  const streamingSvg = 'https://virtual.example/streaming-oversized.svg';
+  streamingResourceBytes.set(streamingCss, resourceLimitBytes + 1);
+  streamingResourceBytes.set(streamingSvg, resourceLimitBytes + 1);
+  const beforeStreamingLimit = bodyReads.length;
+  assert.equal(await resources.loadStylesheetText(streamingCss), null);
+  assert.equal(await resources.loadSvgDocument(streamingSvg), null);
+  assert.ok(cancelledResourceStreams.includes(streamingCss), 'CSS stream is cancelled immediately after crossing the cap');
+  assert.ok(cancelledResourceStreams.includes(streamingSvg), 'SVG stream is cancelled immediately after crossing the cap');
+  assert.equal(bodyReads.length, beforeStreamingLimit, 'streaming oversized CSS/SVG bodies never reach text decoding');
+  streamingResourceBytes.delete(streamingCss);
+  streamingResourceBytes.delete(streamingSvg);
 
   const cssRedirect = 'https://virtual.example/redirect.css';
   const svgRedirect = 'https://virtual.example/redirect.svg';
