@@ -124,7 +124,26 @@ interface ParseState {
 let anonymousLayerSequence = 0;
 
 function stripComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+  let output = '', quote = '';
+  for (let index = 0; index < css.length; index++) {
+    const character = css[index];
+    if (quote) {
+      output += character;
+      if (character === '\\' && index + 1 < css.length) output += css[++index];
+      else if (character === quote) quote = '';
+      continue;
+    }
+    if (character === '"' || character === "'") { quote = character; output += character; continue; }
+    if (character === '\\' && index + 1 < css.length) { output += character + css[++index]; continue; }
+    if (character === '/' && css[index + 1] === '*') {
+      const end = css.indexOf('*/', index + 2);
+      output += ' ';
+      index = end < 0 ? css.length : end + 1;
+      continue;
+    }
+    output += character;
+  }
+  return output;
 }
 
 function cloneNamespaces(namespaces: NamespaceBindings): NamespaceBindings {
@@ -190,7 +209,8 @@ function isCustomPropertyValuePrelude(prelude: string): boolean {
 }
 
 function decodeCssEscapes(value: string): string {
-  return value.replace(/\\([0-9a-fA-F]{1,6})\s?|\\([^\r\n\f])/g, (_match, hex: string | undefined, escaped: string | undefined) => {
+  return value.replace(/\\(?:\r\n|[\n\r\f])|\\([0-9a-fA-F]{1,6})(?:\r\n|[\t\n\r\f ])?|\\([^\r\n\f])/g,
+    (_match, hex: string | undefined, escaped: string | undefined) => {
     if (hex) {
       let codePoint = Number.parseInt(hex, 16);
       if (!codePoint || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) codePoint = 0xfffd;
@@ -198,6 +218,127 @@ function decodeCssEscapes(value: string): string {
     }
     return escaped ?? '';
   });
+}
+
+function consumeCssString(source: string, start = 0): { value: string; end: number } | null {
+  const quote = source[start];
+  if (quote !== '"' && quote !== "'") return null;
+  let raw = '';
+  for (let index = start + 1; index < source.length; index++) {
+    const character = source[index];
+    if (character === quote) return { value: decodeCssEscapes(raw), end: index + 1 };
+    if (character === '\n' || character === '\r' || character === '\f') return null;
+    if (character === '\\') {
+      const next = source[index + 1];
+      if (next === '\r' && source[index + 2] === '\n') { index += 2; continue; }
+      if (next === '\n' || next === '\r' || next === '\f') { index++; continue; }
+      if (next === undefined) return null;
+      raw += character + next; index++;
+      continue;
+    }
+    raw += character;
+  }
+  return null;
+}
+
+function consumeImportUrl(source: string, start: number): { value: string; end: number } | null {
+  if (source.slice(start, start + 4).toLowerCase() !== 'url(') return null;
+  let index = start + 4;
+  while (/[\t\n\r\f ]/.test(source[index] ?? '')) index++;
+  if (source[index] === '"' || source[index] === "'") {
+    const parsed = consumeCssString(source, index);
+    if (!parsed) return null;
+    index = parsed.end;
+    while (/[\t\n\r\f ]/.test(source[index] ?? '')) index++;
+    return source[index] === ')' ? { value: parsed.value, end: index + 1 } : null;
+  }
+  let raw = '', trailingWhitespace = false;
+  while (index < source.length && source[index] !== ')') {
+    const character = source[index];
+    if (character === '\\') {
+      const next = source[index + 1];
+      if (next === undefined || next === '\n' || next === '\r' || next === '\f') return null;
+      if (trailingWhitespace) return null;
+      raw += character + next; index += 2;
+      continue;
+    }
+    if (/[\t\n\r\f ]/.test(character)) { trailingWhitespace = true; index++; continue; }
+    if (trailingWhitespace || character === '"' || character === "'" || character === '(' ||
+      /[\0-\x08\x0B\x0E-\x1F\x7F]/.test(character)) return null;
+    raw += character; index++;
+  }
+  if (source[index] !== ')') return null;
+  return { value: decodeCssEscapes(raw), end: index + 1 };
+}
+
+function consumeImportSpecifier(source: string): { value: string; rest: string } | null {
+  let start = 0;
+  while (/[\t\n\r\f ]/.test(source[start] ?? '')) start++;
+  const parsed = source[start] === '"' || source[start] === "'"
+    ? consumeCssString(source, start) : consumeImportUrl(source, start);
+  return parsed ? { value: parsed.value, rest: source.slice(parsed.end).trim() } : null;
+}
+
+function matchingParen(source: string, open: number): number {
+  let depth = 0, quote = '';
+  for (let index = open; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') depth++;
+    else if (character === ')' && --depth === 0) return index;
+  }
+  return -1;
+}
+
+function matchingBrace(source: string, open: number): number {
+  let depth = 0, quote = '';
+  for (let index = open; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '{') depth++;
+    else if (character === '}' && --depth === 0) return index;
+  }
+  return -1;
+}
+
+function findRuleBoundary(source: string, start: number): { open: number; semi: number } {
+  let parens = 0, brackets = 0, quote = '';
+  for (let index = start; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') parens++;
+    else if (character === ')') parens = Math.max(0, parens - 1);
+    else if (character === '[') brackets++;
+    else if (character === ']') brackets = Math.max(0, brackets - 1);
+    else if (parens === 0 && brackets === 0 && character === '{') return { open: index, semi: -1 };
+    else if (parens === 0 && brackets === 0 && character === ';') return { open: -1, semi: index };
+    else if (parens === 0 && brackets === 0 && character === '}') return { open: -1, semi: -1 };
+  }
+  return { open: -1, semi: -1 };
+}
+
+function findTopLevelSemicolon(source: string, start: number): number {
+  let parens = 0, brackets = 0, braces = 0, quote = '';
+  for (let index = start; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') { index++; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') parens++;
+    else if (character === ')') parens = Math.max(0, parens - 1);
+    else if (character === '[') brackets++;
+    else if (character === ']') brackets = Math.max(0, brackets - 1);
+    else if (character === '{') braces++;
+    else if (character === '}') braces = Math.max(0, braces - 1);
+    else if (character === ';' && parens === 0 && brackets === 0 && braces === 0) return index;
+  }
+  return -1;
 }
 
 function parseNamespaceStatement(statement: string, baseUrl: string | null): { prefix: string; uri: string } | null {
@@ -357,17 +498,10 @@ export function parseStylesheet(
 
   function parseBlock(start: number): { content: string; end: number } {
     // Asume que text[start] === '{'
-    let depth = 0;
-    let i = start;
-    for (; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === '{') depth++;
-      else if (ch === '}') {
-        depth--;
-        if (depth === 0) return { content: text.slice(start + 1, i), end: i + 1 };
-      }
-    }
-    return { content: text.slice(start + 1), end: text.length };
+    const close = matchingBrace(text, start);
+    return close < 0
+      ? { content: text.slice(start + 1), end: text.length }
+      : { content: text.slice(start + 1, close), end: close + 1 };
   }
 
   function parseDeclarations(block: string): Declaration[] {
@@ -444,7 +578,7 @@ export function parseStylesheet(
         const rawPrelude = block.slice(cursor, open);
         if (isCustomPropertyValuePrelude(rawPrelude)) {
           const valueBlock = parseBlockAt(block, open);
-          const valueSemicolon = block.indexOf(';', valueBlock.end);
+          const valueSemicolon = findTopLevelSemicolon(block, valueBlock.end);
           const end = valueSemicolon >= 0 ? valueSemicolon + 1 : valueBlock.end;
           declarationBuffer += block.slice(cursor, end);
           cursor = end;
@@ -497,17 +631,10 @@ export function parseStylesheet(
   }
 
   function parseBlockAt(text: string, open: number): { content: string; end: number } {
-    let depth = 0;
-    let i = open;
-    for (; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === '{') depth++;
-      else if (ch === '}') {
-        depth--;
-        if (depth === 0) return { content: text.slice(open + 1, i), end: i + 1 };
-      }
-    }
-    return { content: text.slice(open + 1), end: text.length };
+    const close = matchingBrace(text, open);
+    return close < 0
+      ? { content: text.slice(open + 1), end: text.length }
+      : { content: text.slice(open + 1, close), end: close + 1 };
   }
 
   function parseFontFace(block: string): FontFaceRule | null {
@@ -590,44 +717,38 @@ export function parseStylesheet(
   }
 
   function parseImportRule(statement: string): ImportRule | null {
-    const tail = statement.replace(/^@import\s+/i, '').trim();
-    const urlFunction = tail.match(/^url\(\s*(?:(["'])([\s\S]*?)\1|([^)]*))\s*\)\s*([\s\S]*)$/i);
-    const stringToken = urlFunction ? null : tail.match(/^(["'])([\s\S]*?)\1\s*([\s\S]*)$/);
-    const rawUrl = urlFunction ? (urlFunction[2] ?? urlFunction[3] ?? '').trim() : stringToken?.[2];
-    if (!rawUrl) return null;
-    let mediaText = (urlFunction ? urlFunction[4] : stringToken?.[3])?.trim() ?? '';
+    const match = statement.match(/^@import\b([\s\S]*)$/i);
+    if (!match) return null;
+    const specifier = consumeImportSpecifier(match[1]);
+    if (!specifier?.value) return null;
+    let mediaText = specifier.rest;
     let layerName: string | null = null;
-    const layer = mediaText.match(/^layer(?:\s*\(([^)]*)\))?(?:\s+|$)/i);
-    if (layer) {
-      if (layer[1] === undefined) {
+    if (/^layer\(/i.test(mediaText)) {
+      const close = matchingParen(mediaText, 5);
+      if (close < 0) return null;
+      const name = mediaText.slice(6, close).trim();
+      if (!/^[-_a-zA-Z][\w-]*(?:\.[-_a-zA-Z][\w-]*)*$/.test(name)) return null;
+      layerName = name;
+      mediaText = mediaText.slice(close + 1).trim();
+    } else if (/^layer(?:\s|$)/i.test(mediaText)) {
+      const layer = mediaText.match(/^layer(?:\s+|$)/i)![0];
+      if (layer) {
         layerName = `__anonymous_import_${anonymousLayerSequence++}`;
-      } else {
-        const name = layer[1].trim();
-        if (!/^[-_a-zA-Z][\w-]*(?:\.[-_a-zA-Z][\w-]*)*$/.test(name)) return null;
-        layerName = name;
       }
-      mediaText = mediaText.slice(layer[0].length).trim();
+      mediaText = mediaText.slice(layer.length).trim();
     }
-    if (/^supports\s*\(/i.test(mediaText)) {
-      const open = mediaText.indexOf('(');
-      let depth = 0, quote = '', close = -1;
-      for (let index = open; index < mediaText.length; index++) {
-        const character = mediaText[index];
-        if (character === '\\') { index++; continue; }
-        if (quote) { if (character === quote) quote = ''; continue; }
-        if (character === '"' || character === "'") { quote = character; continue; }
-        if (character === '(') depth++;
-        else if (character === ')' && --depth === 0) { close = index; break; }
-      }
-      const condition = mediaText.slice(open + 1, close).trim();
+    if (/^supports\(/i.test(mediaText)) {
+      const close = matchingParen(mediaText, 8);
+      if (close < 0) return null;
+      const condition = mediaText.slice(9, close).trim();
       const supportsInput = /^(?:not\s|\(|selector\s*\()/i.test(condition)
         ? condition : `(${condition})`;
-      if (close < 0 || !supportsCondition(supportsInput, namespaces)) return null;
+      if (!supportsCondition(supportsInput, namespaces)) return null;
       mediaText = mediaText.slice(close + 1).trim();
     }
-    if (/^(?:layer(?:\s*\(|\s|$)|supports\s*\()/i.test(mediaText)) return null;
+    if (/^(?:layer(?:\(|\s|$)|supports(?:\(|\s|$))/i.test(mediaText)) return null;
     return {
-      type: 'import', url: rawUrl,
+      type: 'import', url: specifier.value,
       media: mediaText ? parseMediaCondition(mediaText) : null,
       layerOrderIndex: state.layerOrder.length,
       layerName,
@@ -636,13 +757,7 @@ export function parseStylesheet(
 
   let i = 0;
   while (i < text.length) {
-    // Buscar '{' o ';'
-    let open = -1, semi = -1;
-    for (let j = i; j < text.length; j++) {
-      if (text[j] === '{') { open = j; break; }
-      if (text[j] === ';') { semi = j; break; }
-      if (text[j] === '}') { break; } // brace sin apertura: error, saltar
-    }
+    const { open, semi } = findRuleBoundary(text, i);
     if (semi >= 0 && (open < 0 || semi < open)) {
       const statement = text.slice(i, semi).trim();
       registerLayerStatement(statement);
@@ -652,7 +767,7 @@ export function parseStylesheet(
         i = semi + 1;
         continue;
       }
-      if (/^@import\s/i.test(statement) && importsAllowed) {
+      if (/^@import\b/i.test(statement) && importsAllowed) {
         const imported = parseImportRule(statement);
         if (imported) rules.push(imported);
       } else if (/^@namespace\s/i.test(statement)) {
@@ -676,7 +791,7 @@ export function parseStylesheet(
       const rawPrelude = text.slice(i, open);
       if (isCustomPropertyValuePrelude(rawPrelude)) {
         const valueBlock = parseBlock(open);
-        const valueSemicolon = text.indexOf(';', valueBlock.end);
+        const valueSemicolon = findTopLevelSemicolon(text, valueBlock.end);
         const end = valueSemicolon >= 0 ? valueSemicolon + 1 : valueBlock.end;
         addStyleRule(parentSelectorText, text.slice(i, end));
         i = end;
