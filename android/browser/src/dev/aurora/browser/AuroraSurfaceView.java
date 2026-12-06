@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.util.AttributeSet;
@@ -240,6 +241,7 @@ public final class AuroraSurfaceView extends View {
         canvas.translate(command.x, command.y);
         canvas.scale(command.width / command.sourceWidth, command.height / command.sourceHeight);
         canvas.translate(-command.sourceX, -command.sourceY);
+        canvas.clipRect(0, 0, command.canvasWidth, command.canvasHeight);
         canvas.clipRect(command.sourceX, command.sourceY,
                 command.sourceX + command.sourceWidth, command.sourceY + command.sourceHeight);
         drawCommands(canvas, command.imageCommands, paint);

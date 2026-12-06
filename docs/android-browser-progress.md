@@ -7,8 +7,9 @@ This checkpoint tracks the mission in [`android-browser-mission.md`](android-bro
 - Feature branch: `feat/android-browser`
 - Worktree: `/workspace/webrender-android`
 - Feature work started from `origin/main` at `94438a63e8b532da01bc47da458a8a77c217ae53`.
-- Integrated `origin/main` at `069f5e66c16e3e4c14c0a4eed5db01e89390facb` in merge commit `a8ba3f2`.
+- Integrated `origin/main` at `8bca58d5ff7fd42c7737aedaee8225f9846d5084` in merge commit `0b840a7`.
 - Draft PR #1 is open at `https://github.com/Leonisaurov/webrender-engine/pull/1`; it must remain unmerged.
+- Draft PR #3 adds the `main` push sync workflow at `https://github.com/Leonisaurov/webrender-engine/pull/3`; GitHub only activates it after that small PR lands in `main`.
 - The original `/workspace/webrender-engine` checkout is not the working tree for this project.
 
 ## Mission status
@@ -17,7 +18,7 @@ This checkpoint tracks the mission in [`android-browser-mission.md`](android-bro
 - [x] Keep web defaults intact while adding injected scheduler, text, network, and script-runtime seams.
 - [x] Build Aurora's TypeScript engine bundle for QuickJS-NG without bundling the browser-host QuickJS WebAssembly runtime.
 - [x] Add native QuickJS-NG JNI with memory, stack, thread-owner, and interrupt limits.
-- [x] Add batched native Canvas display-list drawing for clear, rectangles, text, lines, and paths.
+- [x] Extend native Canvas display lists with gradients, save/restore, path clipping, and bounded offscreen-canvas composition.
 - [x] Add a native Activity address field, HTTP(S) GET navigation, touch scrolling, fragment links, and Java-routed HTTP(S) links.
 - [x] Add a bounded cookie-free Android HTTP bridge with platform TLS validation, redirect limits, timeout and body limits, and HTTPS downgrade/mixed-content checks.
 - [x] Add APKC build scripts for installable smoke APKs and both `arm64-v8a` and `x86_64` JNI libraries. No Gradle project or command is used.
@@ -27,6 +28,7 @@ This checkpoint tracks the mission in [`android-browser-mission.md`](android-bro
 - [x] Merge the latest `origin/main` into this branch and rerun verification without discarding either side's work.
 - [x] Push the integrated branch and complete the Android emulator workflow; inspect its screenshot, logs, instrumentation, APKs, and memory artifact.
 - [x] Update draft PR #1 with final build/CI evidence; do not merge it.
+- [x] Add a GitHub Actions workflow that merges future `main` changes into the feature branch, stops on conflicts, and dispatches emulator CI after clean updates.
 
 ## Experimental limits and blocked completion criteria
 
@@ -34,7 +36,7 @@ This branch can load static HTML and CSS through Aurora, paint its current displ
 
 - Page JavaScript is disabled; no guest QuickJS context is connected.
 - Raster images and web fonts are not decoded/rendered; Android text measurement is heuristic.
-- Gradients, clipping, filters, shadows, compositing, offscreen surfaces, and other Canvas features are partial or absent.
+- Canvas gradients, path clipping, opacity layers, and recorder-owned offscreen canvases are connected. Filters, blend modes, shadows, line dashes, bitmap images, pixel readback/writeback, and other Canvas features remain incomplete.
 - CORS, SOP, CSP, origin storage, cookies/sessions, form POST, downloads, cancellation, and comprehensive permissions are absent.
 - There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, selection, or complete keyboard/IME support.
 - Viewport reflow is connected to Android size changes and media-query reflow has passed the emulator instrumentation. Keyboard-specific resize behavior, Android Choreographer scheduling, animation, and performance benchmarks remain unverified.
@@ -138,9 +140,18 @@ verifies the Activity, tests Aurora's HTTP document/CSS path and address field,
 stresses 400 touch moves over 900 rows, and uploads screenshots, logcat, APKs,
 and memory results for 30 days.
 
+## Upstream engine sync and Canvas bridge update
+
+- Commit `0b840a7` merges `origin/main` through `8bca58d`; its new CSS/SVG, mask, pattern, and subgrid code is included alongside the Android platform seams.
+- `CanvasRecorder` now retains linear/radial/conic color stops and emits bounded nested display lists for recorder-owned canvases. The native parser enforces 10,000 total commands, 1 MiB, 12 nested levels, 128 save levels, and 256 gradient stops. Android Canvas applies save/restore, path clips, source crops, group alpha, and gradient shaders through native layers.
+- Typecheck, Android Canvas serialization, Android input/navigation, scripting-disabled, network, text-backend, scheduler, and lazy-script checks pass locally; the Android engine bundle builds.
+- GitHub Actions run `47699237067` is building commit `0b840a7`, including APKC packaging and API 35 emulator instrumentation. The current Cloud machine has a JRE but no `javac`; this run supplies JDK 21 and will provide native compile/emulator evidence and the APK artifact.
+- Draft PR #3 must merge before GitHub will run the new sync workflow on future `main` pushes. Once active, clean merges push to `feat/android-browser` and dispatch the Android emulator workflow. Conflicts stop with affected filenames; the branch must permit Actions write access.
+- Raster `Image` sources, `getImageData`/`putImageData`, SVG luminance-mask pixel paths, filters, blending, shadows, line dashes, guest JavaScript, web fonts, browser-origin policy, and full browser controls remain uncovered.
+
 ## Cloud environment
 
-The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, with license acceptance the user approved. The reusable onboarding setup draft contains the verified install and startup instructions. It remains a draft; environment settings still require review/save and publication before a future environment will use it.
+The running cloud machine has Java runtime, Go, Android SDK+NDK/CMake, and APKC available, with SDK license acceptance approved. It does not have `javac`, so APKC Java compilation runs in the JDK-enabled GitHub Actions runner. The reusable onboarding setup draft contains the verified install and startup instructions. It remains a draft; environment settings still require review/save and publication before a future environment will use it.
 
 ## Checkpoint log
 
@@ -151,3 +162,4 @@ The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, w
 - 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
 - 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
 - 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after flaky runs. A 48 MiB browser heap failed on the large fixture with a null error; heap diagnostics measured 19.9 MiB after the failure. With 64 and 80 MiB caps, the page loaded but the first scroll layout failed; heap usage after unwinding was 20.8 and 26.7 MiB respectively. This traced to an unconditional post-load full recascade in the static, no-page-JS Android path. That redundant recascade is now skipped only when page scripts are disabled and no script runtime exists. The status line stays one line, gestures use in-bounds coordinates, and scroll failures identify their phase. `npm run typecheck` and the Android input test with an added 900-row scroll case pass locally. Actions run `47691115328` passed rendering and input: 400 moves caused one repaint and PSS was 88,796 KiB of the 96 MiB ceiling. It exited afterward because the shell tried to run `dumpsys` after the instrumentation runner had terminated the app. The collector now records the test's PSS result; a clean overall Actions run is pending.
+- 2026-12-06: Merged upstream `8bca58d`, connected native Canvas clipping, recorder-owned offscreen composition, and gradient shaders, added nested-memory limits and native pixel fixtures, and opened draft PR #3 for future automatic main-branch sync. Emulator run `47699237067` is pending.
