@@ -37,6 +37,7 @@
     "test:grid-fit-content": "node tests/grid-fit-content.mjs",
     "test:grid-complex": "node tests/css-grid-complex.mjs",
     "test:grid-intrinsic-spans": "node tests/css-grid-intrinsic-spans.mjs",
+    "test:grid-intrinsic-rows": "node tests/css-grid-intrinsic-rows.mjs",
     "test:scope-complex": "node tests/css-scope-complex.mjs",
     "test:css-individual-transforms": "node tests/css-individual-transforms.mjs",
     "test:css-3d-transforms": "node tests/css-3d-transforms.mjs",

@@ -3,13 +3,16 @@
 ## Actualización de cobertura CSS (2026-12-06)
 
 Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,
-incluidos los límites de `fit-content()`. También añadió referencias locales
+en columnas y filas, incluidos aportes min-content/max-content y los límites de
+crecimiento de `fit-content()`. Se añadieron comparaciones de cinco combinaciones
+de filas intrínsecas contra Chromium. También añadió referencias locales
 `filter:url(#id)` a filtros SVG, invalidación al mutar sus primitivas y aplicación
 del filtro sobre el grupo completo del elemento. `backdrop-filter` admite las
 referencias locales probadas.
 
-Verificación: `test:features` 186/186; pruebas focalizadas de spans Grid,
-`fit-content()`, `grid-complex` y filtros SVG locales pasan frente a Chromium.
+Verificación: `test:features` 186/186; `test:grid-intrinsic-rows`,
+`test:grid-intrinsic-spans`, `test:grid-complex` y `test:grid-fit-content`
+pasan frente a Chromium; también `test:css-svg-filters` para filtros SVG locales.
 La cobertura CSS sigue incompleta: quedan referencias SVG externas, estilos CSS
 de primitivas de filtro, combinaciones con máscaras/clipping/transforms y los
 demás límites enumerados en `COMPATIBILITY.md`.
