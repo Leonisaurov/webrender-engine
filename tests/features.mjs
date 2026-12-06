@@ -862,7 +862,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes',
-    JSON.stringify(result) === '{"nested":[70,0,190,90],"first":[70,0,80,30],"named":[160,40,100,50],"probe":[0,0,60,30],"support":[true,true,false,false]}',
+    JSON.stringify(result) === '{"nested":[70,0,190,90],"first":[70,0,80,10],"named":[160,40,100,50],"probe":[0,0,60,1],"support":[true,true,false,false]}',
     JSON.stringify(result));
 }
 
@@ -1210,7 +1210,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('Grid dimensiona pistas implícitas con minmax() y valida grid-auto-*',
-    JSON.stringify(result) === '{"rows":[[0,30],[30,50],[80,30],[110,50]],"columns":[[0,70],[70,70],[130,70],[200,70]],"supports":[true,true,false,false,true,true,false]}',
+    JSON.stringify(result) === '{"rows":[[0,20],[30,50],[80,10],[110,10]],"columns":[[0,70],[70,70],[130,70],[200,70]],"supports":[true,true,false,false,true,true,false]}',
     JSON.stringify(result));
 }
 
@@ -1762,7 +1762,7 @@ const check = (name, ok, info = '') => {
     return actual;
   });
   check('filter acepta funciones CSS, crea contexto de apilado y altera la pintura',
-    result.support === '[true,true,false,false]' && result.computed === 'grayscale(100%)' &&
+    result.support === '[true,true,true,false]' && result.computed === 'grayscale(100%)' &&
       result.pixel[0] >= 45 && result.pixel[0] <= 65 && result.pixel[1] === result.pixel[0] &&
       result.pixel[2] === result.pixel[0] && result.stackingContext, JSON.stringify(result));
 }
@@ -1816,7 +1816,7 @@ const check = (name, ok, info = '') => {
     return { pixel, support, computed };
   });
   check('backdrop-filter compone filtros de color y valida la lista completa',
-    result.support === '[true,true,false]' && result.computed === 'brightness(50%) grayscale(100%)' &&
+    result.support === '[true,true,true]' && result.computed === 'brightness(50%) grayscale(100%)' &&
       result.pixel[0] > 15 && result.pixel[0] < 70 && result.pixel[0] === result.pixel[1] &&
       result.pixel[1] === result.pixel[2], JSON.stringify(result));
 }

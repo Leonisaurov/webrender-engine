@@ -3,7 +3,10 @@ import { parseNth, parseNthSelectorArgument, parseSelectorList, SimpleSelector, 
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
-import { parseColor, parseGradient, parseLengthValue, parseTransform, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { parseCssShapeFunction } from './shape-function';
+import { isCssPosition, isCssTransformOrigin, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { tokenizeCss } from './tokenizer';
+import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -44,6 +47,29 @@ function acceptsCssString(value: string): boolean {
 
 function acceptsUrlImage(value: string): boolean {
   return /^url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s()][^)]*)\s*\)$/is.test(value.trim());
+}
+
+function splitNonEmptyCommaList(source: string): string[] | null {
+  let depth = 0;
+  let quote = '';
+  let itemStart = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') { depth++; continue; }
+    if (ch === ')' || ch === ']') { depth--; continue; }
+    if (ch === ',' && depth === 0) {
+      if (!source.slice(itemStart, i).trim()) return null;
+      itemStart = i + 1;
+    }
+  }
+  if (!source.slice(itemStart).trim()) return null;
+  return splitTopLevel(source, ',');
 }
 
 const borderImageRepeatModes = new Set(['stretch', 'repeat', 'round', 'space']);
@@ -158,23 +184,41 @@ function acceptsGridArea(source: string): boolean {
 }
 
 function acceptsGridLineName(source: string): boolean {
-  return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(source) &&
-    !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(source);
+  const tokens = tokenizeCss(source.trim()).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  return tokens.length === 1 && tokens[0].type === 'ident' && acceptsDecodedGridLineName(tokens[0].value);
+}
+
+function acceptsDecodedGridLineName(value: string): boolean {
+  return !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value);
 }
 
 function acceptsGridLine(source: string): boolean {
-  const tokens = splitWhitespaceTopLevel(source.trim());
-  if (tokens.length === 1 && (/^auto$/i.test(tokens[0]) || /^-?\d+$/.test(tokens[0]) && Number(tokens[0]) !== 0)) return true;
-  if (tokens[0]?.toLowerCase() === 'span') {
+  const tokens = tokenizeCss(source.trim()).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  if (tokens.length === 1 && tokens[0].type === 'ident' && tokens[0].value.toLowerCase() === 'auto') return true;
+  const integer = (index: number): number | null => tokens[index]?.type === 'number' &&
+    /^[+-]?\d+$/.test(tokens[index].value) ? Number(tokens[index].value) : null;
+  if (tokens.length === 1 && integer(0) !== null) return integer(0) !== 0;
+  if (tokens[0]?.type === 'ident' && tokens[0].value.toLowerCase() === 'span') {
     const rest = tokens.slice(1);
     if (rest.length < 1 || rest.length > 2) return false;
-    const integers = rest.filter(token => /^\d+$/.test(token));
-    const names = rest.filter(token => !/^\d+$/.test(token));
-    return integers.length <= 1 && names.length <= 1 &&
-      integers.every(token => Number(token) > 0) && names.every(acceptsGridLineName);
+    let integers = 0, names = 0;
+    for (let index = 1; index < tokens.length; index++) {
+      const value = integer(index);
+      if (value !== null) {
+        if (value <= 0 || ++integers > 1) return false;
+      } else if (tokens[index].type === 'ident' && acceptsDecodedGridLineName(tokens[index].value)) {
+        if (++names > 1) return false;
+      } else return false;
+    }
+    return true;
   }
-  if (tokens.length === 1) return acceptsGridLineName(tokens[0]);
-  return tokens.length === 2 && acceptsGridLineName(tokens[0]) && /^-?\d+$/.test(tokens[1]) && Number(tokens[1]) !== 0;
+  if (tokens.length === 1 && tokens[0].type === 'ident') return acceptsDecodedGridLineName(tokens[0].value);
+  if (tokens.length !== 2) return false;
+  const firstInteger = integer(0), secondInteger = integer(1);
+  return tokens[0].type === 'ident' && acceptsDecodedGridLineName(tokens[0].value) &&
+      secondInteger !== null && secondInteger !== 0 ||
+    firstInteger !== null && firstInteger !== 0 && tokens[1].type === 'ident' &&
+      acceptsDecodedGridLineName(tokens[1].value);
 }
 
 function acceptsGridTrackBreadth(source: string, allowFlex: boolean): boolean {
@@ -193,8 +237,11 @@ function acceptsGridFixedTrack(source: string): boolean {
   const minmax = value.match(/^minmax\((.*)\)$/i);
   if (minmax) {
     const comma = minmax[1].indexOf(',');
-    return comma >= 0 && isLengthOrPercentage(minmax[1].slice(0, comma)) &&
-      acceptsGridTrackBreadth(minmax[1].slice(comma + 1), true);
+    if (comma < 0) return false;
+    const min = minmax[1].slice(0, comma).trim();
+    const max = minmax[1].slice(comma + 1).trim();
+    return isLengthOrPercentage(min) && acceptsGridTrackBreadth(max, true) ||
+      acceptsGridTrackBreadth(min, false) && isLengthOrPercentage(max);
   }
   return isLengthOrPercentage(value);
 }
@@ -215,6 +262,7 @@ function acceptsGridTrackList(source: string): boolean {
   }
   const tokens = splitWhitespaceTopLevel(value);
   let tracks = 0;
+  let autoRepeatCount = 0;
   for (const token of tokens) {
     if (token.startsWith('[') && token.endsWith(']')) {
       const names = token.slice(1, -1).trim().split(/\s+/).filter(Boolean);
@@ -231,6 +279,7 @@ function acceptsGridTrackList(source: string): boolean {
       const repeated = inner.slice(comma + 1);
       if (!acceptsGridTrackList(repeated)) return false;
       if (/^(auto-fill|auto-fit)$/i.test(count)) {
+        if (++autoRepeatCount > 1) return false;
         const repeatedTokens = splitWhitespaceTopLevel(repeated);
         if (repeatedTokens.some(token => /^repeat\(/i.test(token)) ||
             !repeatedTokens.some(token => !token.startsWith('[')) ||
@@ -402,6 +451,38 @@ function isLengthOrPercentage(source: string): boolean {
     parsed.type === 'number' && parsed.num === 0);
 }
 
+function acceptsClipRoundRadius(source: string): boolean {
+  const axes = splitTopLevel(source, '/');
+  if (axes.length > 2) return false;
+  return axes.every(axis => {
+    const values = splitWhitespaceTopLevel(axis.trim());
+    return values.length >= 1 && values.length <= 4 && values.every(isNonNegativeLengthOrPercentage);
+  });
+}
+
+function acceptsClipBasicShape(source: string): boolean {
+  const match = source.trim().match(/^(rect|xywh)\(([\s\S]*)\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i);
+  if (!match) return false;
+  const kind = match[1].toLowerCase();
+  const body = match[2].trim();
+  const roundAt = body.toLowerCase().indexOf(' round ');
+  const coordinates = splitWhitespaceTopLevel((roundAt < 0 ? body : body.slice(0, roundAt)).trim());
+  if (coordinates.length !== 4) return false;
+  const validCoordinates = kind === 'rect'
+    ? coordinates.every(token => token.toLowerCase() === 'auto' || isLengthOrPercentage(token))
+    : coordinates.every(isLengthOrPercentage);
+  if (!validCoordinates) return false;
+  return roundAt < 0 || acceptsClipRoundRadius(body.slice(roundAt + 7).trim());
+}
+
+function acceptsClipShapeFunction(source: string): boolean {
+  const match = source.trim().match(/^shape\(([\s\S]*)\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i);
+  if (!match) return false;
+  const size = 100;
+  const context = { fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800, containerW: size, containerH: size };
+  return parseCssShapeFunction(match[1], size, size, context) !== null;
+}
+
 function isNonNegativeLengthOrPercentage(source: string): boolean {
   const parsed = parseLengthValue(source);
   if (!parsed) return false;
@@ -442,7 +523,9 @@ function acceptsFilter(value: string): boolean {
     if (!fn) return false;
     const name = fn[1].toLowerCase();
     const args = fn[2].trim();
-    if (name === 'blur') {
+    if (name === 'url') {
+      if (!acceptsUrlImage(source)) return false;
+    } else if (name === 'blur') {
       if (!isFilterLength(args)) return false;
     } else if (/^(brightness|contrast|grayscale|invert|opacity|saturate|sepia)$/.test(name)) {
       if (!args) continue;
@@ -767,7 +850,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'rotate': {
       if (value === 'none') return true;
       const parts = splitWhitespaceTopLevel(value);
-      const angle = (raw: string) => /^(?:0|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:deg|grad|rad|turn))$/i.test(raw);
+      const angle = (raw: string) => parseTransformMatrix4(`rotate(${raw})`) !== null;
       if (parts.length === 1) return angle(parts[0]);
       if (parts.length === 2 && /^(x|y|z)$/.test(parts[0])) return angle(parts[1]);
       if (parts.length === 4) {
@@ -794,23 +877,82 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transition-behavior': return /^(normal|allow-discrete)$/.test(value);
     case 'float': return /^(none|left|right|inline-start|inline-end)$/.test(value);
     case 'clear': return /^(none|left|right|both|inline-start|inline-end)$/.test(value);
+    case 'shape-margin': return isNonNegativeLengthOrPercentage(value);
+    case 'shape-image-threshold': return Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 1;
+    case 'shape-outside': {
+      if (value === 'none') return true;
+      const boxNames = '(?:margin|border|padding|content)-box';
+      const boxMatch = rawValue.trim().match(new RegExp(`(?:^|\\s)(${boxNames})$`, 'i'));
+      const shape = boxMatch ? rawValue.trim().slice(0, boxMatch.index).trim() : rawValue.trim();
+      if (!shape) return !!boxMatch;
+      if (acceptsUrlImage(shape) || parseGradient(shape) !== null || parseImageSet(shape) !== null ||
+          parseBorderImageCrossFade(shape) !== null) return true;
+      if (/^(?:rect|xywh)\(/i.test(shape)) return acceptsClipBasicShape(shape);
+      if (/^shape\(/i.test(shape)) return acceptsClipShapeFunction(shape);
+      return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)$/i.test(shape);
+    }
     case 'backdrop-filter':
     case '-webkit-backdrop-filter':
       return acceptsFilter(value);
     case 'filter':
       return acceptsFilter(value);
     case 'transform':
-      return value === 'none' || (!/\b(?:matrix3d|translate3d|translatez|scale3d|scalez|rotate3d|rotatex|rotatey|rotatez|perspective)\s*\(/.test(value) && parseTransform(value) !== null);
+      return value === 'none' || parseTransformMatrix4(value) !== null;
+    case 'perspective': {
+      if (value === 'none') return true;
+      const length = parseLengthValue(value);
+      if (!length || length.type === 'percent' || length.type === 'number' || length.type === 'keyword' || /%/.test(value)) return false;
+      if (length.type === 'calc' && parseTransformMatrix4(`translateZ(${value})`) === null) return false;
+      const resolved = resolveLength(length, { fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800 });
+      return resolved !== null && resolved >= 0;
+    }
+    case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
+    case 'backface-visibility': return /^(visible|hidden)$/.test(value);
+    case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
+    case 'perspective-origin': return isCssPosition(value);
+    case 'transform-origin': return isCssTransformOrigin(value);
     case 'color':
     case 'background-color':
+    case 'flood-color': case 'lighting-color':
     case 'border-top-color': case 'border-right-color':
     case 'border-bottom-color': case 'border-left-color':
     case 'outline-color':
       return value === 'currentcolor' || value === 'transparent' ||
         property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
+    case 'fill': case 'stroke':
+      return /^(none|currentcolor|context-fill|context-stroke)$/.test(value) || parseColor(value) !== null || acceptsUrlImage(value);
+    case 'stop-color': return value === 'currentcolor' || parseColor(value) !== null;
+    case 'color-interpolation-filters': return /^(auto|srgb|linearrgb)$/.test(value);
+    case 'fill-opacity': case 'stroke-opacity': case 'stop-opacity':
+    case 'flood-opacity': {
+      const percent = value.endsWith('%');
+      const number = percent ? value.slice(0, -1) : value;
+      return cssNumberToken.test(number) && Number.isFinite(Number(number));
+    }
+    case 'fill-rule': case 'clip-rule': return /^(nonzero|evenodd)$/.test(value);
+    case 'paint-order': {
+      if (value === 'normal') return true;
+      const parts = splitWhitespaceTopLevel(value);
+      return parts.length > 0 && parts.length <= 3 &&
+        parts.every(part => /^(fill|stroke|markers)$/.test(part)) && new Set(parts).size === parts.length;
+    }
+    case 'marker': case 'marker-start': case 'marker-mid': case 'marker-end':
+      return value === 'none' || acceptsUrlImage(rawValue);
+    case 'stroke-width': return isNonNegativeLengthOrPercentage(value);
+    case 'stroke-dashoffset': return isLengthOrPercentage(value);
+    case 'stroke-dasharray': {
+      if (value === 'none') return true;
+      const parts = splitWhitespaceTopLevel(value.replace(/,/g, ' '));
+      return parts.length > 0 && parts.every(isNonNegativeLengthOrPercentage);
+    }
+    case 'stroke-linecap': return /^(butt|round|square)$/.test(value);
+    case 'stroke-linejoin': return /^(bevel|miter|round)$/.test(value);
+    case 'stroke-miterlimit': return Number.isFinite(Number(value)) && Number(value) >= 1;
+    case 'vector-effect': return /^(none|non-scaling-stroke|non-scaling-size|non-rotation|fixed-position)$/.test(value);
     case 'background-image': {
       if (value === 'none') return true;
-      return splitTopLevel(value, ',').every(part =>
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(part =>
         acceptsUrlImage(part) || parseGradient(part.trim()) !== null || parseImageSet(part.trim()) !== null ||
         parseBorderImageCrossFade(part.trim()) !== null);
     }
@@ -824,33 +966,43 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'clip-path': {
       if (value === 'none') return true;
-      if (/\s+(?:fill|stroke|view)-box$/i.test(rawValue.trim())) return false;
+      if (/^(?:border|padding|content|margin|fill|stroke|view)-box$/i.test(value)) return true;
       const url = rawValue.trim().match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
       const reference = (url?.[1] ?? url?.[2] ?? url?.[3] ?? '').trim();
       if (url) return reference.startsWith('#') && reference.length > 1;
-      return /^(?:inset|circle|ellipse|polygon|path)\(/i.test(value);
+      const raw = rawValue.trim();
+      if (/^(?:rect|xywh)\(/i.test(raw)) return acceptsClipBasicShape(raw);
+      if (/^shape\(/i.test(raw)) return acceptsClipShapeFunction(raw);
+      return /^(?:inset|circle|ellipse|polygon|path)\([\s\S]*\)(?:\s+(?:border|padding|content|margin|fill|stroke|view)-box)?$/i.test(raw);
     }
-    case 'mask-mode':
-      return splitTopLevel(value, ',').every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
+    case 'mask-mode': {
+      const modes = splitNonEmptyCommaList(value);
+      return !!modes && modes.every(mode => /^(alpha|luminance|match-source)$/.test(mode.trim()));
+    }
     case 'mask-type': return /^(alpha|luminance)$/.test(value);
-    case 'mask-composite':
-      return splitTopLevel(value, ',').every(mode => /^(add|subtract|intersect|exclude)$/.test(mode.trim()));
+    case 'mask-composite': {
+      const modes = splitNonEmptyCommaList(value);
+      return !!modes && modes.every(mode => /^(add|subtract|intersect|exclude)$/.test(mode.trim()));
+    }
     case 'mask-repeat': {
-      return splitTopLevel(value, ',').every(layer => {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const tokens = splitWhitespaceTopLevel(layer.trim());
         return tokens.length >= 1 && tokens.length <= 2 &&
           tokens.every(token => /^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(token));
       });
     }
     case 'mask-size': {
-      return splitTopLevel(value, ',').every(layer => {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const tokens = splitWhitespaceTopLevel(layer.trim());
         return tokens.length >= 1 && tokens.length <= 2 && tokens.every(token =>
           /^(auto|cover|contain)$/.test(token) || isLengthOrPercentage(token));
       });
     }
     case 'mask-position': {
-      return splitTopLevel(value, ',').every(layer => {
+      const layers = splitNonEmptyCommaList(value);
+      return !!layers && layers.every(layer => {
         const tokens = splitWhitespaceTopLevel(layer.trim());
         return tokens.length >= 1 && tokens.length <= 4 && tokens.every(token =>
           /^(left|right|top|bottom|center)$/.test(token) || isLengthOrPercentage(token));
@@ -914,8 +1066,10 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
+      name !== 'marker' && name !== 'marker-start' && name !== 'marker-mid' && name !== 'marker-end' &&
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
+      name !== 'shape-outside' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&
@@ -1025,11 +1179,8 @@ function supportedComplex(selector: Complex, namespaces?: NamespaceBindings): bo
           } else if (simple.name === 'dir') {
             if (!/^(?:ltr|rtl)$/i.test(simple.args.trim())) return false;
           } else if (simple.name === 'lang') {
-            const ranges = splitSelectorList(simple.args);
-            if (!ranges?.length || !ranges.every(raw => {
-              const range = raw.replace(/^(?:"([^"]*)"|'([^']*)')$/, '$1$2');
-              return /^(?:\*|[a-z]{1,8}(?:-[a-z0-9]{1,8}|-\*)*)$/i.test(range);
-            })) return false;
+            const ranges = parseCssLanguageRanges(simple.args);
+            if (!ranges?.length || !ranges.every(range => isValidLanguageRange(range.value))) return false;
           } else if (simple.name === 'has') {
             const branches = splitSelectorList(simple.args);
             if (!branches?.length || !branches.every(branch =>

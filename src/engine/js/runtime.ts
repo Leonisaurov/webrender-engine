@@ -1,5 +1,7 @@
 import { supportsCondition, supportsDeclaration } from '../css/supports';
 import { networkResponseOk, networkResponseText } from '../network';
+import { hasPreserved3DContext } from '../css/preserve-3d';
+import { establishesFixedContainingBlock } from '../css/containing-block';
 import {
   INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue,
   isSupportedPropertySyntax, propertySyntaxMatches,
@@ -14,6 +16,7 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
+import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
@@ -21,6 +24,7 @@ import {
 } from '../dom/mutation';
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
+import { DOM_MATRIX_API_SOURCE } from './geometry';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -439,6 +443,17 @@ export class ScriptRuntime {
       method('getElementById', (...args) => {
         const found = node.getElementById(ctx.getString(args[0]));
         return found ? this.wrapNode(found) : ctx.null;
+      });
+      method('elementFromPoint', (...args) => {
+        const x = args[0] ? ctx.getNumber(args[0]) : NaN;
+        const y = args[1] ? ctx.getNumber(args[1]) : NaN;
+        const found = node.elementFromPoint(x, y);
+        return found ? this.wrapNode(found) : ctx.null;
+      });
+      method('elementsFromPoint', (...args) => {
+        const x = args[0] ? ctx.getNumber(args[0]) : NaN;
+        const y = args[1] ? ctx.getNumber(args[1]) : NaN;
+        return this.wrapNodeList(node.elementsFromPoint(x, y));
       });
       method('querySelector', (...args) => {
         const found = node.querySelector(ctx.getString(args[0]));
@@ -1141,25 +1156,49 @@ export class ScriptRuntime {
       if (box) chain.push({ box, isTarget: current === node });
       current = current.parentElement;
     }
-    if (!chain.some(item => item.box.transform || (!item.isTarget && item.box.scroll))) return rects;
+    if (!chain.some(item => item.box.transform3D || item.box.transform ||
+        (item.box.style?.get('perspective') ?? 'none') !== 'none' || (!item.isTarget && item.box.scroll))) return rects;
 
-    const transformPoint = (x: number, y: number) => {
-      // Canvas compone primero la transformación local y luego la de cada
-      // ancestro; por eso se recorren las cajas desde el elemento hacia raíz.
-      for (const { box, isTarget } of chain) {
-        if (!isTarget && box.scroll) {
-          x -= box.scroll.x;
-          y -= box.scroll.y;
+    const transformPoint = (startX: number, startY: number) => {
+      let point = { x: startX, y: startY, z: 0, w: 1 };
+      const apply = (matrix: Matrix4) => {
+        const { x, y, z, w } = point;
+        point = {
+          x: matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12] * w,
+          y: matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13] * w,
+          z: matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14] * w,
+          w: matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15] * w,
+        };
+      };
+      // Child coordinates are transformed first, then each ancestor's
+      // perspective and transform are applied in paint order.
+      for (let index = 0; index < chain.length; index++) {
+        const { box, isTarget } = chain[index];
+        if (!isTarget && box.scroll) { point.x -= box.scroll.x * point.w; point.y -= box.scroll.y * point.w; }
+        if (index > 0) {
+          const perspective = this.perspectiveMatrixForBox(box);
+          if (perspective) apply(perspective);
+          // Descendant transforms are flattened into this element's plane
+          // before the element's own transform unless preserve-3d survives
+          // the CSS grouping-property rules.
+          if (!hasPreserved3DContext(box)) point.z = 0;
         }
-        const m = box.transform;
-        if (!m) continue;
-        const origin = this.transformOrigin(box);
-        const dx = x - box.x - origin.x;
-        const dy = y - box.y - origin.y;
-        x = box.x + origin.x + m.a * dx + m.c * dy + m.e;
-        y = box.y + origin.y + m.b * dx + m.d * dy + m.f;
+        const local = (box.transform3D as Matrix4 | null) ?? (box.transform ? [
+          box.transform.a, box.transform.b, 0, 0,
+          box.transform.c, box.transform.d, 0, 0,
+          0, 0, 1, 0,
+          box.transform.e, box.transform.f, 0, 1,
+        ] as Matrix4 : null);
+        if (!local) continue;
+        const origin = this.transformOrigin3D(box);
+        const around = matrix4Multiply(
+          matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+          matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+        );
+        apply(around);
       }
-      return { x, y };
+      if (!Number.isFinite(point.x + point.y + point.w) || Math.abs(point.w) < 1e-8) return null;
+      return { x: point.x / point.w, y: point.y / point.w };
     };
 
     return rects.map(rect => {
@@ -1168,7 +1207,8 @@ export class ScriptRuntime {
         transformPoint(rect.left + rect.width, rect.top),
         transformPoint(rect.left, rect.top + rect.height),
         transformPoint(rect.left + rect.width, rect.top + rect.height),
-      ];
+      ].filter((point): point is { x: number; y: number } => point !== null);
+      if (!corners.length) return { left: rect.left, top: rect.top, width: 0, height: 0 };
       const left = Math.min(...corners.map(point => point.x));
       const top = Math.min(...corners.map(point => point.y));
       const right = Math.max(...corners.map(point => point.x));
@@ -1177,18 +1217,71 @@ export class ScriptRuntime {
     });
   }
 
-  private transformOrigin(box: any): { x: number; y: number } {
-    const raw = box.style?.get('transform-origin') ?? '50% 50%';
-    const parts = raw.split(/\s+/);
-    const px = (value: string | undefined, size: number, axis: 'x' | 'y') => {
-      if (!value) return size / 2;
-      if (value === 'center') return size / 2;
-      if (value === (axis === 'x' ? 'left' : 'top')) return 0;
-      if (value === (axis === 'x' ? 'right' : 'bottom')) return size;
-      if (value.endsWith('%')) return size * parseFloat(value) / 100;
-      return parseFloat(value) || 0;
+  private transformOrigin3D(box: any): { x: number; y: number; z: number } {
+    const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
+    const origin = resolveCssTransformOrigin(box.style?.get('transform-origin') ?? '50% 50%',
+      reference.width, reference.height, {
+        fontSize: box.style?.fontSizePx ?? 16,
+        rootFontSize: box.style?.rootFontSizeRef ?? 16,
+        viewportW: box.style?.viewportRef?.width ?? 1280,
+        viewportH: box.style?.viewportRef?.height ?? 800,
+        queryContainerW: box.style?.queryContainerSizes?.width,
+        queryContainerH: box.style?.queryContainerSizes?.height,
+        queryContainerI: box.style?.queryContainerSizes?.inline,
+        queryContainerB: box.style?.queryContainerSizes?.block,
+        containerW: reference.width, containerH: reference.height,
+      }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
+    return {
+      x: reference.x + origin.x,
+      y: reference.y + origin.y,
+      z: origin.z,
     };
-    return { x: px(parts[0], box.width, 'x'), y: px(parts[1], box.height, 'y') };
+  }
+
+  private perspectiveMatrixForBox(box: any): Matrix4 | null {
+    const raw = box.style?.get('perspective')?.trim();
+    if (!raw || raw === 'none') return null;
+    const value = parseLengthValue(raw);
+    if (!value || value.type === 'percent' || value.type === 'keyword') return null;
+    const context = {
+      fontSize: box.style?.fontSizePx ?? 16,
+      rootFontSize: box.style?.rootFontSizeRef ?? 16,
+      viewportW: box.style?.viewportRef?.width ?? 1280,
+      viewportH: box.style?.viewportRef?.height ?? 800,
+      queryContainerW: box.style?.queryContainerSizes?.width,
+      queryContainerH: box.style?.queryContainerSizes?.height,
+      queryContainerI: box.style?.queryContainerSizes?.inline,
+      queryContainerB: box.style?.queryContainerSizes?.block,
+      containerW: box.width, containerH: box.height,
+    };
+    const distance = resolveLength(value, context, 'x');
+    if (distance === null || distance <= 0) return null;
+    const origin = resolveCssPosition(box.style?.get('perspective-origin') ?? '50% 50%', box.width, box.height, context)
+      ?? { x: box.width / 2, y: box.height / 2 };
+    const projection: Matrix4 = [...IDENTITY4];
+    projection[11] = -1 / distance;
+    const ox = box.x + origin.x;
+    const oy = box.y + origin.y;
+    return matrix4Multiply(matrix4Translation(ox, oy, 0),
+      matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
+  }
+
+  private isViewportFixedSubtree(node: any): boolean {
+    let fixed = node;
+    while (fixed && fixed !== this.engine.document?.documentElement && fixed !== this.engine.document?.body) {
+      if (fixed._primaryBox?.positioned === 'fixed') break;
+      fixed = fixed.parentElement;
+    }
+    if (!fixed || fixed === this.engine.document?.documentElement || fixed === this.engine.document?.body) return false;
+    let ancestor = fixed.parentElement;
+    while (ancestor) {
+      if (establishesFixedContainingBlock(ancestor._primaryBox)) {
+        return this.isViewportFixedSubtree(ancestor);
+      }
+      if (ancestor === this.engine.document?.documentElement || ancestor === this.engine.document?.body) break;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
   }
 
   private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
@@ -1206,9 +1299,9 @@ export class ScriptRuntime {
     const scroll = this.engine.rootScroll;
     const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
       sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
-    const isFixed = box?.positioned === 'fixed';
-    const scrollX = isFixed ? 0 : scroll.x;
-    const scrollY = isFixed ? 0 : scroll.y;
+    const viewportFixed = this.isViewportFixedSubtree(node);
+    const scrollX = viewportFixed ? 0 : scroll.x;
+    const scrollY = viewportFixed ? 0 : scroll.y;
     const rect = {
       top: source.top - scrollY, left: source.left - scrollX,
       right: (source.right ?? source.left + source.width) - scrollX,
@@ -1665,6 +1758,22 @@ export class ScriptRuntime {
       return ctx.undefined;
     }));
     setProp(global, 'CSS', css);
+
+    step('geometry-matrix', () => {
+      const parseMatrix = ctx.newFunction('__auroraParseDOMMatrixString', (...args) => {
+        const source = ctx.getString(args[0]);
+        const fontSize = 16;
+        const matrix = parseTransformMatrix4(source, 0, 0, (value, axis) => {
+          const node = parseLengthValue(value);
+          return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+            ? resolveLength(node, { fontSize, rootFontSize: 16, viewportW: 1280, viewportH: 800 }, axis === 'y' ? 'y' : 'x')
+            : null;
+        });
+        return ctx.newString(matrix ? JSON.stringify(matrix) : 'null');
+      });
+      setProp(global, '__auroraParseDOMMatrixString', parseMatrix);
+      this.evalScript(DOM_MATRIX_API_SOURCE, '<aurora-dom-matrix>');
+    });
 
     // document
     step('document', () => {
@@ -2948,12 +3057,173 @@ export class ScriptRuntime {
   }
 
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
-  private computedStyleValue(style: any, property: string): string {
+  private computedStyleValue(style: any, property: string, element?: any): string {
     if (property.startsWith('--')) return style.customProps.get(property) ?? '';
     const side = /^border-(top|right|bottom|left)-width$/.exec(property);
     if (side) return `${style.borderWidthPx(side[1])}px`;
     if (property === 'border-width') {
       return (['top', 'right', 'bottom', 'left'] as const).map(name => `${style.borderWidthPx(name)}px`).join(' ');
+    }
+    if (property === 'translate') {
+      const raw = style.get(property).trim();
+      if (!raw || raw === 'none') return 'none';
+      const parts = splitWhitespaceTopLevel(raw);
+      if (parts.length < 1 || parts.length > 3) return raw;
+      const box = element?._primaryBox;
+      const width = box?.width ?? 0, height = box?.height ?? 0;
+      const context = {
+        fontSize: style.fontSizePx,
+        rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportW: style.viewportRef?.width ?? 1280,
+        viewportH: style.viewportRef?.height ?? 800,
+        queryContainerW: style.queryContainerSizes?.width,
+        queryContainerH: style.queryContainerSizes?.height,
+        queryContainerI: style.queryContainerSizes?.inline,
+        queryContainerB: style.queryContainerSizes?.block,
+        containerW: width,
+        containerH: height,
+      };
+      const computed = parts.map((part, index) => {
+        if (/%/.test(part)) return part;
+        const node = parseLengthValue(part);
+        if (!node || node.type === 'keyword') return part;
+        if (node.type === 'number' && node.num === 0) return '0px';
+        const length = node.type === 'length' || node.type === 'calc'
+          ? resolveLength(node, context, index === 1 ? 'y' : 'x')
+          : null;
+        return length === null ? part : cssomPixels(length);
+      });
+      if (computed.length === 3 && computed[2] === '0px') computed.pop();
+      return computed.join(' ');
+    }
+    if (property === 'rotate') {
+      const raw = style.get(property).trim();
+      if (!raw || raw === 'none') return 'none';
+      const parts = splitWhitespaceTopLevel(raw);
+      const angleToDegrees = (value: string): number | null => {
+        const match = value.toLowerCase().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|grad|rad|turn)$/);
+        if (!match) return null;
+        const amount = Number(match[1]);
+        switch (match[2]) {
+          case 'deg': return amount;
+          case 'grad': return amount * 0.9;
+          case 'rad': return amount * 180 / Math.PI;
+          case 'turn': return amount * 360;
+          default: return null;
+        }
+      };
+      if (parts.length === 1) {
+        const angle = angleToDegrees(parts[0]);
+        return angle === null ? raw : `${cssomNumber(angle)}deg`;
+      }
+      if (parts.length === 2 && ['x', 'y', 'z'].includes(parts[0].toLowerCase())) {
+        const angle = angleToDegrees(parts[1]);
+        return angle === null ? raw : `${parts[0].toLowerCase()} ${cssomNumber(angle)}deg`;
+      }
+      if (parts.length === 4 && parts.slice(0, 3).every(value => Number.isFinite(Number(value)))) {
+        const angle = angleToDegrees(parts[3]);
+        if (angle === null) return raw;
+        const [x, y, z] = parts.slice(0, 3).map(Number);
+        const axis = Math.abs(x) === 1 && y === 0 && z === 0 ? 'x' :
+          x === 0 && Math.abs(y) === 1 && z === 0 ? 'y' :
+          x === 0 && y === 0 && Math.abs(z) === 1 ? 'z' : null;
+        if (!axis) return `${x} ${y} ${z} ${cssomNumber(angle)}deg`;
+        const direction = axis === 'x' ? x : axis === 'y' ? y : z;
+        const resolvedAngle = cssomNumber(angle * direction);
+        return axis === 'x' || axis === 'y' ? `${axis} ${resolvedAngle}deg` : `${resolvedAngle}deg`;
+      }
+      return raw;
+    }
+    if (property === 'scale') {
+      const raw = style.get(property).trim();
+      if (!raw || raw === 'none') return 'none';
+      const parts = splitWhitespaceTopLevel(raw);
+      return parts.every(value => Number.isFinite(Number(value)))
+        ? parts.map(value => cssomNumber(Number(value))).join(' ')
+        : raw;
+    }
+    if (property === 'transform') {
+      const raw = style.get('transform').trim();
+      if (!raw || raw === 'none') return 'none';
+      const box = element?._primaryBox;
+      const reference = {
+        x: 0, y: 0, width: box?.width ?? 0, height: box?.height ?? 0,
+      };
+      const context = {
+        fontSize: style.fontSizePx,
+        rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportW: style.viewportRef?.width ?? 1280,
+        viewportH: style.viewportRef?.height ?? 800,
+        queryContainerW: style.queryContainerSizes?.width,
+        queryContainerH: style.queryContainerSizes?.height,
+        queryContainerI: style.queryContainerSizes?.inline,
+        queryContainerB: style.queryContainerSizes?.block,
+        containerW: reference.width,
+        containerH: reference.height,
+      };
+      const matrix = parseTransformMatrix4(raw, reference.width, reference.height, (value, axis) => {
+        const node = parseLengthValue(value);
+        return node && (node.type === 'length' || node.type === 'percent' || node.type === 'calc')
+          ? resolveLength(node, context, axis === 'y' ? 'y' : 'x')
+          : null;
+      });
+      if (!matrix) return 'none';
+      const is2D = Math.abs(matrix[2]) < 1e-10 && Math.abs(matrix[3]) < 1e-10 &&
+        Math.abs(matrix[6]) < 1e-10 && Math.abs(matrix[7]) < 1e-10 &&
+        Math.abs(matrix[8]) < 1e-10 && Math.abs(matrix[9]) < 1e-10 &&
+        Math.abs(matrix[11]) < 1e-10 && Math.abs(matrix[14]) < 1e-10 &&
+        Math.abs(matrix[10] - 1) < 1e-10 && Math.abs(matrix[15] - 1) < 1e-10;
+      const values = is2D
+        ? [matrix[0], matrix[1], matrix[4], matrix[5], matrix[12], matrix[13]]
+        : matrix;
+      return `${is2D ? 'matrix' : 'matrix3d'}(${values.map(cssomNumber).join(', ')})`;
+    }
+    if (property === 'transform-origin' || property === 'perspective-origin') {
+      const box = element?._primaryBox;
+      // CSSOM resolves these position properties against the element's border
+      // box. transform-box still controls where the transform is applied, but
+      // Chromium's resolved-value serialization uses border-box coordinates.
+      const reference = { x: 0, y: 0, width: box?.width ?? 0, height: box?.height ?? 0 };
+      const context = {
+        fontSize: style.fontSizePx,
+        rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportW: style.viewportRef?.width ?? 1280,
+        viewportH: style.viewportRef?.height ?? 800,
+        queryContainerW: style.queryContainerSizes?.width,
+        queryContainerH: style.queryContainerSizes?.height,
+        queryContainerI: style.queryContainerSizes?.inline,
+        queryContainerB: style.queryContainerSizes?.block,
+        containerW: reference.width,
+        containerH: reference.height,
+      };
+      if (property === 'transform-origin') {
+        const origin = resolveCssTransformOrigin(style.get(property), reference.width, reference.height, context);
+        if (!origin) return '50% 50%';
+        const resolved = `${cssomPixels(reference.x + origin.x)} ${cssomPixels(reference.y + origin.y)}`;
+        return Math.abs(origin.z) < 1e-10 ? resolved : `${resolved} ${cssomPixels(origin.z)}`;
+      }
+      const origin = resolveCssPosition(style.get(property) || '50% 50%', reference.width, reference.height, context);
+      return origin ? `${cssomPixels(origin.x)} ${cssomPixels(origin.y)}` : '50% 50%';
+    }
+    if (property === 'perspective') {
+      const raw = style.get(property).trim();
+      if (!raw || raw === 'none') return 'none';
+      const node = parseLengthValue(raw);
+      if (!node || node.type === 'keyword' || node.type === 'percent') return 'none';
+      const box = element?._primaryBox;
+      const distance = resolveLength(node, {
+        fontSize: style.fontSizePx,
+        rootFontSize: style.rootFontSizeRef ?? 16,
+        viewportW: style.viewportRef?.width ?? 1280,
+        viewportH: style.viewportRef?.height ?? 800,
+        queryContainerW: style.queryContainerSizes?.width,
+        queryContainerH: style.queryContainerSizes?.height,
+        queryContainerI: style.queryContainerSizes?.inline,
+        queryContainerB: style.queryContainerSizes?.block,
+        containerW: box?.width ?? 0,
+        containerH: box?.height ?? 0,
+      }, 'x');
+      return distance !== null && distance > 0 ? `${cssomNumber(distance)}px` : 'none';
     }
     return style.get(property);
   }
@@ -2973,7 +3243,7 @@ export class ScriptRuntime {
         get: () => {
           this.engine.flushLayout?.();
           const cs = el._computedStyle;
-          return ctx.newString(cs ? this.computedStyleValue(cs, kebab) : '');
+          return ctx.newString(cs ? this.computedStyleValue(cs, kebab, el) : '');
         },
         set: undefined, enumerable: true, configurable: true,
       });
@@ -2982,7 +3252,7 @@ export class ScriptRuntime {
           get: () => {
             this.engine.flushLayout?.();
             const cs = el._computedStyle;
-            return ctx.newString(cs ? this.computedStyleValue(cs, kebab) : '');
+            return ctx.newString(cs ? this.computedStyleValue(cs, kebab, el) : '');
           },
           set: undefined, enumerable: false, configurable: true,
         });
@@ -2991,7 +3261,7 @@ export class ScriptRuntime {
     ctx.setProp(obj, 'getPropertyValue', ctx.newFunction('getPropertyValue', (...args) => {
       this.engine.flushLayout?.();
       const cs = el._computedStyle;
-      return ctx.newString(cs ? this.computedStyleValue(cs, ctx.getString(args[0])) : '');
+      return ctx.newString(cs ? this.computedStyleValue(cs, ctx.getString(args[0]), el) : '');
     }));
     ctx.setProp(obj, 'getPropertyPriority', ctx.newFunction('getPropertyPriority', () => ctx.newString('')));
     ctx.setProp(obj, 'item', ctx.newFunction('item', (...args) => {
@@ -3046,6 +3316,16 @@ function cssComputedPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: st
 
 function camelToKebabInverse(kebab: string): string {
   return kebab.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+function cssomNumber(value: number): string {
+  if (!Number.isFinite(value) || Math.abs(value) < 1e-12) return '0';
+  const rounded = Number(value.toPrecision(6));
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+function cssomPixels(value: number): string {
+  return `${cssomNumber(value)}px`;
 }
 
 export { Scope, shouldInterruptAfterDeadline };

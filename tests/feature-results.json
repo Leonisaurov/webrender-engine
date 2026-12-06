@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-04T03:23:13.190Z",
+  "fecha": "2026-12-05T03:59:45.614Z",
   "total": 186,
   "passed": 186,
   "casos": [
@@ -31,7 +31,7 @@
     {
       "name": "Grid spans resuelven mínimo y máximo por separado según sus funciones de pista",
       "ok": true,
-      "info": "{\"actual\":[[119.81,120.81,231.88],[119.81,120.81,231.88],[119.81,120.81,231.88],[230.88,120.81,231.88],[230.88,120.81,231.88],[0,120.81,231.88]],\"native\":[119.81,119.81,119.81,230.89,230.89,0]}"
+      "info": "{\"actual\":[[119.81,120.81,231.88],[120.81,120.81,231.88],[120.81,120.81,231.88],[230.88,120.81,231.88],[230.88,120.81,231.88],[0,120.81,231.88]],\"native\":[119.81,119.81,119.81,230.89,230.89,0]}"
     },
     {
       "name": "Grid interpreta líneas negativas desde la última línea explícita en ambos ejes",
@@ -111,7 +111,7 @@
     {
       "name": "Grid subgrid hereda tamaño de pistas, gaps y nombres de línea en ambos ejes",
       "ok": true,
-      "info": "{\"nested\":[70,0,190,90],\"first\":[70,0,80,30],\"named\":[160,40,100,50],\"probe\":[0,0,60,30],\"support\":[true,true,false,false]}"
+      "info": "{\"nested\":[70,0,190,90],\"first\":[70,0,80,10],\"named\":[160,40,100,50],\"probe\":[0,0,60,1],\"support\":[true,true,false,false]}"
     },
     {
       "name": "Grid subgrid aporta tamaños intrínsecos distintos a cada pista del padre",
@@ -161,7 +161,7 @@
     {
       "name": "Grid dimensiona pistas implícitas con minmax() y valida grid-auto-*",
       "ok": true,
-      "info": "{\"rows\":[[0,30],[30,50],[80,30],[110,50]],\"columns\":[[0,70],[70,70],[130,70],[200,70]],\"supports\":[true,true,false,false,true,true,false]}"
+      "info": "{\"rows\":[[0,20],[30,50],[80,10],[110,10]],\"columns\":[[0,70],[70,70],[130,70],[200,70]],\"supports\":[true,true,false,false,true,true,false]}"
     },
     {
       "name": "Grid estira pistas auto y distribuye tracks con justify/align-content",
@@ -176,7 +176,7 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":272,\"unsupported\":[]}"
+      "info": "{\"count\":316,\"unsupported\":[]}"
     },
     {
       "name": "writing-mode vertical fluye por columnas y respeta text-orientation mixed/upright",
@@ -301,7 +301,7 @@
     {
       "name": "@container parsea reglas nombradas, range queries y anidación @media",
       "ok": true,
-      "info": "{\"checks\":\"[true,true,true,false]\",\"count\":4,\"names\":[\"card\",\"card\",null,null],\"queries\":[\"(min-width: 300px)\",\"(min-width: 300px)\",\"(width > 300px)\",\"not (width > 500px)\"],\"media\":\"feature\",\"order\":[0,1,2,3]}"
+      "info": "{\"checks\":\"[true,true,true,true,true]\",\"count\":4,\"names\":[\"card\",\"card\",null,null],\"queries\":[\"(min-width: 300px)\",\"(min-width: 300px)\",\"(width > 300px)\",\"not (width > 500px)\"],\"media\":\"feature\",\"order\":[0,1,2,3]}"
     },
     {
       "name": "@container evalúa nombre, tamaño tras layout y eje disponible",
@@ -336,7 +336,7 @@
     {
       "name": "@scope aplica raíz, :scope, límite, frontera y proximidad de cascada",
       "ok": true,
-      "info": "{\"parsedRuleCount\":8,\"scopedRules\":7,\"directBorder\":\"3px\",\"directPadding\":\"4px\",\"nestedPadding\":\"4px\",\"stoppedPadding\":\"0px\",\"stoppedTargetUnmatched\":true,\"boundaryBackground\":\"rgba(0, 0, 0, 0)\",\"outerProximity\":\"rgb(0, 0, 255)\",\"innerProximity\":\"rgb(0, 128, 0)\",\"globalRule\":\"2px\",\"implicitRootMediaRule\":true,\"implicitRootWordSpacing\":\"7px\",\"implicitRootLimitStops\":true}"
+      "info": "{\"parsedRuleCount\":10,\"scopedRules\":9,\"directBorder\":\"3px\",\"directPadding\":\"4px\",\"nestedPadding\":\"4px\",\"stoppedPadding\":\"0px\",\"stoppedTargetUnmatched\":true,\"boundaryBackground\":\"rgba(0, 0, 0, 0)\",\"nestedScopeBackground\":\"rgb(0, 128, 0)\",\"escapedNestedScopeBackground\":\"rgba(0, 0, 0, 0)\",\"outerProximity\":\"rgb(0, 0, 255)\",\"innerProximity\":\"rgb(0, 128, 0)\",\"globalRule\":\"2px\",\"implicitRootMediaRule\":true,\"implicitRootWordSpacing\":\"7px\",\"implicitRootLimitStops\":true}"
     },
     {
       "name": "Tailwind 4 @supports excluye su fallback cuando Chromium lo excluye",
@@ -436,12 +436,12 @@
     {
       "name": "list-style-type pinta estilos romano, alfabético, cero inicial y cadenas CSS",
       "ok": true,
-      "info": "{\"support\":\"[true,true,true,false,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
+      "info": "{\"support\":\"[true,true,true,true,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"armenian\":[\"ՌՋՂԹ.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
     },
     {
       "name": "list-style-position:inside reserva el ancho del marcador en el primer renglón",
       "ok": true,
-      "info": "{\"support\":\"[true,true,true,false,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
+      "info": "{\"support\":\"[true,true,true,true,true,false]\",\"roman\":[\"IV.\",\"XII.\",\"XIII.\"],\"reversed\":[\"3.\",\"8.\",\"7.\"],\"alphabetic\":[\"aa.\",\"ab.\"],\"leadingZero\":[\"03.\"],\"armenian\":[\"ՌՋՂԹ.\"],\"custom\":\"※ \",\"insideGap\":4,\"shorthand\":[\"decimal\",\"outside\"]}"
     },
     {
       "name": "20 estilos CSS de contador nuevos pintan sus sistemas de numeración y counter()",
@@ -606,17 +606,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[272,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[316,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[272,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[316,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[272,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[316,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",

@@ -4,6 +4,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
+import { tokenizeCss } from '../css/tokenizer';
 import { splitWhitespaceTopLevel } from '../css/values';
 import { Box } from './box';
 import { LayoutEngine, ContainingBlock, GridSubgridAxis, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
@@ -33,6 +34,40 @@ interface SubgridTrackContribution {
 
 interface NamedGridArea { rowStart: number; rowEnd: number; colStart: number; colEnd: number }
 interface GridAreaTemplate { rows: number; columns: number; areas: Map<string, NamedGridArea> }
+
+function decodedGridIdent(value: string): string | null {
+  return /^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value) ? null : value;
+}
+
+function gridIdentValue(source: string): string | null {
+  const tokens = tokenizeCss(source.trim()).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  if (tokens.length !== 1 || tokens[0].type !== 'ident') return null;
+  return decodedGridIdent(tokens[0].value);
+}
+
+function gridLineNames(source: string): string[] {
+  return tokenizeCss(source).filter(token => token.type === 'ident')
+    .map(token => token.value)
+    .filter(value => !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(value));
+}
+
+function gridItemStyleWithWidth(style: ComputedStyle, width: string): ComputedStyle {
+  const adjusted = new ComputedStyle(style.element, new Map(style.longhands), style.customProps);
+  adjusted.longhands.set('width', width);
+  adjusted.parentFontSize = style.parentFontSize;
+  adjusted.viewportRef = style.viewportRef;
+  adjusted.rootFontSizeRef = style.rootFontSizeRef;
+  adjusted.queryContainerSizes = style.queryContainerSizes;
+  adjusted._blockified = style._blockified;
+  return adjusted;
+}
+
+function gridItemBaseline(item: PlacedItem, position: 'first' | 'last'): number {
+  const box = item.box!;
+  const line = position === 'last' ? box.lineInfos[box.lineInfos.length - 1] : box.lineInfos[0];
+  if (line) return line.baseline - box.y;
+  return box.baseline > 0 ? box.baseline : box.height;
+}
 
 function parseGridAspectRatio(raw: string): number | null {
   const parts = splitWhitespaceTopLevel(raw.trim()).filter(part => part.toLowerCase() !== 'auto');
@@ -89,11 +124,6 @@ function gridWidthFromDefiniteAspectRatio(
   return ratioHeight * ratio + paddingWidth + borderWidth + item.margins.left + item.margins.right;
 }
 
-function validGridAreaName(name: string): boolean {
-  return /^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(name) &&
-    !/^(?:auto|default|inherit|initial|none|revert|revert-layer|span|unset)$/i.test(name);
-}
-
 function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
   if (!source || source.trim().toLowerCase() === 'none') return null;
   const rowTokens = splitWhitespaceTopLevel(source.trim());
@@ -109,9 +139,10 @@ function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
   if (rows.some(row => row.length !== columns)) return null;
   const cellsByName = new Map<string, Array<[number, number]>>();
   for (let row = 0; row < rows.length; row++) for (let column = 0; column < columns; column++) {
-    const name = rows[row][column];
-    if (/^\.+$/.test(name)) continue;
-    if (!validGridAreaName(name)) return null;
+    const rawName = rows[row][column];
+    if (/^\.+$/.test(rawName)) continue;
+    const name = gridIdentValue(rawName);
+    if (!name) return null;
     const cells = cellsByName.get(name) ?? [];
     cells.push([row, column]); cellsByName.set(name, cells);
   }
@@ -128,10 +159,11 @@ function parseGridAreaTemplate(source: string): GridAreaTemplate | null {
 }
 
 function namedGridArea(style: ComputedStyle, areas: Map<string, NamedGridArea>): NamedGridArea | null {
-  const values = [
+  const rawValues = [
     style.get('grid-row-start'), style.get('grid-column-start'),
     style.get('grid-row-end'), style.get('grid-column-end'),
   ].map(value => value.trim());
+  const values = rawValues.map(gridIdentValue);
   if (!values[0] || values.some(value => value !== values[0])) return null;
   return areas.get(values[0]) ?? null;
 }
@@ -144,11 +176,46 @@ function addNamedLine(lines: Map<string, number[]>, name: string, line: number):
 }
 
 function namedSpanLine(
-  name: string, origin: number, direction: -1 | 1, count: number, lines: Map<string, number[]>,
+  name: string, origin: number, direction: -1 | 1, count: number,
+  explicitTrackCount: number, lines: Map<string, number[]>,
 ): number | null {
   const candidates = (lines.get(name) ?? []).filter(line => direction > 0 ? line > origin : line < origin);
   candidates.sort((a, b) => direction * (a - b));
-  return candidates[count - 1] ?? null;
+  if (candidates.length >= count) return candidates[count - 1];
+  const missing = count - candidates.length;
+  // Grid placement synthesizes named lines in the implicit grid when the
+  // requested occurrence does not exist in the explicit grid.
+  const boundary = direction > 0
+    ? Math.max(explicitTrackCount + 1, origin + 1)
+    : Math.min(0, origin - 1);
+  return boundary + direction * (missing - 1);
+}
+
+function distributeGridContribution(
+  sizes: number[], indices: number[], contribution: number, growthLimit: (index: number) => number,
+  allowBeyondGrowthLimits = false, beyondGrowthLimitIndices: number[] = indices,
+): void {
+  let remaining = Math.max(0, contribution);
+  let active = [...new Set(indices)];
+  while (active.length > 0 && remaining > 0.01) {
+    const share = remaining / active.length;
+    const limited = active.filter(index => growthLimit(index) - sizes[index] < share - 0.01);
+    if (limited.length === 0) {
+      for (const index of active) sizes[index] += share;
+      return;
+    }
+    for (const index of limited) {
+      const growth = Math.max(0, growthLimit(index) - sizes[index]);
+      sizes[index] += growth;
+      remaining -= growth;
+    }
+    active = active.filter(index => !limited.includes(index));
+  }
+  if (allowBeyondGrowthLimits && remaining > 0.01 && beyondGrowthLimitIndices.length > 0) {
+    const targets = [...new Set(beyondGrowthLimitIndices)];
+    const share = remaining / targets.length;
+    for (const index of targets) sizes[index] += share;
+  }
 }
 
 export function createGridLayout(engine: LayoutEngine) {
@@ -340,7 +407,7 @@ export function createGridLayout(engine: LayoutEngine) {
       if (colStart !== null) {
         item.colStart = colStart;
         const spanEndLine = colSpanEnd?.name
-          ? namedSpanLine(colSpanEnd.name, colStart, 1, colSpanEnd.count, colLineNames) : null;
+          ? namedSpanLine(colSpanEnd.name, colStart, 1, colSpanEnd.count, explicitColumnTrackCount, colLineNames) : null;
         const resolvedEnd = colEnd ?? spanEndLine;
         if (resolvedEnd !== null) item.colSpan = Math.max(1, resolvedEnd - colStart);
         else if (colSpanEnd) item.colSpan = colSpanEnd.count;
@@ -348,7 +415,7 @@ export function createGridLayout(engine: LayoutEngine) {
         if (colEnd !== null && colEnd < colStart) item.colSpan = 1;
       } else if (colEnd !== null) {
         const spanStartLine = colSpanStart?.name
-          ? namedSpanLine(colSpanStart.name, colEnd, -1, colSpanStart.count, colLineNames) : null;
+          ? namedSpanLine(colSpanStart.name, colEnd, -1, colSpanStart.count, explicitColumnTrackCount, colLineNames) : null;
         item.colStart = spanStartLine ?? Math.max(1, colEnd - (colSpanStart?.count ?? 1));
         item.colSpan = Math.max(1, colEnd - item.colStart);
       } else if (colSpanStart || colSpanEnd) {
@@ -358,14 +425,14 @@ export function createGridLayout(engine: LayoutEngine) {
       if (rowStart !== null) {
         item.rowStart = rowStart;
         const spanEndLine = rowSpanEnd?.name
-          ? namedSpanLine(rowSpanEnd.name, rowStart, 1, rowSpanEnd.count, rowLineNames) : null;
+          ? namedSpanLine(rowSpanEnd.name, rowStart, 1, rowSpanEnd.count, explicitRowTrackCount, rowLineNames) : null;
         const resolvedEnd = rowEnd ?? spanEndLine;
         if (resolvedEnd !== null) item.rowSpan = Math.max(1, resolvedEnd - rowStart);
         else if (rowSpanEnd) item.rowSpan = rowSpanEnd.count;
         else if (rowSpanStart) item.rowSpan = rowSpanStart.count;
       } else if (rowEnd !== null) {
         const spanStartLine = rowSpanStart?.name
-          ? namedSpanLine(rowSpanStart.name, rowEnd, -1, rowSpanStart.count, rowLineNames) : null;
+          ? namedSpanLine(rowSpanStart.name, rowEnd, -1, rowSpanStart.count, explicitRowTrackCount, rowLineNames) : null;
         item.rowStart = spanStartLine ?? Math.max(1, rowEnd - (rowSpanStart?.count ?? 1));
         item.rowSpan = Math.max(1, rowEnd - item.rowStart);
       } else if (rowSpanStart || rowSpanEnd) {
@@ -392,8 +459,7 @@ export function createGridLayout(engine: LayoutEngine) {
           // auto-placement con cursor
           let placed = false;
           let r = cursorRow, c = cursorCol;
-          let guard = 0;
-          while (!placed && guard++ < 1000) {
+          while (!placed) {
             const columnLimit = Math.max(numExplicitCols, maxCol, item.colSpan);
             if (c + item.colSpan - 1 > columnLimit) {
               r++; c = 1;
@@ -407,7 +473,6 @@ export function createGridLayout(engine: LayoutEngine) {
               c++;
             }
           }
-          if (!placed) { item.rowStart = cursorRow; item.colStart = 1; }
         }
       } else {
         // El flujo por columnas llena las filas explícitas antes de crear
@@ -430,8 +495,7 @@ export function createGridLayout(engine: LayoutEngine) {
           let placed = false;
           let r = denseAutoFlow ? 1 : cursorRow;
           let c = denseAutoFlow ? 1 : cursorCol;
-          let guard = 0;
-          while (!placed && guard++ < 1000) {
+          while (!placed) {
             if (r + item.rowSpan - 1 > rowLimit) { c++; r = 1; continue; }
             if (isFree(r, c, item.rowSpan, item.colSpan)) {
               item.rowStart = r; item.colStart = c;
@@ -445,7 +509,6 @@ export function createGridLayout(engine: LayoutEngine) {
               r++;
             }
           }
-          if (!placed) { item.rowStart = 1; item.colStart = Math.max(cursorCol, 1); }
         }
       }
       occupy(item.rowStart, item.colStart, item.rowSpan, item.colSpan);
@@ -513,6 +576,16 @@ export function createGridLayout(engine: LayoutEngine) {
     // item's remaining max-content size across the intrinsic tracks it spans.
     const intrinsicColumnSizes = [...colSizes];
     const intrinsicColumnMinSizes = [...colSizes];
+    const intrinsicColumnGrowthLimits = new Array(colCount).fill(0);
+    const hasIntrinsicColumnGrowthLimit = new Array(colCount).fill(false);
+    const recordIntrinsicColumnGrowthLimit = (index: number, contribution: number) => {
+      if (!hasIntrinsicColumnGrowthLimit[index]) {
+        intrinsicColumnGrowthLimits[index] = contribution;
+        hasIntrinsicColumnGrowthLimit[index] = true;
+      } else {
+        intrinsicColumnGrowthLimits[index] = Math.max(intrinsicColumnGrowthLimits[index], contribution);
+      }
+    };
     const hasIntrinsicMax = (index: number) => {
       const track = sizingColTracks[index];
       return !track.isFr && !autoFitCollapsed.has(index) &&
@@ -520,6 +593,25 @@ export function createGridLayout(engine: LayoutEngine) {
     };
     const usesMinContentContribution = (index: number) =>
       sizingColTracks[index].min === 'min-content' && sizingColTracks[index].max === 'min-content';
+    const growthLimit = (index: number, current: number, floor: number, allowFitContentGrowth = false): number => {
+      const track = sizingColTracks[index];
+      const trackLimit = resolveTrackSize(track.max, engine, cs, gridW, undefined);
+      let limit = trackLimit ?? (hasIntrinsicColumnGrowthLimit[index]
+        ? intrinsicColumnGrowthLimits[index] : Number.POSITIVE_INFINITY);
+      if (track.fitContentLimit !== undefined) {
+        const fitLimit = engine.resolveLen(cs, track.fitContentLimit, gridW, undefined, 'x') ?? 0;
+        if (allowFitContentGrowth) {
+          // A spanning item can grow a fit-content track up to its fit limit,
+          // even when a smaller non-spanning item established its initial
+          // intrinsic growth limit. The cap is applied after contributions are
+          // distributed; min-content floors may still exceed it.
+          limit = Math.max(floor, fitLimit);
+        } else {
+          limit = Math.min(limit, Math.max(floor, fitLimit));
+        }
+      }
+      return Math.max(current, floor, limit);
+    };
     for (const [item, contributions] of subgridColumnContributions) {
       const start = item.colStart - 1;
       for (let local = 0; local < contributions.length; local++) {
@@ -527,6 +619,7 @@ export function createGridLayout(engine: LayoutEngine) {
         if (index >= 0 && index < colCount && hasIntrinsicMax(index)) {
           const contribution = usesMinContentContribution(index)
             ? contributions[local].minContent : contributions[local].maxContent;
+          recordIntrinsicColumnGrowthLimit(index, contribution);
           intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contribution);
           intrinsicColumnMinSizes[index] = Math.max(intrinsicColumnMinSizes[index], contributions[local].minContent);
         }
@@ -557,31 +650,48 @@ export function createGridLayout(engine: LayoutEngine) {
       }
       const minContent = minContentBorder + item.margins.left + item.margins.right;
       const maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
-      const minSizedTracks = eligible.filter(index =>
-        ['auto', 'min-content'].includes(sizingColTracks[index].min));
+      if (item.colSpan === 1) {
+        const track = sizingColTracks[start];
+        recordIntrinsicColumnGrowthLimit(start,
+          track.max === 'min-content' ? minContent : maxContent);
+      }
+      const minContentTracks = eligible.filter(index => sizingColTracks[index].min === 'min-content');
+      const autoMinTracks = eligible.filter(index => sizingColTracks[index].min === 'auto');
       const maxContentMinTracks = eligible.filter(index => sizingColTracks[index].min === 'max-content');
-      if (minSizedTracks.length > 0) {
+      const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
+      const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
+      if (minimumTargets.length > 0) {
         // Resolve the minimum contribution before the maximum contribution.
-        // The first eligible track holds the current spanning contribution;
-        // tracks capped at min-content are excluded from the max-content phase.
-        const minDeficit = Math.max(0, minContent - usedMinTracks() - usedGaps);
-        intrinsicColumnMinSizes[minSizedTracks[0]] += minDeficit;
-        intrinsicColumnSizes[minSizedTracks[0]] = Math.max(intrinsicColumnSizes[minSizedTracks[0]],
-          intrinsicColumnMinSizes[minSizedTracks[0]]);
+        const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
+          maxContentMinTracks.length > 0 ? maxContent : minContent;
+        const minDeficit = Math.max(0, minimumContribution - usedMinTracks() - usedGaps);
+        // Base sizes are a hard floor even when they exceed a track's growth
+        // limit (for example, min-content larger than fit-content(limit)).
+        distributeGridContribution(intrinsicColumnMinSizes, minimumTargets, minDeficit,
+          index => growthLimit(index, intrinsicColumnMinSizes[index], intrinsicColumnMinSizes[index]), true);
+        for (let index = start; index < end; index++) {
+          intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]);
+        }
         const maxTargets = maxContentMinTracks.length > 0
           ? maxContentMinTracks
           : eligible.filter(index => !usesMinContentContribution(index) &&
               ['auto', 'max-content'].includes(sizingColTracks[index].max));
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        if (maxTargets.length > 0) intrinsicColumnSizes[maxTargets[0]] += maxDeficit;
+        distributeGridContribution(intrinsicColumnSizes, maxTargets, maxDeficit,
+          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+          maxTargets.filter(index => sizingColTracks[index].fitContentLimit === undefined));
       } else if (maxContentMinTracks.length > 0) {
         const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        intrinsicColumnSizes[maxContentMinTracks[0]] += maxDeficit;
+        distributeGridContribution(intrinsicColumnSizes, maxContentMinTracks, maxDeficit,
+          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+          maxContentMinTracks.filter(index => sizingColTracks[index].fitContentLimit === undefined));
       } else {
         // A fixed minimum with an intrinsic maximum (such as minmax(40px,
         // auto)) can still grow to satisfy the spanning max-content size.
-        const share = Math.max(0, maxContent - usedTracks() - usedGaps) / eligible.length;
-        for (const index of eligible) intrinsicColumnSizes[index] += share;
+        const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
+        distributeGridContribution(intrinsicColumnSizes, eligible, maxDeficit,
+          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+          eligible.filter(index => sizingColTracks[index].fitContentLimit === undefined));
       }
     }
     for (let i = 0; i < colCount; i++) {
@@ -676,11 +786,11 @@ export function createGridLayout(engine: LayoutEngine) {
       let active = colSizes.map((size, i) => size === -1 ? i : -1).filter(i => i >= 0);
       while (active.length > 0) {
         const activeFr = active.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
-        const frozen = active.filter(i => frMin[i] > remaining * sizingColTracks[i].frValue / activeFr + 0.01);
+        if (activeFr <= 0) break;
+        const frUnit = remaining / Math.max(1, activeFr);
+        const frozen = active.filter(i => frMin[i] > frUnit * sizingColTracks[i].frValue + 0.01);
         if (frozen.length === 0) {
-          for (const i of active) colSizes[i] = activeFr > 0
-            ? remaining * sizingColTracks[i].frValue / activeFr
-            : 0;
+          for (const i of active) colSizes[i] = frUnit * sizingColTracks[i].frValue;
           break;
         }
         for (const i of frozen) {
@@ -745,10 +855,26 @@ export function createGridLayout(engine: LayoutEngine) {
     const gridTotalW = colSizes.reduce((sum, size) => sum + size, 0) + columnGaps.reduce((sum, gap) => sum + gap, 0);
 
     // posiciones temporales para medir
-    const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number }> = [];
+    const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number; fitContentWidth: boolean }> = [];
     const rowContentHeights = new Array(rowCount).fill(0);
     const rowMinimumContentHeights = new Array(rowCount).fill(0);
-    const spanningRowContributions: Array<{ start: number; end: number; height: number }> = [];
+    const intrinsicRowGrowthLimits = new Array(rowCount).fill(0);
+    const hasIntrinsicRowGrowthLimit = new Array(rowCount).fill(false);
+    const recordIntrinsicRowGrowthLimit = (index: number, contribution: number) => {
+      if (!hasIntrinsicRowGrowthLimit[index]) {
+        intrinsicRowGrowthLimits[index] = contribution;
+        hasIntrinsicRowGrowthLimit[index] = true;
+      } else intrinsicRowGrowthLimits[index] = Math.max(intrinsicRowGrowthLimits[index], contribution);
+    };
+    const spanningRowContributions: Array<{
+      start: number; end: number; minHeight: number; maxHeight: number; definiteHeight: boolean;
+    }> = [];
+    const baselineCandidates = new Map<string, Array<{
+      row: number; position: 'first' | 'last'; item: PlacedItem; baseline: number; ascent: number; descent: number;
+    }>>();
+    const baselineItems = new Map<PlacedItem, {
+      baseline: number; groupAscent: number; groupDescent: number; position: 'first' | 'last';
+    }>();
     for (const item of items) {
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
@@ -765,8 +891,14 @@ export function createGridLayout(engine: LayoutEngine) {
         (justifySelf === 'auto' || justifySelf === 'normal') && justifyItemsNormal
         ? gridWidthFromDefiniteAspectRatio(item, engine, cellW, aspectRatio)
         : null;
+      const effectiveJustify = justifySelf === 'auto' || justifySelf === 'normal'
+        ? aspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
+        : justifySelf;
+      const fitContentWidth = item.style.get('width').trim().toLowerCase() === 'auto' &&
+        ratioTransferredWidth === null && effectiveJustify !== 'stretch';
+      const probeStyle = fitContentWidth ? gridItemStyleWithWidth(item.style, 'fit-content') : item.style;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
-      const probe = engine.layoutElement(item.element, item.style, {
+      const probe = engine.layoutElement(item.element, probeStyle, {
         width: ratioTransferredWidth ?? cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
         subgridColumns: itemSubgridColumns,
       }, 0, 0, { isFormattingContextRoot: true });
@@ -776,13 +908,28 @@ export function createGridLayout(engine: LayoutEngine) {
       if (subgridRowContributions) {
         for (let local = 0; local < subgridRowContributions.length; local++) {
           const index = r0 + local;
-          if (index < rowCount) rowContentHeights[index] = Math.max(rowContentHeights[index], subgridRowContributions[local]);
+          if (index < rowCount) {
+            rowContentHeights[index] = Math.max(rowContentHeights[index], subgridRowContributions[local]);
+            rowMinimumContentHeights[index] = Math.max(rowMinimumContentHeights[index], subgridRowContributions[local]);
+            recordIntrinsicRowGrowthLimit(index, subgridRowContributions[local]);
+          }
         }
       } else if (item.rowSpan > 1) {
-        spanningRowContributions.push({ start: r0, end: Math.min(rowCount, r0 + item.rowSpan), height: outerH });
+        const explicitBlockSize = engine.resolveLen(item.style, item.style.get('height'), undefined, gridH ?? undefined, 'y');
+        const minBlockSize = engine.resolveLen(item.style, item.style.get('min-height'), undefined, gridH ?? undefined, 'y');
+        const replaced = ['img', 'svg', 'canvas', 'video', 'input', 'textarea', 'select'].includes(item.element.tagName);
+        const scrollableOverflow = ['auto', 'scroll', 'hidden', 'overlay'].includes(item.style.overflowY);
+        const minHeight = explicitBlockSize !== null ? 0
+          : minBlockSize !== null || replaced || !scrollableOverflow
+            ? outerH : item.margins.top + item.margins.bottom;
+        spanningRowContributions.push({
+          start: r0, end: Math.min(rowCount, r0 + item.rowSpan), minHeight, maxHeight: outerH,
+          definiteHeight: explicitBlockSize !== null,
+        });
       } else {
         if (r0 >= 0 && r0 < rowCount) {
           rowContentHeights[r0] = Math.max(rowContentHeights[r0], outerH);
+          recordIntrinsicRowGrowthLimit(r0, outerH);
           const explicitBlockSize = engine.resolveLen(item.style, item.style.get('height'), undefined, gridH ?? undefined, 'y');
           const minBlockSize = engine.resolveLen(item.style, item.style.get('min-height'), undefined, gridH ?? undefined, 'y');
           const replaced = ['img', 'svg', 'canvas', 'video', 'input', 'textarea', 'select'].includes(item.element.tagName);
@@ -792,12 +939,45 @@ export function createGridLayout(engine: LayoutEngine) {
           }
         }
       }
-      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0 });
+      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0, fitContentWidth });
+
+      const itemAlign = item.style.get('align-self');
+      const itemAspectRatio = gridPreferredAspectRatio(item);
+      const effectiveAlign = itemAlign === 'auto' || itemAlign === 'normal'
+        ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
+        : itemAlign;
+      const baselinePosition: 'first' | 'last' | null = effectiveAlign === 'last baseline' ? 'last'
+        : effectiveAlign === 'baseline' || effectiveAlign === 'first baseline' ? 'first' : null;
+      if (item.rowSpan === 1 && !/^(?:vertical|sideways)/i.test(cs.get('writing-mode')) && baselinePosition) {
+        const baseline = Math.max(0, Math.min(item.box!.height, gridItemBaseline(item, baselinePosition)));
+        const candidate = {
+          row: r0, position: baselinePosition, item, baseline,
+          ascent: item.margins.top + baseline,
+          descent: item.box!.height - baseline + item.margins.bottom,
+        };
+        const key = `${r0}:${baselinePosition}`;
+        const row = baselineCandidates.get(key) ?? [];
+        row.push(candidate);
+        baselineCandidates.set(key, row);
+      }
     }
 
-    // A spanning item's contribution constrains the total size of its rows.
-    // Resolve shorter spans first, subtract fixed bases and gaps, and spread
-    // only the remaining deficit over tracks whose sizing function can grow.
+    for (const candidates of baselineCandidates.values()) {
+      const row = candidates[0].row;
+      const ascent = Math.max(...candidates.map(candidate => candidate.ascent));
+      const descent = Math.max(...candidates.map(candidate => candidate.descent));
+      const requiredSize = ascent + descent;
+      rowContentHeights[row] = Math.max(rowContentHeights[row], requiredSize);
+      rowMinimumContentHeights[row] = Math.max(rowMinimumContentHeights[row], requiredSize);
+      recordIntrinsicRowGrowthLimit(row, requiredSize);
+      for (const candidate of candidates) baselineItems.set(candidate.item, {
+        baseline: candidate.baseline, groupAscent: ascent, groupDescent: descent, position: candidate.position,
+      });
+    }
+
+    // A spanning item's min/max block-size contribution constrains its rows.
+    // Single-row contributions establish growth limits; process shorter spans
+    // first so a track span never consumes space needed by a smaller span.
     spanningRowContributions.sort((a, b) => a.end - a.start - (b.end - b.start));
     for (const contribution of spanningRowContributions) {
       const indices = Array.from({ length: Math.max(0, contribution.end - contribution.start) },
@@ -809,14 +989,60 @@ export function createGridLayout(engine: LayoutEngine) {
           ['auto', 'min-content', 'max-content'].includes(track.min);
       });
       if (eligible.length === 0) continue;
-      const usedTracks = indices.reduce((sum, index) => sum + Math.max(
-        rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
-      ), 0);
       const usedGaps = rowGaps.slice(contribution.start, Math.max(contribution.start, contribution.end - 1))
         .reduce((sum, gap) => sum + gap, 0);
-      const share = Math.max(0, contribution.height - usedTracks - usedGaps) / eligible.length;
-      for (const index of eligible) {
-        rowContentHeights[index] = Math.max(rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0) + share;
+      const growthLimit = (
+        index: number, current: number, floor: number, allowFitContentGrowth = false,
+        ignoreIntrinsicLimit = false,
+      ) => {
+        const track = sizingRowTracks[index];
+        const trackLimit = resolveTrackSize(track.max, engine, cs, undefined, gridH ?? undefined, 'y');
+        let limit = trackLimit ?? (!ignoreIntrinsicLimit && hasIntrinsicRowGrowthLimit[index]
+          ? intrinsicRowGrowthLimits[index] : Number.POSITIVE_INFINITY);
+        if (track.fitContentLimit !== undefined) {
+          const fitLimit = engine.resolveLen(cs, track.fitContentLimit, undefined, gridH ?? undefined, 'y') ?? 0;
+          if (allowFitContentGrowth) limit = Math.max(floor, fitLimit);
+          else limit = Number.POSITIVE_INFINITY;
+        }
+        return Math.max(current, floor, limit);
+      };
+      const minContentTracks = eligible.filter(index => sizingRowTracks[index].min === 'min-content');
+      const autoMinTracks = eligible.filter(index => sizingRowTracks[index].min === 'auto');
+      const maxContentMinTracks = eligible.filter(index => sizingRowTracks[index].min === 'max-content');
+      const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
+      const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
+      const minimumSizes = indices.map(index => Math.max(
+        rowMinimumContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
+      ));
+      const usedMinimum = minimumSizes.reduce((sum, size) => sum + size, 0);
+      const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
+        maxContentMinTracks.length > 0 ? contribution.maxHeight : contribution.minHeight;
+      const minimumDeficit = Math.max(0, minimumContribution - usedMinimum - usedGaps);
+      const minimumOffsets = minimumTargets.map(index => indices.indexOf(index));
+      distributeGridContribution(minimumSizes, minimumOffsets, minimumDeficit, offset => {
+        const index = indices[offset];
+        return growthLimit(index, minimumSizes[offset], minimumSizes[offset]);
+      }, true);
+      for (let offset = 0; offset < indices.length; offset++) {
+        const index = indices[offset];
+        rowMinimumContentHeights[index] = Math.max(rowMinimumContentHeights[index], minimumSizes[offset]);
+        rowContentHeights[index] = Math.max(rowContentHeights[index], minimumSizes[offset]);
+      }
+
+      const baseSizes = indices.map(index => Math.max(
+        rowContentHeights[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
+      ));
+      const usedTracks = baseSizes.reduce((sum, size) => sum + size, 0);
+      const targets = maxContentMinTracks.length > 0 ? maxContentMinTracks : eligible;
+      const maxOffsets = targets.map(index => indices.indexOf(index));
+      const contentSizes = [...baseSizes];
+      const maxDeficit = Math.max(0, contribution.maxHeight - usedTracks - usedGaps);
+      distributeGridContribution(contentSizes, maxOffsets, maxDeficit, offset => {
+        const index = indices[offset];
+        return growthLimit(index, contentSizes[offset], rowMinimumContentHeights[index], true, contribution.definiteHeight);
+      }, true, maxOffsets.filter(offset => sizingRowTracks[indices[offset]].fitContentLimit === undefined));
+      for (let offset = 0; offset < indices.length; offset++) {
+        rowContentHeights[indices[offset]] = Math.max(rowContentHeights[indices[offset]], contentSizes[offset]);
       }
     }
 
@@ -840,12 +1066,27 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     if (gridH !== null && frRowIdx.length > 0) {
       const rowGapTotal = rowGaps.reduce((sum, value) => sum + value, 0);
-      const freeSpace = gridH - rowSizes.reduce((sum, size) => sum + size, 0) - rowGapTotal;
-      const frSum = frRowIdx.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
-      if (freeSpace > 0 && frSum > 0) {
-        for (const index of frRowIdx) {
-          rowSizes[index] += freeSpace * sizingRowTracks[index].frValue / frSum;
+      const flexible = new Set(frRowIdx);
+      let remaining = gridH - rowGapTotal - rowSizes.reduce((sum, size, index) =>
+        sum + (flexible.has(index) ? 0 : size), 0);
+      let active = [...frRowIdx];
+      while (active.length > 0) {
+        const activeFr = active.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
+        if (activeFr <= 0) break;
+        // Resolve flexible row tracks by freezing any base size that is larger
+        // than its share. The remaining fraction is then distributed among
+        // the tracks that still fit, matching the grid track-sizing algorithm.
+        const frUnit = remaining / Math.max(1, activeFr);
+        const frozen = active.filter(index => rowSizes[index] >
+          frUnit * sizingRowTracks[index].frValue + 0.01);
+        if (frozen.length === 0) {
+          for (const index of active) {
+            rowSizes[index] = frUnit * sizingRowTracks[index].frValue;
+          }
+          break;
         }
+        for (const index of frozen) remaining -= rowSizes[index];
+        active = active.filter(index => !frozen.includes(index));
       }
     }
     const rowStartOffset = gridH !== null
@@ -862,7 +1103,7 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // Posicionar items
     for (const cell of itemCells) {
-      const { item } = cell;
+      const { item, fitContentWidth } = cell;
       const itemAspectRatio = gridPreferredAspectRatio(item);
       const r0 = item.rowStart - 1;
       const c0 = item.colStart - 1;
@@ -879,9 +1120,11 @@ export function createGridLayout(engine: LayoutEngine) {
       const aAlignPre = aSelfPre === 'auto' || aSelfPre === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
         : aSelfPre;
+      const blockSizeIsAuto = item.style.get('height').trim().toLowerCase() === 'auto';
       const needsSubgridRelayout = item.style.get('grid-template-columns').trim().toLowerCase().startsWith('subgrid') ||
         item.style.get('grid-template-rows').trim().toLowerCase().startsWith('subgrid');
-      const shouldStretch = (aAlignPre === 'stretch' || aAlignPre === 'normal') && cellH > item.box!.marginBoxH + 1;
+      const shouldStretch = blockSizeIsAuto && (aAlignPre === 'stretch' || aAlignPre === 'normal') &&
+        cellH > item.box!.marginBoxH + 1;
       if (needsSubgridRelayout || shouldStretch) {
         const stretchBorderBoxHeight = Math.max(0, cellH - item.margins.top - item.margins.bottom);
         const padding = engine.resolveSideLengths(item.style, 'padding', cell.w);
@@ -891,11 +1134,13 @@ export function createGridLayout(engine: LayoutEngine) {
         const stretchHeight = borderBoxHeight ? stretchBorderBoxHeight : Math.max(0,
           stretchBorderBoxHeight - padding[0] - padding[2] - borderHeight);
         const longhands = new Map(item.style.longhands);
+        if (fitContentWidth) longhands.set('width', 'fit-content');
         if (shouldStretch) longhands.set('height', `${stretchHeight}px`);
         const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
         st2.rootFontSizeRef = item.style.rootFontSizeRef;
+        st2.queryContainerSizes = item.style.queryContainerSizes;
         const reprobe = engine.layoutElement(item.element, st2, {
           width: Math.max(0, cell.w),
           height: shouldStretch ? stretchBorderBoxHeight : cellH, x: 0, y: 0, box: null, isInitial: false,
@@ -920,7 +1165,12 @@ export function createGridLayout(engine: LayoutEngine) {
       const aAlign = aSelf === 'auto' || aSelf === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
         : aSelf;
-      if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
+      const baselineAlignment = baselineItems.get(item);
+      if (baselineAlignment?.position === 'last') {
+        dy = cellH - baselineAlignment.groupDescent - baselineAlignment.baseline - item.margins.top;
+      } else if (baselineAlignment) {
+        dy = baselineAlignment.groupAscent - baselineAlignment.baseline - item.margins.top;
+      } else if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
       else if (aAlign === 'end') dy = cellH - itemOuterH - item.margins.bottom;
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
       (item.element as any)._primaryBox = item.box;
@@ -1025,7 +1275,7 @@ function addSubgridLineNames(source: string, names: Map<string, number[]>): void
     while (rest) {
       const group = rest.match(/^\[([^\]]*)\]/);
       if (!group) break;
-      const lineNames = group[1].trim().split(/\s+/).filter(Boolean);
+      const lineNames = gridLineNames(group[1]);
       if (lineNames.length) groups.push(lineNames);
       rest = rest.slice(group[0].length).trim();
     }
@@ -1248,6 +1498,25 @@ export function parseTrackList(value: string, availW: number | undefined, engine
   return tracks;
 }
 
+function autoRepeatCount(
+  innerTracks: TrackDef[], available: number, gap: number, engine: LayoutEngine, cs: ComputedStyle,
+  axis: 'x' | 'y',
+): number {
+  if (innerTracks.length === 0 || available >= INTRINSIC_SENTINEL - 1) return 1;
+  const sizes = innerTracks.map(track => {
+    const min = resolveTrackSize(track.min, engine, cs,
+      axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis);
+    if (min !== null) return min;
+    return resolveTrackSize(track.max, engine, cs,
+      axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis);
+  });
+  if (sizes.some(size => size === null)) return 1;
+  const groupSize = sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0) + gap * innerTracks.length;
+  return groupSize > 0 && Number.isFinite(groupSize)
+    ? Math.max(1, Math.floor((available + gap) / groupSize))
+    : 1;
+}
+
 function splitTrackTokens(value: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -1284,7 +1553,7 @@ function parseGridLineNames(
     let tracks = 0;
     for (const token of tokens) {
       if (/^\[.*\]$/s.test(token)) {
-        for (const name of token.slice(1, -1).trim().split(/\s+/).filter(Boolean)) add(name, baseTrack + tracks + 1);
+        for (const name of gridLineNames(token.slice(1, -1))) add(name, baseTrack + tracks + 1);
         continue;
       }
       if (token.toLowerCase().startsWith('repeat(') && token.endsWith(')')) {
@@ -1293,19 +1562,12 @@ function parseGridLineNames(
         if (comma > 0) {
           const countToken = inner.slice(0, comma).trim().toLowerCase();
           const repeated = inner.slice(comma + 1).trim();
-          const oneRepeatCount = parseTrackList(repeated, available, engine, cs).length;
+          const repeatedTracks = parseTrackList(repeated, available, engine, cs);
+          const oneRepeatCount = repeatedTracks.length;
           let count = /^\d+$/.test(countToken) ? Math.max(0, parseInt(countToken, 10)) : 1;
           if (countToken === 'auto-fill' || countToken === 'auto-fit') {
-            const track = parseTrackList(repeated, available, engine, cs)[0];
-            const resolvedMin = track ? resolveTrackSize(
-              track.min, engine, cs,
-              axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis,
-            ) : null;
-            const minSize = resolvedMin ?? 0;
-            const repeatUnit = minSize + gap;
-            count = available === undefined || available >= INTRINSIC_SENTINEL - 1 ||
-                resolvedMin === null || track?.min.endsWith('fr') || repeatUnit <= 0
-              ? 1 : Math.max(1, Math.floor((available + gap) / repeatUnit));
+            count = autoRepeatCount(repeatedTracks, available ?? INTRINSIC_SENTINEL,
+              gap, engine, cs, axis);
           }
           for (let repeat = 0; repeat < count; repeat++) walk(repeated, baseTrack + tracks + repeat * oneRepeatCount);
           tracks += oneRepeatCount * count;
@@ -1374,18 +1636,10 @@ function resolveAutoTracks(
       const kind = m[1];
       const inner = parseTrackList(m[2], available, engine, cs);
       if (inner.length === 0) continue;
-      const track = inner[0];
-      // tamaño mínimo de la pista
-      let minSize = 0;
-      const resolved = track.min.endsWith('fr') ? null : resolveTrackSize(
-        track.min, engine, cs,
-        axis === 'x' ? available : undefined, axis === 'y' ? available : undefined, axis,
-      );
-      if (resolved !== null) minSize = resolved;
-      const denominator = minSize + gap;
-      const count = available >= INTRINSIC_SENTINEL - 1 ? 1 : resolved !== null && Number.isFinite(denominator) && denominator > 0
-        ? Math.max(1, Math.floor((available + gap) / denominator)) : 1;
-      for (let k = 0; k < count; k++) out.push({ ...track, autoFit: kind === 'auto-fit' });
+      const count = autoRepeatCount(inner, available, gap, engine, cs, axis);
+      for (let k = 0; k < count; k++) {
+        for (const track of inner) out.push({ ...track, autoFit: kind === 'auto-fit' });
+      }
     } else {
       out.push(t);
     }
@@ -1447,15 +1701,17 @@ function distributeGridTracks(
 
 /** Parsea un número de línea de grid ('2', 'span 3', '-1', 'auto'). */
 function parseGridSpanDetails(raw: string | null): { count: number; name: string | null } | null {
-  const tokens = (raw ?? '').trim().split(/\s+/);
-  if (tokens[0]?.toLowerCase() !== 'span') return null;
+  const tokens = tokenizeCss(raw ?? '').filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  if (tokens[0]?.type !== 'ident' || tokens[0].value.toLowerCase() !== 'span') return null;
   let count = 1, hasCount = false, name: string | null = null;
   for (const token of tokens.slice(1)) {
-    if (/^\d+$/.test(token) && !hasCount && Number(token) > 0) {
-      count = Number(token); hasCount = true;
-    } else if (/^[-_a-zA-Z][-_a-zA-Z0-9]*$/.test(token) && !name) {
-      name = token;
-    } else return null;
+    if (token.type === 'number' && /^\+?\d+$/.test(token.value) && !hasCount && Number(token.value) > 0) {
+      count = Number(token.value); hasCount = true;
+      continue;
+    }
+    const ident = token.type === 'ident' ? decodedGridIdent(token.value) : null;
+    if (ident && !name) { name = ident; continue; }
+    return null;
   }
   return tokens.length > 1 ? { count, name } : null;
 }
@@ -1466,9 +1722,13 @@ function parseLine(
 ): number | null {
   const rawValue = (raw ?? 'auto').trim();
   const s = rawValue.toLowerCase();
+  const tokens = tokenizeCss(rawValue).filter(token => token.type !== 'eof' && token.type !== 'whitespace');
+  const singleIdent = tokens.length === 1 && tokens[0].type === 'ident'
+    ? tokens[0].value : null;
   void kind;
-  if (s === 'auto' || s === '') return null;
-  const namedAreaLine = rawValue.match(/^(.+)-(start|end)$/i);
+  if (s === '' || singleIdent?.toLowerCase() === 'auto') return null;
+  if (tokens[0]?.type === 'ident' && tokens[0].value.toLowerCase() === 'span') return null;
+  const namedAreaLine = singleIdent?.match(/^(.+)-(start|end)$/i);
   if (namedAreaLine) {
     const area = areas?.get(namedAreaLine[1]);
     const edge = namedAreaLine[2].toLowerCase();
@@ -1476,22 +1736,35 @@ function parseLine(
       ? edge === 'start' ? area.rowStart : area.rowEnd
       : edge === 'start' ? area.colStart : area.colEnd;
   }
-  const namedLine = rawValue.match(/^([-_a-zA-Z][-_a-zA-Z0-9]*)(?:\s+(-?\d+))?$/);
-  if (namedLine) {
-    const positions = lineNames?.get(namedLine[1]);
-    const occurrence = parseInt(namedLine[2] ?? '1', 10);
-    if (positions?.length && occurrence !== 0) {
-      const index = occurrence > 0 ? occurrence - 1 : positions.length + occurrence;
-      if (index >= 0 && index < positions.length) return positions[index];
+  let namedLineName: string | null = null;
+  let namedLineIndex: number | null = null;
+  if (tokens.length === 1 && singleIdent) {
+    namedLineName = gridIdentValue(singleIdent);
+  } else if (tokens.length === 2) {
+    const firstIdent = tokens[0].type === 'ident' ? decodedGridIdent(tokens[0].value) : null;
+    const secondIdent = tokens[1].type === 'ident' ? decodedGridIdent(tokens[1].value) : null;
+    if (firstIdent && tokens[1].type === 'number' && /^[+-]?\d+$/.test(tokens[1].value)) {
+      namedLineName = firstIdent;
+      namedLineIndex = Number(tokens[1].value);
+    } else if (secondIdent && tokens[0].type === 'number' && /^[+-]?\d+$/.test(tokens[0].value)) {
+      namedLineName = secondIdent;
+      namedLineIndex = Number(tokens[0].value);
     }
   }
-  const spanMatch = s.match(/^span\s+(\d+)$/);
-  if (spanMatch) {
-    // span se maneja en el llamador por defecto; aquí tratamos start=1 aprox
-    return null;
+  if (namedLineName) {
+    const positions = lineNames?.get(namedLineName);
+    const occurrence = namedLineIndex ?? 1;
+    if (occurrence !== 0) {
+      const namedPositions = positions ?? [];
+      const index = occurrence > 0 ? occurrence - 1 : namedPositions.length + occurrence;
+      if (index >= 0 && index < namedPositions.length) return namedPositions[index];
+      if (occurrence > 0) return count + (occurrence - namedPositions.length);
+      if (index < 0) return 1 + index;
+    }
   }
-  const n = parseInt(s, 10);
-  if (isNaN(n)) return null;
+  if (tokens.length !== 1 || tokens[0].type !== 'number' || !/^[+-]?\d+$/.test(tokens[0].value)) return null;
+  const n = Number(tokens[0].value);
+  if (!Number.isFinite(n) || n === 0) return null;
   if (n < 0) {
     // -1 names the final explicit grid line (one after the last track).
     return count + n + 2;

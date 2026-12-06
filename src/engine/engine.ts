@@ -591,7 +591,16 @@ export class RenderEngine {
     this.layoutEngine._tableImpl = createTableLayout(this.layoutEngine);
     installReplacedLayout(this.layoutEngine);
     this.paintEngine = new PaintEngine(ctx, (url: string) =>
-      this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')), this.textBackend);
+      this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')),
+    this.textBackend,
+    (url: string, baseUrl: string) =>
+      this.resources.getCachedSvgDocument(this.resources.resolveUrl(url, baseUrl || this.baseUrl || '/')),
+    (url: string, baseUrl: string) => {
+      const resolved = this.resources.resolveUrl(url, baseUrl || this.baseUrl || '/');
+      void this.resources.loadSvgDocument(resolved).then(svgDocument => {
+        if (svgDocument) this.invalidate('paint');
+      });
+    });
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).
@@ -758,6 +767,8 @@ export class RenderEngine {
     }
     const signature = JSON.stringify(fontRules.map(rule => [
       rule.family, rule.src, rule.sourceUrl, rule.sourceBaseUrl, rule.weight, rule.style, rule.display,
+      rule.stretch, rule.unicodeRange, rule.variant, rule.featureSettings, rule.variationSettings,
+      rule.ascentOverride, rule.descentOverride, rule.lineGapOverride, rule.sizeAdjust,
     ]));
     if (this.activeFontFaceSignature === signature) return;
     this.activeFontFaceSignature = signature;
