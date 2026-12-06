@@ -722,12 +722,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'text-rendering':
       return /^(auto|optimizespeed|optimizelegibility|geometricprecision)$/.test(value);
     case 'text-wrap-mode': return /^(wrap|nowrap)$/.test(value);
-    case 'text-wrap-style': return /^(auto|balance|pretty)$/.test(value);
+    case 'text-wrap-style': return /^(auto|balance|stable|pretty|avoid-short-last-line)$/.test(value);
     case 'text-wrap': {
       const tokens = splitWhitespaceTopLevel(value);
       if (tokens.length < 1 || tokens.length > 2) return false;
       const modes = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
-      const styles = tokens.filter(token => /^(auto|balance|pretty)$/.test(token));
+      const styles = tokens.filter(token => /^(auto|balance|stable|pretty|avoid-short-last-line)$/.test(token));
       return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
     }
     case 'list-style-type':

@@ -771,7 +771,7 @@ export interface LineLayoutOptions {
   textAlignLast?: string;      // auto|start|end|left|right|center|justify
   lineHeightPx: (item: LayoutItemInput) => number;
   wrap?: boolean;              // false para white-space:nowrap/pre
-  wrapStyle?: string;          // auto|balance|pretty
+  wrapStyle?: string;          // auto|balance|stable|pretty|avoid-short-last-line
   wordBreakLong?: boolean;     // romper palabras largas (overflow-wrap)
   /** Caja strut del bloque para líneas de texto más pequeñas que el padre. */
   strutStyle?: FontStyle;
@@ -927,8 +927,10 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
    * el espacio del siguiente aunque cambien de nodo/elemento). */
   let pendingSpace = 0;
   let lineOffsetY = 0;
-  const plannedStarts = opts.wrap && (opts.wrapStyle === 'balance' || opts.wrapStyle === 'pretty') && !opts.lineRegion
-    ? plannedBreakStarts(items, opts.maxWidth, opts.wrapStyle)
+  const planningStyle = opts.wrapStyle === 'balance' ? 'balance'
+    : opts.wrapStyle === 'pretty' || opts.wrapStyle === 'avoid-short-last-line' ? 'pretty' : null;
+  const plannedStarts = opts.wrap && planningStyle && !opts.lineRegion
+    ? plannedBreakStarts(items, opts.maxWidth, planningStyle)
     : new Set<LayoutItemInput>();
   const region = () => opts.lineRegion?.(lines.length, lineOffsetY) ?? { offsetX: 0, maxWidth: opts.maxWidth };
 
