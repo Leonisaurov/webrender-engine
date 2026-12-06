@@ -62,8 +62,7 @@ El texto SVG ya pinta tramos `<tspan>` con estilos y posiciones `x`/`y`/`dx`/`dy
 y recorre paths locales con `<textPath>`, `startOffset` y calibración `pathLength`.
 `test:svg-text-tspan` deja 176 píxeles distintos de 76 800 al comparar dos líneas,
 una curva y texto anclado con Chromium; `test:svg-external-use` coincide a cero
-píxeles al cargar grupos, símbolos y gradientes desde otro archivo SVG. Faltan
-`textLength`/`lengthAdjust`, rotación por carácter y hit-testing preciso de glifos.
+píxeles al cargar grupos, símbolos y gradientes desde otro archivo SVG. El texto SVG también cubre `textLength`/`lengthAdjust` (`spacing` y `spacingAndGlyphs`), rotación por carácter y paths locales con transforms afines 2D. El hit-testing sigue celdas por glifo; quedan pendientes los contornos de tinta exactos, transforms 3D y paths transformados externos.
 
 ## Actualización de esta ronda (fidelidad + optimización)
 
