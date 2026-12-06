@@ -102,6 +102,27 @@ try {
     objectRect.setAttribute('style', 'clip-path:url(#clip-svg-child-object-half)');
     objectInlineSvg.append(objectDefs, objectRect);
     d.body.append(svgObjectClipUnderlay, objectInlineSvg);
+    const mixedUnderlay = d.createElement('div');
+    mixedUnderlay.style.cssText = 'position:fixed;left:400px;top:250px;width:100px;height:50px;background:#0a242c;z-index:2147483646';
+    const mixedRuleSvg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    mixedRuleSvg.setAttribute('viewBox', '0 0 100 50');
+    mixedRuleSvg.style.cssText = 'position:fixed;left:400px;top:250px;width:100px;height:50px;z-index:2147483647';
+    const mixedDefs = d.createElementNS(mixedRuleSvg.namespaceURI, 'defs');
+    const mixedClip = d.createElementNS(mixedRuleSvg.namespaceURI, 'clipPath');
+    mixedClip.setAttribute('id', 'clip-svg-mixed-rules');
+    const mixedEvenoddPath = d.createElementNS(mixedRuleSvg.namespaceURI, 'path');
+    mixedEvenoddPath.setAttribute('d', 'M0 0H100V50H0Z M20 10H80V40H20Z');
+    mixedEvenoddPath.setAttribute('clip-rule', 'evenodd');
+    const mixedNonzeroRect = d.createElementNS(mixedRuleSvg.namespaceURI, 'rect');
+    mixedNonzeroRect.setAttribute('x', '60'); mixedNonzeroRect.setAttribute('width', '40');
+    mixedNonzeroRect.setAttribute('height', '50'); mixedNonzeroRect.setAttribute('clip-rule', 'nonzero');
+    mixedClip.append(mixedEvenoddPath, mixedNonzeroRect); mixedDefs.appendChild(mixedClip);
+    const mixedGroup = d.createElementNS(mixedRuleSvg.namespaceURI, 'g');
+    mixedGroup.setAttribute('style', 'clip-path:url(#clip-svg-mixed-rules)');
+    const mixedRect = d.createElementNS(mixedRuleSvg.namespaceURI, 'rect');
+    mixedRect.setAttribute('width', '100'); mixedRect.setAttribute('height', '50'); mixedRect.setAttribute('fill', '#ff00ff');
+    mixedGroup.appendChild(mixedRect); mixedRuleSvg.append(mixedDefs, mixedGroup);
+    d.body.append(mixedUnderlay, mixedRuleSvg);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
     const dpr = engine.dpr ?? 1;
     const pixel = (x, y) => Array.from(engine.ctx2d.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data);
@@ -114,6 +135,9 @@ try {
       pixel(860, 150), pixel(930, 150),
     ];
     const inlineSvgClipSamples = [pixel(110, 260), pixel(160, 260), pixel(180, 260), pixel(260, 260), pixel(330, 260)];
+    const mixedRuleSamples = [pixel(410, 260), pixel(440, 275), pixel(480, 275)];
+    const mixedRuleHitNodes = [hit(410, 260), hit(440, 275), hit(480, 275)];
+    const mixedRuleHits = [mixedRuleHitNodes[0] === mixedRect, mixedRuleHitNodes[1] === mixedRuleSvg, mixedRuleHitNodes[2] === mixedRect];
     const hits = [
       hit(110, 150) === targets[0], hit(180, 150) === underlays[0],
       hit(260, 150) === targets[1], hit(290, 165) === underlays[1],
@@ -122,9 +146,10 @@ try {
       hit(710, 150) === underlays[4],
       hit(860, 150) === targets[5], hit(930, 150) === underlays[5],
     ];
-    for (const node of [...underlays, ...targets, svgClipUnderlay, inlineSvg, svgObjectClipUnderlay, objectInlineSvg, svg]) node.remove();
+    for (const node of [...underlays, ...targets, svgClipUnderlay, inlineSvg, svgObjectClipUnderlay, objectInlineSvg,
+      mixedUnderlay, mixedRuleSvg, svg]) node.remove();
     engine.invalidate('dom'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
-    return { samples, hits, inlineSvgClipSamples };
+    return { samples, hits, inlineSvgClipSamples, mixedRuleSamples, mixedRuleHits };
   });
 
   const dark = (pixel) => pixel[0] === 10 && pixel[1] === 36 && pixel[2] === 44;
@@ -136,8 +161,10 @@ try {
     actual.inlineSvgClipSamples[0][0] > 240 && actual.inlineSvgClipSamples[0][2] > 240 && dark(actual.inlineSvgClipSamples[1]) &&
     actual.inlineSvgClipSamples[2][0] > 240 && actual.inlineSvgClipSamples[2][2] > 240 &&
     actual.inlineSvgClipSamples[3][1] > 150 && dark(actual.inlineSvgClipSamples[4]) &&
+    actual.mixedRuleSamples[0][0] > 240 && actual.mixedRuleSamples[0][2] > 240 && dark(actual.mixedRuleSamples[1]) &&
+    actual.mixedRuleSamples[2][0] > 240 && actual.mixedRuleSamples[2][2] > 240 && actual.mixedRuleHits.every(Boolean) &&
     actual.hits.every(Boolean);
-  console.log(`${ok ? 'PASS' : 'FAIL'} SVG clip-path supports percentage units, clip-rule, transforms, hidden geometry and CSS clipping on inline SVG groups`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} SVG clip-path unions mixed child rules and preserves painting and hit-testing`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
     process.exitCode = 1;

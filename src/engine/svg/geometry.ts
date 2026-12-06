@@ -183,7 +183,8 @@ function shapeBounds(el: Element, viewportWidth: number, viewportHeight: number)
 }
 
 /** Fill/stroke geometry for an inline SVG viewport, in its viewBox coordinates. */
-export function svgGeometryBounds(root: Element, includeStroke = false): SvgGeometryBounds | null {
+export function svgGeometryBounds(root: Element, includeStroke = false,
+  textBounds?: (element: Element) => SvgGeometryBounds | null): SvgGeometryBounds | null {
   let viewport: Element | null = root;
   while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
   const viewBox = (viewport?.getAttribute('viewBox') ?? root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
@@ -213,7 +214,11 @@ export function svgGeometryBounds(root: Element, includeStroke = false): SvgGeom
         maxY: preciseTransformedPath.y + preciseTransformedPath.height,
       });
     }
-    const own = preciseTransformedPath ? null : shapeBounds(el, viewportWidth, viewportHeight);
+    const measuredText = el.tagName === 'text' ? textBounds?.(el) : null;
+    const own = preciseTransformedPath ? null : measuredText
+      ? { minX: measuredText.x, minY: measuredText.y,
+        maxX: measuredText.x + measuredText.width, maxY: measuredText.y + measuredText.height }
+      : shapeBounds(el, viewportWidth, viewportHeight);
     if (own) {
       if (includeStroke && (attributeOrStyle(el, 'stroke') ?? 'none').toLowerCase() !== 'none') {
         const outset = Math.max(0, strokeWidth) / 2;
