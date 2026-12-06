@@ -134,9 +134,11 @@ aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · �
 `drop-shadow`, listas compuestas y `url(#id)` a filtros SVG locales. Los filtros
 locales copian el árbol de primitivas SVG al documento Canvas anfitrión y se
 refrescan cuando cambia su contenido; el efecto se aplica al grupo completo del
-elemento. Buffers mayores de 32 MP vuelven al pintado por operación. Las URLs
-externas, estilos CSS sobre primitivas y algunas combinaciones con clipping,
-masking y transforms aún requieren paridad adicional · 🟡 `backdrop-filter`
+elemento. Los estilos CSS `color`, `color-interpolation-filters`, `flood-color`,
+`flood-opacity` y `lighting-color` se resuelven en las primitivas del filtro.
+Buffers mayores de 32 MP vuelven al pintado por operación. Las URLs externas y
+algunas combinaciones con clipping, masking y transforms aún requieren paridad
+adicional · 🟡 `backdrop-filter`
 admite las listas y referencias SVG locales probadas, con caché e intervalos de
 resolución adaptativa para blur; las referencias externas y combinaciones de
 efectos siguen parciales
@@ -376,7 +378,7 @@ anchor · ✅ viewBox + preserveAspectRatio (meet/slice, alignments y none) · �
 referencias locales y `symbol` con límites de recursión · ✅
 `stroke-dasharray`/`stroke-dashoffset`, cap/join y opacidad por forma · CSS `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, reglas y anchos de trazo, cap/join, dash y clip-rule aceptan estilos de clase y atributos SVG dentro de la cascada; las propiedades heredables llegan a los descendientes y `CSS.supports` valida los valores alpha y dash · trazos sólidos y discontinuos de `<rect>`, `<line>`, `<polyline>`, `<polygon>` y `<path>`, además de dash en `<circle>` y `<ellipse>`, se construyen en coordenadas SVG antes de proyectar las transformaciones 3D; las curvas de `<path>` se aplanan con error proyectado acotado; `em`, `calc()` y porcentajes de ancho y dash se resuelven según el tamaño de fuente y la diagonal normalizada del `viewBox` · las transformaciones CSS de clases y `opacity` de formas se aplican a SVG · 🟡 la opacidad CSS de grupos y formas se compone en una capa aislada y coincide con Chromium en superposiciones probadas; viewports de más de 32 MP usan el fallback por dibujo · 🟡 CSS
 `clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
-unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta `<g>` y formas con varios hijos geométricos locales; las reglas de relleno mezcladas y el recorte bajo proyección 3D siguen parciales; `<mask>`, pattern y filter siguen pendientes · 🟡 Eventos por shape: fill/stroke, transforms y `pointer-events` en geometría básica; los límites de texto y clips complejos aún son aproximados
+unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta `<g>` y formas con varios hijos geométricos locales; las reglas de relleno mezcladas y el recorte bajo proyección 3D siguen parciales; `<mask>`, pattern y la propiedad SVG `filter` sobre formas siguen pendientes · 🟡 Eventos por shape: fill/stroke, transforms y `pointer-events` en geometría básica; los límites de texto y clips complejos aún son aproximados
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅

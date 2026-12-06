@@ -82,6 +82,8 @@ export const INITIAL_VALUES: Record<string, string> = {
   'fill': 'black', 'fill-opacity': '1', 'fill-rule': 'nonzero',
   'stroke': 'none', 'stroke-opacity': '1', 'stroke-width': '1px',
   'stop-color': 'black', 'stop-opacity': '1',
+  'flood-color': 'black', 'flood-opacity': '1', 'lighting-color': 'white',
+  'color-interpolation-filters': 'linearRGB',
   'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
   'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
   'vector-effect': 'none',
@@ -161,6 +163,7 @@ export const INITIAL_VALUES: Record<string, string> = {
 
 const INHERITED = new Set([
   'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+  'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
   'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
   'clip-rule',
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
@@ -2000,7 +2003,7 @@ export class StyleEngine {
     if (!startingStyleOnly && pseudo === null && el.namespace === 'svg') {
       const svgProperties = [
         'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
-        'stop-color', 'stop-opacity',
+        'stop-color', 'stop-opacity', 'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
         'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
         'clip-rule', 'paint-order', 'vector-effect', 'color-interpolation',
         'font-family', 'font-size', 'font-style', 'font-weight', 'visibility', 'opacity',

@@ -23,6 +23,9 @@ const CSS_BLEND_OPERATIONS = new Set([
 ]);
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const CSS_URL_FUNCTION = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi;
+const SVG_FILTER_STYLE_PROPERTIES = [
+  'color', 'color-interpolation-filters', 'flood-color', 'flood-opacity', 'lighting-color',
+] as const;
 let nextFilterMirrorNamespace = 1;
 
 function unescapeCssReference(value: string): string {
@@ -384,6 +387,14 @@ export class PaintEngine {
       for (const name of node.getAttributeNames()) {
         const value = String(node.getAttribute(name) ?? '');
         clone.setAttribute(name, name === 'id' ? (ids.get(value) ?? value) : rewriteLocalSvgReferences(value, ids));
+      }
+      const computedStyle = (node as any)._computedStyle as ComputedStyle | undefined;
+      if (computedStyle && (clone as SVGElement).style) {
+        const style = (clone as SVGElement).style;
+        for (const property of SVG_FILTER_STYLE_PROPERTIES) {
+          const value = computedStyle.get(property);
+          if (value) style.setProperty(property, value, 'important');
+        }
       }
       for (const child of node.childNodes ?? []) {
         const cloneChild = cloneNode(child);

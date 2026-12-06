@@ -868,6 +868,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transform-origin': return isCssTransformOrigin(value);
     case 'color':
     case 'background-color':
+    case 'flood-color': case 'lighting-color':
     case 'border-top-color': case 'border-right-color':
     case 'border-bottom-color': case 'border-left-color':
     case 'outline-color':
@@ -876,7 +877,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'fill': case 'stroke':
       return value === 'none' || value === 'currentcolor' || parseColor(value) !== null || acceptsUrlImage(value);
     case 'stop-color': return value === 'currentcolor' || parseColor(value) !== null;
-    case 'fill-opacity': case 'stroke-opacity': case 'stop-opacity': {
+    case 'color-interpolation-filters': return /^(auto|srgb|linearrgb)$/.test(value);
+    case 'fill-opacity': case 'stroke-opacity': case 'stop-opacity':
+    case 'flood-opacity': {
       const percent = value.endsWith('%');
       const number = percent ? value.slice(0, -1) : value;
       return cssNumberToken.test(number) && Number.isFinite(Number(number));
