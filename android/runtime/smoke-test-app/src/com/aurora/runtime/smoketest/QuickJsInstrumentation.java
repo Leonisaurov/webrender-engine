@@ -289,14 +289,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
     private void dispatchScrollBurst(View surface, int moveCount) {
         long downTime = SystemClock.uptimeMillis();
+        float x = surface.getWidth() / 2f;
+        float startY = Math.min(surface.getHeight() - 24, surface.getHeight() * 0.75f);
+        float endY = Math.max(24, startY - Math.min(160, surface.getHeight() * 0.35f));
         runOnMainSync(() -> {
-            dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 160, 580);
+            dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, x, startY);
             for (int index = 1; index <= moveCount; index++) {
-                float y = 580 - (index * 0.4f);
-                dispatchTouch(surface, downTime, downTime + index, MotionEvent.ACTION_MOVE, 160, y);
+                float y = startY + (endY - startY) * index / moveCount;
+                dispatchTouch(surface, downTime, downTime + index, MotionEvent.ACTION_MOVE, x, y);
             }
             dispatchTouch(surface, downTime, downTime + moveCount + 1,
-                    MotionEvent.ACTION_UP, 160, 580 - (moveCount * 0.4f));
+                    MotionEvent.ACTION_UP, x, endY);
         });
     }
 

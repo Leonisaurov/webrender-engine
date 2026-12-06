@@ -2,7 +2,7 @@
 
 ## What runs where
 
-The application executes the privileged Aurora motor bundle in one QuickJS-NG JNI context, confined to a dedicated Java worker thread. The browser context is capped at a 64 MiB heap and a 512 KiB stack, with an evaluation deadline. JNI rejects calls from another thread. The bundle captures the native resource callback during startup and removes its public global property before document processing.
+The application executes the privileged Aurora motor bundle in one QuickJS-NG JNI context, confined to a dedicated Java worker thread. The browser context is capped at an 80 MiB heap and a 512 KiB stack, with an evaluation deadline. JNI rejects calls from another thread. The bundle captures the native resource callback during startup and removes its public global property before document processing.
 
 Page JavaScript is intentionally disabled. Executable inline and external scripts are skipped and logged; the browser never evaluates them in the privileged motor context. There is no isolated guest context yet, so connecting guest JavaScript is a release blocker.
 

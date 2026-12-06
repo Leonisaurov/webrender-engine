@@ -27,7 +27,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     private static final long EVALUATION_BUDGET_MS = 40_000;
-    private static final long PAGE_MEMORY_LIMIT_BYTES = 64L * 1024L * 1024L;
+    private static final long PAGE_MEMORY_LIMIT_BYTES = 80L * 1024L * 1024L;
     private static final int MAX_ASSET_BYTES = 4 * 1024 * 1024;
     private final Context appContext;
     private final ThreadPoolExecutor runtimeThread = new ThreadPoolExecutor(
@@ -308,7 +308,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private String withMemoryDiagnostic(Throwable error) {
         String message = error.getMessage() == null
                 ? error.getClass().getSimpleName() : error.getMessage();
-        if (runtime != null && "null".equals(message)) {
+        if (runtime != null && ("null".equals(message) || message.endsWith(": null"))) {
             try {
                 return message + " (QuickJS heap " + runtime.memoryUsage() + ")";
             } catch (RuntimeException ignored) {

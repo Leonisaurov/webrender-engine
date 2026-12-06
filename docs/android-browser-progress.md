@@ -84,12 +84,12 @@ diagnostic run measured 19,857,155 of 50,331,648 bytes in use after failure;
 QuickJS may have collected before that measurement, so it does not identify the
 cause alone. The browser now reports the current renderer phase and uses a
 64 MiB heap cap while retaining the 96 MiB process PSS ceiling. A new emulator
-run loaded the 900-row page, then reported `Aurora resize failed: null` during
-the touch-stress step. The long navigation status can wrap and change the
-surface viewport, provoking an extra layout. The status line is now fixed to
-one ellipsized line, and resize/input failures include the current QuickJS heap
-usage. The next run marks page-load and gesture phases separately so a resize
-cannot be mistaken for a touch-render failure.
+run loaded the 900-row page but reported a null QuickJS exception on touch with
+20.8 MiB in use after unwinding. The status line now stays at one ellipsized
+line to avoid an extra viewport resize. Scroll dispatch, layout, paint, and
+serialization now have distinct error labels. The gesture fixture now sends
+movements inside the visible surface instead of using out-of-bounds Y values.
+The next run uses an 80 MiB heap cap and retains the 96 MiB process PSS ceiling.
 
 ## Build and test evidence
 
@@ -129,4 +129,4 @@ The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, w
 - 2026-12-06: Integrated upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb` at merge commit `a8ba3f2`; preserved its CSS/SVG/grid/runtime changes alongside Android platform seams and reran browser, SVG, Android bridge, APKC, and APK verification.
 - 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
 - 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
-- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after flaky runs. A 48 MiB browser heap failed on the large fixture with a null error; heap diagnostics measured 19.9 MiB after the failure. With a 64 MiB cap, CI loaded the page but an automatic viewport resize failed during the touch-stress phase. The browser status line now stays one line to avoid a URL-triggered height change, and emulator phases identify page-load and input separately. APKC and engine regression validation passed; final stress/PSS evidence is pending.
+- 2026-12-06: Investigated the YouTube touch-memory report. Added bounded/coalesced input, early display-list caps, raw tap serialization, viewport reflow, and a generated 900-row/400-move emulator stress case. Fixed the text-run assertion and hardened emulator HTTP/logcat setup after flaky runs. A 48 MiB browser heap failed on the large fixture with a null error; heap diagnostics measured 19.9 MiB after the failure. With 64 MiB, CI loaded the page but touch failed with a null exception and 20.8 MiB in use after unwinding. The browser status line now stays one line to avoid URL-triggered height changes. Scroll dispatch/layout/paint/serialization now identify their failure phase, and test gestures now use in-bounds coordinates. CI will retry with an 80 MiB heap while enforcing a 96 MiB process PSS ceiling. Final stress/PSS evidence is pending.

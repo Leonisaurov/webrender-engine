@@ -98,11 +98,18 @@ function clearActivePage() {
   pendingNavigation = null;
 }
 
-function repaintActivePage(): string {
+function repaintActivePage(operation: string): string {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
-  activeEngine.flushLayout();
-  activeEngine.paint();
-  return activeRecorder.toJSON();
+  let phase = `${operation} layout`;
+  try {
+    activeEngine.flushLayout();
+    phase = `${operation} paint`;
+    activeEngine.paint();
+    phase = `${operation} serialization`;
+    return activeRecorder.toJSON();
+  } catch (error: any) {
+    throw new Error(`Android ${phase} failed: ${error?.message ?? String(error)}`);
+  }
 }
 
 host.AuroraAndroid = Object.freeze({
@@ -141,7 +148,7 @@ host.AuroraAndroid = Object.freeze({
       else await engine.loadDocument(html, url);
       if (engine.loadError) throw new Error(engine.loadError);
       return recorder.toJSON();
-    } catch (error) {
+    } catch (error: any) {
       engine.destroy();
       if (activeEngine === engine) {
         activeEngine = null;
@@ -153,10 +160,14 @@ host.AuroraAndroid = Object.freeze({
   scrollAt(x: number, y: number, deltaX: number, deltaY: number): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();
-    activeRecorder.dispatchHostEvent('wheel', {
-      clientX: x, clientY: y, deltaX, deltaY, deltaMode: 0, cancelable: true,
-    });
-    return repaintActivePage();
+    try {
+      activeRecorder.dispatchHostEvent('wheel', {
+        clientX: x, clientY: y, deltaX, deltaY, deltaMode: 0, cancelable: true,
+      });
+    } catch (error: any) {
+      throw new Error(`Android scroll event dispatch failed: ${error?.message ?? String(error)}`);
+    }
+    return repaintActivePage('scroll');
   },
   setViewport(width: number, height: number): string {
     if (!activeRecorder || !activeEngine) throw new Error('No Aurora page is loaded');
@@ -166,7 +177,7 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.canvas.height = viewportHeight;
     activeRecorder.resetCommands();
     activeEngine.setViewport(width, height);
-    return repaintActivePage();
+    return repaintActivePage('resize');
   },
   tapAt(x: number, y: number): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
@@ -181,7 +192,7 @@ host.AuroraAndroid = Object.freeze({
     const navigation = pendingNavigation;
     pendingNavigation = null;
     if (navigation) return `${JSON.stringify(navigation)}\n`;
-    return `null\n${repaintActivePage()}`;
+    return `null\n${repaintActivePage('tap')}`;
   },
   close(): void {
     clearActivePage();
