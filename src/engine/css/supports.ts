@@ -865,6 +865,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'overflow-wrap':
     case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);
     case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
+    case 'text-justify': return /^(auto|none|inter-word|inter-character)$/.test(value);
     case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
     case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
     case 'visibility': return /^(visible|hidden|collapse)$/.test(value);

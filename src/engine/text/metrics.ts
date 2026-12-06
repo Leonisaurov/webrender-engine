@@ -694,6 +694,8 @@ export interface PositionedLineItem {
   inlineEnd?: number;
   /** Espacio colapsable que precede esta palabra, antes de justificar la línea. */
   _spaceBefore?: number;
+  /** Extra tracking assigned to this fragment by inter-character justification. */
+  justifyLetterSpacing?: number;
   // atomic:
   element?: any;
   width?: number;
@@ -767,6 +769,7 @@ export interface LineLayoutOptions {
   /** Available horizontal band for a line at its current vertical offset. */
   lineRegion?: (lineIndex: number, yOffset: number) => { offsetX: number; maxWidth: number };
   textAlign: string;           // left|right|center|justify|start|end
+  textJustify?: string;        // auto|none|inter-word|inter-character
   direction?: string;          // ltr|rtl, used to resolve logical text alignment
   textAlignLast?: string;      // auto|start|end|left|right|center|justify
   lineHeightPx: (item: LayoutItemInput) => number;
@@ -1016,7 +1019,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
     let lineW = x;
     if (current.length > 0) {
       const last = current[current.length - 1];
-      lineW = last.x + (last.width ?? 0) + ((last as any).inlineEnd ?? 0);
+      lineW = last.x + (last.width ?? last.word?.width ?? 0) + ((last as any).inlineEnd ?? 0);
     }
     let shift = 0;
     const rtl = opts.direction === 'rtl';
@@ -1029,7 +1032,38 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         : lastAlignValue === 'end' ? (rtl ? 'left' : 'right')
           : lastAlignValue === 'match-parent' ? align : lastAlignValue;
     const usedAlign = lastLineOfParagraph ? lastAlign : align;
-    if (usedAlign === 'justify' && lineW < lineRegion.maxWidth - 0.5) {
+    const lineText = current.filter(item => item.kind === 'text' && item.word).map(item => item.word!.text).join('');
+    const justifyMode = opts.textJustify === 'auto'
+      ? (/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u.test(lineText) ? 'inter-character' : 'inter-word')
+      : (opts.textJustify ?? 'auto');
+    if (usedAlign === 'justify' && lineW < lineRegion.maxWidth - 0.5 && justifyMode !== 'none') {
+      if (justifyMode === 'inter-character') {
+        const internalGaps = current.map(item => item.kind === 'text' && item.word
+          ? Math.max(0, graphemesOf(item.word.text).length - 1)
+          : 0);
+        const boundaryGaps = current.map((item, index) => {
+          const next = current[index + 1];
+          return item.kind === 'text' && next?.kind === 'text' &&
+            !(next as any)._spaceBefore && !(item as any).inlineEnd && !(next as any).inlineStart ? 1 : 0;
+        });
+        const opportunities = internalGaps.reduce<number>((sum, count) => sum + count, 0) + boundaryGaps.reduce<number>((sum, count) => sum + count, 0);
+        if (opportunities > 0) {
+          const extra = (lineRegion.maxWidth - lineW) / opportunities;
+          let accumulated = 0;
+          for (let index = 0; index < current.length; index++) {
+            const item = current[index] as any;
+            item.x += accumulated;
+            if (item.kind !== 'text') continue;
+            const internalExtra = internalGaps[index] * extra;
+            const boundaryExtra = boundaryGaps[index] * extra;
+            item.justifyLetterSpacing = extra;
+            item.justifyExtraWidth = internalExtra + boundaryExtra;
+            item.width = (item.width ?? item.word?.width ?? 0) + item.justifyExtraWidth;
+            accumulated += item.justifyExtraWidth;
+          }
+          lineW += accumulated;
+        }
+      } else {
       const opportunities = current.reduce((count, item) => count + ((item as any)._spaceBefore > 0 ? 1 : 0), 0);
       if (opportunities > 0) {
         const extra = (lineRegion.maxWidth - lineW) / opportunities;
@@ -1040,8 +1074,10 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         }
         lineW = lineRegion.maxWidth;
       }
+      }
     }
-    if (usedAlign === 'center') shift = (lineRegion.maxWidth - lineW) / 2;
+    if (usedAlign === 'justify' && lineW < lineRegion.maxWidth - 0.5) shift = rtl ? lineRegion.maxWidth - lineW : 0;
+    else if (usedAlign === 'center') shift = (lineRegion.maxWidth - lineW) / 2;
     else if (usedAlign === 'right') shift = lineRegion.maxWidth - lineW;
     if (shift !== 0) for (const it of current) it.x += shift;
 
