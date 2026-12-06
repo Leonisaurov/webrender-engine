@@ -25,8 +25,8 @@ This checkpoint tracks the mission in [`android-browser-mission.md`](android-bro
 - [x] Add GitHub Actions to run engine regressions, APKC packaging, and an API 35 x86_64 Android emulator; include HTTP fixture rendering, screenshot, logcat, and memory artifacts.
 - [x] Document architecture, compatibility, and the current security boundary.
 - [x] Merge the latest `origin/main` into this branch and rerun verification without discarding either side's work.
-- [ ] Push the integrated branch and complete the Android emulator workflow; inspect its screenshot, logs, instrumentation, APKs, and memory artifact.
-- [ ] Update draft PR #1 with final build/CI evidence; do not merge it.
+- [x] Push the integrated branch and complete the Android emulator workflow; inspect its screenshot, logs, instrumentation, APKs, and memory artifact.
+- [x] Update draft PR #1 with final build/CI evidence; do not merge it.
 
 ## Experimental limits and blocked completion criteria
 
@@ -49,13 +49,22 @@ Local evidence on integrated commit `a8ba3f2`:
 - `npm run typecheck` and `npm run build` passed after the merge.
 - Engine regressions passed: 152/152 unit checks, 186/186 feature checks, 13/13 interactions, SVG clip-path, markers, text/tspan, external SVG use/filter, opacity, scheduler, network, text-backend, lazy-script, and Android script-disable/image-boundary checks.
 - Android bridge tests passed: Canvas event input, path serialization, viewport scroll, fragment taps, Java-routed navigation, URL resolution, HTTP stylesheet loading, and redirect/mixed-content URL checks.
-- APKC rebuilt both APKs with arm64 and x86_64 JNI, verified their archives/signatures, and reported `go vet ./...` and `go test ./...` passing for the pinned APKC checkout. No Android emulator has run yet.
+- APKC rebuilt both APKs with arm64 and x86_64 JNI, verified their archives/signatures, and reported `go vet ./...` and `go test ./...` passing for the pinned APKC checkout. The local cloud machine has no emulator; remote Actions evidence follows.
 
-Run the emulator workflow after pushing the branch. It starts a local fixture server on the Actions runner, boots the emulator, installs both APKs, verifies the Activity, tests Aurora's HTTP document/CSS path and address field, and saves welcome/page screenshots, instrumentation output, logcat, and memory output for 30 days.
+Emulator evidence on head `e7c7de5`:
+
+- [GitHub Actions run 47634551279](https://github.com/Leonisaurov/webrender-engine/actions/runs/47634551279) passed all workflow steps, including the API 35 Google APIs x86_64 emulator.
+- The emulator installed the APKC-built browser and instrumentation APKs, launched Aurora, rendered the bundled HTML through native Android Canvas, and loaded `network.html` plus `network.css` from the runner's local HTTP server.
+- Instrumentation finished with `QUICKJS_INSTRUMENTATION_OK`, `AURORA_HTTP_NAVIGATION_OK`, and `AURORA_ACTIVITY_HTTP_NAVIGATION_OK`. The logcat records `AURORA_PHASE complete`, `AURORA_ENGINE_RENDER_OK`, and the Canvas fixture/path checks.
+- Reviewed both emulator captures: the welcome page shows Aurora-rendered content; the HTTP page shows the fixture heading and blue CSS text. The memory snapshot records 37,274 KB total PSS while the browser Activity was alive.
+- The final CI APK copied to the workspace is verified, installable, and signed with a temporary test key. SHA-256: `ee90e07a2a734ed07f0e843244130a9fb26f4704869ce46cc0a16804ab58dc6f`.
+- GitHub Actions retains APKs, screenshots, instrumentation output, logcat, and memory evidence for 30 days.
+
+The emulator workflow starts a local fixture server on the Actions runner, boots the emulator, installs both APKs, verifies the Activity, tests Aurora's HTTP document/CSS path and address field, and uploads results for 30 days.
 
 ## Cloud environment
 
-The onboarding setup draft installs JDK/Go/Android SDK+NDK/CMake and APKC, with license acceptance that the user approved. Saving the draft does not apply it; environment settings still require review/save and publication before a future environment will use it.
+The running cloud machine has JDK/Go/Android SDK+NDK/CMake and APKC installed, with license acceptance the user approved. The reusable onboarding setup draft contains the verified install and startup instructions. It remains a draft; environment settings still require review/save and publication before a future environment will use it.
 
 ## Checkpoint log
 
@@ -63,4 +72,5 @@ The onboarding setup draft installs JDK/Go/Android SDK+NDK/CMake and APKC, with 
 - 2026-12-05: Added scheduler/network seams and regression tests; saved the APKC/no-Gradle Cloud setup draft.
 - 2026-12-06: Bundled Aurora into QuickJS-NG, implemented Android Canvas display lists and input, added native HTTP(S) GET navigation, built both APKC APKs, and added GitHub Actions emulator validation.
 - 2026-12-06: Integrated upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb` at merge commit `a8ba3f2`; preserved its CSS/SVG/grid/runtime changes alongside Android platform seams and reran browser, SVG, Android bridge, APKC, and APK verification.
-- Pending: push the integrated branch, inspect the Android emulator workflow artifacts, and update PR #1 with CI evidence.
+- 2026-12-06: Fixed the custom instrumentation lifecycle, CSS color assertion, and memory-capture timing. GitHub Actions run `47634551279` passed the API 35 emulator smoke; inspected both screenshots and copied the tested APKs and review artifacts into the ignored build output directory.
+- 2026-12-06: Updated draft PR #1's title and description with the APKC build, emulator evidence, artifact link, and current compatibility/security limits. It remains a draft and is unmerged.
