@@ -36,9 +36,10 @@ referencias `<mask>` con modos alfa/luminancia y `mask-composite`. `paint-order`
 reordena fill/stroke/markers y hereda en grupos. Se añadieron los longhands SVG
 `marker-start/mid/end` y el shorthand `marker`, con `orient`, `markerUnits`,
 `viewBox`, referencias `refX/refY`, pinturas `context-fill/context-stroke` y
-marcadores para líneas, polilíneas, polígonos, rectángulos y paths. `test:svg-markers`
-compara colores y orden de pintura píxel a píxel con Chromium. Faltan referencias
-externas medidas, geometrías de círculo/elipse y hit-testing de las marcas.
+marcadores para líneas, polilíneas, polígonos y paths. `test:svg-markers`
+compara colores y orden de pintura píxel a píxel con Chromium. Otra prueba
+confirma que Chromium deja sin pintar marcadores asignados a `<rect>`;
+referencias externas y hit-testing de las marcas siguen sin cubrir.
 
 Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
 `test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,

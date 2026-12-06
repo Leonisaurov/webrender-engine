@@ -2735,11 +2735,6 @@ function svgShapeMarkerSubpaths(el: Element): SvgMarkerSubpath[] {
     for (let index = 0; index + 1 < numbers.length; index += 2) points.push([numbers[index], numbers[index + 1]]);
     return pointPath(points, el.tagName === 'polygon');
   }
-  if (el.tagName === 'rect') {
-    const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
-    const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
-    return w > 0 && h > 0 ? pointPath([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true) : [];
-  }
   return [];
 }
 

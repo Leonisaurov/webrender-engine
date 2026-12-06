@@ -389,11 +389,12 @@ unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta
 
 `paint-order` reordena fill/stroke/markers y hereda en grupos. `marker-start`,
 `marker-mid`, `marker-end` y el shorthand `marker` dibujan referencias locales
-a `<marker>` en líneas, polilíneas, polígonos, rectángulos y paths; incluye
+a `<marker>` en líneas, polilíneas, polígonos y paths; incluye
 `orient` fijo/`auto`/`auto-start-reverse`, `markerUnits`, `viewBox`, `refX`/
 `refY` y `context-fill`/`context-stroke`. Referencias externas no están medidas
-todavía. Los puntos de `<circle>` y `<ellipse>`, esquinas curvas de rectángulos,
-orientación de arcos elípticos, hit-testing de la geometría del marcador y la
+todavía. Chromium no pinta los marcadores asignados a `<rect>` (incluidos los
+redondeados), `<circle>` o `<ellipse>`; la prueba de rectángulos compara este
+comportamiento explícitamente. El hit-testing de la geometría del marcador y la
 proyección 3D aún son parciales.
 
 ## Recursos
