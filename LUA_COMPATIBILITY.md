@@ -16,4 +16,6 @@ Resultado medido con Lua 5.4.9: **224/228 casos aprobados; 4 omitidos** por dos 
 
 ## Cobertura pendiente
 
-Falta ejecutar las 228 fuentes del corpus contra la VM Wasm además de contra Seis Tonos, y faltan pruebas profundas de GC/tablas débiles, llamadas C bloqueantes, bibliotecas seguras, async/defer, módulos, mapas de fuente y mezcla explícita de referencias entre runtimes. Reporta porcentajes junto a cada corpus; no uses “Lua 5.4 completo”.
+La VM Wasm compara 222/228 casos: los seis omitidos se rechazan deliberadamente por bibliotecas privilegiadas (`os`, `load`, `collectgarbage`) o presupuesto de instrucciones. El intérprete AST auxiliar compara 224/228 y omite cuatro por limitaciones estáticas y de recursión. Ninguno de estos porcentajes equivale a conformidad completa.
+
+Siguen faltando pruebas profundas de GC/tablas débiles, llamadas C bloqueantes, costo adversarial de bibliotecas seguras, mapas de fuente y referencias explícitas entre runtimes. Scripts clásicos `async`/`defer`, módulos Lua estáticos y navegación tienen suites dedicadas, aunque sus variantes dinámicas, módulos ES y combinaciones exhaustivas siguen fuera de alcance. Reporta siempre porcentajes y omisiones junto a cada corpus; no uses “Lua 5.4 completo”.
