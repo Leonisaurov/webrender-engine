@@ -15,6 +15,8 @@ jobs:
           bun-version: 1.4.5
       - name: Install existing project dependencies
         run: bun install --frozen-lockfile
+      - name: Verify generated Lua Language Server stubs
+        run: node scripts/generate-lua-ls.mjs --check
       - name: Build official Lua 5.4.9 reference CLI
         shell: bash
         run: |
@@ -32,6 +34,8 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.3
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           OUT_DIR="$RUNNER_TEMP/lua-5.4.9-wasm-smoke" RUNTIME_OUT_DIR=public/lua-wasm scripts/build-lua-wasm.sh
+      - name: Run portable native Lua host harness
+        run: bun run test:lua-native
       - name: Typecheck and build
         run: |
           bun run typecheck
@@ -39,8 +43,10 @@ jobs:
       - name: Lua runtime and official differential corpus
         run: |
           bun run test:lua-runtime
+          bun run test:lua-security-stress
           bun run test:lua-wasm-differential
           bun run test:lua-differential
+          bun run benchmark:lua
       - name: Run Aurora browser suites
         run: |
           CHROMIUM_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)"
@@ -53,5 +59,6 @@ jobs:
           done
           export BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH
           bun run test
+          bun run test:html-script-scheduling
           bun run test:features
           bun run test:interactions

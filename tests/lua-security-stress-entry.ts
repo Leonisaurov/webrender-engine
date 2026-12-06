@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { Document, elementWithStyle } from '../src/engine/dom/nodes';
+import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
+import { LuaScriptRuntime } from '../src/engine/lua/runtime';
+
+const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
+const errors: Array<{ error: unknown; source: string }> = [];
+const logs: unknown[] = [];
+let nextTimer = 1;
+const engine: any = {
+  viewport: { width: 640, height: 480 },
+  invalidateGuard: 0,
+  invalidateScopedDom() {},
+  invalidate() {},
+  requestPaint() {},
+  reportError(error: unknown, source: string) { errors.push({ error, source }); },
+  log(parts: unknown[]) { logs.push(parts); },
+  scheduleTimeout(callback: () => void, delay: number) {
+    const id = nextTimer++;
+    timers.set(id, { kind: 'timeout', callback, delay });
+    return id;
+  },
+  scheduleInterval(callback: () => void, delay: number) {
+    const id = nextTimer++;
+    timers.set(id, { kind: 'interval', callback, delay });
+    return id;
+  },
+  scheduleRaf(callback: (time: number) => void) {
+    const id = nextTimer++;
+    timers.set(id, { kind: 'raf', callback: () => callback(16), delay: 16 });
+    return id;
+  },
+  clearTimer(id: number) { timers.delete(id); },
+  cancelRaf(id: number) { timers.delete(id); },
+};
+
+const document = new Document();
+const html = elementWithStyle('html');
+const body = elementWithStyle('body');
+const button = elementWithStyle('button');
+button.id = 'stress-target';
+button.textContent = 'before';
+document.documentElement = html;
+document.body = body;
+document.appendChild(html);
+html.appendChild(body);
+body.appendChild(button);
+document._engine = engine;
+engine.document = document;
+
+const runtime = await LuaScriptRuntime.create(engine);
+
+// Allocate enough short-lived strings/tables to trigger Lua's automatic GC
+// while keeping one canonical DOM userdata reachable. This is stress coverage;
+// it does not force a collection or prove finalizer scheduling.
+assert.equal(await runtime.execute(`
+  local target = document:getElementById("stress-target")
+  __stress_keep = target
+  for round = 1, 3 do
+    for i = 1, 1500 do
+      local garbage = { i, string.rep("g", 2048) }
+    end
+    assert(__stress_keep == document:getElementById("stress-target"))
+    __stress_keep.textContent = "gc-round-" .. round
+  end
+  __stress_keep = nil
+  for i = 1, 2500 do
+    local garbage = string.rep("z", 2048)
+  end
+  local fresh = document:getElementById("stress-target")
+  assert(fresh == document:querySelector("#stress-target"))
+  fresh.textContent = "gc-stress-passed"
+  assert(collectgarbage == nil)
+`, 'gc-pressure.lua'), true, String(errors.at(-1)?.error ?? ''));
+assert.equal(errors.length, 0, 'allocation pressure should leave the VM usable');
+assert.equal(button.textContent, 'gc-stress-passed');
+
+// A protected call must not swallow instruction exhaustion. Repeated failures
+// must also leave later chunks runnable and must not leak stale quota state.
+for (let attempt = 0; attempt < 6; attempt++) {
+  const previousErrors = errors.length;
+  assert.equal(await runtime.execute(
+    'pcall(function() while true do end end)',
+    `instruction-budget-${attempt}.lua`,
+  ), false);
+  assert.equal(errors.length, previousErrors + 1);
+  assert.match(String(errors.at(-1)?.error), /instruction budget/i);
+  assert.equal(await runtime.execute(
+    'assert(6 * 7 == 42)',
+    `after-budget-${attempt}.lua`,
+  ), true);
+}
+assert.equal(errors.length, 6);
+
+// Queue a DOM listener, host timers, a frame callback, and a sleeping Lua task.
+// Disposal is synchronous: it must cancel each pending timer without real
+// sleeps, detach the listener, and prevent callbacks from mutating the DOM.
+assert.equal(await runtime.execute(`
+  local target = document:getElementById("stress-target")
+  target:addEventListener("click", function()
+    target.textContent = "listener-fired-after-dispose"
+  end)
+  setTimeout(function() target.textContent = "timeout-fired-after-dispose" end, 30000)
+  setInterval(function() target.textContent = "interval-fired-after-dispose" end, 30000)
+  requestAnimationFrame(function() target.textContent = "raf-fired-after-dispose" end)
+  task.spawn(function()
+    task.wait(30000)
+    target.textContent = "task-fired-after-dispose"
+  end)
+`, 'pending-work.lua'), true, String(errors.at(-1)?.error ?? ''));
+assert.ok(timers.size >= 4, 'test queued host callbacks and a coroutine timer');
+const beforeDispose = button.textContent;
+runtime.dispose();
+assert.equal(timers.size, 0, 'dispose synchronously cancels runtime-owned timers');
+dispatchEvent(button, new EngineEvent('click'));
+assert.equal(button.textContent, beforeDispose, 'disposed Lua listener cannot mutate the DOM');
+assert.equal(await runtime.execute('error("disposed")', 'disposed.lua'), false);
+
+console.log('Lua security stress: automatic-GC pressure, repeated quotas, and deterministic teardown passed');

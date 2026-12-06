@@ -1,44 +1,36 @@
 # Estado de Aurora Polyglot
 
-## Entregado en `feat/lua-runtime`
+## Alcance entregado en `feat/lua-runtime`
 
-- Contrato declarativo Web-IDL-inspired para nueve interfaces y bindings Lua sobre el DOM Aurora.
-- VM C oficial Lua 5.4.9 compilada a WebAssembly; fuente Lua ejecutada sin traducir a JavaScript ni llamar a QuickJS.
-- Userdata C opaco con identidad estable, metatablas oficiales y trampolines host que despachan a las implementaciones compartidas.
-- Scripts inline Lua de dos MIME, carga externa secuencial, eventos, timers, corrutinas oficiales, `task.spawn` y `task.wait`.
-- Allocator de 12 MiB por estado, hook de instrucciones de 250.000 por ejecución/reanudación y módulo Wasm con máximo 128 MiB por documento.
-- Guardas para la cola de callbacks reentrantes, referencias de callbacks y liberación segura de userdata.
-- Build fijado a Lua oficial 5.4.9 por SHA-256, smoke tests C/Wasm y CI que regenera el runtime.
-- Interruptores independientes de scripting JS/Lua y destrucción de contextos.
-- Demo externa, corpus diferencial reproducible, pruebas de runtime/HTML y workflow CI.
-- Prueba HTML que ejecuta JavaScript y Lua secuencialmente sobre el mismo DOM y confirma que existen runtimes separados.
-- Sin dependencias npm/Android nuevas.
+- Ejecuta fuente Lua con la VM oficial Lua 5.4.9 compilada a WebAssembly, separada de QuickJS; sus userdata enlazan al DOM real compartido de Aurora.
+- Expone un subconjunto declarativo de nueve interfaces Lua. JavaScript y Lua conservan runtimes distintos y pueden convivir en el mismo documento. El modo Lua sin JS de página no inicializa QuickJS.
+- Incluye allocator Lua de 12 MiB por estado, límite de 250.000 instrucciones por llamada protegida/reanudación, límite Wasm de 128 MiB por instancia y cola reentrante acotada.
+- `task.spawn`, `task.wait` y un puente mínimo `fetch`/`task.await` con cancelación permiten suspender/reanudar corrutinas. La respuesta solo ofrece `status`, `ok`, `url` y `text()`; no es la Fetch API completa.
+- Los scripts clásicos externos implementan `async` y `defer` para JS y Lua; los diferidos conservan el orden de documento antes de `DOMContentLoaded`, los asíncronos no lo bloquean y sí se esperan antes de `load`.
+- Se añadieron corpus diferencial contra Lua oficial, pruebas HTML de independencia/convivencia/scheduling, pruebas de estrés, harness nativo C con host DOM simulado, stubs LuaLS generados, matriz de APIs, microbenchmarks y un recorte visual de partituras Seis Tonos.
+- La carga de documentos queda protegida por una generación de navegación: respuestas tardías de una URL y CSS de documentos obsoletos no reemplazan ni modifican el documento actual.
+- No se modificaron archivos Android ni se añadieron dependencias a la app o paquetes nuevos al proyecto. La integración Android/JNI permanece en la otra rama.
 
-## Resultado de validación observado
+## Evidencia local registrada
 
-- `npm run typecheck`: pasa.
-- `npm run build`: pasa.
-- `npm run test:lua-runtime`: pasa contra el runtime oficial Wasm; cubre userdata/DOM, identidad, callbacks, corrutinas, `<const>`, allocator y hook.
-- `scripts/build-lua-wasm.sh`: compila el smoke harness y el adaptador de producción; el smoke de C/Wasm pasa para Lua 5.4.9.
-- `npm run test:lua-wasm-differential`: 222/222 casos del corpus pasan contra Lua oficial 5.4.9 en la VM integrada; 6 se omiten explícitamente por bibliotecas retiradas o cuota de seguridad (`os`, `load`, `collectgarbage` y el bucle de 3 millones).
-- Corpus Seis Tonos vs CLI oficial Lua 5.4.9: 224/228 pasan; 9 casos antes omitidos se reactivaron; 4 permanecen omitidos por dos discrepancias estáticas y dos límites de recursión del intérprete auxiliar.
-- `npm test`: 156/156 pasan, incluidos scripts Lua inline/externos, JavaScript desactivado, coexistencia JS+Lua, eventos compartidos, corrutina y liberación de QuickJS al navegar.
-- `npm run test:features`: 186/186 pasan.
-- `npm run test:interactions`: 13/13 flujos existentes pasan.
+- `npm run typecheck`, `npm run build`, `npm run test:lua-runtime` y `node scripts/generate-lua-ls.mjs --check` pasan.
+- `npm test`: 157/157 casos pasan, incluidos la demo Seis Tonos con JavaScript de página apagado y la convivencia JS+Lua en el DOM.
+- `npm run test:features`: 186/186; `npm run test:interactions`: 13/13; `npm run verify`: canvas correcto y cero problemas.
+- `npm run test:html-script-scheduling` pasa con casos para orden `async`/`defer`, navegación concurrente resuelta fuera de orden y CSS obsoleto. `npm run test:lua-runtime`, `npm run test:lua-security-stress`, `npm run benchmark:lua` y `npm run test:lua-native` pasan localmente.
+- `npm run test:lua-wasm-differential`: 222/222 casos comparables pasan en la VM Wasm; seis se omiten por políticas explícitas (`os` ×2, `load` ×2, bucle de 3 millones y `collectgarbage`).
+- Corpus AST de Seis Tonos contra Lua 5.4.9: 224/228 pasan; cuatro límites documentados del intérprete auxiliar.
+- La rama y PR borrador #2 están publicadas en GitHub. Ambos workflows (`push` y `pull_request`) pasaron para el checkpoint anterior `266d061`; la revisión del checkpoint actual queda pendiente de publicarse y correr.
 
-## Bloqueos de aceptación todavía abiertos
+## Criterios del plan que siguen abiertos
 
-Esta rama **no está completa según los criterios finales** del plan.
+La misión **no está completa** según los criterios de aceptación del plan.
 
-1. No se ha implementado ni verificado el backend Lua nativo Android/ JNI. La app Android pertenece a otra rama/agente y esta rama no modifica sus dependencias.
-2. El allocator y el hook limitan recursos por estado, pero no hay auditoría completa para scripts hostiles; CSP/origen/CORS no se aplican al loader y llamadas C/host bloqueantes no se interrumpen.
-3. `async`, `defer`, scripts dinámicos, módulos ES y módulos Lua/`require` no están implementados.
-4. El scheduler soporta timers, `task.spawn` y `task.wait`; no soporta `fetch`/promises/`task.await`, orden multilenguaje formal ni pruebas de starvation completas.
-5. Los bindings cubren nueve interfaces; faltan APIs verificadas completas, generación automática de bindings y matriz exhaustiva API por API.
-6. No hay puente explícito de interoperabilidad de valores JavaScript↔Lua.
-7. Seis Tonos sirve de referencia y corpus. La VM Wasm corre el corpus diferencial; no se integró la app interactiva completa de Seis Tonos y falta ampliar la evidencia de bindings/GC.
-8. Faltan benchmarks y pruebas adversariales de aislamiento, GC/finalizadores, handles stale y origen.
-9. La CI ahora regenera Lua/Wasm con Emscripten 7.0.3; falta el nuevo resultado remoto para esta versión de la rama.
-10. La rama está publicada y la PR de borrador #2 se mantiene abierta; no se debe fusionar automáticamente.
+1. **Android/JNI:** solo existe un harness nativo con DOM simulado. No implementa la ABI del host Android ni cambia la app; esa integración corresponde a la rama/agente que ya trabaja allí.
+2. **Seguridad:** no hay CSP/Same-Origin Policy propia para scripts/recursos ni aislamiento por origen. CORS depende del navegador anfitrión. Las cuotas son por estado, y una llamada C/anfitrión bloqueante no puede interrumpirse. Faltan auditoría adversarial, colección GC forzada/finalizadores y pruebas de acceso cruzado/starvation sostenida.
+3. **Scheduler y carga:** módulos Lua/`require`, módulos ES, scripts dinámicos y scheduler formal con políticas de microtareas siguen pendientes. `task.await` solo acepta el token de `fetch` Lua de esta rama; no hay puente para Promises JS arbitrarias ni respuesta `json()`/streams.
+4. **APIs:** el contrato y los bindings cubren nueve interfaces. Faltan una superficie web exhaustiva, generación automática de bindings JS/Lua y APIs Lua de formularios, navegación, storage, observers, Canvas 2D, audio, buffers y otras familias del motor.
+5. **Interoperabilidad:** no existe conversión/referencia explícita general de valores entre runtimes JavaScript y Lua.
+6. **Seis Tonos y demos:** el nuevo recorte ejecuta tres patrones de partitura visual, pero no migra el instrumento/audio, teclado, ritmo, persistencia ni la app completa. Faltan la variante AST ejecutable completa y la demo Nebula en Lua.
+7. **Herramientas y rendimiento:** existen anotaciones LuaLS y microbenchmarks de Node con scheduler simulado; faltan REPL/inspector, depuración paso a paso y comparativas con QuickJS, salida traducida, navegador y Android.
 
-Consulta [LUA_SECURITY.md](LUA_SECURITY.md), [LUA_COMPATIBILITY.md](LUA_COMPATIBILITY.md) y [LUA_PORTABILITY.md](LUA_PORTABILITY.md) para las restricciones.
+Consultar [LUA_SECURITY.md](LUA_SECURITY.md), [LUA_PORTABILITY.md](LUA_PORTABILITY.md), [WEB_API_BINDINGS.md](WEB_API_BINDINGS.md), [SEIS_TONOS_INTEGRATION.md](SEIS_TONOS_INTEGRATION.md) y [POLYGLOT_BENCHMARKS.md](POLYGLOT_BENCHMARKS.md). La PR permanece en borrador y no se fusionará automáticamente.

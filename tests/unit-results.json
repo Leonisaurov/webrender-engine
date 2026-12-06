@@ -1,6 +1,6 @@
 {
-  "total": 156,
-  "passed": 156,
+  "total": 157,
+  "passed": 157,
   "failed": 0,
   "cases": [
     {
@@ -779,10 +779,15 @@
       "info": ""
     },
     {
+      "name": "seis tonos: partitura visual de Guqin se ejecuta con Lua oficial",
+      "ok": true,
+      "info": ""
+    },
+    {
       "name": "polyglot: JavaScript y Lua comparten DOM con runtimes separados",
       "ok": true,
       "info": ""
     }
   ],
-  "fecha": "2026-12-06T07:55:55.968Z"
+  "fecha": "2026-12-06T09:02:01.188Z"
 }

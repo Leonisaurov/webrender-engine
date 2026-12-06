@@ -11,14 +11,16 @@
 - Los objetos host deben corresponder a interfaces registradas; se representan mediante userdata opaco y se validan en cada llamada. El C cuenta las userdata activas por handle, así que un finalizador tardío no libera una userdata nueva que reutiliza el objeto.
 - Timers, referencias de funciones y listeners se cancelan/liberan al disponer el runtime. Los callbacks reentrantes se aplazan; cada vaciado procesa como máximo 64 callbacks o 25 ms y descarta la cola restante si agota el presupuesto. La cola tiene un máximo de 1.024 callbacks.
 - `task.wait` limita su retardo a 60.000 ms.
+- El `fetch` Lua mínimo solo acepta `http`, `https` y `data`, fuerza `mode: "cors"` y `credentials: "omit"`, limita el texto de respuesta y el cuerpo de petición a 1 MiB, y limita a 64 las solicitudes vivas por runtime. Antes de copiar una respuesta a Lua, comprueba que queda al menos el tamaño UTF-8 de las cadenas más 64 KiB del presupuesto del allocator. Cancelar/terminar la tarea dueña o disponer el runtime aborta la solicitud mediante `AbortController`.
+- `tests/lua-security-stress.mjs` genera presión de asignaciones sobre wrappers DOM, repite seis agotamientos de instrucciones con ejecuciones válidas entre ellos y verifica que al disponer el runtime se cancelen timers, callbacks y tareas. La prueba de cola reentrante verifica el límite de 64 callbacks por vaciado.
 
 ## Riesgos no resueltos
 
 - El límite de 12 MiB es por `lua_State`; los estados de una instancia comparten la memoria lineal, limitada a 128 MiB. No hay cuota global entre documentos/runtime instances ni límites de tiempo para inicializar muchas instancias.
 - El hook no puede interrumpir una llamada C bloqueante ni una operación síncrona del host; el presupuesto por bytecode no pone un límite temporal a una sola operación de plataforma. Las bibliotecas Lua conservadas y las conversiones de bindings requieren revisión específica para coste adversarial.
-- CSP, CORS y Same-Origin Policy no filtran la carga ni exposición de scripts.
+- CORS se delega al `fetch` del navegador anfitrión para las solicitudes Lua; no equivale a aplicar el origen del documento emulado. CSP y Same-Origin Policy propias de Aurora no filtran scripts ni solicitudes, y el loader de scripts sigue fuera de esas políticas.
 - Hay un estado por documento, pero no un broker de capacidades por origen ni pruebas de aislamiento cross-origin.
-- Aún faltan pruebas adversariales de GC de userdata, starvation sostenida, agotamiento repetido y acceso cruzado.
+- Las pruebas provocan presión para activar la GC automática, pero no fuerzan una colección completa ni prueban de forma determinista el orden de finalizadores/handles obsoletos. Aún faltan starvation sostenida y acceso cruzado entre orígenes.
 - No se ha completado una auditoría del C adapter, de Emscripten ni de la frontera de callbacks; no considerar el runtime sandbox listo para Internet.
 
 WebAssembly y estos límites de recursos reducen el alcance de fallos, pero no demuestran por sí solos aislamiento de seguridad. No afirmar que el runtime está listo para páginas no confiables hasta cerrar los puntos pendientes y completar una auditoría específica.

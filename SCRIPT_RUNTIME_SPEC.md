@@ -10,14 +10,18 @@
 | `<script type="text/lua">` inline | Lua 5.4.9 oficial en Wasm | Implementado y probado |
 | `<script type="application/lua">` inline | Lua 5.4.9 oficial en Wasm | Implementado y probado |
 | Lua externo con `src` | Lua 5.4.9 oficial en Wasm | Implementado; demo en `public/target/lua-polyglot.html` |
-| atributos `async` y `defer` | — | Se ignoran; scripts se ejecutan secuencialmente |
+| script externo clásico con `async` | QuickJS o Lua, según el MIME | Descarga en paralelo; se ejecuta al resolverse; no bloquea `DOMContentLoaded`; sí retrasa `load` |
+| script externo clásico con `defer` | QuickJS o Lua, según el MIME | Descarga en paralelo; se ejecuta en orden del documento después de los scripts bloqueantes y antes de `DOMContentLoaded` |
+| `async` y `defer` en script inline | QuickJS o Lua, según el MIME | Los atributos se ignoran para inline; mantiene el orden del documento |
 | módulo ES | QuickJS | No se implementa la carga/resolución estándar de módulos |
 | módulo Lua / `require` | — | No implementado |
 | script añadido dinámicamente | — | Sin observador/loader de scripts dinámicos |
 
 ## Orden y eventos
 
-Aurora recorre scripts del documento en orden del árbol, carga cada `src` de forma secuencial y ejecuta scripts inline en ese mismo orden. Al terminar todos los scripts reconocidos, dispara `DOMContentLoaded`; las imágenes continúan en paralelo y después se dispara `load`. `async`/`defer` aún no modifican este orden.
+Aurora recorre scripts del documento en orden del árbol. Los scripts clásicos externos sin atributos conservan el orden bloqueante: Aurora espera la descarga y ejecución antes de seguir. La descarga de scripts externos `defer` empieza al encontrarlos, pero su ejecución espera hasta después de los scripts bloqueantes y respeta el orden del documento antes de `DOMContentLoaded`. Los scripts externos `async` también descargan en paralelo y se ejecutan cuando su fuente está lista; no retrasan `DOMContentLoaded`, aunque Aurora espera a que terminen antes de emitir `load`. En scripts inline, `async` y `defer` no cambian el orden.
+
+La implementación se limita a scripts clásicos. Aunque el clasificador reconoce `type="module"`, la carga estándar de módulos ES no existe; esos scripts conservan el camino previo. Tampoco se ejecutan scripts añadidos dinámicamente al DOM.
 
 El módulo Emscripten se importa e instancia de manera diferida al ejecutar el primer script Lua habilitado. Cada runtime de documento tiene un estado Lua y una memoria Wasm propios. En modo `pageScripting.javascript = false`, un documento Lua no inicializa QuickJS.
 
@@ -31,4 +35,4 @@ La política de ejecución JavaScript (`script-src` CSP), CORS y Same-Origin Pol
 
 ## Verificación
 
-`tests/unit-tests.mjs` comprueba carga HTML de `text/lua` y `application/lua`, ejecución Lua oficial, listener DOM, corrutina, y que la página JavaScript está deshabilitada sin crear `scriptRuntime`. `tests/lua-runtime.mjs` ejecuta la VM oficial directamente con el DOM de Aurora. `scripts/build-lua-wasm.sh` compila y smoke-testea Lua 5.4.9 oficial antes de generar el artefacto servido por Aurora.
+`tests/html-script-scheduling.mjs` comprueba el orden bloqueante, la ejecución inline, el orden `defer`, la separación entre `DOMContentLoaded` y `load`, y una carga `async` Lua. `tests/unit-tests.mjs` comprueba carga HTML de `text/lua` y `application/lua`, ejecución Lua oficial, listener DOM, corrutina, y que la página JavaScript está deshabilitada sin crear `scriptRuntime`. `tests/lua-runtime.mjs` ejecuta la VM oficial directamente con el DOM de Aurora. `scripts/build-lua-wasm.sh` compila y smoke-testea Lua 5.4.9 oficial antes de generar el artefacto servido por Aurora.

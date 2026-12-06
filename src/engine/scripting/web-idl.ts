@@ -7,6 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
+  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'sequence<Node>' | 'sequence<Element>';
 
@@ -110,8 +111,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('id', 'DOMString', 'Element.id', 'Element.id'),
       attr('className', 'DOMString', 'Element.className', 'Element.className'),
       attr('innerHTML', 'DOMString', 'Element.innerHTML', 'Element.innerHTML'),
-      attr('classList', 'any', 'Element.classList'),
-      attr('style', 'any', 'Element.style'),
+      attr('classList', 'DOMTokenList', 'Element.classList'),
+      attr('style', 'CSSStyleDeclaration', 'Element.style'),
       attr('value', 'DOMString', 'Element.value', 'Element.value'),
       attr('checked', 'boolean', 'Element.checked', 'Element.checked'),
       attr('disabled', 'boolean', 'Element.disabled', 'Element.disabled'),
@@ -168,7 +169,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
   {
     name: 'Window', inherits: 'EventTarget',
     attributes: [
-      attr('document', 'any', 'Window.document'),
+      attr('document', 'Document', 'Window.document'),
       attr('innerWidth', 'long', 'Window.innerWidth'),
       attr('innerHeight', 'long', 'Window.innerHeight'),
     ],

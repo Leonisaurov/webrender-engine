@@ -21,6 +21,7 @@ interface LuaWasmModule {
   HEAPU8: Uint8Array;
   HEAPU32: Uint32Array;
   HEAP32: Int32Array;
+  _aurora_lua_memory_remaining(state: number): number;
   UTF8ToString(pointer: number, maxBytes?: number): string;
   stringToUTF8(value: string, pointer: number, maxBytes: number): void;
   lengthBytesUTF8(value: string): number;
@@ -54,6 +55,31 @@ interface LuaTaskRecord {
   callback: LuaFunctionToken;
   timerId: number | null;
   initialArgumentCount: number;
+  resumeValue: LuaTaskResume | null;
+  awaitingFetchId: number | null;
+}
+
+interface LuaFetchResponse {
+  status: number;
+  ok: boolean;
+  url: string;
+  body: string;
+}
+
+type LuaFetchSettlement =
+  | { fulfilled: true; response: LuaFetchResponse }
+  | { fulfilled: false; error: string };
+
+type LuaTaskResume =
+  | { kind: 'wait' }
+  | ({ kind: 'fetch' } & LuaFetchSettlement);
+
+interface LuaFetchRequest {
+  id: number;
+  ownerThread: number;
+  controller: AbortController;
+  consumerThread: number | null;
+  settlement: LuaFetchSettlement | null;
 }
 
 interface DeferredLuaCallback {
@@ -73,6 +99,9 @@ const LUA_YIELD = 1;
 const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
 const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
 const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
+const MAX_FETCH_REQUESTS = 64;
+const MAX_FETCH_RESPONSE_BYTES = 1 * 1024 * 1024;
+const FETCH_RESUME_MEMORY_MARGIN = 64 * 1024;
 
 const OP_PRINT = -1001;
 const OP_TASK_SPAWN = -1002;
@@ -82,6 +111,7 @@ const OP_GLOBAL_SET_INTERVAL = -1005;
 const OP_GLOBAL_CLEAR_TIMER = -1006;
 const OP_GLOBAL_RAF = -1007;
 const OP_GLOBAL_CANCEL_RAF = -1008;
+const OP_GLOBAL_FETCH = -1009;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -119,11 +149,49 @@ end
 `;
 
 const TASK_BOOTSTRAP_SOURCE = `
+local active_tasks = setmetatable({}, { __mode = "k" })
+local pack, unpack = table.pack, table.unpack
+
 task.wait = function(delay)
   local milliseconds = tonumber(delay) or 0
   if milliseconds < 0 then milliseconds = 0 end
   if milliseconds > 60000 then milliseconds = 60000 end
   return coroutine.yield({ __aurora_task_wait = true, delay = milliseconds })
+end
+
+task.await = function(promise)
+  local thread, is_main = coroutine.running()
+  if is_main or not active_tasks[thread] then
+    error("task.await must be called inside task.spawn", 2)
+  end
+  local fulfilled, value = coroutine.yield({
+    __aurora_task_await = true,
+    request = promise,
+  })
+  if not fulfilled then error(value, 2) end
+  local body = value.body
+  local response
+  response = {
+    status = value.status,
+    ok = value.ok,
+    url = value.url,
+    bodyUsed = false,
+    text = function()
+      if response.bodyUsed then error("response body has already been consumed", 2) end
+      response.bodyUsed = true
+      return body
+    end,
+  }
+  return response
+end
+
+__aurora_task_start = function(callback, ...)
+  local thread = coroutine.running()
+  active_tasks[thread] = true
+  local result = pack(pcall(callback, ...))
+  active_tasks[thread] = nil
+  if not result[1] then error(result[2], 0) end
+  return unpack(result, 2, result.n)
 end
 `;
 
@@ -149,9 +217,12 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly listenerRecords = new Set<ListenerRecord>();
   private readonly timers = new Map<number, TimerRecord>();
   private readonly tasks = new Map<number, LuaTaskRecord>();
+  private readonly fetchRequests = new Map<number, LuaFetchRequest>();
   private readonly functionFrames: Array<Set<LuaFunctionToken>> = [];
   private readonly deferredCallbacks: DeferredLuaCallback[] = [];
   private nextObjectHandle = 1;
+  private nextFetchRequestId = 1;
+  private taskStarterReference: number | null = null;
   private running = false;
   private flushingDeferred = false;
   private disposed = false;
@@ -308,7 +379,12 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.timers.clear();
     for (const task of [...this.tasks.values()]) this.closeTask(task);
     this.tasks.clear();
+    for (const id of [...this.fetchRequests.keys()]) this.cancelFetchRequest(id);
     for (const pending of this.deferredCallbacks.splice(0)) pending.release();
+    if (this.module && this.state && this.taskStarterReference !== null) {
+      this.module._aurora_lua_unref(this.state, this.taskStarterReference);
+    }
+    this.taskStarterReference = null;
     if (this.module && this.state) this.module._aurora_lua_close(this.state);
     this.state = 0;
     this.module = null;
@@ -352,6 +428,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (!this.executeSource(TASK_BOOTSTRAP_SOURCE, '<aurora-task-bootstrap>')) {
       throw new Error('could not install the Aurora task API');
     }
+    this.withCString('__aurora_task_start', (name) => module._lua_getglobal(this.state, name));
+    const taskStarterReference = module._aurora_lua_reference(this.state, -1);
+    if (taskStarterReference < 0) throw new Error('could not retain the Aurora task wrapper');
+    this.taskStarterReference = taskStarterReference;
+    module._lua_settop(this.state, 0);
+    module._lua_pushnil(this.state);
+    this.withCString('__aurora_task_start', (name) => module._lua_setglobal(this.state, name));
   }
 
   private installGlobals(): void {
@@ -362,6 +445,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('clearInterval', OP_GLOBAL_CLEAR_TIMER);
     this.registerGlobal('requestAnimationFrame', OP_GLOBAL_RAF);
     this.registerGlobal('cancelAnimationFrame', OP_GLOBAL_CANCEL_RAF);
+    this.registerGlobal('fetch', OP_GLOBAL_FETCH);
 
     const module = this.module!;
     const state = this.state;
@@ -429,6 +513,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
           this.cancelRaf(this.readInteger(state, 1));
           return 0;
         }
+        if (operationId === OP_GLOBAL_FETCH) return this.dispatchFetch(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -530,6 +615,207 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return 1;
   }
 
+  private dispatchFetch(state: number): number {
+    const module = this.module!;
+    if (module._lua_gettop(state) < 1) throw new Error("bad argument #1 to 'fetch' (URL expected)");
+    if (!this.tasks.has(state)) throw new Error('fetch must be called inside task.spawn');
+    const rawUrl = this.formatLuaValue(state, 1);
+    const options = this.readFetchOptions(state, 2);
+    if (this.fetchRequests.size >= MAX_FETCH_REQUESTS) {
+      throw new Error('Lua fetch request limit exceeded');
+    }
+
+    const id = this.nextFetchRequestId++;
+    if (!Number.isSafeInteger(id)) throw new Error('Lua fetch request ID space exhausted');
+    const request: LuaFetchRequest = {
+      id,
+      ownerThread: state,
+      controller: new AbortController(),
+      consumerThread: null,
+      settlement: null,
+    };
+    this.fetchRequests.set(id, request);
+    this.startFetchRequest(request, rawUrl, options);
+
+    // This table is an opaque, one-use token consumed by task.await(). It is
+    // deliberately not a Lua table copy of an HTTP response.
+    module._lua_createtable(state, 0, 1);
+    module._lua_pushinteger(state, BigInt(id));
+    this.withCString('__aurora_fetch_id', (name) => module._lua_setfield(state, -2, name));
+    return 1;
+  }
+
+  private readFetchOptions(state: number, index: number): { method: string; body?: string; headers: Array<[string, string]> } {
+    const module = this.module!;
+    const top = module._lua_gettop(state);
+    if (index > top || module._lua_type(state, index) === LUA_TNIL) {
+      return { method: 'GET', headers: [] };
+    }
+    if (module._lua_type(state, index) !== LUA_TTABLE) {
+      throw new Error("bad argument #2 to 'fetch' (options table expected)");
+    }
+    const optionsIndex = index;
+    const readField = (name: string): number => {
+      module._lua_settop(state, top);
+      this.pushLuaString(state, name);
+      module._lua_rawget(state, optionsIndex);
+      return module._lua_gettop(state);
+    };
+
+    let method = 'GET';
+    const methodIndex = readField('method');
+    if (module._lua_type(state, methodIndex) !== LUA_TNIL) {
+      if (module._lua_type(state, methodIndex) !== LUA_TSTRING) {
+        module._lua_settop(state, top);
+        throw new Error("fetch option 'method' must be a string");
+      }
+      method = (this.readLuaString(state, methodIndex) ?? 'GET').toUpperCase();
+    }
+
+    let body: string | undefined;
+    const bodyIndex = readField('body');
+    if (module._lua_type(state, bodyIndex) !== LUA_TNIL) {
+      if (module._lua_type(state, bodyIndex) !== LUA_TSTRING) {
+        module._lua_settop(state, top);
+        throw new Error("fetch option 'body' must be a string or nil");
+      }
+      body = this.readLuaString(state, bodyIndex) ?? '';
+      if (new TextEncoder().encode(body).byteLength > MAX_FETCH_RESPONSE_BYTES) {
+        module._lua_settop(state, top);
+        throw new Error('Lua fetch request body exceeds 1 MiB');
+      }
+    }
+
+    const headers: Array<[string, string]> = [];
+    const headersIndex = readField('headers');
+    if (module._lua_type(state, headersIndex) !== LUA_TNIL) {
+      if (module._lua_type(state, headersIndex) !== LUA_TTABLE) {
+        module._lua_settop(state, top);
+        throw new Error("fetch option 'headers' must be an array of {name, value} pairs");
+      }
+      const headerCount = module._lua_rawlen(state, headersIndex);
+      if (headerCount > 64) {
+        module._lua_settop(state, top);
+        throw new Error('Lua fetch accepts at most 64 request headers');
+      }
+      for (let offset = 1; offset <= headerCount; offset++) {
+        module._lua_settop(state, headersIndex);
+        module._lua_rawgeti(state, headersIndex, BigInt(offset));
+        const pairIndex = module._lua_gettop(state);
+        if (module._lua_type(state, pairIndex) !== LUA_TTABLE) {
+          module._lua_settop(state, top);
+          throw new Error("each fetch header must be a two-item array");
+        }
+        module._lua_rawgeti(state, pairIndex, 1n);
+        const headerName = module._lua_type(state, -1) === LUA_TSTRING ? this.readLuaString(state, -1) : null;
+        module._lua_settop(state, pairIndex);
+        module._lua_rawgeti(state, pairIndex, 2n);
+        const headerValue = module._lua_type(state, -1) === LUA_TSTRING ? this.readLuaString(state, -1) : null;
+        if (headerName === null || headerValue === null) {
+          module._lua_settop(state, top);
+          throw new Error("each fetch header must contain string name and value");
+        }
+        headers.push([headerName, headerValue]);
+      }
+    }
+    module._lua_settop(state, top);
+    if ((method === 'GET' || method === 'HEAD') && body !== undefined) {
+      throw new Error(`fetch method ${method} does not accept a body`);
+    }
+    return { method, body, headers };
+  }
+
+  private startFetchRequest(
+    request: LuaFetchRequest,
+    rawUrl: string,
+    options: { method: string; body?: string; headers: Array<[string, string]> },
+  ): void {
+    let url: string;
+    try {
+      const current = this.engine.currentUrl;
+      const browserLocation = (globalThis as any).location?.href;
+      const baseUrl = current && current !== 'about:blank'
+        ? current
+        : (browserLocation || 'http://localhost/');
+      const base = /^[a-z][a-z\d+.-]*:/i.test(baseUrl)
+        ? baseUrl : new URL(baseUrl, 'http://localhost/').href;
+      url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl) ? new URL(rawUrl).href : new URL(rawUrl, base).href;
+      if (!/^(https?:|data:)/i.test(url)) throw new Error(`Esquema no permitido en fetch(): ${url.split(':')[0]}`);
+    } catch (error) {
+      this.settleFetchRequest(request, { fulfilled: false, error: String((error as Error)?.message ?? error) });
+      return;
+    }
+
+    const hostFetch = globalThis.fetch;
+    if (typeof hostFetch !== 'function') {
+      this.settleFetchRequest(request, { fulfilled: false, error: 'El anfitrión no proporciona fetch()' });
+      return;
+    }
+    const init: RequestInit = {
+      method: options.method,
+      headers: options.headers,
+      body: options.body,
+      mode: 'cors',
+      credentials: 'omit',
+      redirect: 'follow',
+      signal: request.controller.signal,
+    };
+    void (async () => {
+      const response = await hostFetch(url, init);
+      const body = await readFetchTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
+      return { status: response.status, ok: response.ok, url: response.url || url, body };
+    })().then(
+      (response) => this.settleFetchRequest(request, { fulfilled: true, response }),
+      (error: unknown) => this.settleFetchRequest(request, {
+        fulfilled: false,
+        error: String((error as Error)?.message ?? error ?? 'Error de red en fetch()'),
+      }),
+    );
+  }
+
+  private settleFetchRequest(request: LuaFetchRequest, settlement: LuaFetchSettlement): void {
+    if (this.disposed || this.fetchRequests.get(request.id) !== request) return;
+    request.settlement = settlement;
+    if (request.consumerThread !== null) this.resumeAwaitingFetch(request);
+  }
+
+  private resumeAwaitingFetch(request: LuaFetchRequest): void {
+    const task = request.consumerThread === null ? undefined : this.tasks.get(request.consumerThread);
+    if (!task || !request.settlement || this.fetchRequests.get(request.id) !== request) return;
+    task.awaitingFetchId = null;
+    task.resumeValue = { kind: 'fetch', ...request.settlement };
+    request.consumerThread = null;
+    this.fetchRequests.delete(request.id);
+    this.scheduleTask(task, 0);
+  }
+
+  private awaitFetch(task: LuaTaskRecord, requestId: number): void {
+    const request = this.fetchRequests.get(requestId);
+    if (!request) {
+      this.failTask(task, new Error('task.await expected an unused Aurora fetch request'));
+      return;
+    }
+    if (request.consumerThread !== null) {
+      this.failTask(task, new Error('an Aurora fetch request can only be awaited once'));
+      return;
+    }
+    if (request.ownerThread !== task.thread) {
+      this.failTask(task, new Error('an Aurora fetch request must be awaited by the task that created it'));
+      return;
+    }
+    request.consumerThread = task.thread;
+    task.awaitingFetchId = request.id;
+    if (request.settlement) this.resumeAwaitingFetch(request);
+  }
+
+  private cancelFetchRequest(id: number): void {
+    const request = this.fetchRequests.get(id);
+    if (!request) return;
+    this.fetchRequests.delete(id);
+    request.consumerThread = null;
+    try { request.controller.abort(); } catch { /* Host abort is best-effort during disposal. */ }
+  }
+
   private dispatchTaskSpawn(state: number): number {
     const module = this.module!;
     const argumentCount = module._lua_gettop(state);
@@ -541,16 +827,21 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const threadReference = module._aurora_lua_reference(state, -1);
     const initialArgumentCount = Math.max(0, argumentCount - 1);
     module._lua_settop(state, argumentCount);
+    if (this.taskStarterReference === null) throw new Error('Lua task scheduler is not initialized');
+    module._aurora_lua_push_reference(state, this.taskStarterReference);
     module._aurora_lua_push_reference(state, fn.reference);
     for (let index = 2; index <= argumentCount; index++) module._lua_pushvalue(state, index);
-    module._lua_xmove(state, thread, initialArgumentCount + 1);
+    module._lua_xmove(state, thread, initialArgumentCount + 2);
 
     const task: LuaTaskRecord = {
       thread,
       threadReference,
       callback: fn,
       timerId: null,
-      initialArgumentCount,
+      // The Lua scheduler wrapper receives the page callback as its first argument.
+      initialArgumentCount: initialArgumentCount + 1,
+      resumeValue: null,
+      awaitingFetchId: null,
     };
     this.tasks.set(thread, task);
     this.scheduleTask(task, 0, false);
@@ -566,26 +857,58 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return 1;
   }
 
-  private scheduleTask(task: LuaTaskRecord, delay: number, resumeWithTrue: boolean): void {
+  private scheduleTask(task: LuaTaskRecord, delay: number, resumeWithTrue = false): void {
     task.timerId = this.engine.scheduleTimeout(() => {
       task.timerId = null;
-      this.runTask(task, resumeWithTrue);
+      if (resumeWithTrue) task.resumeValue = { kind: 'wait' };
+      this.runTask(task);
     }, Math.max(0, Math.min(60_000, delay)));
   }
 
-  private runTask(task: LuaTaskRecord, resumeWithTrue: boolean): void {
+  private runTask(task: LuaTaskRecord): void {
     if (this.disposed || !this.module || !this.tasks.has(task.thread)) return;
     this.withVmCall(() => {
       const module = this.module!;
+      const resumeValue = task.resumeValue;
+      task.resumeValue = null;
+      let argumentCount = task.initialArgumentCount;
+      task.initialArgumentCount = 0;
+      if (resumeValue?.kind === 'wait') {
+        module._lua_pushboolean(task.thread, 1);
+        argumentCount = 1;
+      } else if (resumeValue?.kind === 'fetch') {
+        if (resumeValue.fulfilled) {
+          const responseBytes = new TextEncoder().encode(resumeValue.response.body).byteLength
+            + new TextEncoder().encode(resumeValue.response.url).byteLength;
+          const remainingBytes = module._aurora_lua_memory_remaining(task.thread);
+          if (remainingBytes < responseBytes + FETCH_RESUME_MEMORY_MARGIN) {
+            this.failTask(task, new Error('Lua memory limit leaves insufficient room for the fetch response'));
+            return;
+          }
+        }
+        module._lua_pushboolean(task.thread, resumeValue.fulfilled ? 1 : 0);
+        if (!resumeValue.fulfilled) {
+          this.pushLuaString(task.thread, resumeValue.error);
+        } else {
+          module._lua_createtable(task.thread, 0, 4);
+          module._lua_pushinteger(task.thread, BigInt(resumeValue.response.status));
+          this.withCString('status', (name) => module._lua_setfield(task.thread, -2, name));
+          module._lua_pushboolean(task.thread, resumeValue.response.ok ? 1 : 0);
+          this.withCString('ok', (name) => module._lua_setfield(task.thread, -2, name));
+          this.pushLuaString(task.thread, resumeValue.response.url);
+          this.withCString('url', (name) => module._lua_setfield(task.thread, -2, name));
+          this.pushLuaString(task.thread, resumeValue.response.body);
+          this.withCString('body', (name) => module._lua_setfield(task.thread, -2, name));
+        }
+        argumentCount = 2;
+      }
       const resultCountPointer = module._malloc(4);
       if (!resultCountPointer) {
+        module._lua_settop(task.thread, 0);
         this.failTask(task, new Error('Lua coroutine result allocation failed'));
         return;
       }
       module.HEAPU32[resultCountPointer >> 2] = 0;
-      if (resumeWithTrue) module._lua_pushboolean(task.thread, 1);
-      const argumentCount = resumeWithTrue ? 1 : task.initialArgumentCount;
-      task.initialArgumentCount = 0;
       let status: number;
       let resultCount: number;
       try {
@@ -596,9 +919,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
       }
 
       if (status === LUA_YIELD) {
-        const delay = this.readTaskWaitDelay(task.thread, resultCount);
+        const yielded = this.readTaskYield(task.thread, resultCount);
         module._lua_settop(task.thread, 0);
-        this.scheduleTask(task, delay ?? 0, delay !== null);
+        if (yielded.kind === 'wait') this.scheduleTask(task, yielded.delay, true);
+        else if (yielded.kind === 'fetch') this.awaitFetch(task, yielded.requestId);
+        else this.scheduleTask(task, 0, false);
       } else if (status === LUA_OK) {
         module._lua_settop(task.thread, 0);
         this.finishTask(task);
@@ -610,27 +935,51 @@ export class LuaScriptRuntime implements LuaBindingContext {
     });
   }
 
-  private readTaskWaitDelay(thread: number, resultCount: number): number | null {
+  private readTaskYield(thread: number, resultCount: number):
+    | { kind: 'wait'; delay: number }
+    | { kind: 'fetch'; requestId: number }
+    | { kind: 'other' } {
     const module = this.module!;
-    if (resultCount < 1) return 0;
+    if (resultCount < 1) return { kind: 'other' };
     const top = module._lua_gettop(thread);
     const firstResult = top - resultCount + 1;
-    if (module._lua_type(thread, firstResult) !== LUA_TTABLE) return 0;
+    if (module._lua_type(thread, firstResult) !== LUA_TTABLE) return { kind: 'other' };
     const savedTop = top;
     this.pushLuaString(thread, '__aurora_task_wait');
     module._lua_rawget(thread, firstResult);
     const isWait = !!module._lua_toboolean(thread, -1);
     module._lua_settop(thread, savedTop);
-    if (!isWait) return 0;
-    this.pushLuaString(thread, 'delay');
+    if (isWait) {
+      this.pushLuaString(thread, 'delay');
+      module._lua_rawget(thread, firstResult);
+      const delay = Number(module._lua_tonumberx(thread, -1, 0));
+      module._lua_settop(thread, savedTop);
+      return { kind: 'wait', delay: Math.max(0, Math.min(60_000, delay || 0)) };
+    }
+
+    this.pushLuaString(thread, '__aurora_task_await');
     module._lua_rawget(thread, firstResult);
-    const delay = Number(module._lua_tonumberx(thread, -1, 0));
+    const isAwait = !!module._lua_toboolean(thread, -1);
     module._lua_settop(thread, savedTop);
-    return Math.max(0, Math.min(60_000, delay || 0));
+    if (!isAwait) return { kind: 'other' };
+    this.pushLuaString(thread, 'request');
+    module._lua_rawget(thread, firstResult);
+    const requestTable = module._lua_gettop(thread);
+    let requestId = 0;
+    if (module._lua_type(thread, requestTable) === LUA_TTABLE) {
+      this.pushLuaString(thread, '__aurora_fetch_id');
+      module._lua_rawget(thread, requestTable);
+      if (module._lua_isinteger(thread, -1)) requestId = Number(module._lua_tointegerx(thread, -1, 0));
+    }
+    module._lua_settop(thread, savedTop);
+    return Number.isSafeInteger(requestId) && requestId > 0
+      ? { kind: 'fetch', requestId }
+      : { kind: 'fetch', requestId: 0 };
   }
 
   private finishTask(task: LuaTaskRecord): void {
     this.tasks.delete(task.thread);
+    this.cancelUnconsumedTaskFetches(task.thread);
     this.module?._aurora_lua_unref(this.state, task.threadReference);
     this.releaseFunction(task.callback);
   }
@@ -644,11 +993,22 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (task.timerId !== null) this.engine.clearTimer(task.timerId);
     task.timerId = null;
     this.tasks.delete(task.thread);
+    if (task.awaitingFetchId !== null) {
+      this.cancelFetchRequest(task.awaitingFetchId);
+      task.awaitingFetchId = null;
+    }
+    this.cancelUnconsumedTaskFetches(task.thread);
     if (this.module && this.state) {
       this.module._aurora_lua_close_thread(task.thread, this.state);
       this.module._aurora_lua_unref(this.state, task.threadReference);
     }
     this.releaseFunction(task.callback);
+  }
+
+  private cancelUnconsumedTaskFetches(thread: number): void {
+    for (const [id, request] of this.fetchRequests) {
+      if (request.ownerThread === thread) this.cancelFetchRequest(id);
+    }
   }
 
   private convertArguments(state: number, definitions: readonly WebIDLArgument[], firstIndex: number): unknown[] {
@@ -1097,6 +1457,42 @@ function findAllInterfaces(): WebIDLInterface[] {
   return ['EventTarget', 'Node', 'Document', 'Element', 'DOMTokenList', 'CSSStyleDeclaration', 'Event', 'Window', 'Console']
     .map((name) => findInterface(name))
     .filter((iface): iface is WebIDLInterface => !!iface);
+}
+
+async function readFetchTextWithLimit(response: Response, maximumBytes: number): Promise<string> {
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
+      throw new Error('La respuesta supera el límite de texto de 1 MiB');
+    }
+    return text;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maximumBytes) {
+        try { await reader.cancel(); } catch { /* Preserve the response size error. */ }
+        throw new Error('La respuesta supera el límite de texto de 1 MiB');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* A cancelled stream may already be released. */ }
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function monotonicNow(): number {

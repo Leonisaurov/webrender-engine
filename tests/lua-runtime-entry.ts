@@ -10,6 +10,7 @@ let activeRuntime: LuaScriptRuntime | null = null;
 let recursiveDispatch = false;
 let nextTimer = 1;
 const engine: any = {
+  currentUrl: 'https://aurora.test/app/index.html',
   viewport: { width: 800, height: 600 },
   invalidateGuard: 0,
   invalidateScopedDom() {},
@@ -145,8 +146,128 @@ runNextTimer(); // start task, then yield in task.wait
 assert.equal(button.textContent, 'task-start');
 runNextTimer(); // resume after task.wait
 assert.equal(button.textContent, 'task-done');
-assert.equal(await runtime.execute('setTimeout(function() document:getElementById("go").textContent = "timeout-fired" end, 0)', 'timeout.lua'), true);
+assert.equal(await runtime.execute('task.await({})', 'await-outside-task.lua'), false);
+assert.match(String(errors.at(-1)?.error), /task\.spawn/i, 'task.await is restricted to task.spawn coroutines');
+errors.length = 0;
+
+const originalFetch = globalThis.fetch;
+const hostFetchCalls: Array<{ url: string; init: RequestInit }> = [];
+let resolveFetch: ((response: Response) => void) | null = null;
+globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  hostFetchCalls.push({ url: String(input), init: init ?? {} });
+  return new Promise<Response>((resolve) => { resolveFetch = resolve; });
+}) as typeof fetch;
+const outsideTaskFetchCount = hostFetchCalls.length;
+assert.equal(await runtime.execute('fetch("/outside")', 'fetch-outside-task.lua'), false);
+assert.equal(hostFetchCalls.length, outsideTaskFetchCount, 'fetch outside task.spawn is rejected before opening a request');
+assert.match(String(errors.at(-1)?.error), /task\.spawn/i);
+errors.length = 0;
+assert.equal(await runtime.execute(`
+  task.spawn(function()
+    local response = task.await(fetch("/api/data", {
+      method = "GET",
+      headers = {{"accept", "text/plain"}}
+    }))
+    assert(response.status == 201 and response.ok)
+    assert(response.url == "https://api.test/final")
+    assert(not response.bodyUsed)
+    assert(response:text() == "server says hi")
+    assert(response.bodyUsed)
+    assert(not pcall(function() response:text() end))
+  end)
+`, 'fetch-await.lua'), true);
 runNextTimer();
+assert.deepEqual(hostFetchCalls[0], {
+  url: 'https://aurora.test/api/data',
+  init: {
+    method: 'GET', headers: [['accept', 'text/plain']], body: undefined,
+    mode: 'cors', credentials: 'omit', redirect: 'follow', signal: hostFetchCalls[0]?.init.signal,
+  },
+});
+assert.ok(hostFetchCalls[0]?.init.signal instanceof AbortSignal);
+resolveFetch?.({
+  status: 201, ok: true, url: 'https://api.test/final', body: null,
+  text: async () => 'server says hi',
+} as Response);
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+
+globalThis.fetch = (async () => { throw new Error('offline for test'); }) as typeof fetch;
+assert.equal(await runtime.execute('task.spawn(function() task.await(fetch("/offline")) end)', 'fetch-reject.lua'), true);
+runNextTimer();
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.match(String(errors.at(-1)?.error), /offline for test/);
+errors.length = 0;
+
+let unawaitedSignal: AbortSignal | null = null;
+globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+  unawaitedSignal = init?.signal ?? null;
+  init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+})) as typeof fetch;
+assert.equal(await runtime.execute('task.spawn(function() fetch("/unawaited") end)', 'fetch-unawaited.lua'), true);
+runNextTimer();
+assert.equal(unawaitedSignal?.aborted, true, 'a task that ends cancels its unconsumed requests');
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+assert.equal(errors.length, 0, 'ending with an unawaited request does not report an abort error');
+
+let cancelledSignal: AbortSignal | null = null;
+globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+  cancelledSignal = init?.signal ?? null;
+  init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+})) as typeof fetch;
+assert.equal(await runtime.execute('cancelHandle = task.spawn(function() task.await(fetch("/cancel")) end)', 'fetch-cancel.lua'), true);
+runNextTimer();
+assert.equal(await runtime.execute('assert(task.cancel(cancelHandle))', 'cancel-task.lua'), true);
+assert.equal(cancelledSignal?.aborted, true, 'task.cancel aborts its pending host request');
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+assert.equal(errors.length, 0, 'cancelled fetch rejection is discarded with the task');
+
+globalThis.fetch = (async () => ({
+  status: 200, ok: true, url: 'https://aurora.test/large', body: null,
+  text: async () => 'x'.repeat(1024 * 1024 + 1),
+}) as Response) as typeof fetch;
+assert.equal(await runtime.execute('task.spawn(function() task.await(fetch("/large")) end)', 'fetch-size-limit.lua'), true);
+runNextTimer();
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.match(String(errors.at(-1)?.error), /1 MiB/);
+errors.length = 0;
+
+let finishHeadroomFetch: ((response: Response) => void) | null = null;
+globalThis.fetch = (() => new Promise<Response>((resolve) => { finishHeadroomFetch = resolve; })) as typeof fetch;
+assert.equal(await runtime.execute(`task.spawn(function()
+  local keep = {}
+  for i = 1, 44 do keep[i] = string.rep(string.char(64 + (i % 26)), 256 * 1024) end
+  task.await(fetch("/headroom"))
+end)`, 'fetch-memory-headroom.lua'), true);
+runNextTimer();
+const luaInternals = runtime as unknown as { module: any; tasks: Map<number, { thread: number; awaitingFetchId: number | null }> };
+const headroomTask = [...luaInternals.tasks.values()].find((task) => task.awaitingFetchId !== null);
+assert.ok(headroomTask, `fetch with a large retained Lua string should suspend the task: ${errors.map((entry) => String(entry.error)).join('\n')}`);
+const headroomRemaining = luaInternals.module._aurora_lua_memory_remaining(headroomTask.thread);
+assert.ok(headroomRemaining < 1024 * 1024 + 64 * 1024,
+  `test setup should leave less Lua memory than the response plus the protected margin (remaining=${headroomRemaining})`);
+finishHeadroomFetch?.({
+  status: 200, ok: true, url: 'https://aurora.test/headroom', body: null,
+  text: async () => 'x'.repeat(1024 * 1024),
+} as Response);
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+runNextTimer();
+assert.match(String(errors.at(-1)?.error), /insufficient room/i, 'fetch response must not overrun the Lua memory quota');
+errors.length = 0;
+
+let disposedSignal: AbortSignal | null = null;
+globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+  disposedSignal = init?.signal ?? null;
+  init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+})) as typeof fetch;
+assert.equal(await runtime.execute('task.spawn(function() task.await(fetch("/dispose")) end)', 'fetch-dispose.lua'), true);
+runNextTimer();
+assert.equal(await runtime.execute('setTimeout(function() document:getElementById("go").textContent = "timeout-fired" end, 0)', 'timeout.lua'), true);
+// The timeout was appended after the pending fetch; run its one-shot callback.
+for (let turn = 0; turn < 8 && button.textContent !== 'timeout-fired'; turn++) runNextTimer();
 assert.equal(button.textContent, 'timeout-fired', 'one-shot timer retains its callback through invocation');
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 recursiveDispatch = true;
@@ -171,6 +292,8 @@ assert.equal(errors.length, 1, 'instruction/time budget must stop a non-terminat
 assert.throws(() => runtime.hostToLua({ secret: true }), /unregistered host object/);
 
 runtime.dispose();
+assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
+globalThis.fetch = originalFetch;
 assert.equal(timers.size, 0, 'dispose cancels runtime-owned timers');
 assert.equal(await runtime.execute('error("disposed")', 'after-dispose.lua'), false);
 assert.equal(logs.length, 0);

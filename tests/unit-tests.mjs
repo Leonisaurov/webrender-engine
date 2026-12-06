@@ -2043,6 +2043,30 @@ const results = await page.evaluate(async () => {
       && status.getAttribute('data-task') === 'resumed';
     return passed ? true : { ok: false, info: `js=${!!E.scriptRuntime} text=${status?.textContent} task=${status?.getAttribute('data-task')}` };
   });
+  await test('seis tonos: partitura visual de Guqin se ejecuta con Lua oficial', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    const url = new URL('/target/seis-tonos-lua/index.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    await E.loadDocument(await response.text(), url);
+    const status = E.document.getElementById('status');
+    const firstString = E.document.getElementById('string-4');
+    const piece = E.document.getElementById('piece-niebla');
+    const play = E.document.getElementById('play');
+    const isolated = E.scriptRuntime === null && E.luaRuntime !== null;
+    E.events.synthesizeClick(firstString);
+    const stringBinding = firstString.classList.contains('selected')
+      && status.textContent.includes('cuerda 4');
+    E.events.synthesizeClick(piece);
+    const scoreBinding = E.document.querySelectorAll('.score-note').length === 8
+      && status.textContent === 'Pieza seleccionada: Niebla en el río';
+    E.events.synthesizeClick(play);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const coroutineBinding = /Niebla en el río · nota [1-2]\/8/.test(status.textContent);
+    return isolated && stringBinding && scoreBinding && coroutineBinding
+      ? true
+      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} score=${scoreBinding} task=${status?.textContent}` };
+  });
   await test('polyglot: JavaScript y Lua comparten DOM con runtimes separados', async () => {
     E.pageScripting = { javascript: true, lua: true };
     await E.loadDocument(`<!doctype html><html><head>

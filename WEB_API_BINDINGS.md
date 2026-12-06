@@ -1,26 +1,60 @@
-# Matriz de APIs web y bindings
+# Matriz auditada de APIs web y bindings
 
-Las interfaces de la tabla existen en el contrato `AURORA_WEB_IDL`. “JS” indica el adapter QuickJS existente en `src/engine/js/runtime.ts`; “Lua” indica bindings verificados en `src/engine/lua/`. La igualdad de API entre lenguajes no está completa.
+Esta matriz describe el código de `feat/lua-runtime` y las pruebas que ya existen. “Core” es una implementación compartida por Aurora; “JS” son globals/wrappers del contexto QuickJS, no una afirmación de conformidad completa con los estándares; “Lua” son bindings de la VM oficial Lua 5.4.9 Wasm. Un API presente en el core no se considera enlazado a un lenguaje si el wrapper no lo expone.
 
-| API | Núcleo Aurora | Binding JS | Binding Lua | Prueba Lua | Limitación / seguridad |
+El contrato `AURORA_WEB_IDL` de [web-idl.ts](src/engine/scripting/web-idl.ts) es intencionalmente pequeño: nueve interfaces, no un corpus WHATWG. Las definiciones listan los miembros que el binding Lua publica actualmente. Los wrappers JS existentes tienen una superficie distinta y más amplia en algunos casos.
+
+## Superficie por familia de APIs
+
+| API / capacidad | Núcleo compartido | JS (QuickJS) | Lua (Wasm) | Evidencia existente | Límite funcional y de seguridad |
 |---|---|---|---|---|---|
-| `EventTarget` | nodos y dispatch compartido | Sí | `addEventListener`, `removeEventListener` | evento click y `once` | no todos los tipos de target ni fases están cubiertos |
-| `Node` | `src/engine/dom/nodes.ts` | Sí | propiedades y mutación básicas | `textContent`, `appendChild`, identidad | snapshots de colecciones se convierten a tablas |
-| `Document` | `Document` compartido | Sí | selectores, `createElement`, `body/head`, título | integración HTML | sin `createTextNode`, traversal completo ni `Range` en Lua |
-| `Element` | DOM compartido | Sí | atributos, selectores, `innerHTML`, value/flags | HTML, click | subset; sin bindings formales para todas las interfaces |
-| `DOMTokenList` | `ClassList` compartido | Sí | `add/remove/toggle/contains` | clase `active` | errores de tokens siguen límites del core |
-| `CSSStyleDeclaration` | estilo inline compartido | Sí | propiedades, `cssText`, `setProperty` | estilos inline | no es CSSOM completo |
-| `Event` | `EngineEvent` compartido | Sí | campos, cancelar y propagar | preventDefault y callback | faltan constructores y campos avanzados |
-| `Window` | fachada por runtime | Sí | documento, tamaño, timers, rAF y listeners | `resize`, timers, tarea | no hay fetch, location, history ni storage en Lua |
-| `Console` | logger del motor | Sí | `log/info/warn/error/print` | errores y logs | salida de valores sigue conversión explícita |
-| CSSOM, recursos, Storage, File, Crypto, Fetch | varios módulos o ausentes | cobertura parcial | No | No | no anunciados como soportados |
+| DOM: `Node`, `Document`, `Element`, selectores | DOM vivo, árbol de nodos, selectores, mutaciones en `src/engine/dom/nodes.ts` | Wrappers parciales de nodos, documento, elementos y traversal en `src/engine/js/runtime.ts`, `src/engine/js/traversal.ts` | Subconjunto de las tres interfaces mediante userdata; opera sobre los mismos nodos | `tests/unit-tests.mjs`; `tests/lua-runtime-entry.ts`; integración HTML en `tests/unit-tests.mjs` | Lua no expone `createTextNode`, `createElementNS`, traversal completo, `Range` ni todas las operaciones DOM. `querySelectorAll`, `childNodes` y `children` se exportan como valores de secuencia, no como colecciones DOM vivas. |
+| `DOMTokenList` y estilo inline | `ClassList` y `InlineStyleDeclaration` compartidos (`src/engine/dom/nodes.ts`, `src/engine/css/styledecl.ts`) | `classList`, estilo y conversión de propiedades en QuickJS | `classList` y `style` como userdata; métodos definidos en `src/engine/scripting/web-idl.ts` | `tests/lua-runtime-entry.ts`; `tests/features.mjs`; `tests/unit-tests.mjs` | Lua tiene el estilo inline, no CSSOM completo ni hojas/reglas. El binding rechaza atributos no declarados o de solo lectura. |
+| Eventos y `EventTarget` | Captura, objetivo, bubbling y cancelación en `src/engine/events/events.ts`; listeners viven en nodos | Wrappers de listeners para DOM y ventana | `addEventListener` / `removeEventListener` reutilizan dispatch del core; admiten `capture` y `once`; `Event` expone los campos declarados | `tests/unit-tests.mjs`; `tests/features.mjs`; `tests/lua-runtime-entry.ts` | Lua no expone constructores `Event` ni `dispatchEvent`. Callbacks Lua se difieren ante reentrada; la cola tiene límites, pero llamadas C/anfitrión bloqueantes aún no se pueden interrumpir. |
+| Formularios y controles | Controles, estado de `value`/`checked`/`disabled`, validación básica y eventos en `src/engine/dom/nodes.ts`, `src/engine/events/input.ts` | Wrappers de elementos y clases JS `FormData` | Solo los atributos genéricos enlazados de `Element` (`value`, `checked`, `disabled`); sin `FormData` Lua | `tests/interactions.mjs`; `tests/features.mjs`; `tests/unit-tests.mjs` | Validación y envío son parciales; no hay navegación de formulario completa. El `FormData` JS es implementación propia y no maneja `File`/subidas. |
+| CSS, CSSOM y animaciones | Parser, cascada, estilos, layout y animación CSS en `src/engine/css/`, `src/engine/layout/`, `src/engine/animation/` | Acceso parcial a estilo inline, estilos calculados y APIs de viewport | Solo `CSSStyleDeclaration` inline (`cssText`, `length`, get/set/remove de propiedad) | `tests/features.mjs`; `tests/unit-tests.mjs`; `tests/animation-live.mjs`; `tests/lua-runtime-entry.ts` | No se enlazan a Lua `CSSStyleSheet`, `CSSRule`, CSSOM View ni Web Animations API. Las animaciones CSS del motor no implican una API JS/Lua de animación equivalente. |
+| `Window`, timers y animation frames | Scheduler de timers/RAF en `src/engine/engine.ts` | Timers, RAF, dimensiones, scroll y listeners | `document`, dimensiones, timers, RAF y listeners en la fachada `Window` Lua | `tests/unit-tests.mjs`; `tests/lua-runtime-entry.ts`; `tests/html-script-scheduling.mjs` | Lua añade `task.spawn`, `task.wait` y `task.await` para el token de `fetch` Lua. Los scripts clásicos externos implementan `async`/`defer`; módulos ES/dinámicos y orden de tareas formal entre runtimes siguen pendientes. `Window` Lua no incluye `location`, `history` o almacenamiento. |
+| Consola | Logger y colección de entradas del motor en `src/engine/engine.ts` | `console` parcial | `console.log/info/warn/error` y `print` Lua | `tests/lua-runtime-entry.ts`; integración en `tests/unit-tests.mjs` | Salida y errores se enrutan al motor; no se habilita acceso al runtime anfitrión. Inspección interactiva/REPL no implementados. |
+| Navegación: `location`, `history`, `navigator` | URL actual, navegación/reload y viewport gestionados por el motor | `location` ofrece campos y `assign`/`replace`/`reload`; `navigator` es una fachada con valores fijos; `history` son stubs sin efecto | No | `src/engine/engine.ts`; wrappers en `src/engine/js/runtime.ts` | No equivale a Session History, navegación por origen ni a `navigator` completo. `navigator.sendBeacon` retorna `0`. No hay política de origen/CSP general para los scripts de página. |
+| Fetch y `XMLHttpRequest` | El cargador de recursos usa red del host en `src/engine/resources/resources.ts` | `fetch` y XHR asíncrono de texto/JSON en `src/engine/js/runtime.ts` | `fetch(url, options)` mínimo como token de una espera; `task.await(fetch(...))` retorna `status`, `ok`, `url` y `text()` de un solo uso | `tests/features.mjs` (fetch/XHR); `tests/lua-runtime-entry.ts` (Lua: éxito, rechazo, esquema/tamaño, cancelación y disposal) | Lua permite solo `http:`, `https:` y `data:`, CORS del host, credenciales omitidas, 64 solicitudes vivas y 1 MiB por cuerpo; debe llamarse dentro de `task.spawn` y solo puede esperarse por la tarea que la inició. No expone headers de respuesta, `json()`, buffers, streams ni promises generales. XHR síncrono no se admite. CSP y origen del documento emulado no se aplican al loader. |
+| Almacenamiento y cookies | Sin `Storage` persistente ni API de cookies | `localStorage` y `sessionStorage` apuntan al mismo `Map` efímero por runtime; no se comparte entre runtimes ni persiste | No | Implementación en `src/engine/js/runtime.ts`; sin prueba de persistencia dedicada | No representa almacenamiento por origen, separación local/session, cuotas o persistencia real. No hay `document.cookie`. |
+| URL y datos de formularios | Resolución/normalización de URL usada internamente por recursos | `URL`, `URLSearchParams` y `FormData` parciales | No | `tests/features.mjs`; `src/engine/js/runtime.ts` | Se limita a los miembros implementados en QuickJS; sin `File`, cargas binarias o compatibilidad completa del estándar. |
+| Canvas y SVG | Canvas de salida del motor y parseo/pintura SVG en `src/engine/engine.ts`, `src/engine/paint/`, `src/engine/svg/` | DOM genérico parcial para `<canvas>`/SVG; no se expone un `CanvasRenderingContext2D` de página | DOM genérico parcial para elementos SVG/`canvas`, sin interfaces específicas | `tests/features.mjs`; `tests/unit-tests.mjs`; pruebas `tests/css-svg-*.mjs` | El canvas que pinta Aurora es infraestructura interna. No hay Canvas 2D de página, API SVG DOM o APIs gráficas Lua. |
+| Observadores | `MutationObserver` central en `src/engine/dom/mutation.ts` | `MutationObserver` parcial expuesto por `src/engine/js/runtime.ts` | No | `tests/features.mjs` | No hay `ResizeObserver` ni `IntersectionObserver`. `MutationRecord`/opciones reflejan el subset documentado y no son un reemplazo integral del estándar. |
+| WebSocket, Blob/File, buffers, TextEncoder/Decoder, Crypto, media/audio | No se verificó una implementación web compartida usable | No se verificó binding web para estas APIs | No | Sin pruebas de API de página para estas capacidades | La existencia de tipos/ecosistemas dentro de QuickJS o del navegador anfitrión no cuenta como API de Aurora. WebSocket, archivos, buffers/transferencia, crypto y APIs de audio siguen sin soporte anunciado. |
 
-## Conversión de valores
+## Interfaces publicadas actualmente a Lua
 
-- Nodos, eventos, clase y estilo cruzan la frontera como `LuaUserdata` opaco, con metatabla controlada.
-- `WeakMap` conserva identidad de una referencia host durante la vida del runtime.
-- Tablas Lua nunca se convierten implícitamente en objetos JS; secuencias de Web IDL se materializan de forma explícita.
-- Objetos host no incluidos en `interfaceForHost` se rechazan.
-- Un entero Lua no se convierte implícitamente a `double` cuando puede perder precisión.
+Los miembros de esta tabla se declaran en `AURORA_WEB_IDL` y se despachan mediante `WEB_API_IMPLEMENTATIONS` en [bindings.ts](src/engine/lua/bindings.ts). Los métodos padre de `EventTarget` y `Node` se heredan en las interfaces correspondientes.
 
-Las definiciones y dispatchers deben ampliarse juntos. En este estado, el contrato es descriptivo y no hay generación automática de bindings JS ni validación de cada fila contra una fuente oficial completa de IDL.
+| Interfaz | Propiedades | Operaciones | Cobertura de prueba directa |
+|---|---|---|---|
+| `EventTarget` | — | `addEventListener`, `removeEventListener` | listener Lua, click y opción `once` en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+| `Node` | `nodeType`, `nodeName`, `textContent`, `parentNode`, `parentElement`, `firstChild`, `lastChild`, `childNodes`, `children` | `appendChild`, `removeChild`, `contains`, `remove` | texto, mutación e identidad en `tests/lua-runtime-entry.ts` |
+| `Document` | `documentElement`, `head`, `body`, `activeElement`, `readyState`, `title` | `getElementById`, `querySelector`, `querySelectorAll`, `createElement` | scripts inline/externos y DOM compartido en `tests/unit-tests.mjs` |
+| `Element` | `tagName`, `id`, `className`, `innerHTML`, `classList`, `style`, `value`, `checked`, `disabled` | `getAttribute`, `setAttribute`, `hasAttribute`, `removeAttribute`, `matches`, `closest`, `querySelector`, `querySelectorAll` | DOM, clases y estilo en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+| `DOMTokenList` | `value`, `length` | `item`, `contains`, `add`, `remove`, `toggle` | clase `active` en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+| `CSSStyleDeclaration` | `cssText`, `length` | `getPropertyValue`, `setProperty`, `removeProperty` | estilo inline en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+| `Event` | `type`, `target`, `currentTarget`, `eventPhase`, `bubbles`, `cancelable`, `defaultPrevented`, `key`, `clientX`, `clientY` | `preventDefault`, `stopPropagation`, `stopImmediatePropagation` | callback que cancela el evento en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+| `Window` | `document`, `innerWidth`, `innerHeight` | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `requestAnimationFrame`, `cancelAnimationFrame` | `resize`, timer/RAF y corrutina en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+| `Console` | — | `log`, `info`, `warn`, `error` | salida/logs en `tests/lua-runtime-entry.ts` y `tests/unit-tests.mjs` |
+
+Estas pruebas demuestran solo los casos nombrados; no implican cobertura exhaustiva de variantes o de interoperabilidad estándar.
+
+## Valores, identidad y límites de cruce
+
+- El estado de Lua ejecuta la VM oficial 5.4.9. Objetos web reconocidos por `interfaceForHost` se representan con userdata opaco; las operaciones llaman al DOM real. La identidad se conserva durante el runtime y el adaptador C cuenta userdata activas por handle.
+- Los bindings no copian el DOM a tablas Lua. Secuencias declaradas (`childNodes`, `children`, resultados de selectores) cruzan como secuencias materializadas, por lo que no deben asumirse colecciones vivas.
+- Tablas, metatablas, closures y corrutinas Lua no se convierten implícitamente a valores JavaScript. No existe puente general JS↔Lua.
+- Lua solo recibe valores host primitivos y objetos de interfaces permitidas; no se serializan referencias desconocidas de manera implícita.
+- El módulo Lua abre base/table/string/math/utf8/coroutine, no `io`, `os`, `debug` o `package`; `require`, `load`, `loadfile`, `dofile` y `collectgarbage` no están expuestos. Ver [LUA_SECURITY.md](LUA_SECURITY.md).
+- Los límites de memoria/instrucciones reducen algunos riesgos, pero no interrumpen llamadas C o del anfitrión bloqueantes. No se ha completado aislamiento por origen, CSP/CORS del loader ni auditoría adversarial; esta matriz no certifica el runtime para páginas no confiables.
+
+## Gaps concretos
+
+1. Ampliar `AURORA_WEB_IDL` solo tras verificar cada capacidad del core, y enlazarla en ambos runtimes con pruebas por miembro.
+2. Ampliar Lua con formularios, `MutationObserver`, ubicación/navegación, URL y red; `fetch`/`task.await` cubren solo texto con respuesta mínima. Faltan políticas de origen/CSP de Aurora y APIs de respuesta completas.
+3. Decidir e implementar un contrato explícito de Canvas 2D de página, buffers/archivos, almacenamiento y APIs de media antes de marcarlas como soportadas.
+4. Construir conformidad/políticas de origen/CSP, límites de llamadas host y pruebas adversariales antes de ampliar la superficie privilegiada.
+
+El contrato actual no genera automáticamente los wrappers JS/Lua. Cada extensión requiere implementación y pruebas explícitas en los runtimes.

@@ -371,6 +371,14 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_instruction_limit(void) {
   return AURORA_INSTRUCTION_LIMIT;
 }
 
+EMSCRIPTEN_KEEPALIVE size_t aurora_lua_memory_remaining(int state) {
+  lua_State *L = (lua_State *)(uintptr_t)state;
+  if (L == NULL) return 0;
+  AuroraLuaSandbox *sandbox = aurora_sandbox(L);
+  if (sandbox == NULL || sandbox->bytes_used >= sandbox->bytes_limit) return 0;
+  return sandbox->bytes_limit - sandbox->bytes_used;
+}
+
 EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(int thread, int from,
                                             int argument_count,
                                             int *result_count) {
