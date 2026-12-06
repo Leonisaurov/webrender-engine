@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
-  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage'
+  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>';
 
@@ -173,6 +173,18 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
   },
   {
+    name: 'Location', attributes: [
+      attr('href', 'DOMString', 'Location.href', 'Location.href'),
+      attr('origin', 'DOMString', 'Location.origin'),
+      attr('pathname', 'DOMString', 'Location.pathname'),
+      attr('search', 'DOMString', 'Location.search'),
+      attr('hash', 'DOMString', 'Location.hash'),
+    ], operations: [
+      op('assign', 'Location.assign', 'void', arg('url', 'DOMString')),
+      op('reload', 'Location.reload', 'void'),
+    ],
+  },
+  {
     name: 'Event',
     attributes: [
       attr('type', 'DOMString', 'Event.type'), attr('target', 'Node?', 'Event.target'),
@@ -215,6 +227,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('innerHeight', 'long', 'Window.innerHeight'),
       attr('localStorage', 'Storage', 'Window.localStorage'),
       attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
+      attr('location', 'Location', 'Window.location'),
     ],
     operations: [
       op('setTimeout', 'Window.setTimeout', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),

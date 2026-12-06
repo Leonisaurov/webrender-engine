@@ -231,6 +231,21 @@ function Storage:removeItem(key) end
 ---@return nil
 function Storage:clear() end
 
+---@class Location
+---@field href string
+---@field origin string (read-only)
+---@field pathname string (read-only)
+---@field search string (read-only)
+---@field hash string (read-only)
+local Location = {}
+
+---@param url string
+---@return nil
+function Location:assign(url) end
+
+---@return nil
+function Location:reload() end
+
 ---@class Event
 ---@field type string (read-only)
 ---@field target Node|nil (read-only)
@@ -285,6 +300,7 @@ local MutationRecord = {}
 ---@field innerHeight integer (read-only)
 ---@field localStorage Storage (read-only)
 ---@field sessionStorage Storage (read-only)
+---@field location Location (read-only)
 local Window = {}
 
 ---@param callback fun(...: any): any

@@ -10,7 +10,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
-  'CSSStyleDeclaration', 'Storage', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
@@ -29,6 +29,7 @@ const expectedParents: Record<string, string | undefined> = {
   Event: undefined,
   MutationObserver: undefined,
   MutationRecord: undefined,
+  Location: undefined,
   Window: 'EventTarget',
   Console: undefined,
 };
@@ -129,6 +130,8 @@ let nextTimer = 1;
 const engineStorage = new EngineStorage('https://aurora.test/bindings.html');
 const engine: any = {
   currentUrl: 'https://aurora.test/bindings.html',
+  navigations: [] as string[],
+  reloads: 0,
   viewport: { width: 800, height: 600 },
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
@@ -138,6 +141,12 @@ const engine: any = {
   requestPaint() {},
   reportError(error: unknown) { errors.push(error); },
   log() {},
+  navigate(url: string) {
+    const resolved = new URL(url, this.currentUrl).href;
+    this.navigations.push(resolved);
+    this.currentUrl = resolved;
+  },
+  reloadDocument() { this.reloads++; },
   scheduleTimeout(callback: () => void) {
     const id = nextTimer++;
     timers.set(id, callback);
@@ -216,6 +225,19 @@ const source = `
   assert(not pcall(function() area:setItem("too-large", tooLarge) end))
   assert(area.length == 0 and area:getItem("too-large") == nil)
 
+  local location = window.location
+  assert(location == window.location)
+  assert(location.href == "https://aurora.test/bindings.html")
+  assert(location.origin == "https://aurora.test")
+  assert(location.pathname == "/bindings.html")
+  assert(location.search == "" and location.hash == "")
+  location.href = "https://aurora.test/section/page?mode=lua#start"
+  assert(location.href == "https://aurora.test/section/page?mode=lua#start")
+  assert(location.pathname == "/section/page" and location.search == "?mode=lua" and location.hash == "#start")
+  location:assign("../next.html?from=lua")
+  assert(location.href == "https://aurora.test/next.html?from=lua")
+  location:reload()
+
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))
   assert(flag:hasAttribute("disabled"))
@@ -236,6 +258,11 @@ const source = `
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
+assert.deepEqual(engine.navigations, [
+  'https://aurora.test/section/page?mode=lua#start',
+  'https://aurora.test/next.html?from=lua',
+]);
+assert.equal(engine.reloads, 1);
 const mutationSource = `
   mutationDeliveryCount = 0
   mutationObserverMatches = false

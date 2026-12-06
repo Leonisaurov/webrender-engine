@@ -7,6 +7,7 @@ import { InlineStyleDeclaration } from '../css/styledecl';
 import {
   LuaMutationObserver,
   LuaMutationRecord,
+  LuaLocationFacade,
   WEB_API_IMPLEMENTATIONS,
   inheritedAttributes,
   inheritedOperations,
@@ -282,6 +283,7 @@ end
 export class LuaScriptRuntime implements LuaBindingContext {
   readonly engine: any;
   readonly windowFacade: LuaWindowFacade = { __auroraLuaWindow: true };
+  readonly locationFacade: LuaLocationFacade;
   readonly consoleFacade: LuaConsoleFacade = { __auroraLuaConsole: true };
   private module: LuaWasmModule | null = null;
   private state = 0;
@@ -311,6 +313,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private constructor(engine: any) {
     this.engine = engine;
+    this.locationFacade = new LuaLocationFacade(engine);
     this.interfaces = findAllInterfaces();
     let nextInterfaceId = 1;
     let nextOperationId = 1;

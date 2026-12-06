@@ -46,6 +46,7 @@ const baseTypes = {
   DOMTokenList: 'DOMTokenList',
   CSSStyleDeclaration: 'CSSStyleDeclaration',
   Storage: 'Storage',
+  Location: 'Location',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
   MutationObserverOptions: 'MutationObserverOptions',

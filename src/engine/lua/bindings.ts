@@ -24,6 +24,7 @@ export interface LuaBindingContext {
   scheduleRaf(callback: LuaValue): number;
   cancelRaf(id: number): void;
   writeConsole(level: 'log' | 'info' | 'warn' | 'error', values: LuaValue[]): void;
+  locationFacade: LuaLocationFacade;
 }
 
 export interface LuaWindowFacade {
@@ -32,6 +33,11 @@ export interface LuaWindowFacade {
 
 export interface LuaConsoleFacade {
   readonly __auroraLuaConsole: true;
+}
+
+export class LuaLocationFacade {
+  readonly __auroraLuaLocation = true;
+  constructor(readonly engine: any) {}
 }
 
 export class LuaMutationObserver {
@@ -50,6 +56,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof StorageArea) return findInterface('Storage');
   if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
+  if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
   if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
@@ -196,6 +203,23 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Storage.removeItem': (target, args) => target.removeItem(String(args[0] ?? '')),
   'Storage.clear': (target) => target.clear(),
 
+  'Location.href': (target, args) => {
+    const location = target as LuaLocationFacade;
+    if (args.length) {
+      location.engine.navigate(String(args[0] ?? ''));
+      return;
+    }
+    return String(location.engine.currentUrl ?? 'about:blank');
+  },
+  'Location.origin': (target) => locationUrl(target)?.origin ?? 'null',
+  'Location.pathname': (target) => locationUrl(target)?.pathname ?? '',
+  'Location.search': (target) => locationUrl(target)?.search ?? '',
+  'Location.hash': (target) => locationUrl(target)?.hash ?? '',
+  'Location.assign': (target, args) => {
+    (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
+  },
+  'Location.reload': (target) => (target as LuaLocationFacade).engine.reloadDocument(),
+
   'Event.type': (target) => target.type,
   'Event.target': (target) => target.target,
   'Event.currentTarget': (target) => target.currentTarget,
@@ -248,6 +272,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.innerHeight': (_target, _args, context) => context.engine.viewport.height,
   'Window.localStorage': (_target, _args, context) => context.engine.localStorageArea,
   'Window.sessionStorage': (_target, _args, context) => context.engine.sessionStorageArea,
+  'Window.location': (_target, _args, context) => context.locationFacade,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.clearTimeout': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
@@ -260,6 +285,12 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Console.warn': (_target, args, context) => context.writeConsole('warn', args as LuaValue[]),
   'Console.error': (_target, args, context) => context.writeConsole('error', args as LuaValue[]),
 };
+
+function locationUrl(target: unknown): URL | null {
+  if (!(target instanceof LuaLocationFacade)) return null;
+  try { return new URL(String(target.engine.currentUrl ?? 'about:blank')); }
+  catch { return null; }
+}
 
 export function formatNodeName(node: DomNode): string {
   if (node instanceof Element) return node.tagName.toUpperCase();

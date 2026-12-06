@@ -1994,6 +1994,41 @@ const results = await page.evaluate(async () => {
   // Esperar los casos asíncronos de la página original antes de reemplazar su
   // documento y comprobar el camino HTML real de scripts Lua.
   await Promise.all(pending);
+  await test('lua: window.location expone URL virtual y navega con ruta relativa', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    const sourceUrl = new URL('/target/lua-location/source.html?mode=lua#before', location.href).href;
+    const targetUrl = new URL('../lua-polyglot.html', sourceUrl).href;
+    const snapshotKey = 'test.lua-location.snapshot';
+    E.localStorageArea.removeItem(snapshotKey);
+    const html = `<!doctype html><html><body><script type="text/lua">
+      local location = window.location
+      localStorage:setItem("${snapshotKey}", table.concat({
+        location.href, location.origin, location.pathname, location.search, location.hash
+      }, "|"))
+      location.href = "../lua-polyglot.html"
+    </script><p>navigating</p></body></html>`;
+    await E.loadDocument(html, sourceUrl);
+    const expected = [
+      sourceUrl,
+      new URL(sourceUrl).origin,
+      new URL(sourceUrl).pathname,
+      new URL(sourceUrl).search,
+      new URL(sourceUrl).hash,
+    ].join('|');
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (E.currentUrl === targetUrl && E.document.getElementById('status')?.textContent === 'Script Lua externo ejecutado') break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const navigated = E.currentUrl === targetUrl
+      && E.document.getElementById('status')?.textContent === 'Script Lua externo ejecutado';
+    const observedSnapshot = E.localStorageArea.getItem(snapshotKey);
+    const observedVirtualUrl = observedSnapshot === expected;
+    E.localStorageArea.removeItem(snapshotKey);
+    return navigated && observedVirtualUrl
+      ? true
+      : { ok: false, info: `navigated=${navigated} snapshot=${observedSnapshot}` };
+  });
   await test('lua: scripts HTML comparten DOM y no inicializan QuickJS', async () => {
     E.pageScripting = { javascript: false, lua: true };
     await E.loadDocument(`<!doctype html>
