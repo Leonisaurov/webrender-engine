@@ -24,7 +24,7 @@ Web backend                         Android backend
 
 No Android path may instantiate WebView, Chromium/Blink, Gecko, WebKit, a remote rendering service, or an embedded browser. Native Canvas/Skia may rasterize Aurora's display commands. The native app shell owns browser controls only. Aurora remains responsible for page interpretation, layout, hit-testing and display-list decisions.
 
-Backward-compatible `SchedulerBackend` and `NetworkBackend` seams now exist in `EngineOptions`, with web implementations preserving current behavior. The scheduler covers engine timing and cleanup. The network seam currently covers documents, scripts, stylesheets/imports and external SVG; it still returns the web `Response` type and does not cover image decoding, font loading, guest `fetch`/XHR or network policy. Next migrate URL resolution, all resource loading, text measurement, image decode, offscreen surfaces and input behind host-neutral contracts. Android graphics should batch Aurora's paint operations into display lists rather than call JNI once per primitive.
+Backward-compatible `SchedulerBackend` and `NetworkBackend` seams now exist in `EngineOptions`, with web implementations preserving current behavior. The scheduler covers engine timing and cleanup. The network seam normalizes request/response data and routes documents, scripts, stylesheets/imports, external SVG, and guest `fetch`/XHR. It does not cover image decoding, font loading, or network policy. Next migrate URL resolution, all resource loading, text measurement, image decode, offscreen surfaces and input behind host-neutral contracts. Android graphics should batch Aurora's paint operations into display lists rather than call JNI once per primitive.
 
 ## Host dependency matrix
 

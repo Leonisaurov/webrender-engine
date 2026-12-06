@@ -41,7 +41,7 @@ The documented path is to keep Aurora responsible for parsing, layout, hit testi
 
 At the starting commit, `npm run build` and `npm run typecheck` passed. Browser checks passed 152/152 unit assertions, 13/13 interactions, SVG clip-path, and final UI/render smoke. The 186-case feature suite had one existing failure: `CSS.supports('mask-image', 'url(a.svg),')` accepted an invalid trailing comma.
 
-The follow-up fixed that CSS list-validation bug, injected a `SchedulerBackend` with lifecycle cleanup, and routed document, stylesheet, `@import`, external script, and external SVG requests through an injectable `NetworkBackend`. The scheduler and network tests check backend injection, request metadata, cancellation, and cleanup. The default web backends preserve the current browser behavior. The network seam does not implement CORS, same-origin policy, CSP, cookies, origin storage, or a secure Android network stack; images and fonts still use host browser APIs.
+The follow-up fixed that CSS list-validation bug, injected a `SchedulerBackend` with lifecycle cleanup, and routed document, stylesheet, `@import`, external script/SVG, and guest `fetch`/XHR requests through an injectable `NetworkBackend`. The backend uses normalized request and response data instead of requiring a web `Response` object. Tests check backend injection, request metadata, guest fetch, cancellation, and scheduler cleanup. The default web backend preserves browser-host fetch behavior. The network seam does not implement CORS, same-origin policy, CSP, cookies, origin storage, or a secure Android network stack; image decoding and fonts still use host browser APIs.
 
 Latest verification after these changes: `npm run build`, `npm run typecheck`, and `git diff --check` passed. Browser checks passed 152/152 unit assertions, scheduler lifecycle, network metadata/cancellation, 186/186 feature cases, 13/13 interactions, SVG clip-path, and final UI/render smoke with an empty problem list. Test output is isolated under `/tmp/aurora-android-final.*`.
 
@@ -54,6 +54,6 @@ There is no Android app source, manifest, native graphics backend, portable text
 - 2026-12-05: Preserved the original mission, fetched and recorded `origin/main`, created the isolated `feat/android-browser` worktree, and pushed the branch.
 - 2026-12-05: Completed the six-front read-only architecture audit and recorded the platform and security boundaries.
 - 2026-12-05: Honored the APKC/no-Gradle instruction, built and tested the pinned APKC source, installed the Android/JDK/Go toolchain, and verified a temporary Java APK packaging smoke test.
-- 2026-12-05: Added scheduler and network seams, lifecycle/cancellation tests, and the CSS invalid-list fix; all current build, type, browser and APKC checks passed.
+- 2026-12-05: Added scheduler and network seams, routed guest fetch/XHR through normalized responses, added lifecycle/cancellation tests, and fixed the CSS invalid-list case; all current build, type, browser and APKC checks passed.
 - 2026-12-05: Saved reproducible APKC/SDK install and startup instructions in the cloud environment configuration draft. The draft still needs review and publication to apply to future environments.
 - 2026-12-05: Rechecked `origin/main` (still `94438a63e8b532da01bc47da458a8a77c217ae53`), pushed the verified checkpoint, and opened draft PR #1 without merging.
