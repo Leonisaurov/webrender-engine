@@ -6,14 +6,14 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 900, height: 2200 }, deviceScaleFactor });
-  await page.goto(`${base}/?vw=900&vh=2200`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const page = await browser.newPage({ viewport: { width: 900, height: 2700 }, deviceScaleFactor });
+  await page.goto(`${base}/?vw=900&vh=2700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     while (engine.document.body.firstChild) engine.document.body.removeChild(engine.document.body.firstChild);
     engine.document.documentElement.setAttribute('style', 'margin:0;background:#fff');
-    engine.document.body.setAttribute('style', 'margin:0;background:#fff');
+    engine.document.body.setAttribute('style', 'margin:0;background:#fff;font-family:Arial,sans-serif');
     const cases = [
       { id: 'fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(23deg)' },
       { id: 'stroke-box', box: 'stroke-box', origin: '10px 20px', transform: 'transform:rotate(23deg)', stroke: true },
@@ -27,13 +27,18 @@ try {
       { id: 'path-cubic-transformed-child-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(11deg)', path: 'M20 35 C20 -15 80 5 80 65 L20 65 Z', pathTransform: 'rotate(25 50 50)' },
       { id: 'path-arc-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(-19deg)', path: 'M20 50 A45 18 35 0 1 80 50 L80 80 L20 80 Z', pathTransform: 'rotate(-17 50 50)' },
       { id: 'path-quadratic-smooth-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(17deg)', path: 'm20 50 q30 -70 60 0 t-60 0 z' },
+      { id: 'nested-css-transform', box: 'fill-box', origin: '100% 0', transform: 'transform:rotate(19deg)', nested: true, childTransform: 'translate(24px, 0) rotate(22deg)' },
+      { id: 'stroke-box-miter-path', box: 'stroke-box', origin: '100% 0', transform: 'transform:rotate(-17deg)', path: 'M20 70 L50 20 L35 20 Z', stroke: true },
+      { id: 'text-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(17deg)', text: 'Agyp' },
+      { id: 'text-length-fill-box', box: 'fill-box', origin: '100% 0', transform: 'transform:rotate(-12deg)', text: 'AVATAR', textLength: '78', lengthAdjust: 'spacingAndGlyphs' },
       { id: 'content-box-alias', box: 'content-box', origin: '0 0', transform: 'transform:rotate(23deg)' },
       { id: 'border-box-alias', box: 'border-box', origin: '0 0', transform: 'transform:rotate(23deg)', stroke: true },
     ];
     const markup = cases.map((test, index) => {
       const inner = test.nested
-        ? '<g transform="translate(8 4) rotate(10 40 40)"><rect x="20" y="20" width="40" height="30" fill="#345bdb"/></g>'
-        : test.path ? `<path d="${test.path}"${test.pathTransform ? ` transform="${test.pathTransform}"` : ''} fill="#345bdb"/>`
+        ? `<g transform="translate(8 4) rotate(10 40 40)"${test.childTransform ? ` style="transform:${test.childTransform}"` : ''}><rect x="20" y="20" width="40" height="30" fill="#345bdb"/></g>`
+        : test.path ? `<path d="${test.path}"${test.pathTransform ? ` transform="${test.pathTransform}"` : ''} fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`
+          : test.text ? `<text x="50" y="60" font-size="26" text-anchor="middle"${test.textLength ? ` textLength="${test.textLength}" lengthAdjust="${test.lengthAdjust}"` : ''} fill="#345bdb">${test.text}</text>`
           : `<rect x="20" y="20" width="40" height="30" fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`;
       return `<svg viewBox="0 0 100 100" width="160" height="100" style="position:fixed;left:40px;top:${40 + index * 150}px;width:160px;height:100px"><g${test.attributeTransform ? ` transform="${test.attributeTransform}"` : ''} style="transform-box:${test.box};transform-origin:${test.origin};${test.transform}">${inner}</g></svg>`;
     }).join('');
@@ -45,10 +50,18 @@ try {
       group.style.cssText = `transform-box:${test.box};transform-origin:${test.origin};${test.transform}`;
       if (test.attributeTransform) group.setAttribute('transform', test.attributeTransform);
       const container = test.nested ? engine.document.createElementNS(svg.namespaceURI, 'g') : group;
-      if (test.nested) container.setAttribute('transform', 'translate(8 4) rotate(10 40 40)');
-      const rect = engine.document.createElementNS(svg.namespaceURI, test.path ? 'path' : 'rect');
+      if (test.nested) {
+        container.setAttribute('transform', 'translate(8 4) rotate(10 40 40)');
+        if (test.childTransform) container.style.cssText = `transform:${test.childTransform}`;
+      }
+      const rect = engine.document.createElementNS(svg.namespaceURI, test.text ? 'text' : test.path ? 'path' : 'rect');
       if (test.path) { rect.setAttribute('d', test.path); if (test.pathTransform) rect.setAttribute('transform', test.pathTransform); }
-      else for (const [name, value] of Object.entries({ x: '20', y: '20', width: '40', height: '30' })) rect.setAttribute(name, value);
+      else if (test.text) {
+        rect.setAttribute('x', '50'); rect.setAttribute('y', '60'); rect.setAttribute('font-size', '26');
+        rect.setAttribute('text-anchor', 'middle');
+        if (test.textLength) { rect.setAttribute('textLength', test.textLength); rect.setAttribute('lengthAdjust', test.lengthAdjust); }
+        rect.appendChild(engine.document.createTextNode(test.text));
+      } else for (const [name, value] of Object.entries({ x: '20', y: '20', width: '40', height: '30' })) rect.setAttribute(name, value);
       rect.setAttribute('fill', '#345bdb');
       if (test.stroke) { rect.setAttribute('stroke', '#e52b50'); rect.setAttribute('stroke-width', '10'); }
       if (test.nested) { container.appendChild(rect); group.appendChild(container); }
@@ -59,9 +72,9 @@ try {
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return { image: engine.canvas.toDataURL('image/png'), markup, cases: cases.map(test => test.id) };
   });
-  const reference = await browser.newPage({ viewport: { width: 900, height: 2200 }, deviceScaleFactor });
+  const reference = await browser.newPage({ viewport: { width: 900, height: 2700 }, deviceScaleFactor });
   await reference.goto('about:blank');
-  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:2200px;overflow:hidden}</style>${markup}`); document.close(); }, result.markup);
+  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:2700px;overflow:hidden;font-family:Arial,sans-serif}</style>${markup}`); document.close(); }, result.markup);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pageDiffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });

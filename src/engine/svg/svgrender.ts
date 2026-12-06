@@ -2719,10 +2719,10 @@ function svgAttributeTransformMatrix(raw: string): Matrix4 {
 
 function svgTransformReferenceBox(el: Element, box: string): { x: number; y: number; width: number; height: number } {
   if (box === 'fill-box' || box === 'content-box') {
-    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, false);
+    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, false, svgTextElementBounds);
     if (bounds) return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
   } else if (box === 'stroke-box' || box === 'border-box') {
-    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, true);
+    const bounds = el.tagName === 'text' ? svgTextElementBounds(el) : svgGeometryBounds(el, true, svgTextElementBounds);
     if (bounds) {
       const strokeWidth = el.tagName === 'text' && (getInheritedStroke(el) ?? 'none') !== 'none'
         ? getInheritedStrokeWidth(el) / 2 : 0;
@@ -4391,7 +4391,8 @@ function svgTextFont(element: Element, context: CanvasRenderingContext2D): { fon
   const computedSize = Number(element._computedStyle?.fontSizePx);
   const size = Math.max(0, Number.isFinite(computedSize) && computedSize > 0
     ? computedSize : svgTextCoordinate(sizeValue, element, 'y') ?? (Number.parseFloat(sizeValue) || 16));
-  const family = getInheritedAttr(element, 'font-family') ?? 'sans-serif';
+  const family = getInheritedAttr(element, 'font-family') ??
+    element._computedStyle?.get('font-family') ?? 'Times New Roman, Times, serif';
   const weight = getInheritedAttr(element, 'font-weight') ?? '400';
   const style = getInheritedAttr(element, 'font-style') ?? 'normal';
   const font = `${style} ${weight} ${size}px ${family}`;
@@ -4406,17 +4407,61 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
   if (!svgTextMeasureContext) svgTextMeasureContext = document.createElement('canvas').getContext('2d');
   const context = svgTextMeasureContext;
   if (!context) return null;
-  const chunks: Array<{ owner: Element; text: string; width: number }> = [];
-  for (const glyph of glyphs) {
-    const last = chunks[chunks.length - 1];
-    if (last?.owner === glyph.owner) last.text += glyph.value;
-    else chunks.push({ owner: glyph.owner, text: glyph.value, width: 0 });
-  }
+  const advances = new Map<SvgTextGlyph, number>();
   let totalWidth = 0;
-  for (const chunk of chunks) {
-    svgTextFont(chunk.owner, context);
-    chunk.width = context.measureText(chunk.text).width;
-    totalWidth += chunk.width;
+  for (let index = 0; index < glyphs.length;) {
+    const first = glyphs[index], run: SvgTextGlyph[] = [];
+    let text = '';
+    while (index < glyphs.length && glyphs[index].owner === first.owner && glyphs[index].textPath === first.textPath) {
+      run.push(glyphs[index++]);
+      text += run[run.length - 1].value;
+    }
+    svgTextFont(first.owner, context);
+    let prefix = '', previousWidth = 0;
+    for (const glyph of run) {
+      prefix += glyph.value;
+      const width = context.measureText(prefix).width;
+      advances.set(glyph, Math.max(0, width - previousWidth));
+      previousWidth = width;
+    }
+    totalWidth += context.measureText(text).width;
+  }
+  const adjustments = new Map<SvgTextGlyph, { scale: number; spacing: number }>();
+  const scopes = [...new Set(glyphs.flatMap(glyph => glyph.positions.map(position => position.element)))];
+  for (const scope of scopes) {
+    const rawLength = scope.getAttribute('textLength');
+    if (rawLength === null) continue;
+    const scopedGlyphs = glyphs.filter(glyph => glyph.positions.some(position => position.element === scope));
+    if (!scopedGlyphs.length) continue;
+    const targetLength = svgTextCoordinate(rawLength, scope, 'x');
+    if (targetLength === null || targetLength < 0) continue;
+    let naturalLength = 0;
+    for (let index = 0; index < scopedGlyphs.length;) {
+      const first = scopedGlyphs[index];
+      let run = '';
+      while (index < scopedGlyphs.length && scopedGlyphs[index].owner === first.owner && scopedGlyphs[index].textPath === first.textPath) {
+        run += scopedGlyphs[index++].value;
+      }
+      svgTextFont(first.owner, context);
+      naturalLength += context.measureText(run).width;
+    }
+    if (naturalLength <= 0) continue;
+    const lengthAdjust = (scope.getAttribute('lengthAdjust') ?? 'spacing').trim().toLowerCase();
+    const scale = lengthAdjust === 'spacingandglyphs' ? targetLength / naturalLength : 1;
+    const extraSpacing = lengthAdjust === 'spacing' && scopedGlyphs.length > 1
+      ? (targetLength - naturalLength) / (scopedGlyphs.length - 1) : 0;
+    scopedGlyphs.forEach((glyph, index) => {
+      const adjustment = adjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+      adjustment.scale *= scale;
+      if (index > 0) adjustment.spacing += extraSpacing;
+      adjustments.set(glyph, adjustment);
+    });
+  }
+  if (adjustments.size) {
+    totalWidth = glyphs.reduce((sum, glyph) => {
+      const adjustment = adjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+      return sum + (advances.get(glyph) ?? 0) * adjustment.scale + adjustment.spacing;
+    }, 0);
   }
   let cursorX = svgTextCoordinate(svgTextCoordinateList(element, 'x')[0] ?? element.getAttribute('x') ?? '0', element, 'x') ?? 0;
   let cursorY = svgTextCoordinate(svgTextCoordinateList(element, 'y')[0] ?? element.getAttribute('y') ?? '0', element, 'y') ?? 0;
@@ -4458,7 +4503,8 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
         minY = Math.min(minY, rotatedY); maxY = Math.max(maxY, rotatedY);
       }
     }
-    cursorX += metrics.width;
+    const adjustment = adjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+    cursorX += (advances.get(glyph) ?? metrics.width) * adjustment.scale + adjustment.spacing;
   }
   return Number.isFinite(minX + minY + maxX + maxY)
     ? { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) }

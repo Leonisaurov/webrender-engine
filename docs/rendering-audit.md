@@ -241,7 +241,10 @@ miden arranque, memoria, batería, red ni hardware Android.
 1. Cerrar la cobertura CSS de extremo a extremo. Las transformaciones 3D ya
    cubren proyección, perspectiva, preserve-3d, caras traseras, geometría JS,
    hit-testing y animación compatible, comparadas con Chromium a DPR 1 y 2.
-   Siguen pendientes las cajas geométricas de referencia SVG para transforms.
+   Las cajas SVG `fill-box`, `stroke-box` y `view-box` se comparan con Chromium
+   para paths curvos, hijos con transforms SVG/CSS, uniones miter y texto con
+   `textLength`, a DPR 1 y 2; esos casos quedan cubiertos, aunque la geometría
+   de `<textPath>` dentro de una caja transformada sigue pendiente.
    `filter` ya compone funciones y referencias `url(#id)` a filtros SVG locales,
    aplica el efecto al grupo del elemento y se compara con Chromium; el clip SVG
    que mezcla reglas `evenodd` y `nonzero` ya conserva ambas bajo `preserve-3d`
