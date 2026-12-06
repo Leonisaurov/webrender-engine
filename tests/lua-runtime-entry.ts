@@ -129,12 +129,13 @@ assert.equal(button.classList.value, 'active ready');
 assert.equal(button.style.getPropertyValue('color'), 'red');
 
 const runtimeInternals = runtime as any;
-const handlesBeforeCollection = runtimeInternals.objectsByHandle.size;
-assert.equal(await runtime.execute('do local transient = document:createElement("aside"); transient.id = "temporary" end', 'gc-host-handle.lua'), true);
-const handlesBeforeForcedCollection = runtimeInternals.objectsByHandle.size;
-assert(handlesBeforeForcedCollection > handlesBeforeCollection, 'Lua userdata keeps its opaque host handle alive');
+assert.equal(await runtime.execute('__host_handle_gc_test = document:createElement("aside"); __host_handle_gc_test.id = "temporary"', 'gc-host-handle.lua'), true);
+const gcTestHandleId = [...runtimeInternals.objectsByHandle.entries()]
+  .find(([, value]: [number, any]) => value.id === 'temporary')?.[0];
+assert.notEqual(gcTestHandleId, undefined, 'Lua userdata keeps its opaque host handle alive');
+assert.equal(await runtime.execute('__host_handle_gc_test = nil', 'gc-host-handle-release.lua'), true);
 runtimeInternals.module._aurora_lua_force_gc(runtimeInternals.state);
-assert(runtimeInternals.objectsByHandle.size < handlesBeforeForcedCollection, 'forced Lua GC releases unreachable host handles');
+assert.equal(runtimeInternals.objectsByHandle.has(gcTestHandleId), false, 'forced Lua GC releases unreachable host handles');
 
 const click1 = new EngineEvent('click', { cancelable: true });
 dispatchEvent(button, click1);

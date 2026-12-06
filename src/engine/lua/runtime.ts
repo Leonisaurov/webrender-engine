@@ -186,6 +186,8 @@ end
 const TASK_BOOTSTRAP_SOURCE = `
 local active_tasks = setmetatable({}, { __mode = "k" })
 local pack, unpack = table.pack, table.unpack
+local module_type, module_next, module_rawset = type, next, rawset
+local module_getmetatable, module_setmetatable = getmetatable, setmetatable
 local json_null = setmetatable({}, { __tostring = function() return "json.null" end })
 local json_decode = __aurora_json_decode
 __aurora_json_decode = nil
@@ -198,8 +200,34 @@ __aurora_resolve_lua_module = nil
 __aurora_load_lua_module = nil
 __aurora_internal_pcall = nil
 local loaded_lua_modules = {}
+local loaded_lua_module_dependencies = {}
 local loading_lua_modules = {}
 local active_lua_module_sources = setmetatable({}, { __mode = "k" })
+local active_lua_module_records = setmetatable({}, { __mode = "k" })
+local function invalidate_lua_module_tree(module_id, visited)
+  if visited[module_id] then return end
+  visited[module_id] = true
+  local dependencies = loaded_lua_module_dependencies[module_id]
+  loaded_lua_module_dependencies[module_id] = nil
+  loaded_lua_modules[module_id] = nil
+  if dependencies then
+    for dependency in module_next, dependencies do
+      invalidate_lua_module_tree(dependency, visited)
+    end
+  end
+end
+local function merge_lua_module_exports(target, source)
+  if module_type(source) ~= "table" then return false end
+  for key, value in module_next, source do
+    module_rawset(target, key, value)
+  end
+  local metatable = module_getmetatable(source)
+  if metatable ~= nil then
+    if module_type(metatable) ~= "table" then return false end
+    module_setmetatable(target, metatable)
+  end
+  return true
+end
 local coroutine_running = coroutine.running
 local raw_coroutine_yield = coroutine.yield
 local function guarded_coroutine_yield(...)
@@ -218,26 +246,66 @@ require = function(name)
   local module_id = resolve_lua_module(name, active_lua_module_sources[thread])
   local cached = loaded_lua_modules[module_id]
   if cached ~= nil then return cached end
-  local loading_thread = loading_lua_modules[module_id]
-  if loading_thread == thread then
-    error("circular require is not supported for module '" .. module_id .. "'", 2)
+  local loading_record = loading_lua_modules[module_id]
+  if loading_record and loading_record.thread == thread then
+    loading_record.circular = true
+    return loading_record.exports
   end
-  if loading_thread ~= nil then
+  if loading_record ~= nil then
     error("Lua module is already being initialized by another coroutine: " .. module_id, 2)
   end
-  loading_lua_modules[module_id] = thread
+  local parent_record = active_lua_module_records[thread]
+  local record = { thread = thread, exports = {}, circular = false, children = {} }
+  if parent_record then parent_record.children[module_id] = true end
+  local module = { exports = record.exports }
+  loading_lua_modules[module_id] = record
   local previous_lua_module_source = active_lua_module_sources[thread]
+  local previous_lua_module_record = active_lua_module_records[thread]
   active_lua_module_sources[thread] = module_id
+  active_lua_module_records[thread] = record
   local result = table.pack(internal_pcall(function()
-    return load_lua_module(module_id)()
+    local chunk_results = pack(load_lua_module(module_id)(record.exports, module))
+    local value = chunk_results[1]
+    if value == nil then
+      if module.exports ~= record.exports then
+        value = module.exports
+      end
+      if value == nil then
+        if module_next(record.exports) ~= nil then
+          value = record.exports
+        else
+          value = true
+        end
+      end
+    end
+    if record.circular then
+      if module.exports ~= record.exports then
+        if not merge_lua_module_exports(record.exports, module.exports) then
+          error("cyclic module must keep module.exports as a table", 0)
+        end
+        module.exports = record.exports
+      end
+      if chunk_results[1] ~= nil and chunk_results[1] ~= record.exports then
+        if not merge_lua_module_exports(record.exports, chunk_results[1]) then
+          error("cyclic module must return a table of partial exports", 0)
+        end
+      end
+      value = record.exports
+    end
+    return value
   end))
   active_lua_module_sources[thread] = previous_lua_module_source
-  if loading_lua_modules[module_id] == thread then loading_lua_modules[module_id] = nil end
-  if not result[1] then error(result[2], 2) end
-  local value = result[2]
-  if value == nil then value = true end
-  loaded_lua_modules[module_id] = value
-  return value
+  active_lua_module_records[thread] = previous_lua_module_record
+  if loading_lua_modules[module_id] == record then loading_lua_modules[module_id] = nil end
+  if not result[1] then
+    for dependency in module_next, record.children do
+      invalidate_lua_module_tree(dependency, {})
+    end
+    error(result[2], 2)
+  end
+  loaded_lua_modules[module_id] = result[2]
+  loaded_lua_module_dependencies[module_id] = record.children
+  return result[2]
 end
 
 task.wait = function(delay)

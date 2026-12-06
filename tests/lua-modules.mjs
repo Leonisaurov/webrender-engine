@@ -23,8 +23,43 @@ try {
         return { answer = 41 }
       `],
       ['/app/mods/empty.lua', `empty_execution_count = (empty_execution_count or 0) + 1`],
-      ['/app/mods/cycle/a.lua', `return require("./b.lua")`],
-      ['/app/mods/cycle/b.lua', `return require("./a.lua")`],
+      ['/app/mods/implicit-exports.lua', `
+        implicit_exports_count = (implicit_exports_count or 0) + 1
+        local exports = ...
+        exports.answer = 42
+      `],
+      ['/app/mods/cycle/a.lua', `
+        cycle_a_count = (cycle_a_count or 0) + 1
+        local exports, module = ...
+        exports.name = "a"
+        local b = require("./b.lua")
+        module.exports = { name = "a", partner = b.name, readB = b.readA }
+        return module.exports
+      `],
+      ['/app/mods/cycle/b.lua', `
+        cycle_b_count = (cycle_b_count or 0) + 1
+        local exports = ...
+        exports.name = "b"
+        local a = require("./a.lua")
+        assert(a.name == "a", "cycle must expose partial exports during initialization")
+        exports.readA = function() return a.name end
+        return exports
+      `],
+      ['/app/mods/cycle/bad-a.lua', `
+        bad_cycle_a_count = (bad_cycle_a_count or 0) + 1
+        local exports = ...
+        exports.name = "bad-a"
+        require("./bad-b.lua")
+        return 17
+      `],
+      ['/app/mods/cycle/bad-b.lua', `
+        bad_cycle_b_count = (bad_cycle_b_count or 0) + 1
+        local exports = ...
+        local a = require("./bad-a.lua")
+        exports.name = "bad-b"
+        exports.partial = a.name
+        return exports
+      `],
       ['/app/mods/yield-root.lua', `
         local yielded, yieldError = pcall(require, "./yielding.lua")
         assert(not yielded and string.find(tostring(yieldError), "cannot yield", 1, true),
@@ -73,8 +108,11 @@ try {
         <script type="text/lua-module" src="/app/mods/main.lua"></script>
         <script type="text/lua-module" src="/app/mods/nested.lua"></script>
         <script type="text/lua-module" src="/app/mods/empty.lua"></script>
+        <script type="text/lua-module" src="/app/mods/implicit-exports.lua"></script>
         <script type="text/lua-module" src="/app/mods/cycle/a.lua"></script>
         <script type="text/lua-module" src="/app/mods/cycle/b.lua"></script>
+        <script type="text/lua-module" src="/app/mods/cycle/bad-a.lua"></script>
+        <script type="text/lua-module" src="/app/mods/cycle/bad-b.lua"></script>
         <script type="text/lua-module" src="/app/mods/yield-root.lua"></script>
         <script type="text/lua-module" src="/app/mods/yielding.lua"></script>
         <script type="text/lua-module" src="/app/mods/await-root.lua"></script>
@@ -97,11 +135,28 @@ try {
           assert(require("./mods/empty") == true)
           assert(require("./mods/empty.lua") == true and empty_execution_count == 1,
             "a module with no return value is cached as true")
+          local implicitExports = require("./mods/implicit-exports.lua")
+          assert(implicitExports.answer == 42 and require("./mods/implicit-exports.lua") == implicitExports
+            and implicit_exports_count == 1,
+            "a module that populates its exports table without return must expose that table")
 
-          local cycleOk, cycleError = pcall(require, "./mods/cycle/a.lua")
-          assert(not cycleOk and string.find(tostring(cycleError), "circular require", 1, true), "cycle was not clearly rejected: " .. tostring(cycleError))
-          local cycleAgain = pcall(require, "./mods/cycle/a.lua")
-          assert(not cycleAgain, "failed circular modules must clear their loading marker")
+          local cycleA = require("./mods/cycle/a.lua")
+          local cycleB = require("./mods/cycle/b.lua")
+          assert(cycleA.name == "a" and cycleA.partner == "b", "cyclic module replacement exports were not merged")
+          assert(cycleB.name == "b" and cycleB.readA() == "a" and cycleA.readB() == "a",
+            "cyclic modules must retain a live reference to partial exports")
+          assert(require("./mods/cycle/a.lua") == cycleA and require("./mods/cycle/b.lua") == cycleB,
+            "cyclic modules must preserve cached identity")
+          assert(cycle_a_count == 1 and cycle_b_count == 1, "cyclic modules must execute once")
+
+          local badCycleOk, badCycleError = pcall(require, "./mods/cycle/bad-a.lua")
+          assert(not badCycleOk and string.find(tostring(badCycleError), "cyclic module must return a table", 1, true),
+            "cyclic scalar exports must fail clearly: " .. tostring(badCycleError))
+          local badCycleAgain, badCycleAgainError = pcall(require, "./mods/cycle/bad-a.lua")
+          assert(not badCycleAgain and string.find(tostring(badCycleAgainError), "cyclic module must return a table", 1, true),
+            "failed cyclic modules must clear their cached descendants")
+          assert(bad_cycle_a_count == 2 and bad_cycle_b_count == 2,
+            "a failed cyclic graph must not leave stale cached modules")
 
           assert(require("./mods/yield-root").answer == 41,
             "a failed yielding initializer must restore the caller module path and loading state")
@@ -161,7 +216,7 @@ try {
   assert.ok(result.calls.length >= 6, 'declared module sources are prefetched');
   assert.ok(result.calls.every((call) => call.credentials === 'omit' && call.redirect === 'error'),
     'module preloads omit credentials and reject redirects');
-  console.log('Lua modules: same-origin preload, relative require, identity, cycles and text-only execution passed');
+  console.log('Lua modules: same-origin preload, relative require, partial cyclic exports and text-only execution passed');
 } finally {
   await browser.close();
 }
