@@ -40,6 +40,66 @@ function isDataUrl(value: string): boolean {
   return /^data:/i.test(value);
 }
 
+function dataUrlExceedsByteLimit(value: string, maximumBytes: number): boolean {
+  if (!isDataUrl(value)) return false;
+  const comma = value.indexOf(',', 5);
+  if (comma < 0) return false;
+  const fragment = value.indexOf('#', comma + 1);
+  const end = fragment < 0 ? value.length : fragment;
+  // Percent-encoding expands bytes by at most 3x and base64 expands by about
+  // 4x when each character is itself escaped. Bound the encoded input too, so
+  // arbitrarily long padding/whitespace cannot force an unbounded scan.
+  if (end - comma - 1 > maximumBytes * 4 + 32) return true;
+  const base64 = /(?:^|;)base64$/i.test(value.slice(5, comma));
+  let bytes = 0;
+
+  if (base64) {
+    let encodedCharacters = 0;
+    let trailingPadding = 0;
+    for (let index = comma + 1; index < end;) {
+      let code = value.charCodeAt(index);
+      if (code === 0x25 && index + 2 < end) {
+        const high = Number.parseInt(value[index + 1], 16);
+        const low = Number.parseInt(value[index + 2], 16);
+        if (Number.isFinite(high) && Number.isFinite(low)) {
+          code = high * 16 + low;
+          index += 3;
+        } else {
+          index++;
+        }
+      } else {
+        index++;
+      }
+      if (code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d || code === 0x20) continue;
+      encodedCharacters++;
+      trailingPadding = code === 0x3d ? Math.min(2, trailingPadding + 1) : 0;
+      bytes = Math.max(0, Math.floor(encodedCharacters * 3 / 4) - trailingPadding);
+      if (bytes > maximumBytes) return true;
+    }
+    return false;
+  }
+
+  for (let index = comma + 1; index < end;) {
+    const code = value.codePointAt(index)!;
+    if (code === 0x25 && index + 2 < end) {
+      const high = Number.parseInt(value[index + 1], 16);
+      const low = Number.parseInt(value[index + 2], 16);
+      if (Number.isFinite(high) && Number.isFinite(low)) {
+        bytes++;
+        index += 3;
+      } else {
+        bytes++;
+        index++;
+      }
+    } else {
+      bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+      index += code > 0xffff ? 2 : 1;
+    }
+    if (bytes > maximumBytes) return true;
+  }
+  return false;
+}
+
 function isAllowedVirtualNetworkUrl(value: string, documentUrl: string): boolean {
   const targetOrigin = httpOrigin(value);
   const virtualOrigin = httpOrigin(documentUrl);
@@ -278,7 +338,8 @@ export class ResourceLoader {
   async loadStylesheetText(url: string): Promise<string | null> {
     try {
       const documentUrl = String(this.engine?.currentUrl ?? '');
-      if (!isAllowedVirtualResourceUrl(url, documentUrl)) return null;
+      if (!isAllowedVirtualResourceUrl(url, documentUrl)
+        || dataUrlExceedsByteLimit(url, MAX_STYLESHEET_RESOURCE_BYTES)) return null;
       const res = await fetch(url, {
         mode: 'cors',
         credentials: virtualResourceCredentials(url, documentUrl, hostPageOrigin()),
@@ -305,6 +366,10 @@ export class ResourceLoader {
     const pending = this.pendingSvgDocuments.get(url);
     if (pending) return pending;
     if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
+    if (dataUrlExceedsByteLimit(url, MAX_SVG_RESOURCE_BYTES)) {
+      this.failedSvgDocuments.add(url);
+      return Promise.resolve(null);
+    }
     const request = (async () => {
       try {
         const res = await fetch(url, {

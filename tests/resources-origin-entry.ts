@@ -200,6 +200,14 @@ try {
   streamingResourceBytes.delete(streamingCss);
   streamingResourceBytes.delete(streamingSvg);
 
+  const oversizedDataCss = `data:text/css,${'x'.repeat(resourceLimitBytes + 1)}`;
+  const oversizedDataSvg = `data:image/svg+xml;base64,${'AAAA'.repeat(Math.ceil((resourceLimitBytes + 1) / 3))}`;
+  const beforeOversizedData = fetchCalls.length;
+  assert.equal(await resources.loadStylesheetText(oversizedDataCss), null);
+  assert.equal(await resources.loadSvgDocument(oversizedDataSvg), null);
+  assert.equal(await resources.loadSvgDocument(oversizedDataSvg), null, 'rejected SVG data URLs are cached without rescanning');
+  assert.equal(fetchCalls.length, beforeOversizedData, 'oversized CSS/SVG data URLs are rejected before fetch decodes them');
+
   const cssRedirect = 'https://virtual.example/redirect.css';
   const svgRedirect = 'https://virtual.example/redirect.svg';
   responseUrls.set(cssRedirect, 'https://host.app/redirect.css');
