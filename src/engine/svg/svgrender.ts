@@ -4422,7 +4422,7 @@ function svgTextWidth(text: string, element: Element, context: CanvasRenderingCo
 /** Approximate the text ink box used by transform-box:fill-box/stroke-box. */
 function svgTextElementBounds(element: Element, backend?: TextBackend): { x: number; y: number; width: number; height: number } | null {
   const glyphs = svgTextGlyphs(element);
-  if (!glyphs.length || glyphs.some(glyph => glyph.textPath)) return null;
+  if (!glyphs.length) return null;
   if (!svgTextMeasureContext) svgTextMeasureContext = document.createElement('canvas').getContext('2d');
   const context = svgTextMeasureContext;
   if (!context) return null;
@@ -4488,7 +4488,77 @@ function svgTextElementBounds(element: Element, backend?: TextBackend): { x: num
   if (anchor === 'middle') cursorX -= totalWidth / 2;
   else if (anchor === 'end') cursorX -= totalWidth;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const pathStates = new Map<Element, {
+    metrics: SvgTextPathMetrics;
+    distance: number;
+    advances: Map<SvgTextGlyph, number>;
+  } | null>();
+  const pathTextState = (textPath: Element) => {
+    if (pathStates.has(textPath)) return pathStates.get(textPath) ?? null;
+    const metrics = svgTextPathMetrics(textPath, element);
+    if (!metrics) { pathStates.set(textPath, null); return null; }
+    const pathGlyphs = glyphs.filter(glyph => glyph.textPath === textPath);
+    const pathAdvances = new Map<SvgTextGlyph, number>();
+    let pathWidth = 0;
+    for (const glyph of pathGlyphs) {
+      const adjustment = adjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+      const advance = (advances.get(glyph) ?? 0) * adjustment.scale + adjustment.spacing;
+      pathAdvances.set(glyph, advance);
+      pathWidth += advance;
+    }
+    const rawOffset = (getOwnSvgProperty(textPath, 'startOffset') ?? '0').trim();
+    const offset = rawOffset.endsWith('%') ? Number.parseFloat(rawOffset) * metrics.length / 100
+      : (svgTextCoordinate(rawOffset, textPath, 'x') ?? 0) * metrics.distanceScale;
+    const anchor = (getInheritedAttr(textPath, 'text-anchor') ?? 'start').trim().toLowerCase();
+    const anchorShift = anchor === 'middle' ? pathWidth / 2 : anchor === 'end' ? pathWidth : 0;
+    const state = { metrics, distance: offset - anchorShift, advances: pathAdvances };
+    pathStates.set(textPath, state);
+    return state;
+  };
   for (const glyph of glyphs) {
+    if (glyph.textPath) {
+      const state = pathTextState(glyph.textPath);
+      if (!state) continue;
+      let dy = 0;
+      for (const scope of glyph.positions) {
+        for (const axis of ['dx', 'dy'] as const) {
+          const raw = svgTextCoordinateList(scope.element, axis)[scope.index];
+          if (raw === undefined) continue;
+          const offset = svgTextCoordinate(raw, scope.element, axis === 'dx' ? 'x' : 'y');
+          if (offset !== null) {
+            if (axis === 'dx') state.distance += offset;
+            else dy += offset;
+          }
+        }
+      }
+      const { metrics: pathMetrics } = state;
+      if (state.distance >= 0 && state.distance <= pathMetrics.length) {
+        const point = pathMetrics.pointAtLength(state.distance);
+        const before = pathMetrics.pointAtLength(Math.max(0, state.distance - 0.25));
+        const after = pathMetrics.pointAtLength(Math.min(pathMetrics.length, state.distance + 0.25));
+        const angle = Math.atan2(after.y - before.y, after.x - before.x) + svgTextGlyphRotation(glyph);
+        const adjustment = adjustments.get(glyph) ?? { scale: 1, spacing: 0 };
+        svgTextFont(glyph.owner, context);
+        const metrics = context.measureText(glyph.value);
+        const hasInkMetrics = !!(metrics.actualBoundingBoxAscent || metrics.actualBoundingBoxDescent ||
+          metrics.actualBoundingBoxLeft || metrics.actualBoundingBoxRight);
+        if (hasInkMetrics || glyph.value.trim()) {
+          const left = -(metrics.actualBoundingBoxLeft || 0) * adjustment.scale;
+          const right = Math.max(metrics.width, metrics.actualBoundingBoxRight || 0) * adjustment.scale;
+          const top = dy - (metrics.actualBoundingBoxAscent || 0);
+          const bottom = dy + (metrics.actualBoundingBoxDescent || 0);
+          const cosine = Math.cos(angle), sine = Math.sin(angle);
+          for (const [cornerX, cornerY] of [[left, top], [right, top], [right, bottom], [left, bottom]] as Array<[number, number]>) {
+            const x = point.x + cornerX * cosine - cornerY * sine;
+            const y = point.y + cornerX * sine + cornerY * cosine;
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+          }
+        }
+      }
+      state.distance += state.advances.get(glyph) ?? 0;
+      continue;
+    }
     for (const scope of glyph.positions) {
       for (const axis of ['x', 'y', 'dx', 'dy'] as const) {
         const values = svgTextCoordinateList(scope.element, axis);

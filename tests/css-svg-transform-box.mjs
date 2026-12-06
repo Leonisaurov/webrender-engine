@@ -6,8 +6,8 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 900, height: 2700 }, deviceScaleFactor });
-  await page.goto(`${base}/?vw=900&vh=2700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const page = await browser.newPage({ viewport: { width: 900, height: 3000 }, deviceScaleFactor });
+  await page.goto(`${base}/?vw=900&vh=3000`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
@@ -31,6 +31,7 @@ try {
       { id: 'stroke-box-miter-path', box: 'stroke-box', origin: '100% 0', transform: 'transform:rotate(-17deg)', path: 'M20 70 L50 20 L35 20 Z', stroke: true },
       { id: 'text-fill-box', box: 'fill-box', origin: '50% 50%', transform: 'transform:rotate(17deg)', text: 'Agyp' },
       { id: 'text-length-fill-box', box: 'fill-box', origin: '100% 0', transform: 'transform:rotate(-12deg)', text: 'AVATAR', textLength: '78', lengthAdjust: 'spacingAndGlyphs' },
+      { id: 'text-path-fill-box', box: 'fill-box', origin: '100% 0', transform: 'transform:rotate(14deg)', textPath: true },
       { id: 'content-box-alias', box: 'content-box', origin: '0 0', transform: 'transform:rotate(23deg)' },
       { id: 'border-box-alias', box: 'border-box', origin: '0 0', transform: 'transform:rotate(23deg)', stroke: true },
     ];
@@ -38,7 +39,8 @@ try {
       const inner = test.nested
         ? `<g transform="translate(8 4) rotate(10 40 40)"${test.childTransform ? ` style="transform:${test.childTransform}"` : ''}><rect x="20" y="20" width="40" height="30" fill="#345bdb"/></g>`
         : test.path ? `<path d="${test.path}"${test.pathTransform ? ` transform="${test.pathTransform}"` : ''} fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`
-          : test.text ? `<text x="50" y="60" font-size="26" text-anchor="middle"${test.textLength ? ` textLength="${test.textLength}" lengthAdjust="${test.lengthAdjust}"` : ''} fill="#345bdb">${test.text}</text>`
+          : test.textPath ? `<defs><path id="text-path-${index}" d="M10 70 C25 10 75 10 90 70"/></defs><text font-size="26" fill="#345bdb"><textPath href="#text-path-${index}" startOffset="5%">Agyp</textPath></text>`
+            : test.text ? `<text x="50" y="60" font-size="26" text-anchor="middle"${test.textLength ? ` textLength="${test.textLength}" lengthAdjust="${test.lengthAdjust}"` : ''} fill="#345bdb">${test.text}</text>`
           : `<rect x="20" y="20" width="40" height="30" fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`;
       return `<svg viewBox="0 0 100 100" width="160" height="100" style="position:fixed;left:40px;top:${40 + index * 150}px;width:160px;height:100px"><g${test.attributeTransform ? ` transform="${test.attributeTransform}"` : ''} style="transform-box:${test.box};transform-origin:${test.origin};${test.transform}">${inner}</g></svg>`;
     }).join('');
@@ -54,9 +56,20 @@ try {
         container.setAttribute('transform', 'translate(8 4) rotate(10 40 40)');
         if (test.childTransform) container.style.cssText = `transform:${test.childTransform}`;
       }
-      const rect = engine.document.createElementNS(svg.namespaceURI, test.text ? 'text' : test.path ? 'path' : 'rect');
+      if (test.textPath) {
+        const defs = engine.document.createElementNS(svg.namespaceURI, 'defs');
+        const path = engine.document.createElementNS(svg.namespaceURI, 'path');
+        path.setAttribute('id', `text-path-${index}`); path.setAttribute('d', 'M10 70 C25 10 75 10 90 70');
+        defs.appendChild(path); group.appendChild(defs);
+      }
+      const rect = engine.document.createElementNS(svg.namespaceURI, test.text || test.textPath ? 'text' : test.path ? 'path' : 'rect');
       if (test.path) { rect.setAttribute('d', test.path); if (test.pathTransform) rect.setAttribute('transform', test.pathTransform); }
-      else if (test.text) {
+      else if (test.textPath) {
+        rect.setAttribute('font-size', '26');
+        const textPath = engine.document.createElementNS(svg.namespaceURI, 'textPath');
+        textPath.setAttribute('href', `#text-path-${index}`); textPath.setAttribute('startOffset', '5%');
+        textPath.appendChild(engine.document.createTextNode('Agyp')); rect.appendChild(textPath);
+      } else if (test.text) {
         rect.setAttribute('x', '50'); rect.setAttribute('y', '60'); rect.setAttribute('font-size', '26');
         rect.setAttribute('text-anchor', 'middle');
         if (test.textLength) { rect.setAttribute('textLength', test.textLength); rect.setAttribute('lengthAdjust', test.lengthAdjust); }
@@ -72,9 +85,9 @@ try {
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return { image: engine.canvas.toDataURL('image/png'), markup, cases: cases.map(test => test.id) };
   });
-  const reference = await browser.newPage({ viewport: { width: 900, height: 2700 }, deviceScaleFactor });
+  const reference = await browser.newPage({ viewport: { width: 900, height: 3000 }, deviceScaleFactor });
   await reference.goto('about:blank');
-  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:2700px;overflow:hidden;font-family:Arial,sans-serif}</style>${markup}`); document.close(); }, result.markup);
+  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:3000px;overflow:hidden;font-family:Arial,sans-serif}</style>${markup}`); document.close(); }, result.markup);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pageDiffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });
