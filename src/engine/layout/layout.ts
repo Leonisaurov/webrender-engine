@@ -2153,7 +2153,8 @@ export class LayoutEngine {
 
     // -aurora-center (elemento <center>, Chrome: -webkit-center): centra texto
     // Y TAMBIÉN cajas bloque hijas (el bloque lo implementa layoutBlockChildrenFull)
-    const align = cs.textAlign === '-aurora-center' ? 'center' : cs.textAlign;
+    const align = cs.textAlign === '-aurora-center' ? 'center'
+      : cs.textAlign === 'justify-all' ? 'justify' : cs.textAlign;
     const textIndentTokens = splitWhitespaceTopLevel(cs.get('text-indent'));
     const textIndentLength = textIndentTokens.find(token => !/^(hanging|each-line)$/i.test(token)) ?? '0px';
     const indent = this.resolveLen(cs, textIndentLength, geom.width, undefined, 'x') ?? 0;

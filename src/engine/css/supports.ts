@@ -650,6 +650,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return value === 'none' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
+    case 'text-align': return /^(start|end|left|right|center|justify|match-parent|justify-all)$/.test(value);
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);
     case 'text-decoration-line': {
       const lines = splitWhitespaceTopLevel(value);
@@ -1063,6 +1064,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (!scrollSnapValue && name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
+      name !== 'text-align' && name !== 'text-justify' && name !== 'text-indent' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&

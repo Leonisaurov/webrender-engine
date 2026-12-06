@@ -45,6 +45,7 @@
     "test:css-text-transform": "node tests/css-text-transform.mjs",
     "test:css-text-justify": "node tests/css-text-justify.mjs",
     "test:css-text-indent": "node tests/css-text-indent.mjs",
+    "test:css-text-align-values": "node tests/css-text-align-values.mjs",
     "test:css-shape-outside": "node tests/css-shape-outside.mjs",
     "test:container-logical-axes": "node tests/container-logical-axes.mjs",
     "test:table-layout-fixed": "node tests/table-layout-fixed.mjs",

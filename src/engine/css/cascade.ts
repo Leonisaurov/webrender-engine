@@ -219,6 +219,13 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     return out;
   }
   switch (prop) {
+    case 'text-align': {
+      const normalized = s.toLowerCase();
+      if (normalized === 'justify-all') out.push(['text-align', 'justify-all'], ['text-align-last', 'justify']);
+      else if (normalized === 'match-parent') out.push(['text-align', 'match-parent']);
+      else out.push(['text-align', value], ['text-align-last', 'auto']);
+      break;
+    }
     case 'white-space': {
       const normalized = s.toLowerCase();
       const legacy: Record<string, [string, string]> = {
@@ -878,6 +885,7 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
   const longhands: Record<string, string[]> = {
     'white-space': ['white-space', 'white-space-collapse', 'text-wrap-mode', 'white-space-trim'],
     'text-wrap': ['text-wrap-mode', 'text-wrap-style'],
+    'text-align': ['text-align', 'text-align-last'],
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
     inset: ['top', 'right', 'bottom', 'left'],
@@ -1773,6 +1781,9 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
+    if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
+      return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
+    }
     // A length-valued line-height inherits its computed length. Leaving `em`
     // (or %) unevaluated here makes a larger-font descendant resolve it again
     // against its own font size, even though CSS inherits the parent's used
@@ -2636,7 +2647,7 @@ export const SHORTHANDS = new Set([
   'scroll-padding', 'scroll-margin', 'scroll-padding-block', 'scroll-padding-inline',
   'scroll-margin-block', 'scroll-margin-inline',
   'inset-block', 'inset-inline', 'container',
-  'contain-intrinsic-size', 'text-wrap', 'white-space',
+  'contain-intrinsic-size', 'text-align', 'text-wrap', 'white-space',
 ]);
 
 function findTopLevelComma(s: string): number {
