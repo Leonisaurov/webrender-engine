@@ -404,6 +404,7 @@ export class Element extends DomNode {
   tagName: string;
   _attrs: Map<string, string>;
   _settingStyleAttribute = false;
+  _scriptAsync = false;
   classList: ClassList;
   style: any; // InlineStyleDeclaration (css/styledecl.ts) — evita import circular
   // Estado del motor
@@ -431,6 +432,17 @@ export class Element extends DomNode {
   }
 
   get localName(): string { return this.tagName; }
+  /** Dynamic classic scripts default to async; false opts into insertion order. */
+  get async(): boolean { return this.tagName === 'script' && (this._scriptAsync || this.hasAttribute('async')); }
+  set async(value: boolean) {
+    this._scriptAsync = !!value;
+    if (this.tagName !== 'script') return;
+    if (this._scriptAsync) {
+      if (!this.hasAttribute('async')) this.setAttribute('async', '');
+    } else if (this.hasAttribute('async')) {
+      this.removeAttribute('async');
+    }
+  }
   get nodeName(): string { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.tagName.toUpperCase() : this.tagName; }
   get namespaceURI(): string | null {
     if (this._namespaceURIOverride !== undefined) return this._namespaceURIOverride;
@@ -922,6 +934,9 @@ export class Document extends DomNode {
     const ns = namespace ?? (lower === 'svg' || lower.startsWith('svg:') ? 'svg' : 'html');
     const el = elementWithStyle(ns === 'svg' ? tag : lower, ns);
     if (ns === 'svg' && tag.includes(':')) el.tagName = tag.split(':')[1];
+    // DOM-created classic scripts start with the async force flag set. The
+    // HTML parser constructs its elements directly and keeps parser semantics.
+    if (ns === 'html' && lower === 'script') el._scriptAsync = true;
     el.ownerDocument = this;
     return el;
   }

@@ -16,10 +16,12 @@ const additionalProperties = new Set([
   'backdrop-filter', '-webkit-backdrop-filter', 'clip-path',
 ]);
 
-const supportedProperties = new Set([
-  ...Object.keys(INITIAL_VALUES),
-  ...additionalProperties,
-]);
+function isSupportedProperty(name: string): boolean {
+  // Resolve INITIAL_VALUES on demand. The CSS parser imports supportsCondition,
+  // while this module imports the cascade, so eager enumeration creates a
+  // module-initialization cycle in non-browser bundles.
+  return additionalProperties.has(name) || Object.prototype.hasOwnProperty.call(INITIAL_VALUES, name);
+}
 
 const displayValues = new Set([
   'none', 'contents', 'block', 'inline', 'inline-block', 'flow-root',
@@ -929,8 +931,10 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       const layers = splitNonEmptyCommaList(value);
       return !!layers && layers.every(layer => {
         const image = layer.trim();
-        return image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
-          parseImageSet(image) !== null || parseBorderImageCrossFade(image) !== null;
+        return image.length > 0 && (
+          image === 'none' || acceptsUrlImage(image) || parseGradient(image) !== null ||
+          parseImageSet(image) !== null || parseBorderImageCrossFade(image) !== null
+        );
       });
     }
     case 'clip-path': {
@@ -1023,7 +1027,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   const value = rawValue.trim();
   if (!name || !value) return false;
   if (name.startsWith('--')) return balancedValue(value);
-  if (!supportedProperties.has(name) && !isShorthand(name)) return false;
+  if (!isSupportedProperty(name) && !isShorthand(name)) return false;
   if (validEnvironmentFunction(value)) return balancedValue(value);
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.

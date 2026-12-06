@@ -1,0 +1,64 @@
+name: Aurora Polyglot
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/lua-runtime]
+
+jobs:
+  lua-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install existing project dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify generated Lua Language Server stubs
+        run: node scripts/generate-lua-ls.mjs --check
+      - name: Build official Lua 5.4.9 reference CLI
+        shell: bash
+        run: |
+          curl -fsSL https://www.lua.org/ftp/lua-5.4.9.tar.gz -o "$RUNNER_TEMP/lua-5.4.9.tar.gz"
+          echo "2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  $RUNNER_TEMP/lua-5.4.9.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/lua-5.4.9.tar.gz" -C "$RUNNER_TEMP"
+          make -C "$RUNNER_TEMP/lua-5.4.9" linux
+          echo "LUA_BIN=$RUNNER_TEMP/lua-5.4.9/src/lua" >> "$GITHUB_ENV"
+          echo "LUA_SRC=$RUNNER_TEMP/lua-5.4.9/src" >> "$GITHUB_ENV"
+      - name: Build official Lua 5.4.9 WebAssembly runtime
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 7.0.3 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.3
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.3
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          OUT_DIR="$RUNNER_TEMP/lua-5.4.9-wasm-smoke" RUNTIME_OUT_DIR=public/lua-wasm scripts/build-lua-wasm.sh
+      - name: Run portable native Lua host harness
+        run: bun run test:lua-native
+      - name: Typecheck and build
+        run: |
+          bun run typecheck
+          bun run build
+      - name: Lua runtime and official differential corpus
+        run: |
+          bun run test:lua-runtime
+          bun run test:lua-security-stress
+          bun run test:lua-wasm-differential
+          bun run test:lua-differential
+          bun run benchmark:lua
+      - name: Run Aurora browser suites
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)"
+          test -n "$CHROMIUM_PATH"
+          echo "Using Chromium: $CHROMIUM_PATH"
+          bun run serve > "$RUNNER_TEMP/aurora-server.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3000/ >/dev/null && break
+            sleep 1
+          done
+          export BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH
+          bun run test
+          bun run test:html-script-scheduling
+          bun run test:features
+          bun run test:interactions

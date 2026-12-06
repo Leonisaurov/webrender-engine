@@ -6,6 +6,10 @@ import { writeFileSync } from 'fs';
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const quickJsTeardownErrors = [];
+page.on('console', (event) => {
+  if (/JS_FreeRuntime|gc_obj_list/.test(event.text)) quickJsTeardownErrors.push(event.text);
+});
 await page.goto(`${BASE}/?vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 await page.waitForTimeout(600);
@@ -13,13 +17,18 @@ await page.waitForTimeout(600);
 const results = await page.evaluate(async () => {
   const E = window.__ENGINE__;
   const cases = [];
-  const test = async (name, fn) => {
+  const pending = [];
+  const test = (name, fn) => {
+    const run = (async () => {
     try {
       const r = await fn();
       cases.push({ name, ok: r === true || (r && r.ok === true), info: r && r.ok === false ? r.info : (typeof r === 'string' ? r : '') });
     } catch (err) {
       cases.push({ name, ok: false, info: String(err?.message ?? err).slice(0, 120) });
     }
+    })();
+    pending.push(run);
+    return run;
   };
   const approx = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 
@@ -1928,16 +1937,18 @@ const results = await page.evaluate(async () => {
     const clock = E.document.getElementById('serverClock');
     return clock && /\d{2}:\d{2}:\d{2}/.test(clock.textContent);
   });
-  test('js: manipulación DOM desde JS (timer + textContent + rAF)', async () => {
+  await test('js: manipulación DOM desde JS (timer + textContent + rAF)', async () => {
     // prueba determinista del mecanismo que usa la página: setTimeout →
     // textContent y requestAnimationFrame ejecutados por el motor
     E.scriptRuntime.evalScript(`
       window.__m1 = 'pending';
       setTimeout(function () {
         document.getElementById('serverClock').textContent = 'TIMER_OK';
+        window.__timerDomOK = document.getElementById('serverClock').textContent === 'TIMER_OK';
         window.__m1 = 'timer';
         requestAnimationFrame(function (ts) {
           document.querySelector('[data-count]').textContent = 'RAF_' + Math.round(ts);
+          window.__rafDomOK = /^RAF_/.test(document.querySelector('[data-count]').textContent);
           window.__m1 = 'done';
         });
       }, 80);
@@ -1947,13 +1958,15 @@ const results = await page.evaluate(async () => {
       const state = E.scriptRuntime.evalScript('window.__m1');
       if (state === 'done') break;
     }
-    // verificación no acumulativa: el reloj (setInterval) y los contadores
-    // (rAF encadenado) sobrescriben los valores — lo determinista es que
-    // ambas callbacks ejecutaron y el reloj sigue avanzando
+    // El callback de setTimeout escribe un marcador en el mismo nodo del reloj;
+    // el callback de rAF escribe un marcador independiente en el contador.
     const state = E.scriptRuntime.evalScript('window.__m1');
+    const timerDomOK = E.scriptRuntime.evalScript('window.__timerDomOK');
+    const rafDomOK = E.scriptRuntime.evalScript('window.__rafDomOK');
     const clock = E.document.getElementById('serverClock').textContent;
-    const ticked = /\d{2}:\d{2}:\d{2}/.test(clock);
-    return state === 'done' && ticked;
+    const raf = E.document.querySelector('[data-count]')?.textContent;
+    return state === 'done' && timerDomOK === true && rafDomOK === true ? true
+      : { ok: false, info: `estado=${String(state)} timer=${timerDomOK} raf=${rafDomOK} timeout=${clock} texto=${raf}` };
   });
 
   // ------------------------------------------------------------------
@@ -1978,8 +1991,160 @@ const results = await page.evaluate(async () => {
     return E.styleSheets.length >= 1 && E.styleSheets[0].rules.length > 100;
   });
 
+  // Esperar los casos asíncronos de la página original antes de reemplazar su
+  // documento y comprobar el camino HTML real de scripts Lua.
+  await Promise.all(pending);
+  await test('lua: scripts HTML comparten DOM y no inicializan QuickJS', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    await E.loadDocument(`<!doctype html>
+      <html><head>
+        <script type="text/lua">
+          local out = document:getElementById("out")
+          out.textContent = "lua ready"
+          document:getElementById("go"):addEventListener("click", function(event)
+            out.textContent = "lua click"
+            event:preventDefault()
+          end, { once = true })
+          window:addEventListener("DOMContentLoaded", function()
+            out:setAttribute("data-dcl", "yes")
+          end)
+        </script>
+        <script type="application/lua">
+          document:getElementById("out").classList:add("loaded")
+        </script>
+        <script>document.getElementById("out").textContent = "javascript ran"</script>
+      </head><body><p id="out">initial</p><button id="go">Run</button></body></html>`,
+      'https://aurora.test/lua-page');
+    const out = E.document.getElementById('out');
+    const button = E.document.getElementById('go');
+    const isolated = E.scriptRuntime === null && E.luaRuntime !== null;
+    const loaded = out?.textContent === 'lua ready'
+      && out.classList.contains('loaded')
+      && out.getAttribute('data-dcl') === 'yes';
+    E.events.synthesizeClick(button);
+    return isolated && loaded && out.textContent === 'lua click';
+  });
+  await test('lua: carga externa y corrutina esperada', async () => {
+    const url = new URL('/target/lua-polyglot.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    await E.loadDocument(await response.text(), url);
+    const status = E.document.getElementById('status');
+    const button = E.document.getElementById('action');
+    const inlineAndExternal = status?.getAttribute('data-ready') === 'yes'
+      && status?.textContent === 'Script Lua externo ejecutado';
+    E.events.synthesizeClick(button);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const passed = E.scriptRuntime === null
+      && E.luaRuntime !== null
+      && inlineAndExternal
+      && status.textContent === 'Clicks Lua: 1'
+      && status.classList.contains('active')
+      && status.getAttribute('data-task') === 'resumed';
+    return passed ? true : { ok: false, info: `js=${!!E.scriptRuntime} text=${status?.textContent} task=${status?.getAttribute('data-task')}` };
+  });
+  await test('seis tonos: partitura visual de Guqin se ejecuta con Lua oficial', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    const url = new URL('/target/seis-tonos-lua/index.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    await E.loadDocument(await response.text(), url);
+    const status = E.document.getElementById('status');
+    const firstString = E.document.getElementById('string-4');
+    const piece = E.document.getElementById('piece-niebla');
+    const play = E.document.getElementById('play');
+    const isolated = E.scriptRuntime === null && E.luaRuntime !== null;
+    E.events.synthesizeClick(firstString);
+    const stringBinding = firstString.classList.contains('selected')
+      && status.textContent.includes('cuerda 4');
+    E.events.synthesizeClick(piece);
+    const scoreBinding = E.document.querySelectorAll('.score-note').length === 8
+      && status.textContent === 'Pieza seleccionada: Niebla en el río';
+    E.events.synthesizeClick(play);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const coroutineBinding = /Niebla en el río · nota [1-2]\/8/.test(status.textContent);
+    return isolated && stringBinding && scoreBinding && coroutineBinding
+      ? true
+      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} score=${scoreBinding} task=${status?.textContent}` };
+  });
+  await test('Nebula: variante de producto se ejecuta con Lua sin JavaScript de página', async () => {
+    E.pageScripting = { javascript: false, lua: true };
+    const url = new URL('/target/nebula-lua.html', location.href).href;
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
+    await E.loadDocument(await response.text(), url);
+    const noPageJs = E.scriptRuntime === null && E.luaRuntime !== null;
+    const theme = E.document.getElementById('themeToggle');
+    const annual = E.document.querySelector('.billing-btn[data-cycle="yearly"]');
+    const tab = E.document.querySelector('.tab-btn[data-tab="tab-tools"]');
+    const faq = E.document.querySelector('.faq-question');
+    const recalc = E.document.getElementById('recalcStat');
+    E.events.synthesizeClick(theme);
+    E.events.synthesizeClick(annual);
+    E.events.synthesizeClick(tab);
+    E.events.synthesizeClick(faq);
+    E.events.synthesizeClick(recalc);
+    const interactive = E.document.documentElement.classList.contains('theme-dark')
+      && E.document.getElementById('themeLabel').textContent === 'Oscuro'
+      && E.document.querySelector('.price-amount[data-monthly="49"]').textContent === '39'
+      && E.document.getElementById('tab-tools').classList.contains('is-active')
+      && E.document.querySelector('.faq-item').classList.contains('open')
+      && /^([3-6]\d|70) h$/.test(E.document.getElementById('miniStat').textContent);
+    return noPageJs && interactive
+      ? true
+      : { ok: false, info: `lua=${!!E.luaRuntime} js=${!!E.scriptRuntime} theme=${E.document.documentElement.classList.contains('theme-dark')} price=${E.document.querySelector('.price-amount[data-monthly="49"]').textContent} tab=${E.document.getElementById('tab-tools').classList.contains('is-active')} faq=${E.document.querySelector('.faq-item').classList.contains('open')}` };
+  });
+  await test('polyglot: JavaScript y Lua comparten DOM con runtimes separados', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><html><head>
+      <script>document.getElementById('out').textContent = 'JS';</script>
+      <script type="text/lua">
+        local out = document:getElementById("out")
+        out.textContent = out.textContent .. "+Lua"
+        out:addEventListener("click", function() out.textContent = "Lua event" end)
+      </script>
+      <script>document.getElementById('out').setAttribute('data-js-sees', document.getElementById('out').textContent);</script>
+    </head><body><button id="out">initial</button></body></html>`, 'https://aurora.test/polyglot-page');
+    const out = E.document.getElementById('out');
+    const bothRuntimes = E.scriptRuntime !== null && E.luaRuntime !== null;
+    const sameDom = out?.textContent === 'JS+Lua' && out.getAttribute('data-js-sees') === 'JS+Lua';
+    E.events.synthesizeClick(out);
+    return bothRuntimes && sameDom && out.textContent === 'Lua event';
+  });
+  await test('polyglot: JavaScript y Lua comparten Storage durante el documento', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><p id="storage-result">waiting</p>
+      <script>
+        localStorage.setItem('created-in-js', 'visible-to-lua');
+        window.sessionStorage.setItem('same-area', 7);
+      </script>
+      <script type="text/lua">
+        assert(localStorage:getItem('created-in-js') == 'visible-to-lua')
+        assert(sessionStorage:getItem('same-area') == '7')
+        localStorage:setItem('created-in-lua', 'visible-to-js')
+      </script>
+      <script>
+        document.getElementById('storage-result').textContent =
+          localStorage.getItem('created-in-lua') + ':' + localStorage.length;
+      </script>`, 'https://aurora.test/polyglot-storage');
+    const result = E.document.getElementById('storage-result')?.textContent;
+    const passed = result === 'visible-to-js:3' && E.scriptRuntime !== null && E.luaRuntime !== null;
+    return passed ? true : {
+      ok: false,
+      info: `result=${result} js=${!!E.scriptRuntime} lua=${!!E.luaRuntime} logs=${JSON.stringify(E.consoleEntries.slice(-6).map(entry => entry.parts))}`,
+    };
+  });
+
   return cases;
 });
+
+if (quickJsTeardownErrors.length) {
+  results.push({
+    name: 'js: libera el runtime al navegar',
+    ok: false,
+    info: quickJsTeardownErrors[0].slice(0, 160),
+  });
+}
 
 const passed = results.filter(r => r.ok).length;
 const report = { total: results.length, passed, failed: results.length - passed, cases: results, fecha: new Date().toISOString() };
@@ -1989,3 +2154,4 @@ for (const r of results) {
   if (!r.ok) console.log('  FALLO:', r.name, '—', r.info);
 }
 await browser.close();
+if (passed !== results.length) process.exitCode = 1;

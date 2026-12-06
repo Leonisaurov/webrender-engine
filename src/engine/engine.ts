@@ -21,8 +21,15 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime } from './lua/runtime';
+import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
+import { StorageArea } from './scripting/storage';
+import {
+  createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
+  observeMutations,
+} from './dom/mutation';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -387,6 +394,8 @@ export interface EngineOptions {
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+  /** Per-document script policy. Omitted languages remain enabled for compatibility. */
+  pageScripting?: { javascript?: boolean; lua?: boolean };
 }
 
 export interface MediaFeatures {
@@ -448,6 +457,7 @@ export class RenderEngine {
   showScrollbars: boolean;
   viewport: { width: number; height: number };
   mediaFeatures: MediaFeatures;
+  pageScripting: { javascript: boolean; lua: boolean };
   private environmentVariables = new Map<string, string>();
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
@@ -465,7 +475,11 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
+  readonly storageArea = new StorageArea();
   scriptRuntime: ScriptRuntime | null = null;
+  luaRuntime: LuaScriptRuntime | null = null;
+  private documentLoadGeneration = 0;
+  private dynamicScriptObserverId: number | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -532,6 +546,13 @@ export class RenderEngine {
     }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
+    this.pageScripting = {
+      javascript: opts.pageScripting?.javascript ?? true,
+      lua: opts.pageScripting?.lua ?? true,
+    };
+    if (opts.mediaFeatures?.scripting === undefined) {
+      this.mediaFeatures.scripting = this.pageScripting.javascript || this.pageScripting.lua ? 'enabled' : 'none';
+    }
     for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
@@ -637,12 +658,15 @@ export class RenderEngine {
   // Carga de documentos
   // -----------------------------------------------------------------------
   async loadUrl(url: string): Promise<void> {
+    const loadGeneration = ++this.documentLoadGeneration;
     try {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = await res.text();
-      await this.loadDocument(text, url);
+      if (this.documentLoadGeneration !== loadGeneration) return;
+      await this.loadDocumentForGeneration(text, url, loadGeneration);
     } catch (err: any) {
+      if (this.documentLoadGeneration !== loadGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
@@ -712,6 +736,9 @@ export class RenderEngine {
   }
 
   private async loadApplicableFontFaces(): Promise<void> {
+    const loadGeneration = this.documentLoadGeneration;
+    const loadedDocument = this.document;
+    const isCurrentDocument = () => this.documentLoadGeneration === loadGeneration && this.document === loadedDocument;
     const fontRules: FontFaceRule[] = [];
     for (const sheet of this.styleSheets) {
       for (const rule of sheet.rules) {
@@ -725,16 +752,32 @@ export class RenderEngine {
       rule.stretch, rule.unicodeRange, rule.variant, rule.featureSettings, rule.variationSettings,
       rule.ascentOverride, rule.descentOverride, rule.lineGapOverride, rule.sizeAdjust,
     ]));
-    if (this.activeFontFaceSignature === signature) return;
+    if (!isCurrentDocument() || this.activeFontFaceSignature === signature) return;
     this.activeFontFaceSignature = signature;
-    const load = this.fontFaceLoad.then(() => this.resources.loadFontFaces(
-      fontRules, this.currentUrl, (msg) => this.log(msg, 'warn', 'engine'),
-    ));
+    const load = this.fontFaceLoad.then(async () => {
+      if (!isCurrentDocument()) return;
+      await this.resources.loadFontFaces(
+        fontRules, this.currentUrl, (msg) => this.log(msg, 'warn', 'engine'),
+      );
+    });
     this.fontFaceLoad = load.catch(() => undefined);
     await load;
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    return this.loadDocumentForGeneration(html, url, ++this.documentLoadGeneration);
+  }
+
+  private async loadDocumentForGeneration(html: string, url: string, loadGeneration: number): Promise<void> {
+    if (this.documentLoadGeneration !== loadGeneration) return;
+    this.storageArea.clear();
+    this.clearDynamicScriptObserver();
+    // A new document gets fresh page-language contexts and cannot retain old
+    // globals, DOM handles, event closures, or scheduled callbacks.
+    this.scriptRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime?.dispose();
+    this.luaRuntime = null;
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -754,6 +797,8 @@ export class RenderEngine {
     console.log('[aurora] fase: parse');
     const parser = HTMLParser.parseDocument(html);
     this.document = parser.getDocument();
+    const loadedDocument = this.document;
+    const isCurrentDocument = () => this.documentLoadGeneration === loadGeneration && this.document === loadedDocument;
     console.log('[aurora] parse ok, scripts:', parser.scripts.length);
     this.document._engine = this;
     for (const e of parser.errors.slice(0, 10)) {
@@ -799,6 +844,7 @@ export class RenderEngine {
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
+    if (!isCurrentDocument()) return;
     // La cascada sigue el orden del árbol: links y bloques inline se
     // intercalan según su posición y los imports se expanden en su sitio.
     for (const source of styleSources) {
@@ -814,6 +860,7 @@ export class RenderEngine {
     // 3. Fuentes @font-face
     this.status = 'cargando fuentes';
     await this.loadApplicableFontFaces();
+    if (!isCurrentDocument()) return;
 
     // 4. Estilos + layout + primer paint
     console.log('[aurora] fuentes ok');
@@ -829,44 +876,262 @@ export class RenderEngine {
 
     // 5. Scripts
     console.log('[aurora] fase: scripts');
-    const scripts = this.document.getElementsByTagName('script');
+    const scripts = loadedDocument.getElementsByTagName('script');
     this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
-    }
-    for (const script of scripts) {
-      const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+    const asyncScriptJobs: Promise<void>[] = [];
+    const dynamicScriptJobs: Promise<void>[] = [];
+    let orderedDynamicScriptJobs: Promise<void> = Promise.resolve();
+    const seenDynamicScripts = new Set<Element>(scripts);
+    const deferredExternalScripts: Array<{
+      source: Promise<{ code: string; filename: string } | null>;
+      language: 'javascript' | 'lua';
+      isModule: boolean;
+    }> = [];
+    let javascriptRuntimePromise: Promise<ScriptRuntime> | null = null;
+    let luaRuntimePromise: Promise<LuaScriptRuntime> | null = null;
+    const ensureJavascriptRuntime = async (): Promise<ScriptRuntime | null> => {
+      if (!isCurrentDocument()) return null;
+      if (this.scriptRuntime) return this.scriptRuntime;
+      if (!javascriptRuntimePromise) {
+        const creating = ScriptRuntime.create(this).then(runtime => {
+          if (!isCurrentDocument()) {
+            runtime.dispose();
+            return runtime;
+          }
+          this.scriptRuntime = runtime;
+          runtime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+          runtime.onError = (err, source) => this.reportError(err, source);
+          return runtime;
+        });
+        javascriptRuntimePromise = creating;
+        void creating.catch(() => {
+          if (javascriptRuntimePromise === creating) javascriptRuntimePromise = null;
+        });
+      }
+      const runtime = await javascriptRuntimePromise;
+      return isCurrentDocument() && this.scriptRuntime === runtime ? runtime : null;
+    };
+    const ensureLuaRuntime = async (): Promise<LuaScriptRuntime | null> => {
+      if (!isCurrentDocument()) return null;
+      if (this.luaRuntime) return this.luaRuntime;
+      if (!luaRuntimePromise) {
+        const creating = LuaScriptRuntime.create(this).then(runtime => {
+          if (!isCurrentDocument()) {
+            runtime.dispose();
+            return runtime;
+          }
+          this.luaRuntime = runtime;
+          return runtime;
+        });
+        luaRuntimePromise = creating;
+        void creating.catch(() => {
+          if (luaRuntimePromise === creating) luaRuntimePromise = null;
+        });
+      }
+      const runtime = await luaRuntimePromise;
+      return isCurrentDocument() && this.luaRuntime === runtime ? runtime : null;
+    };
+    type DynamicScriptSource = {
+      script: Element;
+      language: 'javascript' | 'lua';
+      filename: string;
+      code: string;
+    };
+    const loadDynamicScript = async (script: Element): Promise<DynamicScriptSource | null> => {
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      const language = classifyScriptType(type);
+      if (!language || language === 'javascript' && !this.pageScripting.javascript ||
+          language === 'lua' && !this.pageScripting.lua) return null;
+      // Dynamic ES modules need the module loader and are not treated as classic scripts.
+      if (language === 'javascript' && type === 'module') return null;
+
+      let code = script.textContent ?? '';
+      let filename = url;
       const src = script.getAttribute('src');
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
+        filename = resolved;
         try {
-          const res = await fetch(resolved);
-          const code = await res.text();
-          this.runScript(code, resolved, type === 'module');
-        } catch (err: any) {
-          this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+          const response = await fetch(resolved);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          code = await response.text();
+        } catch (error: any) {
+          if (isCurrentDocument()) this.log(`[${language}] fallo al cargar script dinámico ${src}: ${error?.message ?? error}`, 'error', 'engine');
+          return null;
+        }
+      }
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      return { script, language, filename, code };
+    };
+    const executeDynamicScript = async (source: DynamicScriptSource | null): Promise<void> => {
+      if (!source) return;
+      const { script, language, filename, code } = source;
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return;
+      try {
+        if (language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument() && loadedDocument.contains(script)) runtime.execute(code, filename);
+        } else {
+          const runtime = await ensureJavascriptRuntime();
+          if (runtime && isCurrentDocument() && loadedDocument.contains(script)) runtime.evalScript(code, filename);
+        }
+      } catch (error: any) {
+        if (isCurrentDocument()) this.log(`[${language}] fallo al ejecutar script dinámico ${filename}: ${error?.message ?? error}`, 'error', 'engine');
+      }
+    };
+    const collectScripts = (node: DomNode, output: Element[]) => {
+      if (node.nodeType === 1) {
+        const element = node as Element;
+        if (element.tagName === 'script') output.push(element);
+      }
+      for (const child of node.childNodes) collectScripts(child, output);
+    };
+    const observerId = createMutationObserver(records => {
+      if (!isCurrentDocument()) return;
+      const addedScripts: Element[] = [];
+      for (const record of records) {
+        for (const node of record.addedNodes) collectScripts(node, addedScripts);
+      }
+      for (const script of addedScripts) {
+        if (seenDynamicScripts.has(script)) continue;
+        seenDynamicScripts.add(script);
+        // Start all downloads immediately. Scripts with async=false share an
+        // insertion-order execution chain; the default async scripts race.
+        const source = loadDynamicScript(script);
+        let job: Promise<void>;
+        if (script.async === false) {
+          job = orderedDynamicScriptJobs.then(() => source).then(executeDynamicScript);
+          orderedDynamicScriptJobs = job.catch(() => {});
+        } else {
+          job = source.then(executeDynamicScript);
+        }
+        dynamicScriptJobs.push(job);
+      }
+    }, { internal: true });
+    this.dynamicScriptObserverId = observerId;
+    observeMutations(observerId, loadedDocument, { childList: true, subtree: true });
+    for (const script of scripts) {
+      if (!isCurrentDocument()) return;
+      const type = (script.getAttribute('type') ?? '').toLowerCase();
+      const language = classifyScriptType(type);
+      if (!language) continue;
+      if (language === 'javascript' && !this.pageScripting.javascript) continue;
+      if (language === 'lua' && !this.pageScripting.lua) continue;
+      const src = script.getAttribute('src');
+      const run = async (code: string, filename: string) => {
+        if (!isCurrentDocument()) return;
+        if (language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument()) runtime.execute(code, filename);
+          return;
+        }
+        const runtime = await ensureJavascriptRuntime();
+        if (!runtime || !isCurrentDocument()) return;
+        if (isModule) runtime.evalModule(code, filename);
+        else runtime.evalScript(code, filename);
+      };
+      const isModule = language === 'javascript' && type === 'module';
+      if (src) {
+        const resolved = this.resources.resolveUrl(src, url);
+        const loadSource = async (): Promise<{ code: string; filename: string } | null> => {
+          try {
+            const res = await fetch(resolved);
+            const code = await res.text();
+            return { code, filename: resolved };
+          } catch (err: any) {
+            this.log(`[${language}] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+            return null;
+          }
+        };
+        // HTML's async/defer flags affect classic external scripts. Modules
+        // are not implemented as modules yet, so preserve their existing path.
+        const isClassicExternal = !isModule;
+        if (isClassicExternal && script.hasAttribute('async')) {
+          const job = (async () => {
+            const source = await loadSource();
+            if (source && isCurrentDocument()) await run(source.code, source.filename);
+          })();
+          asyncScriptJobs.push(job.catch((err: any) => {
+            this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
+          }));
+        } else if (isClassicExternal && script.hasAttribute('defer')) {
+          deferredExternalScripts.push({ source: loadSource(), language, isModule });
+        } else {
+          const source = await loadSource();
+          if (source && isCurrentDocument()) {
+            try { await run(source.code, source.filename); }
+            catch (err: any) {
+              this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
+            }
+          }
         }
       } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
+        await run(script.textContent ?? '', url);
       }
     }
 
+    // Deferred classic external scripts run after parsing in document order,
+    // regardless of the order their network requests finished.
+    for (const deferred of deferredExternalScripts) {
+      if (!isCurrentDocument()) return;
+      const source = await deferred.source;
+      if (!source || !isCurrentDocument()) continue;
+      try {
+        if (deferred.language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument()) runtime.execute(source.code, source.filename);
+        } else {
+          const runtime = await ensureJavascriptRuntime();
+          if (runtime && isCurrentDocument()) {
+            if (deferred.isModule) runtime.evalModule(source.code, source.filename);
+            else runtime.evalScript(source.code, source.filename);
+          }
+        }
+      } catch (err: any) {
+        this.log(`[${deferred.language}] fallo al ejecutar script ${source.filename}: ${err?.message ?? err}`, 'error', 'engine');
+      }
+    }
+    if (!isCurrentDocument()) return;
+
+    // Preserve the existing JS-enabled document runtime contract for host
+    // diagnostics and APIs even when the document has no JS script element.
+    // Lua-only documents can disable this context through pageScripting.
+    if (this.pageScripting.javascript && !this.scriptRuntime) {
+      await ensureJavascriptRuntime();
+    }
+    if (!isCurrentDocument()) return;
+
     // 6. DOMContentLoaded
-    this.document.readyState = 'interactive';
+    loadedDocument.readyState = 'interactive';
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
-    dispatchEvent(this.document, dclEvent);
-    this.scriptRuntime?.fireWindowEvent(dclEvent);
+    dispatchEvent(loadedDocument, dclEvent);
+    const jsRuntimeAtDOMContentLoaded = this.scriptRuntime as ScriptRuntime | null;
+    const luaRuntimeAtDOMContentLoaded = this.luaRuntime as LuaScriptRuntime | null;
+    jsRuntimeAtDOMContentLoaded?.fireWindowEvent(dclEvent);
+    luaRuntimeAtDOMContentLoaded?.dispatchWindowEvent(dclEvent);
 
     // 7. Imágenes (async; cada carga invalida el layout)
-    this.resources.loadDocumentImages(this.document, url).then(() => {
+    const waitForDynamicScripts = async () => {
+      let processed = 0;
+      while (isCurrentDocument() && processed < dynamicScriptJobs.length) {
+        const batch = dynamicScriptJobs.slice(processed);
+        processed = dynamicScriptJobs.length;
+        await Promise.all(batch);
+      }
+    };
+    void Promise.all([
+      this.resources.loadDocumentImages(loadedDocument, url),
+      Promise.all(asyncScriptJobs),
+    ]).then(async () => {
+      await waitForDynamicScripts();
+      if (!isCurrentDocument()) return;
       this.invalidate('layout');
-      this.document!.readyState = 'complete';
+      loadedDocument.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
-      dispatchEvent(this.document!, loadEvent);
+      dispatchEvent(loadedDocument, loadEvent);
       this.scriptRuntime?.fireWindowEvent(loadEvent);
+      this.luaRuntime?.dispatchWindowEvent(loadEvent);
       this.emit('resources-loaded', null);
     });
 
@@ -883,6 +1148,13 @@ export class RenderEngine {
     this.events = this.input;
   }
 
+  private clearDynamicScriptObserver(): void {
+    if (this.dynamicScriptObserverId === null) return;
+    disconnectMutationObserver(this.dynamicScriptObserverId);
+    destroyMutationObserver(this.dynamicScriptObserverId);
+    this.dynamicScriptObserverId = null;
+  }
+
   runScript(code: string, filename: string, isModule: boolean) {
     if (!this.scriptRuntime) return;
     if (isModule) {
@@ -890,6 +1162,13 @@ export class RenderEngine {
     } else {
       this.scriptRuntime.evalScript(code, filename);
     }
+  }
+
+  async runLuaScript(code: string, filename: string): Promise<boolean> {
+    if (!this.pageScripting.lua) return false;
+    const runtime = this.luaRuntime ?? await LuaScriptRuntime.create(this);
+    this.luaRuntime = runtime;
+    return runtime.execute(code, filename);
   }
 
   navigate(url: string) {
@@ -2520,6 +2799,7 @@ export class RenderEngine {
     const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
     dispatchEvent(node, ev);
     this.scriptRuntime?.fireWindowEvent(ev);
+    this.luaRuntime?.dispatchWindowEvent(ev);
   }
 
   // -----------------------------------------------------------------------
@@ -2612,6 +2892,7 @@ export class RenderEngine {
     const resizeEv = new EngineEvent('resize', { bubbles: true });
     if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
+    this.luaRuntime?.dispatchWindowEvent(resizeEv);
     this.scriptRuntime?.fireMediaQueryChanges();
   }
 
@@ -2747,11 +3028,18 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.documentLoadGeneration++;
+    this.clearDynamicScriptObserver();
     this.running = false;
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.luaRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime = null;
+    for (const id of [...this.timers.keys()]) this.clearTimer(id);
+    this.rafCallbacks.clear();
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);

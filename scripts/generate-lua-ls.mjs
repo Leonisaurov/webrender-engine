@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+
+/**
+ * Generate Lua Language Server stubs from Aurora's verified binding contract.
+ * The script transpiles the self-contained Web IDL-inspired descriptor module
+ * with the TypeScript compiler already used by this repository; it adds no
+ * product or development dependency.
+ */
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const descriptorPath = resolve(repositoryRoot, 'src/engine/scripting/web-idl.ts');
+const outputPath = resolve(repositoryRoot, 'types/lua/aurora.d.lua');
+const checkOnly = process.argv.includes('--check');
+
+const source = await readFile(descriptorPath, 'utf8');
+const compiled = ts.transpileModule(source, {
+  compilerOptions: {
+    module: ts.ModuleKind.ESNext,
+    target: ts.ScriptTarget.ES2022,
+    removeComments: true,
+  },
+  fileName: descriptorPath,
+}).outputText;
+const descriptorModule = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const interfaces = descriptorModule.AURORA_WEB_IDL;
+
+const baseTypes = {
+  void: 'nil',
+  any: 'any',
+  boolean: 'boolean',
+  byte: 'integer',
+  'unsigned short': 'integer',
+  'unsigned long': 'integer',
+  long: 'integer',
+  double: 'number',
+  Function: 'fun(...: any): any',
+  DOMString: 'string',
+  Node: 'Node',
+  Element: 'Element',
+  Event: 'Event',
+  Document: 'Document',
+  DOMTokenList: 'DOMTokenList',
+  CSSStyleDeclaration: 'CSSStyleDeclaration',
+  Storage: 'Storage',
+  EventListener: 'EventListener',
+  EventListenerOptions: 'EventListenerOptions',
+  'sequence<Node>': 'Node[]',
+  'sequence<Element>': 'Element[]',
+};
+
+function luaType(webIdlType) {
+  const nullable = webIdlType.endsWith('?');
+  const base = nullable ? webIdlType.slice(0, -1) : webIdlType;
+  const converted = baseTypes[base];
+  if (!converted) throw new Error(`No LuaLS mapping for Web IDL type: ${webIdlType}`);
+  return nullable ? `${converted}|nil` : converted;
+}
+
+const lines = [
+  '---@meta',
+  '-- Generated from src/engine/scripting/web-idl.ts by scripts/generate-lua-ls.mjs.',
+  '-- This describes the currently verified subset exposed by Aurora, not all browser APIs.',
+  '',
+  '---@alias EventListener fun(event: Event): any',
+  '---@alias EventListenerOptions table|boolean',
+  '',
+];
+
+for (const iface of interfaces) {
+  const parent = iface.inherits ? `: ${iface.inherits}` : '';
+  lines.push(`---@class ${iface.name}${parent}`);
+  for (const attribute of iface.attributes) {
+    const readOnly = attribute.readonly ? ' (read-only)' : '';
+    lines.push(`---@field ${attribute.name} ${luaType(attribute.type)}${readOnly}`);
+  }
+  lines.push(`local ${iface.name} = {}`, '');
+
+  for (const operation of iface.operations) {
+    for (const argument of operation.arguments) {
+      const annotationType = luaType(argument.type);
+      if (argument.variadic) {
+        lines.push(`---@param ... ${annotationType}`);
+      } else if (argument.optional) {
+        lines.push(`---@param ${argument.name}? ${annotationType}`);
+      } else {
+        lines.push(`---@param ${argument.name} ${annotationType}`);
+      }
+    }
+    lines.push(`---@return ${luaType(operation.returns)}`);
+    const args = operation.arguments.filter((argument) => !argument.variadic).map((argument) => argument.name);
+    const hasVarargs = operation.arguments.some((argument) => argument.variadic);
+    if (hasVarargs) args.push('...');
+    lines.push(`function ${iface.name}:${operation.name}(${args.join(', ')}) end`, '');
+  }
+}
+
+lines.push(
+  '---@class AuroraFetchRequest',
+  '-- Opaque, one-use token returned by fetch; only the task that created it may await it.',
+  '',
+  '---@class AuroraFetchOptions',
+  '---@field method? string',
+  '---@field body? string',
+  '---@field headers? table[] Array of {name, value} string pairs.',
+  '',
+  '---@class AuroraFetchResponse',
+  '---@field status integer',
+  '---@field ok boolean',
+  '---@field url string',
+  '---@field bodyUsed boolean',
+  '---@field text fun(): string',
+  '---@field json fun(): any',
+  '',
+  '---@class AuroraJSON',
+  '---@field null table Sentinel used for JSON null values returned by fetch().json().',
+  '',
+  '---@class AuroraTask',
+  '---@field spawn fun(callback: fun(...: any): any, ...: any): thread',
+  '---@field wait fun(milliseconds?: number): boolean',
+  '---@field await fun(request: AuroraFetchRequest): AuroraFetchResponse',
+  '---@field cancel fun(thread: thread): boolean',
+  '',
+  '---@type Document',
+  'document = nil',
+  '',
+  '---@type Window',
+  'window = nil',
+  '',
+  '---@type Console',
+  'console = nil',
+  '',
+  '---@type AuroraTask',
+  'task = nil',
+  '',
+  '---@type AuroraJSON',
+  'json = nil',
+  '',
+  '---@param ... any',
+  '---@return nil',
+  'function print(...) end',
+  '',
+  '---@param url string',
+  '---@param options? AuroraFetchOptions',
+  '---@return AuroraFetchRequest',
+  'function fetch(url, options) end',
+  '',
+  '---@param callback fun(...: any): any',
+  '---@param delay? integer',
+  '---@return integer',
+  'function setTimeout(callback, delay) end',
+  '',
+  '---@param callback fun(...: any): any',
+  '---@param delay? integer',
+  '---@return integer',
+  'function setInterval(callback, delay) end',
+  '',
+  '---@param id integer',
+  '---@return nil',
+  'function clearTimeout(id) end',
+  '',
+  '---@param id integer',
+  '---@return nil',
+  'function clearInterval(id) end',
+  '',
+  '---@param callback fun(timestamp: number): any',
+  '---@return integer',
+  'function requestAnimationFrame(callback) end',
+  '',
+  '---@param id integer',
+  '---@return nil',
+  'function cancelAnimationFrame(id) end',
+  '',
+);
+
+const output = `${lines.join('\n').trimEnd()}\n`;
+if (checkOnly) {
+  const existing = await readFile(outputPath, 'utf8').catch(() => null);
+  if (existing !== output) {
+    console.error('LuaLS annotations are stale. Run: node scripts/generate-lua-ls.mjs');
+    process.exitCode = 1;
+  } else {
+    console.log('LuaLS annotations are up to date.');
+  }
+} else {
+  await mkdir(dirname(outputPath), { recursive: true });
+  await writeFile(outputPath, output);
+  console.log(`Generated ${outputPath}`);
+}

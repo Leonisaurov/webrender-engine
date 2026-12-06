@@ -1,0 +1,43 @@
+# Arquitectura Polyglot de Aurora
+
+## Estado
+
+La rama ejecuta Lua 5.4.9 oficial como VM C compilada a WebAssembly y conserva QuickJS para JavaScript. Es una integración vertical verificable, pero todavía no completa la misión: faltan módulos, más APIs web, un scheduler con `fetch`/`task.await`, interoperabilidad explícita Lua↔JS y backend nativo Android. El estado medido se mantiene en [POLYGLOT_STATUS.md](POLYGLOT_STATUS.md).
+
+## Límites por lenguaje
+
+```text
+HTML/CSS ──> HTMLParser ──> Document/DOM ──> estilos/layout/pintura
+                              │
+                 ┌────────────┴─────────────┐
+                 │                          │
+       ScriptRuntime (QuickJS)     LuaScriptRuntime (PUC Lua 5.4.9 / Wasm)
+       JS fuente                   Lua fuente, VM Lua oficial
+       bindings JS                 userdata + metatablas oficiales
+                 │                          │
+                 └── eventos/timers/DOM Aurora ──┘
+```
+
+La página Lua y la página JavaScript operan sobre el mismo `Document`, nodos, CSSOM simplificado y sistema de eventos. Cada lenguaje conserva su representación interna. Lua corre en el C VM oficial y sus bindings usan userdata; no se traduce a JavaScript ni llama a QuickJS.
+
+`AURORA_WEB_IDL` en `src/engine/scripting/web-idl.ts` es un contrato declarativo inspirado en Web IDL, limitado a las interfaces implementadas aquí. `src/engine/lua/bindings.ts` resuelve herencia y despacha a implementaciones del DOM real. No se presenta como corpus WHATWG ni genera por ahora los bindings JavaScript.
+
+## Ciclo de vida
+
+- `Engine.pageScripting` controla Lua y JavaScript por separado.
+- QuickJS se prepara para documentos con JavaScript habilitado aunque no tengan etiquetas `<script>`, para conservar las APIs de diagnóstico y el ciclo de eventos existentes. Un documento Lua-only puede omitir QuickJS desactivando JavaScript en `pageScripting`.
+- El módulo Emscripten y el estado Lua se crean al ejecutar el primer script Lua habilitado; cada runtime de documento recibe su propia instancia Wasm.
+- Al cargar un documento nuevo se liberan ambos contextos y sus callbacks registrados.
+- El motor comparte timers y `requestAnimationFrame`; `task.spawn` y `task.wait` reanudan corrutinas Lua mediante `lua_resume`, sin Asyncify.
+
+## Ampliar con otro lenguaje
+
+1. Añadir el tipo de script sin cambiar el DOM.
+2. Definir contrato y conversiones explícitas en `src/engine/scripting/`.
+3. Crear un adaptador de runtime, aislado por documento.
+4. Reutilizar `Document`, eventos y scheduler del motor.
+5. Añadir pruebas que demuestren ausencia de traducción a otro lenguaje.
+
+## Límites actuales
+
+Solo un subconjunto de interfaces del DOM está descrito. No existe una tabla completa de capacidades por origen, puente general entre valores Lua/JS ni backend nativo Android. El Wasm generado y su build reproducible se documentan en [LUA_WASM_BUILD.md](LUA_WASM_BUILD.md); la decisión está en [ADR-0001](docs/adr/0001-lua-runtime.md). Ver [SCRIPT_RUNTIME_SPEC.md](SCRIPT_RUNTIME_SPEC.md), [WEB_API_BINDINGS.md](WEB_API_BINDINGS.md) y [LUA_SECURITY.md](LUA_SECURITY.md).

@@ -1,0 +1,222 @@
+import { ClassList, Document, DomNode, Element } from '../dom/nodes';
+import { InlineStyleDeclaration } from '../css/styledecl';
+import { EngineEvent } from '../events/events';
+import { StorageArea } from '../scripting/storage';
+import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
+import type { LuaValue } from './vendor/seis-tonos/luaValues';
+
+export interface LuaBindingContext {
+  engine: any;
+  hostToLua(value: unknown): LuaValue;
+  luaToHost(value: LuaValue, type: string): unknown;
+  addEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
+  removeEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
+  scheduleTimeout(callback: LuaValue, delay: number): number;
+  scheduleInterval(callback: LuaValue, delay: number): number;
+  clearTimer(id: number): void;
+  scheduleRaf(callback: LuaValue): number;
+  cancelRaf(id: number): void;
+  writeConsole(level: 'log' | 'info' | 'warn' | 'error', values: LuaValue[]): void;
+}
+
+export interface LuaWindowFacade {
+  readonly __auroraLuaWindow: true;
+}
+
+export interface LuaConsoleFacade {
+  readonly __auroraLuaConsole: true;
+}
+
+export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
+  if (value instanceof Document) return findInterface('Document');
+  if (value instanceof Element) return findInterface('Element');
+  if (value instanceof ClassList) return findInterface('DOMTokenList');
+  if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
+  if (value instanceof StorageArea) return findInterface('Storage');
+  if (value instanceof EngineEvent) return findInterface('Event');
+  if (value instanceof DomNode) return findInterface('Node');
+  if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
+  if (value && typeof value === 'object' && '__auroraLuaConsole' in value) return findInterface('Console');
+  return undefined;
+}
+
+export function findInterface(name: string): WebIDLInterface | undefined {
+  return AURORA_WEB_IDL.find((candidate) => candidate.name === name);
+}
+
+export function inheritedAttributes(iface: WebIDLInterface): Map<string, WebIDLInterface['attributes'][number]> {
+  const all = new Map<string, WebIDLInterface['attributes'][number]>();
+  const parent = iface.inherits ? findInterface(iface.inherits) : undefined;
+  if (parent) for (const [name, value] of inheritedAttributes(parent)) all.set(name, value);
+  for (const value of iface.attributes) all.set(value.name, value);
+  return all;
+}
+
+export function inheritedOperations(iface: WebIDLInterface): Map<string, WebIDLInterface['operations'][number]> {
+  const all = new Map<string, WebIDLInterface['operations'][number]>();
+  const parent = iface.inherits ? findInterface(iface.inherits) : undefined;
+  if (parent) for (const [name, value] of inheritedOperations(parent)) all.set(name, value);
+  for (const value of iface.operations) all.set(value.name, value);
+  return all;
+}
+
+export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown[], context: LuaBindingContext) => unknown> = {
+  'EventTarget.addEventListener': (target, args, context) => {
+    context.addEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
+  },
+  'EventTarget.removeEventListener': (target, args, context) => {
+    context.removeEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
+  },
+
+  'Node.nodeType': (target) => target.nodeType,
+  'Node.nodeName': (target) => target.nodeName ?? formatNodeName(target),
+  'Node.textContent': (target, args) => {
+    if (args.length) target.textContent = String(args[0] ?? '');
+    else return target.textContent;
+  },
+  'Node.parentNode': (target) => target.parentNode,
+  'Node.parentElement': (target) => target.parentElement,
+  'Node.firstChild': (target) => target.firstChild,
+  'Node.lastChild': (target) => target.lastChild,
+  'Node.previousSibling': (target) => target.previousSibling,
+  'Node.nextSibling': (target) => target.nextSibling,
+  'Node.childNodes': (target) => target.childNodes,
+  'Node.children': (target) => target instanceof Element
+    ? target.children : target.childNodes.filter((child: DomNode) => child.nodeType === 1),
+  'Node.appendChild': (target, args) => target.appendChild(args[0]),
+  'Node.insertBefore': (target, args) => target.insertBefore(args[0], args[1] ?? null),
+  'Node.replaceChild': (target, args) => target.replaceChild(args[0], args[1]),
+  'Node.removeChild': (target, args) => target.removeChild(args[0]),
+  'Node.hasChildNodes': (target) => target.hasChildNodes(),
+  'Node.contains': (target, args) => target.contains(args[0] ?? null),
+  'Node.remove': (target) => target.remove(),
+
+  'Document.documentElement': (target) => target.documentElement,
+  'Document.head': (target) => target.head,
+  'Document.body': (target) => target.body,
+  'Document.activeElement': (target) => target.activeElement,
+  'Document.readyState': (target) => target.readyState,
+  'Document.title': (target, args) => {
+    if (args.length) target.title = String(args[0] ?? '');
+    else return target.title;
+  },
+  'Document.getElementById': (target, args) => target.getElementById(String(args[0] ?? '')),
+  'Document.getElementsByTagName': (target, args) => target.getElementsByTagName(String(args[0] ?? '')),
+  'Document.getElementsByClassName': (target, args) => target.getElementsByClassName(String(args[0] ?? '')),
+  'Document.querySelector': (target, args) => target.querySelector(String(args[0] ?? '')),
+  'Document.querySelectorAll': (target, args) => target.querySelectorAll(String(args[0] ?? '')),
+  'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
+  'Document.createTextNode': (target, args) => target.createTextNode(String(args[0] ?? '')),
+  'Document.createComment': (target, args) => target.createComment(String(args[0] ?? '')),
+
+  'Element.tagName': (target) => target.tagName,
+  'Element.id': (target, args) => {
+    if (args.length) target.id = String(args[0] ?? '');
+    else return target.id;
+  },
+  'Element.className': (target, args) => {
+    if (args.length) target.className = String(args[0] ?? '');
+    else return target.className;
+  },
+  'Element.innerHTML': (target, args) => {
+    if (args.length) target.innerHTML = String(args[0] ?? '');
+    else return target.innerHTML;
+  },
+  'Element.classList': (target) => target.classList,
+  'Element.style': (target) => target.style,
+  'Element.value': (target, args) => {
+    if (args.length) target.value = String(args[0] ?? '');
+    else return target.value;
+  },
+  'Element.checked': (target, args) => {
+    if (args.length) target.checked = !!args[0];
+    else return target.checked;
+  },
+  'Element.disabled': (target, args) => {
+    if (args.length) target.disabled = !!args[0];
+    else return target.disabled;
+  },
+  'Element.async': (target, args) => {
+    if (args.length) target.async = !!args[0];
+    else return target.async;
+  },
+  'Element.getAttribute': (target, args) => target.getAttribute(String(args[0] ?? '')),
+  'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
+  'Element.hasAttribute': (target, args) => target.hasAttribute(String(args[0] ?? '')),
+  'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),
+  'Element.toggleAttribute': (target, args) => args[1] !== undefined
+    ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
+  'Element.matches': (target, args) => target.matches(String(args[0] ?? '')),
+  'Element.closest': (target, args) => target.closest(String(args[0] ?? '')),
+  'Element.querySelector': (target, args) => target.querySelector(String(args[0] ?? '')),
+  'Element.querySelectorAll': (target, args) => target.querySelectorAll(String(args[0] ?? '')),
+
+  'DOMTokenList.value': (target, args) => {
+    if (args.length) target.value = String(args[0] ?? '');
+    else return target.value;
+  },
+  'DOMTokenList.length': (target) => target.length,
+  'DOMTokenList.item': (target, args) => target.item(Number(args[0] ?? 0)),
+  'DOMTokenList.contains': (target, args) => target.contains(String(args[0] ?? '')),
+  'DOMTokenList.add': (target, args) => target.add(...args.map(String)),
+  'DOMTokenList.remove': (target, args) => target.remove(...args.map(String)),
+  'DOMTokenList.toggle': (target, args) => args[1] === undefined
+    ? target.toggle(String(args[0] ?? '')) : target.toggle(String(args[0] ?? ''), !!args[1]),
+
+  'CSSStyleDeclaration.cssText': (target, args) => {
+    if (args.length) target.cssText = String(args[0] ?? '');
+    else return target.cssText;
+  },
+  'CSSStyleDeclaration.length': (target) => target.length,
+  'CSSStyleDeclaration.getPropertyValue': (target, args) => target.getPropertyValue(String(args[0] ?? '')),
+  'CSSStyleDeclaration.setProperty': (target, args) => target.setProperty(String(args[0] ?? ''), args[1] as string | null, String(args[2] ?? '')),
+  'CSSStyleDeclaration.removeProperty': (target, args) => target.removeProperty(String(args[0] ?? '')),
+
+  'Storage.length': (target) => target.length,
+  'Storage.key': (target, args) => target.key(Number(args[0] ?? 0)),
+  'Storage.getItem': (target, args) => target.getItem(String(args[0] ?? '')),
+  'Storage.setItem': (target, args) => target.setItem(String(args[0] ?? ''), String(args[1] ?? '')),
+  'Storage.removeItem': (target, args) => target.removeItem(String(args[0] ?? '')),
+  'Storage.clear': (target) => target.clear(),
+
+  'Event.type': (target) => target.type,
+  'Event.target': (target) => target.target,
+  'Event.currentTarget': (target) => target.currentTarget,
+  'Event.eventPhase': (target) => target.eventPhase,
+  'Event.bubbles': (target) => target.bubbles,
+  'Event.cancelable': (target) => target.cancelable,
+  'Event.defaultPrevented': (target) => target.defaultPrevented,
+  'Event.key': (target) => target.key,
+  'Event.clientX': (target) => target.clientX,
+  'Event.clientY': (target) => target.clientY,
+  'Event.preventDefault': (target) => target.preventDefault(),
+  'Event.stopPropagation': (target) => target.stopPropagation(),
+  'Event.stopImmediatePropagation': (target) => target.stopImmediatePropagation(),
+
+  'Window.document': (_target, _args, context) => context.engine.document,
+  'Window.innerWidth': (_target, _args, context) => context.engine.viewport.width,
+  'Window.innerHeight': (_target, _args, context) => context.engine.viewport.height,
+  'Window.localStorage': (_target, _args, context) => context.engine.storageArea,
+  'Window.sessionStorage': (_target, _args, context) => context.engine.storageArea,
+  'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
+  'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
+  'Window.clearTimeout': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
+  'Window.clearInterval': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
+  'Window.requestAnimationFrame': (_target, args, context) => context.scheduleRaf(args[0] as LuaValue),
+  'Window.cancelAnimationFrame': (_target, args, context) => context.cancelRaf(Number(args[0] ?? 0)),
+
+  'Console.log': (_target, args, context) => context.writeConsole('log', args as LuaValue[]),
+  'Console.info': (_target, args, context) => context.writeConsole('info', args as LuaValue[]),
+  'Console.warn': (_target, args, context) => context.writeConsole('warn', args as LuaValue[]),
+  'Console.error': (_target, args, context) => context.writeConsole('error', args as LuaValue[]),
+};
+
+export function formatNodeName(node: DomNode): string {
+  if (node instanceof Element) return node.tagName.toUpperCase();
+  if (node instanceof Document) return '#document';
+  return node.nodeType === 3 ? '#text' : `#node-${node.nodeType}`;
+}
+
+export function makeEvent(type: string): EngineEvent {
+  return new EngineEvent(type);
+}

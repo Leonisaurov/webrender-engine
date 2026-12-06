@@ -1,0 +1,374 @@
+---@meta
+-- Generated from src/engine/scripting/web-idl.ts by scripts/generate-lua-ls.mjs.
+-- This describes the currently verified subset exposed by Aurora, not all browser APIs.
+
+---@alias EventListener fun(event: Event): any
+---@alias EventListenerOptions table|boolean
+
+---@class EventTarget
+local EventTarget = {}
+
+---@param type string
+---@param callback EventListener|nil
+---@param options? EventListenerOptions|nil
+---@return nil
+function EventTarget:addEventListener(type, callback, options) end
+
+---@param type string
+---@param callback EventListener|nil
+---@param options? EventListenerOptions|nil
+---@return nil
+function EventTarget:removeEventListener(type, callback, options) end
+
+---@class Node: EventTarget
+---@field nodeType integer (read-only)
+---@field nodeName string (read-only)
+---@field textContent string|nil
+---@field parentNode Node|nil (read-only)
+---@field parentElement Element|nil (read-only)
+---@field firstChild Node|nil (read-only)
+---@field lastChild Node|nil (read-only)
+---@field previousSibling Node|nil (read-only)
+---@field nextSibling Node|nil (read-only)
+---@field childNodes Node[] (read-only)
+---@field children Element[] (read-only)
+local Node = {}
+
+---@param child Node
+---@return Node
+function Node:appendChild(child) end
+
+---@param node Node
+---@param referenceNode? Node|nil
+---@return Node
+function Node:insertBefore(node, referenceNode) end
+
+---@param newChild Node
+---@param oldChild Node
+---@return Node
+function Node:replaceChild(newChild, oldChild) end
+
+---@param child Node
+---@return Node
+function Node:removeChild(child) end
+
+---@return boolean
+function Node:hasChildNodes() end
+
+---@param other Node|nil
+---@return boolean
+function Node:contains(other) end
+
+---@return nil
+function Node:remove() end
+
+---@class Document: Node
+---@field documentElement Element|nil (read-only)
+---@field head Element|nil (read-only)
+---@field body Element|nil (read-only)
+---@field activeElement Element|nil (read-only)
+---@field readyState string (read-only)
+---@field title string
+local Document = {}
+
+---@param id string
+---@return Element|nil
+function Document:getElementById(id) end
+
+---@param qualifiedName string
+---@return Element[]
+function Document:getElementsByTagName(qualifiedName) end
+
+---@param classNames string
+---@return Element[]
+function Document:getElementsByClassName(classNames) end
+
+---@param selector string
+---@return Element|nil
+function Document:querySelector(selector) end
+
+---@param selector string
+---@return Element[]
+function Document:querySelectorAll(selector) end
+
+---@param tagName string
+---@return Element
+function Document:createElement(tagName) end
+
+---@param data string
+---@return Node
+function Document:createTextNode(data) end
+
+---@param data string
+---@return Node
+function Document:createComment(data) end
+
+---@class Element: Node
+---@field tagName string (read-only)
+---@field id string
+---@field className string
+---@field innerHTML string
+---@field classList DOMTokenList (read-only)
+---@field style CSSStyleDeclaration (read-only)
+---@field value string
+---@field checked boolean
+---@field disabled boolean
+---@field async boolean
+local Element = {}
+
+---@param name string
+---@return string|nil
+function Element:getAttribute(name) end
+
+---@param name string
+---@param value string
+---@return nil
+function Element:setAttribute(name, value) end
+
+---@param name string
+---@return boolean
+function Element:hasAttribute(name) end
+
+---@param name string
+---@return nil
+function Element:removeAttribute(name) end
+
+---@param name string
+---@param force? boolean
+---@return boolean
+function Element:toggleAttribute(name, force) end
+
+---@param selectors string
+---@return boolean
+function Element:matches(selectors) end
+
+---@param selectors string
+---@return Element|nil
+function Element:closest(selectors) end
+
+---@param selectors string
+---@return Element|nil
+function Element:querySelector(selectors) end
+
+---@param selectors string
+---@return Element[]
+function Element:querySelectorAll(selectors) end
+
+---@class DOMTokenList
+---@field value string
+---@field length integer (read-only)
+local DOMTokenList = {}
+
+---@param index integer
+---@return string|nil
+function DOMTokenList:item(index) end
+
+---@param token string
+---@return boolean
+function DOMTokenList:contains(token) end
+
+---@param ... string
+---@return nil
+function DOMTokenList:add(...) end
+
+---@param ... string
+---@return nil
+function DOMTokenList:remove(...) end
+
+---@param token string
+---@param force? boolean
+---@return boolean
+function DOMTokenList:toggle(token, force) end
+
+---@class CSSStyleDeclaration
+---@field cssText string
+---@field length integer (read-only)
+local CSSStyleDeclaration = {}
+
+---@param property string
+---@return string
+function CSSStyleDeclaration:getPropertyValue(property) end
+
+---@param property string
+---@param value string|nil
+---@param priority? string
+---@return nil
+function CSSStyleDeclaration:setProperty(property, value, priority) end
+
+---@param property string
+---@return string
+function CSSStyleDeclaration:removeProperty(property) end
+
+---@class Storage
+---@field length integer (read-only)
+local Storage = {}
+
+---@param index integer
+---@return string|nil
+function Storage:key(index) end
+
+---@param key string
+---@return string|nil
+function Storage:getItem(key) end
+
+---@param key string
+---@param value string
+---@return nil
+function Storage:setItem(key, value) end
+
+---@param key string
+---@return nil
+function Storage:removeItem(key) end
+
+---@return nil
+function Storage:clear() end
+
+---@class Event
+---@field type string (read-only)
+---@field target Node|nil (read-only)
+---@field currentTarget Node|nil (read-only)
+---@field eventPhase integer (read-only)
+---@field bubbles boolean (read-only)
+---@field cancelable boolean (read-only)
+---@field defaultPrevented boolean (read-only)
+---@field key string (read-only)
+---@field clientX number (read-only)
+---@field clientY number (read-only)
+local Event = {}
+
+---@return nil
+function Event:preventDefault() end
+
+---@return nil
+function Event:stopPropagation() end
+
+---@return nil
+function Event:stopImmediatePropagation() end
+
+---@class Window: EventTarget
+---@field document Document (read-only)
+---@field innerWidth integer (read-only)
+---@field innerHeight integer (read-only)
+---@field localStorage Storage (read-only)
+---@field sessionStorage Storage (read-only)
+local Window = {}
+
+---@param callback fun(...: any): any
+---@param delay? integer
+---@return integer
+function Window:setTimeout(callback, delay) end
+
+---@param callback fun(...: any): any
+---@param delay? integer
+---@return integer
+function Window:setInterval(callback, delay) end
+
+---@param id integer
+---@return nil
+function Window:clearTimeout(id) end
+
+---@param id integer
+---@return nil
+function Window:clearInterval(id) end
+
+---@param callback fun(...: any): any
+---@return integer
+function Window:requestAnimationFrame(callback) end
+
+---@param id integer
+---@return nil
+function Window:cancelAnimationFrame(id) end
+
+---@class Console
+local Console = {}
+
+---@param ... any
+---@return nil
+function Console:log(...) end
+
+---@param ... any
+---@return nil
+function Console:info(...) end
+
+---@param ... any
+---@return nil
+function Console:warn(...) end
+
+---@param ... any
+---@return nil
+function Console:error(...) end
+
+---@class AuroraFetchRequest
+-- Opaque, one-use token returned by fetch; only the task that created it may await it.
+
+---@class AuroraFetchOptions
+---@field method? string
+---@field body? string
+---@field headers? table[] Array of {name, value} string pairs.
+
+---@class AuroraFetchResponse
+---@field status integer
+---@field ok boolean
+---@field url string
+---@field bodyUsed boolean
+---@field text fun(): string
+---@field json fun(): any
+
+---@class AuroraJSON
+---@field null table Sentinel used for JSON null values returned by fetch().json().
+
+---@class AuroraTask
+---@field spawn fun(callback: fun(...: any): any, ...: any): thread
+---@field wait fun(milliseconds?: number): boolean
+---@field await fun(request: AuroraFetchRequest): AuroraFetchResponse
+---@field cancel fun(thread: thread): boolean
+
+---@type Document
+document = nil
+
+---@type Window
+window = nil
+
+---@type Console
+console = nil
+
+---@type AuroraTask
+task = nil
+
+---@type AuroraJSON
+json = nil
+
+---@param ... any
+---@return nil
+function print(...) end
+
+---@param url string
+---@param options? AuroraFetchOptions
+---@return AuroraFetchRequest
+function fetch(url, options) end
+
+---@param callback fun(...: any): any
+---@param delay? integer
+---@return integer
+function setTimeout(callback, delay) end
+
+---@param callback fun(...: any): any
+---@param delay? integer
+---@return integer
+function setInterval(callback, delay) end
+
+---@param id integer
+---@return nil
+function clearTimeout(id) end
+
+---@param id integer
+---@return nil
+function clearInterval(id) end
+
+---@param callback fun(timestamp: number): any
+---@return integer
+function requestAnimationFrame(callback) end
+
+---@param id integer
+---@return nil
+function cancelAnimationFrame(id) end

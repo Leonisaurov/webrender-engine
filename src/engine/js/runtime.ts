@@ -60,6 +60,8 @@ export class ScriptRuntime {
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
+  private timerArgs = new Map<number, QuickJSHandle[]>();
+  private timerEngineIds = new Map<number, { engineId: number; kind: 'timeout' | 'interval' | 'raf' }>();
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
   private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
@@ -106,6 +108,15 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    for (const [id, timer] of this.timerEngineIds) {
+      if (timer.kind === 'raf') this.engine?.cancelRaf(timer.engineId);
+      else this.engine?.clearTimer(timer.engineId);
+      this.timerHandles.get(id)?.dispose();
+    }
+    this.timerEngineIds.clear();
+    this.timerHandles.clear();
+    for (const args of this.timerArgs.values()) for (const handle of args) handle.dispose();
+    this.timerArgs.clear();
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -129,15 +140,19 @@ export class ScriptRuntime {
     this.mediaQueryEventFactory = null;
     this.mutationRecordFactory?.dispose();
     this.mutationRecordFactory = null;
-    try {
-      this.vm?.dispose();
-    } catch { /* noop */ }
-    this.vm = null;
-    this.ctx = null;
+    for (const handle of this.nodeWrappers.values()) handle.dispose();
     this.nodeWrappers.clear();
     this.nodeByUid.clear();
     this.domProxyFactories?.dispose();
     this.domProxyFactories = null;
+    try {
+      this.ctx?.dispose();
+    } catch { /* noop */ }
+    this.ctx = null;
+    try {
+      this.vm?.dispose();
+    } catch { /* noop */ }
+    this.vm = null;
   }
 
   // -----------------------------------------------------------------------
@@ -228,7 +243,7 @@ export class ScriptRuntime {
   private mutationRecordToJs(record: MutationRecordSnapshot): QuickJSHandle {
     const ctx = this.ctx!;
     const data = ctx.newObject();
-    ctx.setProp(data, 'type', ctx.newString(record.type));
+    this.setPropD(data, 'type', ctx.newString(record.type));
     this.setPropD(data, 'target', this.wrapNode(record.target));
     this.setPropD(data, 'addedNodes', this.wrapNodeList(record.addedNodes));
     this.setPropD(data, 'removedNodes', this.wrapNodeList(record.removedNodes));
@@ -327,7 +342,7 @@ export class ScriptRuntime {
     const cached = this.nodeWrappers.get(node);
     if (cached) return cached.dup();
     const obj = ctx.newObject();
-    ctx.setProp(obj, '__uid__', ctx.newNumber(node.uid));
+    this.setPropD(obj, '__uid__', ctx.newNumber(node.uid));
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
@@ -362,14 +377,14 @@ export class ScriptRuntime {
     };
 
 
-    ctx.setProp(obj, 'nodeType', ctx.newNumber(node.nodeType));
+    this.setPropD(obj, 'nodeType', ctx.newNumber(node.nodeType));
     if (isElement) {
-      ctx.setProp(obj, 'tagName', ctx.newString(node.tagName.toUpperCase()));
-      ctx.setProp(obj, 'localName', ctx.newString(node.tagName));
-      ctx.setProp(obj, 'nodeName', ctx.newString(node.tagName.toUpperCase()));
+      this.setPropD(obj, 'tagName', ctx.newString(node.tagName.toUpperCase()));
+      this.setPropD(obj, 'localName', ctx.newString(node.tagName));
+      this.setPropD(obj, 'nodeName', ctx.newString(node.tagName.toUpperCase()));
     }
     if (isDocument) {
-      ctx.setProp(obj, 'nodeName', ctx.newString('#document'));
+      this.setPropD(obj, 'nodeName', ctx.newString('#document'));
     }
     if (node.nodeType === 3) {
       // Text
@@ -428,7 +443,7 @@ export class ScriptRuntime {
         get: () => ctx.newString(node.compatMode),
         set: undefined, enumerable: true, configurable: true,
       });
-      ctx.setProp(obj, 'documentURI', ctx.newString((node as any)._location?.href ?? ''));
+      this.setPropD(obj, 'documentURI', ctx.newString((node as any)._location?.href ?? ''));
       ctx.defineProp(obj, 'title', {
         get: () => ctx.newString(node.title ?? ''),
         set: (v) => { node.title = ctx.getString(v); return undefined; },
@@ -909,7 +924,7 @@ export class ScriptRuntime {
         return ctx.undefined;
       });
       styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(ctx.getString(args[0]))));
-      ctx.setProp(obj, 'style', styleObj);
+      this.setPropD(obj, 'style', styleObj);
 
       // DOMStringMap is also live and writes through to data-* attributes.
       if (this.domProxyFactories) {
@@ -958,10 +973,10 @@ export class ScriptRuntime {
       def('form', () => node.form ? this.wrapNode(node.form) : ctx.null);
       def('validity', () => {
         const vo = ctx.newObject();
-        ctx.setProp(vo, 'valid', node.checkValidity() ? ctx.true : ctx.false);
+        this.setPropD(vo, 'valid', node.checkValidity() ? ctx.true.dup() : ctx.false.dup());
         return vo;
       });
-      ctx.setProp(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));
+      this.setPropD(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));
     }
     if (node.nodeType === 1 && ['input', 'option'].includes(node.tagName)) {
       def('checked', () => node.checked ? ctx.true : ctx.false, (v) => {
@@ -976,6 +991,9 @@ export class ScriptRuntime {
         node.className = ctx.getString(v);
         this.engine.invalidate('style');
       });
+      if (node.tagName === 'script') {
+        def('async', () => node.async ? ctx.true : ctx.false, (v) => { node.async = this.toBoolean(v); });
+      }
       if (node.tagName === 'dialog') {
         def('open', () => node.hasAttribute('open') ? ctx.true : ctx.false, (v) => {
           if (this.toBoolean(v)) node.setAttribute('open', '');
@@ -1291,7 +1309,7 @@ export class ScriptRuntime {
     const r = ctx.newObject();
     if (!box && !sourceRect) {
       for (const k of ['top', 'left', 'right', 'bottom', 'width', 'height', 'x', 'y']) {
-        ctx.setProp(r, k, ctx.newNumber(0));
+        this.setPropD(r, k, ctx.newNumber(0));
       }
       return r;
     }
@@ -1308,10 +1326,10 @@ export class ScriptRuntime {
       width: source.width, height: source.height,
       x: source.left - scrollX, y: source.top - scrollY,
     };
-    for (const [k, v] of Object.entries(rect)) ctx.setProp(r, k, ctx.newNumber(v));
-    ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {
+    for (const [k, v] of Object.entries(rect)) this.setPropD(r, k, ctx.newNumber(v));
+    this.setPropD(r, 'toJSON', ctx.newFunction('toJSON', () => {
       const o = ctx.newObject();
-      for (const [k2, v2] of Object.entries(rect)) ctx.setProp(o, k2, ctx.newNumber(v2));
+      for (const [k2, v2] of Object.entries(rect)) this.setPropD(o, k2, ctx.newNumber(v2));
       return o;
     }));
     return r;
@@ -1445,7 +1463,7 @@ export class ScriptRuntime {
         target.dispose();
       }
       ctx.setProp(evWrapper, 'currentTarget', ctx.null);
-      ctx.setProp(evWrapper, 'eventPhase', ctx.newNumber(0));
+      this.setPropD(evWrapper, 'eventPhase', ctx.newNumber(0));
       return allowed ? ctx.true : ctx.false;
     });
     ctx.setProp(obj, 'dispatchEvent', dispatchH);
@@ -1456,7 +1474,7 @@ export class ScriptRuntime {
   engineEventToJs(ev: any, targetNode: any): QuickJSHandle {
     const ctx = this.ctx!;
     const obj = ctx.newObject();
-    ctx.setProp(obj, 'type', ctx.newString(ev.type));
+    this.setPropD(obj, 'type', ctx.newString(ev.type));
     ctx.setProp(obj, 'bubbles', ev.bubbles ? ctx.true : ctx.false);
     ctx.setProp(obj, 'cancelable', ev.cancelable ? ctx.true : ctx.false);
     if (ev.target) this.setPropD(obj, 'target', this.wrapNode(ev.target));
@@ -1464,17 +1482,17 @@ export class ScriptRuntime {
     if (ev.target) this.setPropD(obj, 'srcElement', this.wrapNode(ev.target));
     const numeric = ['clientX', 'clientY', 'pageX', 'pageY', 'button', 'buttons', 'deltaX', 'deltaY', 'deltaMode'];
     for (const k of numeric) {
-      if (typeof ev[k] === 'number') ctx.setProp(obj, k, ctx.newNumber(ev[k]));
+      if (typeof ev[k] === 'number') this.setPropD(obj, k, ctx.newNumber(ev[k]));
     }
     for (const k of ['altKey', 'ctrlKey', 'shiftKey', 'metaKey', 'repeat']) {
       if (typeof ev[k] === 'boolean') ctx.setProp(obj, k, ev[k] ? ctx.true : ctx.false);
     }
     for (const k of ['key', 'code', 'inputType']) {
-      if (typeof ev[k] === 'string') ctx.setProp(obj, k, ctx.newString(ev[k]));
+      if (typeof ev[k] === 'string') this.setPropD(obj, k, ctx.newString(ev[k]));
     }
-    if (ev.data !== null && ev.data !== undefined) ctx.setProp(obj, 'data', ctx.newString(ev.data));
-    ctx.setProp(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
-    ctx.setProp(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
+    if (ev.data !== null && ev.data !== undefined) this.setPropD(obj, 'data', ctx.newString(ev.data));
+    this.setPropD(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
+    this.setPropD(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
     ctx.setProp(obj, 'isTrusted', ctx.false);
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
     const composedPath = ctx.newFunction('composedPath', () => {
@@ -1839,15 +1857,15 @@ export class ScriptRuntime {
     locGet('search', urlObj?.search ?? '');
     locGet('hash', urlObj?.hash ?? '');
     locGet('origin', urlObj?.origin ?? 'http://localhost');
-    ctx.setProp(loc, 'reload', ctx.newFunction('reload', () => {
+    setProp(loc, 'reload', ctx.newFunction('reload', () => {
       this.engine.reloadDocument();
       return ctx.undefined;
     }));
-    ctx.setProp(loc, 'assign', ctx.newFunction('assign', (...args) => {
+    setProp(loc, 'assign', ctx.newFunction('assign', (...args) => {
       this.engine.navigate(ctx.getString(args[0]));
       return ctx.undefined;
     }));
-    ctx.setProp(loc, 'replace', ctx.newFunction('replace', (...args) => {
+    setProp(loc, 'replace', ctx.newFunction('replace', (...args) => {
       this.engine.navigate(ctx.getString(args[0]));
       return ctx.undefined;
     }));
@@ -1861,7 +1879,7 @@ export class ScriptRuntime {
     setProp(nav, 'language', ctx.newString('es'));
     setProp(nav, 'languages', (() => { const a = ctx.newArray(); this.arrayPush(a, ctx.newString('es')); return a; })());
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
-    ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
+    setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
     setProp(global, 'navigator', nav);
 
     });
@@ -1876,12 +1894,12 @@ export class ScriptRuntime {
       });
       setProp(consoleObj, level, h);
     }
-    ctx.setProp(consoleObj, 'table', ctx.newFunction('table', (...args) => {
+    setProp(consoleObj, 'table', ctx.newFunction('table', (...args) => {
       const parts = args.map(a => this.formatValue(a));
       this.consoleSink('log', parts);
       return ctx.undefined;
     }));
-    ctx.setProp(consoleObj, 'assert', ctx.newFunction('assert', (...args) => {
+    setProp(consoleObj, 'assert', ctx.newFunction('assert', (...args) => {
       const cond = args[0] ? this.toBoolean(args[0]) : false;
       if (!cond) {
         const parts = args.slice(1).map(a => this.formatValue(a));
@@ -1974,53 +1992,70 @@ export class ScriptRuntime {
     });
     step('timers', () => {
     // Timers
-    ctx.setProp(global, 'setTimeout', ctx.newFunction('setTimeout', (...args) => {
+    setProp(global, 'setTimeout', ctx.newFunction('setTimeout', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
       const id = this.timerSeq++;
       const stored = fn.dup();
       this.timerHandles.set(id, stored);
       const extraArgs = args.slice(2).map(a => a.dup());
-      this.engine.scheduleTimeout(() => {
+      this.timerArgs.set(id, extraArgs);
+      const engineId = this.engine.scheduleTimeout(() => {
         this.timerHandles.delete(id);
+        this.timerEngineIds.delete(id);
+        this.timerArgs.delete(id);
         const evArgs = extraArgs.map(a => a.dup());
         this.callFunction(stored, ctx.undefined, evArgs);
         for (const a of evArgs) a.dispose();
+        for (const a of extraArgs) a.dispose();
         stored.dispose();
         this.engine.requestPaint();
       }, Math.max(0, ms));
+      this.timerEngineIds.set(id, { engineId, kind: 'timeout' });
       return ctx.newNumber(id);
     }));
-    ctx.setProp(global, 'setInterval', ctx.newFunction('setInterval', (...args) => {
+    setProp(global, 'setInterval', ctx.newFunction('setInterval', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
       const id = this.timerSeq++;
       const stored = fn.dup();
       const extraArgs = args.slice(2).map(a => a.dup());
-      this.engine.scheduleInterval(() => {
+      this.timerArgs.set(id, extraArgs);
+      const engineId = this.engine.scheduleInterval(() => {
         const evArgs = extraArgs.map(a => a.dup());
         this.callFunction(stored, ctx.undefined, evArgs);
         for (const a of evArgs) a.dispose();
         this.engine.requestPaint();
       }, Math.max(10, ms));
       this.timerHandles.set(id, stored);
+      this.timerEngineIds.set(id, { engineId, kind: 'interval' });
       return ctx.newNumber(id);
     }));
-    ctx.setProp(global, 'clearTimeout', ctx.newFunction('clearTimeout', (...args) => {
+    setProp(global, 'clearTimeout', ctx.newFunction('clearTimeout', (...args) => {
       const id = ctx.getNumber(args[0]);
-      this.engine.clearTimer(Number(id));
-      const h = this.timerHandles.get(Number(id));
-      if (h) { h.dispose(); this.timerHandles.delete(Number(id)); }
+      const timerId = Number(id);
+      const timer = this.timerEngineIds.get(timerId);
+      if (timer && timer.kind !== 'raf') this.engine.clearTimer(timer.engineId);
+      const h = this.timerHandles.get(timerId);
+      if (h) { h.dispose(); this.timerHandles.delete(timerId); }
+      for (const arg of this.timerArgs.get(timerId) ?? []) arg.dispose();
+      this.timerArgs.delete(timerId);
+      this.timerEngineIds.delete(timerId);
       return ctx.undefined;
     }));
-    ctx.setProp(global, 'clearInterval', ctx.newFunction('clearInterval', (...args) => {
+    setProp(global, 'clearInterval', ctx.newFunction('clearInterval', (...args) => {
       const id = ctx.getNumber(args[0]);
-      this.engine.clearTimer(Number(id));
-      const h = this.timerHandles.get(Number(id));
-      if (h) { h.dispose(); this.timerHandles.delete(Number(id)); }
+      const timerId = Number(id);
+      const timer = this.timerEngineIds.get(timerId);
+      if (timer && timer.kind !== 'raf') this.engine.clearTimer(timer.engineId);
+      const h = this.timerHandles.get(timerId);
+      if (h) { h.dispose(); this.timerHandles.delete(timerId); }
+      for (const arg of this.timerArgs.get(timerId) ?? []) arg.dispose();
+      this.timerArgs.delete(timerId);
+      this.timerEngineIds.delete(timerId);
       return ctx.undefined;
     }));
-    ctx.setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
+    setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
       const fn = args[0];
       const stored = fn.dup();
       Promise.resolve().then(() => {
@@ -2029,25 +2064,29 @@ export class ScriptRuntime {
       });
       return ctx.undefined;
     }));
-    ctx.setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
+    setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
       const id = this.timerSeq++;
       const stored = fn.dup();
       this.timerHandles.set(id, stored);
-      this.engine.scheduleRaf((timestamp: number) => {
+      const engineId = this.engine.scheduleRaf((timestamp: number) => {
         this.timerHandles.delete(id);
+        this.timerEngineIds.delete(id);
         const tsH = ctx.newNumber(timestamp);
         this.callFunction(stored, ctx.undefined, [tsH]);
         tsH.dispose();
         stored.dispose();
       });
+      this.timerEngineIds.set(id, { engineId, kind: 'raf' });
       return ctx.newNumber(id);
     }));
-    ctx.setProp(global, 'cancelAnimationFrame', ctx.newFunction('cancelAnimationFrame', (...args) => {
-      this.engine.cancelRaf(ctx.getNumber(args[0]));
+    setProp(global, 'cancelAnimationFrame', ctx.newFunction('cancelAnimationFrame', (...args) => {
       const id = Number(ctx.getNumber(args[0]));
+      const timer = this.timerEngineIds.get(id);
+      if (timer?.kind === 'raf') this.engine.cancelRaf(timer.engineId);
       const h = this.timerHandles.get(id);
       if (h) { h.dispose(); this.timerHandles.delete(id); }
+      this.timerEngineIds.delete(id);
       return ctx.undefined;
     }));
     setProp(global, 'getComputedStyle', ctx.newFunction('getComputedStyle', (...args) => {
@@ -2198,7 +2237,7 @@ export class ScriptRuntime {
       if (relative) { left += current.x; top += current.y; }
       return { left, top, behavior: /^(auto|smooth|instant)$/.test(behavior) ? behavior as 'auto' | 'smooth' | 'instant' : 'auto' };
     };
-    ctx.setProp(global, 'scrollTo', ctx.newFunction('scrollTo', (...args) => {
+    setProp(global, 'scrollTo', ctx.newFunction('scrollTo', (...args) => {
       const request = rootScrollRequest(args, false);
       this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });
       return ctx.undefined;
@@ -2206,7 +2245,7 @@ export class ScriptRuntime {
     const scrollDup = ctx.getProp(global, 'scrollTo');
     ctx.setProp(global, 'scroll', scrollDup);
     scrollDup.dispose();
-    ctx.setProp(global, 'scrollBy', ctx.newFunction('scrollBy', (...args) => {
+    setProp(global, 'scrollBy', ctx.newFunction('scrollBy', (...args) => {
       const request = rootScrollRequest(args, true);
       this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });
       return ctx.undefined;
@@ -2216,27 +2255,35 @@ export class ScriptRuntime {
     step('performance', () => {
     // performance
     const perf = ctx.newObject();
-    ctx.setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(performance.now())));
+    setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(performance.now())));
     setProp(global, 'performance', perf);
 
     });
     step('localstorage-stub-memoria', () => {
-    // localStorage stub (memoria)
+    // Storage shares the current document's in-memory area across runtimes.
     const storage = ctx.newObject();
-    const store = new Map<string, string>();
-    ctx.setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
-      const v = store.get(ctx.getString(args[0]));
-      return v === undefined ? ctx.null : ctx.newString(v);
+    const store = this.engine.storageArea;
+    ctx.defineProp(storage, 'length', {
+      get: () => ctx.newNumber(store.length),
+      set: undefined, enumerable: true, configurable: true,
+    });
+    setProp(storage, 'key', ctx.newFunction('key', (...args) => {
+      const key = store.key(args[0] ? ctx.getNumber(args[0]) : 0);
+      return key === null ? ctx.null : ctx.newString(key);
     }));
-    ctx.setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
-      store.set(ctx.getString(args[0]), ctx.getString(args[1]));
+    setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
+      const v = store.getItem(args[0] ? ctx.getString(args[0]) : 'undefined');
+      return v === null ? ctx.null : ctx.newString(v);
+    }));
+    setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
+      store.setItem(args[0] ? ctx.getString(args[0]) : 'undefined', args[1] ? ctx.getString(args[1]) : 'undefined');
       return ctx.undefined;
     }));
-    ctx.setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
-      store.delete(ctx.getString(args[0]));
+    setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
+      store.removeItem(args[0] ? ctx.getString(args[0]) : 'undefined');
       return ctx.undefined;
     }));
-    ctx.setProp(storage, 'clear', ctx.newFunction('clear', () => {
+    setProp(storage, 'clear', ctx.newFunction('clear', () => {
       store.clear();
       return ctx.undefined;
     }));
@@ -2343,7 +2390,9 @@ export class ScriptRuntime {
         kindHandle.dispose();
         return ctx.unwrapResult(created);
       });
-      ctx.setProp(this.wrapNode(this.engine.document), 'createEvent', factory);
+      const documentWrapper = this.wrapNode(this.engine.document);
+      setProp(documentWrapper, 'createEvent', factory);
+      documentWrapper.dispose();
     });
 
     });
@@ -2554,10 +2603,10 @@ export class ScriptRuntime {
     setProp(global, 'prompt', ctx.newFunction('prompt', () => ctx.null));
     setProp(global, 'history', (() => {
       const h = ctx.newObject();
-      ctx.setProp(h, 'pushState', ctx.newFunction('pushState', () => ctx.undefined));
-      ctx.setProp(h, 'replaceState', ctx.newFunction('replaceState', () => ctx.undefined));
-      ctx.setProp(h, 'back', ctx.newFunction('back', () => ctx.undefined));
-      ctx.setProp(h, 'forward', ctx.newFunction('forward', () => ctx.undefined));
+      setProp(h, 'pushState', ctx.newFunction('pushState', () => ctx.undefined));
+      setProp(h, 'replaceState', ctx.newFunction('replaceState', () => ctx.undefined));
+      setProp(h, 'back', ctx.newFunction('back', () => ctx.undefined));
+      setProp(h, 'forward', ctx.newFunction('forward', () => ctx.undefined));
       return h;
     })());
 
@@ -2858,7 +2907,7 @@ export class ScriptRuntime {
     `, '<aurora-fetch-api>');
     });
     step('window-listeners', () => {
-      ctx.setProp(global, 'addEventListener', ctx.newFunction('addEventListener', (...args) => {
+      setProp(global, 'addEventListener', ctx.newFunction('addEventListener', (...args) => {
         const type = ctx.getString(args[0]);
         const fn = args[1];
         if (fn && ctx.typeof(fn) === 'function') {
@@ -2877,7 +2926,7 @@ export class ScriptRuntime {
         }
         return ctx.undefined;
       }));
-      ctx.setProp(global, 'removeEventListener', ctx.newFunction('removeEventListener', (...args) => {
+      setProp(global, 'removeEventListener', ctx.newFunction('removeEventListener', (...args) => {
         const type = ctx.getString(args[0]);
         const fn = args[1];
         if (!fn || ctx.typeof(fn) !== 'function') return ctx.undefined;
@@ -2905,17 +2954,18 @@ export class ScriptRuntime {
         const typeHandle = ctx.getProp(wrapper, 'type');
         const type = ctx.getString(typeHandle);
         typeHandle.dispose();
-        ctx.setProp(wrapper, '__auroraDispatching', ctx.true);
+        setProp(wrapper, '__auroraDispatching', ctx.true);
         const ev = this.jsEventToEngineEvent(wrapper, type);
         const allowed = this.dispatchWindowEvent(ev);
-        ctx.setProp(wrapper, '__auroraDispatching', ctx.false);
-        ctx.setProp(wrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);
+        setProp(wrapper, '__auroraDispatching', ctx.false);
+        setProp(wrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);
         this.setPropD(wrapper, 'target', ctx.global.dup());
-        ctx.setProp(wrapper, 'currentTarget', ctx.null);
-        ctx.setProp(wrapper, 'eventPhase', ctx.newNumber(0));
+        setProp(wrapper, 'currentTarget', ctx.null);
+        setProp(wrapper, 'eventPhase', ctx.newNumber(0));
         return allowed ? ctx.true : ctx.false;
       }));
     });
+    global.dispose();
   }
 
   /** Dispara un evento a los listeners de window registrados por la página. */
@@ -2976,7 +3026,7 @@ export class ScriptRuntime {
         this.invokeMediaQueryListener(record.onchange, event, record.object);
       }
       ctx.setProp(event, 'currentTarget', ctx.null);
-      ctx.setProp(event, 'eventPhase', ctx.newNumber(0));
+      this.setPropD(event, 'eventPhase', ctx.newNumber(0));
       event.dispose();
       if (record.listeners.length === 0 && !record.onchange) this.releaseMediaQueryList(record);
     }
@@ -3021,7 +3071,7 @@ export class ScriptRuntime {
     const evObj = this.engineEventToJs(ev, null);
     this.setPropD(evObj, 'target', ctx.global.dup());
     this.setPropD(evObj, 'currentTarget', ctx.global.dup());
-    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(2));
+    this.setPropD(evObj, 'eventPhase', ctx.newNumber(2));
     const thisArg = ctx.global.dup();
     for (const entry of [...list]) {
       if (!list.includes(entry)) continue;
@@ -3038,7 +3088,7 @@ export class ScriptRuntime {
       if (ev.immediateStopped) break;
     }
     ctx.setProp(evObj, 'currentTarget', ctx.null);
-    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(0));
+    this.setPropD(evObj, 'eventPhase', ctx.newNumber(0));
     thisArg.dispose();
     evObj.dispose();
     if (list.length === 0) this.windowListeners.delete(ev.type);
@@ -3247,13 +3297,13 @@ export class ScriptRuntime {
         });
       }
     }
-    ctx.setProp(obj, 'getPropertyValue', ctx.newFunction('getPropertyValue', (...args) => {
+    this.setPropD(obj, 'getPropertyValue', ctx.newFunction('getPropertyValue', (...args) => {
       this.engine.flushLayout?.();
       const cs = el._computedStyle;
       return ctx.newString(cs ? this.computedStyleValue(cs, ctx.getString(args[0]), el) : '');
     }));
-    ctx.setProp(obj, 'getPropertyPriority', ctx.newFunction('getPropertyPriority', () => ctx.newString('')));
-    ctx.setProp(obj, 'item', ctx.newFunction('item', (...args) => {
+    this.setPropD(obj, 'getPropertyPriority', ctx.newFunction('getPropertyPriority', () => ctx.newString('')));
+    this.setPropD(obj, 'item', ctx.newFunction('item', (...args) => {
       const i = args[0] && ctx.typeof(args[0]) === 'number' ? Math.trunc(ctx.getNumber(args[0])) : Number(ctx.getString(args[0]));
       return i >= 0 && i < KEBAB_PROPS.length ? ctx.newString(KEBAB_PROPS[i]) : ctx.newString('');
     }));

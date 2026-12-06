@@ -41,6 +41,7 @@ interface ObserverState {
   callback: (records: MutationRecordSnapshot[]) => void;
   registrations: Map<DomNode, Registration>;
   records: MutationRecordSnapshot[];
+  internal: boolean;
 }
 
 const observers = new Map<number, ObserverState>();
@@ -62,9 +63,12 @@ function scheduleDelivery(): void {
   });
 }
 
-export function createMutationObserver(callback: (records: MutationRecordSnapshot[]) => void): number {
+export function createMutationObserver(
+  callback: (records: MutationRecordSnapshot[]) => void,
+  options: { internal?: boolean } = {},
+): number {
   const id = nextObserverId++;
-  observers.set(id, { callback, registrations: new Map(), records: [] });
+  observers.set(id, { callback, registrations: new Map(), records: [], internal: options.internal === true });
   return id;
 }
 
@@ -92,7 +96,9 @@ export function takeMutationRecords(id: number): MutationRecordSnapshot[] {
 }
 
 export function hasMutationObservers(): boolean {
-  for (const observer of observers.values()) if (observer.registrations.size > 0) return true;
+  for (const observer of observers.values()) {
+    if (!observer.internal && observer.registrations.size > 0) return true;
+  }
   return false;
 }
 
