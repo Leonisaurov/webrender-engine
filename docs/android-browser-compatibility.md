@@ -1,6 +1,6 @@
 # Aurora Browser Android compatibility and security matrix
 
-This matrix describes the current experimental APKC prototype. Baseline emulator evidence exists in GitHub Actions runs `47634551279` and `47693262112`. The latest upstream merge `76df7e2` and Canvas-layer changes await a fresh full emulator run.
+This matrix describes the current experimental APKC prototype. Baseline emulator evidence exists in GitHub Actions runs `47634551279` and `47693262112`. The latest upstream merge `913405c` and Canvas-layer changes await a fresh full emulator run.
 
 | Capability | Current status | Evidence / next verification |
 | --- | --- | --- |
