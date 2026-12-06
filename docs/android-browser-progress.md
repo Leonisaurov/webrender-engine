@@ -20,7 +20,7 @@ This checkpoint follows the full mission in `android-browser-mission.md`.
 - [ ] Replace Canvas/DOM/text/image/font dependencies with Android-native-capable backends.
 - [ ] Add an Android app that renders pages through Aurora and builds with APKC.
 - [ ] Run device/emulator tests, Android security tests, performance checks, and benchmarks.
-- [ ] Recheck `origin/main`, update the feature branch, and prepare a reviewable pull request.
+- [x] Recheck `origin/main` and prepare a reviewable draft pull request without merging.
 - [ ] Deliver an installable Aurora browser APK and reproducible artifact checks.
 
 ## Build-tool steering and environment
@@ -56,3 +56,4 @@ There is no Android app source, manifest, native graphics backend, portable text
 - 2026-12-05: Honored the APKC/no-Gradle instruction, built and tested the pinned APKC source, installed the Android/JDK/Go toolchain, and verified a temporary Java APK packaging smoke test.
 - 2026-12-05: Added scheduler and network seams, lifecycle/cancellation tests, and the CSS invalid-list fix; all current build, type, browser and APKC checks passed.
 - 2026-12-05: Saved reproducible APKC/SDK install and startup instructions in the cloud environment configuration draft. The draft still needs review and publication to apply to future environments.
+- 2026-12-05: Rechecked `origin/main` (still `94438a63e8b532da01bc47da458a8a77c217ae53`), pushed the verified checkpoint, and opened draft PR #1 without merging.
