@@ -12,6 +12,11 @@ import { invalidateTextMetrics } from '../text/metrics';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
+const MAX_FONT_RESOURCE_BYTES = 16 * 1024 * 1024;
+const SUPPORTED_FONT_TECH_HINTS = new Set([
+  'color-cbdt', 'color-colrv0', 'color-colrv1', 'color-sbix', 'color-svg',
+  'features-aat', 'features-graphite', 'features-opentype', 'incremental', 'palettes', 'variations',
+]);
 
 function httpOrigin(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -76,6 +81,57 @@ function needsAnonymousHostImage(url: string, documentUrl: string, hostOrigin: s
   return targetOrigin !== null && targetOrigin === hostOrigin && targetOrigin !== virtualOrigin;
 }
 
+async function readFontResponseBytes(response: Response): Promise<Uint8Array> {
+  const declaredBytes = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_FONT_RESOURCE_BYTES) {
+    try { await response.body?.cancel(); } catch { /* Preserve the size error. */ }
+    throw new Error(`font exceeds the ${MAX_FONT_RESOURCE_BYTES}-byte resource limit`);
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_FONT_RESOURCE_BYTES) {
+      throw new Error(`font exceeds the ${MAX_FONT_RESOURCE_BYTES}-byte resource limit`);
+    }
+    return bytes;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_FONT_RESOURCE_BYTES) {
+        try { await reader.cancel(); } catch { /* Preserve the size error. */ }
+        throw new Error(`font exceeds the ${MAX_FONT_RESOURCE_BYTES}-byte resource limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* A cancelled stream may already be released. */ }
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function fontSourceHasUnsupportedTech(source: string): boolean {
+  for (const match of source.matchAll(/\btech\(\s*([^)]*?)\s*\)/gi)) {
+    const technologies = match[1].split(',').map(value => value.trim().replace(/^['"]|['"]$/g, '').toLowerCase());
+    if (technologies.some(technology => !SUPPORTED_FONT_TECH_HINTS.has(technology))) return true;
+  }
+  return false;
+}
+
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
@@ -83,6 +139,8 @@ export class ResourceLoader {
   private pendingSvgDocuments = new Map<string, Promise<Element | null>>();
   private failedSvgDocuments = new Set<string>();
   private fontFaces: FontFace[] = [];
+  private fontLoadGeneration = 0;
+  private fontLoadAbort: AbortController | null = null;
   engine: any;
 
   resolveUrl(url: string, baseUrl: string): string {
@@ -237,8 +295,21 @@ export class ResourceLoader {
     return request;
   }
 
+  /** Abort font requests as soon as a navigation starts or the engine is destroyed. */
+  cancelFontLoads(): void {
+    this.fontLoadGeneration++;
+    this.fontLoadAbort?.abort();
+    this.fontLoadAbort = null;
+  }
+
   /** Registra las fuentes @font-face de las hojas y espera su carga. */
   async loadFontFaces(rules: FontFaceRule[], baseUrl: string, onLog?: (msg: string) => void): Promise<void> {
+    this.fontLoadAbort?.abort();
+    const generation = ++this.fontLoadGeneration;
+    const controller = new AbortController();
+    this.fontLoadAbort = controller;
+    const documentUrl = String(this.engine?.currentUrl ?? '');
+
     // Este ResourceLoader puede reutilizarse al navegar entre documentos. Quita
     // sus fuentes anteriores para evitar que una @font-face con igual familia
     // y peso siga seleccionando el archivo viejo.
@@ -249,22 +320,84 @@ export class ResourceLoader {
     const jobs: Promise<void>[] = [];
     for (const rule of rules) {
       if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
+      const temporaryUrls: string[] = [];
       try {
-        const documentUrl = String(this.engine?.currentUrl ?? '');
+        const sourceCandidates = splitTopLevel(rule.src, ',');
+        const preparedCandidates: string[] = [];
         let deniedNetworkSource = false;
-        const src = rule.src.replace(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi,
-          (_match, quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
-            const rawUrl = (quoted ?? unquoted ?? '').trim();
+        for (const candidate of sourceCandidates) {
+          if (fontSourceHasUnsupportedTech(candidate)) continue;
+          const matches = [...candidate.matchAll(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi)];
+          if (!matches.length) {
+            if (/\blocal\s*\(/i.test(candidate)) preparedCandidates.push(candidate);
+            continue;
+          }
+
+          const candidateUrls: string[] = [];
+          let prepared = '';
+          let cursor = 0;
+          let candidateUsable = false;
+          let candidateFailed = false;
+          for (const match of matches) {
+            const start = match.index ?? 0;
+            const end = start + match[0].length;
+            prepared += candidate.slice(cursor, start);
+            const rawUrl = (match[2] ?? match[3] ?? '').trim();
             const url = this.resolveUrl(rawUrl, rule.sourceBaseUrl ?? baseUrl);
             if (!isAllowedVirtualResourceUrl(url, documentUrl)) {
               deniedNetworkSource = true;
+              candidateFailed = true;
+              break;
             }
-            return `url("${url.replace(/["\\]/g, '\\$&')}")`;
-          });
+
+            let safeUrl = url;
+            if (!isDataUrl(url)) {
+              try {
+                const response = await fetch(url, {
+                  mode: 'cors',
+                  credentials: virtualResourceCredentials(url, documentUrl, hostPageOrigin()),
+                  redirect: 'error',
+                  signal: controller.signal,
+                });
+                if (!response.ok || !isAllowedVirtualResponseUrl(response.url, url, documentUrl)) {
+                  throw new Error('font response is outside the virtual document origin');
+                }
+                const bytes = await readFontResponseBytes(response);
+                const mime = response.headers?.get?.('content-type')?.split(';', 1)[0]?.trim() || 'application/octet-stream';
+                const backing = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+                safeUrl = URL.createObjectURL(new Blob([backing], { type: mime }));
+                candidateUrls.push(safeUrl);
+              } catch (error) {
+                candidateFailed = true;
+                if (!controller.signal.aborted) onLog?.(`fallo al precargar fuente ${rule.family}: ${error instanceof Error ? error.message : String(error)}`);
+                break;
+              }
+            }
+            prepared += `url("${safeUrl.replace(/["\\]/g, '\\$&')}")`;
+            candidateUsable = true;
+            cursor = end;
+          }
+
+          if (candidateFailed) {
+            for (const url of candidateUrls) URL.revokeObjectURL(url);
+            continue;
+          }
+          prepared += candidate.slice(cursor);
+          if (candidateUsable) {
+            temporaryUrls.push(...candidateUrls);
+            preparedCandidates.push(prepared);
+          }
+        }
         if (deniedNetworkSource) {
           onLog?.(`fuente bloqueada por origen virtual: ${rule.family}`);
+          for (const url of temporaryUrls) URL.revokeObjectURL(url);
           continue;
         }
+        if (!preparedCandidates.length || controller.signal.aborted) {
+          for (const url of temporaryUrls) URL.revokeObjectURL(url);
+          continue;
+        }
+        const src = preparedCandidates.join(', ');
         const weight = rule.weight === 'normal' ? '400' : rule.weight === 'bold' ? '700' : rule.weight;
         const descriptors = Object.fromEntries(Object.entries({
           weight, style: rule.style, display: rule.display,
@@ -275,21 +408,31 @@ export class ResourceLoader {
         }).filter(([, value]) => value !== undefined && value !== '')) as FontFaceDescriptors & Record<string, string>;
         const ff = new FontFace(rule.family, src, descriptors);
         this.fontFaces.push(ff);
+        const urlsToRevoke = temporaryUrls.splice(0);
         jobs.push(
           ff.load().then(() => {
-            document.fonts.add(ff);
+            if (generation === this.fontLoadGeneration && !controller.signal.aborted && this.engine?.currentUrl === documentUrl) {
+              document.fonts.add(ff);
+            }
           }).catch((err) => {
             onLog?.(`fallo al cargar fuente ${rule.family}: ${err}`);
+          }).finally(() => {
+            for (const url of urlsToRevoke) URL.revokeObjectURL(url);
           }),
         );
       } catch (err: any) {
         onLog?.(`fallo al registrar fuente ${rule.family}: ${err?.message ?? err}`);
+        for (const url of temporaryUrls) URL.revokeObjectURL(url);
       }
     }
-    await Promise.all(jobs);
-    // FontFace.load() no garantiza que las medidas que el canvas calculó antes
-    // de registrar la cara sigan siendo válidas.
-    invalidateTextMetrics();
+    try {
+      await Promise.all(jobs);
+    } finally {
+      if (this.fontLoadAbort === controller) this.fontLoadAbort = null;
+      // FontFace.load() no garantiza que las medidas que el canvas calculó antes
+      // de registrar la cara sigan siendo válidas.
+      invalidateTextMetrics();
+    }
   }
 
   /** Carga todas las imágenes del documento. */

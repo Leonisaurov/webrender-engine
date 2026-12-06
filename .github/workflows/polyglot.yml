@@ -64,5 +64,6 @@ jobs:
           bun run test
           bun run test:html-script-scheduling
           bun run test:lua-modules
+          bun run test:font-face-descriptors
           bun run test:features
           bun run test:interactions

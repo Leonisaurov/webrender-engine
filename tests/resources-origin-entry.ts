@@ -9,10 +9,16 @@ const originalImage = global.Image;
 const originalFetch = global.fetch;
 const originalFontFace = global.FontFace;
 const originalDocument = global.document;
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
 const fetchCalls: FetchCall[] = [];
 const bodyReads: string[] = [];
+const fontBodyReads: string[] = [];
+const createdFontUrls: string[] = [];
+const revokedFontUrls: string[] = [];
 const images: Array<MockImage> = [];
 const responseUrls = new Map<string, string>();
+let pendingFontAbort: AbortSignal | null = null;
 
 class MockImage {
   crossOrigin: string | null = null;
@@ -47,6 +53,15 @@ class MockFontFace {
 }
 
 try {
+  URL.createObjectURL = ((blob: Blob) => {
+    const url = originalCreateObjectURL.call(URL, blob);
+    createdFontUrls.push(url);
+    return url;
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = ((url: string) => {
+    revokedFontUrls.push(url);
+    originalRevokeObjectURL.call(URL, url);
+  }) as typeof URL.revokeObjectURL;
   global.window = {
     location: {
       href: 'https://host.app/index.html',
@@ -61,6 +76,12 @@ try {
   global.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     fetchCalls.push({ url, init });
+    if (url.includes('pending-font')) {
+      pendingFontAbort = init?.signal ?? null;
+      return new Promise((_resolve, reject) => {
+        pendingFontAbort?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    }
     const responseUrl = responseUrls.get(url) ?? url;
     const text = async () => {
       bodyReads.push(url);
@@ -72,6 +93,18 @@ try {
       ok: true,
       status: 200,
       url: responseUrl,
+      headers: {
+        get(name: string) {
+          if (name.toLowerCase() === 'content-type' && url.endsWith('.woff2')) return 'font/woff2';
+          if (name.toLowerCase() === 'content-length' && url.includes('large-font')) return String(16 * 1024 * 1024 + 1);
+          return null;
+        },
+      },
+      body: null,
+      arrayBuffer: async () => {
+        fontBodyReads.push(url);
+        return new Uint8Array([0, 1, 2, 3]).buffer;
+      },
       text,
     };
   };
@@ -99,7 +132,6 @@ try {
     assert.equal(call?.init?.credentials, 'omit', 'the host must not lend cookies to a different virtual origin');
     assert.equal(call?.init?.mode, 'cors');
     assert.equal(call?.init?.redirect, 'error', 'resource fetches must reject redirects before following them');
-    assert.equal(call?.init?.redirect, 'error', 'resource fetches must reject redirects before following them');
   }
 
   const cssRedirect = 'https://virtual.example/redirect.css';
@@ -124,14 +156,41 @@ try {
   assert.equal(images.at(-1)?.crossOrigin, 'anonymous');
   assert.equal(images.at(-1)?.src, 'https://cdn.example/external.png');
 
-  // Fonts use FontFace's host-managed fetch, so only same-virtual-origin or
-  // data sources may be handed to it.
+  // Fonts are fetched through the same origin/redirect checks before FontFace
+  // receives a temporary blob URL. Data sources stay self-contained.
   await resources.loadFontFaces([
     { family: 'Blocked', src: 'url("https://host.app/font.woff2")', sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
     { family: 'Virtual', src: 'url("https://virtual.example/font.woff2")', sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
     { family: 'Inline', src: 'url("data:font/woff2;base64,AA==")', sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
   ], 'https://virtual.example/page.html');
   assert.deepEqual(MockFontFace.created.map(font => font.family), ['Virtual', 'Inline']);
+  const virtualFontFetch = fetchCalls.find(candidate => candidate.url === 'https://virtual.example/font.woff2');
+  assert.equal(virtualFontFetch?.init?.credentials, 'omit');
+  assert.equal(virtualFontFetch?.init?.mode, 'cors');
+  assert.equal(virtualFontFetch?.init?.redirect, 'error');
+  assert.deepEqual(fontBodyReads, ['https://virtual.example/font.woff2']);
+  assert.match(MockFontFace.created.find(font => font.family === 'Virtual')?.source ?? '', /url\("blob:/);
+  assert.deepEqual(revokedFontUrls, createdFontUrls, 'temporary font object URLs are revoked after FontFace.load');
+
+  const fontRedirect = 'https://virtual.example/redirect-font.woff2';
+  responseUrls.set(fontRedirect, 'https://host.app/redirect-font.woff2');
+  const bodyReadsBeforeFontRedirect = fontBodyReads.length;
+  await resources.loadFontFaces([
+    { family: 'Redirected', src: `url("${fontRedirect}")`, sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://virtual.example/page.html');
+  const redirectFontFetch = fetchCalls.find(candidate => candidate.url === fontRedirect);
+  assert.equal(redirectFontFetch?.init?.redirect, 'error', 'font requests reject redirects before the host follows them');
+  assert.equal(fontBodyReads.length, bodyReadsBeforeFontRedirect, 'a redirected font body must not be read');
+  assert.equal(MockFontFace.created.some(font => font.family === 'Redirected'), false, 'redirected font bytes never reach FontFace');
+  assert.equal(fetchCalls.some(candidate => candidate.url === 'https://host.app/redirect-font.woff2'), false,
+    'a rejected redirect destination is never requested by the loader');
+
+  const bodyReadsBeforeLargeFont = fontBodyReads.length;
+  await resources.loadFontFaces([
+    { family: 'Oversized', src: 'url("https://virtual.example/large-font.woff2")', sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://virtual.example/page.html');
+  assert.equal(fontBodyReads.length, bodyReadsBeforeLargeFont, 'oversized font bodies are rejected from Content-Length first');
+  assert.equal(MockFontFace.created.some(font => font.family === 'Oversized'), false, 'oversized font bytes never reach FontFace');
 
   // A same-origin virtual document still loads its own host-origin resources.
   engine.currentUrl = 'https://host.app/page.html';
@@ -142,6 +201,19 @@ try {
   assert.ok(directImage);
   assert.equal(images.at(-1)?.crossOrigin, null);
   assert.equal(images.at(-1)?.src, 'https://host.app/same-origin.png');
+  await resources.loadFontFaces([
+    { family: 'Same host', src: 'url("https://host.app/same-origin.woff2")', sourceUrl: 'https://host.app/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://host.app/page.html');
+  assert.equal(fetchCalls.find(candidate => candidate.url === 'https://host.app/same-origin.woff2')?.init?.credentials, 'same-origin');
+  assert.equal(fetchCalls.find(candidate => candidate.url === 'https://host.app/same-origin.woff2')?.init?.redirect, 'error');
+
+  const pendingFontLoad = resources.loadFontFaces([
+    { family: 'Pending', src: 'url("https://host.app/pending-font.woff2")', sourceUrl: 'https://host.app/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://host.app/page.html');
+  assert.ok(pendingFontAbort, 'font requests receive an AbortSignal');
+  resources.cancelFontLoads();
+  await pendingFontLoad;
+  assert.equal(pendingFontAbort.aborted, true, 'navigation can abort a pending font request');
 
   // Opaque virtual documents never resolve relative URLs against host.location.
   engine.currentUrl = 'about:blank';
@@ -164,6 +236,8 @@ try {
   else global.FontFace = originalFontFace;
   if (originalDocument === undefined) delete global.document;
   else global.document = originalDocument;
+  URL.createObjectURL = originalCreateObjectURL;
+  URL.revokeObjectURL = originalRevokeObjectURL;
 }
 
 console.log('Virtual resource origin isolation passed');

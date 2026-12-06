@@ -817,6 +817,7 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   async loadUrl(url: string): Promise<void> {
     this.cancelPageScriptLoads();
+    this.resources.cancelFontLoads();
     const loadGeneration = ++this.documentLoadGeneration;
     try {
       const documentUrl = new URL(url, browserPageUrl()).href;
@@ -927,6 +928,7 @@ export class RenderEngine {
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
     this.cancelPageScriptLoads();
+    this.resources.cancelFontLoads();
     const baseUrl = isHttpUrl(this.currentUrl) ? this.currentUrl : browserPageUrl();
     let documentUrl = url;
     try { documentUrl = new URL(url, baseUrl).href; }
@@ -3290,6 +3292,7 @@ export class RenderEngine {
 
   destroy() {
     this.cancelPageScriptLoads();
+    this.resources.cancelFontLoads();
     this.documentLoadGeneration++;
     this.clearDynamicScriptObserver();
     this.running = false;
