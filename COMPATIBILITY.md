@@ -273,7 +273,14 @@ half-leading · ✅ letter-spacing / word-spacing · ✅ text-align
 left/center/right/start/end/justify (distribuye espacios colapsables en líneas
 justificadas; `start`/`end` siguen `direction`) · ✅ text-align-last
 auto/start/end/left/right/center/justify; `start`/`end` siguen `direction` · ✅
-white-space: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅ text-transform · ✅
+`white-space`: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅
+`white-space-collapse`: collapse/preserve/preserve-breaks/break-spaces; hereda,
+se integra al shorthand moderno `white-space` de uno o dos valores y respeta la
+prioridad del longhand posterior. Los saltos de línea de caracteres no blancos
+e `innerText` coinciden con Chromium en los modos medidos. El ancho de avance
+puede diferir del `Range` de Chromium para espacios colgantes al final de línea
+y por la medición subpíxel de fuentes. `preserve-spaces` y `discard` no están
+implementados · 🟡 text-transform · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
 🟡 `text-wrap: balance` redistribuye cortes; `pretty` evita líneas finales de

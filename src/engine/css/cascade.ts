@@ -104,7 +104,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'text-wrap-mode': 'wrap', 'text-wrap-style': 'auto',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
   'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
-  'white-space': 'normal', 'word-break': 'normal', 'overflow-wrap': 'normal',
+  'white-space': 'normal', 'white-space-collapse': 'collapse', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%', 'transform-box': 'view-box',
   'perspective': 'none', 'perspective-origin': '50% 50%',
@@ -172,7 +172,7 @@ const INHERITED = new Set([
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
-  'white-space', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break', 'quotes',
+  'white-space', 'white-space-collapse', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break', 'quotes',
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells', 'caption-side',
@@ -220,8 +220,34 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
   }
   switch (prop) {
     case 'white-space': {
-      const mode = /^(nowrap|pre)$/.test(s) ? 'nowrap' : 'wrap';
-      out.push(['white-space', s], ['text-wrap-mode', mode]);
+      const normalized = s.toLowerCase();
+      const legacy: Record<string, [string, string]> = {
+        normal: ['collapse', 'wrap'], nowrap: ['collapse', 'nowrap'],
+        pre: ['preserve', 'nowrap'], 'pre-wrap': ['preserve', 'wrap'],
+        'pre-line': ['preserve-breaks', 'wrap'], 'break-spaces': ['break-spaces', 'wrap'],
+      };
+      let collapse: string | null = null;
+      let mode: string | null = null;
+      const legacyValue = legacy[normalized];
+      if (legacyValue) [collapse, mode] = legacyValue;
+      else {
+        for (const token of splitWhitespaceTopLevel(normalized)) {
+          if (/^(collapse|preserve|preserve-breaks|break-spaces)$/.test(token)) {
+            if (collapse !== null) return out;
+            collapse = token;
+          } else if (/^(wrap|nowrap)$/.test(token)) {
+            if (mode !== null) return out;
+            mode = token;
+          } else return out;
+        }
+        collapse ??= 'collapse';
+        mode ??= 'wrap';
+      }
+      const computedWhiteSpace = collapse === 'collapse' ? (mode === 'nowrap' ? 'nowrap' : 'normal')
+        : collapse === 'preserve' ? (mode === 'nowrap' ? 'pre' : 'pre-wrap')
+        : collapse === 'preserve-breaks' ? (mode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line')
+        : (mode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces');
+      out.push(['white-space', computedWhiteSpace], ['white-space-collapse', collapse], ['text-wrap-mode', mode]);
       break;
     }
     case 'marker': {
@@ -838,7 +864,7 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
       .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, flow));
   }
   const longhands: Record<string, string[]> = {
-    'white-space': ['white-space', 'text-wrap-mode'],
+    'white-space': ['white-space', 'white-space-collapse', 'text-wrap-mode'],
     'text-wrap': ['text-wrap-mode', 'text-wrap-style'],
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
@@ -960,6 +986,14 @@ export class ComputedStyle {
   }
 
   get(prop: string): string {
+    if (prop === 'white-space') {
+      const collapse = this.longhands.get('white-space-collapse') ?? INITIAL_VALUES['white-space-collapse'] ?? 'collapse';
+      const wrapMode = this.longhands.get('text-wrap-mode') ?? INITIAL_VALUES['text-wrap-mode'] ?? 'wrap';
+      if (collapse === 'collapse') return wrapMode === 'nowrap' ? 'nowrap' : 'normal';
+      if (collapse === 'preserve') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
+      if (collapse === 'preserve-breaks') return wrapMode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line';
+      if (collapse === 'break-spaces') return wrapMode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces';
+    }
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';
   }
   /** Used border width after Chromium's CSS-pixel quantization. */
