@@ -16,6 +16,7 @@ import {
   WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult,
 } from '../text/metrics';
 import { computeWhiteSpaceTrimRanges, TrimmedTextRange } from '../text/white-space-trim';
+import { isTextTransformWordBoundary, parseTextTransform, transformTextCharacter } from '../text/text-transform';
 
 export interface ViewportInfo { width: number; height: number }
 
@@ -112,21 +113,20 @@ function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpa
   let text = '';
   const offsets: number[] = [];
   const ends: number[] = [];
+  const parsedTransform = parseTextTransform(transform);
+  const mathAutoSingleCharacter = Array.from(raw).length === 1;
   let capitalizeNext = true;
   for (let index = 0; index < source.length;) {
     const codePoint = source.codePointAt(index)!;
     const char = String.fromCodePoint(codePoint);
-    let output = char;
-    if (transform === 'uppercase') output = char.toUpperCase();
-    else if (transform === 'lowercase') output = char.toLowerCase();
-    else if (transform === 'capitalize' && capitalizeNext && /^[a-zà-ÿ]$/i.test(char)) output = char.toUpperCase();
+    const output = transformTextCharacter(char, parsedTransform, capitalizeNext, mathAutoSingleCharacter);
     const [sourceStart, sourceEnd] = sourceRanges[index] ?? [index, index + char.length];
     text += output;
     for (let unit = 0; unit < output.length; unit++) {
       offsets.push(baseOffset + sourceStart);
       ends.push(baseOffset + sourceEnd);
     }
-    capitalizeNext = /[\s(\[{]/.test(char);
+    capitalizeNext = isTextTransformWordBoundary(char);
     index += char.length;
   }
   return { text, offsets, ends };

@@ -289,7 +289,13 @@ cobertura.
 En los valores que implementa Chromium, los saltos
 de caracteres no blancos e `innerText` coinciden en los modos medidos. El ancho
 de avance puede diferir del `Range` de Chromium para espacios colgantes al final
-de línea y por la medición subpíxel de fuentes. · 🟡 text-transform · ✅
+de línea y por la medición subpíxel de fuentes. `text-transform` acepta las
+combinaciones oficiales de `capitalize`/`uppercase`/`lowercase`, `full-width` y
+`full-size-kana`; aplica los mapas Unicode de formas anchas/estrechas y Small
+Kana de CSS Text 4. MathML `<mi>` usa `math-auto` por defecto y `mathvariant="normal"`
+lo desactiva; el mapeo de una sola letra conserva offsets de `Range`/Selection.
+La conversión de mayúsculas todavía no usa reglas locales como la turca y
+`capitalize` no implementa por completo los límites de palabra de cada idioma · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
 🟡 `text-wrap: balance` redistribuye cortes; `pretty` evita líneas finales de

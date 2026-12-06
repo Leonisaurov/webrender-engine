@@ -663,6 +663,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(auto|from-font)$/.test(value) || isNonNegativeLengthOrPercentage(value);
     case 'text-underline-offset':
       return value === 'auto' || isLengthOrPercentage(value);
+    case 'text-transform': {
+      const tokens = splitWhitespaceTopLevel(value);
+      if (tokens.length === 1 && /^(none|math-auto)$/.test(tokens[0])) return true;
+      const caseModes = tokens.filter(token => /^(capitalize|uppercase|lowercase)$/.test(token));
+      const extensions = tokens.filter(token => /^(full-width|full-size-kana)$/.test(token));
+      return tokens.length > 0 && caseModes.length <= 1 && extensions.length <= 2 &&
+        new Set(tokens).size === tokens.length && caseModes.length + extensions.length === tokens.length;
+    }
     case 'overflow-clip-margin': return acceptsOverflowClipMargin(value);
     case 'overscroll-behavior-x':
     case 'overscroll-behavior-y': return /^(auto|contain|none)$/.test(value);
@@ -1058,6 +1066,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'shape-outside' &&
       name !== 'white-space' && name !== 'white-space-collapse' && name !== 'white-space-trim' &&
+      name !== 'text-transform' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&

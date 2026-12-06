@@ -3,6 +3,8 @@
 // la plataforma de texto); las decisiones de línea, espaciado y alineación
 // son del motor.
 
+import { applyCssTextTransform } from './text-transform';
+
 export interface FontStyle {
   family: string;        // lista de familias separada por comas
   size: number;          // px
@@ -1244,11 +1246,5 @@ function wordAtLineStartTrim(space: number, _len: number): number {
 
 /** Transforma el texto según text-transform. */
 export function applyTextTransform(text: string, transform: string): string {
-  switch (transform) {
-    case 'uppercase': return text.toUpperCase();
-    case 'lowercase': return text.toLowerCase();
-    case 'capitalize':
-      return text.replace(/(^|\s|\(|\[|\{)([a-zà-ÿ])/g, (m, p1, p2) => p1 + p2.toUpperCase());
-    default: return text;
-  }
+  return applyCssTextTransform(text, transform);
 }
