@@ -271,7 +271,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       let mode = 'wrap', style = 'auto';
       for (const token of tokens) {
         if (token === 'wrap' || token === 'nowrap') mode = token;
-        else if (token === 'auto' || token === 'balance' || token === 'pretty') style = token;
+        else if (token === 'auto' || token === 'balance' || token === 'stable' || token === 'pretty' || token === 'avoid-short-last-line') style = token;
       }
       out.push(['text-wrap-mode', mode], ['text-wrap-style', style]);
       break;
@@ -2044,6 +2044,18 @@ export class StyleEngine {
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
       this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
         scope?.proximity ?? Number.MAX_SAFE_INTEGER);
+    }
+    if (!startingStyleOnly && pseudo === null && el.namespace === 'math' && el.tagName === 'mi') {
+      out.push({
+        prop: 'text-transform', value: 'math-auto', important: false, origin: 'ua',
+        specificity: [0, 0, 1], order: -3000, inlineOrder: 0, layerIndex: null, pseudo: null,
+      });
+      if (el.getAttribute('mathvariant')?.trim().toLowerCase() === 'normal') {
+        out.push({
+          prop: 'text-transform', value: 'none', important: false, origin: 'presentational',
+          specificity: [0, 0, 0], order: -3000, inlineOrder: 0, layerIndex: null, pseudo: null,
+        });
+      }
     }
     // En modo quirks, Chromium conserva un margen inferior de 1em en form.
     // El UA estándar deja ese margen en cero; mantenerlo contextual evita

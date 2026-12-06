@@ -694,6 +694,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(auto|from-font)$/.test(value) || isNonNegativeLengthOrPercentage(value);
     case 'text-underline-offset':
       return value === 'auto' || isLengthOrPercentage(value);
+    case 'text-transform': {
+      const tokens = splitWhitespaceTopLevel(value);
+      if (tokens.length === 1 && /^(none|math-auto)$/.test(tokens[0])) return true;
+      const caseModes = tokens.filter(token => /^(capitalize|uppercase|lowercase)$/.test(token));
+      const extensions = tokens.filter(token => /^(full-width|full-size-kana)$/.test(token));
+      return tokens.length > 0 && caseModes.length <= 1 && extensions.length <= 2 &&
+        new Set(tokens).size === tokens.length && caseModes.length + extensions.length === tokens.length;
+    }
     case 'overflow-clip-margin': return acceptsOverflowClipMargin(value);
     case 'overscroll-behavior-x':
     case 'overscroll-behavior-y': return /^(auto|contain|none)$/.test(value);
@@ -745,12 +753,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'text-rendering':
       return /^(auto|optimizespeed|optimizelegibility|geometricprecision)$/.test(value);
     case 'text-wrap-mode': return /^(wrap|nowrap)$/.test(value);
-    case 'text-wrap-style': return /^(auto|balance|pretty)$/.test(value);
+    case 'text-wrap-style': return /^(auto|balance|stable|pretty|avoid-short-last-line)$/.test(value);
     case 'text-wrap': {
       const tokens = splitWhitespaceTopLevel(value);
       if (tokens.length < 1 || tokens.length > 2) return false;
       const modes = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
-      const styles = tokens.filter(token => /^(auto|balance|pretty)$/.test(token));
+      const styles = tokens.filter(token => /^(auto|balance|stable|pretty|avoid-short-last-line)$/.test(token));
       return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
     }
     case 'list-style-type':
@@ -1089,6 +1097,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'shape-outside' &&
       name !== 'white-space' && name !== 'white-space-collapse' && name !== 'white-space-trim' &&
+      name !== 'text-transform' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&

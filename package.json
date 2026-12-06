@@ -51,6 +51,7 @@
     "test:css-writing-mode-blocks": "node tests/css-writing-mode-blocks.mjs",
     "test:css-white-space-collapse": "node tests/css-white-space-collapse.mjs",
     "test:css-white-space-trim": "node tests/css-white-space-trim.mjs",
+    "test:css-text-transform": "node tests/css-text-transform.mjs",
     "test:css-shape-outside": "node tests/css-shape-outside.mjs",
     "test:container-logical-axes": "node tests/container-logical-axes.mjs",
     "test:table-layout-fixed": "node tests/table-layout-fixed.mjs",
