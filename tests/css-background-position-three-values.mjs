@@ -4,7 +4,7 @@ import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const dpr = Number(process.env.DPR) || 1;
-const width = 360, height = 280;
+const width = 360, height = 380;
 const positions = [
   'left 10px bottom',
   'top 8px right',
@@ -12,6 +12,8 @@ const positions = [
   'bottom 8px center',
   'center left 10px',
   'right 12px center',
+  'left top 10px',
+  'top right 10px',
 ];
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
@@ -43,7 +45,14 @@ try {
       CSS.supports('mask-position','left 10px bottom'),
       CSS.supports('mask-position','right 12px bottom 8px')
     ])`));
-    return { image: engine.canvas.toDataURL('image/png'), support };
+    const positionTokens = ['left','right','top','bottom','center','10px','20%'];
+    const grammarValues = positionTokens.flatMap(a => positionTokens.flatMap(b => positionTokens.map(c => `${a} ${b} ${c}`)));
+    const grammar = JSON.parse(engine.scriptRuntime.evalScript(
+      `JSON.stringify(${JSON.stringify(grammarValues)}.map(v => CSS.supports('background-position',v)))`));
+    const nativeGrammar = grammarValues.map(value => CSS.supports('background-position', value));
+    const grammarMismatches = grammarValues.flatMap((value,index) => grammar[index] === nativeGrammar[index]
+      ? [] : [{ value, engine: grammar[index], chromium: nativeGrammar[index] }]);
+    return { image: engine.canvas.toDataURL('image/png'), support, grammarMismatches };
   }, { width, height, positions });
 
   const referencePage = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
@@ -77,10 +86,10 @@ try {
   const expectedEngineSupport = [true, true, false, true, true, true, true];
   const backgroundGrammarMatches = JSON.stringify(engineData.support.slice(0, 3)) === JSON.stringify(nativeData.slice(0, 3));
   const standardPositionGrammar = JSON.stringify(engineData.support) === JSON.stringify(expectedEngineSupport);
-  const pass = standardPositionGrammar && backgroundGrammarMatches && diffPercent < 0.05;
-  console.log(`${pass ? 'PASS' : 'FAIL'} CSS three-value positions render exactly for backgrounds at DPR ${dpr}: ${diffPercent}% pixel diff`);
+  const pass = standardPositionGrammar && backgroundGrammarMatches && engineData.grammarMismatches.length === 0 && diffPercent < 0.05;
+  console.log(`${pass ? 'PASS' : 'FAIL'} CSS three-value position grammar matches all 343 Chromium cases and renders at DPR ${dpr}: ${diffPercent}% pixel diff`);
   console.log(`CSS <position> three-value support: Aurora=${engineData.support.slice(3, 6).join('/')} Chromium=${nativeData.slice(3, 6).join('/')} (known parser gap)`);
-  if (!pass) console.error(JSON.stringify({ engine: engineData.support, chromium: nativeData }));
+  if (!pass) console.error(JSON.stringify({ engine: engineData.support, chromium: nativeData, grammarMismatches: engineData.grammarMismatches.slice(0, 35) }));
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

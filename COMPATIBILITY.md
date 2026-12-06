@@ -293,8 +293,9 @@ las corridas bidi complejas y UAX#14 completo siguen sin implementarse
 ✅ Orden de pintura por fases con stacking contexts (z<0, flujo, inline,
 z>0) · ✅ Fondos: color, gradientes, url, `image-set()` con URL (`url()` o cadena) y gradientes por densidad (selección por DPR y precarga del candidato elegido) y `cross-fade()` (`-webkit-cross-fade()` incluido para URL, image-set y gradiente), con size/repeat/position por capa ·
 ✅ `background-position` con keywords, porcentajes, longitudes y la sintaxis
-de tres valores con offset desde cualquiera de sus bordes; seis formas comparan
-con Chromium en 0% de diferencia a DPR 1/2 · ✅ `background-origin` border/padding/content-box; el tamaño y
+de tres valores con offset desde cualquiera de sus bordes; 343 combinaciones de
+tres tokens coinciden con Chromium y ocho composiciones visuales dan 0% de
+diferencia a DPR 1/2 · ✅ `background-origin` border/padding/content-box; el tamaño y
 posición usan su caja y el pintado respeta `background-clip` · ✅
 `background-clip` padding-box/content-box y `text` · ✅ `background-repeat: space/round` · ✅ Bordes
 por lado con estilos solid/dashed/dotted y radios · ✅ `background-attachment: scroll/fixed/local` (fixed anclado al viewport; local sigue el scroll del contenedor) · ✅ Sombras exteriores ·

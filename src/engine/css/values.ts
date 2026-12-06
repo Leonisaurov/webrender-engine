@@ -1625,7 +1625,14 @@ function parseCssPosition(raw: string): [PositionCoordinate, PositionCoordinate]
   }
   if (parts.length === 3) {
     const secondIsLength = positionLength(parts[1]);
+    const second = positionKeyword(parts[1]);
     const third = positionKeyword(parts[2]);
+    if (xSide(first) && ySide(second) && positionLength(parts[2])) {
+      return [edge(first), edge(second, parts[2])];
+    }
+    if (ySide(first) && xSide(second) && positionLength(parts[2])) {
+      return [edge(second, parts[2]), edge(first)];
+    }
     if (xSide(first) && secondIsLength && (ySide(third) || third === 'center')) {
       return [edge(first, parts[1]), third === 'center' ? center : edge(third)];
     }
