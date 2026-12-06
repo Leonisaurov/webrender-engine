@@ -10,6 +10,7 @@ import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
 import { parseCssShapeFunction } from '../css/shape-function';
+import { resolveSvgCssReference } from '../css/svg-reference';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -244,11 +245,12 @@ export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: 
     }
     const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
     const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
-    if (!reference.startsWith('#')) return null;
     let id: string;
     try { id = decodeURIComponent(reference.slice(1)); }
     catch { id = reference.slice(1); }
-    const clipPath = findSvgId(svg, id);
+    const clipPath = reference.startsWith('#')
+      ? findSvgId(svg, id)
+      : resolveSvgCssReference(clipElement, raw, 'clipPath');
     if (!clipPath || clipPath.tagName !== 'clipPath') return null;
     const local = inversePoint(matrix);
     if (!local) return false;
@@ -684,11 +686,12 @@ function applySvgClipPath(ctx: CanvasRenderingContext2D, element: Element, svgRo
   }
   const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
   const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
-  if (!reference.startsWith('#')) return false;
   let id: string;
   try { id = decodeURIComponent(reference.slice(1)); }
   catch { id = reference.slice(1); }
-  const clipPath = findSvgId(svgRoot, id);
+  const clipPath = reference.startsWith('#')
+    ? findSvgId(svgRoot, id)
+    : resolveSvgCssReference(element, raw, 'clipPath');
   if (!clipPath || clipPath.tagName !== 'clipPath') return false;
   const applyEmptyClip = () => {
     ctx.beginPath(); ctx.rect(0, 0, 0, 0); ctx.clip();

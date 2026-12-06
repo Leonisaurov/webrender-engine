@@ -12,8 +12,8 @@ filtros se copian desde el estilo computado al grafo SVG nativo. Las referencias
 CSS `filter:url(...#id)` cargan SVG locales y externos, resuelven rutas relativas
 a la declaración ganadora y aplican el efecto al grupo completo; el render se
 invalida al terminar la carga externa. `clip-path:url(archivo.svg#id)` también
-resuelve `clipPath` externos para cajas HTML; la misma referencia alimenta la
-máscara de pintura y el hit-testing. `mask-image:url(archivo.svg#id)` acepta
+resuelve `clipPath` externos para cajas HTML y gráficos/grupos SVG 2D; la misma
+referencia alimenta pintura y hit-testing. `mask-image:url(archivo.svg#id)` acepta
 `<mask>` externos y conserva el modo alfa/luminancia al aplicar la máscara al
 grupo CSS.
 
@@ -24,9 +24,8 @@ pasan frente a Chromium; `test:css-svg-group-opacity`,
 `test:css-svg-3d-depth`, `test:css-svg-filters` y `test:svg-clip-path` cubren opacidad, estilos de
 primitivas, proyección, filtros y clipping SVG.
 La cobertura CSS sigue incompleta: quedan estilos CSS de otras primitivas, CSS
-interno y dependencias de filtros SVG externos, clipPath externo en gráficos SVG,
-combinaciones con máscaras/clipping/transforms y los demás límites enumerados en
-`COMPATIBILITY.md`.
+interno y dependencias de filtros SVG externos, combinaciones con máscaras/
+clipping/transforms y los demás límites enumerados en `COMPATIBILITY.md`.
 
 ## Actualización de esta ronda (fidelidad + optimización)
 
