@@ -74,12 +74,20 @@ export function svgViewBoxMapping(svg: Element, width: number, height: number): 
   return { viewBox, scaleX, scaleY, offsetX, offsetY };
 }
 
+interface SvgGradientCoordinate {
+  value: number;
+  raw: string;
+  percentage: boolean;
+}
+
 interface GradientDef {
   type: 'linear' | 'radial';
-  x1: number; y1: number; x2: number; y2: number;    // linear (objectBoundingBox)
-  cx: number; cy: number; r: number;                  // radial
+  x1: SvgGradientCoordinate; y1: SvgGradientCoordinate; x2: SvgGradientCoordinate; y2: SvgGradientCoordinate;
+  cx: SvgGradientCoordinate; cy: SvgGradientCoordinate; r: SvgGradientCoordinate;
+  fx: SvgGradientCoordinate; fy: SvgGradientCoordinate; fr: SvgGradientCoordinate;
   stops: Array<{ offset: number; color: string }>;
   units: 'objectBoundingBox' | 'userSpaceOnUse';
+  transform: Matrix4;
 }
 
 interface PatternDef { type: 'pattern'; element: Element }
@@ -118,6 +126,7 @@ const svgMaskLayers: HTMLCanvasElement[] = [];
 const svgMaskBitmaps: HTMLCanvasElement[] = [];
 const svgMaskSourceLayers: HTMLCanvasElement[][] = [];
 let svgMaskLayerDepth = 0;
+const svgRadialGradientTiles = new WeakMap<GradientDef, Map<string, HTMLCanvasElement>>();
 const svgFilterLayers: HTMLCanvasElement[] = [];
 const svgFilterStageLayers: HTMLCanvasElement[][] = [];
 let svgFilterLayerDepth = 0;
@@ -1428,46 +1437,11 @@ function resolveClipPathPercentages(element: Element, width: number, height: num
 
 function collectGradients(el: Element): Map<string, SvgPaintServer> {
   const map = new Map<string, SvgPaintServer>();
+  const definitions = new Map<string, Element>();
   const walk = (node: Element) => {
     if (node.tagName === 'linearGradient' || node.tagName === 'radialGradient') {
       const id = node.getAttribute('id');
-      if (id) {
-        const stops: Array<{ offset: number; color: string }> = [];
-        for (const child of node.children) {
-          if (child.tagName === 'stop') {
-            const offsetRaw = child.getAttribute('offset') ?? '0';
-            let offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
-            let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
-            if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
-            const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
-            const parsedColor = parseColor(color);
-            if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
-            stops.push({ offset, color });
-          }
-        }
-        if (node.tagName === 'linearGradient') {
-          map.set(id, {
-            type: 'linear',
-            x1: parseCoord(node.getAttribute('x1') ?? '0%'),
-            y1: parseCoord(node.getAttribute('y1') ?? '0%'),
-            x2: parseCoord(node.getAttribute('x2') ?? '100%'),
-            y2: parseCoord(node.getAttribute('y2') ?? '0%'),
-            cx: 0, cy: 0, r: 0,
-            stops,
-            units: node.getAttribute('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
-          });
-        } else {
-          map.set(id, {
-            type: 'radial',
-            x1: 0, y1: 0, x2: 0, y2: 0,
-            cx: parseCoord(node.getAttribute('cx') ?? '50%'),
-            cy: parseCoord(node.getAttribute('cy') ?? '50%'),
-            r: parseCoord(node.getAttribute('r') ?? '50%'),
-            stops,
-            units: node.getAttribute('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
-          });
-        }
-      }
+      if (id) definitions.set(id, node);
     } else if (node.tagName === 'pattern') {
       const id = node.getAttribute('id');
       if (id) map.set(id, { type: 'pattern', element: node });
@@ -1477,13 +1451,80 @@ function collectGradients(el: Element): Map<string, SvgPaintServer> {
     }
   };
   walk(el);
+  const resolving = new Set<string>();
+  const resolve = (id: string): GradientDef | null => {
+    const cached = map.get(id);
+    if (cached?.type === 'linear' || cached?.type === 'radial') return cached;
+    const node = definitions.get(id);
+    if (!node || resolving.has(id)) return null;
+    resolving.add(id);
+    const href = node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? '';
+    let parent: GradientDef | null = null;
+    if (href.startsWith('#')) {
+      let parentId = href.slice(1);
+      try { parentId = decodeURIComponent(parentId); } catch { /* Keep partially escaped gradient IDs. */ }
+      const parentNode = definitions.get(parentId);
+      if (parentNode?.tagName === node.tagName) parent = resolve(parentId);
+    }
+    const attribute = (name: string, fallback: string) => {
+      let current: Element | undefined = node;
+      const seen = new Set<Element>();
+      while (current && !seen.has(current)) {
+        seen.add(current);
+        const value = current.getAttribute(name);
+        if (value !== null) return value;
+        const reference = current.getAttribute('href') ?? current.getAttribute('xlink:href') ?? '';
+        if (!reference.startsWith('#')) break;
+        let referenceId = reference.slice(1);
+        try { referenceId = decodeURIComponent(referenceId); } catch { /* Keep partially escaped IDs. */ }
+        const next = definitions.get(referenceId);
+        current = next?.tagName === node.tagName ? next : undefined;
+      }
+      return fallback;
+    };
+    const stopNodes = node.children.filter(child => child.tagName === 'stop');
+    const stops = stopNodes.length ? stopNodes.map(child => {
+      const offsetRaw = child.getAttribute('offset') ?? '0';
+      const offset = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw) || 0;
+      let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
+      if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
+      const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
+      const parsedColor = parseColor(color);
+      if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
+      return { offset, color };
+    }) : parent?.stops ?? [];
+    const type = node.tagName === 'linearGradient' ? 'linear' : 'radial';
+    const cx = parseCoord(attribute('cx', '50%'));
+    const cy = parseCoord(attribute('cy', '50%'));
+    const result: GradientDef = {
+      type,
+      x1: parseCoord(attribute('x1', '0%')),
+      y1: parseCoord(attribute('y1', '0%')),
+      x2: parseCoord(attribute('x2', '100%')),
+      y2: parseCoord(attribute('y2', '0%')),
+      cx, cy,
+      r: parseCoord(attribute('r', '50%')),
+      fx: parseCoord(attribute('fx', cx.raw)),
+      fy: parseCoord(attribute('fy', cy.raw)),
+      fr: parseCoord(attribute('fr', '0%')),
+      stops,
+      units: attribute('gradientUnits', 'objectBoundingBox') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox',
+      transform: svgAttributeTransformMatrix(attribute('gradientTransform', '')),
+    };
+    resolving.delete(id);
+    map.set(id, result);
+    return result;
+  };
+  for (const id of definitions.keys()) resolve(id);
   return map;
 }
 
-function parseCoord(v: string): number {
-  if (v.endsWith('%')) return parseFloat(v) / 100;
-  const n = parseFloat(v);
-  return isNaN(n) ? 0 : n;
+function parseCoord(v: string): SvgGradientCoordinate {
+  const raw = v.trim();
+  const percentage = raw.endsWith('%');
+  const n = parseFloat(raw);
+  const value = Number.isFinite(n) ? percentage ? n / 100 : n : 0;
+  return { value, raw, percentage };
 }
 
 function patternLength(raw: string, basis: number, objectUnits: boolean, target: Element, axis: 'x' | 'y'): number | null {
@@ -1597,6 +1638,98 @@ function patternPaint(
   return result;
 }
 
+/** Rasterizes an objectBoundingBox radial gradient before mapping it into the target box. */
+function objectBoundingRadialGradientPaint(
+  ctx: CanvasRenderingContext2D, gradient: GradientDef, bbox: { x: number; y: number; w: number; h: number },
+): CanvasPattern | null {
+  if (!(bbox.w > 0 && bbox.h > 0)) return null;
+  const matrix = gradient.transform;
+  const determinant = matrix[0] * matrix[5] - matrix[4] * matrix[1];
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+  const inversePoint = (x: number, y: number): [number, number] => {
+    const px = x - matrix[12], py = y - matrix[13];
+    return [(matrix[5] * px - matrix[4] * py) / determinant,
+      (-matrix[1] * px + matrix[0] * py) / determinant];
+  };
+  const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => inversePoint(x, y));
+  const qx = corners.map(point => point[0]), qy = corners.map(point => point[1]);
+  const minX = Math.min(...qx), maxX = Math.max(...qx), minY = Math.min(...qy), maxY = Math.max(...qy);
+  const rangeX = maxX - minX, rangeY = maxY - minY;
+  if (!(rangeX > 0 && rangeY > 0) || !Number.isFinite(rangeX + rangeY)) return null;
+  let resolution = Math.max(bbox.w, bbox.h) * Math.max(1, svgCanvasPixelRatio(ctx));
+  resolution = Math.min(resolution, Math.sqrt(4_000_000 / (rangeX * rangeY)));
+  const width = Math.max(1, Math.ceil(rangeX * resolution));
+  const height = Math.max(1, Math.ceil(rangeY * resolution));
+  if (width * height > 4_000_000) return null;
+  const key = `${width}x${height}`;
+  let tiles = svgRadialGradientTiles.get(gradient);
+  let canvas = tiles?.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const tile = canvas.getContext('2d');
+    if (!tile) return null;
+    const xScale = width / rangeX, yScale = height / rangeY;
+    const radial = tile.createRadialGradient(
+      (gradient.fx.value - minX) * xScale, (gradient.fy.value - minY) * yScale, gradient.fr.value * Math.sqrt(xScale * yScale),
+      (gradient.cx.value - minX) * xScale, (gradient.cy.value - minY) * yScale, gradient.r.value * Math.sqrt(xScale * yScale),
+    );
+    try {
+      for (const stop of gradient.stops) radial.addColorStop(Math.max(0, Math.min(1, stop.offset)), stop.color);
+    } catch { return null; }
+    tile.fillStyle = radial;
+    tile.fillRect(0, 0, width, height);
+    if (!tiles) svgRadialGradientTiles.set(gradient, tiles = new Map());
+    if (tiles.size >= 2) tiles.delete(tiles.keys().next().value!);
+    tiles.set(key, canvas);
+  }
+  const pattern = ctx.createPattern(canvas, 'no-repeat');
+  if (!pattern) return null;
+  const pixelToGradientX = rangeX / width, pixelToGradientY = rangeY / height;
+  pattern.setTransform({
+    a: bbox.w * matrix[0] * pixelToGradientX,
+    b: bbox.h * matrix[1] * pixelToGradientX,
+    c: bbox.w * matrix[4] * pixelToGradientY,
+    d: bbox.h * matrix[5] * pixelToGradientY,
+    e: bbox.x + bbox.w * (matrix[0] * minX + matrix[4] * minY + matrix[12]),
+    f: bbox.y + bbox.h * (matrix[1] * minX + matrix[5] * minY + matrix[13]),
+  });
+  return pattern;
+}
+
+function svgGradientCoordinateValue(
+  coordinate: SvgGradientCoordinate, axis: 'x' | 'y' | 'r', target: Element,
+  units: GradientDef['units'],
+): number {
+  if (units === 'objectBoundingBox') return coordinate.value;
+  const [viewportWidth, viewportHeight] = svgUserSpaceSize(target);
+  if (coordinate.percentage) {
+    const basis = axis === 'x' ? viewportWidth : axis === 'y' ? viewportHeight
+      : Math.sqrt((viewportWidth * viewportWidth + viewportHeight * viewportHeight) / 2);
+    return coordinate.value * basis;
+  }
+  const raw = coordinate.raw;
+  const number = raw.match(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i);
+  if (number) return coordinate.value;
+  const length = parseLengthValue(raw);
+  if (!length) return coordinate.value;
+  const style = target._computedStyle;
+  const context = {
+    fontSize: style?.fontSizePx ?? 16,
+    rootFontSize: style?.rootFontSizeRef ?? 16,
+    viewportW: style?.viewportRef?.width ?? viewportWidth,
+    viewportH: style?.viewportRef?.height ?? viewportHeight,
+    queryContainerW: style?.queryContainerSizes?.width,
+    queryContainerH: style?.queryContainerSizes?.height,
+    queryContainerI: style?.queryContainerSizes?.inline,
+    queryContainerB: style?.queryContainerSizes?.block,
+    containerW: viewportWidth,
+    containerH: viewportHeight,
+  };
+  return resolveLength(length, context, axis === 'y' ? 'y' : 'x') ?? coordinate.value;
+}
+
 function applyPaint(
   ctx: CanvasRenderingContext2D, paint: string | null, gradients: Map<string, SvgPaintServer>,
   bbox: { x: number; y: number; w: number; h: number } | null, defaultPaint: string,
@@ -1619,26 +1752,47 @@ function applyPaint(
     if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack) ?? fallbackPaint;
     if (paintServer && paintServer.type !== 'pattern' && bbox) {
       const grad = paintServer;
-      if (grad.type === 'linear') {
-        let x1: number, y1: number, x2: number, y2: number;
-        if (grad.units === 'objectBoundingBox') {
-          x1 = bbox.x + grad.x1 * bbox.w;
-          y1 = bbox.y + grad.y1 * bbox.h;
-          x2 = bbox.x + grad.x2 * bbox.w;
-          y2 = bbox.y + grad.y2 * bbox.h;
-        } else {
-          x1 = grad.x1; y1 = grad.y1; x2 = grad.x2; y2 = grad.y2;
+      const objectBoundingBox = grad.units === 'objectBoundingBox';
+      const gradientPoint = (x: number, y: number): [number, number] => {
+        const transformedX = grad.transform[0] * x + grad.transform[4] * y + grad.transform[12];
+        const transformedY = grad.transform[1] * x + grad.transform[5] * y + grad.transform[13];
+        const userX = objectBoundingBox ? bbox.x + transformedX * bbox.w : transformedX;
+        const userY = objectBoundingBox ? bbox.y + transformedY * bbox.h : transformedY;
+        return [userX, userY];
+      };
+      try {
+        let gradient: CanvasGradient;
+        if (grad.type === 'radial' && objectBoundingBox) {
+          return objectBoundingRadialGradientPaint(ctx, grad, bbox) ?? fallbackPaint;
         }
-        const g = ctx.createLinearGradient(x1, y1, x2, y2);
-        for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
-        return g;
+        if (grad.type === 'linear') {
+          const x1Value = svgGradientCoordinateValue(grad.x1, 'x', target, grad.units);
+          const y1Value = svgGradientCoordinateValue(grad.y1, 'y', target, grad.units);
+          const x2Value = svgGradientCoordinateValue(grad.x2, 'x', target, grad.units);
+          const y2Value = svgGradientCoordinateValue(grad.y2, 'y', target, grad.units);
+          const [x1, y1] = gradientPoint(x1Value, y1Value);
+          const [x2, y2] = gradientPoint(x2Value, y2Value);
+          gradient = ctx.createLinearGradient(x1, y1, x2, y2);
+        } else {
+          const fxValue = svgGradientCoordinateValue(grad.fx, 'x', target, grad.units);
+          const fyValue = svgGradientCoordinateValue(grad.fy, 'y', target, grad.units);
+          const cxValue = svgGradientCoordinateValue(grad.cx, 'x', target, grad.units);
+          const cyValue = svgGradientCoordinateValue(grad.cy, 'y', target, grad.units);
+          const frValue = svgGradientCoordinateValue(grad.fr, 'r', target, grad.units);
+          const rValue = svgGradientCoordinateValue(grad.r, 'r', target, grad.units);
+          const [fx, fy] = gradientPoint(fxValue, fyValue);
+          const [cx, cy] = gradientPoint(cxValue, cyValue);
+          const [originX, originY] = gradientPoint(0, 0);
+          const [axisXX, axisXY] = gradientPoint(1, 0);
+          const [axisYX, axisYY] = gradientPoint(0, 1);
+          const scale = Math.sqrt(Math.abs((axisXX - originX) * (axisYY - originY) - (axisXY - originY) * (axisYX - originX)));
+          gradient = ctx.createRadialGradient(fx, fy, frValue * scale, cx, cy, Math.max(0, rValue * scale));
+        }
+        for (const stop of grad.stops) gradient.addColorStop(Math.max(0, Math.min(1, stop.offset)), stop.color);
+        return gradient;
+      } catch {
+        return fallbackPaint;
       }
-      const cx = grad.units === 'objectBoundingBox' ? bbox.x + grad.cx * bbox.w : grad.cx;
-      const cy = grad.units === 'objectBoundingBox' ? bbox.y + grad.cy * bbox.h : grad.cy;
-      const r = grad.units === 'objectBoundingBox' ? grad.r * Math.max(bbox.w, bbox.h) : grad.r;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(0.01, r));
-      for (const s of grad.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), s.color);
-      return g;
     }
     return fallbackPaint;
   }

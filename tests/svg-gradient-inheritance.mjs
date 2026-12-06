@@ -1,0 +1,108 @@
+import pw from './cdp.mjs';
+import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const width = 440, height = 390, dpr = Number(process.env.DPR) || 1;
+const cases = [
+  {
+    id: 'inherited-linear', x: 10, y: 10,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'base', x1: '0%', y1: '0%', x2: '100%', y2: '0%' }, stops: [['0%', '#ef233c'], ['100%', '#4361ee']] },
+      { tag: 'linearGradient', attrs: { id: 'derived', href: '#base', y2: '100%', gradientTransform: 'rotate(25 .5 .5)' } },
+    ], fill: 'url(#derived)',
+  },
+  {
+    id: 'linear-transform', x: 220, y: 10,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0', y1: '.5', x2: '1', y2: '.5', gradientTransform: 'rotate(45 .5 .5)' }, stops: [['0', '#06d6a0'], ['1', '#073b4c']] },
+    ], fill: 'url(#gradient)',
+  },
+  {
+    id: 'radial-ellipse', x: 10, y: 130,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient' }, stops: [['0', '#fff'], ['1', '#7209b7']] },
+    ], fill: 'url(#gradient)', rectHeight: 80,
+  },
+  {
+    id: 'radial-focal-transform', x: 220, y: 130,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'base', cx: '50%', cy: '50%', r: '55%', fx: '25%', fy: '30%', fr: '8%', gradientTransform: 'translate(.05 .1) scale(.9 .8)' }, stops: [['0', '#fff'], ['1', '#f72585']] },
+      { tag: 'radialGradient', attrs: { id: 'derived', href: '#base', fx: '70%' } },
+    ], fill: 'url(#derived)', rectHeight: 80,
+  },
+  {
+    id: 'user-space-linear-percent', x: 10, y: 250,
+    gradients: [
+      { tag: 'linearGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', x1: '0%', y1: '0%', x2: '100%', y2: '0%' }, stops: [['0', '#f72585'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)',
+  },
+  {
+    id: 'user-space-radial-percent', x: 220, y: 250,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '50%' }, stops: [['0', '#fff'], ['1', '#00b4d8']] },
+    ], fill: 'url(#gradient)',
+  },
+];
+
+const qualified = (test, name, value) => name === 'id' ? `${test.id}-${value}`
+  : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value;
+const qualifiedFill = test => test.fill.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${test.id}-${id})`);
+const svgMarkup = test => `<svg viewBox="0 0 100 100" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee"><defs>${test.gradients.map(gradient => `<${gradient.tag} ${Object.entries(gradient.attrs).map(([name, value]) => `${name}="${qualified(test, name, value)}"`).join(' ')}>${(gradient.stops ?? []).map(([offset, color]) => `<stop offset="${offset}" stop-color="${color}"/>`).join('')}</${gradient.tag}>`).join('')}</defs><rect width="100" height="${test.rectHeight ?? 100}" fill="${qualifiedFill(test)}"/></svg>`;
+
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+try {
+  const enginePage = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
+  await enginePage.goto(`${base}/?vw=${width}&vh=${height}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await enginePage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const imageData = await enginePage.evaluate(({ width, height, cases }) => {
+    const engine = window.__ENGINE__, doc = engine.document;
+    const qualified = (test, name, value) => name === 'id' ? `${test.id}-${value}`
+      : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value;
+    const qualifiedFill = test => test.fill.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${test.id}-${id})`);
+    engine.setViewport(width, height);
+    while (doc.body.firstChild) doc.body.removeChild(doc.body.firstChild);
+    doc.documentElement.style.cssText = 'margin:0;background:white';
+    doc.body.style.cssText = 'margin:0;background:white';
+    const create = (tag, attrs = {}) => {
+      const node = doc.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+      return node;
+    };
+    for (const test of cases) {
+      const svg = create('svg', { viewBox: '0 0 100 100' });
+      svg.style.cssText = `position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:100px;background:#eee`;
+      const defs = create('defs');
+      for (const gradient of test.gradients) {
+        const attrs = Object.fromEntries(Object.entries(gradient.attrs).map(([name, value]) => [name, qualified(test, name, value)]));
+        const node = create(gradient.tag, attrs);
+        for (const [offset, color] of gradient.stops ?? []) node.appendChild(create('stop', { offset, 'stop-color': color }));
+        defs.appendChild(node);
+      }
+      svg.appendChild(defs);
+      svg.appendChild(create('rect', { width: 100, height: test.rectHeight ?? 100, fill: qualifiedFill(test) }));
+      doc.body.appendChild(svg);
+    }
+    engine.invalidate('style'); engine.flushLayout(); engine.paint();
+    return engine.canvas.toDataURL('image/png');
+  }, { width, height, cases });
+
+  const nativePage = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
+  await nativePage.goto('about:blank');
+  await nativePage.evaluate(markup => {
+    document.documentElement.style.cssText = 'margin:0;background:white';
+    document.body.style.cssText = 'margin:0;background:white';
+    document.body.innerHTML = markup;
+  }, cases.map(svgMarkup).join(''));
+  const engineImage = PNG.sync.read(Buffer.from(imageData.split(',')[1], 'base64'));
+  const nativeImage = PNG.sync.read(await nativePage.screenshot());
+  const diff = engineImage.width === nativeImage.width && engineImage.height === nativeImage.height
+    ? pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.1 })
+    : Infinity;
+  const diffPercent = +(100 * diff / (nativeImage.width * nativeImage.height)).toFixed(3);
+  const pass = diffPercent < 1.5;
+  console.log(`${pass ? 'PASS' : 'FAIL'} SVG gradient href inheritance, focal radii, and transforms match Chromium at DPR ${dpr} (${diffPercent}% differing pixels)`);
+  if (!pass) process.exitCode = 1;
+} finally {
+  await browser.close();
+}
