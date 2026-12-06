@@ -15,6 +15,7 @@ import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
   WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult,
 } from '../text/metrics';
+import { computeWhiteSpaceTrimRanges, TrimmedTextRange } from '../text/white-space-trim';
 
 export interface ViewportInfo { width: number; height: number }
 
@@ -66,7 +67,7 @@ function physicalInlineSide(style: ComputedStyle, side: string): string {
   return rtl ? 'left' : 'right';
 }
 
-function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpaceMode): { text: string; offsets: number[]; ends: number[] } {
+function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpaceMode, baseOffset = 0): { text: string; offsets: number[]; ends: number[] } {
   let source = '';
   const sourceRanges: Array<[number, number]> = [];
   for (let index = 0; index < raw.length;) {
@@ -119,11 +120,11 @@ function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpa
     if (transform === 'uppercase') output = char.toUpperCase();
     else if (transform === 'lowercase') output = char.toLowerCase();
     else if (transform === 'capitalize' && capitalizeNext && /^[a-zà-ÿ]$/i.test(char)) output = char.toUpperCase();
-    const [sourceOffset, sourceEnd] = sourceRanges[index] ?? [index, index + char.length];
+    const [sourceStart, sourceEnd] = sourceRanges[index] ?? [index, index + char.length];
     text += output;
     for (let unit = 0; unit < output.length; unit++) {
-      offsets.push(sourceOffset);
-      ends.push(sourceEnd);
+      offsets.push(baseOffset + sourceStart);
+      ends.push(baseOffset + sourceEnd);
     }
     capitalizeNext = /[\s(\[{]/.test(char);
     index += char.length;
@@ -411,6 +412,7 @@ export class LayoutEngine {
   private _intrinsicVp = '';
   /** flujo inline por elemento, válido SOLO dentro de una pasada layoutDocument */
   private flowItemsCache = new Map<Element, FlowItems>();
+  private whiteSpaceTrimRanges = new WeakMap<Text, TrimmedTextRange>();
   /** Autocuración: resuelve el estilo de un elemento sin computed (lo inyecta
    * el RenderEngine; necesita el estilo del padre para la herencia). */
   resolveMissingStyle: ((el: Element) => void) | null = null;
@@ -422,6 +424,10 @@ export class LayoutEngine {
 
   constructor(viewport: ViewportInfo) {
     this.viewport = { ...viewport };
+  }
+
+  whiteSpaceTrimRange(text: Text): TrimmedTextRange {
+    return this.whiteSpaceTrimRanges.get(text) ?? { start: 0, end: text.data.length };
   }
 
   /**
@@ -469,6 +475,7 @@ export class LayoutEngine {
       this.minContentCache.clear();
     }
     this.flowItemsCache.clear();
+    this.whiteSpaceTrimRanges = computeWhiteSpaceTrimRanges(doc);
     this.absOwners = [];
     this.rootAbsoluteBoxes = [];
     // con la recascada acotada, los elementos NO recalculados conservan
@@ -1982,7 +1989,8 @@ export class LayoutEngine {
           const decorationSources = addDecorationSource(inheritedDecorationSources, item.style);
           const fontStyle = this.fontStyleOf(item.style);
           const ws = this.whiteSpaceMode(item.style);
-          const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws);
+          const trimRange = this.whiteSpaceTrimRange(node);
+          const mappedText = transformedTextSourceMap(node.data.slice(trimRange.start, trimRange.end), item.style.textTransform, ws, trimRange.start);
           const transformed = mappedText.text;
           const words = segmentText(transformed, fontStyle, ws);
           let sourceCursor = 0;
