@@ -126,6 +126,7 @@ public final class DisplayList {
         public final Paint.Cap lineCap;
         public final Paint.Join lineJoin;
         public final DisplayList imageCommands;
+        public final String imageId;
         public final float sourceX;
         public final float sourceY;
         public final float sourceWidth;
@@ -156,6 +157,23 @@ public final class DisplayList {
                         DisplayList imageCommands, float sourceX, float sourceY,
                         float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
                         Gradient gradient) {
+            this(operation, x, y, width, height, x2, y2, alpha, color, text,
+                    fontSize, fontFamily, fontWeight, italic, align, baseline,
+                    transparentClear, clearHasBounds, pathSegments, pathStroke,
+                    pathFillType, lineCap, lineJoin, imageCommands, sourceX, sourceY,
+                    sourceWidth, sourceHeight, canvasWidth, canvasHeight, gradient, null);
+        }
+
+        private Command(Operation operation, float x, float y, float width, float height,
+                        float x2, float y2, float alpha, int color, String text,
+                        float fontSize, String fontFamily, int fontWeight,
+                        boolean italic, Paint.Align align, String baseline,
+                        boolean transparentClear, boolean clearHasBounds,
+                        List<PathSegment> pathSegments, boolean pathStroke,
+                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin,
+                        DisplayList imageCommands, float sourceX, float sourceY,
+                        float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
+                        Gradient gradient, String imageId) {
             this.operation = operation;
             this.x = x;
             this.y = y;
@@ -180,6 +198,7 @@ public final class DisplayList {
             this.lineCap = lineCap;
             this.lineJoin = lineJoin;
             this.imageCommands = imageCommands;
+            this.imageId = imageId;
             this.sourceX = sourceX;
             this.sourceY = sourceY;
             this.sourceWidth = sourceWidth;
@@ -319,8 +338,14 @@ public final class DisplayList {
 
     private static Command parseImage(JSONObject source, int depth, ParseBudget budget) throws JSONException {
         JSONArray nested = source.optJSONArray("commands");
-        if (nested == null) throw new JSONException("Offscreen image is missing its display list");
-        DisplayList image = parseArray(nested, depth + 1, budget);
+        String imageId = source.optString("imageId", null);
+        if ((nested == null) == (imageId == null)) {
+            throw new JSONException("Image command must contain either offscreen commands or a native image ID");
+        }
+        if (imageId != null && !imageId.matches("[0-9a-f]{64}")) {
+            throw new JSONException("Native image ID is invalid");
+        }
+        DisplayList image = nested == null ? null : parseArray(nested, depth + 1, budget);
         float sourceX = coordinate(source, "sourceX");
         float sourceY = coordinate(source, "sourceY");
         float sourceWidth = dimension(source, "sourceWidth");
@@ -339,7 +364,7 @@ public final class DisplayList {
         return new Command(Operation.IMAGE, x, y, width, height, 0, 0, alpha, Color.WHITE,
                 null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
                 Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
-                image, sourceX, sourceY, sourceWidth, sourceHeight, canvasWidth, canvasHeight, null);
+                image, sourceX, sourceY, sourceWidth, sourceHeight, canvasWidth, canvasHeight, null, imageId);
     }
 
     private static Command parsePathLike(JSONObject source, boolean stroke, int color, float alpha) throws JSONException {

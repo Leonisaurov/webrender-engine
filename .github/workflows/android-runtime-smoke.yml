@@ -200,6 +200,8 @@ jobs:
           grep -Fxq "assets/fixtures/network.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.css" <<< "$entries"
           grep -Fxq "assets/fixtures/input.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/image.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
 
       - name: Enable KVM access
         shell: bash

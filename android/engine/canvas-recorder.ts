@@ -496,9 +496,11 @@ export class CanvasRecorder {
       drawImage(source: any, ...args: number[]) {
         const sourceRecorder = source && typeof source === 'object'
           ? CanvasRecorder.recorders.get(source) : undefined;
-        if (!sourceRecorder) return;
+        const imageId = source && typeof source.__auroraAndroidImageId === 'string'
+          ? source.__auroraAndroidImageId : null;
+        if (!sourceRecorder && !imageId) return;
         if (sourceRecorder === recorder) throw new Error('Android Canvas cannot draw itself as an offscreen image');
-        const swidth = Number(source.width), sheight = Number(source.height);
+        const swidth = Number(source.naturalWidth || source.width), sheight = Number(source.naturalHeight || source.height);
         let sx = 0, sy = 0, sw = swidth, sh = sheight, dx: number, dy: number, dw: number, dh: number;
         if (args.length === 2) {
           [dx, dy] = args;
@@ -516,10 +518,12 @@ export class CanvasRecorder {
         if (dw < 0) { dx += dw; dw = -dw; }
         if (dh < 0) { dy += dh; dh = -dh; }
         const target = recorder.rect(dx, dy, dw, dh);
-        recorder.append({ op: 'image', ...target,
+        const command = { op: 'image', ...target,
           sourceX: sx, sourceY: sy, sourceWidth: sw, sourceHeight: sh,
           canvasWidth: swidth, canvasHeight: sheight,
-          alpha: recorder.state.globalAlpha, __sourceSnapshot: sourceRecorder.snapshotForImage() });
+          alpha: recorder.state.globalAlpha };
+        if (sourceRecorder) recorder.append({ ...command, __sourceSnapshot: sourceRecorder.snapshotForImage() });
+        else recorder.append({ ...command, imageId });
       },
       getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },

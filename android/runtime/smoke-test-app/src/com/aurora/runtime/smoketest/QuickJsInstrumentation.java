@@ -4,9 +4,11 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Bundle;
-import android.os.Debug;
 import android.os.SystemClock;
+import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
@@ -24,6 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -202,9 +205,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("400 touch moves caused " + scrollFrames
                         + " full-page Aurora repaints; expected at most 4 coalesced frames");
             }
-            Debug.MemoryInfo memoryInfo = new Debug.MemoryInfo();
-            Debug.getMemoryInfo(memoryInfo);
-            int pssKb = memoryInfo.getTotalPss();
+            int pssKb = browserProcessPssKb();
             if (pssKb > 96 * 1024) {
                 throw new AssertionError("Android browser exceeded the 96 MiB touch-stress PSS ceiling: " + pssKb + " KiB");
             }
@@ -266,6 +267,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("ime", "AURORA_ANDROID_IME_OK composition and Unicode text reached the page control");
             phase("ime-input-complete");
+
+            phase("image-navigation-start");
+            String imageUrl = "http://127.0.0.1:4174/image.html";
+            runOnMainSync(() -> {
+                address.setText(imageUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + imageUrl, 120);
+            assertEquals("Aurora rendered " + imageUrl, activityStatus);
+            String imageResult = verifyRenderedRasterImage(surface);
+            result.putString("image", imageResult);
+            phase("image-complete");
 
             result.putString("result", "QUICKJS_INSTRUMENTATION_OK");
             result.putString("runtime", "QuickJS-NG JNI loaded Aurora and rendered the bundled HTML and HTTP fixtures");
@@ -344,6 +357,55 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
         }
         throw new AssertionError("Aurora display list is missing text: " + text);
+    }
+
+    private static String verifyRenderedRasterImage(View surface) throws Exception {
+        Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+        java.util.List<?> commands = (java.util.List<?>) displayList.getClass()
+                .getMethod("commands").invoke(displayList);
+        String imageId = null;
+        for (Object command : commands) {
+            java.lang.reflect.Field operation = command.getClass().getField("operation");
+            if (!"IMAGE".equals(operation.get(command).toString())) continue;
+            imageId = (String) command.getClass().getField("imageId").get(command);
+            break;
+        }
+        if (imageId == null || !imageId.matches("[0-9a-f]{64}")) {
+            throw new AssertionError("Aurora display list did not contain a native raster image reference");
+        }
+
+        java.lang.reflect.Method render = surface.getClass().getDeclaredMethod(
+                "renderForFixtureTest", displayList.getClass(), int.class, int.class);
+        render.setAccessible(true);
+        Bitmap bitmap = (Bitmap) render.invoke(null, displayList, 320, 100);
+        try {
+            int pixel = bitmap.getPixel(20, 20);
+            if (pixel != Color.RED) {
+                throw new AssertionError(String.format("Expected the decoded red image at (20,20), got #%08x", pixel));
+            }
+        } finally {
+            bitmap.recycle();
+        }
+        return "AURORA_ANDROID_IMAGE_OK id=" + imageId + " pixel=#ff0000";
+    }
+
+    private int browserProcessPssKb() throws Exception {
+        StringBuilder output = new StringBuilder();
+        try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(
+                getUiAutomation().executeShellCommand("dumpsys meminfo dev.aurora.browser"))) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.append(new String(buffer, 0, count, StandardCharsets.UTF_8));
+            }
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?m)^\\s*TOTAL PSS:\\s*(\\d+)\\b")
+                .matcher(output);
+        if (!matcher.find()) {
+            throw new AssertionError("Could not read the Aurora browser process PSS from dumpsys meminfo");
+        }
+        return Integer.parseInt(matcher.group(1));
     }
 
     private void dispatchScrollBurst(View surface, int moveCount) {

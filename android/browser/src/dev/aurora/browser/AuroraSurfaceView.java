@@ -25,6 +25,8 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.text.InputType;
 
+import com.aurora.runtime.NativeQuickJsRuntime;
+
 import org.json.JSONException;
 
 /** Native Android Canvas surface for Aurora-compatible JSON display-list batches. */
@@ -444,7 +446,37 @@ public final class AuroraSurfaceView extends View {
     }
 
     private static void drawOffscreenImage(Canvas canvas, DisplayList.Command command, Paint paint) {
-        if (command.imageCommands == null || command.sourceWidth <= 0 || command.sourceHeight <= 0) return;
+        if (command.sourceWidth <= 0 || command.sourceHeight <= 0) return;
+        if (command.imageId != null) {
+            Bitmap bitmap = NativeQuickJsRuntime.imageBitmap(command.imageId);
+            if (bitmap == null || bitmap.isRecycled()) return;
+            float sourceLeft = Math.max(0, command.sourceX);
+            float sourceTop = Math.max(0, command.sourceY);
+            float sourceRight = Math.min(command.canvasWidth, command.sourceX + command.sourceWidth);
+            float sourceBottom = Math.min(command.canvasHeight, command.sourceY + command.sourceHeight);
+            if (sourceRight <= sourceLeft || sourceBottom <= sourceTop) return;
+            float scaleX = bitmap.getWidth() / command.canvasWidth;
+            float scaleY = bitmap.getHeight() / command.canvasHeight;
+            int left = Math.max(0, Math.min(bitmap.getWidth(), Math.round(sourceLeft * scaleX)));
+            int top = Math.max(0, Math.min(bitmap.getHeight(), Math.round(sourceTop * scaleY)));
+            int right = Math.max(left, Math.min(bitmap.getWidth(), Math.round(sourceRight * scaleX)));
+            int bottom = Math.max(top, Math.min(bitmap.getHeight(), Math.round(sourceBottom * scaleY)));
+            if (right <= left || bottom <= top) return;
+            float destinationLeft = command.x
+                    + (sourceLeft - command.sourceX) / command.sourceWidth * command.width;
+            float destinationTop = command.y
+                    + (sourceTop - command.sourceY) / command.sourceHeight * command.height;
+            float destinationRight = command.x
+                    + (sourceRight - command.sourceX) / command.sourceWidth * command.width;
+            float destinationBottom = command.y
+                    + (sourceBottom - command.sourceY) / command.sourceHeight * command.height;
+            configurePaint(paint, Color.WHITE, command.alpha);
+            paint.setFilterBitmap(true);
+            canvas.drawBitmap(bitmap, new Rect(left, top, right, bottom),
+                    new RectF(destinationLeft, destinationTop, destinationRight, destinationBottom), paint);
+            return;
+        }
+        if (command.imageCommands == null) return;
         int frameSave = canvas.save();
         RectF bounds = new RectF(command.x, command.y,
                 command.x + command.width, command.y + command.height);

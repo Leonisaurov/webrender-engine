@@ -193,7 +193,11 @@ verify_apk() {
     grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
   done
   if [[ "$apk_name" == aurora-browser-smoke.apk ]]; then
-    for expected in assets/aurora-engine.js assets/fixtures/hello.html; do
+    for expected in \
+      assets/aurora-engine.js \
+      assets/fixtures/hello.html \
+      assets/fixtures/image.html \
+      assets/fixtures/pixel.png; do
       grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
     done
     local bundle_bytes

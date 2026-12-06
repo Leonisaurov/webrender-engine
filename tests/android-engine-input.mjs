@@ -40,6 +40,13 @@ globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
   if (url === 'https://downgrade.example/start') {
     throw new Error('HTTPS to HTTP redirects are blocked');
   }
+  if (url === 'https://images.example/pixel.png') {
+    return {
+      status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+      headers: { 'content-type': 'image/png' },
+      body: JSON.stringify({ id: 'a'.repeat(64), width: 4, height: 3 }),
+    };
+  }
   return {
     status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
     headers: { 'content-type': 'text/css' }, body: 'body { color: #123456; }',
@@ -137,6 +144,17 @@ const finalImeCommands = JSON.parse(globalThis.AuroraAndroid.commitText(' done')
 assert.equal(finalImeCommands.filter(command => command.op === 'text' && command.text.includes('A donera 🌌')).length, 1,
   'committed form text is present once in Aurora’s freshly repainted native display list');
 
+const rasterImageCommands = JSON.parse(await globalThis.AuroraAndroid.load(
+  '<!doctype html><html><body><img src="https://images.example/pixel.png" style="width:32px;height:24px"></body></html>',
+  320, 480, 'https://aurora.test/image',
+));
+assert.deepEqual(nativeRequests.filter(request => request.url === 'https://images.example/pixel.png')
+  .map(request => request.destination), ['image'], 'raster resources use the Android image decoder destination');
+const rasterImage = rasterImageCommands.find(command => command.op === 'image');
+assert.equal(rasterImage.imageId, 'a'.repeat(64), 'native raster image handles cross the display-list boundary by ID');
+assert.equal(rasterImage.canvasWidth, 4, 'native raster image intrinsic dimensions reach Aurora layout and paint');
+
+nativeRequests.length = 0;
 const mixedHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/mixed.css"></head><body>Secure page</body></html>';
 await globalThis.AuroraAndroid.load(mixedHtml, 320, 480, 'https://secure.example/page');
 assert.equal(nativeRequests.length, 0, 'HTTPS pages must not request cleartext HTTP subresources');

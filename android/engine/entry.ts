@@ -87,6 +87,108 @@ const networkBackend: NetworkBackend = {
   },
 };
 
+type AndroidImageListener = ((event?: any) => void) | { handleEvent(event?: any): void };
+
+class AndroidRasterImage {
+  complete = false;
+  naturalWidth = 0;
+  naturalHeight = 0;
+  width = 0;
+  height = 0;
+  crossOrigin: string | null = null;
+  onload: AndroidImageListener | null = null;
+  onerror: AndroidImageListener | null = null;
+  __auroraAndroidImageId: string | null = null;
+  private source = '';
+  private requestGeneration = 0;
+  private listeners = new Map<string, AndroidImageListener[]>();
+
+  get src(): string { return this.source; }
+
+  set src(value: string) {
+    this.source = String(value ?? '');
+    const source = this.source;
+    const requestGeneration = ++this.requestGeneration;
+    const page = activeEngine;
+    this.complete = false;
+    this.naturalWidth = this.naturalHeight = 0;
+    this.width = this.height = 0;
+    this.__auroraAndroidImageId = null;
+    Promise.resolve().then(async () => {
+      try {
+        if (page !== activeEngine) return;
+        const url = page ? page.resources.resolveUrl(source, page.currentUrl) : source;
+        if (!/^https?:\/\//i.test(url)) throw new Error('Android raster images require an HTTP(S) URL');
+        const response = await networkBackend.request({
+          url,
+          destination: 'image',
+          method: 'GET',
+          initiatorUrl: page?.currentUrl,
+        });
+        if (requestGeneration !== this.requestGeneration || page !== activeEngine) return;
+        if (response.status < 200 || response.status >= 300) throw new Error('Android raster image request failed');
+        const descriptor = JSON.parse(response.body ?? 'null');
+        if (!descriptor || typeof descriptor.id !== 'string' || !/^[0-9a-f]{64}$/.test(descriptor.id)
+            || !Number.isFinite(descriptor.width) || !Number.isFinite(descriptor.height)
+            || descriptor.width <= 0 || descriptor.height <= 0) {
+          throw new Error('Android image decoder returned invalid dimensions');
+        }
+        this.__auroraAndroidImageId = descriptor.id;
+        this.naturalWidth = this.width = descriptor.width;
+        this.naturalHeight = this.height = descriptor.height;
+        this.complete = true;
+        this.dispatch('load');
+      } catch (error) {
+        if (requestGeneration !== this.requestGeneration || page !== activeEngine) return;
+        this.complete = true;
+        this.dispatch('error', error);
+      }
+    });
+  }
+
+  addEventListener(type: string, listener: AndroidImageListener | null): void {
+    if (!listener) return;
+    const records = this.listeners.get(type) ?? [];
+    if (!records.includes(listener)) records.push(listener);
+    this.listeners.set(type, records);
+  }
+
+  removeEventListener(type: string, listener: AndroidImageListener | null): void {
+    if (!listener) return;
+    const records = (this.listeners.get(type) ?? []).filter(item => item !== listener);
+    if (records.length) this.listeners.set(type, records);
+    else this.listeners.delete(type);
+  }
+
+  decode(): Promise<void> {
+    if (this.complete) return this.__auroraAndroidImageId ? Promise.resolve() : Promise.reject(new Error('Image decode failed'));
+    return new Promise((resolve, reject) => {
+      const onload = () => { this.removeEventListener('load', onload); this.removeEventListener('error', onerror); resolve(); };
+      const onerror = () => { this.removeEventListener('load', onload); this.removeEventListener('error', onerror); reject(new Error('Image decode failed')); };
+      this.addEventListener('load', onload);
+      this.addEventListener('error', onerror);
+    });
+  }
+
+  private dispatch(type: 'load' | 'error', error?: unknown): void {
+    const event = { type, target: this, currentTarget: this, error };
+    const property = type === 'load' ? this.onload : this.onerror;
+    try {
+      if (typeof property === 'function') property.call(this, event);
+      else property?.handleEvent(event);
+    } catch { /* Event listener errors do not change the network result. */ }
+    for (const listener of [...(this.listeners.get(type) ?? [])]) {
+      try {
+        if (typeof listener === 'function') listener.call(this, event);
+        else listener.handleEvent(event);
+      } catch { /* Event listener errors do not change the network result. */ }
+    }
+  }
+}
+
+host.Image = AndroidRasterImage;
+host.window.Image = AndroidRasterImage;
+
 let activeEngine: RenderEngine | null = null;
 let activeRecorder: CanvasRecorder | null = null;
 let pendingNavigation: string | null = null;
@@ -169,6 +271,12 @@ host.AuroraAndroid = Object.freeze({
     try {
       if (html === null) await engine.loadUrl(url);
       else await engine.loadDocument(html, url);
+      if (engine.document) {
+        await engine.resources.loadDocumentImages(engine.document, url, { initiatorUrl: url });
+        recorder.resetCommands();
+        engine.flushLayout();
+        engine.paint();
+      }
       if (engine.loadError) throw new Error(engine.loadError);
       return recorder.toJSON();
     } catch (error: any) {
