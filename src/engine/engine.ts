@@ -24,7 +24,7 @@ import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { SchedulerBackend, webSchedulerBackend } from './scheduler';
-import { NetworkBackend, browserFetchNetworkBackend } from './network';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -649,8 +649,8 @@ export class RenderEngine {
         destination: 'document',
         signal: options.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
-      const text = await res.text();
+      if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+      const text = networkResponseText(res);
       if (options.signal?.aborted) return;
       await this.loadDocument(text, url, options);
     } catch (err: any) {
@@ -870,7 +870,8 @@ export class RenderEngine {
             signal: options.signal,
           });
           if (options.signal?.aborted) return;
-          const code = await res.text();
+          if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${resolved}`);
+          const code = networkResponseText(res);
           this.runScript(code, resolved, type === 'module');
         } catch (err: any) {
           if (options.signal?.aborted) continue;

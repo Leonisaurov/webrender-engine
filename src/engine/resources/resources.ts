@@ -9,7 +9,12 @@ import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/im
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
-import { NetworkBackend, browserFetchNetworkBackend } from '../network';
+import {
+  NetworkBackend,
+  browserFetchNetworkBackend,
+  networkResponseOk,
+  networkResponseText,
+} from '../network';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
@@ -102,8 +107,8 @@ export class ResourceLoader {
         initiatorUrl: requestContext.initiatorUrl,
         signal: requestContext.signal,
       });
-      if (!res.ok) return null;
-      return await res.text();
+      if (!networkResponseOk(res)) return null;
+      return networkResponseText(res);
     } catch {
       return null;
     }
@@ -121,8 +126,8 @@ export class ResourceLoader {
         initiatorUrl: requestContext.initiatorUrl,
         signal: requestContext.signal,
       });
-      if (!res.ok) return null;
-      const text = await res.text();
+      if (!networkResponseOk(res)) return null;
+      const text = networkResponseText(res);
       if (requestContext.signal?.aborted) return null;
       // Buscar el elemento <svg> raíz
       const m = text.match(/<svg[\s\S]*<\/svg>/i);

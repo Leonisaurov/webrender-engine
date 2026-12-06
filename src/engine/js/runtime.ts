@@ -1,4 +1,5 @@
 import { supportsCondition, supportsDeclaration } from '../css/supports';
+import { networkResponseOk, networkResponseText } from '../network';
 import {
   INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue,
   isSupportedPropertySyntax, propertySyntaxMatches,
@@ -2479,9 +2480,14 @@ export class ScriptRuntime {
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
-      const requestInit: RequestInit = {
+      const rawHeaders = Array.isArray(init.headers) ? init.headers : [];
+      const requestHeaders = Object.fromEntries(rawHeaders.map((entry: unknown) => {
+        const pair = Array.isArray(entry) ? entry : [];
+        return [String(pair[0] ?? ''), String(pair[1] ?? '')];
+      }).filter(([name]: [string, string]) => !!name));
+      const requestInit = {
         method: String(init.method || 'GET').toUpperCase(),
-        headers: Array.isArray(init.headers) ? init.headers : undefined,
+        headers: requestHeaders,
         body: init.body == null ? undefined : String(init.body),
         mode: 'cors',
         // El origen del canvas no es el origen de la página emulada; no filtrar
@@ -2490,13 +2496,18 @@ export class ScriptRuntime {
         redirect: init.redirect === 'manual' ? 'manual' : 'follow',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
       };
-      fetch(url, requestInit).then(async response => {
-        const body = await response.text();
+      this.engine.networkBackend.request({
+        url,
+        destination: 'fetch',
+        initiatorUrl: this.engine.currentUrl || undefined,
+        ...requestInit,
+      }).then(response => {
+        const body = networkResponseText(response);
         if (body.length > 16 * 1024 * 1024) throw new Error('La respuesta supera el límite de texto de 16 MiB');
         return JSON.stringify({
           body, status: response.status, statusText: response.statusText,
-          ok: response.ok, url: response.url || url, redirected: response.redirected,
-          type: response.type, headers: Array.from(response.headers.entries()),
+          ok: networkResponseOk(response), url: response.url || url, redirected: response.redirected,
+          type: response.type, headers: Object.entries(response.headers),
         });
       }).then(serialized => {
         deferred.resolve(ctx.newString(serialized));

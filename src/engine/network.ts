@@ -21,20 +21,61 @@ export interface NetworkRequest {
   /** URL of the document or resource that initiated this request. */
   initiatorUrl?: string;
   method?: string;
-  headers?: HeadersInit;
-  body?: BodyInit | null;
+  headers?: Readonly<Record<string, string>>;
+  body?: string | Uint8Array | null;
+  mode?: 'cors' | 'no-cors' | 'same-origin';
+  credentials?: 'omit' | 'same-origin' | 'include';
+  redirect?: 'error' | 'follow' | 'manual';
+  cache?: 'default' | 'no-store' | 'reload' | 'no-cache' | 'force-cache' | 'only-if-cached';
   signal?: AbortSignal;
+}
+
+/** Normalized data returned by any platform backend, without the web Response object. */
+export interface NetworkResponse {
+  status: number;
+  statusText: string;
+  url: string;
+  redirected: boolean;
+  type: string;
+  headers: Readonly<Record<string, string>>;
+  body: string | Uint8Array;
 }
 
 /** Network operation supplied by the embedding platform. */
 export interface NetworkBackend {
-  request(request: NetworkRequest): Promise<Response>;
+  request(request: NetworkRequest): Promise<NetworkResponse>;
+}
+
+export function networkResponseOk(response: NetworkResponse): boolean {
+  return response.status >= 200 && response.status < 300;
+}
+
+export function networkResponseText(response: NetworkResponse): string {
+  return typeof response.body === 'string' ? response.body : new TextDecoder().decode(response.body);
 }
 
 /** Default adapter that preserves the existing browser-host fetch behavior. */
 export const browserFetchNetworkBackend: NetworkBackend = {
-  request(request) {
+  async request(request) {
     const { url, method, headers, body, signal } = request;
-    return globalThis.fetch(url, { method, headers, body, signal });
+    const response = await globalThis.fetch(url, {
+      method,
+      headers,
+      body: body as BodyInit | null | undefined,
+      signal,
+      mode: request.mode,
+      credentials: request.credentials,
+      redirect: request.redirect,
+      cache: request.cache,
+    });
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      url: response.url || url,
+      redirected: response.redirected,
+      type: response.type,
+      headers: Object.fromEntries(response.headers.entries()),
+      body: await response.text(),
+    };
   },
 };
