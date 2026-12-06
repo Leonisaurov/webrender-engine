@@ -130,6 +130,7 @@ do
   local budget_hit = __aurora_budget_hit
   __aurora_budget_hit = nil
   local raw_pcall, raw_xpcall = pcall, xpcall
+  __aurora_internal_pcall = raw_pcall
   local raw_resume = coroutine.resume
   local pack, unpack = table.pack, table.unpack
   local gsub = string.gsub
@@ -170,8 +171,10 @@ json = { null = json_null }
 
 local resolve_lua_module = __aurora_resolve_lua_module
 local load_lua_module = __aurora_load_lua_module
+local internal_pcall = __aurora_internal_pcall
 __aurora_resolve_lua_module = nil
 __aurora_load_lua_module = nil
+__aurora_internal_pcall = nil
 local loaded_lua_modules = {}
 local loading_lua_modules = {}
 local active_lua_module_sources = setmetatable({}, { __mode = "k" })
@@ -203,7 +206,7 @@ require = function(name)
   loading_lua_modules[module_id] = thread
   local previous_lua_module_source = active_lua_module_sources[thread]
   active_lua_module_sources[thread] = module_id
-  local result = table.pack(pcall(function()
+  local result = table.pack(internal_pcall(function()
     return load_lua_module(module_id)()
   end))
   active_lua_module_sources[thread] = previous_lua_module_source

@@ -29,9 +29,19 @@ try {
         local yielded, yieldError = pcall(require, "./yielding.lua")
         assert(not yielded and string.find(tostring(yieldError), "cannot yield", 1, true),
           "module initialization must not yield")
+        local waitOk, waitError = pcall(task.wait, 0)
+        assert(not waitOk and string.find(tostring(waitError), "cannot yield", 1, true),
+          "task.wait must not yield during module initialization")
         return require("./nested.lua")
       `],
       ['/app/mods/yielding.lua', `coroutine.yield("suspended")`],
+      ['/app/mods/await-root.lua', `return task.await(fetch("/unused"))`],
+      ['/app/mods/overbudget.lua', `
+        local total = 0
+        for i = 1, 1000000 do total = total + i end
+        return total
+      `],
+      ['/app/mods/recovery/root.lua', `return require("../nested.lua")`],
       ['/app/mods/redirect.lua', `return { secret = true }`],
     ]);
     const calls = [];
@@ -67,6 +77,9 @@ try {
         <script type="text/lua-module" src="/app/mods/cycle/b.lua"></script>
         <script type="text/lua-module" src="/app/mods/yield-root.lua"></script>
         <script type="text/lua-module" src="/app/mods/yielding.lua"></script>
+        <script type="text/lua-module" src="/app/mods/await-root.lua"></script>
+        <script type="text/lua-module" src="/app/mods/overbudget.lua"></script>
+        <script type="text/lua-module" src="/app/mods/recovery/root.lua"></script>
         <script type="text/lua-module" src="/app/mods/redirect.lua"></script>
         <script type="text/lua-module" src="https://host.app/private.lua"></script>
         <p id="module-result"></p>
@@ -93,6 +106,14 @@ try {
           assert(require("./mods/yield-root").answer == 41,
             "a failed yielding initializer must restore the caller module path and loading state")
 
+          fetch = function() return {} end
+          task.spawn(function()
+            local awaitOk, awaitError = pcall(require, "./mods/await-root")
+            assert(not awaitOk and string.find(tostring(awaitError), "cannot yield", 1, true),
+              "task.await must not yield during module initialization")
+            document:getElementById("module-result"):setAttribute("data-await", "yes")
+          end)
+
           local missingOk, missingError = pcall(require, "./mods/not-declared.lua")
           assert(not missingOk and string.find(tostring(missingError), "not declared and preloaded", 1, true), "undeclared module was not rejected clearly: " .. tostring(missingError))
           local crossOriginOk = pcall(require, "https://host.app/private.lua")
@@ -102,8 +123,20 @@ try {
         </script>
       </body>`, 'https://virtual.test/app/index.html');
 
+      const overBudgetAccepted = engine.luaRuntime.execute('require("./mods/overbudget")', 'https://virtual.test/app/index.html');
+      const recoveryAccepted = engine.luaRuntime.execute(`
+        local recovered = require("./mods/recovery/root")
+        assert(recovered.answer == 41, "module state must recover after an instruction-budget error")
+        document:getElementById("module-result"):setAttribute("data-recovered", "yes")
+      `, 'https://virtual.test/app/index.html');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
       return {
         passed: engine.document.getElementById('module-result')?.getAttribute('data-passed') === 'yes',
+        recovered: recoveryAccepted && engine.document.getElementById('module-result')?.getAttribute('data-recovered') === 'yes',
+        awaitRejected: engine.document.getElementById('module-result')?.getAttribute('data-await') === 'yes',
+        overBudgetAccepted,
+        overBudgetError: engine.consoleEntries.filter((entry) => entry.level === 'error').at(-1)?.parts.map(String).join(' '),
         luaRuntime: engine.luaRuntime !== null,
         calls,
         redirectedBodyReads,
@@ -117,6 +150,10 @@ try {
   });
 
   assert.equal(result.passed, true, JSON.stringify(result));
+  assert.equal(result.overBudgetAccepted, false, 'a module cannot exceed the instruction budget');
+  assert.match(result.overBudgetError ?? '', /instruction budget exceeded/i);
+  assert.equal(result.recovered, true, 'module source/loading state is cleaned after budget exhaustion');
+  assert.equal(result.awaitRejected, true, 'task.await rejects suspension during module initialization');
   assert.equal(result.luaRuntime, true);
   assert.equal(result.redirectedBodyReads, 0, 'cross-origin module redirects are rejected before body reads');
   assert.equal(result.calls.some((call) => call.url === 'https://host.app/private.lua'), false,
