@@ -25,7 +25,7 @@ const cases = [
 const qualified = (test, attrs) => Object.fromEntries(Object.entries(attrs).map(([name, value]) => [name,
   name === 'id' ? `${test.id}-${value}` : name === 'href' && value.startsWith('#') ? `#${test.id}-${value.slice(1)}` : value]));
 const patternXml = (pattern, test) => `<${pattern.tag} ${Object.entries(qualified(test, pattern.attrs)).map(([name, value]) => `${name}="${value}"`).join(' ')}>${(pattern.children ?? []).map(child => `<${child.tag} ${Object.entries(child.attrs).map(([name, value]) => `${name}="${value}"`).join(' ')}/>`).join('')}</${pattern.tag}>`;
-const markup = cases.map(test => `<svg viewBox="0 0 200 90" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:90px;background:#eee"><defs>${test.patterns.map(pattern => patternXml(pattern, test)).join('')}</defs><rect x="10" y="10" width="180" height="70" fill="url(#${test.id}-p)"/></svg>`).join('');
+const markup = cases.map(test => `<svg viewBox="0 0 200 90" style="position:fixed;left:${test.x}px;top:${test.y}px;width:200px;height:90px;background:#eee"><defs>${test.patterns.map(pattern => patternXml(pattern, test)).join('')}</defs><rect x="10" y="10" width="180" height="70" fill="url(#${test.id}-p)"/><rect x="25" y="25" width="150" height="40" fill="none" stroke="url(#${test.id}-p)" stroke-width="6"/></svg>`).join('');
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
   const enginePage = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
@@ -55,6 +55,7 @@ try {
       }
       svg.appendChild(defs);
       svg.appendChild(create('rect', { x: '10', y: '10', width: '180', height: '70', fill: `url(#${test.id}-p)` }));
+      svg.appendChild(create('rect', { x: '25', y: '25', width: '150', height: '40', fill: 'none', stroke: `url(#${test.id}-p)`, 'stroke-width': '6' }));
       doc.body.appendChild(svg);
     }
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
