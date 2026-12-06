@@ -57,6 +57,11 @@ La cobertura CSS sigue incompleta; quedan el resto de límites enumerados en
 `COMPATIBILITY.md`, incluidas integraciones SVG con efectos simultáneos,
 referencias/dependencias de filtro fuera del subárbol y geometrías 3D complejas.
 
+El texto SVG ya pinta tramos `<tspan>` con sus estilos y posiciones
+`x`/`y`/`dx`/`dy`; `test:svg-text-tspan` compara el raster completo con Chromium
+sin píxeles distintos. `textPath`, rotación/ajuste de longitud por carácter y
+hit-testing preciso de glifos SVG siguen pendientes.
+
 ## Actualización de esta ronda (fidelidad + optimización)
 
 Corregidos y verificados: reinicio en bucle de animaciones ( ciclo de vida con

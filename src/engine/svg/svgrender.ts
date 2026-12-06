@@ -3,7 +3,7 @@
 // line, polyline, polygon, path (M L H V C S Q T A Z, abs/rel), g, text,
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
-import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { Element, ELEMENT_NODE, TEXT_NODE } from '../dom/nodes';
 import { INITIAL_VALUES } from '../css/cascade';
 import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Scale, matrix4Translation, parseColor, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
@@ -2896,6 +2896,85 @@ function svgElementOpacity(el: Element): number {
   return svgAlpha(getOwnSvgProperty(el, 'opacity'));
 }
 
+interface SvgTextGlyph {
+  value: string;
+  owner: Element;
+  positions: Array<{ element: Element; index: number }>;
+}
+
+/** Flattens SVG text content while retaining the style and position scope of each tspan. */
+function svgTextGlyphs(text: Element): SvgTextGlyph[] {
+  const result: SvgTextGlyph[] = [];
+  const scopes: Array<{ element: Element; index: number }> = [{ element: text, index: 0 }];
+  let pendingSpace: SvgTextGlyph | null = null;
+  const walk = (element: Element) => {
+    for (const child of element.childNodes) {
+      if (child.nodeType === TEXT_NODE) {
+        const owner = element === text ? text : element;
+        let spaceNode: Element | null = owner;
+        let preserve = false;
+        while (spaceNode && spaceNode.namespace === 'svg') {
+          const xmlSpace = spaceNode.getAttribute('xml:space');
+          if (xmlSpace) { preserve = xmlSpace === 'preserve'; break; }
+          spaceNode = spaceNode.parentElement;
+        }
+        preserve ||= ['pre', 'pre-wrap', 'break-spaces'].includes(getInheritedAttr(owner, 'white-space') ?? '');
+        for (const value of (child as any).data as string) {
+          const positions = scopes.map(scope => ({ ...scope }));
+          for (const scope of scopes) scope.index++;
+          if (!preserve && /[\t\n\r ]/.test(value)) {
+            if (result.length) pendingSpace ??= { value: ' ', owner, positions };
+            continue;
+          }
+          if (pendingSpace) { result.push(pendingSpace); pendingSpace = null; }
+          result.push({ value, owner, positions });
+        }
+      } else if (child.nodeType === ELEMENT_NODE && (child as Element).namespace === 'svg') {
+        const nested = child as Element;
+        if (nested.tagName === 'tspan' || nested.tagName === 'a') {
+          scopes.push({ element: nested, index: 0 });
+          walk(nested);
+          scopes.pop();
+        }
+      }
+    }
+  };
+  walk(text);
+  return result;
+}
+
+function svgTextCoordinate(raw: string, element: Element, axis: 'x' | 'y'): number | null {
+  const value = raw.trim();
+  if (value.endsWith('%')) {
+    let svg: Element | null = element;
+    while (svg && !(svg.namespace === 'svg' && svg.tagName === 'svg')) svg = svg.parentElement;
+    const viewBox = svg?.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    const basis = viewBox?.length === 4 && viewBox[axis === 'x' ? 2 : 3] > 0
+      ? viewBox[axis === 'x' ? 2 : 3]
+      : Number.parseFloat(svg?.getAttribute(axis === 'x' ? 'width' : 'height') ?? '') || (axis === 'x' ? 300 : 150);
+    return Number.parseFloat(value) * basis / 100;
+  }
+  return resolveSvgDashValue(value, element);
+}
+
+function svgTextCoordinateList(element: Element, name: string): string[] {
+  const raw = element.getAttribute(name)?.trim();
+  return raw ? raw.split(/[\s,]+/).filter(Boolean) : [];
+}
+
+function svgTextFont(element: Element, context: CanvasRenderingContext2D): { font: string; size: number } {
+  const sizeValue = getInheritedAttr(element, 'font-size') ?? '16px';
+  const computedSize = Number(element._computedStyle?.fontSizePx);
+  const size = Math.max(0, Number.isFinite(computedSize) && computedSize > 0
+    ? computedSize : svgTextCoordinate(sizeValue, element, 'y') ?? (Number.parseFloat(sizeValue) || 16));
+  const family = getInheritedAttr(element, 'font-family') ?? 'sans-serif';
+  const weight = getInheritedAttr(element, 'font-weight') ?? '400';
+  const style = getInheritedAttr(element, 'font-style') ?? 'normal';
+  const font = `${style} ${weight} ${size}px ${family}`;
+  context.font = font;
+  return { font, size };
+}
+
 function isSvgGeometryHidden(el: Element): boolean {
   let node: Element | null = el;
   let visibility: string | null = null;
@@ -3114,36 +3193,97 @@ export function renderShape(
       break;
     }
     case 'text': {
-      const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
-      const fontSize = num(el.getAttribute('font-size'), 16);
-      const anchor = el.getAttribute('text-anchor') ?? 'start';
-      const fontFamily = getInheritedAttr(el, 'font-family') ?? 'sans-serif';
-      const fontWeight = getInheritedAttr(el, 'font-weight') ?? '400';
-      ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-      const text = el.textContent ?? '';
-      const textMetrics = ctx.measureText(text);
-      let tx = x;
-      if (anchor === 'middle' || anchor === 'end') {
-        tx = anchor === 'middle' ? x - textMetrics.width / 2 : x - textMetrics.width;
+      const glyphs = svgTextGlyphs(el);
+      if (!glyphs.length) { ctx.restore(); return; }
+      const chunks: Array<{ owner: Element; text: string; width: number }> = [];
+      for (const glyph of glyphs) {
+        const previous = chunks[chunks.length - 1];
+        if (previous?.owner === glyph.owner) previous.text += glyph.value;
+        else chunks.push({ owner: glyph.owner, text: glyph.value, width: 0 });
       }
-      const ascent = textMetrics.actualBoundingBoxAscent || fontSize * 0.8;
-      const descent = textMetrics.actualBoundingBoxDescent || fontSize * 0.2;
-      bbox = { x: tx - (textMetrics.actualBoundingBoxLeft || 0), y: y - ascent, w: textMetrics.width, h: ascent + descent };
-      ctx.textBaseline = 'alphabetic';
-      const textAlpha = ctx.globalAlpha;
-      for (const paint of svgPaintOrder(el)) {
-        if (paint === 'fill' && fill !== 'none') {
-          ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as string | CanvasGradient | CanvasPattern;
-          ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
-          ctx.fillText(text, tx, y);
-          ctx.globalAlpha = textAlpha;
-        } else if (paint === 'stroke' && stroke && stroke !== 'none') {
-          ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as string | CanvasGradient | CanvasPattern;
-          ctx.lineWidth = strokeWidth;
-          ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
-          ctx.strokeText(text, tx, y);
-          ctx.globalAlpha = textAlpha;
+      let totalWidth = 0;
+      for (const chunk of chunks) {
+        svgTextFont(chunk.owner, ctx);
+        chunk.width = ctx.measureText(chunk.text).width;
+        totalWidth += chunk.width;
+      }
+      const anchor = (getInheritedAttr(el, 'text-anchor') ?? 'start').trim().toLowerCase();
+      let cursorX = svgTextCoordinate(svgTextCoordinateList(el, 'x')[0] ?? el.getAttribute('x') ?? '0', el, 'x') ?? 0;
+      let cursorY = svgTextCoordinate(svgTextCoordinateList(el, 'y')[0] ?? el.getAttribute('y') ?? '0', el, 'y') ?? 0;
+      if (anchor === 'middle') cursorX -= totalWidth / 2;
+      else if (anchor === 'end') cursorX -= totalWidth;
+      const paintTextRun = (owner: Element, text: string, x: number, y: number) => {
+        if (!text) return;
+        const { size } = svgTextFont(owner, ctx);
+        const metrics = ctx.measureText(text);
+        const ascent = metrics.actualBoundingBoxAscent || size * 0.8;
+        const descent = metrics.actualBoundingBoxDescent || size * 0.2;
+        const runBounds = {
+          x: x - (metrics.actualBoundingBoxLeft || 0), y: y - ascent,
+          w: metrics.width, h: ascent + descent,
+        };
+        const runFill = getInheritedFill(owner) ?? '#000';
+        const runStroke = getInheritedStroke(owner);
+        const runStrokeWidth = getInheritedStrokeWidth(owner);
+        const textAlpha = ctx.globalAlpha;
+        ctx.textBaseline = 'alphabetic';
+        for (const paint of svgPaintOrder(owner)) {
+          if (paint === 'fill' && runFill !== 'none') {
+            ctx.fillStyle = applyPaint(ctx, runFill, gradients, runBounds, '#000', svgRoot, useStack, owner) as string | CanvasGradient | CanvasPattern;
+            ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(owner, 'fill-opacity') ?? getInheritedStyleAttr(owner, 'fill-opacity'));
+            ctx.fillText(text, x, y);
+            ctx.globalAlpha = textAlpha;
+          } else if (paint === 'stroke' && runStroke && runStroke !== 'none') {
+            ctx.strokeStyle = applyPaint(ctx, runStroke, gradients, runBounds, '#000', svgRoot, useStack, owner) as string | CanvasGradient | CanvasPattern;
+            ctx.lineWidth = runStrokeWidth;
+            ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(owner, 'stroke-opacity') ?? getInheritedStyleAttr(owner, 'stroke-opacity'));
+            ctx.strokeText(text, x, y);
+            ctx.globalAlpha = textAlpha;
+          }
         }
+      };
+      ctx.textBaseline = 'alphabetic';
+      let glyphIndex = 0;
+      while (glyphIndex < glyphs.length) {
+        const glyph = glyphs[glyphIndex];
+        let positioned = false;
+        for (const scope of glyph.positions) {
+          for (const axis of ['x', 'y', 'dx', 'dy'] as const) {
+            const values = svgTextCoordinateList(scope.element, axis);
+            const raw = values[scope.index];
+            if (raw === undefined) continue;
+            if (scope.element === el && scope.index === 0 && (axis === 'x' || axis === 'y')) continue;
+            const coordinate = svgTextCoordinate(raw, scope.element, axis === 'x' || axis === 'dx' ? 'x' : 'y');
+            if (coordinate === null) continue;
+            if (axis === 'x') cursorX = coordinate;
+            else if (axis === 'y') cursorY = coordinate;
+            else if (axis === 'dx') cursorX += coordinate;
+            else cursorY += coordinate;
+            positioned = true;
+          }
+        }
+        if (positioned) {
+          const owner = glyph.owner;
+          const value = glyph.value;
+          paintTextRun(owner, value, cursorX, cursorY);
+          svgTextFont(owner, ctx);
+          cursorX += ctx.measureText(value).width;
+          glyphIndex++;
+          continue;
+        }
+        let run = glyph.value;
+        const owner = glyph.owner;
+        glyphIndex++;
+        while (glyphIndex < glyphs.length && glyphs[glyphIndex].owner === owner &&
+          !glyphs[glyphIndex].positions.some(scope => ['x', 'y', 'dx', 'dy'].some(axis => {
+            const values = svgTextCoordinateList(scope.element, axis);
+            return values[scope.index] !== undefined;
+          }))) {
+          run += glyphs[glyphIndex++].value;
+        }
+        paintTextRun(owner, run, cursorX, cursorY);
+        svgTextFont(owner, ctx);
+        cursorX += ctx.measureText(run).width;
       }
       ctx.restore();
       return;
