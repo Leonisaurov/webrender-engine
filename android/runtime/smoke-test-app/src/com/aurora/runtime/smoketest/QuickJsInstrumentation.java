@@ -25,6 +25,13 @@ import java.nio.charset.StandardCharsets;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        phase("create");
+        start();
+    }
+
+    @Override
     public void onStart() {
         super.onStart();
         phase("start");
