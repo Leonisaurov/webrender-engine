@@ -474,29 +474,8 @@ function paintSvgMaskRaster(ctx: CanvasRenderingContext2D, image: HTMLImageEleme
       offsetY = yEdge === 'bottom' ? height - tileHeight - verticalOffset : verticalOffset;
     }
   } else if (positionTokens.length === 3) {
-    const horizontal = (value: string) => value === 'left' || value === 'right';
-    const vertical = (value: string) => value === 'top' || value === 'bottom';
-    const center = (value: string) => value === 'center';
-    const edgeOffset = (edge: string, raw: string, axis: 'x' | 'y') => {
-      const area = axis === 'x' ? width : height, tile = axis === 'x' ? tileWidth : tileHeight;
-      const amount = resolveSize(raw, axis, area) ?? 0;
-      return edge === 'right' || edge === 'bottom' ? area - tile - amount : amount;
-    };
-    const positionOnOtherAxis = (edge: string, axis: 'x' | 'y') => {
-      if (center(edge)) return (axis === 'x' ? width - tileWidth : height - tileHeight) / 2;
-      return edge === 'right' || edge === 'bottom'
-        ? (axis === 'x' ? width - tileWidth : height - tileHeight) : 0;
-    };
-    const [first, second, third] = positionTokens;
-    if (horizontal(first) && (vertical(third) || center(third))) {
-      offsetX = edgeOffset(first, second, 'x'); offsetY = positionOnOtherAxis(third, 'y');
-    } else if (vertical(first) && (horizontal(third) || center(third))) {
-      offsetY = edgeOffset(first, second, 'y'); offsetX = positionOnOtherAxis(third, 'x');
-    } else if (center(first) && horizontal(second)) {
-      offsetX = edgeOffset(second, third, 'x'); offsetY = positionOnOtherAxis('center', 'y');
-    } else if (center(first) && vertical(second)) {
-      offsetY = edgeOffset(second, third, 'y'); offsetX = positionOnOtherAxis('center', 'x');
-    }
+    const resolved = resolveCssPosition(rawPosition, width - tileWidth, height - tileHeight, context);
+    if (resolved) { offsetX = resolved.x; offsetY = resolved.y; }
   }
   const layoutAxis = (area: number, tile: number, repeat: string, offset: number) => {
     if (repeat === 'round') {

@@ -87,7 +87,8 @@ try {
   const chromiumMatch = selectedSidesMatch && Math.abs(fractions.engine - fractions.chromium) < 0.1 && roiDiffPercent < 7;
   const standardThreeValueRender = !nativePositionSupported && engineData.positionSupported &&
     fractions.engine > 0.07 && fractions.engine < 0.16 &&
-    (!/\bbottom\b/i.test(maskPosition) || verticalBands.engine.lower > verticalBands.engine.upper);
+    (!/\bbottom\b/i.test(maskPosition) || verticalBands.engine.lower > verticalBands.engine.upper) &&
+    (!/\btop\b/i.test(maskPosition) || verticalBands.engine.upper > verticalBands.engine.lower);
   const pass = nativePositionSupported
     ? chromiumMatch && engineData.positionSupported && fractions.engine > 0.07 && fractions.engine < 0.16
     : standardThreeValueRender;
