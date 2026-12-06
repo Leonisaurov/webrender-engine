@@ -131,6 +131,9 @@ let svgHitContext: CanvasRenderingContext2D | null = null;
 let svgMarkerHitContext: CanvasRenderingContext2D | null = null;
 const svgOpacityLayers: HTMLCanvasElement[] = [];
 let svgOpacityLayerDepth = 0;
+const svgClipRuleLayers: HTMLCanvasElement[] = [];
+const svgClipRuleMasks: HTMLCanvasElement[] = [];
+let svgClipRuleLayerDepth = 0;
 const svgMaskLayers: HTMLCanvasElement[] = [];
 const svgMaskBitmaps: HTMLCanvasElement[] = [];
 const svgMaskSourceLayers: HTMLCanvasElement[][] = [];
@@ -4629,13 +4632,122 @@ function isSvgGeometryHidden(el: Element): boolean {
   return visibility === 'hidden' || visibility === 'collapse';
 }
 
+function referencedSvgClipPath(element: Element, svgRoot: Element): Element | null {
+  const raw = getOwnSvgProperty(element, 'clip-path')?.trim() ?? '';
+  if (!raw.toLowerCase().startsWith('url(')) return null;
+  const match = raw.match(/^url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]*))\s*\)$/i);
+  const reference = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+  if (!reference) return null;
+  let id = reference.slice(1);
+  try { id = decodeURIComponent(id); } catch { /* Keep partially escaped clip IDs. */ }
+  const clipPath = reference.startsWith('#')
+    ? findSvgId(svgRoot, id)
+    : resolveSvgCssReference(element, raw, 'clipPath');
+  return clipPath?.tagName === 'clipPath' ? clipPath : null;
+}
+
+function hasMixedSvgClipRules(clipPath: Element): boolean {
+  const rules = new Set<string>();
+  const graphics = new Set(['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'use']);
+  const visit = (node: Element) => {
+    if (isSvgGeometryHidden(node)) return;
+    if (graphics.has(node.tagName)) {
+      rules.add((getInheritedStyleAttr(node, 'clip-rule') ?? getInheritedAttr(node, 'clip-rule') ?? 'nonzero').trim().toLowerCase());
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const child of clipPath.children) visit(child);
+  return rules.has('evenodd') && rules.has('nonzero');
+}
+
+/** Rasterizes mixed clip-rule children separately, then unions their alpha masks. */
+function renderSvgMixedClipRuleLayer(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null, opacityIsolated: boolean,
+  maskAlreadyApplied: boolean, filterAlreadyApplied: boolean, forceLocalText: boolean,
+): boolean {
+  if (parentProjection) return false;
+  const clipPath = referencedSvgClipPath(el, svgRoot);
+  if (!clipPath || !hasMixedSvgClipRules(clipPath)) return false;
+  const units = clipPath.getAttribute('clipPathUnits') ?? 'userSpaceOnUse';
+  if (units !== 'userSpaceOnUse' && units !== 'objectBoundingBox') return false;
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const bounds = units === 'objectBoundingBox' ? svgGeometryBounds(el) : null;
+  if (units === 'objectBoundingBox' && (!bounds || bounds.width <= 0 || bounds.height <= 0)) return false;
+
+  const depth = svgClipRuleLayerDepth++;
+  try {
+    let layerCanvas = svgClipRuleLayers[depth];
+    if (!layerCanvas) svgClipRuleLayers[depth] = layerCanvas = document.createElement('canvas');
+    if (layerCanvas.width !== width) layerCanvas.width = width;
+    if (layerCanvas.height !== height) layerCanvas.height = height;
+    let maskCanvas = svgClipRuleMasks[depth];
+    if (!maskCanvas) svgClipRuleMasks[depth] = maskCanvas = document.createElement('canvas');
+    if (maskCanvas.width !== width) maskCanvas.width = width;
+    if (maskCanvas.height !== height) maskCanvas.height = height;
+    const layer = layerCanvas.getContext('2d'), mask = maskCanvas.getContext('2d');
+    if (!layer || !mask) return false;
+
+    const baseTransform = ctx.getTransform();
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    layer.filter = 'none';
+    layer.clearRect(0, 0, width, height);
+    layer.setTransform(baseTransform);
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (layerCanvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, null,
+      opacityIsolated, maskAlreadyApplied, filterAlreadyApplied, forceLocalText, true);
+
+    mask.setTransform(1, 0, 0, 1, 0, 0);
+    mask.globalAlpha = 1;
+    mask.globalCompositeOperation = 'source-over';
+    mask.filter = 'none';
+    mask.clearRect(0, 0, width, height);
+    mask.setTransform(baseTransform);
+    applySvgElementTransform(mask, el);
+    let clipWidth: number, clipHeight: number;
+    if (bounds) {
+      mask.translate(bounds.x, bounds.y);
+      clipWidth = bounds.width; clipHeight = bounds.height;
+    } else {
+      const viewBox = svgRoot.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+      clipWidth = viewBox?.length === 4 && viewBox[2] > 0 ? viewBox[2] : num(svgRoot.getAttribute('width'), 300);
+      clipHeight = viewBox?.length === 4 && viewBox[3] > 0 ? viewBox[3] : num(svgRoot.getAttribute('height'), 150);
+    }
+    if (!renderSvgClipPathElement(clipPath, mask, clipWidth, clipHeight)) return false;
+
+    layer.save();
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'destination-in';
+    layer.filter = 'none';
+    layer.drawImage(maskCanvas, 0, 0);
+    layer.restore();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(layerCanvas, 0, 0);
+    ctx.restore();
+    return true;
+  } finally {
+    svgClipRuleLayerDepth = depth;
+  }
+}
+
 export function renderShape(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
   opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false, forceLocalText = false,
+  clipRuleLayerApplied = false,
 ) {
   const inheritedCanvasAlpha = ctx.globalAlpha;
   if (isSvgGeometryHidden(el)) return;
+  if (!clipRuleLayerApplied && renderSvgMixedClipRuleLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+    parentProjection, opacityIsolated, maskAlreadyApplied, filterAlreadyApplied, forceLocalText)) return;
   const tag = el.tagName;
   const ownOpacity = svgElementOpacity(el);
   if (!maskAlreadyApplied && renderSvgMaskLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
@@ -4732,9 +4844,11 @@ export function renderShape(
   ctx.setLineDash(dashArray ?? []);
   ctx.lineDashOffset = dashOffset;
   let bbox: { x: number; y: number; w: number; h: number } | null = null;
-  if (projectedElementMatrix) applySvgClipPath(ctx, el, svgRoot, projectedElementMatrix);
-  else if (extends3DContext && childProjection) applySvgClipPath(ctx, el, svgRoot, childProjection);
-  else if (tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
+  if (!clipRuleLayerApplied) {
+    if (projectedElementMatrix) applySvgClipPath(ctx, el, svgRoot, projectedElementMatrix);
+    else if (extends3DContext && childProjection) applySvgClipPath(ctx, el, svgRoot, childProjection);
+    else if (tag !== 'svg') applySvgClipPath(ctx, el, svgRoot);
+  }
 
   switch (tag) {
     case 'defs': case 'linearGradient': case 'radialGradient': case 'pattern': case 'clipPath': case 'mask': case 'style': case 'title': case 'desc':
