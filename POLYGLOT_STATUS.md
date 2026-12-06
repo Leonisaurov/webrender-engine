@@ -7,6 +7,7 @@
 - Userdata C opaco con identidad estable, metatablas oficiales y trampolines host que despachan a las implementaciones compartidas.
 - Scripts inline Lua de dos MIME, carga externa secuencial, eventos, timers, corrutinas oficiales, `task.spawn` y `task.wait`.
 - Allocator de 12 MiB por estado, hook de instrucciones de 250.000 por ejecución/reanudación y módulo Wasm con máximo 128 MiB por documento.
+- Guardas para la cola de callbacks reentrantes, referencias de callbacks y liberación segura de userdata.
 - Build fijado a Lua oficial 5.4.9 por SHA-256, smoke tests C/Wasm y CI que regenera el runtime.
 - Interruptores independientes de scripting JS/Lua y destrucción de contextos.
 - Demo externa, corpus diferencial reproducible, pruebas de runtime/HTML y workflow CI.

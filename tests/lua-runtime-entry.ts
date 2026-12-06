@@ -6,6 +6,8 @@ import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
 const errors: Array<{ error: unknown; source: string }> = [];
 const logs: Array<{ parts: unknown[]; level: string }> = [];
+let activeRuntime: LuaScriptRuntime | null = null;
+let recursiveDispatch = false;
 let nextTimer = 1;
 const engine: any = {
   viewport: { width: 800, height: 600 },
@@ -14,7 +16,12 @@ const engine: any = {
   invalidate() {},
   requestPaint() {},
   reportError(error: unknown, source: string) { errors.push({ error, source }); },
-  log(parts: unknown[], level: string) { logs.push({ parts, level }); },
+  log(parts: unknown[], level: string) {
+    logs.push({ parts, level });
+    if (recursiveDispatch && (parts[0] === 'outer' || parts[0] === 'nested')) {
+      activeRuntime?.dispatchWindowEvent(new EngineEvent('recurse'));
+    }
+  },
   scheduleTimeout(callback: () => void, delay: number) {
     const id = nextTimer++;
     timers.set(id, { kind: 'timeout', callback, delay });
@@ -49,6 +56,7 @@ document._engine = engine;
 engine.document = document;
 
 const runtime = await LuaScriptRuntime.create(engine);
+activeRuntime = runtime;
 const source = `
   assert(_VERSION == "Lua 5.4")
   assert(type(document:getElementById("go")) == "userdata")
@@ -141,6 +149,14 @@ assert.equal(await runtime.execute('setTimeout(function() document:getElementByI
 runNextTimer();
 assert.equal(button.textContent, 'timeout-fired', 'one-shot timer retains its callback through invocation');
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
+recursiveDispatch = true;
+assert.equal(await runtime.execute('window:addEventListener("recurse", function() print("nested") end); print("outer")', 'callback-budget.lua'), true);
+recursiveDispatch = false;
+const nestedCalls = logs.filter((entry) => entry.parts[0] === 'nested').length;
+assert(nestedCalls > 0 && nestedCalls <= 64, 'reentrant event callbacks are bounded per scheduler flush');
+assert.match(String(errors.at(-1)?.error), /deferred callback budget/i);
+errors.length = 0;
+logs.length = 0;
 
 assert.equal(await runtime.execute('local value <const> = 1; value = 2', 'const-write.lua'), false);
 assert.match(String(errors[0]?.error), /const/i, 'Lua rejects writes to <const> at compile time');

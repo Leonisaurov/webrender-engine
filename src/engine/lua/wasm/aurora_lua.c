@@ -139,6 +139,11 @@ EM_JS(int, aurora_host_newindex, (int state, int interface_id), {
   }
 });
 
+EM_JS(void, aurora_host_retain_handle, (int state, int handle_id), {
+  var retain = Module['auroraRetainHandle'];
+  if (typeof retain === 'function') retain(state, handle_id);
+});
+
 EM_JS(void, aurora_host_release_handle, (int state, int handle_id), {
   var release = Module['auroraReleaseHandle'];
   if (typeof release === 'function') release(state, handle_id);
@@ -331,6 +336,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_push_object(int state,
     return 0;
   }
   lua_setmetatable(L, -2);
+  aurora_host_retain_handle(state, (int)handle_id);
 
   lua_pushvalue(L, -1);
   lua_rawseti(L, object_table, (lua_Integer)handle_id);

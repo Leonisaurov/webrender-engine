@@ -56,6 +56,11 @@ interface LuaTaskRecord {
   initialArgumentCount: number;
 }
 
+interface DeferredLuaCallback {
+  invoke(): void;
+  release(): void;
+}
+
 const LUA_TNIL = 0;
 const LUA_TNUMBER = 3;
 const LUA_TSTRING = 4;
@@ -65,6 +70,9 @@ const LUA_TUSERDATA = 7;
 const LUA_TTHREAD = 8;
 const LUA_OK = 0;
 const LUA_YIELD = 1;
+const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
+const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
+const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
 
 const OP_PRINT = -1001;
 const OP_TASK_SPAWN = -1002;
@@ -136,12 +144,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly operationsById = new Map<number, WebIDLInterface['operations'][number]>();
   private readonly objectHandles = new WeakMap<object, number>();
   private readonly objectsByHandle = new Map<number, object>();
+  private readonly objectHandleReferences = new Map<number, number>();
   private readonly functionTokens = new Map<number, LuaFunctionToken>();
   private readonly listenerRecords = new Set<ListenerRecord>();
   private readonly timers = new Map<number, TimerRecord>();
   private readonly tasks = new Map<number, LuaTaskRecord>();
   private readonly functionFrames: Array<Set<LuaFunctionToken>> = [];
-  private readonly deferredCallbacks: Array<() => void> = [];
+  private readonly deferredCallbacks: DeferredLuaCallback[] = [];
   private nextObjectHandle = 1;
   private running = false;
   private flushingDeferred = false;
@@ -299,12 +308,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.timers.clear();
     for (const task of [...this.tasks.values()]) this.closeTask(task);
     this.tasks.clear();
+    for (const pending of this.deferredCallbacks.splice(0)) pending.release();
     if (this.module && this.state) this.module._aurora_lua_close(this.state);
     this.state = 0;
     this.module = null;
     this.objectsByHandle.clear();
+    this.objectHandleReferences.clear();
     this.functionTokens.clear();
-    this.deferredCallbacks.length = 0;
   }
 
   private async initialize(): Promise<void> {
@@ -319,7 +329,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
       auroraWebDispatch: (state: number, operation: number) => this.dispatchHostCall(state, operation),
       auroraWebIndex: (state: number, interfaceId: number) => this.dispatchHostIndex(state, interfaceId),
       auroraWebNewIndex: (state: number, interfaceId: number) => this.dispatchHostNewIndex(state, interfaceId),
-      auroraReleaseHandle: (_state: number, handleId: number) => this.objectsByHandle.delete(handleId),
+      auroraRetainHandle: (_state: number, handleId: number) => this.retainObjectHandle(handleId),
+      auroraReleaseHandle: (_state: number, handleId: number) => this.releaseObjectHandle(handleId),
       print: () => {},
       printErr: () => {},
     }) as LuaWasmModule;
@@ -847,7 +858,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       const iface = interfaceForHost(value);
       if (!iface) throw new Error('Aurora refused to expose an unregistered host object to Lua');
       let handleId = this.objectHandles.get(value);
-      if (!handleId) {
+      if (!handleId || !this.objectsByHandle.has(handleId)) {
         handleId = this.nextObjectHandle++;
         if (handleId > 0xffffffff) throw new Error('Aurora Lua userdata handle space exhausted');
         this.objectHandles.set(value, handleId);
@@ -861,6 +872,21 @@ export class LuaScriptRuntime implements LuaBindingContext {
       });
     } else {
       throw new Error(`cannot expose ${typeof value} to Lua`);
+    }
+  }
+
+  private retainObjectHandle(handleId: number): void {
+    if (!this.objectsByHandle.has(handleId)) return;
+    this.objectHandleReferences.set(handleId, (this.objectHandleReferences.get(handleId) ?? 0) + 1);
+  }
+
+  private releaseObjectHandle(handleId: number): void {
+    const references = this.objectHandleReferences.get(handleId) ?? 0;
+    if (references <= 1) {
+      this.objectHandleReferences.delete(handleId);
+      this.objectsByHandle.delete(handleId);
+    } else {
+      this.objectHandleReferences.set(handleId, references - 1);
     }
   }
 
@@ -941,10 +967,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private invokeCallback(callback: LuaFunctionToken, args: unknown[], source: string): void {
     if (this.disposed || !this.module || !this.state) return;
     if (this.running) {
+      if (this.deferredCallbacks.length >= MAX_DEFERRED_CALLBACK_QUEUE) {
+        this.reportLuaError(new Error('Lua deferred callback queue exceeded its limit'), 'lua:scheduler');
+        return;
+      }
       this.retainFunction(callback);
-      this.deferredCallbacks.push(() => {
-        try { this.invokeCallbackNow(callback, args, source); }
-        finally { this.releaseFunction(callback); }
+      this.deferredCallbacks.push({
+        invoke: () => this.invokeCallbackNow(callback, args, source),
+        release: () => this.releaseFunction(callback),
       });
       return;
     }
@@ -956,14 +986,19 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.withVmCall(() => {
       const module = this.module!;
       const top = module._lua_gettop(this.state);
-      module._aurora_lua_push_reference(this.state, callback.reference);
-      for (const arg of args) this.pushHostValue(this.state, arg);
-      const status = module._aurora_lua_pcall(this.state, args.length, 0);
-      if (status !== LUA_OK) {
-        const message = this.readLuaString(this.state, -1) ?? `Lua callback failed with status ${status}`;
-        this.reportLuaError(new Error(message), `lua:${source}`);
+      try {
+        module._aurora_lua_push_reference(this.state, callback.reference);
+        for (const arg of args) this.pushHostValue(this.state, arg);
+        const status = module._aurora_lua_pcall(this.state, args.length, 0);
+        if (status !== LUA_OK) {
+          const message = this.readLuaString(this.state, -1) ?? `Lua callback failed with status ${status}`;
+          this.reportLuaError(new Error(message), `lua:${source}`);
+        }
+      } catch (error) {
+        this.reportLuaError(error, `lua:${source}`);
+      } finally {
+        module._lua_settop(this.state, top);
       }
-      module._lua_settop(this.state, top);
     });
   }
 
@@ -1011,9 +1046,24 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private flushDeferredCallbacks(): void {
     if (this.flushingDeferred || this.running || this.disposed) return;
     this.flushingDeferred = true;
+    const started = monotonicNow();
+    let invoked = 0;
     try {
       while (this.deferredCallbacks.length && !this.running && !this.disposed) {
-        this.deferredCallbacks.shift()!();
+        if (invoked >= MAX_DEFERRED_CALLBACKS_PER_FLUSH || monotonicNow() - started >= MAX_DEFERRED_CALLBACK_FLUSH_MS) {
+          for (const pending of this.deferredCallbacks.splice(0)) pending.release();
+          this.reportLuaError(new Error('Lua deferred callback budget exceeded; pending callbacks were discarded'), 'lua:scheduler');
+          break;
+        }
+        const pending = this.deferredCallbacks.shift()!;
+        invoked++;
+        try {
+          pending.invoke();
+        } catch (error) {
+          this.reportLuaError(error, 'lua:scheduler');
+        } finally {
+          pending.release();
+        }
       }
     } finally {
       this.flushingDeferred = false;
@@ -1047,4 +1097,8 @@ function findAllInterfaces(): WebIDLInterface[] {
   return ['EventTarget', 'Node', 'Document', 'Element', 'DOMTokenList', 'CSSStyleDeclaration', 'Event', 'Window', 'Console']
     .map((name) => findInterface(name))
     .filter((iface): iface is WebIDLInterface => !!iface);
+}
+
+function monotonicNow(): number {
+  return globalThis.performance?.now?.() ?? Date.now();
 }

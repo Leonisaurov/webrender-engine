@@ -17,7 +17,7 @@ Las llamadas con dos puntos (`:`) siguen la convención Lua para pasar el receiv
 
 ## Handles
 
-`LuaScriptRuntime.hostToLua` acepta solo tipos primitivos y objetos enumerados por `interfaceForHost`. Los objetos web reciben handles userdata con metatablas por interfaz. La identidad de un objeto host se conserva mediante `WeakMap` durante el runtime. Las asignaciones a propiedades desconocidas o de solo lectura producen un error Lua.
+`LuaScriptRuntime.hostToLua` acepta solo tipos primitivos y objetos enumerados por `interfaceForHost`. Los objetos web reciben handles userdata con metatablas por interfaz. La identidad de un objeto host se conserva mediante `WeakMap` durante el runtime; el C cuenta las userdata activas para que los finalizadores tardíos no invaliden una referencia nueva. Las asignaciones a propiedades desconocidas o de solo lectura producen un error Lua.
 
 Las operaciones están declaradas en `AURORA_WEB_IDL` y sus implementaciones en `WEB_API_IMPLEMENTATIONS`. Esta tabla aún no cubre todas las APIs existentes en Aurora.
 
