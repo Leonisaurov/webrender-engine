@@ -258,10 +258,13 @@ desplazan líneas entre columnas. Con altura fija el contenido puede continuar
 en columnas de desbordamiento. Los bloques anidados complejos, floats dentro de
 esos flujos, balanceo completo y fragmentación de reglas siguen parciales ·
 🟡 `writing-mode`/`text-orientation`: flujo de texto inline en horizontal,
-vertical y sideways, con columnas verticales y giro básico de glifos; el mapeo de
-lados y tamaños lógicos sigue los ejes CSS, pero el flujo de bloques, elementos
-reemplazados, flex/grid y decoraciones verticales aún no comparten por completo
-ese algoritmo
+vertical y sideways, con columnas verticales y giro básico de glifos; secuencias
+simples de bloques directos con dimensiones explícitas avanzan en el eje de
+bloque (`vertical-rl` de derecha a izquierda, `vertical-lr` de izquierda a
+derecha), y `direction:rtl` alinea su eje inline al borde inferior, con cajas
+comparadas exactamente con Chromium. Los flujos mixtos, tamaños automáticos e
+intrínsecos, floats, elementos reemplazados, flex/grid y decoraciones verticales
+aún no comparten por completo ese algoritmo
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras

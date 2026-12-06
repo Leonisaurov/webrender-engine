@@ -257,8 +257,10 @@ miden arranque, memoria, batería, red ni hardware Android.
    bloques anidados complejos y el balanceo completo. `@container` cubre
    consultas de tamaño, `style()` y `scroll-state()`; quedan integración con
    tamaños intrínsecos y prevención de ciclos. `@scope` cubre raíces, límites,
-   anidación y proximidad de cascada; shadow DOM sigue pendiente. También faltan
-   más casos de escritura vertical y sintaxis/valores del estándar. La matriz
+   anidación y proximidad de cascada; shadow DOM sigue pendiente. La escritura
+   vertical ya incluye progresión horizontal de secuencias simples de bloques
+   con dimensiones fijas; tamaños automáticos, flujos mixtos, floats, flex/grid
+   y más sintaxis/valores siguen pendientes. La matriz
    debe comprobar parseo, cascada, estilo computado, layout, pintura e
    interacción para cada función. La suite actual no demuestra soporte completo
    de CSS.

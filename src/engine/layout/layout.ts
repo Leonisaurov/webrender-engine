@@ -1487,6 +1487,39 @@ export class LayoutEngine {
       // CSS; antes se descartaba y acortaba tarjetas, formularios y secciones.
       contentEnd = Math.max(contentEnd, floatBottom) + pendingBottom;
     } else (box as any)._escapedMarginBottom = pendingBottom;
+
+    const writingMode = parentCs.get('writing-mode');
+    const verticalRightToLeft = writingMode === 'vertical-rl';
+    const verticalBlockOnly = /^vertical-(?:rl|lr)$/.test(writingMode) &&
+      parentCs.display === 'block' && flow.seq.length > 0 && flow.seq.every(item =>
+        item.kind === 'block' && item.style.get('float') === 'none') &&
+      flow.absolute.length === 0 && !(geom.cb.floats?.length) &&
+      parentCs.get('column-count') === 'auto' && parentCs.get('column-width') === 'auto';
+    if (verticalBlockOnly) {
+      // Block progression is horizontal in vertical writing modes. Reposition
+      // the already measured child boxes along the parent's block axis while
+      // keeping their own inline layout and physical dimensions intact.
+      const rtlInline = parentCs.get('direction') === 'rtl';
+      let blockCursor = verticalRightToLeft ? geom.x + geom.width : geom.x;
+      let inlineExtent = 0;
+      for (const item of flow.seq) {
+        if (item.kind !== 'block') continue;
+        const childBox = (item.element as any)._primaryBox as Box | undefined;
+        if (!childBox) continue;
+        const childX = verticalRightToLeft
+          ? blockCursor - childBox.marginRight - childBox.width
+          : blockCursor + childBox.marginLeft;
+        const childY = rtlInline && geom.cbHeight !== null
+          ? geom.y + geom.cbHeight - childBox.marginBottom - childBox.height
+          : geom.y + childBox.marginTop;
+        this.shiftBox(childBox, childX - childBox.x, childY - childBox.y);
+        blockCursor = verticalRightToLeft
+          ? childX - childBox.marginLeft
+          : childX + childBox.width + childBox.marginRight;
+        inlineExtent = Math.max(inlineExtent, childBox.marginBoxH);
+      }
+      return inlineExtent;
+    }
     return contentEnd - geom.y;
   }
 
