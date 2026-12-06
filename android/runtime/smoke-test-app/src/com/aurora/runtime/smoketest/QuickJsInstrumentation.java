@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -98,7 +97,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String text = command.optString("text");
                 if (text.contains("LOCAL_NETWORK_RENDER_OK")) renderedNetworkDocument = true;
                 if (text.contains("CSS_RESOURCE_APPLIED")
-                        && Color.BLUE == Color.parseColor(command.optString("color"))) {
+                        && "rgb(0,0,255)".equals(command.optString("color").replace(" ", ""))) {
                     renderedLinkedStylesheet = true;
                 }
             }
