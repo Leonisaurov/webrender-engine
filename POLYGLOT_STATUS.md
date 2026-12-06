@@ -15,7 +15,7 @@
 - `npm run typecheck`: pasa.
 - `npm run build`: pasa.
 - `npm run test:lua-runtime`: 12 assertions.
-- Corpus con binario Lua oficial 5.4.9: 215/228 pasan, 13 casos translator-only omitidos por upstream.
+- Corpus con binario Lua oficial 5.4.9: 224/228 pasan; 9 casos antes omitidos por upstream se reactivaron y pasan; 4 permanecen omitidos por dos discrepancias de compilación y dos límites de recursión.
 - `npm test`: 155/155 pasan, incluidos scripts Lua inline/externos, JavaScript desactivado, eventos compartidos, corrutina y liberación de QuickJS al navegar.
 - `npm run test:features`: 186/186 pasan.
 - `npm run test:interactions`: 13/13 flujos existentes pasan.
@@ -24,7 +24,7 @@
 
 Esta rama **no está completa según los criterios finales** del plan.
 
-1. El intérprete de Seis Tonos es un intérprete AST TypeScript, no la VM oficial Lua 5.4 ni Lua WASM/native.
+1. El intérprete de Seis Tonos es un intérprete AST TypeScript, no la VM oficial Lua 5.4 ni Lua WASM/native. Se comprobó que Emscripten 7.0.3 puede compilar el CLI Lua 5.4.9 a WASM y ejecutar `-v`; esa prueba de toolchain no integra todavía la VM oficial en Aurora.
 2. No existe un límite de heap fiable ni una auditoría de seguridad para scripts hostiles; CSP/origen/CORS no están aplicados al loader.
 3. `async`, `defer`, scripts dinámicos, módulos ES y módulos Lua no están implementados.
 4. El scheduler Lua cubre timers y `task.wait`, no `fetch`/promises/`task.await`, starvation formal ni orden multilenguaje especificado.
@@ -33,7 +33,7 @@ Esta rama **no está completa según los criterios finales** del plan.
 7. Seis Tonos solo sirve de referencia de runtime y corpus; no se integró su app interactiva completa.
 8. No hay backend nativo Android ni harness nativo. La app Android pertenece a otra rama/agente y este branch no modifica sus dependencias.
 9. Faltan benchmarks de rendimiento y pruebas adversariales específicas.
-10. CI se añadió, pero aún necesita ejecutarse en GitHub y crear evidencia de workflow verde.
-11. La rama aún debe publicarse y necesita PR con el estado y evidencia real; no se debe fusionar automáticamente.
+10. CI se añadió y el workflow #3 pasó en GitHub sobre `ffa5264`; debe volver a ejecutarse para cambios posteriores.
+11. La rama está publicada y la PR de borrador #2 contiene el estado y la evidencia disponibles; no se debe fusionar automáticamente.
 
 Consulta [LUA_SECURITY.md](LUA_SECURITY.md), [LUA_COMPATIBILITY.md](LUA_COMPATIBILITY.md) y [LUA_PORTABILITY.md](LUA_PORTABILITY.md) para las restricciones.

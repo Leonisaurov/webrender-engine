@@ -175,11 +175,9 @@ línea 2]], [==[con ]] dentro]==])`),
   // no puede acabar en un metametodo, porque el host llama los metametodos en
   // frontera C y ahi una suspension no existe. El interpretador si lo sostiene.
   t("rechazo: yield dentro de __index", `local function prod() coroutine.yield(1) return 2 end local mt = {__index = prod} local co = coroutine.create(function() return mt.x end) print(coroutine.resume(co))`, {
-    skip: true,
     refuse: /'__index'.*puede quedar con algo que cede: 'prod'/,
   }),
   t("rechazo: __index con procedencia incierta", `local function hace(m, f) m.__index = f end local co = coroutine.create(function() coroutine.yield(1) end) print(type(co))`, {
-    skip: true,
     refuse: /'__index'.*puede quedar con algo que cede: el parámetro 'f'/,
   }),
   // Una metatabla sin nada cedente sigue saliendo synchronic: el analisis no la
@@ -238,7 +236,7 @@ línea 2]], [==[con ]] dentro]==])`),
   t("string con ceros", `local s="a\\0b" print(#s, string.byte(s,2))`),
 
   // ------------------------------------------------------------ el propio sitio
-  t("sitio: render sin script", `local I = nil`, { skip: true }),
+  t("sitio: render sin script", `local I = nil`),
 
   // ------------------------------------------- tonumber no se equivoca
   /*
@@ -254,24 +252,23 @@ línea 2]], [==[con ]] dentro]==])`),
   t("tonumber con base fuera de rango", `print(pcall(tonumber, "1", 1), pcall(tonumber, "1", 37))`, { compareError: false }),
   t("tonumber con base y sin cadena", `print(pcall(tonumber, 4, 10))`, { compareError: false }),
 
-  // El salto que entra en el ámbito de un local no lo acepta ni Lua: lo que
-  // hace el traductor es negarse con la línea, no emitir un bloque JS que
-  // escondería el local. Va marcado `skip` porque la referencia ni compila.
+  // El intérprete AST aún acepta este salto, mientras que Lua 5.4 lo rechaza
+  // durante la compilación. Se conserva omitido hasta que el parser replique
+  // esa validación estática.
   t("goto que cruza un local (rechazo esperado)", `for i=1,3 do if i==2 then goto sal end local y = i ::sal:: print(y) end`, {
     skip: true,
     refuse: /el salto a 'sal' cruza un local de la región/,
   }),
 
-  // ------------------------------------------- sólo el traductor a JavaScript
+  // ----------------------------------------------- límites del intérprete AST
   /*
-    Estos casos van marcados con `skip`, así que `test-lua.mjs` los ignora: el
-    walk-AST no llega a esas profundidades porque la pila de generadores de JS
-    se agota sobre ~340 niveles. El código traducido usa la pila nativa del
-    motor y sí llega, que es una de las razones para traducer.
+    Las pruebas del corpus se ejecutan sobre el intérprete AST. Se reactivaron
+    los casos que este ya puede ejecutar y coinciden con Lua 5.4.9. La
+    recursión profunda sigue omitida porque agota la pila de JavaScript.
   */
   t("recursión honda (compilado)", `local function f(k) if k==0 then return 0 end return 1+f(k-1) end print(f(1200))`, { skip: true }),
-  t("bucle de tres millones (compilado)", `local s = 0 for i = 1, 3000000 do s = s + i end print(s)`, { skip: true }),
-  t("<const> se lee (compilado)", `local x <const> = 1 print(x + 1, x * 2)`, { skip: true }),
+  t("bucle de tres millones", `local s = 0 for i = 1, 3000000 do s = s + i end print(s)`),
+  t("<const> se lee", `local x <const> = 1 print(x + 1, x * 2)`),
   // Escribir un <const> es error de *compilación* en Lua 5.4, así que la
   // referencia ni llega a correr: se compara con lo que debe decir el código
   // traducido, que lo comprueba al ejecutar la sentencia.
@@ -279,11 +276,11 @@ línea 2]], [==[con ]] dentro]==])`),
     skip: true,
     expectJs: /false\s+\S*:1: attempt to modify a const variable 'x'/,
   }),
-  t("repeat desugurado (compilado)", `local i = 0 repeat local j = i i = i + 1 until j >= 3 print(i, j)`, { skip: true }),
-  t("cadenas como tabla (compilado)", `local t = {} for i = 1, 200 do t[i] = string.rep("a", 3) end print(#t, #t[200])`, { skip: true }),
+  t("repeat desugurado", `local i = 0 repeat local j = i i = i + 1 until j >= 3 print(i, j)`),
+  t("cadenas como tabla", `local t = {} for i = 1, 200 do t[i] = string.rep("a", 3) end print(#t, #t[200])`),
   t("mutuos (compilado)", `local par, impar function par(n) if n == 0 then return true end return impar(n-1) end function impar(n) if n == 0 then return false end return par(n-1) end print(par(501), impar(501))`, { skip: true }),
-  t("tabla con metamétodo __index (compilado)", `local base = {x=1} local t = setmetatable({}, {__index=base}) print(t.x, t.y)`, { skip: true }),
-  t("pila propia de Lua (compilado)", `local t = {} for i = 1, 4000 do t[i] = i end local s = 0 for _, v in ipairs(t) do s = s + v end print(s)`, { skip: true }),
+  t("tabla con metamétodo __index", `local base = {x=1} local t = setmetatable({}, {__index=base}) print(t.x, t.y)`),
+  t("pila propia de Lua", `local t = {} for i = 1, 4000 do t[i] = i end local s = 0 for _, v in ipairs(t) do s = s + v end print(s)`),
 
   // ------------------------------------------------- <close> sobre corrutinas
   /*

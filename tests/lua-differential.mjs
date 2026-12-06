@@ -80,5 +80,5 @@ for (const test of cases) {
 }
 
 for (const failure of failures) console.error(`FAIL ${failure.name}: ${failure.problem}`);
-console.log(`Lua differential ${version.trim()}: ${passed}/${cases.length - skipped} pasan, ${skipped} omitidas por upstream.`);
+console.log(`Lua differential ${version.trim()}: ${passed}/${cases.length - skipped} pasan, ${skipped} omitidas por limitaciones conocidas del intérprete.`);
 if (failures.length) process.exit(1);
