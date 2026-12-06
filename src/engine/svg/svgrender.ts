@@ -26,6 +26,8 @@ let svgTextMeasureContext: CanvasRenderingContext2D | null = null;
 let svgProjectedTextSourceCanvas: HTMLCanvasElement | null = null;
 let svgProjectedTextTargetCanvas: HTMLCanvasElement | null = null;
 let svgProjectedTextImageData: ImageData | null = null;
+let svgProjectedPatternDepth = 0;
+const svgProjectedPatternCanvases: HTMLCanvasElement[] = [];
 
 function svgCanvasTransformMatrix(ctx: CanvasRenderingContext2D): Matrix4 {
   const transform = ctx.getTransform();
@@ -1994,6 +1996,7 @@ function patternLength(raw: string, basis: number, objectUnits: boolean, target:
 function patternPaint(
   ctx: CanvasRenderingContext2D, pattern: PatternDef, servers: Map<string, SvgPaintServer>,
   bbox: { x: number; y: number; w: number; h: number }, target: Element, svgRoot: Element, useStack: Set<string>,
+  projection?: Matrix4,
 ): CanvasPattern | null {
   const chain: Element[] = [];
   const seen = new Set<Element>();
@@ -2075,6 +2078,41 @@ function patternPaint(
     c: transform[4] / dpr, d: transform[5] / dpr,
     e: originX + transform[12], f: originY + transform[13],
   });
+  if (projection) {
+    const depth = svgProjectedPatternDepth++;
+    try {
+      let sourceCanvas = svgProjectedPatternCanvases[depth];
+      if (!sourceCanvas) svgProjectedPatternCanvases[depth] = sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = ctx.canvas.width;
+      sourceCanvas.height = ctx.canvas.height;
+      if (sourceCanvas.width <= 0 || sourceCanvas.height <= 0 || sourceCanvas.width * sourceCanvas.height > 32_000_000) return null;
+      const source = sourceCanvas.getContext('2d');
+      if (!source) return null;
+      source.setTransform(1, 0, 0, 1, 0, 0);
+      source.globalAlpha = 1;
+      source.globalCompositeOperation = 'source-over';
+      source.filter = 'none';
+      source.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+      source.setTransform(ctx.getTransform());
+      source.fillStyle = result;
+      source.fillRect(bbox.x, bbox.y, bbox.w, bbox.h);
+      if (!projectSvgMaskBitmap(source, ctx, projection, target)) return null;
+      const projected = ctx.createPattern(sourceCanvas, 'no-repeat');
+      if (!projected) return null;
+      const base = ctx.getTransform();
+      const determinant = base.a * base.d - base.b * base.c;
+      if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10) return null;
+      projected.setTransform({
+        a: base.d / determinant, b: -base.b / determinant,
+        c: -base.c / determinant, d: base.a / determinant,
+        e: (base.c * base.f - base.d * base.e) / determinant,
+        f: (base.b * base.e - base.a * base.f) / determinant,
+      });
+      return projected;
+    } finally {
+      svgProjectedPatternDepth = depth;
+    }
+  }
   return result;
 }
 
@@ -2502,7 +2540,7 @@ function applyPaint(
       const externalPattern = resolveSvgCssReference(target, urlMatch[0], 'pattern', undefined, undefined, ['fill', 'stroke']);
       if (externalPattern) paintServer = { type: 'pattern', element: externalPattern };
     }
-    if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack) ?? fallbackPaint;
+    if (paintServer?.type === 'pattern' && bbox) return patternPaint(ctx, paintServer, gradients, bbox, target, svgRoot, useStack, projectedMatrix ?? undefined) ?? fallbackPaint;
     if (paintServer && paintServer.type !== 'pattern' && bbox) {
       const grad = paintServer;
       if (projectedMatrix) {
