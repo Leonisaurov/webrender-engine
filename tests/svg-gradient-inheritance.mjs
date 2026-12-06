@@ -212,9 +212,20 @@ try {
     const commonNative = Buffer.from(nativeRegion), commonEngine = Buffer.from(engineRegion);
     const commonMask = new Uint8Array(regionWidth * regionHeight);
     let commonPixels = 0, geometryMismatchPixels = 0;
+    const nativeBounds = { left: regionWidth, top: regionHeight, right: 0, bottom: 0 };
+    const engineBounds = { left: regionWidth, top: regionHeight, right: 0, bottom: 0 };
     for (let offset = 0; offset < nativeRegion.length; offset += 4) {
+      const pixel = offset / 4, column = pixel % regionWidth, row = Math.floor(pixel / regionWidth);
       const nativePainted = Math.abs(nativeRegion[offset] - 238) + Math.abs(nativeRegion[offset + 1] - 238) + Math.abs(nativeRegion[offset + 2] - 238) > 12;
       const enginePainted = Math.abs(engineRegion[offset] - 238) + Math.abs(engineRegion[offset + 1] - 238) + Math.abs(engineRegion[offset + 2] - 238) > 12;
+      if (nativePainted) {
+        nativeBounds.left = Math.min(nativeBounds.left, column); nativeBounds.top = Math.min(nativeBounds.top, row);
+        nativeBounds.right = Math.max(nativeBounds.right, column + 1); nativeBounds.bottom = Math.max(nativeBounds.bottom, row + 1);
+      }
+      if (enginePainted) {
+        engineBounds.left = Math.min(engineBounds.left, column); engineBounds.top = Math.min(engineBounds.top, row);
+        engineBounds.right = Math.max(engineBounds.right, column + 1); engineBounds.bottom = Math.max(engineBounds.bottom, row + 1);
+      }
       if (nativePainted && enginePainted) { commonPixels++; commonMask[offset / 4] = 1; }
       else if (nativePainted !== enginePainted) geometryMismatchPixels++;
       if (!(nativePainted && enginePainted)) {
@@ -243,6 +254,10 @@ try {
     return { id: test.id, diffPercent: +(100 * regionDiff / (regionWidth * regionHeight)).toFixed(3),
       overlapColorDiffPercent: commonPixels ? +(100 * colorDiff / commonPixels).toFixed(3) : 0,
       interiorColorDiffPercent: interiorPixels ? +(100 * interiorDiff / interiorPixels).toFixed(3) : 0,
+      nativeBounds: { left: nativeBounds.left / dpr, top: nativeBounds.top / dpr,
+        width: (nativeBounds.right - nativeBounds.left) / dpr, height: (nativeBounds.bottom - nativeBounds.top) / dpr },
+      engineBounds: { left: engineBounds.left / dpr, top: engineBounds.top / dpr,
+        width: (engineBounds.right - engineBounds.left) / dpr, height: (engineBounds.bottom - engineBounds.top) / dpr },
       geometryMismatchPercent: +(100 * geometryMismatchPixels / (regionWidth * regionHeight)).toFixed(3) };
   });
   const projectedIds = ['projected-linear', 'projected-radial', 'projected-radial-multi-stop', 'projected-radial-focal', 'projected-radial-multi-stop-preserve3d'];
