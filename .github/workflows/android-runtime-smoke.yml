@@ -199,7 +199,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             output_dir="android/runtime/build/runtime-smoke"
             mkdir -p "$output_dir"
 
