@@ -9,6 +9,8 @@
     "dev": "node scripts/build.mjs && node scripts/serve.mjs --port 3000 --dir dist",
     "serve": "node scripts/serve.mjs --port 3000 --dir dist",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:network-backend": "node tests/network-backend.mjs",
+    "test:scheduler-backend": "node tests/scheduler-backend.mjs",
     "test": "node tests/unit-tests.mjs",
     "test:interactions": "node tests/interactions.mjs",
     "test:visual": "node tests/visual-compare.mjs",

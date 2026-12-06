@@ -9,6 +9,7 @@ import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/im
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
+import { NetworkBackend, browserFetchNetworkBackend } from '../network';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
@@ -18,6 +19,8 @@ export class ResourceLoader {
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
   private fontFaces: FontFace[] = [];
   engine: any;
+
+  constructor(private readonly networkBackend: NetworkBackend = browserFetchNetworkBackend) {}
 
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
@@ -88,9 +91,17 @@ export class ResourceLoader {
   }
 
   /** Carga el texto de una hoja de estilo. */
-  async loadStylesheetText(url: string): Promise<string | null> {
+  async loadStylesheetText(
+    url: string,
+    requestContext: { signal?: AbortSignal; initiatorUrl?: string } = {},
+  ): Promise<string | null> {
     try {
-      const res = await fetch(url);
+      const res = await this.networkBackend.request({
+        url,
+        destination: 'stylesheet',
+        initiatorUrl: requestContext.initiatorUrl,
+        signal: requestContext.signal,
+      });
       if (!res.ok) return null;
       return await res.text();
     } catch {
@@ -99,11 +110,20 @@ export class ResourceLoader {
   }
 
   /** Carga un archivo SVG (para <img src="*.svg">) y lo parsea. */
-  async loadSvgDocument(url: string): Promise<Element | null> {
+  async loadSvgDocument(
+    url: string,
+    requestContext: { signal?: AbortSignal; initiatorUrl?: string } = {},
+  ): Promise<Element | null> {
     try {
-      const res = await fetch(url);
+      const res = await this.networkBackend.request({
+        url,
+        destination: 'svg',
+        initiatorUrl: requestContext.initiatorUrl,
+        signal: requestContext.signal,
+      });
       if (!res.ok) return null;
       const text = await res.text();
+      if (requestContext.signal?.aborted) return null;
       // Buscar el elemento <svg> raíz
       const m = text.match(/<svg[\s\S]*<\/svg>/i);
       const svgText = m ? m[0] : text;
@@ -156,7 +176,11 @@ export class ResourceLoader {
   }
 
   /** Carga todas las imágenes del documento. */
-  async loadDocumentImages(doc: Document, baseUrl: string): Promise<void> {
+  async loadDocumentImages(
+    doc: Document,
+    baseUrl: string,
+    requestContext: { signal?: AbortSignal; initiatorUrl?: string } = {},
+  ): Promise<void> {
     const jobs: Promise<void>[] = [];
     for (const img of doc.getElementsByTagName('img')) {
       const src = img.getAttribute('src');
@@ -174,7 +198,10 @@ export class ResourceLoader {
       // SVG externo: parsear para renderizarlo con el motor propio
       if (/\.svg(\?|$)/i.test(url)) {
         jobs.push(
-          this.loadSvgDocument(url).then((svgDoc) => {
+          this.loadSvgDocument(url, {
+            signal: requestContext.signal,
+            initiatorUrl: requestContext.initiatorUrl ?? baseUrl,
+          }).then((svgDoc) => {
             if (svgDoc) {
               (img as any)._svgDocument = svgDoc;
               // sella la versión: el pintor cachea el rasterizado del SVG

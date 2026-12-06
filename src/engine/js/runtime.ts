@@ -84,13 +84,13 @@ export class ScriptRuntime {
     vm.setMemoryLimit?.(256 * 1024 * 1024);
     vm.setMaxStackSize?.(1024 * 1024);
     vm.setInterruptHandler(() => {
-      return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
+      return rt.engine.now() - rt.taskStartTime > rt.taskBudgetMs;
     });
     rt.ctx = vm.newContext();
     console.log('[aurora-js] contexto creado');
     // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
     // el reloj sigue en cero, una página lenta interrumpe el primer eval.
-    rt.taskStartTime = performance.now();
+    rt.taskStartTime = rt.engine.now();
     try {
       rt.installGlobals();
       console.log('[aurora-js] globals instalados');
@@ -141,7 +141,7 @@ export class ScriptRuntime {
   // -----------------------------------------------------------------------
   evalScript(code: string, filename = 'script.js'): any {
     if (!this.ctx) return undefined;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     try {
       const result = this.ctx.evalCode(code, filename);
       const unwrapped = this.ctx.unwrapResult(result);
@@ -163,18 +163,18 @@ export class ScriptRuntime {
   pumpJobs() {
     if (!this.vm) return;
     let guard = 0;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     while (guard++ < 10000) {
       const result = this.vm.executePendingJobs();
       if (typeof result !== 'number' || result <= 0) break;
-      if (performance.now() - this.taskStartTime > this.taskBudgetMs) break;
+      if (this.engine.now() - this.taskStartTime > this.taskBudgetMs) break;
     }
   }
 
   /** Llama a una función QuickJS (por handle) con argumentos host. */
   callFunction(fnHandle: QuickJSHandle, thisHandle: QuickJSHandle | null, args: QuickJSHandle[]): any {
     if (!this.ctx) return undefined;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     try {
       const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
       const unwrapped = this.ctx.unwrapResult(result);
@@ -1508,7 +1508,7 @@ export class ScriptRuntime {
   private installGlobals() {
     const ctx = this.ctx!;
     const global = ctx.global;
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
@@ -1526,7 +1526,7 @@ export class ScriptRuntime {
 
     // Guest-side Proxy traps keep DOMStringMap and DOMTokenList properties
     // live while delegating reads and writes to the engine's node wrappers.
-    this.taskStartTime = performance.now();
+    this.taskStartTime = this.engine.now();
     const factories = ctx.evalCode(`({
       dataset(el) {
         const toAttr = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
@@ -2107,7 +2107,7 @@ export class ScriptRuntime {
     step('performance', () => {
     // performance
     const perf = ctx.newObject();
-    ctx.setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(performance.now())));
+    ctx.setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(this.engine.now())));
     setProp(global, 'performance', perf);
 
     });
