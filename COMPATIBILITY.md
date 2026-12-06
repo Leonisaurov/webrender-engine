@@ -404,8 +404,10 @@ Chromium no pinta actualmente los marcadores en los shapes. Incluye
 `orient` fijo/`auto`/`auto-start-reverse`, `markerUnits`, `viewBox`, `refX`/
 `refY` y `context-fill`/`context-stroke`. Una referencia externa absoluta con
 un marcador de color plano se compara con su equivalente inline. Los recursos
-anidados dentro de un marcador externo, el hit-testing de marcadores y su
-proyección 3D aún son parciales.
+anidados dentro de un marcador externo siguen parciales. El hit-testing de un
+marcador con color plano devuelve la forma que lo referencia; Chromium devuelve
+el `<svg>` raíz para un punto dentro del marcador y fuera del trazo. Las
+combinaciones con clips complejos y la proyección 3D aún son parciales.
 
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅

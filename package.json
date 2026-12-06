@@ -19,6 +19,7 @@
     "test:svg-markers-shapes": "node tests/svg-markers-shapes.mjs",
     "test:svg-rounded-rect-markers": "node tests/svg-rounded-rect-markers.mjs",
     "test:svg-external-marker": "node tests/svg-external-marker.mjs",
+    "test:svg-marker-hit-testing": "node tests/svg-marker-hit-testing.mjs",
     "test:svg-shape-hit-testing": "node tests/svg-shape-hit-testing.mjs",
     "test:svg-text-tspan": "node tests/svg-text-tspan.mjs",
     "test:svg-text-hit-testing": "node tests/svg-text-hit-testing.mjs",

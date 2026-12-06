@@ -111,6 +111,7 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
 }
 
 let svgHitContext: CanvasRenderingContext2D | null = null;
+let svgMarkerHitContext: CanvasRenderingContext2D | null = null;
 const svgOpacityLayers: HTMLCanvasElement[] = [];
 let svgOpacityLayerDepth = 0;
 const svgMaskLayers: HTMLCanvasElement[] = [];
@@ -824,6 +825,10 @@ export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: 
     if (pointerEvents === 'bounding-box') {
       const bounds = svgGeometryBounds(element);
       if (bounds && local[0] >= bounds.x && local[0] <= bounds.x + bounds.width && local[1] >= bounds.y && local[1] <= bounds.y + bounds.height) recordHit(element);
+      continue;
+    }
+    if (svgMarkerContainsPoint(element, local[0], local[1], svg)) {
+      recordHit(element);
       continue;
     }
     const path = makePath(element);
@@ -2961,6 +2966,60 @@ function renderSvgMarkers(el: Element, ctx: CanvasRenderingContext2D, gradients:
         svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', end.incoming ?? 0, false), strokeWidth, sourceFill, sourceStroke);
     }
   }
+}
+
+function svgMarkerContainsPoint(element: Element, x: number, y: number, svgRoot: Element): boolean {
+  const startMarker = svgMarkerReference(element, 'marker-start');
+  const midMarker = svgMarkerReference(element, 'marker-mid');
+  const endMarker = svgMarkerReference(element, 'marker-end');
+  if (!startMarker && !midMarker && !endMarker) return false;
+  const subpaths = svgShapeMarkerSubpaths(element);
+  if (!subpaths.length) return false;
+  if (!svgMarkerHitContext) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3; canvas.height = 3;
+    svgMarkerHitContext = canvas.getContext('2d');
+  }
+  const context = svgMarkerHitContext;
+  if (!context) return false;
+  const gradients = collectGradients(svgRoot);
+  const useStack = new Set<string>();
+  const strokeWidth = getInheritedStrokeWidth(element);
+  const sourceFill = getInheritedFill(element) ?? 'none';
+  const sourceStroke = getInheritedStroke(element) ?? 'none';
+  const hitMarker = (marker: Element | null, vertex: SvgMarkerVertex, angle: number) => {
+    if (!marker) return false;
+    const width = svgMarkerLength(marker.getAttribute('markerWidth'), 3, 3);
+    const height = svgMarkerLength(marker.getAttribute('markerHeight'), 3, 3);
+    const unitScale = (marker.getAttribute('markerUnits') ?? 'strokeWidth').trim() === 'userSpaceOnUse' ? 1 : strokeWidth;
+    const radius = Math.hypot(width, height) * Math.max(1, unitScale);
+    if (!(radius > 0) || (x - vertex.x) ** 2 + (y - vertex.y) ** 2 > radius ** 2) return false;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, 3, 3);
+    context.save();
+    context.translate(1 - x, 1 - y);
+    renderSvgMarkerAt(marker, context, gradients, svgRoot, useStack, vertex, angle, strokeWidth, sourceFill, sourceStroke);
+    context.restore();
+    try { return context.getImageData(1, 1, 1, 1).data[3] > 0; }
+    catch { return false; }
+  };
+  for (const subpath of subpaths) {
+    const vertices = subpath.vertices;
+    const start = vertices[0], end = vertices[vertices.length - 1];
+    if (hitMarker(startMarker, start,
+      svgMarkerAngle(startMarker?.getAttribute('orient') ?? '0', start.outgoing ?? 0, true))) return true;
+    const midLimit = subpath.closed ? vertices.length : vertices.length - 1;
+    for (let index = 1; index < midLimit; index++) {
+      if (hitMarker(midMarker, vertices[index],
+        svgMarkerAngle(midMarker?.getAttribute('orient') ?? '0', svgBisectAngle(vertices[index].incoming, vertices[index].outgoing), false))) return true;
+    }
+    if (subpath.closed && endMarker) {
+      if (hitMarker(endMarker, start,
+        svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', start.incoming ?? 0, false))) return true;
+    } else if (endMarker && hitMarker(endMarker, end,
+      svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', end.incoming ?? 0, false))) return true;
+  }
+  return false;
 }
 
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
