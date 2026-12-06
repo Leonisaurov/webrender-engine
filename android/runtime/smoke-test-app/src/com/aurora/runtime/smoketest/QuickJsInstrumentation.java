@@ -102,15 +102,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("viewport-resize-start");
             String responsiveHtml = "<!doctype html><html><head><style>"
                     + "@media (max-width:200px){#probe{font-size:12px}}"
-                    + "</style></head><body><p id=probe>Viewport probe</p></body></html>";
+                    + "</style></head><body><div id=probe>Viewport probe</div></body></html>";
             String wideJson = runtime.evaluateAwaitingPromise(
                     "AuroraAndroid.load(" + JSONObject.quote(responsiveHtml)
                             + ",320,600,'https://aurora.local/resize')",
                     "load-resize-fixture.js", 20_000);
-            assertEquals("16.0", Double.toString(findTextCommand(new JSONArray(wideJson), "Viewport probe").optDouble("fontSize")));
+            assertEquals("16.0", Double.toString(findTextCommand(new JSONArray(wideJson), "Viewport").optDouble("fontSize")));
             String narrowJson = runtime.evaluate(
                     "AuroraAndroid.setViewport(180,240)", "resize-viewport.js", 20_000);
-            assertEquals("12.0", Double.toString(findTextCommand(new JSONArray(narrowJson), "Viewport probe").optDouble("fontSize")));
+            assertEquals("12.0", Double.toString(findTextCommand(new JSONArray(narrowJson), "Viewport").optDouble("fontSize")));
             phase("viewport-resize-complete");
 
             phase("http-fixture-start");
