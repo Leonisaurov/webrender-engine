@@ -1323,8 +1323,24 @@ export class ScriptRuntime {
     this.engine.flushLayout?.();
     if (!root || root.nodeType === 3) return root?.textContent ?? '';
     let text = '';
+    const preservedWhitespace = new Set<number>();
+    const generatedBlockBreaks = new Set<number>();
     const newline = () => {
-      if (text && !text.endsWith('\n')) text += '\n';
+      if (text && !text.endsWith('\n')) {
+        text += '\n';
+        generatedBlockBreaks.add(text.length - 1);
+      }
+    };
+    const appendText = (value: string, collapse: string) => {
+      const start = text.length;
+      text += value;
+      for (let index = 0; index < value.length; index++) {
+        const character = value[index];
+        if ((collapse === 'preserve' || collapse === 'break-spaces') && /[\t\n\r\f ]/.test(character) ||
+            collapse === 'preserve-breaks' && character === '\n') {
+          preservedWhitespace.add(start + index);
+        }
+      }
     };
     const transform = (value: string, mode: string) => {
       if (mode === 'uppercase') return value.toUpperCase();
@@ -1337,12 +1353,11 @@ export class ScriptRuntime {
         let parent = node.parentNode;
         while (parent && parent.nodeType !== 1) parent = parent.parentNode;
         const parentStyle = parent?._computedStyle;
-        const whiteSpace = parentStyle?.get('white-space') ?? 'normal';
+        const collapse = parentStyle?.get('white-space-collapse') ?? 'collapse';
         let value = transform(node.data ?? '', parentStyle?.get('text-transform') ?? 'none');
-        if (whiteSpace === 'pre' || whiteSpace === 'pre-wrap') value = value.replace(/\r\n?/g, '\n');
-        else if (whiteSpace === 'pre-line') value = value.replace(/[\t\r\f ]+/g, ' ').replace(/\r\n?/g, '\n');
-        else value = value.replace(/[\t\n\r\f ]+/g, ' ');
-        text += value;
+        if (collapse === 'preserve-breaks') value = value.replace(/\r\n/g, '\n').replace(/\r/g, ' ').replace(/[\t ]+/g, ' ');
+        else if (collapse === 'collapse') value = value.replace(/[\t\n\r ]+/g, ' ');
+        appendText(value, collapse);
         return;
       }
       if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
@@ -1357,7 +1372,19 @@ export class ScriptRuntime {
       if (!isRoot && block && text) newline();
     };
     visit(root, true);
-    return text.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n+$/g, '');
+    let end = text.length;
+    if (generatedBlockBreaks.has(end - 1)) end--;
+    let start = 0;
+    while (start < end && /[\t\r ]/.test(text[start]) && !preservedWhitespace.has(start)) start++;
+    while (end > start && /[\t\r ]/.test(text[end - 1]) && !preservedWhitespace.has(end - 1)) end--;
+    let result = '';
+    for (let index = start; index < end; index++) {
+      const character = text[index];
+      const collapsibleEdgeSpace = /[\t\r ]/.test(character) && !preservedWhitespace.has(index) &&
+        (text[index - 1] === '\n' || text[index + 1] === '\n');
+      if (!collapsibleEdgeSpace) result += character;
+    }
+    return result;
   }
 
   private defineEventMethods(node: any, obj: QuickJSHandle, _method: any, ctx: QuickJSContext) {

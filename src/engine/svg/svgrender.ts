@@ -1177,7 +1177,7 @@ export function hitTestSvgSubtreeAll(svg: Element, x: number, y: number, width: 
             if (glyph.textPath) {
               let state = paths.get(glyph.textPath);
               if (!paths.has(glyph.textPath)) {
-                const metrics = svgTextPathMetrics(glyph.textPath, element);
+                const metrics = svgTextPathMetrics(glyph.textPath);
                 if (!metrics) state = null;
                 else {
                   const pathGlyphs = glyphs.filter(item => item.textPath === glyph.textPath);
@@ -4214,43 +4214,20 @@ function svgTextPathReference(textPath: Element): Element | null {
   return resolveSvgCssReference(textPath, href, 'path', undefined, undefined, ['href']);
 }
 
-function svgTextPathRelativeMatrix(pathElement: Element, textElement: Element): Matrix4 {
-  const textAncestors = new Set<Element>();
-  for (let node: Element | null = textElement; node; node = node.parentElement) textAncestors.add(node);
-  let common: Element | null = pathElement;
-  while (common && !textAncestors.has(common)) common = common.parentElement;
-  if (!common) return [...IDENTITY4] as Matrix4;
-  const accumulate = (element: Element): Matrix4 => {
-    const chain: Element[] = [];
-    for (let node: Element | null = element; node && node !== common; node = node.parentElement) chain.push(node);
-    let matrix = [...IDENTITY4] as Matrix4;
-    for (let index = chain.length - 1; index >= 0; index--) {
-      matrix = matrix4Multiply(matrix, svgElementTransformMatrix(chain[index]));
-    }
-    return matrix;
-  };
-  const textMatrix = accumulate(textElement);
-  const pathMatrix = accumulate(pathElement);
-  const a = textMatrix[0], b = textMatrix[1], c = textMatrix[4], d = textMatrix[5];
-  const determinant = a * d - b * c;
-  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) return [...IDENTITY4] as Matrix4;
-  const inverse: Matrix4 = [...IDENTITY4] as Matrix4;
-  inverse[0] = d / determinant;
-  inverse[1] = -b / determinant;
-  inverse[4] = -c / determinant;
-  inverse[5] = a / determinant;
-  inverse[12] = -(inverse[0] * textMatrix[12] + inverse[4] * textMatrix[13]);
-  inverse[13] = -(inverse[1] * textMatrix[12] + inverse[5] * textMatrix[13]);
-  return matrix4Multiply(inverse, pathMatrix);
+function svgTextPathPathTransform(pathElement: Element): Matrix4 {
+  // Chromium uses the referenced path's own transform but does not fold in
+  // transforms from its ancestors when laying out textPath glyphs. Those
+  // ancestor transforms still affect normally painted SVG children.
+  return svgElementTransformMatrix(pathElement);
 }
 
-function svgTextPathMetrics(textPath: Element, textElement: Element): SvgTextPathMetrics | null {
+function svgTextPathMetrics(textPath: Element): SvgTextPathMetrics | null {
   const pathElement = svgTextPathReference(textPath);
   const data = pathElement?.getAttribute('d') ?? '';
   const authoredLength = pathElement?.getAttribute('pathLength') ?? '';
   if (!pathElement || !data || typeof document.createElementNS !== 'function') return null;
-  const relative = svgTextPathRelativeMatrix(pathElement, textElement);
-  const transformKey = relative.join(',');
+  const pathTransform = svgTextPathPathTransform(pathElement);
+  const transformKey = pathTransform.join(',');
   const cached = svgTextPathCache.get(pathElement);
   if (cached?.data === data && cached.authoredLength === authoredLength && cached.transformKey === transformKey) return cached;
   try {
@@ -4258,14 +4235,14 @@ function svgTextPathMetrics(textPath: Element, textElement: Element): SvgTextPat
     path.setAttribute('d', data);
     const localLength = path.getTotalLength();
     if (!Number.isFinite(localLength) || localLength <= 0) return null;
-    const a = relative[0], b = relative[1], c = relative[4], d = relative[5];
+    const a = pathTransform[0], b = pathTransform[1], c = pathTransform[4], d = pathTransform[5];
     const scaleX = Math.hypot(a, b), scaleY = Math.hypot(c, d);
     const uniformScale = Math.abs(scaleX - scaleY) < 1e-8 && Math.abs(a * c + b * d) < 1e-8;
     let length = localLength * (uniformScale ? scaleX : 1);
     let pointAtLength: SvgTextPathMetrics['pointAtLength'];
     const transformPoint = (point: { x: number; y: number }) => ({
-      x: a * point.x + c * point.y + relative[12],
-      y: b * point.x + d * point.y + relative[13],
+      x: a * point.x + c * point.y + pathTransform[12],
+      y: b * point.x + d * point.y + pathTransform[13],
     });
     if (uniformScale) {
       pointAtLength = distance => transformPoint(path.getPointAtLength(
@@ -4495,7 +4472,7 @@ function svgTextElementBounds(element: Element, backend?: TextBackend): { x: num
   } | null>();
   const pathTextState = (textPath: Element) => {
     if (pathStates.has(textPath)) return pathStates.get(textPath) ?? null;
-    const metrics = svgTextPathMetrics(textPath, element);
+    const metrics = svgTextPathMetrics(textPath);
     if (!metrics) { pathStates.set(textPath, null); return null; }
     const pathGlyphs = glyphs.filter(glyph => glyph.textPath === textPath);
     const pathAdvances = new Map<SvgTextGlyph, number>();
@@ -5265,7 +5242,7 @@ export function renderShape(
       const textPathOffsets = new Map<Element, { metrics: SvgTextPathMetrics; distance: number; advances: Map<SvgTextGlyph, number> } | null>();
       const pathTextState = (textPath: Element) => {
         if (textPathOffsets.has(textPath)) return textPathOffsets.get(textPath) ?? null;
-        const metrics = svgTextPathMetrics(textPath, el);
+        const metrics = svgTextPathMetrics(textPath);
         if (!metrics) { textPathOffsets.set(textPath, null); return null; }
         const pathGlyphs = glyphs.filter(item => item.textPath === textPath);
         const pathChunks: Array<{ owner: Element; glyphs: SvgTextGlyph[]; text: string }> = [];

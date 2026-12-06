@@ -866,7 +866,15 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return parts.length >= 1 && parts.length <= 3 && parts.every(part => number.test(part));
     }
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
-    case 'white-space': return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(value);
+    case 'white-space': {
+      const tokens = splitWhitespaceTopLevel(value.toLowerCase());
+      if (tokens.length === 1) return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap|collapse|preserve|preserve-breaks|wrap)$/.test(tokens[0]);
+      if (tokens.length !== 2) return false;
+      const collapse = tokens.filter(token => /^(collapse|preserve|preserve-breaks|break-spaces)$/.test(token));
+      const wrapMode = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
+      return collapse.length === 1 && wrapMode.length === 1;
+    }
+    case 'white-space-collapse': return /^(collapse|preserve|preserve-breaks|break-spaces)$/.test(value);
     case 'word-break': return /^(normal|break-all|keep-all|break-word)$/.test(value);
     case 'overflow-wrap':
     case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);

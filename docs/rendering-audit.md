@@ -243,9 +243,10 @@ miden arranque, memoria, batería, red ni hardware Android.
    hit-testing y animación compatible, comparadas con Chromium a DPR 1 y 2.
    Las cajas SVG `fill-box`, `stroke-box` y `view-box` se comparan con Chromium
    para paths curvos, hijos con transforms SVG/CSS, uniones miter y texto con
-   `textLength` y `<textPath>` con su ruta dentro del mismo grupo transformado,
-   a DPR 1 y 2; las rutas referenciadas a través de ancestros transformados de
-   forma distinta aún requieren medición.
+   `textLength`; `<textPath>` conserva el transform del path referenciado y
+   coincide con Chromium aunque la ruta esté bajo ancestros transformados
+   distintos, dentro o fuera de `<defs>` (diferencia de píxeles de 0.04%/0.041%
+   a DPR 1/2 y límites dentro de 2 px).
    `filter` ya compone funciones y referencias `url(#id)` a filtros SVG locales,
    aplica el efecto al grupo del elemento y se compara con Chromium; el clip SVG
    que mezcla reglas `evenodd` y `nonzero` ya conserva ambas bajo `preserve-3d`
@@ -256,8 +257,10 @@ miden arranque, memoria, batería, red ni hardware Android.
    bloques anidados complejos y el balanceo completo. `@container` cubre
    consultas de tamaño, `style()` y `scroll-state()`; quedan integración con
    tamaños intrínsecos y prevención de ciclos. `@scope` cubre raíces, límites,
-   anidación y proximidad de cascada; shadow DOM sigue pendiente. También faltan
-   más casos de escritura vertical y sintaxis/valores del estándar. La matriz
+   anidación y proximidad de cascada; shadow DOM sigue pendiente. La escritura
+   vertical ya incluye progresión horizontal de secuencias simples de bloques
+   con dimensiones fijas; tamaños automáticos, flujos mixtos, floats, flex/grid
+   y más sintaxis/valores siguen pendientes. La matriz
    debe comprobar parseo, cascada, estilo computado, layout, pintura e
    interacción para cada función. La suite actual no demuestra soporte completo
    de CSS.

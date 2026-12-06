@@ -478,6 +478,8 @@ export interface Word {
   spaceAfter: number;
   /** ¿se puede partir después de esta palabra? */
   breakAfter: boolean;
+  /** Break-spaces wraps at preserved whitespace without the line-fit epsilon. */
+  breakSpaces?: boolean;
 }
 
 /** Divide un texto en palabras medibles según white-space.
@@ -557,17 +559,19 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
     let textRun = '';
     const flushTextRun = (breakAfter: boolean) => {
       if (!textRun) return;
+      const start = words.length;
       pushBreakableText(textRun, 0, breakAfter);
+      for (let index = start; index < words.length; index++) words[index].breakSpaces = true;
       textRun = '';
     };
     for (const ch of text) {
       if (ch === '\n') {
         flushTextRun(true);
         words.push({ text: '\n', width: 0, spaceBefore: 0, spaceAfter: 0, breakAfter: false });
-      } else if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f') {
+      } else if (ch === ' ' || ch === '\t') {
         flushTextRun(true);
-        const preserved = ch === '\t' ? '        ' : ch === '\r' || ch === '\f' ? ' ' : ch;
-        words.push({ text: preserved, width: widthOfText(preserved), spaceBefore: 0, spaceAfter: 0, breakAfter: true });
+        const preserved = ch === '\t' ? '        ' : ch;
+        words.push({ text: preserved, width: widthOfText(preserved), spaceBefore: 0, spaceAfter: 0, breakAfter: true, breakSpaces: true });
       } else {
         textRun += ch;
       }
@@ -580,20 +584,25 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
     // preservar espacios pero permitir salto
     let buf = '';
     let spaceBefore = 0;
+    let preLineSpacePending = false;
     for (const ch of text) {
-      if (ch === ' ' || ch === '\t' || ch === '\n') {
+      if (ch === ' ' || ch === '\t' || ch === '\n' || mode === 'pre-line' && ch === '\r') {
         if (buf) { pushBreakableText(buf, spaceBefore, true); buf = ''; spaceBefore = 0; }
         if (ch === '\n') {
           // marcador de salto duro: emitir palabra vacía con flag especial
           words.push({ text: '\n', width: 0, spaceBefore: 0, spaceAfter: 0, breakAfter: false });
           spaceBefore = 0;
+          preLineSpacePending = false;
         } else {
+          if (mode === 'pre-line' && preLineSpacePending) continue;
           const spaceCount = ch === '\t' && mode === 'pre-wrap' ? 2 : 1;
           const w = (mode === 'pre-wrap' ? measureText(ch === '\t' ? '  ' : ' ', style, backend) : measureText(' ', style, backend)) + (style.wordSpacing ?? 0) * spaceCount;
           spaceBefore += w;
+          if (mode === 'pre-line') preLineSpacePending = true;
         }
       } else {
         buf += ch;
+        preLineSpacePending = false;
       }
     }
     if (buf) pushBreakableText(buf, spaceBefore, false);
@@ -610,7 +619,7 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
   }
 
   // normal / nowrap: colapsar espacios
-  const collapsed = text.replace(/[ \t\n\r\f]+/g, ' ');
+  const collapsed = text.replace(/[ \t\n\r]+/g, ' ');
   let i = 0;
   const n = collapsed.length;
   const spaceWidth = measureText(' ', style, backend) + (style.wordSpacing ?? 0);
@@ -1194,7 +1203,8 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
       const inlineStart = (item as any).inlineStart ?? 0;
       const inlineEnd = (item as any).inlineEnd ?? 0;
       const needed = space + inlineStart + word.width + inlineEnd;
-      if (opts.wrap !== false && x + needed > region().maxWidth + 0.5 && lineHasContent) {
+      const fitEpsilon = word.breakSpaces ? 0 : 0.5;
+      if (opts.wrap !== false && x + needed > region().maxWidth + fitEpsilon && lineHasContent) {
         // No cabe: nueva línea
         flushLine();
       }
@@ -1213,7 +1223,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
         const pieceStart = first ? inlineStart : 0;
         const pieceEnd = last ? inlineEnd : 0;
         if (opts.wrap !== false && lineHasContent &&
-            x + pieceSpace + pieceStart + piece.width + pieceEnd > region().maxWidth + 0.5) {
+            x + pieceSpace + pieceStart + piece.width + pieceEnd > region().maxWidth + fitEpsilon) {
           flushLine();
         }
         const spacePlaced = first && lineHasContent ? Math.max(word.spaceBefore, pendingSpace) : 0;

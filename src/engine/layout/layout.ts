@@ -70,9 +70,16 @@ function transformedTextSourceMap(raw: string, transform: string, collapseWhites
   let source = '';
   const sourceRanges: Array<[number, number]> = [];
   for (let index = 0; index < raw.length;) {
-    if (collapseWhitespace && /[ \t\n\r\f]/.test(raw[index])) {
+    if (!collapseWhitespace && raw[index] === '\r' && raw[index + 1] === '\n') {
       const start = index;
-      while (index < raw.length && /[ \t\n\r\f]/.test(raw[index])) index++;
+      index += 2;
+      source += '\n';
+      sourceRanges.push([start, index]);
+      continue;
+    }
+    if (collapseWhitespace && /[ \t\n\r]/.test(raw[index])) {
+      const start = index;
+      while (index < raw.length && /[ \t\n\r]/.test(raw[index])) index++;
       source += ' ';
       sourceRanges.push([start, index]);
       continue;
@@ -329,14 +336,16 @@ function intrinsicAspectRatio(el: Element): number | null {
 
 /** Normalize a direct text run that becomes an anonymous flex/grid item. */
 export function anonymousItemText(text: string, style: ComputedStyle): string | null {
-  const whiteSpace = style.get('white-space') || 'normal';
+  const collapse = style.get('white-space-collapse') || 'collapse';
   // In collapsing modes, leading/trailing whitespace at an anonymous item
   // boundary is trimmed like whitespace at a line edge. Preserve it in the
   // preformatted modes, where it can affect both width and line breaks.
-  const value = whiteSpace === 'normal' || whiteSpace === 'nowrap'
-    ? text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '')
+  const value = collapse === 'collapse'
+    ? text.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')
+    : collapse === 'preserve-breaks'
+      ? text.replace(/^[\t ]+|[\t ]+$/g, '')
     : text;
-  return /[^\t\n\f\r ]/.test(value) ? value : null;
+  return /[^\t\n\r ]/.test(value) ? value : null;
 }
 
 /** Ranuras de la memorización del modelo de caja. */
@@ -1123,8 +1132,9 @@ export class LayoutEngine {
       if (trimTrailingWhitespace) {
         while (inlineBuffer.length > 0) {
           const last = inlineBuffer[inlineBuffer.length - 1];
-          if (last.itemType !== 'text' || (last.node as Text).data.trim() !== '' ||
-              !['normal', 'nowrap'].includes(this.whiteSpaceMode(last.style))) break;
+          const trailingText = last.itemType === 'text' ? (last.node as Text).data : '';
+          if (last.itemType !== 'text' || /[^\t\n\r]/.test(trailingText) ||
+              last.style.get('white-space-collapse') !== 'collapse' || /\n/.test(trailingText)) break;
           inlineBuffer.pop();
         }
       }
@@ -1489,6 +1499,39 @@ export class LayoutEngine {
       // CSS; antes se descartaba y acortaba tarjetas, formularios y secciones.
       contentEnd = Math.max(contentEnd, floatBottom) + pendingBottom;
     } else (box as any)._escapedMarginBottom = pendingBottom;
+
+    const writingMode = parentCs.get('writing-mode');
+    const verticalRightToLeft = writingMode === 'vertical-rl';
+    const verticalBlockOnly = /^vertical-(?:rl|lr)$/.test(writingMode) &&
+      parentCs.display === 'block' && flow.seq.length > 0 && flow.seq.every(item =>
+        item.kind === 'block' && item.style.get('float') === 'none') &&
+      flow.absolute.length === 0 && !(geom.cb.floats?.length) &&
+      parentCs.get('column-count') === 'auto' && parentCs.get('column-width') === 'auto';
+    if (verticalBlockOnly) {
+      // Block progression is horizontal in vertical writing modes. Reposition
+      // the already measured child boxes along the parent's block axis while
+      // keeping their own inline layout and physical dimensions intact.
+      const rtlInline = parentCs.get('direction') === 'rtl';
+      let blockCursor = verticalRightToLeft ? geom.x + geom.width : geom.x;
+      let inlineExtent = 0;
+      for (const item of flow.seq) {
+        if (item.kind !== 'block') continue;
+        const childBox = (item.element as any)._primaryBox as Box | undefined;
+        if (!childBox) continue;
+        const childX = verticalRightToLeft
+          ? blockCursor - childBox.marginRight - childBox.width
+          : blockCursor + childBox.marginLeft;
+        const childY = rtlInline && geom.cbHeight !== null
+          ? geom.y + geom.cbHeight - childBox.marginBottom - childBox.height
+          : geom.y + childBox.marginTop;
+        this.shiftBox(childBox, childX - childBox.x, childY - childBox.y);
+        blockCursor = verticalRightToLeft
+          ? childX - childBox.marginLeft
+          : childX + childBox.width + childBox.marginRight;
+        inlineExtent = Math.max(inlineExtent, childBox.marginBoxH);
+      }
+      return inlineExtent;
+    }
     return contentEnd - geom.y;
   }
 
@@ -1821,7 +1864,7 @@ export class LayoutEngine {
         return !!content && !['none', 'normal', '""', "''"].includes(content);
       });
     const hasVisibleFlow = (node: any): boolean => {
-      if (node.nodeType === 3) return /[^\t\n\f\r ]/.test(node.data);
+      if (node.nodeType === 3) return /[^\t\n\r ]/.test(node.data);
       if (node.nodeType !== ELEMENT_NODE) return false;
       const child = node as Element;
       const cs = child._computedStyle;
@@ -1915,10 +1958,8 @@ export class LayoutEngine {
           const decorationSources = addDecorationSource(inheritedDecorationSources, item.style);
           const fontStyle = this.fontStyleOf(item.style);
           const ws = this.whiteSpaceMode(item.style);
-          let text = node.data;
-          if (ws === 'normal' || ws === 'nowrap') text = text.replace(/[ \t\n\r\f]+/g, ' ');
-          const transformed = applyTextTransform(text, item.style.textTransform);
           const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws === 'normal' || ws === 'nowrap');
+          const transformed = mappedText.text;
           const words = segmentText(transformed, fontStyle, ws, this.textBackend);
           let sourceCursor = 0;
           for (const w of words) {
@@ -1927,9 +1968,9 @@ export class LayoutEngine {
             const sourceMap = mappedText.offsets.slice(safeStart, safeStart + w.text.length);
             const sourceMapEnd = mappedText.ends.slice(safeStart, safeStart + w.text.length);
             let leadingSpaceSourceRange: { start: number; end: number } | undefined;
-            if (w.spaceBefore > 0 && safeStart > 0 && /[ \t\n\r\f]/.test(transformed[safeStart - 1])) {
+            if (w.spaceBefore > 0 && safeStart > 0 && /[ \t\n\r]/.test(transformed[safeStart - 1])) {
               let leadingStart = safeStart - 1;
-              while (leadingStart > 0 && /[ \t\n\r\f]/.test(transformed[leadingStart - 1])) leadingStart--;
+              while (leadingStart > 0 && /[ \t\n\r]/.test(transformed[leadingStart - 1])) leadingStart--;
               leadingSpaceSourceRange = {
                 start: mappedText.offsets[leadingStart],
                 end: mappedText.ends[safeStart - 1],
@@ -2624,6 +2665,11 @@ export class LayoutEngine {
   whiteSpaceMode(cs: ComputedStyle): WhiteSpaceMode {
     const ws = cs.get('white-space');
     const wrapMode = cs.get('text-wrap-mode') || 'wrap';
+    const collapse = cs.get('white-space-collapse') || 'collapse';
+    if (collapse === 'collapse') return 'normal';
+    if (collapse === 'preserve') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
+    if (collapse === 'preserve-breaks') return 'pre-line';
+    if (collapse === 'break-spaces') return 'break-spaces';
     if (ws === 'pre') return wrapMode === 'wrap' ? 'pre-wrap' : 'pre';
     if (ws === 'pre-wrap') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
     if (ws === 'pre-line') return 'pre-line';
@@ -2785,7 +2831,7 @@ export class LayoutEngine {
     } else if (this.isFlexContainerStyle(style)) {
       // nowrap: Σ min-content de los items + gaps reales
       width = this.flexMinContent(el, style);
-    } else if (['nowrap', 'pre'].includes(this.whiteSpaceMode(style))) {
+    } else if (style.get('text-wrap-mode') === 'nowrap' || this.whiteSpaceMode(style) === 'pre') {
       // Sin puntos de corte suaves, min-content coincide con el ancho de la
       // línea max-content. Tratar cada palabra como un corte válido permitía
       // que `min-width:auto` encogiera flex items aunque su texto tuviera
