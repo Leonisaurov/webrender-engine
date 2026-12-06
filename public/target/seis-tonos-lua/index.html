@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Seis Tonos · Guqin en Lua</title>
+    <script type="text/lua-module" src="rhythm.lua"></script>
     <style>
       :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #202536; background: #f4f1e8; }
       body { margin: 0; padding: 2rem 1rem; }
@@ -21,8 +22,29 @@
       #status { min-height: 1.5rem; font-weight: 650; }
       #play { color: #fff; border-color: #374a42; background: #374a42; }
       #play:disabled { opacity: .6; cursor: wait; }
+      .rhythm-game { margin: 1.5rem 0; padding: 1rem; border: 1px solid #e0dacd; border-radius: .8rem; background: #faf8f2; }
+      .rhythm-controls, .rhythm-modes, .rhythm-stats { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+      .rhythm-controls { justify-content: space-between; margin-bottom: .8rem; }
+      .rhythm-game button { border: 1px solid #b9ad91; border-radius: .6rem; background: #fff; padding: .45rem .7rem; }
+      .rhythm-game button.selected, #rhythm-start { color: #fff; border-color: #374a42; background: #374a42; }
+      .rhythm-stats { min-height: 2rem; margin: .7rem 0; gap: .6rem 1.2rem; }
+      .rhythm-stats span { display: inline-flex; gap: .35rem; }
+      .rhythm-stats b { font-variant-numeric: tabular-nums; }
+      .rhythm-board { --clock: -1500; position: relative; height: 318px; overflow: hidden; border: 1px solid #c9c1b1; border-radius: .65rem; background: repeating-linear-gradient(180deg, #fff 0, #fff 39px, #f1eee6 40px); }
+      .rhythm-lane { position: absolute; top: 0; height: 240px; width: calc(100% / 7); left: calc((var(--lane) - 1) * (100% / 7)); z-index: 1; border: 0 !important; border-right: 1px dashed #d3cbb9 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; color: #5b6170 !important; }
+      .rhythm-lane span { position: absolute; top: .35rem; left: 0; right: 0; pointer-events: none; }
+      .rhythm-board.active .rhythm-lane { cursor: pointer; }
+      .rhythm-line { display: none; position: absolute; z-index: 3; top: 253px; left: 0; right: 0; border-top: 2px solid #374a42; pointer-events: none; }
+      .rhythm-board.active .rhythm-line { display: block; }
+      .rhythm-note-layer { position: absolute; inset: 0; pointer-events: none; }
+      .rhythm-note { display: none; position: absolute; z-index: 2; top: calc((240 - (var(--t) - var(--clock, -1500)) * 240 / 1500) * 1px); left: calc((var(--lane) - 1) * (100% / 7) + 5px); width: calc(100% / 7 - 10px); height: 26px; border: 1px solid #3f5b4a; border-radius: .45rem; background: #527760; color: #fff; text-align: center; line-height: 24px; font-weight: 700; }
+      .rhythm-board.active .rhythm-note { display: block; }
+      .rhythm-note.hit { border-color: #2a6340; background: #2d8951; transform: scale(1.12); }
+      .rhythm-note.miss { border-color: #9d4545; background: #a44b4b; opacity: .4; }
+      #rhythm-status { min-height: 1.5rem; margin: .7rem 0 0; font-weight: 650; }
       :focus-visible { outline: 3px solid #d0872e; outline-offset: 3px; }
       @media (prefers-reduced-motion: no-preference) { button { transition: background-color .15s, transform .15s; } button:active { transform: translateY(1px); } }
+      @media (max-width: 520px) { .rhythm-game { padding: .75rem; } .rhythm-board { height: 280px; } .rhythm-lane { height: 210px; } .rhythm-line { top: 223px; } .rhythm-note { top: calc((210 - (var(--t) - var(--clock, -1500)) * 210 / 1500) * 1px); } }
     </style>
     <script type="text/lua" src="app.lua"></script>
   </head>
@@ -57,8 +79,47 @@
         <div id="score" class="score" aria-label="Notas de la pieza"></div>
       </section>
 
+      <section id="rhythm-game" class="rhythm-game mode-practice" aria-labelledby="rhythm-title">
+        <h2 id="rhythm-title">Juego de ritmo visual</h2>
+        <p class="muted">Las notas caen por la cuerda indicada. Pulsa su botón de calle, o la tecla 1–7, cerca de la línea. Esta adaptación no produce sonido.</p>
+        <div class="rhythm-controls">
+          <div class="rhythm-modes" role="group" aria-label="Modo de juego">
+            <button id="rhythm-mode-practice" type="button" class="selected" aria-pressed="true">Práctica</button>
+            <button id="rhythm-mode-concert" type="button" aria-pressed="false">Concierto</button>
+          </div>
+          <div class="rhythm-modes" role="group" aria-label="Controles de partida">
+            <button id="rhythm-start" type="button">Empezar</button>
+            <button id="rhythm-restart" type="button">Reiniciar</button>
+          </div>
+        </div>
+        <div class="rhythm-stats practice-stats" aria-label="Resultado de práctica">
+          <span>Aciertos <b id="rhythm-hits">0</b></span>
+          <span>Fallos <b id="rhythm-misses">0</b></span>
+          <span>Racha <b id="rhythm-streak">0</b></span>
+          <span>Mejor <b id="rhythm-best">—</b></span>
+        </div>
+        <div class="rhythm-stats concert-stats" aria-label="Resultado de concierto">
+          <span>Puntos <b id="rhythm-points">0</b></span>
+          <span>Combo <b id="rhythm-combo">×1</b></span>
+          <span>Vidas <b id="rhythm-lives">♥♥♥</b></span>
+          <span>Récord <b id="rhythm-record">—</b></span>
+        </div>
+        <div id="rhythm-board" class="rhythm-board" aria-label="Tablero de siete calles">
+          <button id="rhythm-lane-1" type="button" class="rhythm-lane" style="--lane:1" data-lane="1" aria-label="Cuerda 1"><span>1</span></button>
+          <button id="rhythm-lane-2" type="button" class="rhythm-lane" style="--lane:2" data-lane="2" aria-label="Cuerda 2"><span>2</span></button>
+          <button id="rhythm-lane-3" type="button" class="rhythm-lane" style="--lane:3" data-lane="3" aria-label="Cuerda 3"><span>3</span></button>
+          <button id="rhythm-lane-4" type="button" class="rhythm-lane" style="--lane:4" data-lane="4" aria-label="Cuerda 4"><span>4</span></button>
+          <button id="rhythm-lane-5" type="button" class="rhythm-lane" style="--lane:5" data-lane="5" aria-label="Cuerda 5"><span>5</span></button>
+          <button id="rhythm-lane-6" type="button" class="rhythm-lane" style="--lane:6" data-lane="6" aria-label="Cuerda 6"><span>6</span></button>
+          <button id="rhythm-lane-7" type="button" class="rhythm-lane" style="--lane:7" data-lane="7" aria-label="Cuerda 7"><span>7</span></button>
+          <div class="rhythm-line" aria-hidden="true"></div>
+          <div id="rhythm-notes" class="rhythm-note-layer" aria-hidden="true"></div>
+        </div>
+        <p id="rhythm-status" role="status" aria-live="polite">Elige una pieza y empieza la partida.</p>
+      </section>
+
       <button id="play" type="button">Recorrer la partitura</button>
-      <p class="muted">Atajos: 1–7 selecciona una cuerda y espacio recorre la pieza. El sonido y el juego de ritmo del sitio original siguen fuera de este recorte.</p>
+      <p class="muted">Atajos: 1–7 selecciona una cuerda y espacio recorre la pieza; durante una partida, 1–7 golpea las calles y espacio la detiene. El juego de ritmo se muestra sin audio.</p>
       <p id="status" role="status" aria-live="polite">Iniciando runtime Lua…</p>
       <p class="muted">Este recorte usa Lua oficial de Aurora sobre Wasm y el DOM compartido. No carga el JavaScript interactivo del sitio original, no reproduce audio y guarda pieza/cuerda solo en la memoria de la instancia del motor.</p>
     </main>

@@ -16,6 +16,9 @@ const bodyReads: string[] = [];
 const fontBodyReads: string[] = [];
 const createdFontUrls: string[] = [];
 const revokedFontUrls: string[] = [];
+const streamingFontBytes = new Map<string, number>();
+const cancelledFontStreams: string[] = [];
+const sharedFontChunk = new Uint8Array(1024 * 1024);
 const images: Array<MockImage> = [];
 const responseUrls = new Map<string, string>();
 let pendingFontAbort: AbortSignal | null = null;
@@ -83,6 +86,8 @@ try {
       });
     }
     const responseUrl = responseUrls.get(url) ?? url;
+    const streamSize = streamingFontBytes.get(url);
+    let streamOffset = 0;
     const text = async () => {
       bodyReads.push(url);
       if (url.endsWith('.css')) return 'body { color: red }';
@@ -100,7 +105,19 @@ try {
           return null;
         },
       },
-      body: null,
+      body: streamSize === undefined ? null : {
+        getReader() {
+          return {
+            async read() {
+              if (streamOffset >= streamSize) return { done: true, value: undefined };
+              streamOffset += sharedFontChunk.byteLength;
+              return { done: false, value: sharedFontChunk };
+            },
+            async cancel() { cancelledFontStreams.push(url); },
+            releaseLock() {},
+          };
+        },
+      },
       arrayBuffer: async () => {
         fontBodyReads.push(url);
         return new Uint8Array([0, 1, 2, 3]).buffer;
@@ -191,6 +208,51 @@ try {
   ], 'https://virtual.example/page.html');
   assert.equal(fontBodyReads.length, bodyReadsBeforeLargeFont, 'oversized font bodies are rejected from Content-Length first');
   assert.equal(MockFontFace.created.some(font => font.family === 'Oversized'), false, 'oversized font bytes never reach FontFace');
+
+  const fallbackRule = {
+    family: 'Allowed fallback',
+    src: 'url("https://host.app/blocked.woff2") format("woff2"), url("data:font/woff2;base64,AA==") format("woff2")',
+    sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null,
+  };
+  const fontCountBeforeFallback = MockFontFace.created.length;
+  const fetchCountBeforeFallback = fetchCalls.length;
+  await resources.loadFontFaces([fallbackRule], 'https://virtual.example/page.html');
+  assert.equal(MockFontFace.created.length, fontCountBeforeFallback + 1,
+    'a blocked cross-origin source does not discard a later allowed fallback');
+  assert.equal(MockFontFace.created.at(-1)?.family, 'Allowed fallback');
+  assert.equal(fetchCalls.length, fetchCountBeforeFallback, 'blocked source alternatives are rejected before fetch');
+
+  const firstAggregateFont = 'https://virtual.example/aggregate-first.woff2';
+  const secondAggregateFont = 'https://virtual.example/aggregate-second.woff2';
+  streamingFontBytes.set(firstAggregateFont, 12 * 1024 * 1024);
+  streamingFontBytes.set(secondAggregateFont, 5 * 1024 * 1024);
+  const fontCountBeforeAggregate = MockFontFace.created.length;
+  await resources.loadFontFaces([
+    { family: 'Aggregate first', src: `url("${firstAggregateFont}")`, sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+    { family: 'Aggregate second', src: `url("${secondAggregateFont}")`, sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://virtual.example/page.html');
+  assert.deepEqual(MockFontFace.created.slice(fontCountBeforeAggregate).map(font => font.family), ['Aggregate first'],
+    'font bodies share one 16 MiB allowance per load');
+  assert.ok(cancelledFontStreams.includes(secondAggregateFont), 'aggregate overflow cancels the stream as soon as the cap is crossed');
+  streamingFontBytes.delete(firstAggregateFont);
+  streamingFontBytes.delete(secondAggregateFont);
+
+  const oversizedStreamFont = 'https://virtual.example/stream-oversized.woff2';
+  streamingFontBytes.set(oversizedStreamFont, 17 * 1024 * 1024);
+  const fontCountBeforeStreamLimit = MockFontFace.created.length;
+  await resources.loadFontFaces([
+    { family: 'Stream oversized', src: `url("${oversizedStreamFont}")`, sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://virtual.example/page.html');
+  assert.ok(cancelledFontStreams.includes(oversizedStreamFont), 'streaming responses are cancelled when they exceed the resource cap');
+  assert.equal(MockFontFace.created.length, fontCountBeforeStreamLimit, 'streaming overflow never reaches FontFace');
+  streamingFontBytes.delete(oversizedStreamFont);
+
+  const largeDataUri = `data:font/woff2;base64,${'A'.repeat(16 * 1024 * 1024 + 1)}`;
+  const fontCountBeforeDataLimit = MockFontFace.created.length;
+  await resources.loadFontFaces([
+    { family: 'Data oversized', src: `url("${largeDataUri}")`, sourceUrl: 'https://virtual.example/styles.css', weight: 'normal', style: 'normal', display: 'swap', media: null },
+  ], 'https://virtual.example/page.html');
+  assert.equal(MockFontFace.created.length, fontCountBeforeDataLimit, 'oversized data URI sources are rejected before FontFace');
 
   // A same-origin virtual document still loads its own host-origin resources.
   engine.currentUrl = 'https://host.app/page.html';

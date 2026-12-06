@@ -4,6 +4,14 @@
 
 ---@alias EventListener fun(event: Event): any
 ---@alias EventListenerOptions table|boolean
+---@class MutationObserverOptions
+---@field childList? boolean
+---@field attributes? boolean
+---@field characterData? boolean
+---@field subtree? boolean
+---@field attributeOldValue? boolean
+---@field characterDataOldValue? boolean
+---@field attributeFilter? string[]
 
 ---@class EventTarget
 local EventTarget = {}
@@ -245,6 +253,32 @@ function Event:stopPropagation() end
 ---@return nil
 function Event:stopImmediatePropagation() end
 
+---@class MutationObserver
+local MutationObserver = {}
+
+---@param target Node
+---@param options? MutationObserverOptions|nil
+---@return nil
+function MutationObserver:observe(target, options) end
+
+---@return nil
+function MutationObserver:disconnect() end
+
+---@return MutationRecord[]
+function MutationObserver:takeRecords() end
+
+---@class MutationRecord
+---@field type string (read-only)
+---@field target Node (read-only)
+---@field addedNodes Node[] (read-only)
+---@field removedNodes Node[] (read-only)
+---@field previousSibling Node|nil (read-only)
+---@field nextSibling Node|nil (read-only)
+---@field attributeName string|nil (read-only)
+---@field attributeNamespace string|nil (read-only)
+---@field oldValue string|nil (read-only)
+local MutationRecord = {}
+
 ---@class Window: EventTarget
 ---@field document Document (read-only)
 ---@field innerWidth integer (read-only)
@@ -331,6 +365,9 @@ window = nil
 
 ---@type Console
 console = nil
+
+---@type fun(callback: fun(records: MutationRecord[], observer: MutationObserver): any): MutationObserver
+MutationObserver = nil
 
 ---@type AuroraTask
 task = nil

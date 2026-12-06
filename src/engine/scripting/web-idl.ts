@@ -9,7 +9,7 @@ export type WebIDLTypeName =
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
   | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
-  | 'sequence<Node>' | 'sequence<Element>';
+  | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>';
 
 export interface WebIDLArgument {
   name: string;
@@ -186,6 +186,26 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('stopPropagation', 'Event.stopPropagation', 'void'),
       op('stopImmediatePropagation', 'Event.stopImmediatePropagation', 'void'),
     ],
+  },
+  {
+    name: 'MutationObserver', attributes: [], operations: [
+      op('observe', 'MutationObserver.observe', 'void', arg('target', 'Node'), arg('options', 'MutationObserverOptions?', true)),
+      op('disconnect', 'MutationObserver.disconnect', 'void'),
+      op('takeRecords', 'MutationObserver.takeRecords', 'sequence<MutationRecord>'),
+    ],
+  },
+  {
+    name: 'MutationRecord', attributes: [
+      attr('type', 'DOMString', 'MutationRecord.type'),
+      attr('target', 'Node', 'MutationRecord.target'),
+      attr('addedNodes', 'sequence<Node>', 'MutationRecord.addedNodes'),
+      attr('removedNodes', 'sequence<Node>', 'MutationRecord.removedNodes'),
+      attr('previousSibling', 'Node?', 'MutationRecord.previousSibling'),
+      attr('nextSibling', 'Node?', 'MutationRecord.nextSibling'),
+      attr('attributeName', 'DOMString?', 'MutationRecord.attributeName'),
+      attr('attributeNamespace', 'DOMString?', 'MutationRecord.attributeNamespace'),
+      attr('oldValue', 'DOMString?', 'MutationRecord.oldValue'),
+    ], operations: [],
   },
   {
     name: 'Window', inherits: 'EventTarget',

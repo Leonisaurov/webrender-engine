@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Document, elementWithStyle } from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
+import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
 import { inheritedAttributes, inheritedOperations, WEB_API_IMPLEMENTATIONS } from '../src/engine/lua/bindings';
 
@@ -10,12 +11,34 @@ const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
   'CSSStyleDeclaration', 'Storage', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
-  'sequence<Node>', 'sequence<Element>',
+  'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
 ]);
+const argumentTypes = new Set<WebIDLTypeName>([
+  'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
+  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Event', 'Event?',
+  'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
+]);
+const expectedParents: Record<string, string | undefined> = {
+  EventTarget: undefined,
+  Node: 'EventTarget',
+  Document: 'Node',
+  Element: 'Node',
+  DOMTokenList: undefined,
+  CSSStyleDeclaration: undefined,
+  Storage: undefined,
+  Event: undefined,
+  MutationObserver: undefined,
+  MutationRecord: undefined,
+  Window: 'EventTarget',
+  Console: undefined,
+};
 const declaredImplementations = new Set<string>();
 assert.equal(interfacesByName.size, AURORA_WEB_IDL.length, 'interface names are unique');
+assert.deepEqual([...interfacesByName.keys()].sort(), Object.keys(expectedParents).sort(),
+  'the tested interface set matches the pinned Lua contract');
 
 for (const iface of AURORA_WEB_IDL) {
+  assert.equal(iface.inherits, expectedParents[iface.name], `${iface.name} has its expected direct parent`);
   const visited = new Set([iface.name]);
   let parentName = iface.inherits;
   while (parentName) {
@@ -32,9 +55,13 @@ for (const iface of AURORA_WEB_IDL) {
     assert.ok(knownTypes.has(attribute.type), `${iface.name}.${attribute.name} has unknown type ${attribute.type}`);
     assert.equal(attribute.readonly, attribute.setter === undefined,
       `${iface.name}.${attribute.name} readonly flag matches its setter`);
+    assert.equal(attribute.getter, `${iface.name}.${attribute.name}`,
+      `${iface.name}.${attribute.name} uses its matching getter implementation`);
     assert.ok(WEB_API_IMPLEMENTATIONS[attribute.getter], `missing getter implementation ${attribute.getter}`);
     declaredImplementations.add(attribute.getter);
     if (attribute.setter) {
+      assert.equal(attribute.setter, `${iface.name}.${attribute.name}`,
+        `${iface.name}.${attribute.name} uses its matching setter implementation`);
       assert.ok(WEB_API_IMPLEMENTATIONS[attribute.setter], `missing setter implementation ${attribute.setter}`);
       declaredImplementations.add(attribute.setter);
     }
@@ -44,6 +71,8 @@ for (const iface of AURORA_WEB_IDL) {
     assert.ok(!memberNames.has(operation.name), `${iface.name}.${operation.name} is declared more than once`);
     memberNames.add(operation.name);
     assert.ok(knownTypes.has(operation.returns), `${iface.name}.${operation.name} has unknown return type ${operation.returns}`);
+    assert.equal(operation.implementation, `${iface.name}.${operation.name}`,
+      `${iface.name}.${operation.name} uses its matching operation implementation`);
     assert.ok(WEB_API_IMPLEMENTATIONS[operation.implementation],
       `missing operation implementation ${operation.implementation}`);
     declaredImplementations.add(operation.implementation);
@@ -54,16 +83,41 @@ for (const iface of AURORA_WEB_IDL) {
       assert.ok(!argumentNames.has(argument.name), `${iface.name}.${operation.name} repeats argument ${argument.name}`);
       argumentNames.add(argument.name);
       assert.ok(knownTypes.has(argument.type), `${iface.name}.${operation.name}.${argument.name} has unknown type ${argument.type}`);
+      assert.ok(argumentTypes.has(argument.type),
+        `${iface.name}.${operation.name}.${argument.name} has a supported Lua input conversion`);
       assert.equal(typeof argument.optional, 'boolean', `${iface.name}.${operation.name}.${argument.name} records optionality`);
-      if (argument.optional || argument.defaultValue !== undefined) optionalSeen = true;
+      assert.equal(typeof argument.variadic, 'boolean', `${iface.name}.${operation.name}.${argument.name} records variadicity`);
+      assert.equal(argument.defaultValue, undefined,
+        `${iface.name}.${operation.name}.${argument.name} does not rely on unsupported default-value conversion`);
+      if (argument.optional) optionalSeen = true;
       else assert.ok(!optionalSeen, `${iface.name}.${operation.name} has a required argument after an optional argument`);
-      if (argument.variadic) assert.equal(index, operation.arguments.length - 1,
-        `${iface.name}.${operation.name} has a non-final variadic argument`);
+      if (argument.variadic) {
+        assert.equal(index, operation.arguments.length - 1, `${iface.name}.${operation.name} has a non-final variadic argument`);
+        assert.equal(argument.optional, false, `${iface.name}.${operation.name} has an optional variadic argument`);
+      }
     });
   }
 
-  assert.ok(inheritedAttributes(iface).size >= iface.attributes.length);
-  assert.ok(inheritedOperations(iface).size >= iface.operations.length);
+  const chain: typeof AURORA_WEB_IDL[number][] = [];
+  let current: typeof iface | undefined = iface;
+  while (current) {
+    chain.unshift(current);
+    current = current.inherits ? interfacesByName.get(current.inherits) : undefined;
+  }
+  const expectedAttributes = new Map<string, typeof iface.attributes[number]>();
+  const expectedOperations = new Map<string, typeof iface.operations[number]>();
+  for (const inherited of chain) {
+    for (const attribute of inherited.attributes) {
+      assert.ok(!expectedAttributes.has(attribute.name), `${iface.name} inherits duplicate attribute ${attribute.name}`);
+      expectedAttributes.set(attribute.name, attribute);
+    }
+    for (const operation of inherited.operations) {
+      assert.ok(!expectedOperations.has(operation.name), `${iface.name} inherits duplicate operation ${operation.name}`);
+      expectedOperations.set(operation.name, operation);
+    }
+  }
+  assert.deepEqual([...inheritedAttributes(iface)], [...expectedAttributes], `${iface.name} exposes its complete inherited attribute chain`);
+  assert.deepEqual([...inheritedOperations(iface)], [...expectedOperations], `${iface.name} exposes its complete inherited operation chain`);
 }
 
 assert.deepEqual([...Object.keys(WEB_API_IMPLEMENTATIONS)].sort(), [...declaredImplementations].sort(),
@@ -182,7 +236,99 @@ const source = `
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
+const mutationSource = `
+  mutationDeliveryCount = 0
+  mutationObserverMatches = false
+  mutationRecords = {}
+  observer = MutationObserver(function(records, deliveredObserver)
+    mutationObserverMatches = deliveredObserver == observer
+    for _, record in ipairs(records) do
+      mutationDeliveryCount = mutationDeliveryCount + 1
+      mutationRecords[#mutationRecords + 1] = record
+    end
+  end)
+  observer:observe(document.body, {
+    childList = true, subtree = true, attributes = true,
+    attributeOldValue = true, attributeFilter = { "data-state" },
+  })
+  local watched = document:createElement("div")
+  document.body:appendChild(watched)
+  watched:setAttribute("data-state", "ready")
+  watched:setAttribute("class", "filtered")
+  watched:setAttribute("data-state", "done")
+  local takenObserver = MutationObserver(function() error("takeRecords must drain before callback") end)
+  takenObserver:observe(watched, { attributes = true })
+  watched:setAttribute("data-now", "yes")
+  local taken = takenObserver:takeRecords()
+  assert(#taken == 1 and taken[1].type == "attributes")
+  assert(taken[1].target == watched and taken[1].attributeName == "data-now")
+  assert(taken[1].oldValue == nil and #taken[1].addedNodes == 0)
+  takenObserver:disconnect()
+  assert(not pcall(function() observer:observe(watched, {}) end))
+  assert(not pcall(function() observer:observe(watched, { attributes = false, attributeOldValue = true }) end))
+  assert(not pcall(function() observer:observe(watched, { characterData = false, characterDataOldValue = true }) end))
+  assert(not pcall(function() observer:observe(watched, { attributes = true, attributeFilter = { 1 } }) end))
+`;
+assert.equal(await runtime.execute(mutationSource, 'lua-mutation-observer.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
+await new Promise(resolve => setTimeout(resolve, 0));
+const mutationAssertions = `
+  assert(mutationObserverMatches and mutationDeliveryCount == 3)
+  assert(mutationRecords[1].type == "childList" and mutationRecords[1].addedNodes[1].tagName == "div")
+  assert(mutationRecords[2].type == "attributes" and mutationRecords[2].attributeName == "data-state")
+  assert(mutationRecords[2].oldValue == nil and mutationRecords[3].oldValue == "ready")
+`;
+assert.equal(await runtime.execute(mutationAssertions, 'lua-mutation-observer-delivery.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
+assert.equal(await runtime.execute('observer:disconnect()', 'lua-mutation-observer-disconnect.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
 runtime.dispose();
 assert.equal(timers.size, 0);
 
-console.log('Lua Web IDL integrity and DOM bindings: descriptors, node operations, attributes, and separated storage passed');
+let queuedMutationCount = 0;
+let mutationOverflowCount = 0;
+const quotaObserver = createMutationObserver(records => { queuedMutationCount += records.length; }, {
+  maxQueuedRecords: 2,
+  onOverflow: () => { mutationOverflowCount++; },
+});
+assert.equal(observeMutations(quotaObserver, body, { attributes: true }), true);
+for (let index = 0; index < 5; index++) {
+  queueMutationRecord({ type: 'attributes', target: body, attributeName: 'data-quota', oldValue: String(index) });
+}
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(queuedMutationCount, 2, 'bounded observers retain no more records than their configured queue');
+assert.equal(mutationOverflowCount, 1, 'a saturated observer reports the dropped records once per delivery batch');
+for (let index = 0; index < 5; index++) {
+  queueMutationRecord({ type: 'attributes', target: body, attributeName: 'data-quota', oldValue: String(index) });
+}
+assert.equal(takeMutationRecords(quotaObserver).length, 2, 'takeRecords drains the bounded queue synchronously');
+assert.equal(mutationOverflowCount, 2, 'takeRecords reports overflow before its delivery microtask');
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(queuedMutationCount, 2, 'the scheduled delivery does not redeliver synchronously drained records');
+assert.equal(mutationOverflowCount, 2, 'drained overflow is reported only once');
+destroyMutationObserver(quotaObserver);
+
+const sharedBudget = { maxQueuedRecords: 3, queuedRecords: 0 };
+let firstSharedCount = 0;
+let secondSharedCount = 0;
+let sharedOverflowCount = 0;
+const firstSharedObserver = createMutationObserver(records => { firstSharedCount += records.length; }, {
+  maxQueuedRecords: 8, queueBudget: sharedBudget, onOverflow: () => { sharedOverflowCount++; },
+});
+const secondSharedObserver = createMutationObserver(records => { secondSharedCount += records.length; }, {
+  maxQueuedRecords: 8, queueBudget: sharedBudget, onOverflow: () => { sharedOverflowCount++; },
+});
+assert.equal(observeMutations(firstSharedObserver, body, { attributes: true }), true);
+assert.equal(observeMutations(secondSharedObserver, body, { attributes: true }), true);
+for (let index = 0; index < 3; index++) {
+  queueMutationRecord({ type: 'attributes', target: body, attributeName: 'data-shared', oldValue: String(index) });
+}
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(firstSharedCount, 2);
+assert.equal(secondSharedCount, 1);
+assert.equal(sharedOverflowCount, 2, 'the per-runtime budget reports overflow for each saturated observer');
+assert.equal(sharedBudget.queuedRecords, 0, 'delivery returns records to the shared runtime budget');
+destroyMutationObserver(firstSharedObserver);
+destroyMutationObserver(secondSharedObserver);
+
+console.log('Lua Web IDL integrity, DOM bindings, MutationObserver records, and bounded queues passed');

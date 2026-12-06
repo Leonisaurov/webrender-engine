@@ -42,6 +42,15 @@ interface ObserverState {
   registrations: Map<DomNode, Registration>;
   records: MutationRecordSnapshot[];
   internal: boolean;
+  maxQueuedRecords: number;
+  queueBudget?: MutationRecordQueueBudget;
+  onOverflow?: () => void;
+  overflowed: boolean;
+}
+
+export interface MutationRecordQueueBudget {
+  readonly maxQueuedRecords: number;
+  queuedRecords: number;
 }
 
 const observers = new Map<number, ObserverState>();
@@ -55,20 +64,57 @@ function scheduleDelivery(): void {
     deliveryQueued = false;
     const pending = [...observers.entries()];
     for (const [id, observer] of pending) {
-      if (observers.get(id) !== observer || observer.records.length === 0) continue;
-      const records = observer.records.splice(0);
-      try { observer.callback(records); } catch (error) { console.error('[aurora-dom] MutationObserver callback:', error); }
+      if (observers.get(id) !== observer || (observer.records.length === 0 && !observer.overflowed)) continue;
+      const records = takeQueuedRecords(observer);
+      const overflowed = observer.overflowed;
+      observer.overflowed = false;
+      if (records.length > 0) {
+        try { observer.callback(records); } catch (error) { console.error('[aurora-dom] MutationObserver callback:', error); }
+      }
+      if (overflowed) {
+        try { observer.onOverflow?.(); } catch (error) { console.error('[aurora-dom] MutationObserver overflow callback:', error); }
+      }
     }
-    if ([...observers.values()].some(observer => observer.records.length > 0)) scheduleDelivery();
+    if ([...observers.values()].some(observer => observer.records.length > 0 || observer.overflowed)) scheduleDelivery();
   });
+}
+
+function takeQueuedRecords(observer: ObserverState): MutationRecordSnapshot[] {
+  const records = observer.records.splice(0);
+  if (observer.queueBudget) {
+    observer.queueBudget.queuedRecords = Math.max(0, observer.queueBudget.queuedRecords - records.length);
+  }
+  return records;
+}
+
+function reportOverflow(observer: ObserverState): void {
+  if (!observer.overflowed) return;
+  observer.overflowed = false;
+  try { observer.onOverflow?.(); } catch (error) { console.error('[aurora-dom] MutationObserver overflow callback:', error); }
 }
 
 export function createMutationObserver(
   callback: (records: MutationRecordSnapshot[]) => void,
-  options: { internal?: boolean } = {},
+  options: {
+    internal?: boolean;
+    maxQueuedRecords?: number;
+    queueBudget?: MutationRecordQueueBudget;
+    onOverflow?: () => void;
+  } = {},
 ): number {
   const id = nextObserverId++;
-  observers.set(id, { callback, registrations: new Map(), records: [], internal: options.internal === true });
+  observers.set(id, {
+    callback,
+    registrations: new Map(),
+    records: [],
+    internal: options.internal === true,
+    maxQueuedRecords: options.maxQueuedRecords === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, Math.trunc(options.maxQueuedRecords)),
+    queueBudget: options.queueBudget,
+    onOverflow: options.onOverflow,
+    overflowed: false,
+  });
   return id;
 }
 
@@ -83,16 +129,24 @@ export function disconnectMutationObserver(id: number): void {
   const observer = observers.get(id);
   if (!observer) return;
   observer.registrations.clear();
-  observer.records.length = 0;
+  takeQueuedRecords(observer);
+  reportOverflow(observer);
 }
 
 export function destroyMutationObserver(id: number): void {
+  const observer = observers.get(id);
+  if (!observer) return;
+  takeQueuedRecords(observer);
+  observer.overflowed = false;
   observers.delete(id);
 }
 
 export function takeMutationRecords(id: number): MutationRecordSnapshot[] {
   const observer = observers.get(id);
-  return observer ? observer.records.splice(0) : [];
+  if (!observer) return [];
+  const records = takeQueuedRecords(observer);
+  reportOverflow(observer);
+  return records;
 }
 
 export function hasMutationObservers(): boolean {
@@ -120,6 +174,11 @@ export function queueMutationRecord(record: MutationRecordData): void {
       else if (record.type === 'characterData' && options.characterData) matchingOptions.push(options);
     }
     if (matchingOptions.length === 0) continue;
+    if (observer.records.length >= observer.maxQueuedRecords ||
+        (observer.queueBudget && observer.queueBudget.queuedRecords >= observer.queueBudget.maxQueuedRecords)) {
+      observer.overflowed = true;
+      continue;
+    }
     observer.records.push({
       type: record.type,
       target: record.target,
@@ -135,6 +194,7 @@ export function queueMutationRecord(record: MutationRecordData): void {
           ? (matchingOptions.some(options => options.characterDataOldValue) ? record.oldValue ?? null : null)
           : null,
     });
+    if (observer.queueBudget) observer.queueBudget.queuedRecords++;
   }
-  if ([...observers.values()].some(observer => observer.records.length > 0)) scheduleDelivery();
+  if ([...observers.values()].some(observer => observer.records.length > 0 || observer.overflowed)) scheduleDelivery();
 }

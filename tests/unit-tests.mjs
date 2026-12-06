@@ -2063,23 +2063,88 @@ const results = await page.evaluate(async () => {
       && status.textContent.includes('Teclado ·')
       && keydown.defaultPrevented && !keydownNotPrevented;
     E.events.synthesizeClick(piece);
-    const scoreBinding = E.document.querySelectorAll('.score-note').length === 8
+    const scoreBinding = E.document.querySelectorAll('.score-note').length === 14
       && status.textContent === 'Pieza seleccionada: Niebla en el río';
+
+    const rhythmBoard = E.document.getElementById('rhythm-board');
+    const rhythmStart = E.document.getElementById('rhythm-start');
+    const rhythmRestart = E.document.getElementById('rhythm-restart');
+    const practiceMode = E.document.getElementById('rhythm-mode-practice');
+    const concertMode = E.document.getElementById('rhythm-mode-concert');
+    const rhythmClock = () => Number(rhythmBoard.style.getPropertyValue('--clock'));
+    const waitForClock = async (predicate, timeoutMs = 4000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const now = rhythmClock();
+        if (predicate(now)) return now;
+        await new Promise(resolve => setTimeout(resolve, 6));
+      }
+      throw new Error(`rhythm clock timed out at ${rhythmClock()}`);
+    };
+    const moduleLoaded = E.getPreloadedLuaModule(new URL('rhythm.lua', url).href) !== null;
+
+    E.events.synthesizeClick(practiceMode);
+    E.events.synthesizeClick(rhythmStart);
+    const gameStarted = rhythmBoard.classList.contains('active') && rhythmStart.textContent === 'Parar';
+    E.canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
+    const practiceMiss = E.document.getElementById('rhythm-misses')?.textContent === '1'
+      && rhythmBoard.classList.contains('active');
+    E.events.synthesizeClick(rhythmRestart);
+    const practiceRestarted = rhythmBoard.classList.contains('active')
+      && E.document.getElementById('rhythm-misses')?.textContent === '0'
+      && E.document.getElementById('rhythm-hits')?.textContent === '0';
+    E.events.synthesizeClick(rhythmStart);
+    const practiceStopped = !rhythmBoard.classList.contains('active')
+      && rhythmStart.textContent === 'Empezar';
+
+    E.events.synthesizeClick(concertMode);
+    E.events.synthesizeClick(rhythmStart);
+    await waitForClock(clock => clock >= -60 && clock <= 60);
+    E.canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
+    const cleanHit = E.document.getElementById('rhythm-note-1')?.getAttribute('data-state') === 'hit'
+      && E.document.getElementById('rhythm-hits')?.textContent === '1'
+      && E.document.getElementById('rhythm-points')?.textContent === '200';
+    await waitForClock(clock => clock > 860);
+    const missedNoteCostsLife = E.document.getElementById('rhythm-note-2')?.getAttribute('data-state') === 'miss'
+      && E.document.getElementById('rhythm-misses')?.textContent === '1'
+      && E.document.getElementById('rhythm-lives')?.textContent === '♥♥♡';
+    E.canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
+    const emptyLaneCostsLife = E.document.getElementById('rhythm-lives')?.textContent === '♥♡♡';
+    E.events.synthesizeClick(E.document.getElementById('rhythm-lane-1'));
+    const concertEnded = !rhythmBoard.classList.contains('active')
+      && rhythmStart.textContent === 'Empezar'
+      && E.document.getElementById('rhythm-lives')?.textContent === '♡♡♡'
+      && E.document.getElementById('rhythm-status')?.textContent.includes('Sin vidas');
+    E.events.synthesizeClick(rhythmStart);
+    const concertRestarted = rhythmBoard.classList.contains('active')
+      && E.document.getElementById('rhythm-misses')?.textContent === '0'
+      && E.document.getElementById('rhythm-points')?.textContent === '0';
+    E.events.synthesizeClick(rhythmStart);
+    const oldRhythmBoard = rhythmBoard;
+    const oldRhythmRuntime = E.luaRuntime;
+    const oldClock = rhythmClock();
+
     E.events.synthesizeClick(play);
     await new Promise(resolve => setTimeout(resolve, 60));
-    const coroutineBinding = /Niebla en el río · nota [1-2]\/8/.test(status.textContent);
+    const coroutineBinding = /Niebla en el río · nota [1-2]\/14/.test(status.textContent);
     const otherSameOriginUrl = new URL('/target/seis-tonos-lua/other.html', location.href).href;
     await E.loadDocument('<!doctype html><p>same-origin navigation</p>', otherSameOriginUrl);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const rhythmFrameCancelledOnNavigation = oldRhythmRuntime?.disposed === true
+      && oldRhythmBoard.style.getPropertyValue('--clock') === String(oldClock);
     const reloadResponse = await fetch(url);
     await E.loadDocument(await reloadResponse.text(), url);
     const restoredPiece = E.document.getElementById('piece-niebla')?.classList.contains('selected') === true;
     const restoredString = E.document.getElementById('string-5')?.classList.contains('selected') === true;
-    const restoredScore = E.document.querySelectorAll('.score-note').length === 8;
+    const restoredScore = E.document.querySelectorAll('.score-note').length === 14;
     const isolatedAfterReload = E.scriptRuntime === null && E.luaRuntime !== null;
     const restoredPreferences = restoredPiece && restoredString && restoredScore && isolatedAfterReload;
-    return isolated && stringBinding && keyboardBinding && scoreBinding && coroutineBinding && restoredPreferences
+    return isolated && stringBinding && keyboardBinding && scoreBinding && moduleLoaded
+      && gameStarted && practiceMiss && practiceRestarted && practiceStopped
+      && cleanHit && missedNoteCostsLife && emptyLaneCostsLife && concertEnded && concertRestarted
+      && rhythmFrameCancelledOnNavigation && coroutineBinding && restoredPreferences
       ? true
-      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} keyboard=${keyboardBinding} score=${scoreBinding} task=${status?.textContent} restored=${restoredPreferences}` };
+      : { ok: false, info: `lua=${!!E.luaRuntime} string=${stringBinding} keyboard=${keyboardBinding} score=${scoreBinding} module=${moduleLoaded} practice=${gameStarted && practiceMiss && practiceRestarted && practiceStopped} concert=${cleanHit && missedNoteCostsLife && emptyLaneCostsLife && concertEnded && concertRestarted} nav=${rhythmFrameCancelledOnNavigation} task=${status?.textContent} restored=${restoredPreferences}` };
   });
   await test('Nebula: variante de producto se ejecuta con Lua sin JavaScript de página', async () => {
     E.pageScripting = { javascript: false, lua: true };

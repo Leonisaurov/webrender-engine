@@ -2,6 +2,13 @@ import { ClassList, Document, DomNode, Element } from '../dom/nodes';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
 import { StorageArea } from '../scripting/storage';
+import {
+  disconnectMutationObserver,
+  observeMutations,
+  takeMutationRecords,
+  type MutationOptions,
+  type MutationRecordSnapshot,
+} from '../dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 
@@ -27,12 +34,22 @@ export interface LuaConsoleFacade {
   readonly __auroraLuaConsole: true;
 }
 
+export class LuaMutationObserver {
+  constructor(readonly id: number) {}
+}
+
+export class LuaMutationRecord {
+  constructor(readonly snapshot: MutationRecordSnapshot) {}
+}
+
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof Element) return findInterface('Element');
   if (value instanceof ClassList) return findInterface('DOMTokenList');
   if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
   if (value instanceof StorageArea) return findInterface('Storage');
+  if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
+  if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
   if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
@@ -192,6 +209,39 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Event.preventDefault': (target) => target.preventDefault(),
   'Event.stopPropagation': (target) => target.stopPropagation(),
   'Event.stopImmediatePropagation': (target) => target.stopImmediatePropagation(),
+
+  'MutationObserver.observe': (target, args) => {
+    const observer = target as LuaMutationObserver;
+    const node = args[0];
+    const options = (args[1] ?? {}) as MutationOptions;
+    if (!(node instanceof DomNode)) throw new Error('MutationObserver.observe expects a Node');
+    const attributes = options.attributes ?? (!!options.attributeOldValue || options.attributeFilter !== undefined);
+    const characterData = options.characterData ?? !!options.characterDataOldValue;
+    if (!options.childList && !attributes && !characterData) {
+      throw new Error('MutationObserver.observe requires childList, attributes, or characterData');
+    }
+    if ((options.attributeOldValue || options.attributeFilter !== undefined) && !attributes) {
+      throw new Error('attributeOldValue and attributeFilter require attributes');
+    }
+    if (options.characterDataOldValue && !characterData) {
+      throw new Error('characterDataOldValue requires characterData');
+    }
+    if (!observeMutations(observer.id, node, { ...options, attributes, characterData })) {
+      throw new Error('MutationObserver is no longer active');
+    }
+  },
+  'MutationObserver.disconnect': (target) => disconnectMutationObserver((target as LuaMutationObserver).id),
+  'MutationObserver.takeRecords': (target) => takeMutationRecords((target as LuaMutationObserver).id).map(record => new LuaMutationRecord(record)),
+
+  'MutationRecord.type': (target) => (target as LuaMutationRecord).snapshot.type,
+  'MutationRecord.target': (target) => (target as LuaMutationRecord).snapshot.target,
+  'MutationRecord.addedNodes': (target) => (target as LuaMutationRecord).snapshot.addedNodes,
+  'MutationRecord.removedNodes': (target) => (target as LuaMutationRecord).snapshot.removedNodes,
+  'MutationRecord.previousSibling': (target) => (target as LuaMutationRecord).snapshot.previousSibling,
+  'MutationRecord.nextSibling': (target) => (target as LuaMutationRecord).snapshot.nextSibling,
+  'MutationRecord.attributeName': (target) => (target as LuaMutationRecord).snapshot.attributeName,
+  'MutationRecord.attributeNamespace': (target) => (target as LuaMutationRecord).snapshot.attributeNamespace,
+  'MutationRecord.oldValue': (target) => (target as LuaMutationRecord).snapshot.oldValue,
 
   'Window.document': (_target, _args, context) => context.engine.document,
   'Window.innerWidth': (_target, _args, context) => context.engine.viewport.width,

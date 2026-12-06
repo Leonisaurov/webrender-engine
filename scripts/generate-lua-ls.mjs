@@ -48,8 +48,11 @@ const baseTypes = {
   Storage: 'Storage',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
+  MutationObserverOptions: 'MutationObserverOptions',
+  MutationRecord: 'MutationRecord',
   'sequence<Node>': 'Node[]',
   'sequence<Element>': 'Element[]',
+  'sequence<MutationRecord>': 'MutationRecord[]',
 };
 
 function luaType(webIdlType) {
@@ -67,6 +70,14 @@ const lines = [
   '',
   '---@alias EventListener fun(event: Event): any',
   '---@alias EventListenerOptions table|boolean',
+  '---@class MutationObserverOptions',
+  '---@field childList? boolean',
+  '---@field attributes? boolean',
+  '---@field characterData? boolean',
+  '---@field subtree? boolean',
+  '---@field attributeOldValue? boolean',
+  '---@field characterDataOldValue? boolean',
+  '---@field attributeFilter? string[]',
   '',
 ];
 
@@ -132,6 +143,9 @@ lines.push(
   '',
   '---@type Console',
   'console = nil',
+  '',
+  '---@type fun(callback: fun(records: MutationRecord[], observer: MutationObserver): any): MutationObserver',
+  'MutationObserver = nil',
   '',
   '---@type AuroraTask',
   'task = nil',

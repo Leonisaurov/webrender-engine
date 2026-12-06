@@ -17,7 +17,7 @@ that uses Aurora, for example:
 }
 ```
 
-The stubs cover the currently implemented nine Lua binding interfaces and the
+The stubs cover the currently implemented twelve Lua binding interfaces and the
 globals installed by Aurora (`document`, `window`, `console`, `task`, `fetch`,
 timers, and `print`), including the limited one-shot fetch response. They do not
 claim full browser API compatibility. The descriptor

@@ -13,6 +13,7 @@ import { invalidateTextMetrics } from '../text/metrics';
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
 const MAX_FONT_RESOURCE_BYTES = 16 * 1024 * 1024;
+const MAX_FONT_LOAD_BYTES = 16 * 1024 * 1024;
 const SUPPORTED_FONT_TECH_HINTS = new Set([
   'color-cbdt', 'color-colrv0', 'color-colrv1', 'color-sbix', 'color-svg',
   'features-aat', 'features-graphite', 'features-opentype', 'incremental', 'palettes', 'variations',
@@ -81,18 +82,18 @@ function needsAnonymousHostImage(url: string, documentUrl: string, hostOrigin: s
   return targetOrigin !== null && targetOrigin === hostOrigin && targetOrigin !== virtualOrigin;
 }
 
-async function readFontResponseBytes(response: Response): Promise<Uint8Array> {
+async function readFontResponseBytes(response: Response, maximumBytes = MAX_FONT_RESOURCE_BYTES): Promise<Uint8Array> {
   const declaredBytes = Number(response.headers?.get?.('content-length'));
-  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_FONT_RESOURCE_BYTES) {
+  if (Number.isFinite(declaredBytes) && declaredBytes > maximumBytes) {
     try { await response.body?.cancel(); } catch { /* Preserve the size error. */ }
-    throw new Error(`font exceeds the ${MAX_FONT_RESOURCE_BYTES}-byte resource limit`);
+    throw new Error(`font exceeds the ${maximumBytes}-byte resource limit`);
   }
 
   const reader = response.body?.getReader?.();
   if (!reader) {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_FONT_RESOURCE_BYTES) {
-      throw new Error(`font exceeds the ${MAX_FONT_RESOURCE_BYTES}-byte resource limit`);
+    if (bytes.byteLength > maximumBytes) {
+      throw new Error(`font exceeds the ${maximumBytes}-byte resource limit`);
     }
     return bytes;
   }
@@ -105,9 +106,9 @@ async function readFontResponseBytes(response: Response): Promise<Uint8Array> {
       if (done) break;
       if (!value) continue;
       totalBytes += value.byteLength;
-      if (totalBytes > MAX_FONT_RESOURCE_BYTES) {
+      if (totalBytes > maximumBytes) {
         try { await reader.cancel(); } catch { /* Preserve the size error. */ }
-        throw new Error(`font exceeds the ${MAX_FONT_RESOURCE_BYTES}-byte resource limit`);
+        throw new Error(`font exceeds the ${maximumBytes}-byte resource limit`);
       }
       chunks.push(value);
     }
@@ -318,13 +319,13 @@ export class ResourceLoader {
     invalidateTextMetrics();
 
     const jobs: Promise<void>[] = [];
+    let fontBytesInLoad = 0;
     for (const rule of rules) {
       if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
       const temporaryUrls: string[] = [];
       try {
         const sourceCandidates = splitTopLevel(rule.src, ',');
         const preparedCandidates: string[] = [];
-        let deniedNetworkSource = false;
         for (const candidate of sourceCandidates) {
           if (fontSourceHasUnsupportedTech(candidate)) continue;
           const matches = [...candidate.matchAll(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi)];
@@ -345,13 +346,27 @@ export class ResourceLoader {
             const rawUrl = (match[2] ?? match[3] ?? '').trim();
             const url = this.resolveUrl(rawUrl, rule.sourceBaseUrl ?? baseUrl);
             if (!isAllowedVirtualResourceUrl(url, documentUrl)) {
-              deniedNetworkSource = true;
+              onLog?.(`fuente bloqueada por origen virtual: ${rule.family}`);
               candidateFailed = true;
               break;
             }
 
             let safeUrl = url;
-            if (!isDataUrl(url)) {
+            if (isDataUrl(url)) {
+              const dataBytes = new TextEncoder().encode(url).byteLength;
+              if (dataBytes > MAX_FONT_RESOURCE_BYTES || fontBytesInLoad + dataBytes > MAX_FONT_LOAD_BYTES) {
+                onLog?.(`fuente supera la cuota de 16 MiB: ${rule.family}`);
+                candidateFailed = true;
+                break;
+              }
+              fontBytesInLoad += dataBytes;
+            } else {
+              const remainingBytes = Math.min(MAX_FONT_RESOURCE_BYTES, MAX_FONT_LOAD_BYTES - fontBytesInLoad);
+              if (remainingBytes <= 0) {
+                onLog?.(`fuente supera la cuota de 16 MiB: ${rule.family}`);
+                candidateFailed = true;
+                break;
+              }
               try {
                 const response = await fetch(url, {
                   mode: 'cors',
@@ -360,9 +375,11 @@ export class ResourceLoader {
                   signal: controller.signal,
                 });
                 if (!response.ok || !isAllowedVirtualResponseUrl(response.url, url, documentUrl)) {
+                  try { await response.body?.cancel(); } catch { /* Preserve the origin/status failure. */ }
                   throw new Error('font response is outside the virtual document origin');
                 }
-                const bytes = await readFontResponseBytes(response);
+                const bytes = await readFontResponseBytes(response, remainingBytes);
+                fontBytesInLoad += bytes.byteLength;
                 const mime = response.headers?.get?.('content-type')?.split(';', 1)[0]?.trim() || 'application/octet-stream';
                 const backing = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
                 safeUrl = URL.createObjectURL(new Blob([backing], { type: mime }));
@@ -387,11 +404,6 @@ export class ResourceLoader {
             temporaryUrls.push(...candidateUrls);
             preparedCandidates.push(prepared);
           }
-        }
-        if (deniedNetworkSource) {
-          onLog?.(`fuente bloqueada por origen virtual: ${rule.family}`);
-          for (const url of temporaryUrls) URL.revokeObjectURL(url);
-          continue;
         }
         if (!preparedCandidates.length || controller.signal.aborted) {
           for (const url of temporaryUrls) URL.revokeObjectURL(url);

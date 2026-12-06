@@ -2,8 +2,11 @@
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { EngineEvent } from '../events/events';
 import { DomNode, Element } from '../dom/nodes';
+import { createMutationObserver, destroyMutationObserver, type MutationRecordSnapshot } from '../dom/mutation';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import {
+  LuaMutationObserver,
+  LuaMutationRecord,
   WEB_API_IMPLEMENTATIONS,
   inheritedAttributes,
   inheritedOperations,
@@ -87,6 +90,11 @@ interface LuaFetchRequest {
   settlement: LuaFetchSettlement | null;
 }
 
+interface LuaMutationObserverRecord {
+  observer: LuaMutationObserver;
+  callback: LuaFunctionToken;
+}
+
 interface DeferredLuaCallback {
   invoke(): void;
   release(): void;
@@ -111,6 +119,9 @@ const MAX_FETCH_JSON_NODES = 32_768;
 const MAX_FETCH_JSON_DEPTH = 64;
 const FETCH_JSON_VALUE_OVERHEAD_BYTES = 192;
 const MAX_LUA_MODULE_SOURCE_BYTES = 1 * 1024 * 1024;
+const MAX_LUA_MUTATION_OBSERVERS = 128;
+const MAX_LUA_MUTATION_RECORDS = 512;
+const MAX_LUA_TOTAL_MUTATION_RECORDS = 4096;
 
 const OP_PRINT = -1001;
 const OP_TASK_SPAWN = -1002;
@@ -124,6 +135,7 @@ const OP_GLOBAL_FETCH = -1009;
 const OP_GLOBAL_JSON_DECODE = -1010;
 const OP_GLOBAL_RESOLVE_LUA_MODULE = -1011;
 const OP_GLOBAL_LOAD_LUA_MODULE = -1012;
+const OP_GLOBAL_MUTATION_OBSERVER = -1013;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -283,6 +295,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly objectHandleReferences = new Map<number, number>();
   private readonly functionTokens = new Map<number, LuaFunctionToken>();
   private readonly listenerRecords = new Set<ListenerRecord>();
+  private readonly mutationObservers = new Map<number, LuaMutationObserverRecord>();
+  private readonly mutationRecordBudget = { maxQueuedRecords: MAX_LUA_TOTAL_MUTATION_RECORDS, queuedRecords: 0 };
   private readonly timers = new Map<number, TimerRecord>();
   private readonly tasks = new Map<number, LuaTaskRecord>();
   private readonly fetchRequests = new Map<number, LuaFetchRequest>();
@@ -439,6 +453,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (this.disposed) return;
     this.disposed = true;
     for (const record of [...this.listenerRecords]) this.removeListenerRecord(record);
+    for (const [id, record] of this.mutationObservers) {
+      destroyMutationObserver(id);
+      this.releaseFunction(record.callback);
+    }
+    this.mutationObservers.clear();
     for (const [id, record] of this.timers) {
       if (record.kind === 'raf') this.engine.cancelRaf(id);
       else this.engine.clearTimer(id);
@@ -517,6 +536,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('__aurora_json_decode', OP_GLOBAL_JSON_DECODE);
     this.registerGlobal('__aurora_resolve_lua_module', OP_GLOBAL_RESOLVE_LUA_MODULE);
     this.registerGlobal('__aurora_load_lua_module', OP_GLOBAL_LOAD_LUA_MODULE);
+    this.registerGlobal('MutationObserver', OP_GLOBAL_MUTATION_OBSERVER);
 
     const module = this.module!;
     const state = this.state;
@@ -590,6 +610,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_JSON_DECODE) return this.dispatchJsonDecode(state);
         if (operationId === OP_GLOBAL_RESOLVE_LUA_MODULE) return this.dispatchResolveLuaModule(state);
         if (operationId === OP_GLOBAL_LOAD_LUA_MODULE) return this.dispatchLoadLuaModule(state);
+        if (operationId === OP_GLOBAL_MUTATION_OBSERVER) return this.dispatchCreateMutationObserver(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -782,6 +803,38 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const callback = this.readLuaArgument(state, 1, 'Function') as LuaValue;
     this.pushHostValue(state, this.scheduleRaf(callback));
     return 1;
+  }
+
+  private dispatchCreateMutationObserver(state: number): number {
+    if (this.mutationObservers.size >= MAX_LUA_MUTATION_OBSERVERS) {
+      throw new Error(`Lua MutationObserver limit exceeded (${MAX_LUA_MUTATION_OBSERVERS})`);
+    }
+    const callbackValue = this.readLuaArgument(state, 1, 'Function') as LuaValue;
+    const callback = this.requireFunctionToken(callbackValue);
+    this.retainFunction(callback);
+    let observer: LuaMutationObserver;
+    const id = createMutationObserver((records) => {
+      if (this.disposed) return;
+      this.invokeCallback(callback, [records.map(record => new LuaMutationRecord(record)), observer], 'mutationobserver');
+    }, {
+      maxQueuedRecords: MAX_LUA_MUTATION_RECORDS,
+      queueBudget: this.mutationRecordBudget,
+      onOverflow: () => this.reportLuaError(
+        new Error(`Lua MutationObserver dropped records after its ${MAX_LUA_MUTATION_RECORDS}-record observer or ${MAX_LUA_TOTAL_MUTATION_RECORDS}-record runtime queue filled`),
+        'lua:mutationobserver',
+      ),
+    });
+    observer = new LuaMutationObserver(id);
+    this.mutationObservers.set(id, { observer, callback });
+    try {
+      this.pushHostValue(state, observer);
+      return 1;
+    } catch (error) {
+      destroyMutationObserver(id);
+      this.mutationObservers.delete(id);
+      this.releaseFunction(callback);
+      throw error;
+    }
   }
 
   private dispatchFetch(state: number): number {
@@ -1357,6 +1410,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (luaType === 1) return !!module._lua_toboolean(state, index);
         if (luaType !== LUA_TTABLE) throw new Error('expected boolean or event listener options table');
         return this.readEventListenerOptions(state, index);
+      case 'MutationObserverOptions':
+        if (luaType !== LUA_TTABLE) throw new Error('expected MutationObserver options table');
+        return this.readMutationObserverOptions(state, index);
       case 'sequence<Node>':
       case 'sequence<Element>':
         return this.readNodeSequence(state, index, type === 'sequence<Node>' ? 'Node' : 'Element');
@@ -1379,6 +1435,66 @@ export class LuaScriptRuntime implements LuaBindingContext {
     once = !!module._lua_toboolean(state, -1);
     module._lua_settop(state, top);
     return { capture, once };
+  }
+
+  private readMutationObserverOptions(state: number, index: number): {
+    childList: boolean;
+    attributes?: boolean;
+    characterData?: boolean;
+    subtree: boolean;
+    attributeOldValue: boolean;
+    characterDataOldValue: boolean;
+    attributeFilter?: string[];
+  } {
+    const module = this.module!;
+    const top = module._lua_gettop(state);
+    try {
+      const readField = (name: string): { present: boolean; value: boolean } => {
+        this.pushLuaString(state, name);
+        module._lua_rawget(state, index);
+        const type = module._lua_type(state, -1);
+        const value = !!module._lua_toboolean(state, -1);
+        module._lua_settop(state, top);
+        return { present: type !== LUA_TNIL, value };
+      };
+      const childList = readField('childList').value;
+      const attributes = readField('attributes');
+      const characterData = readField('characterData');
+      const subtree = readField('subtree').value;
+      const attributeOldValue = readField('attributeOldValue').value;
+      const characterDataOldValue = readField('characterDataOldValue').value;
+      this.pushLuaString(state, 'attributeFilter');
+      module._lua_rawget(state, index);
+      const filterType = module._lua_type(state, -1);
+      let attributeFilter: string[] | undefined;
+      if (filterType !== LUA_TNIL) {
+        if (filterType !== LUA_TTABLE) throw new Error('MutationObserver attributeFilter must be a sequence of strings');
+        const filterIndex = module._lua_gettop(state);
+        const length = module._lua_rawlen(state, filterIndex);
+        attributeFilter = [];
+        for (let offset = 1; offset <= length; offset++) {
+          module._lua_rawgeti(state, filterIndex, BigInt(offset));
+          if (module._lua_type(state, -1) !== LUA_TSTRING) {
+            throw new Error('MutationObserver attributeFilter entries must be strings');
+          }
+          const value = this.readLuaString(state, -1);
+          if (value === null) throw new Error('MutationObserver attributeFilter entries must be strings');
+          attributeFilter.push(value.toLowerCase());
+          module._lua_settop(state, filterIndex);
+        }
+      }
+      return {
+        childList,
+        attributes: attributes.present ? attributes.value : undefined,
+        characterData: characterData.present ? characterData.value : undefined,
+        subtree,
+        attributeOldValue,
+        characterDataOldValue,
+        attributeFilter,
+      };
+    } finally {
+      module._lua_settop(state, top);
+    }
   }
 
   private readNodeSequence(state: number, index: number, type: 'Node' | 'Element'): unknown[] {
