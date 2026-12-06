@@ -4613,7 +4613,12 @@ export function renderShape(
     const projected = parentProjection ? matrix4Multiply(parentProjection, ownTransform) : ownTransform;
     const projectiveInPlane = Math.abs(projected[3]) > 1e-10 || Math.abs(projected[7]) > 1e-10 ||
       Math.abs(projected[15] - 1) > 1e-10;
-    if (parentProjection || projectiveInPlane) {
+    // Chromium flattens a 3D transform applied directly to an SVG graphics
+    // element to its 2D CTM. Preserve that SVG behavior here; transforms in an
+    // active preserve-3d context still use the full projective geometry path.
+    if (!parentProjection && projectiveInPlane) {
+      applySvgElementTransform(ctx, el);
+    } else if (parentProjection || projectiveInPlane) {
       if (!applySvgMatrix2D(ctx, projected)) {
         projectedElementMatrix = projected;
         if (tag === 'path') projectedPathMatrix = projected;

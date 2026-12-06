@@ -207,8 +207,8 @@ try {
     };
     const nativeRegion = region(nativeImage), engineRegion = region(engineImage);
     const regionDiff = pixelmatch(nativeRegion, engineRegion, null, regionWidth, regionHeight, { threshold: 0.1 });
-    // Chromium's direct CSS 3D transform on this SVG shape has a different silhouette;
-    // compare gradient colors only where both renderings paint, and report geometry separately.
+    // Chromium flattens a direct SVG leaf transform into its 2D CTM, while an
+    // active preserve-3d group keeps the full projective silhouette.
     const commonNative = Buffer.from(nativeRegion), commonEngine = Buffer.from(engineRegion);
     const commonMask = new Uint8Array(regionWidth * regionHeight);
     let commonPixels = 0, geometryMismatchPixels = 0;
@@ -260,17 +260,21 @@ try {
         width: (engineBounds.right - engineBounds.left) / dpr, height: (engineBounds.bottom - engineBounds.top) / dpr },
       geometryMismatchPercent: +(100 * geometryMismatchPixels / (regionWidth * regionHeight)).toFixed(3) };
   });
-  const projectedIds = ['projected-linear', 'projected-radial', 'projected-radial-multi-stop', 'projected-radial-focal', 'projected-radial-multi-stop-preserve3d'];
+  const directProjectedIds = ['projected-linear', 'projected-radial', 'projected-radial-multi-stop', 'projected-radial-focal'];
+  const projectedIds = [...directProjectedIds, 'projected-radial-multi-stop-preserve3d'];
+  const directProjectedCases = caseDiffs.filter(test => directProjectedIds.includes(test.id));
   const pass = caseDiffs.filter(test => !projectedIds.includes(test.id)).every(test => test.diffPercent < 0.75) &&
+    directProjectedCases.every(test => test.diffPercent < 0.75 && test.geometryMismatchPercent < 0.5) &&
     caseDiffs.find(test => test.id === 'projected-linear')?.overlapColorDiffPercent < 0.75 &&
     caseDiffs.find(test => test.id === 'projected-radial')?.overlapColorDiffPercent < 1.25 &&
+    caseDiffs.find(test => test.id === 'projected-radial-multi-stop')?.interiorColorDiffPercent < 1.25 &&
     caseDiffs.find(test => test.id === 'projected-radial-focal')?.overlapColorDiffPercent < 1.25 &&
     caseDiffs.find(test => test.id === 'projected-radial-multi-stop-preserve3d')?.overlapColorDiffPercent < 1.25;
-  const projectedGeometryDifference = Math.max(...projectedIds.map(id => caseDiffs.find(test => test.id === id)?.geometryMismatchPercent ?? 0));
-  console.log(`${pass ? 'PASS' : 'FAIL'} SVG projected linear/radial fields, including multi-stop preserve-3d, match Chromium at DPR ${dpr} (whole-page diff ${diffPercent}%, projected geometry mismatch ${projectedGeometryDifference}%)`);
+  const directGeometryDifference = Math.max(...directProjectedCases.map(test => test.geometryMismatchPercent));
+  console.log(`${pass ? 'PASS' : 'FAIL'} SVG direct 3D linear/radial fields and preserve-3d gradient colors match Chromium at DPR ${dpr} (whole-page diff ${diffPercent}%, direct-transform geometry mismatch ${directGeometryDifference}%)`);
   console.log(JSON.stringify(caseDiffs));
-  const multiStop = caseDiffs.find(test => test.id === 'projected-radial-multi-stop');
-  console.log(`KNOWN GAP standalone 3D multi-stop radial interior color diff: ${multiStop?.interiorColorDiffPercent ?? 'n/a'}%`);
+  const preserve3d = caseDiffs.find(test => test.id === 'projected-radial-multi-stop-preserve3d');
+  console.log(`KNOWN GAP preserve-3d radial geometry mismatch: ${preserve3d?.geometryMismatchPercent ?? 'n/a'}%`);
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
