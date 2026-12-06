@@ -110,12 +110,15 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
 let svgHitContext: CanvasRenderingContext2D | null = null;
 const svgOpacityLayers: HTMLCanvasElement[] = [];
 let svgOpacityLayerDepth = 0;
+const svgMaskLayers: HTMLCanvasElement[] = [];
+const svgMaskBitmaps: HTMLCanvasElement[] = [];
+let svgMaskLayerDepth = 0;
 
 /** Rasteriza un elemento con opacity como una sola unidad, como requiere SVG/CSS. */
 function renderSvgOpacityLayer(
   el: Element, ctx: CanvasRenderingContext2D, opacity: number,
   gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element,
-  useStack: Set<string>, parentProjection: Matrix4 | null,
+  useStack: Set<string>, parentProjection: Matrix4 | null, maskAlreadyApplied = false,
 ): boolean {
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (!(width > 0 && height > 0) || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
@@ -140,7 +143,7 @@ function renderSvgOpacityLayer(
     try { layer.filter = 'none'; } catch { /* CanvasFilter may be unavailable */ }
     layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
-    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection, true);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection, true, maskAlreadyApplied);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha *= opacity;
@@ -149,6 +152,110 @@ function renderSvgOpacityLayer(
     return true;
   } finally {
     svgOpacityLayerDepth = depth;
+  }
+}
+
+function svgUserSpaceSize(element: Element): [number, number] {
+  let viewport: Element | null = element;
+  while (viewport && !(viewport.namespace === 'svg' && viewport.tagName === 'svg')) viewport = viewport.parentElement;
+  const values = (viewport?.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (values.length === 4 && values[2] > 0 && values[3] > 0) return [values[2], values[3]];
+  return [num(viewport?.getAttribute('width'), 300), num(viewport?.getAttribute('height'), 150)];
+}
+
+function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  try {
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    for (let index = 0; index < data.length; index += 4) {
+      const luminance = 0.2125 * data[index] + 0.7154 * data[index + 1] + 0.0721 * data[index + 2];
+      data[index + 3] = Math.round(data[index + 3] * luminance / 255);
+    }
+    ctx.putImageData(pixels, 0, 0);
+  } catch { /* A tainted mask still contributes its alpha channel. */ }
+}
+
+/** Applies SVG mask references to a shape or group as one isolated paint unit. */
+function renderSvgMaskLayer(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null,
+): boolean {
+  const maskValue = getOwnSvgProperty(el, 'mask-image') ?? getOwnSvgProperty(el, '-webkit-mask-image') ??
+    getOwnSvgProperty(el, 'mask');
+  if (!maskValue || maskValue.trim().toLowerCase() === 'none') return false;
+  const mask = resolveSvgCssReference(el, maskValue, 'mask', undefined, undefined,
+    ['mask-image', '-webkit-mask-image', 'mask']);
+  if (!mask) return false;
+
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const bounds = svgGeometryBounds(el);
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return false;
+  const depth = svgMaskLayerDepth++;
+  try {
+    let layerCanvas = svgMaskLayers[depth];
+    if (!layerCanvas) svgMaskLayers[depth] = layerCanvas = document.createElement('canvas');
+    if (layerCanvas.width !== width) layerCanvas.width = width;
+    if (layerCanvas.height !== height) layerCanvas.height = height;
+    let maskCanvas = svgMaskBitmaps[depth];
+    if (!maskCanvas) svgMaskBitmaps[depth] = maskCanvas = document.createElement('canvas');
+    if (maskCanvas.width !== width) maskCanvas.width = width;
+    if (maskCanvas.height !== height) maskCanvas.height = height;
+    const layer = layerCanvas.getContext('2d'), maskContext = maskCanvas.getContext('2d');
+    if (!layer || !maskContext) return false;
+
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    layer.filter = 'none';
+    layer.clearRect(0, 0, width, height);
+    layer.setTransform(ctx.getTransform());
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (layerCanvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection, false, true);
+
+    maskContext.setTransform(1, 0, 0, 1, 0, 0);
+    maskContext.globalAlpha = 1;
+    maskContext.globalCompositeOperation = 'source-over';
+    maskContext.filter = 'none';
+    maskContext.clearRect(0, 0, width, height);
+    maskContext.setTransform(ctx.getTransform());
+    if (parentProjection) {
+      const projected = matrix4Multiply(parentProjection, svgElementTransformMatrix(el));
+      if (!applySvgMatrix2D(maskContext, projected)) return false;
+    } else applySvgElementTransform(maskContext, el);
+
+    const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
+    let rendered = true;
+    if (!isSvgGeometryHidden(mask)) {
+      if (objectBoundingBox) {
+        maskContext.translate(bounds.x, bounds.y);
+        rendered = renderSvgMaskElement(mask, maskContext, bounds.width, bounds.height);
+      } else rendered = renderSvgMaskElement(mask, maskContext, ...svgUserSpaceSize(el));
+    }
+    if (!rendered) return false;
+    const mode = (getOwnSvgProperty(el, 'mask-mode') ?? 'match-source').trim().toLowerCase();
+    const maskType = (getOwnSvgProperty(mask, 'mask-type') ?? 'luminance').trim().toLowerCase();
+    if (mode === 'luminance' || mode === 'match-source' && maskType !== 'alpha') {
+      applySvgMaskLuminance(maskContext, width, height);
+    }
+
+    layer.save();
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'destination-in';
+    layer.filter = 'none';
+    layer.drawImage(maskCanvas, 0, 0);
+    layer.restore();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(layerCanvas, 0, 0);
+    ctx.restore();
+    return true;
+  } finally {
+    svgMaskLayerDepth = depth;
   }
 }
 
@@ -2094,13 +2201,14 @@ function isSvgGeometryHidden(el: Element): boolean {
 export function renderShape(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
-  opacityIsolated = false,
+  opacityIsolated = false, maskAlreadyApplied = false,
 ) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const ownOpacity = svgElementOpacity(el);
+  if (!maskAlreadyApplied && renderSvgMaskLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack, parentProjection)) return;
   if (!opacityIsolated && ownOpacity < 1 &&
-      renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection)) return;
+      renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection, maskAlreadyApplied)) return;
   const nonScalingStroke = (getOwnSvgProperty(el, 'vector-effect') ?? 'none').trim().toLowerCase() === 'non-scaling-stroke';
   const finalOpacity = parentOpacity * (opacityIsolated ? 1 : ownOpacity);
   const groupingOpacity = parentOpacity * ownOpacity;

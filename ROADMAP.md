@@ -15,17 +15,19 @@ invalida al terminar la carga externa. `clip-path:url(archivo.svg#id)` también
 resuelve `clipPath` externos para cajas HTML y gráficos/grupos SVG 2D; la misma
 referencia alimenta pintura y hit-testing. `mask-image:url(archivo.svg#id)` acepta
 `<mask>` externos y conserva el modo alfa/luminancia al aplicar la máscara al
-grupo CSS.
+grupo CSS. En SVG inline, `mask`/`mask-image` ahora aísla formas y grupos, aplica
+referencias locales y externas, y respeta las unidades y el modo alfa/luminancia.
 
 Verificación: `test:features` 186/186; `test:grid-intrinsic-rows`,
 `test:grid-intrinsic-spans`, `test:grid-complex` y `test:grid-fit-content`
 pasan frente a Chromium; `test:css-svg-group-opacity`,
-`test:css-svg-filter-primitive-styles`, `test:css-svg-external-references` (filtros, clip y mask externos; hit-testing),
+`test:css-svg-filter-primitive-styles`, `test:css-svg-external-references` (filtros, clip y masks SVG/HTML; hit-testing),
 `test:css-svg-3d-depth`, `test:css-svg-filters` y `test:svg-clip-path` cubren opacidad, estilos de
 primitivas, proyección, filtros y clipping SVG.
-La cobertura CSS sigue incompleta: quedan estilos CSS de otras primitivas, CSS
-interno y dependencias de filtros SVG externos, combinaciones con máscaras/
-clipping/transforms y los demás límites enumerados en `COMPATIBILITY.md`.
+La cobertura CSS sigue incompleta: quedan pattern y CSS `filter` en gráficos SVG,
+capas de mask y `mask-composite` SVG, CSS interno y dependencias de filtros SVG
+externos, combinaciones con clipping/transforms y los demás límites enumerados en
+`COMPATIBILITY.md`.
 
 ## Actualización de esta ronda (fidelidad + optimización)
 
