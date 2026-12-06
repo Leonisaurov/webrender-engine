@@ -131,17 +131,18 @@ linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/el
 aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · 🟡
 `filter` admite las funciones estándar `blur`, `brightness`, `contrast`,
 `grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia` y
-`drop-shadow`, listas compuestas y `url(#id)` a filtros SVG locales. Los filtros
-locales copian el árbol de primitivas SVG al documento Canvas anfitrión y se
-refrescan cuando cambia su contenido; el efecto se aplica al grupo completo del
-elemento. Los estilos CSS `color`, `color-interpolation-filters`, `flood-color`,
-`flood-opacity` y `lighting-color` se resuelven en las primitivas del filtro.
-Buffers mayores de 32 MP vuelven al pintado por operación. Las URLs externas y
-algunas combinaciones con clipping, masking y transforms aún requieren paridad
-adicional · 🟡 `backdrop-filter`
-admite las listas y referencias SVG locales probadas, con caché e intervalos de
-resolución adaptativa para blur; las referencias externas y combinaciones de
-efectos siguen parciales
+`drop-shadow`, listas compuestas y referencias `url(...#id)` a filtros SVG
+locales o externos. Las referencias externas se cargan con CORS, se cachean y
+resuelven URLs relativas a la hoja CSS; ambos árboles se copian al documento
+Canvas anfitrión. Los filtros se refrescan al mutar su subárbol y se aplican al
+grupo completo del elemento. Los estilos CSS `color`, `color-interpolation-filters`,
+`flood-color`, `flood-opacity` y `lighting-color` se resuelven en primitivas del
+documento del motor. El CSS interno de SVG externos y las referencias a recursos
+fuera del subárbol del filtro siguen parciales. Buffers mayores de 32 MP vuelven
+al pintado por operación; las combinaciones con clipping, masking y transforms
+requieren más paridad · 🟡 `backdrop-filter` admite listas y referencias SVG
+locales y externas probadas, con caché e intervalos de resolución adaptativa
+para blur; las combinaciones complejas de efectos siguen parciales
 
 ## Layout
 🟡 Flujo de bloques con colapso entre hermanos y márgenes inferiores que escapan;

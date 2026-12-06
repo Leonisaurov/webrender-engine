@@ -311,6 +311,10 @@ export class PaintEngine {
   private readonly filterMirrorPrefix = `aurora-filter-${nextFilterMirrorNamespace++}`;
   private nextFilterMirrorId = 1;
   private filterMirrors = new Map<string, { signature: string; nativeId: string; node: globalThis.Element }>();
+  private filterMirrorDocumentIds = new WeakMap<object, number>();
+  private nextFilterMirrorDocumentId = 1;
+  private resolveExternalSvgFilterDocument: ((url: string, baseUrl: string) => Element | null) | null;
+  private requestExternalSvgFilterDocument: ((url: string, baseUrl: string) => void) | null;
   private isolationCanvasPool: HTMLCanvasElement[] = [];
   private clipPathCanvasPool: HTMLCanvasElement[] = [];
   private isolationDepth = 0;
@@ -321,9 +325,16 @@ export class PaintEngine {
   }>();
   probeHits: string[] = [];
 
-  constructor(ctx: CanvasRenderingContext2D, imageResolver: (url: string) => HTMLImageElement | null) {
+  constructor(
+    ctx: CanvasRenderingContext2D,
+    imageResolver: (url: string) => HTMLImageElement | null,
+    resolveExternalSvgFilterDocument?: (url: string, baseUrl: string) => Element | null,
+    requestExternalSvgFilterDocument?: (url: string, baseUrl: string) => void,
+  ) {
     this.ctx = ctx;
     this.imageResolver = imageResolver;
+    this.resolveExternalSvgFilterDocument = resolveExternalSvgFilterDocument ?? null;
+    this.requestExternalSvgFilterDocument = requestExternalSvgFilterDocument ?? null;
   }
 
   private ensureFilterMirrorDefs(): SVGDefsElement | null {
@@ -357,15 +368,25 @@ export class PaintEngine {
     if (!sourceId) return null;
     const defs = this.ensureFilterMirrorDefs();
     if (!defs) return null;
+    const sourceDocument = (source.ownerDocument ?? source) as object;
+    let documentId = this.filterMirrorDocumentIds.get(sourceDocument);
+    if (documentId === undefined) {
+      documentId = this.nextFilterMirrorDocumentId++;
+      this.filterMirrorDocumentIds.set(sourceDocument, documentId);
+    }
+    const cacheKey = `${documentId}:${sourceId}`;
     const serialize = (node: any): unknown => [
       node.nodeType === 1 ? node.tagName : node.nodeType,
       node.nodeType === 1
         ? node.getAttributeNames().sort().map((name: string) => [name, node.getAttribute(name)])
         : String(node.data ?? ''),
+      node.nodeType === 1 && node._computedStyle
+        ? SVG_FILTER_STYLE_PROPERTIES.map(property => [property, node._computedStyle.get(property)])
+        : null,
       Array.from(node.childNodes ?? []).map((child: any) => serialize(child)),
     ];
     const signature = JSON.stringify(serialize(source));
-    const cached = this.filterMirrors.get(sourceId);
+    const cached = this.filterMirrors.get(cacheKey);
     if (cached?.signature === signature && cached.node.isConnected) return cached.nativeId;
     cached?.node.parentNode?.removeChild(cached.node);
 
@@ -405,8 +426,36 @@ export class PaintEngine {
     const mirror = cloneNode(source);
     if (!mirror) return null;
     defs.appendChild(mirror);
-    this.filterMirrors.set(sourceId, { signature, nativeId, node: mirror as globalThis.Element });
+    this.filterMirrors.set(cacheKey, { signature, nativeId, node: mirror as globalThis.Element });
     return nativeId;
+  }
+
+  private filterReferenceBaseUrl(source: Element): string {
+    const inlineStyle = source.style;
+    if (inlineStyle && ['filter', 'backdrop-filter', '-webkit-backdrop-filter']
+      .some(property => /url\(/i.test(inlineStyle.getPropertyValue(property)))) {
+      const engine = (source.ownerDocument as any)?._engine;
+      return engine?.baseUrl || engine?.currentUrl || '';
+    }
+    const rules = (source as any)._usedRules as Array<{ rule?: { sheetUrl?: string | null }; declarations?: Array<{ prop: string }> }> | undefined;
+    for (let index = (rules?.length ?? 0) - 1; index >= 0; index--) {
+      const used = rules![index];
+      if (used.declarations?.some(declaration =>
+        ['filter', 'backdrop-filter', '-webkit-backdrop-filter'].includes(declaration.prop)) && used.rule?.sheetUrl) {
+        return used.rule.sheetUrl;
+      }
+    }
+    const engine = (source.ownerDocument as any)?._engine;
+    return engine?.baseUrl || engine?.currentUrl || '';
+  }
+
+  private findSvgElementById(root: Element, id: string): Element | null {
+    if (root.id === id) return root;
+    for (const child of root.children) {
+      const match = this.findSvgElementById(child, id);
+      if (match) return match;
+    }
+    return null;
   }
 
   private resolveFilterUrlReferences(raw: string, source: Element): string {
@@ -414,11 +463,24 @@ export class PaintEngine {
     if (!ownerDocument?.getElementById || !/url\(/i.test(raw)) return raw;
     return raw.replace(CSS_URL_FUNCTION, (whole, doubleQuoted: string | undefined,
       singleQuoted: string | undefined, unquoted: string | undefined) => {
-      let url = (doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim();
-      if (!url.startsWith('#')) return whole;
-      try { url = decodeURIComponent(url); } catch { /* Keep a partially escaped fragment. */ }
-      const id = unescapeCssReference(url.slice(1));
-      const target = ownerDocument.getElementById(id) as Element | null;
+      const url = unescapeCssReference((doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim());
+      const fragmentIndex = url.lastIndexOf('#');
+      if (fragmentIndex < 0) return whole;
+      const documentUrl = url.slice(0, fragmentIndex).trim();
+      let id = url.slice(fragmentIndex + 1);
+      try { id = decodeURIComponent(id); } catch { /* Keep a partially escaped fragment. */ }
+      id = unescapeCssReference(id);
+      let target: Element | null;
+      if (!documentUrl) target = ownerDocument.getElementById(id) as Element | null;
+      else {
+        const baseUrl = this.filterReferenceBaseUrl(source);
+        const externalRoot = this.resolveExternalSvgFilterDocument?.(documentUrl, baseUrl) ?? null;
+        if (!externalRoot) {
+          this.requestExternalSvgFilterDocument?.(documentUrl, baseUrl);
+          return whole;
+        }
+        target = this.findSvgElementById(externalRoot, id);
+      }
       if (!target) return whole;
       const nativeId = this.mirrorSvgFilter(target);
       return nativeId ? `url(#${nativeId})` : whole;

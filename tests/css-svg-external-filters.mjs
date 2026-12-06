@@ -1,0 +1,77 @@
+import { createServer } from 'node:http';
+import pw from './cdp.mjs';
+import { PNG } from 'pngjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const width = 180, height = 90;
+const filterSvg = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="external-gray"><feColorMatrix type="saturate" values="0"/></filter></svg>`;
+const resourceServer = createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.end(filterSvg);
+});
+await new Promise(resolve => resourceServer.listen(0, '127.0.0.1', resolve));
+const address = resourceServer.address();
+const externalBase = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+try {
+  const page = await browser.newPage({ viewport: { width, height } });
+  await page.goto(`${base}/?vw=${width}&vh=${height}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await page.evaluate(({ externalBase }) => {
+    const engine = window.__ENGINE__, doc = engine.document;
+    while (doc.body.firstChild) doc.body.removeChild(doc.body.firstChild);
+    doc.documentElement.setAttribute('style', 'margin:0;background:white');
+    doc.body.setAttribute('style', 'margin:0;background:white');
+    const sheet = window.__auroraParseCSS(
+      '.external-relative { filter: url("filters.svg#external-gray"); }', `${externalBase}/css/theme.css`);
+    engine.styleSheets.push(sheet);
+    engine.styleSheets.push(window.__auroraParseCSS(
+      '.external-backdrop { backdrop-filter: url("filters.svg#external-gray"); }', `${externalBase}/css/theme.css`));
+    const makeTarget = (left, filter, className = '') => {
+      const target = doc.createElement('div');
+      target.className = className;
+      target.style.cssText = `position:fixed;left:${left}px;top:20px;width:32px;height:32px;background:red;${filter}`;
+      doc.body.appendChild(target);
+    };
+    makeTarget(20, `filter:url("${externalBase}/absolute.svg#external-gray")`);
+    makeTarget(80, '', 'external-relative');
+    const backdropHost = doc.createElement('div');
+    backdropHost.style.cssText = 'position:fixed;left:140px;top:20px;width:32px;height:32px';
+    const underlay = doc.createElement('div'); underlay.style.cssText = 'position:absolute;inset:0;background:red';
+    const backdrop = doc.createElement('div'); backdrop.className = 'external-backdrop';
+    backdrop.style.cssText = 'position:absolute;inset:0';
+    backdropHost.append(underlay, backdrop); doc.body.appendChild(backdropHost);
+    engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
+  }, { externalBase });
+
+  await page.waitForFunction(() => {
+    const engine = window.__ENGINE__, dpr = engine.dpr ?? 1;
+    const first = engine.ctx2d.getImageData(Math.round(36 * dpr), Math.round(36 * dpr), 1, 1).data;
+    const second = engine.ctx2d.getImageData(Math.round(96 * dpr), Math.round(36 * dpr), 1, 1).data;
+    const third = engine.ctx2d.getImageData(Math.round(156 * dpr), Math.round(36 * dpr), 1, 1).data;
+    return first[0] === first[1] && first[1] === first[2] && first[0] > 45 &&
+      second[0] === second[1] && second[1] === second[2] && second[0] > 45 &&
+      third[0] === third[1] && third[1] === third[2] && third[0] > 45;
+  }, null, { timeout: 15000 });
+  const actual = await page.evaluate(() => {
+    const engine = window.__ENGINE__, dpr = engine.dpr ?? 1;
+    const sample = x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data];
+    return [sample(36), sample(96), sample(156)];
+  });
+
+  const reference = await browser.newPage({ viewport: { width, height } });
+  await reference.goto('about:blank');
+  await reference.evaluate(markup => {
+    document.open(); document.write(markup); document.close();
+  }, `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}</style><svg style="position:fixed;left:-1000px;top:0;width:1px;height:1px"><defs><filter id="native-gray"><feColorMatrix type="saturate" values="0"/></filter></defs></svg><div style="position:fixed;left:20px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:80px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:140px;top:20px;width:32px;height:32px"><div style="position:absolute;inset:0;background:red"></div><div style="position:absolute;inset:0;backdrop-filter:url(#native-gray)"></div></div>`);
+  const nativeImage = PNG.sync.read(await reference.screenshot());
+  const pixel = x => [...nativeImage.data.slice((36 * nativeImage.width + x) * 4, (36 * nativeImage.width + x) * 4 + 4)];
+  const native = [pixel(36), pixel(96), pixel(156)];
+  const pass = actual.every((sample, box) => sample.every((channel, index) => Math.abs(channel - native[box][index]) <= 1));
+  console.log(`${pass ? 'PASS' : 'FAIL'} CSS filter y backdrop-filter resuelven referencias SVG externas absolutas y relativas a la hoja — ${JSON.stringify({ actual, native })}`);
+  if (!pass) process.exitCode = 1;
+} finally {
+  await browser.close();
+  await new Promise(resolve => resourceServer.close(resolve));
+}

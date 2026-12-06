@@ -16,6 +16,9 @@ let svgVersionSeq = 0;
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
+  private svgDocumentCache = new Map<string, Element>();
+  private pendingSvgDocuments = new Map<string, Promise<Element | null>>();
+  private failedSvgDocuments = new Set<string>();
   private fontFaces: FontFace[] = [];
   engine: any;
 
@@ -99,22 +102,43 @@ export class ResourceLoader {
   }
 
   /** Carga un archivo SVG (para <img src="*.svg">) y lo parsea. */
-  async loadSvgDocument(url: string): Promise<Element | null> {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const text = await res.text();
-      // Buscar el elemento <svg> raíz
-      const m = text.match(/<svg[\s\S]*<\/svg>/i);
-      const svgText = m ? m[0] : text;
-      const frag = HTMLParser.parseFragment(svgText);
-      for (const child of frag.childNodes) {
-        if (child.nodeType === 1 && (child as Element).tagName === 'svg') return child as Element;
+  getCachedSvgDocument(url: string): Element | null {
+    return this.svgDocumentCache.get(url) ?? null;
+  }
+
+  loadSvgDocument(url: string): Promise<Element | null> {
+    const cached = this.svgDocumentCache.get(url);
+    if (cached) return Promise.resolve(cached);
+    const pending = this.pendingSvgDocuments.get(url);
+    if (pending) return pending;
+    if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
+    const request = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) { this.failedSvgDocuments.add(url); return null; }
+        const text = await res.text();
+        // Buscar el elemento <svg> raíz
+        const m = text.match(/<svg[\s\S]*<\/svg>/i);
+        const svgText = m ? m[0] : text;
+        const frag = HTMLParser.parseFragment(svgText);
+        for (const child of frag.childNodes) {
+          if (child.nodeType === 1 && (child as Element).tagName === 'svg') {
+            this.svgDocumentCache.set(url, child as Element);
+            return child as Element;
+          }
+        }
+        this.failedSvgDocuments.add(url);
+        return null;
+      } catch {
+        this.failedSvgDocuments.add(url);
+        return null;
       }
-      return null;
-    } catch {
-      return null;
-    }
+    })();
+    this.pendingSvgDocuments.set(url, request);
+    void request.then(() => {
+      if (this.pendingSvgDocuments.get(url) === request) this.pendingSvgDocuments.delete(url);
+    });
+    return request;
   }
 
   /** Registra las fuentes @font-face de las hojas y espera su carga. */
