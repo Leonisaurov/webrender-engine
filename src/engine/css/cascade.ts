@@ -41,6 +41,7 @@ interface CollectedDecl {
   inlineOrder: number;
   layerIndex: number | null;
   scopeProximity?: number;
+  sheetUrl?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -939,6 +940,8 @@ export class ComputedStyle {
   _rulesUsed: Array<{ rule: StyleRule; declarations: Array<[string, string]>; pseudo: string | null }> = [];
   _declaredProperties = new Set<string>();
   _source: 'normal' = 'normal';
+  /** Base stylesheet URLs for resource-valued winning declarations. */
+  _resourceBases = new Map<string, string | null>();
   _startingValues: Map<string, string> = new Map();
   /** Derivado de un estilo inline blockificado (layout flex/grid). */
   _blockified = false;
@@ -1446,7 +1449,7 @@ export class StyleEngine {
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
-        scopeProximity: d.scopeProximity,
+        scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
         const candidates = expandedCandidates.get(longhand) ?? [];
@@ -1516,6 +1519,7 @@ export class StyleEngine {
         continue;
       }
       if (value !== null && value !== undefined && value !== '') computed.set(prop, value);
+      if (value !== null && value !== undefined && /url\(/i.test(value)) selfCs._resourceBases.set(prop, item.sheetUrl ?? null);
     }
 
     // font-size computado
@@ -2103,6 +2107,7 @@ export class StyleEngine {
         origin, specificity: spec, order: (rule.cascadeOrder ?? rule.order) * 1_000_000 + selIndex * 1_000 + declarationIndex,
         inlineOrder: 0, layerIndex: rule.layerOrder ?? null, scopeProximity,
         pseudo: pe,
+        sheetUrl: rule.sheetUrl,
       });
     }
     // Registrar uso para devtools (solo reglas sin pseudoelemento)
@@ -2135,7 +2140,7 @@ export class StyleEngine {
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
-        scopeProximity: d.scopeProximity,
+        scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
         const candidates = expandedCandidates.get(longhand) ?? [];
@@ -2180,6 +2185,7 @@ export class StyleEngine {
         : CSS_WIDE_KEYWORDS.has(value) ? ''
         : this.computeValue(prop, value, resolveCtx, computed, parentCs);
       if (finalValue) computed.set(prop, finalValue);
+      if (finalValue && /url\(/i.test(finalValue)) selfCs._resourceBases.set(prop, selected.sheetUrl ?? null);
     }
     computed.set('font-size', `${Math.round(fontSizePx * 100) / 100}px`);
     for (const [p, v] of Object.entries(INITIAL_VALUES)) {
@@ -2209,6 +2215,7 @@ interface CascadeCandidate {
   inlineOrder: number;
   layerIndex: number | null;
   scopeProximity?: number;
+  sheetUrl?: string | null;
 }
 
 // Nivel de origen+importancia, de menor a mayor prioridad. Las prioridades de

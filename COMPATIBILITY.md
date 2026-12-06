@@ -133,8 +133,8 @@ aproximados) · ✅ text-shadow múltiple (lista, em/rem, color con nombre) · �
 `grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia` y
 `drop-shadow`, listas compuestas y referencias `url(...#id)` a filtros SVG
 locales o externos. Las referencias externas se cargan con CORS, se cachean y
-resuelven URLs relativas a la hoja CSS; ambos árboles se copian al documento
-Canvas anfitrión. Los filtros se refrescan al mutar su subárbol y se aplican al
+resuelven URLs relativas a la hoja CSS de la regla ganadora en la cascada; ambos árboles
+se copian al documento Canvas anfitrión. Los filtros se refrescan al mutar su subárbol y se aplican al
 grupo completo del elemento. Los estilos CSS `color`, `color-interpolation-filters`,
 `flood-color`, `flood-opacity` y `lighting-color` se resuelven en primitivas del
 documento del motor. El CSS interno de SVG externos y las referencias a recursos
@@ -310,8 +310,9 @@ alpha/luminance/match-source`, repeat, size y position por capa;
 `mask-composite: add/subtract/intersect/exclude`; en recursos cross-origin sin
 CORS, luminance cae a alpha; referencias locales `url(#id)` a `<mask>` inline SVG
 rasterizan formas SVG básicas, unidades `objectBoundingBox` y el `match-source`
-predeterminado de luminancia; filtros SVG y la integración completa de estilos
-dentro de la máscara siguen parciales · 🟡 `clip-path` pinta y filtra el
+predeterminado de luminancia. `url(archivo.svg#id)` también carga `<mask>` externo
+con CORS y resuelve la URL con la hoja de la regla ganadora; filtros SVG y la integración
+completa de estilos dentro de máscaras externas siguen parciales · 🟡 `clip-path` pinta y filtra el
 hit-test con `inset()`, `circle()`, `ellipse()`, `polygon()`, `rect()`,
 `xywh()` y `shape()`; maneja radios elípticos por esquina y los comandos
 absolutos y relativos `move`, `line`, `hline`, `vline`, `curve`, `smooth`,
@@ -327,7 +328,7 @@ individuales se aplican `inset()`, `circle()`, `ellipse()`, `polygon()`,
 `view-box`, también al hit-test para
 gráficos SVG 2D; `url(#id)` recorta grupos y formas SVG con hijos geométricos
 locales. En cajas HTML, `url(archivo.svg#id)` también carga `clipPath` externo
-con CORS, resuelve la ruta respecto a la hoja CSS y sincroniza pintura con
+con CORS, resuelve la ruta respecto a la hoja CSS de la regla ganadora y sincroniza pintura con
 hit-testing; en gráficos SVG, referencias externas, mezcla de reglas de relleno
 en clips y clips bajo proyección 3D siguen pendientes
 

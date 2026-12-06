@@ -14,7 +14,7 @@ import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNa
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
-import { resolveSvgCssReference } from '../css/svg-reference';
+import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 
@@ -432,22 +432,7 @@ export class PaintEngine {
   }
 
   private filterReferenceBaseUrl(source: Element): string {
-    const inlineStyle = source.style;
-    if (inlineStyle && ['filter', 'backdrop-filter', '-webkit-backdrop-filter']
-      .some(property => /url\(/i.test(inlineStyle.getPropertyValue(property)))) {
-      const engine = (source.ownerDocument as any)?._engine;
-      return engine?.baseUrl || engine?.currentUrl || '';
-    }
-    const rules = (source as any)._usedRules as Array<{ rule?: { sheetUrl?: string | null }; declarations?: Array<{ prop: string }> }> | undefined;
-    for (let index = (rules?.length ?? 0) - 1; index >= 0; index--) {
-      const used = rules![index];
-      if (used.declarations?.some(declaration =>
-        ['filter', 'backdrop-filter', '-webkit-backdrop-filter'].includes(declaration.prop)) && used.rule?.sheetUrl) {
-        return used.rule.sheetUrl;
-      }
-    }
-    const engine = (source.ownerDocument as any)?._engine;
-    return engine?.baseUrl || engine?.currentUrl || '';
+    return cssReferenceBaseUrl(source, ['filter', 'backdrop-filter', '-webkit-backdrop-filter']);
   }
 
   private findSvgElementById(root: Element, id: string): Element | null {
@@ -625,12 +610,22 @@ export class PaintEngine {
   }
 
   private svgMaskReference(element: Element, url: string): Element | null {
-    if (!url.startsWith('#') || !element.ownerDocument) return null;
-    let id: string;
-    try { id = decodeURIComponent(url.slice(1)); }
-    catch { id = url.slice(1); }
-    const target = element.ownerDocument.getElementById(id);
-    return target?.namespace === 'svg' && target.tagName === 'mask' ? target : null;
+    return resolveSvgCssReference(
+      element,
+      url,
+      'mask',
+      this.resolveExternalSvgFilterDocument ?? undefined,
+      this.requestExternalSvgFilterDocument ?? undefined,
+      ['mask-image', '-webkit-mask-image', 'mask'],
+    );
+  }
+
+  private isSvgFragmentReference(url: string): boolean {
+    if (url.startsWith('#')) return true;
+    const fragment = url.lastIndexOf('#');
+    if (fragment < 1) return false;
+    const documentUrl = url.slice(0, fragment);
+    return /\.svg(?:\?[^#]*)?$/i.test(documentUrl) || /^data:image\/svg\+xml(?:,|;)/i.test(documentUrl);
   }
 
   private svgClipPathReference(element: Element, raw: string): Element | null {
@@ -1266,7 +1261,7 @@ export class PaintEngine {
       const ready = maskImages.every(image => {
         if (!image) return true;
         if (image.type === 'url') {
-          if (image.url.startsWith('#')) return !!this.svgMaskReference(box.element, image.url);
+          if (this.isSvgFragmentReference(image.url)) return !!this.svgMaskReference(box.element, image.url);
           const resource = this.imageResolver(image.url);
           return !!resource?.complete && resource.naturalWidth > 0;
         }
@@ -1300,7 +1295,7 @@ export class PaintEngine {
         const maskPosition = box.style.get('mask-position') || '0% 0%';
         const maskComposite = box.style.get('mask-composite') || 'add';
         const cacheKey = `${box.element?.uid ?? 0}|${pw}x${ph}|${maskRaw}|${maskMode}|${maskSize}|${maskRepeat}|${maskPosition}|${maskComposite}|${(box.element as any)?._styleVersion ?? 0}`;
-        const hasSvgMaskReference = maskImages.some(image => image?.type === 'url' && image.url.startsWith('#'));
+        const hasSvgMaskReference = maskImages.some(image => image?.type === 'url' && this.isSvgFragmentReference(image.url));
         const cacheable = !hasSvgMaskReference && box.children.length === 0 && ((box as any).fragments?.length ?? 0) === 0 &&
           box.style.get('animation-name') === 'none' && box.element.tagName !== 'img' && box.element.tagName !== 'svg';
         let layer = cacheable ? this.maskCache.get(cacheKey) : undefined;
@@ -1331,7 +1326,8 @@ export class PaintEngine {
                 if (!sourceCtx) continue;
                 if (image) {
                   sourceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                  const svgMask = image.type === 'url' ? this.svgMaskReference(box.element, image.url) : null;
+                  const svgMask = image.type === 'url' && this.isSvgFragmentReference(image.url)
+                    ? this.svgMaskReference(box.element, image.url) : null;
                   if (svgMask) {
                     renderSvgMaskElement(svgMask, sourceCtx, w, h);
                     const mode = listValue(maskModes, i);
