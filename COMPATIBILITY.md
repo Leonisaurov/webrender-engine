@@ -252,9 +252,11 @@ inline-start/end por `direction` en escritura horizontal; solapamiento y BFC aú
 son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
 `columns`, gap, `column-fill`, reglas, `column-span`, cortes forzados y
 fragmentación de líneas de párrafo; respeta `break-inside:avoid(-column)` y los
-cortes evitados en límites entre bloques; con altura fija el contenido puede
-continuar en columnas de desbordamiento. Los bloques anidados complejos, floats,
-balanceo completo y fragmentación de reglas siguen parciales ·
+cortes evitados en límites entre bloques; los floats directos conservan su
+exclusión sobre el texto sin consumir la posición de flujo, y `widows`/`orphans`
+desplazan líneas entre columnas. Con altura fija el contenido puede continuar
+en columnas de desbordamiento. Los bloques anidados complejos, floats dentro de
+esos flujos, balanceo completo y fragmentación de reglas siguen parciales ·
 🟡 `writing-mode`/`text-orientation`: flujo de texto inline en horizontal,
 vertical y sideways, con columnas verticales y giro básico de glifos; el mapeo de
 lados y tamaños lógicos sigue los ejes CSS, pero el flujo de bloques, elementos
