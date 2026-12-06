@@ -51,6 +51,7 @@
     "test:scroll-snap": "node tests/scroll-snap.mjs",
     "test:scroll-behavior": "node tests/scroll-behavior.mjs",
     "test:multicol-breaks": "node tests/multicol-breaks.mjs",
+    "test:css-writing-mode-blocks": "node tests/css-writing-mode-blocks.mjs",
     "test:css-shape-outside": "node tests/css-shape-outside.mjs",
     "test:container-logical-axes": "node tests/container-logical-axes.mjs",
     "test:table-layout-fixed": "node tests/table-layout-fixed.mjs",
@@ -88,12 +89,14 @@
     "verify": "node scripts/final-verify.mjs",
     "test:css-environment": "node tests/css-environment.mjs",
     "test:css-svg-clip-3d": "node tests/css-svg-clip-3d.mjs",
+    "test:css-svg-clip-mixed-3d": "node tests/css-svg-clip-mixed-3d.mjs",
     "test:css-svg-mask-3d": "node tests/css-svg-mask-3d.mjs",
     "test:css-svg-mask-image": "node tests/css-svg-mask-image.mjs",
     "test:css-svg-mask-cross-fade": "node tests/css-svg-mask-cross-fade.mjs",
     "test:css-svg-clip-basic-3d": "node tests/css-svg-clip-basic-3d.mjs",
     "test:css-svg-pattern-3d": "node tests/css-svg-pattern-3d.mjs",
-    "test:svg-pattern-rendering": "node tests/svg-pattern-rendering.mjs"
+    "test:svg-pattern-rendering": "node tests/svg-pattern-rendering.mjs",
+    "test:css-background-position-three-values": "node tests/css-background-position-three-values.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

@@ -1623,6 +1623,31 @@ function parseCssPosition(raw: string): [PositionCoordinate, PositionCoordinate]
     if (first === 'center' && positionLength(parts[1])) return [center, value(parts[1])];
     return null;
   }
+  if (parts.length === 3) {
+    const secondIsLength = positionLength(parts[1]);
+    const second = positionKeyword(parts[1]);
+    const third = positionKeyword(parts[2]);
+    if (xSide(first) && ySide(second) && positionLength(parts[2])) {
+      return [edge(first), edge(second, parts[2])];
+    }
+    if (ySide(first) && xSide(second) && positionLength(parts[2])) {
+      return [edge(second, parts[2]), edge(first)];
+    }
+    if (xSide(first) && secondIsLength && (ySide(third) || third === 'center')) {
+      return [edge(first, parts[1]), third === 'center' ? center : edge(third)];
+    }
+    if (ySide(first) && secondIsLength && (xSide(third) || third === 'center')) {
+      return [third === 'center' ? center : edge(third), edge(first, parts[1])];
+    }
+    if (first === 'center' && secondIsLength) return null;
+    if (first === 'center' && xSide(positionKeyword(parts[1])) && positionLength(parts[2])) {
+      return [edge(positionKeyword(parts[1]) as 'left' | 'right', parts[2]), center];
+    }
+    if (first === 'center' && ySide(positionKeyword(parts[1])) && positionLength(parts[2])) {
+      return [center, edge(positionKeyword(parts[1]) as 'top' | 'bottom', parts[2])];
+    }
+    return null;
+  }
   if (parts.length !== 4 || !positionLength(parts[1]) || !positionLength(parts[3])) return null;
   const third = positionKeyword(parts[2]);
   if (xSide(first) && ySide(third)) return [edge(first, parts[1]), edge(third, parts[3])];
