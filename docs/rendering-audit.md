@@ -251,9 +251,14 @@ miden arranque, memoria, batería, red ni hardware Android.
    que mezcla reglas `evenodd` y `nonzero` ya conserva ambas bajo `preserve-3d`
    y se verifica con comparación visual y hit-testing a DPR 1 y 2. Faltan URLs
    externas, estilos CSS sobre primitivas y más paridad entre filtros, máscaras,
-   clipping y transforms. También faltan casos avanzados de multi-columna,
-   escritura vertical, `@container`/`@scope` y más sintaxis y valores del estándar. La
-   matriz debe comprobar parseo, cascada, estilo computado, layout, pintura e
+   clipping y transforms. Multi-columna ya compara floats directos y líneas
+   desplazadas por `widows`/`orphans` con Chromium; siguen incompletos los
+   bloques anidados complejos y el balanceo completo. `@container` cubre
+   consultas de tamaño, `style()` y `scroll-state()`; quedan integración con
+   tamaños intrínsecos y prevención de ciclos. `@scope` cubre raíces, límites,
+   anidación y proximidad de cascada; shadow DOM sigue pendiente. También faltan
+   más casos de escritura vertical y sintaxis/valores del estándar. La matriz
+   debe comprobar parseo, cascada, estilo computado, layout, pintura e
    interacción para cada función. La suite actual no demuestra soporte completo
    de CSS.
 2. Después habilitar el grafo de módulos ES y WebGL/WebGL2, incluyendo sus

@@ -1522,17 +1522,46 @@ export class LayoutEngine {
     box.columnRules = [];
     if (count < 2) return contentHeight;
 
-    const targetHeight = fill === 'auto' && explicitHeight !== null
+    let targetHeight = fill === 'auto' && explicitHeight !== null
       ? Math.max(1, explicitHeight)
       : Math.max(1, Math.ceil(contentHeight / count));
+    if (fill !== 'auto' && explicitHeight === null && box.lines.length > 0) {
+      const lineHeights = box.lineInfos.map(line => line.height);
+      const totalLineHeight = lineHeights.reduce((sum, height) => sum + height, 0);
+      const columnCountAt = (height: number) => {
+        let columnsUsed = 1, usedHeight = 0;
+        for (const lineHeight of lineHeights) {
+          if (usedHeight > 0 && usedHeight + lineHeight > height + 0.001) {
+            columnsUsed++;
+            usedHeight = 0;
+          }
+          usedHeight += lineHeight;
+        }
+        return columnsUsed;
+      };
+      if (columnCountAt(targetHeight) > count) {
+        let low = targetHeight, high = Math.max(targetHeight, totalLineHeight);
+        for (let i = 0; i < 24 && high - low > 0.01; i++) {
+          const middle = (low + high) / 2;
+          if (columnCountAt(middle) <= count) high = middle;
+          else low = middle;
+        }
+        targetHeight = high + 0.001;
+      }
+    }
     let rowY = contentY;
     let column = 0;
+    // `used` is the block-flow cursor inside each column. Floats do not move
+    // that cursor; `extent` separately tracks their contribution to the
+    // fragmentainer's occupied height.
     let used = Array<number>(count).fill(0);
+    let extent = Array<number>(count).fill(0);
+    let floatExtent = Array<number>(count).fill(0);
     let lastEnd = contentY;
     const ruleStyle = box.style.get('column-rule-style');
     const hasRule = ruleStyle !== 'none' && ruleStyle !== 'hidden' && ruleStyle !== '';
 
-    const maxUsed = () => Math.max(0, ...used);
+    const maxUsed = () => Math.max(0, ...extent);
     const recordRules = (height: number) => {
       if (!hasRule || height <= 0) return;
       for (let i = 0; i < used.length - 1; i++) {
@@ -1543,12 +1572,29 @@ export class LayoutEngine {
       // A definite column height creates additional overflow columns after
       // the requested count. The count sets the initial fragmentainer group;
       // it is not a cap on how much content can be laid out horizontally.
-      if (column + 1 >= used.length) used.push(0);
+      if (column + 1 >= used.length) { used.push(0); extent.push(0); floatExtent.push(0); }
       column++;
       return true;
     };
     const columnX = (index: number) => contentX + index * (columnWidth + gap);
     const avoidsColumnBreak = (value: string) => value === 'avoid' || value === 'avoid-column';
+    const shiftLine = (owner: Box, lineIndex: number, dx: number, dy: number) => {
+      const info = owner.lineInfos[lineIndex];
+      info.x += dx; info.y += dy; info.baseline += dy;
+      const line = owner.lines[lineIndex];
+      line.x += dx;
+      for (const item of line.items) {
+        item.x += dx; item.y += dy;
+        if (item.fragment) {
+          item.fragment.x += dx; item.fragment.y += dy;
+          if (item.fragment.inlineDecoration) {
+            item.fragment.inlineDecoration.x += dx;
+            item.fragment.inlineDecoration.y += dy;
+          }
+        }
+        if (item.box) this.shiftBox(item.box, dx, dy);
+      }
+    };
 
     const moveInlineLines = (owner: Box, avoidBreakBefore = false) => {
       const lineCount = Math.min(owner.lines.length, owner.lineInfos.length);
@@ -1557,6 +1603,7 @@ export class LayoutEngine {
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
       if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
       const linesByColumn = Array<number>(used.length).fill(0);
+      const lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
         const info = owner.lineInfos[lineIndex];
         const lineHeight = info.height;
@@ -1568,7 +1615,31 @@ export class LayoutEngine {
           if (lineIndex === 0 && avoidBreakBefore) {
             // Honor an avoided break before this block even if its first line overfills.
           } else if (lineIndex > 0 && remaining < widows) {
-            // Keep the final widow lines together in the current fragmentainer.
+            // Move the minimum number of already placed lines forward so the
+            // final fragment has enough widows, while preserving `orphans` in
+            // the current column whenever the constraints allow it.
+            const sourceColumn = column;
+            const moveCount = Math.min(widows - remaining,
+              Math.max(0, lineIndicesByColumn[sourceColumn].length - orphans));
+            if (moveCount > 0) {
+              nextColumn();
+              while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
+              while (linesByColumn.length <= column) linesByColumn.push(0);
+              for (let moved = 0; moved < moveCount; moved++) {
+                const movedLineIndex = lineIndicesByColumn[sourceColumn].pop()!;
+                const movedHeight = owner.lineInfos[movedLineIndex].height;
+                const targetY = rowY + used[column];
+                shiftLine(owner, movedLineIndex, columnX(column) - columnX(sourceColumn),
+                  targetY - owner.lineInfos[movedLineIndex].y);
+                used[sourceColumn] = Math.max(0, used[sourceColumn] - movedHeight);
+                extent[sourceColumn] = Math.max(used[sourceColumn], floatExtent[sourceColumn]);
+                linesByColumn[sourceColumn]--;
+                lineIndicesByColumn[column].push(movedLineIndex);
+                linesByColumn[column]++;
+                used[column] += movedHeight;
+                extent[column] = Math.max(extent[column], used[column]);
+              }
+            }
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
             // Keep the minimum orphan lines together; this column may exceed its balance target.
           } else {
@@ -1578,25 +1649,15 @@ export class LayoutEngine {
         const targetY = rowY + used[column];
         const dx = columnX(column) - contentX;
         const dy = targetY - info.y;
-        info.x += dx; info.y += dy; info.baseline += dy;
-        const line = owner.lines[lineIndex];
-        line.x += dx;
-        for (const item of line.items) {
-          item.x += dx; item.y += dy;
-          if (item.fragment) {
-            item.fragment.x += dx; item.fragment.y += dy;
-            if (item.fragment.inlineDecoration) {
-              item.fragment.inlineDecoration.x += dx;
-              item.fragment.inlineDecoration.y += dy;
-            }
-          }
-          if (item.box) this.shiftBox(item.box, dx, dy);
-        }
+        shiftLine(owner, lineIndex, dx, dy);
         used[column] += lineHeight;
+        extent[column] = Math.max(extent[column], used[column]);
         while (linesByColumn.length <= column) linesByColumn.push(0);
+        while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
         linesByColumn[column]++;
-        lastEnd = Math.max(lastEnd, rowY + used[column]);
+        lineIndicesByColumn[column].push(lineIndex);
       }
+      lastEnd = Math.max(lastEnd, rowY + maxUsed());
       if (owner !== box) {
         owner.x = contentX; owner.y = originalY;
         owner.width = columnWidth; owner.contentW = columnWidth;
@@ -1627,10 +1688,27 @@ export class LayoutEngine {
           const dy = spanY - child.y;
           this.shiftBox(child, dx, dy);
           used = Array<number>(count).fill(0);
+          extent = Array<number>(count).fill(0);
+          floatExtent = Array<number>(count).fill(0);
           column = 0;
           rowY = spanY + child.height + child.marginBottom;
           lastEnd = Math.max(lastEnd, rowY);
           avoidBreakAfterPrevious = false;
+          continue;
+        }
+
+        const floatSide = physicalInlineSide(childStyle, childStyle.get('float'));
+        if (floatSide === 'left' || floatSide === 'right') {
+          const outerHeight = child.marginTop + child.height + child.marginBottom;
+          if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
+          const targetY = rowY + used[column] + child.marginTop;
+          this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
+          floatExtent[column] = Math.max(floatExtent[column], used[column] + outerHeight);
+          extent[column] = Math.max(extent[column], floatExtent[column]);
+          lastEnd = Math.max(lastEnd, rowY + extent[column]);
+          const breakAfter = childStyle.get('break-after');
+          if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+          avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
           continue;
         }
 
@@ -1641,7 +1719,8 @@ export class LayoutEngine {
           const targetY = rowY + used[column] + child.marginTop;
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           used[column] += outerHeight;
-          lastEnd = Math.max(lastEnd, rowY + used[column]);
+          extent[column] = Math.max(extent[column], used[column]);
+          lastEnd = Math.max(lastEnd, rowY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
           avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
@@ -1665,7 +1744,8 @@ export class LayoutEngine {
         const targetY = rowY + used[column] + child.marginTop;
         this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
         used[column] += outerHeight;
-        lastEnd = Math.max(lastEnd, rowY + used[column]);
+        extent[column] = Math.max(extent[column], used[column]);
+        lastEnd = Math.max(lastEnd, rowY + extent[column]);
         const breakAfter = childStyle.get('break-after');
         if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
         avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
