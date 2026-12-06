@@ -6,8 +6,8 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const deviceScaleFactor = Number(process.env.DPR) || 1;
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 900, height: 3000 }, deviceScaleFactor });
-  await page.goto(`${base}/?vw=900&vh=3000`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const page = await browser.newPage({ viewport: { width: 900, height: 3800 }, deviceScaleFactor });
+  await page.goto(`${base}/?vw=900&vh=3800`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__;
@@ -34,12 +34,17 @@ try {
       { id: 'text-path-fill-box', box: 'fill-box', origin: '100% 0', transform: 'transform:rotate(14deg)', textPath: true },
       { id: 'content-box-alias', box: 'content-box', origin: '0 0', transform: 'transform:rotate(23deg)' },
       { id: 'border-box-alias', box: 'border-box', origin: '0 0', transform: 'transform:rotate(23deg)', stroke: true },
+      { id: 'text-path-defs-ancestor-translation', box: 'view-box', origin: '0 0', transform: '', textPath: true, pathAncestor: 'translate(12 7)' },
+      { id: 'text-path-defs-ancestor-rotation', box: 'view-box', origin: '0 0', transform: '', textPath: true, pathAncestor: 'translate(12 7) rotate(13 50 50)' },
+      { id: 'text-path-reference-element-transform', box: 'view-box', origin: '0 0', transform: '', textPath: true, pathElementTransform: 'translate(12 7) rotate(13 50 50)' },
+      { id: 'text-path-both-ancestor-transforms', box: 'view-box', origin: '0 0', transform: '', textPath: true, pathAncestor: 'translate(12 7)', textAncestor: 'translate(18 -3)' },
+      { id: 'text-path-visible-reference-ancestor', box: 'view-box', origin: '0 0', transform: '', textPath: true, pathOutsideDefs: true, pathAncestor: 'translate(12 7)' },
     ];
     const markup = cases.map((test, index) => {
       const inner = test.nested
         ? `<g transform="translate(8 4) rotate(10 40 40)"${test.childTransform ? ` style="transform:${test.childTransform}"` : ''}><rect x="20" y="20" width="40" height="30" fill="#345bdb"/></g>`
         : test.path ? `<path d="${test.path}"${test.pathTransform ? ` transform="${test.pathTransform}"` : ''} fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`
-          : test.textPath ? `<defs><path id="text-path-${index}" d="M10 70 C25 10 75 10 90 70"/></defs><text font-size="26" fill="#345bdb"><textPath href="#text-path-${index}" startOffset="5%">Agyp</textPath></text>`
+          : test.textPath ? `${test.pathOutsideDefs ? '' : '<defs>'}${test.pathAncestor ? `<g transform="${test.pathAncestor}">` : ''}<path id="text-path-${index}" d="M10 70 C25 10 75 10 90 70"${test.pathElementTransform ? ` transform="${test.pathElementTransform}"` : ''}${test.pathOutsideDefs ? ' fill="none"' : ''}/>${test.pathAncestor ? '</g>' : ''}${test.pathOutsideDefs ? '' : '</defs>'}${test.textAncestor ? `<g transform="${test.textAncestor}">` : ''}<text font-size="26" fill="#345bdb"><textPath href="#text-path-${index}" startOffset="5%">Agyp</textPath></text>${test.textAncestor ? '</g>' : ''}`
             : test.text ? `<text x="50" y="60" font-size="26" text-anchor="middle"${test.textLength ? ` textLength="${test.textLength}" lengthAdjust="${test.lengthAdjust}"` : ''} fill="#345bdb">${test.text}</text>`
           : `<rect x="20" y="20" width="40" height="30" fill="#345bdb"${test.stroke ? ' stroke="#e52b50" stroke-width="10"' : ''}/>`;
       return `<svg viewBox="0 0 100 100" width="160" height="100" style="position:fixed;left:40px;top:${40 + index * 150}px;width:160px;height:100px"><g${test.attributeTransform ? ` transform="${test.attributeTransform}"` : ''} style="transform-box:${test.box};transform-origin:${test.origin};${test.transform}">${inner}</g></svg>`;
@@ -56,11 +61,24 @@ try {
         container.setAttribute('transform', 'translate(8 4) rotate(10 40 40)');
         if (test.childTransform) container.style.cssText = `transform:${test.childTransform}`;
       }
+      let textParent = group;
       if (test.textPath) {
         const defs = engine.document.createElementNS(svg.namespaceURI, 'defs');
+        const pathParent = test.pathAncestor ? engine.document.createElementNS(svg.namespaceURI, 'g') : (test.pathOutsideDefs ? group : defs);
+        if (test.pathAncestor) pathParent.setAttribute('transform', test.pathAncestor);
+        textParent = test.textAncestor ? engine.document.createElementNS(svg.namespaceURI, 'g') : group;
+        if (test.textAncestor) { textParent.setAttribute('transform', test.textAncestor); group.appendChild(textParent); }
         const path = engine.document.createElementNS(svg.namespaceURI, 'path');
         path.setAttribute('id', `text-path-${index}`); path.setAttribute('d', 'M10 70 C25 10 75 10 90 70');
-        defs.appendChild(path); group.appendChild(defs);
+        if (test.pathElementTransform) path.setAttribute('transform', test.pathElementTransform);
+        if (test.pathOutsideDefs) path.setAttribute('fill', 'none');
+        pathParent.appendChild(path);
+        if (test.pathOutsideDefs) {
+          if (test.pathAncestor) group.appendChild(pathParent);
+        } else {
+          if (test.pathAncestor) defs.appendChild(pathParent);
+          group.appendChild(defs);
+        }
       }
       const rect = engine.document.createElementNS(svg.namespaceURI, test.text || test.textPath ? 'text' : test.path ? 'path' : 'rect');
       if (test.path) { rect.setAttribute('d', test.path); if (test.pathTransform) rect.setAttribute('transform', test.pathTransform); }
@@ -78,6 +96,7 @@ try {
       rect.setAttribute('fill', '#345bdb');
       if (test.stroke) { rect.setAttribute('stroke', '#e52b50'); rect.setAttribute('stroke-width', '10'); }
       if (test.nested) { container.appendChild(rect); group.appendChild(container); }
+      else if (test.textPath && test.textAncestor) textParent.appendChild(rect);
       else group.appendChild(rect);
       svg.appendChild(group);
       engine.document.body.appendChild(svg);
@@ -85,9 +104,9 @@ try {
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
     return { image: engine.canvas.toDataURL('image/png'), markup, cases: cases.map(test => test.id) };
   });
-  const reference = await browser.newPage({ viewport: { width: 900, height: 3000 }, deviceScaleFactor });
+  const reference = await browser.newPage({ viewport: { width: 900, height: 3800 }, deviceScaleFactor });
   await reference.goto('about:blank');
-  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:3000px;overflow:hidden;font-family:Arial,sans-serif}</style>${markup}`); document.close(); }, result.markup);
+  await reference.evaluate(markup => { document.open(); document.write(`<!doctype html><style>html,body{margin:0;width:900px;height:3800px;overflow:hidden;font-family:Arial,sans-serif}</style>${markup}`); document.close(); }, result.markup);
   const engineImage = PNG.sync.read(Buffer.from(result.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pageDiffCount = pixelmatch(nativeImage.data, engineImage.data, null, nativeImage.width, nativeImage.height, { threshold: 0.12 });

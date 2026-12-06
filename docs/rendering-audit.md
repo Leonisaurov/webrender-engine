@@ -243,9 +243,10 @@ miden arranque, memoria, batería, red ni hardware Android.
    hit-testing y animación compatible, comparadas con Chromium a DPR 1 y 2.
    Las cajas SVG `fill-box`, `stroke-box` y `view-box` se comparan con Chromium
    para paths curvos, hijos con transforms SVG/CSS, uniones miter y texto con
-   `textLength` y `<textPath>` con su ruta dentro del mismo grupo transformado,
-   a DPR 1 y 2; las rutas referenciadas a través de ancestros transformados de
-   forma distinta aún requieren medición.
+   `textLength`; `<textPath>` conserva el transform del path referenciado y
+   coincide con Chromium aunque la ruta esté bajo ancestros transformados
+   distintos, dentro o fuera de `<defs>` (diferencia de píxeles de 0.04%/0.041%
+   a DPR 1/2 y límites dentro de 2 px).
    `filter` ya compone funciones y referencias `url(#id)` a filtros SVG locales,
    aplica el efecto al grupo del elemento y se compara con Chromium; el clip SVG
    que mezcla reglas `evenodd` y `nonzero` ya conserva ambas bajo `preserve-3d`
