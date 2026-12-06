@@ -353,6 +353,112 @@ try {
       await engine.loadUrl('/relative-navigation.html');
       const relativeNavigationHasVirtualOrigin = engine.currentUrl === relativeNavigationUrl
         && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+      const cspSources = new Map([
+        ['/csp-self.js', `document.getElementById('csp-marker').setAttribute('data-self-js', 'ran')`],
+        ['/csp-self.lua', `document:getElementById("csp-marker"):setAttribute("data-self-lua", "ran")`],
+        ['/csp-dynamic.js', `document.getElementById('csp-marker').setAttribute('data-dynamic-js', 'ran')`],
+        ['/csp-default.js', `document.getElementById('csp-default-marker').setAttribute('data-external', 'ran')`],
+        ['/csp-default.lua', `document:getElementById("csp-default-marker"):setAttribute("data-external-lua", "ran")`],
+        ['/csp-strict.js', `document.getElementById('csp-extra-marker').setAttribute('data-strict', 'ran')`],
+        ['/csp-nonce.js', `document.getElementById('csp-extra-marker').setAttribute('data-nonce', 'ran')`],
+        ['/csp-elem.js', `document.getElementById('csp-extra-marker').setAttribute('data-elem', 'ran')`],
+        ['/scripts/app.js', `document.getElementById('csp-extra-marker').setAttribute('data-path', 'ran')`],
+        ['/scripts-private.js', `document.getElementById('csp-extra-marker').setAttribute('data-path-private', 'ran')`],
+        ['/csp-dynamic-policy.js', `document.getElementById('csp-extra-marker').setAttribute('data-dynamic-policy', 'ran')`],
+      ]);
+      const cspFetches = [];
+      window.fetch = async (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        if (!cspSources.has(requestUrl.pathname)) return nativeFetch(input, init);
+        cspFetches.push(requestUrl.pathname);
+        return { ok: true, url: requestUrl.href, headers: { get: () => null }, text: async () => cspSources.get(requestUrl.pathname) };
+      };
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'">
+        <p id="csp-marker">initial</p>
+        <script>document.getElementById('csp-marker').setAttribute('data-inline-js', 'ran')</script>
+        <script type="text/lua">document:getElementById("csp-marker"):setAttribute("data-inline-lua", "ran")</script>
+        <script src="/csp-self.js"></script><script type="text/lua" src="/csp-self.lua"></script>`,
+      'https://aurora.test/csp-self-page');
+      const cspInlineBlocked = engine.document.getElementById('csp-marker')?.getAttribute('data-inline-js') === null
+        && engine.document.getElementById('csp-marker')?.getAttribute('data-inline-lua') === null;
+      const cspSelfExternalAllowed = engine.document.getElementById('csp-marker')?.getAttribute('data-self-js') === 'ran'
+        && engine.document.getElementById('csp-marker')?.getAttribute('data-self-lua') === 'ran';
+      const cspMeta = engine.document.getElementsByTagName('meta')[0];
+      if (cspMeta?.parentNode) cspMeta.parentNode.removeChild(cspMeta);
+      const dynamicCspInline = engine.document.createElement('script');
+      dynamicCspInline.textContent = `document.getElementById('csp-marker').setAttribute('data-dynamic-inline', 'ran')`;
+      engine.document.body.appendChild(dynamicCspInline);
+      const dynamicCspExternal = engine.document.createElement('script');
+      dynamicCspExternal.setAttribute('src', '/csp-dynamic.js');
+      engine.document.body.appendChild(dynamicCspExternal);
+      for (let attempt = 0; attempt < 40 && engine.document.getElementById('csp-marker')?.getAttribute('data-dynamic-js') === null; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const cspDynamicInlineBlocked = engine.document.getElementById('csp-marker')?.getAttribute('data-dynamic-inline') === null;
+      const cspDynamicExternalAllowed = engine.document.getElementById('csp-marker')?.getAttribute('data-dynamic-js') === 'ran';
+      const cspSelfFetchCount = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
+        <p id="csp-extra-marker"></p>
+        <script>document.getElementById('csp-extra-marker').setAttribute('data-unsafe-inline-js', 'ran')</script>
+        <script type="text/lua">document:getElementById("csp-extra-marker"):setAttribute("data-unsafe-inline-lua", "ran")</script>`,
+      'https://aurora.test/csp-unsafe-inline-page');
+      const cspUnsafeInlineAllowed = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-unsafe-inline-js') === 'ran'
+        && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-unsafe-inline-lua') === 'ran';
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+        <p id="csp-default-marker">blocked</p>
+        <script>document.getElementById('csp-default-marker').setAttribute('data-inline', 'ran')</script>
+        <script type="text/lua">document:getElementById("csp-default-marker"):setAttribute("data-inline-lua", "ran")</script>
+        <script src="/csp-default.js"></script><script type="text/lua" src="/csp-default.lua"></script>`,
+      'https://aurora.test/csp-default-page');
+      const cspDefaultMarker = engine.document.getElementById('csp-default-marker');
+      const cspDefaultInlineBlocked = cspDefaultMarker?.getAttribute('data-inline') === null
+        && cspDefaultMarker?.getAttribute('data-inline-lua') === null;
+      const cspDefaultExternalBlocked = cspDefaultMarker?.getAttribute('data-external') === null
+        && cspDefaultMarker?.getAttribute('data-external-lua') === null;
+      const cspDefaultBlocked = cspDefaultInlineBlocked && cspDefaultExternalBlocked;
+      const cspDefaultFetchCount = cspFetches.length - cspSelfFetchCount;
+
+      const fetchCountBeforeStrict = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src 'self' 'strict-dynamic'">
+        <p id="csp-extra-marker"></p><script src="/csp-strict.js"></script>`, 'https://aurora.test/csp-strict-page');
+      const cspStrictDynamicBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-strict') === null;
+      const cspStrictDynamicFetchCount = cspFetches.length - fetchCountBeforeStrict;
+
+      const fetchCountBeforeNonce = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src 'self' 'nonce-YWJj'">
+        <p id="csp-extra-marker"></p><script src="/csp-nonce.js"></script>`, 'https://aurora.test/csp-nonce-page');
+      const cspNonceBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-nonce') === null;
+      const cspNonceFetchCount = cspFetches.length - fetchCountBeforeNonce;
+
+      const fetchCountBeforeElem = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; script-src-elem 'self'">
+        <p id="csp-extra-marker"></p><script>document.getElementById('csp-extra-marker').setAttribute('data-inline', 'ran')</script>
+        <script src="/csp-elem.js"></script>`, 'https://aurora.test/csp-elem-page');
+      const cspScriptSrcElemPrecedence = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-inline') === null
+        && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-elem') === 'ran';
+      const cspScriptSrcElemFetchCount = cspFetches.length - fetchCountBeforeElem;
+
+      const fetchCountBeforePath = cspFetches.length;
+      await engine.loadDocument(`<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src https://aurora.test/scripts">
+        <p id="csp-extra-marker"></p><script src="/scripts/app.js"></script><script src="/scripts-private.js"></script>`,
+      'https://aurora.test/csp-path-page');
+      const cspPathBoundary = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-path') === 'ran'
+        && engine.document.getElementById('csp-extra-marker')?.getAttribute('data-path-private') === null;
+      const cspPathFetchCount = cspFetches.length - fetchCountBeforePath;
+
+      const fetchCountBeforeDynamicPolicy = cspFetches.length;
+      await engine.loadDocument('<!doctype html><p id="csp-extra-marker"></p>', 'https://aurora.test/csp-dynamic-policy-page');
+      const dynamicCspMeta = engine.document.createElement('meta');
+      dynamicCspMeta.setAttribute('http-equiv', 'Content-Security-Policy');
+      dynamicCspMeta.setAttribute('content', "default-src 'none'");
+      const cspDynamicParent = engine.document.getElementById('csp-extra-marker').parentNode;
+      cspDynamicParent.appendChild(dynamicCspMeta);
+      const dynamicPolicyScript = engine.document.createElement('script');
+      dynamicPolicyScript.setAttribute('src', '/csp-dynamic-policy.js');
+      cspDynamicParent.appendChild(dynamicPolicyScript);
+      for (let attempt = 0; attempt < 20; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
+      const cspDynamicMetaBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-dynamic-policy') === null;
+      const cspDynamicPolicyFetchCount = cspFetches.length - fetchCountBeforeDynamicPolicy;
       return {
         afterDcl,
         dclSnapshot,
@@ -383,6 +489,26 @@ try {
         redirectedHostScriptBlocked,
         dynamicHostScriptBlocked,
         relativeNavigationHasVirtualOrigin,
+        cspInlineBlocked,
+        cspSelfExternalAllowed,
+        cspDynamicInlineBlocked,
+        cspDynamicExternalAllowed,
+        cspSelfFetchCount,
+        cspUnsafeInlineAllowed,
+        cspDefaultBlocked,
+        cspDefaultInlineBlocked,
+        cspDefaultExternalBlocked,
+        cspDefaultFetchCount,
+        cspStrictDynamicBlocked,
+        cspStrictDynamicFetchCount,
+        cspNonceBlocked,
+        cspNonceFetchCount,
+        cspScriptSrcElemPrecedence,
+        cspScriptSrcElemFetchCount,
+        cspPathBoundary,
+        cspPathFetchCount,
+        cspDynamicMetaBlocked,
+        cspDynamicPolicyFetchCount,
       };
     } finally {
       window.fetch = nativeFetch;
@@ -417,6 +543,26 @@ try {
   assert.equal(report.redirectedHostScriptBlocked, true, 'script redirects to the embedding host are rejected before reading the body');
   assert.equal(report.dynamicHostScriptBlocked, true, 'a dynamically inserted Lua script cannot bypass virtual-origin checks');
   assert.equal(report.relativeNavigationHasVirtualOrigin, true, 'relative document URLs resolve against the embedding page before loading');
+  assert.equal(report.cspInlineBlocked, true, 'script-src self blocks inline JavaScript and Lua');
+  assert.equal(report.cspSelfExternalAllowed, true, 'script-src self permits same-origin external JavaScript and Lua');
+  assert.equal(report.cspDynamicInlineBlocked, true, 'document script policy also blocks later dynamic inline scripts');
+  assert.equal(report.cspDynamicExternalAllowed, true, 'document script policy permits same-origin dynamic external scripts');
+  assert.equal(report.cspUnsafeInlineAllowed, true, 'unsafe-inline explicitly permits inline JavaScript and Lua');
+  assert.equal(report.cspSelfFetchCount, 3, 'allowed same-origin external scripts load; CSP-blocked inline scripts do not fetch');
+  assert.equal(report.cspDefaultInlineBlocked, true, 'default-src none blocks both inline script languages');
+  assert.equal(report.cspDefaultExternalBlocked, true, 'default-src none blocks both external script languages');
+  assert.equal(report.cspDefaultBlocked, true, 'default-src none blocks both script languages when script-src is absent');
+  assert.equal(report.cspDefaultFetchCount, 0, 'CSP-blocked external scripts are rejected before fetch');
+  assert.equal(report.cspStrictDynamicBlocked, true, 'unimplemented strict-dynamic source semantics fail closed');
+  assert.equal(report.cspStrictDynamicFetchCount, 0, 'strict-dynamic cannot fetch scripts through a host-source fallback');
+  assert.equal(report.cspNonceBlocked, true, 'unimplemented nonce source semantics fail closed');
+  assert.equal(report.cspNonceFetchCount, 0, 'nonce-protected scripts are rejected before fetch when nonce matching is unavailable');
+  assert.equal(report.cspScriptSrcElemPrecedence, true, 'script-src-elem takes precedence over script-src and default-src for script elements');
+  assert.equal(report.cspScriptSrcElemFetchCount, 1, 'script-src-elem permits its matching same-origin external script');
+  assert.equal(report.cspPathBoundary, true, 'URL source paths match directory boundaries rather than arbitrary prefixes');
+  assert.equal(report.cspPathFetchCount, 1, 'only a script under the allowed URL source path is fetched');
+  assert.equal(report.cspDynamicMetaBlocked, true, 'a CSP meta tag added after document load constrains later scripts');
+  assert.equal(report.cspDynamicPolicyFetchCount, 0, 'scripts blocked by a dynamically added CSP meta tag are rejected before fetch');
   console.log('HTML scheduling and document-load races passed');
 } finally {
   await browser.close();

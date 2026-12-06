@@ -27,6 +27,7 @@ import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { EngineStorage, StorageArea } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+import { createMetaCspScriptChecker } from './scripting/content-security-policy';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
   observeMutations,
@@ -1047,6 +1048,8 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = loadedDocument.getElementsByTagName('script');
+    const allowsScript = createMetaCspScriptChecker(loadedDocument, url);
+    const logCspScriptBlock = (source: string) => this.log(`[csp] script blocked by the document policy: ${source}`, 'warn', 'engine');
     this.status = 'ejecutando scripts';
     const asyncScriptJobs = new Set<Promise<void>>();
     const dynamicScriptJobs = new Set<Promise<void>>();
@@ -1105,9 +1108,20 @@ export class RenderEngine {
       const runtime = await luaRuntimePromise;
       return isCurrentDocument() && this.luaRuntime === runtime ? runtime : null;
     };
-    const loadExternalScriptSource = (resolved: string, requestedSrc: string): Promise<{ code: string; filename: string } | null> =>
-      scheduleExternalScriptLoad(async () => {
-        const virtualUrl = resolveVirtualFetchUrl(url, resolved);
+    const loadExternalScriptSource = (resolved: string, requestedSrc: string): Promise<{ code: string; filename: string } | null> => {
+      let virtualUrl: string;
+      try { virtualUrl = resolveVirtualFetchUrl(url, resolved); }
+      catch (error: any) {
+        if (isCurrentDocument() && error?.name !== 'AbortError') {
+          this.log(`[script] fallo al cargar ${requestedSrc}: ${error?.message ?? error}`, 'error', 'engine');
+        }
+        return Promise.resolve(null);
+      }
+      if (!allowsScript(virtualUrl)) {
+        logCspScriptBlock(requestedSrc);
+        return Promise.resolve(null);
+      }
+      return scheduleExternalScriptLoad(async () => {
         const scheme = new URL(virtualUrl).protocol;
         if (scheme !== 'http:' && scheme !== 'https:') {
           throw new Error(`script URL scheme is not allowed: ${scheme}`);
@@ -1130,6 +1144,7 @@ export class RenderEngine {
         }
         return null;
       });
+    };
 
     // Explicit declarations authorize a bounded set of same-origin Lua source
     // modules. Their chunks stay dormant until require() is called.
@@ -1199,6 +1214,9 @@ export class RenderEngine {
         if (!loaded) return null;
         code = loaded.code;
         filename = loaded.filename;
+      } else if (!allowsScript(null)) {
+        logCspScriptBlock('<inline>');
+        return null;
       }
       if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
       const sizeError = pageScriptSizeError(code, filename);
@@ -1276,6 +1294,10 @@ export class RenderEngine {
       if (language === 'javascript' && !this.pageScripting.javascript) continue;
       if (language === 'lua' && !this.pageScripting.lua) continue;
       const src = script.getAttribute('src');
+      if (!src && !allowsScript(null)) {
+        logCspScriptBlock('<inline>');
+        continue;
+      }
       const run = async (code: string, filename: string) => {
         if (!isCurrentDocument()) return;
         const sizeError = pageScriptSizeError(code, filename);
