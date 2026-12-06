@@ -1,27 +1,31 @@
 # Aurora Browser Android compatibility and security matrix
 
-Status in this document refers to the audited starting commit `94438a6`, not future behavior.
+This matrix describes the current experimental APKC prototype. “Implemented” means code exists in this branch; Android emulator results remain pending until the GitHub Actions workflow completes.
 
-| Capability | Starting status | Evidence / next verification |
+| Capability | Current status | Evidence / next verification |
 | --- | --- | --- |
-| HTML parser and custom DOM | Implemented in Aurora core | Existing parser and DOM tests; broaden independent fixtures. |
-| CSS cascade and layout | Implemented with documented gaps | Existing feature suites and `COMPATIBILITY.md`; preserve the web baseline. |
-| Painting | Implemented through browser Canvas 2D | Not portable to Android yet. Requires a full graphics contract and native parity tests. |
-| Text shaping and measurement | Delegated to browser Canvas/DOM metrics | Not portable to Android yet. Compare line wrapping, bidi, fallback and Unicode against independent fixtures. |
-| JavaScript | QuickJS compiled to WebAssembly inside browser host | Not runnable as-is in Android native QuickJS. Modules are unsupported and some APIs are stubs. Separate core and guest contexts. |
-| HTTP(S) top-level load | Browser-host `fetch` for text documents | No Android backend or browser-level TLS/policy control. No external Android browsing readiness. |
-| Page Fetch/XHR | Partial host-fetch bridge | CORS uses browser host origin instead of Aurora document origin; abort suppresses callbacks without aborting I/O. Policy and cancellation tests required. |
-| Redirects and URL handling | Browser URL APIs and host fetch | Must move to injected URL/network interfaces and validate redirects and schemes. |
-| Cookies and origin storage | No cookie jar or durable per-origin storage observed | Implement isolation before claiming normal browsing or private mode. |
-| CSP, SOP, mixed content | No complete enforcement layer observed | Required before enabling untrusted external documents. |
-| Form submission/history | Form submit has no navigation; History methods are partial/no-op | Browser Core navigation/history integration required. |
-| Android native app | Absent | No Android app source or manifest yet. APKC and Android SDK/JDK/NDK are installed, but no device or emulator is available in this environment. |
-| APK / Android instrumentation | No Aurora APK or instrumentation run | A temporary Java packaging smoke APK passed APKC/unzip/manifest checks; it does not exercise Aurora. |
-| General-purpose security | Not established | Treat any Android integration as experimental until isolation and policy gates pass. |
+| HTML parser and custom DOM | Runs inside the native QuickJS-NG engine bundle | The bundle includes the Aurora TypeScript parser/DOM and renders a local HTML fixture into an Android Canvas bitmap. |
+| CSS cascade and layout | Runs Aurora's existing implementation; common static layout is supported | Existing engine suites pass locally; broaden real-page fixtures and classify engine gaps separately from Android backend gaps. |
+| Paint | Android native Canvas consumes a batched display list for clear, rectangles, lines, text, and fill/stroke paths (`M/L/Q/C/Z`) | Path and pixel tests cover native output. Gradients currently use their first stop; clipping, images, shadows, filters, blending, and offscreen composition are incomplete. |
+| Text | Android Canvas draws text with system typefaces; Aurora layout uses a heuristic Android `TextBackend` | No web fonts; line widths, shaping, bidi, kerning, fallback, emoji, and complex scripts have not been verified against Android metrics. |
+| Images and web fonts | Not rendered from Android network resources | Browser-host image/font APIs are unavailable. Missing raster images resolve as unavailable; external SVG text loads may render through Aurora's SVG painter. |
+| HTTP and HTTPS navigation | Native address bar accepts absolute HTTP(S) or prepends HTTPS to a hostname; Aurora fetches top-level HTML and CSS/import/SVG GETs through JNI | Java `HttpURLConnection` uses platform TLS verification, connect/read/total timeout, 4 MiB body bound, eight redirects, no cookies, and no HTTPS→HTTP redirect. Emulator workflow tests local HTTP plus linked CSS. Public HTTPS navigation is not covered by the deterministic fixture. |
+| Mixed content and request policy | HTTPS-initiated HTTP subresources are rejected; explicit HTTP navigation remains enabled | CORS, SOP, CSP, cache, compression, cancellation, permissions, content-type enforcement, and comprehensive origin policy are incomplete. Do not use with untrusted general browsing. |
+| Guest JavaScript | Disabled | Executable page scripts are not fetched or evaluated. The native QuickJS runtime is privileged motor code only; no per-document guest runtime is connected. |
+| Touch input and links | Drag maps to Aurora scroll; taps activate same-page anchors and request HTTP(S) navigation through Java | Host tests cover scroll and link routing. Emulator instrumentation must verify browser Activity navigation. Pinch zoom, pointer fidelity, text selection, long press, keyboard/IME, and accessibility tree are absent. |
+| Navigation controls and sessions | One address field, Load action, status/error text | Back/forward, stop/reload, tabs, history, bookmarks, downloads, session restore, private mode, and default-browser intents are not implemented. |
+| Android runtime safety | Engine QuickJS-NG context has a 32 MiB memory limit, 512 KiB stack limit, and per-evaluation time budget; page JS is disabled | JNI has owner-thread checks and an interrupt test. Android lifecycle, in-flight network cancellation, resource pressure, and malicious-document hardening need additional testing. |
+| APK and build | APKC creates installable signed smoke/debug APKs containing arm64-v8a and x86_64 JNI libraries | Script verifies archives and APK signatures. Signing uses an ephemeral CI key; there is no production release key or Play release configuration. No Gradle is used. |
+| Emulator CI | Pinned GitHub Actions workflow builds engine/native APKs, boots API 35 x86_64, launches app, instruments local HTTP rendering, and records screenshot/logcat/memory | The workflow is authored but a successful GitHub Actions run is still required evidence. Artifacts are configured to retain for 30 days. |
+| Prohibited browser engines | No WebView/Chromium/Gecko/WebKit dependency is intended or staged | Inspect APK contents for prohibited engine packages/libraries on each build. Android Canvas is only the rasterizer; Aurora owns parsing/layout/paint decisions. |
 
-## Platform audit inventory
+## Required before general-purpose browsing
 
-- Portable core: HTML/CSS parsing, Aurora DOM, style computation, layout algorithms, animation state, hit-test logic, and page-facing API code where it does not call host services.
-- Host adapters needed: platform clock/frame/timers, URL and origin resolution, HTTP resources, image decode, font registration, text measurement, graphics surfaces, input, persistent storage, and script runtime creation.
-- Specialized Android integration: complete Canvas 2D-like graphics capability, text shaping and font loading, an embeddable JS runtime, and a secure networking stack.
-- Security implementation still required: request/scheme policy, origin checks, redirects, CORS, CSP, mixed content, cookies/storage isolation, file access controls, and permission mediation.
+- Isolated guest JavaScript runtime per document, with Aurora DOM bindings and tested memory/CPU/lifecycle limits.
+- Enforced SOP, CORS, CSP, mixed-content policy, origin-scoped storage/cookies, and request cancellation.
+- Native image decoding, web font loading, and verified text measurement/shaping.
+- Complete graphics coverage for clipping, gradients, image painting, shadows, filters, compositing, and offscreen surfaces.
+- Browser controls and verified implementations for history, forms, tabs, downloads, permissions, and private data.
+- API/ABI device tests, compatibility fixtures, security tests, and reproducible performance measurements.
+
+The build must remain labeled experimental until those gates are satisfied. The current APK can exercise Aurora's static document path and local HTTP(S) GET flow, but it is not safe to recommend as a general-purpose browser for untrusted websites.

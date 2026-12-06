@@ -1,59 +1,66 @@
-# Aurora Android Browser progress checkpoint
+# Aurora Browser Android progress checkpoint
 
-This checkpoint follows the full mission in `android-browser-mission.md`.
+This checkpoint tracks the mission in [`android-browser-mission.md`](android-browser-mission.md). It deliberately separates an installable experimental milestone from general-purpose browser readiness.
 
 ## Branch and worktree
 
 - Feature branch: `feat/android-browser`
 - Worktree: `/workspace/webrender-android`
-- Starting point: fetched `origin/main`, commit `94438a63e8b532da01bc47da458a8a77c217ae53` (`Support CSS environment variables`)
-- The original checkout `/workspace/webrender-engine` remains untouched, including its pre-existing untracked `dist/` build.
+- Starting point: `origin/main` at `94438a63e8b532da01bc47da458a8a77c217ae53`
+- A newer `origin/main` was fetched at `069f5e66c16e3e4c14c0a4eed5db01e89390facb`; it must be merged into this feature branch before the final build and push.
+- Draft PR #1 is open at `https://github.com/Leonisaurov/webrender-engine/pull/1`; it must remain unmerged.
+- The original `/workspace/webrender-engine` checkout is not the working tree for this project.
 
 ## Mission status
 
-- [x] Preserve the user-provided mission in this branch.
-- [x] Create and push the feature branch from the fetched `origin/main` in an isolated worktree.
-- [x] Audit the current architecture, dependencies, runtime, graphics, UI, resource, and security boundaries.
-- [x] Run the baseline build, type check, and browser regression suites.
-- [x] Document the incremental architecture and compatibility/security limits.
-- [x] Add and verify the first scheduler and network adapter seams with regression tests.
-- [ ] Replace Canvas/DOM/text/image/font dependencies with Android-native-capable backends.
-- [ ] Add an Android app that renders pages through Aurora and builds with APKC.
-- [ ] Run device/emulator tests, Android security tests, performance checks, and benchmarks.
-- [x] Recheck `origin/main` and prepare a reviewable draft pull request without merging.
-- [ ] Deliver an installable Aurora browser APK and reproducible artifact checks.
+- [x] Preserve the mission and audit host dependencies, architecture, UI, resources, graphics, runtime, and security boundaries.
+- [x] Keep web defaults intact while adding injected scheduler, text, network, and script-runtime seams.
+- [x] Build Aurora's TypeScript engine bundle for QuickJS-NG without bundling the browser-host QuickJS WebAssembly runtime.
+- [x] Add native QuickJS-NG JNI with memory, stack, thread-owner, and interrupt limits.
+- [x] Add batched native Canvas display-list drawing for clear, rectangles, text, lines, and paths.
+- [x] Add a native Activity address field, HTTP(S) GET navigation, touch scrolling, fragment links, and Java-routed HTTP(S) links.
+- [x] Add a bounded cookie-free Android HTTP bridge with platform TLS validation, redirect limits, timeout and body limits, and HTTPS downgrade/mixed-content checks.
+- [x] Add APKC build scripts for installable smoke APKs and both `arm64-v8a` and `x86_64` JNI libraries. No Gradle project or command is used.
+- [x] Add browser-engine, Canvas-path, input, scripting-disabled, and APK instrumentation checks.
+- [x] Add GitHub Actions to run engine regressions, APKC packaging, and an API 35 x86_64 Android emulator; include HTTP fixture rendering, screenshot, logcat, and memory artifacts.
+- [x] Document architecture, compatibility, and the current security boundary.
+- [ ] Merge the latest `origin/main` into this branch and rerun verification without discarding either side's work.
+- [ ] Push the integrated branch and complete the Android emulator workflow; inspect its screenshot, logs, instrumentation, APKs, and memory artifact.
+- [ ] Update draft PR #1 with final build/CI evidence; do not merge it.
 
-## Build-tool steering and environment
+## Experimental limits and blocked completion criteria
 
-The user explicitly directed this project to use `Leonisaurov/apkc` and not Gradle; that instruction overrides the Gradle preference in section 13 of the preserved mission. No Gradle command or project has been used.
+This branch can load static HTML and CSS through Aurora, paint its current display list through Android Canvas, scroll, activate fragment links, and request another HTTP(S) URL. It does **not** meet the full browser mission yet:
 
-The APKC repository is checked out at `/workspace/apkc`, pinned to `e7bfd01bdd76f829fe6a714dabb0749298efb629`. Its Go tests pass. The APKC executable was built from that commit at `/workspace/.toolchains/apkc/apkc`. A temporary Java package smoke app built into an APK, passed `unzip -t`, and showed the expected manifest metadata. This verifies APKC packaging and signing only; it is not an Aurora browser APK.
+- Page JavaScript is disabled; no guest QuickJS context is connected.
+- Raster images and web fonts are not decoded/rendered; Android text measurement is heuristic.
+- Gradients, clipping, filters, shadows, compositing, offscreen surfaces, and other Canvas features are partial or absent.
+- CORS, SOP, CSP, origin storage, cookies/sessions, form POST, downloads, cancellation, and comprehensive permissions are absent.
+- There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, selection, or complete keyboard/IME support.
+- Android Choreographer scheduling, animation, rotation/resize behavior, and performance benchmarks remain unverified.
+- The app is experimental and must not be recommended for untrusted general browsing.
 
-Go 1.27.4, Temurin JDK 21, Android SDK platform 36, build-tools 36.1.0, platform-tools 37.0.3, and NDK 28.2.13676358 are installed outside the application checkout. The user accepted the Android SDK license. APKC doctor resolves the Java compiler, Android SDK, D8, AAPT2, zipalign, apksigner, and ADB when the environment variables in the setup instructions are exported. There is no usable device or `/dev/kvm`; `adb devices` cannot start its daemon because it tries to create `/home/agent/.android` on a read-only filesystem.
+## Build and test evidence
 
-## Architecture audit and decision
+The integrated build script is `scripts/build-android-runtime-smoke.sh`. It pins Leonisaurov/APKC at `e7bfd01bdd76f829fe6a714dabb0749298efb629` and QuickJS-NG at `6ec23107805f2bec02cd06d70eceee037c6095b9`. SDK platform/build-tools 36/36.1.0, NDK 28.2.13676358, CMake 3.31.6, and JDK 21 are required. The script builds `android/runtime/build/runtime-smoke/aurora-browser-smoke.apk` and `aurora-runtime-smoke-test.apk`, checks their zip archives/signatures, and confirms both JNI ABIs. CI signing uses an ephemeral test key; no production signing secret exists.
 
-The audit found that the existing renderer is a browser-hosted TypeScript engine, not an Android-ready library. `RenderEngine` requires `HTMLCanvasElement`; paint, SVG, and clipping code use Canvas 2D and offscreen canvases; text metrics query host canvas/DOM; resources use `Image`, `FontFace`, `document.fonts`, `window.location`, and host fetch; input binds browser events; and JavaScript uses a QuickJS WebAssembly loader. The Android UI must not substitute WebView or another browser engine.
+Recent local evidence on the pre-merge feature branch:
 
-The documented path is to keep Aurora responsible for parsing, layout, hit testing, and display decisions, then replace host graphics, text, image/font resources, input, storage, network policy, scheduling, and QuickJS loading behind explicit interfaces. Native Android Canvas/Skia may rasterize Aurora-issued drawing operations. Guest JavaScript must remain isolated from the privileged runtime and native objects. The current seams are preparatory only; they do not make the renderer runnable on Android.
+- `npm run typecheck` and `npm run build` passed.
+- Engine regressions passed: 152/152 unit checks, 186/186 feature checks, 13/13 interactions, SVG clip-path, scheduler, network, text-backend, lazy-script, and Android script-disable/image-boundary checks.
+- Android bridge tests passed: Canvas event input, path serialization, viewport scroll, fragment taps, HTTP(S) link callback, URL resolution, HTTP stylesheet loading, and redirect/mixed-content URL checks.
+- The APKC build compiled JNI for arm64 and x86_64, packaged both APKs, and verified archives/signatures. No Android emulator has run yet.
 
-## Baseline and regression evidence
+Run the emulator workflow after pushing the branch. It starts a local fixture server on the Actions runner, boots the emulator, installs both APKs, verifies the Activity, tests Aurora's HTTP document/CSS path and address field, and saves welcome/page screenshots, instrumentation output, logcat, and memory output for 30 days.
 
-At the starting commit, `npm run build` and `npm run typecheck` passed. Browser checks passed 152/152 unit assertions, 13/13 interactions, SVG clip-path, and final UI/render smoke. The 186-case feature suite had one existing failure: `CSS.supports('mask-image', 'url(a.svg),')` accepted an invalid trailing comma.
+## Cloud environment
 
-The follow-up fixed that CSS list-validation bug, injected a `SchedulerBackend` with lifecycle cleanup, and routed document, stylesheet, `@import`, external script/SVG, and guest `fetch`/XHR requests through an injectable `NetworkBackend`. The backend uses normalized request and response data instead of requiring a web `Response` object. Tests check backend injection, request metadata, guest fetch, cancellation, and scheduler cleanup. The default web backend preserves browser-host fetch behavior. The network seam does not implement CORS, same-origin policy, CSP, cookies, origin storage, or a secure Android network stack; image decoding and fonts still use host browser APIs.
-
-Latest verification after these changes: `npm run build`, `npm run typecheck`, and `git diff --check` passed. Browser checks passed 152/152 unit assertions, scheduler lifecycle, network metadata/cancellation, 186/186 feature cases, 13/13 interactions, SVG clip-path, and final UI/render smoke with an empty problem list. Test output is isolated under `/tmp/aurora-android-final.*`.
-
-## Remaining blockers to a browser APK
-
-There is no Android app source, manifest, native graphics backend, portable text/image/font pipeline, native QuickJS runtime, or Android-specific navigation/security layer yet. APKC cannot compile the TypeScript renderer or build the missing JNI/runtime components by itself. A placeholder APK would not render web pages through Aurora, so no browser APK is claimed. General-purpose web browsing must remain out of scope until origin isolation, request policy, guest-JS containment, lifecycle, and resource limits are implemented and tested.
+The onboarding setup draft installs JDK/Go/Android SDK+NDK/CMake and APKC, with license acceptance that the user approved. Saving the draft does not apply it; environment settings still require review/save and publication before a future environment will use it.
 
 ## Checkpoint log
 
-- 2026-12-05: Preserved the original mission, fetched and recorded `origin/main`, created the isolated `feat/android-browser` worktree, and pushed the branch.
-- 2026-12-05: Completed the six-front read-only architecture audit and recorded the platform and security boundaries.
-- 2026-12-05: Honored the APKC/no-Gradle instruction, built and tested the pinned APKC source, installed the Android/JDK/Go toolchain, and verified a temporary Java APK packaging smoke test.
-- 2026-12-05: Added scheduler and network seams, routed guest fetch/XHR through normalized responses, added lifecycle/cancellation tests, and fixed the CSS invalid-list case; all current build, type, browser and APKC checks passed.
-- 2026-12-05: Saved reproducible APKC/SDK install and startup instructions in the cloud environment configuration draft. The draft still needs review and publication to apply to future environments.
-- 2026-12-05: Rechecked `origin/main` (still `94438a63e8b532da01bc47da458a8a77c217ae53`), pushed the verified checkpoint, and opened draft PR #1 without merging.
+- 2026-12-05: Preserved the full mission, created and pushed `feat/android-browser`, completed the six-front audit, installed toolchains, and opened draft PR #1.
+- 2026-12-05: Added scheduler/network seams and regression tests; saved the APKC/no-Gradle Cloud setup draft.
+- 2026-12-06: Bundled Aurora into QuickJS-NG, implemented Android Canvas display lists and input, added native HTTP(S) GET navigation, built both APKC APKs, and added GitHub Actions emulator validation.
+- 2026-12-06: Local browser tests passed, including path, touch/anchor, network resolver, and disabled-script coverage. APK instrumentation now checks an HTTP document and external stylesheet and exercises the Activity address field.
+- Pending: merge upstream `069f5e66c16e3e4c14c0a4eed5db01e89390facb`, rerun the full suite and APKC build, push, inspect successful Actions artifacts, and update PR evidence.

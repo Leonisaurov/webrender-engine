@@ -1,10 +1,10 @@
 # Aurora Browser Android architecture
 
-## Current audit boundary
+## Current implementation boundary
 
 Aurora owns HTML parsing, its document tree, CSS, layout, paint ordering, hit testing, and the page-facing DOM wrappers. It currently runs inside a browser host. The host supplies the drawing surface, text measurements, DOM probes, image/font loaders, URL base, network, event sources, timing, and QuickJS-WebAssembly loader. `RenderEngine` takes an `HTMLCanvasElement`; `PaintEngine`, SVG, and clip-path code depend on Canvas 2D and offscreen canvases. `text/metrics.ts` additionally uses DOM spans and ranges. `resources/resources.ts` uses `Image`, `FontFace`, `document.fonts`, `fetch`, and `window.location`. The Android app cannot host the existing engine unchanged.
 
-The audit found these host APIs referenced in `src/engine` and `src/ui`. A full port requires migrating each dependency through a host contract while preserving the current browser implementation as the default backend.
+The Android prototype now runs the same TypeScript `RenderEngine` bundle inside a native QuickJS-NG context, sends its batched display list to Android Canvas, and accepts URL, touch-scroll, tap, fragment, and HTTP(S) navigation input. The web backend remains the default. This is a narrow static-document path, not a complete platform port: guest JavaScript is disabled; raster images and web fonts still require host APIs; and the native draw list implements only part of Canvas 2D.
 
 ## Intended layers
 
@@ -24,24 +24,24 @@ Web backend                         Android backend
 
 No Android path may instantiate WebView, Chromium/Blink, Gecko, WebKit, a remote rendering service, or an embedded browser. Native Canvas/Skia may rasterize Aurora's display commands. The native app shell owns browser controls only. Aurora remains responsible for page interpretation, layout, hit-testing and display-list decisions.
 
-Backward-compatible `SchedulerBackend` and `NetworkBackend` seams now exist in `EngineOptions`, with web implementations preserving current behavior. The scheduler covers engine timing and cleanup. The network seam normalizes request/response data and routes documents, scripts, stylesheets/imports, external SVG, and guest `fetch`/XHR. It does not cover image decoding, font loading, or network policy. Next migrate URL resolution, all resource loading, text measurement, image decode, offscreen surfaces and input behind host-neutral contracts. Android graphics should batch Aurora's paint operations into display lists rather than call JNI once per primitive.
+Backward-compatible `SchedulerBackend`, `NetworkBackend`, and `TextBackend` seams exist in `EngineOptions`, with web implementations preserving the existing frontend. The Android network backend permits header-free GETs, and the Java bridge enforces HTTP(S), Android TLS checks, bounded time/size, redirect limits, cookie omission, and mixed-content restrictions for Android requests. Android runs Aurora's parser, cascade, layout, painting decisions, and hit testing; it does not use a second web engine. The Android Canvas display list batches clear, rectangle, text, line, and path operations. The native text metrics adapter is still heuristic. Raster image decoding, web fonts, clip/compositing/filter fidelity, page JavaScript, storage, origin policies, and most browser UI remain unimplemented.
 
 ## Host dependency matrix
 
 | Area | Current implementation evidence | Classification | Android direction |
 | --- | --- | --- | --- |
 | HTML/CSS/DOM/layout | `src/engine/html`, `css`, `dom`, `layout` are TypeScript-owned | Portable directly, with host-boundary cleanup | Bundle the same TS core for the privileged native JS runtime. Keep Aurora's DOM as the only page DOM. |
-| Paint surface | `engine.ts` accepts `HTMLCanvasElement`; `paint/painter.ts`, `svg/svgrender.ts`, `css/clip-path.ts` use 2D contexts and offscreen canvases | Replaceable by adapter; specialized graphics work required | Define surface and graphics contracts that cover paths, transforms, clips, gradients, patterns, filters, composition, image data and offscreen layers. Implement a batched Android Canvas/Skia backend. |
-| Text and line metrics | `text/metrics.ts` uses `measureText`, DOM spans and `Range`; resources use host `FontFace` | Replaceable by adapter; specialized text shaping required | Use Android text APIs or HarfBuzz/FreeType behind a `TextBackend` and `FontProvider`, preserving shaping, bidi, Unicode, fallback and layout metrics. |
-| Images and web fonts | `resources/resources.ts` uses `Image`, `FontFace`, `document.fonts` | Replaceable by resource/image/font adapters | Load through the browser's request policy, decode natively, provide pixel data/surfaces to Aurora, and scope font caches. |
-| Networking and URL | top-level load, scripts, stylesheets, SVG, images, page `fetch`/XHR use host fetch or image APIs | Replaceable by adapter; browser policy must be implemented | Typed requests and responses, cancellation and redirect handling, TLS validation, URL resolution, CORS/SOP, CSP, mixed-content and origin-scoped cookies/storage. Do not inherit host UI-origin CORS behavior. |
-| Event input | `events/input.ts` binds DOM pointer/mouse/keyboard/wheel events and reads canvas geometry | Replaceable by input adapter | Map Android touch, stylus, keyboard/IME and accessibility actions into Aurora's input model. Preserve CSS-pixel, viewport and device-pixel-ratio conversions. |
-| Scheduling | `engine.ts` uses `requestAnimationFrame`, `performance`, timers; page timers share engine state | Replaceable by scheduler | Inject frame clock, timeout/interval and cancellation; pause/resume with Android lifecycle. Cancel callbacks and release QuickJS handles on navigation/destruction. |
-| Page JS runtime | `js/runtime.ts` creates QuickJS through a WebAssembly module and browser loader | Requires runtime adaptation/specialized dependency | Maintain separate privileged core and guest contexts. Native QuickJS does not automatically execute the current Emscripten WebAssembly loader. Do not expose host or Android objects to page JS. |
+| Paint surface | `engine.ts` accepts `HTMLCanvasElement`; Android `CanvasRecorder` serializes fill/stroke paths, rectangles, lines, and text to `DisplayList`; `AuroraSurfaceView` rasterizes them on native Canvas | Adapter in place; partial primitive coverage | Add gradients, correct clipping, images, shadows, filters, blending, and offscreen surfaces. Preserve transforms and batching. |
+| Text and line metrics | `text/metrics.ts` has a per-engine backend; Android uses heuristic glyph advances and native Android system `Typeface`/Canvas text drawing | Adapter in place; shaping/metrics are approximate | Replace heuristics with measured Android text and verify font fallback, kerning, ligatures, Unicode, bidi, complex scripts, selection, and web fonts. |
+| Images and web fonts | `resources/resources.ts` routes text resources through `NetworkBackend`; browser-host `Image` and `FontFace` remain unavailable in the Android bundle | Not implemented on Android; failures resolve as unavailable images | Add bounded native decoding, image commands/cache, MIME checks, and scoped font loading; never expose unrestricted file APIs. |
+| Networking and URL | Typed backend routes document, stylesheet/import, and external SVG GETs through JNI; Android Java validates schemes, user-info, TLS, redirects, body size, and timeouts | Partial adapter in place; navigation is experimental | Implement request cancellation, compression/cache, cookies only after isolation, CORS/SOP/CSP, form methods, downloads, and complete URL/origin semantics. HTTPS→HTTP redirects and HTTPS-initiated HTTP subresources are blocked. |
+| Event input | Android `MotionEvent` drags become Aurora wheel input; taps become mouse down/up, same-page anchors scroll, HTTP(S) links return to Java | Basic touch input in place | Add pointer/touch event fidelity, pinch/double tap, long press, selection, keyboard/IME, accessibility semantics, and resize/rotation lifecycle. |
+| Scheduling | `SchedulerBackend` covers browser timing and cleanup; the Android entry paints synchronously after loads and input | Partial adapter; Android frame callbacks/animations are not running | Drive frames from Android Choreographer, pause/resume with lifecycle, cancel callbacks and timers, and validate animation/FPS behavior. |
+| Page JS runtime | Privileged motor bundle runs as QuickJS-NG JNI with runtime memory/stack/time limits; the browser-host QuickJS-WebAssembly module is excluded | Core runtime runs; guest runtime is deliberately disabled | Create a separate per-document/origin guest context with Aurora DOM bindings and enforce networking, CSP/SOP, timers, lifecycle cleanup, memory, and CPU limits before executing untrusted scripts. |
 | Storage/history | Page storage is in-memory and history bindings are partial/no-op | Requires implementation | Add per-origin persistent storage, private-session isolation, navigation history and lifecycle cleanup only behind Browser Core policy. |
 | Crypto and integrity | No browser-grade navigation policy layer observed in the audited paths | Requires implementation/specialized platform APIs | Use platform TLS verification and secure storage; define permission and scheme allowlists. Never disable certificate validation to make navigation succeed. |
-| Development UI | `src/ui/app.ts` and `index.html` are browser-hosted inspector/workbench | Replaceable; not reusable as the Android shell | Build a native Kotlin UI. The Android shell must have real functional controls and a direct Aurora-backed surface. |
-| Build/test | TypeScript/Bun scripts and Chromium CDP tests only; no Android app project or workflows | Requires implementation/toolchain | Use the user-required `Leonisaurov/apkc` build system without Gradle, Android SDK/NDK as needed, emulator CI, install/smoke/instrumentation checks and APK inspection. |
+| Development UI | `src/ui/app.ts` remains the browser-hosted inspector; Android has a native Java address bar, status, and Aurora surface | Small native browser shell in place | Add back/forward/stop/reload, tabs, bookmarks, history, downloads, settings, privacy controls, and Android link handling after the core supports them. |
+| Build/test | Bun/npm engine build and Chromium CDP regressions plus APKC/NDK packaging scripts and a GitHub Actions emulator workflow | Reproducible APKC build and emulator workflow in place; emulator evidence pending CI | Run the workflow, retain APK/screenshot/logcat/memory artifacts, inspect APK contents, and add release packaging without inventing signing secrets. |
 
 ## Runtime isolation requirements
 
@@ -49,9 +49,9 @@ The engine implementation and each page's JavaScript are separate trust domains.
 
 ## Delivery gates
 
-1. Existing web backend remains green after each port contract is introduced.
-2. A test backend proves deterministic clock, frame, resource and network behavior without host globals.
-3. Native Android app builds and loads a local fixture through Aurora on an Android surface. This is an integration milestone, not general web readiness.
-4. External navigation is enabled only after TLS, scheme, redirect, origin, cookie and cancellation policy tests pass.
-5. Untrusted-page readiness requires guest isolation, interrupt/memory limits, lifecycle cleanup, origin security tests and Android instrumentation.
-6. APK contents and dependency graph are inspected to confirm no prohibited browser engine is packaged.
+1. Existing web backend remains green after each port contract is introduced; current unit, feature, interaction, SVG, scheduler, network, text, and Android bridge tests run in CI.
+2. Deterministic backend tests cover scheduler lifecycle, network metadata/cancellation, text-cache isolation, URL resolution, script disabling, path serialization, touch scroll, fragment activation, and navigation callbacks.
+3. Android APKC packages the same Aurora bundle and native QuickJS-NG for arm64-v8a and x86_64; the emulator workflow installs the APK and instrument tests verify a fixture plus a local HTTP document and stylesheet.
+4. External page navigation uses platform TLS validation and redirect/mixed-content limits, but does not establish general browsing safety because origin policies and guest isolation are incomplete.
+5. Untrusted-page readiness is blocked on separate guest contexts, origin security enforcement, image/font resource adapters, lifecycle cancellation, and Android instrumentation coverage.
+6. APK archive inspection must verify JNI/assets and confirm no prohibited browser engine is packaged; this check is part of the build workflow.
