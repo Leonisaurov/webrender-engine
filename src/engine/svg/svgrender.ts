@@ -113,12 +113,15 @@ let svgOpacityLayerDepth = 0;
 const svgMaskLayers: HTMLCanvasElement[] = [];
 const svgMaskBitmaps: HTMLCanvasElement[] = [];
 let svgMaskLayerDepth = 0;
+const svgFilterLayers: HTMLCanvasElement[] = [];
+let svgFilterLayerDepth = 0;
 
 /** Rasteriza un elemento con opacity como una sola unidad, como requiere SVG/CSS. */
 function renderSvgOpacityLayer(
   el: Element, ctx: CanvasRenderingContext2D, opacity: number,
   gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element,
   useStack: Set<string>, parentProjection: Matrix4 | null, maskAlreadyApplied = false,
+  filterAlreadyApplied = false,
 ): boolean {
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (!(width > 0 && height > 0) || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
@@ -143,7 +146,8 @@ function renderSvgOpacityLayer(
     try { layer.filter = 'none'; } catch { /* CanvasFilter may be unavailable */ }
     layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
-    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection, true, maskAlreadyApplied);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+      true, maskAlreadyApplied, filterAlreadyApplied);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha *= opacity;
@@ -178,7 +182,7 @@ function applySvgMaskLuminance(ctx: CanvasRenderingContext2D, width: number, hei
 /** Applies SVG mask references to a shape or group as one isolated paint unit. */
 function renderSvgMaskLayer(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
-  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null,
+  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null, filterAlreadyApplied: boolean,
 ): boolean {
   const maskValue = getOwnSvgProperty(el, 'mask-image') ?? getOwnSvgProperty(el, '-webkit-mask-image') ??
     getOwnSvgProperty(el, 'mask');
@@ -212,7 +216,8 @@ function renderSvgMaskLayer(
     layer.setTransform(ctx.getTransform());
     layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     (layerCanvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
-    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection, false, true);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+      false, true, filterAlreadyApplied);
 
     maskContext.setTransform(1, 0, 0, 1, 0, 0);
     maskContext.globalAlpha = 1;
@@ -256,6 +261,50 @@ function renderSvgMaskLayer(
     return true;
   } finally {
     svgMaskLayerDepth = depth;
+  }
+}
+
+/** Applies CSS filter functions to an SVG shape/group as one rasterized unit. */
+function renderSvgFilterLayer(
+  el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
+  svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null,
+  maskAlreadyApplied: boolean, opacityAlreadyApplied: boolean,
+): boolean {
+  const raw = getOwnSvgProperty(el, 'filter')?.trim() ?? '';
+  if (!raw || raw === 'none' || /url\(/i.test(raw) || !('filter' in ctx)) return false;
+  const width = ctx.canvas.width, height = ctx.canvas.height;
+  if (width <= 0 || height <= 0 || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
+  const depth = svgFilterLayerDepth++;
+  try {
+    let canvas = svgFilterLayers[depth];
+    if (!canvas) svgFilterLayers[depth] = canvas = document.createElement('canvas');
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const layer = canvas.getContext('2d');
+    if (!layer) return false;
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.globalAlpha = 1;
+    layer.globalCompositeOperation = 'source-over';
+    layer.filter = 'none';
+    layer.clearRect(0, 0, width, height);
+    layer.setTransform(ctx.getTransform());
+    layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
+    renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+      true, maskAlreadyApplied, true);
+
+    const dpr = svgCanvasPixelRatio(ctx) || 1;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = raw;
+    if (ctx.filter === 'none') { ctx.restore(); return false; }
+    if (!opacityAlreadyApplied) ctx.globalAlpha *= svgElementOpacity(el);
+    ctx.drawImage(canvas, 0, 0, width / dpr, height / dpr);
+    ctx.restore();
+    return true;
+  } finally {
+    svgFilterLayerDepth = depth;
   }
 }
 
@@ -2201,14 +2250,18 @@ function isSvgGeometryHidden(el: Element): boolean {
 export function renderShape(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number,
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
-  opacityIsolated = false, maskAlreadyApplied = false,
+  opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false,
 ) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const ownOpacity = svgElementOpacity(el);
-  if (!maskAlreadyApplied && renderSvgMaskLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack, parentProjection)) return;
+  if (!maskAlreadyApplied && renderSvgMaskLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+    parentProjection, filterAlreadyApplied)) return;
+  if (!filterAlreadyApplied && renderSvgFilterLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
+    parentProjection, maskAlreadyApplied, opacityIsolated)) return;
   if (!opacityIsolated && ownOpacity < 1 &&
-      renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection, maskAlreadyApplied)) return;
+      renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection,
+        maskAlreadyApplied, filterAlreadyApplied)) return;
   const nonScalingStroke = (getOwnSvgProperty(el, 'vector-effect') ?? 'none').trim().toLowerCase() === 'non-scaling-stroke';
   const finalOpacity = parentOpacity * (opacityIsolated ? 1 : ownOpacity);
   const groupingOpacity = parentOpacity * ownOpacity;

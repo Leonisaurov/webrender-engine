@@ -3,7 +3,7 @@ import pw from './cdp.mjs';
 import { PNG } from 'pngjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 420, height = 90;
+const width = 460, height = 90;
 const filterSvg = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="external-gray"><feColorMatrix type="saturate" values="0"/></filter><clipPath id="external-circle" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath><mask id="external-half" mask-type="alpha" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect x="0" y="0" width=".5" height="1" fill="#808080"/></mask></svg>`;
 const resourceServer = createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -24,7 +24,7 @@ try {
     doc.documentElement.setAttribute('style', 'margin:0;background:white');
     doc.body.setAttribute('style', 'margin:0;background:white');
     const sheet = window.__auroraParseCSS(
-      '.external-relative { filter: url("filters.svg#external-gray"); } #external-clip-target.external-clip { clip-path: url("filters.svg#external-circle"); } .external-svg-target { clip-path: url("filters.svg#external-circle"); } .external-mask { mask-image: url("filters.svg#external-half"); mask-mode: alpha; mask-repeat: no-repeat; } .external-svg-mask { mask-image: url("filters.svg#external-half"); mask-mode: luminance; }', `${externalBase}/css/theme.css`);
+      '.external-relative { filter: url("filters.svg#external-gray"); } #external-clip-target.external-clip { clip-path: url("filters.svg#external-circle"); } .external-svg-target { clip-path: url("filters.svg#external-circle"); } .external-mask { mask-image: url("filters.svg#external-half"); mask-mode: alpha; mask-repeat: no-repeat; } .external-svg-mask { mask-image: url("filters.svg#external-half"); mask-mode: luminance; } .external-svg-filter { filter: grayscale(1); }', `${externalBase}/css/theme.css`);
     engine.styleSheets.push(sheet);
     engine.styleSheets.push(window.__auroraParseCSS(
       '.external-clip { clip-path: url("missing.svg#missing"); }', `${externalBase}/override/late.css`));
@@ -83,6 +83,15 @@ try {
     const localRect = doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
     localRect.setAttribute('width', '32'); localRect.setAttribute('height', '32'); localRect.setAttribute('fill', 'green');
     localGroup.appendChild(localRect); localMaskedSvg.append(defs, localGroup); doc.body.appendChild(localMaskedSvg);
+    const filteredSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    filteredSvg.setAttribute('viewBox', '0 0 32 32');
+    filteredSvg.setAttribute('style', 'position:fixed;left:400px;top:20px;width:32px;height:32px');
+    const filteredGroup = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    filteredGroup.setAttribute('class', 'external-svg-filter');
+    const filteredRect = doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    filteredRect.setAttribute('width', '32'); filteredRect.setAttribute('height', '32');
+    filteredRect.setAttribute('fill', 'red'); filteredGroup.appendChild(filteredRect);
+    filteredSvg.appendChild(filteredGroup); doc.body.appendChild(filteredSvg);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
   }, { externalBase });
 
@@ -101,6 +110,7 @@ try {
     const svgMaskOutside = engine.ctx2d.getImageData(Math.round(348 * dpr), Math.round(36 * dpr), 1, 1).data;
     const localSvgMaskInside = engine.ctx2d.getImageData(Math.round(364 * dpr), Math.round(36 * dpr), 1, 1).data;
     const localSvgMaskOutside = engine.ctx2d.getImageData(Math.round(388 * dpr), Math.round(36 * dpr), 1, 1).data;
+    const svgFilterPixel = engine.ctx2d.getImageData(Math.round(416 * dpr), Math.round(36 * dpr), 1, 1).data;
     return first[0] === first[1] && first[1] === first[2] && first[0] > 45 &&
       second[0] === second[1] && second[1] === second[2] && second[0] > 45 &&
       third[0] === third[1] && third[1] === third[2] && third[0] > 45 &&
@@ -114,7 +124,9 @@ try {
       svgMaskInside[2] > 100 && svgMaskInside[2] < 160 &&
       svgMaskOutside[0] > 245 && svgMaskOutside[1] > 245 && svgMaskOutside[2] > 245 &&
       localSvgMaskInside[1] > 100 && localSvgMaskInside[0] < 10 && localSvgMaskInside[2] < 10 &&
-      localSvgMaskOutside[0] > 245 && localSvgMaskOutside[1] > 245 && localSvgMaskOutside[2] > 245;
+      localSvgMaskOutside[0] > 245 && localSvgMaskOutside[1] > 245 && localSvgMaskOutside[2] > 245 &&
+      Math.abs(svgFilterPixel[0] - svgFilterPixel[1]) < 2 && Math.abs(svgFilterPixel[1] - svgFilterPixel[2]) < 2 &&
+      svgFilterPixel[0] > 45 && svgFilterPixel[0] < 65;
   }, null, { timeout: 15000 });
   const actual = await page.evaluate(() => {
     const engine = window.__ENGINE__, dpr = engine.dpr ?? 1;
@@ -133,6 +145,7 @@ try {
       svgMaskOutside: sample(348),
       localSvgMaskInside: sample(364),
       localSvgMaskOutside: sample(388),
+      svgFilterPixel: sample(416),
       hitInside: engine.document.elementFromPoint(216, 36) === target,
       hitOutside: engine.document.elementFromPoint(202, 22) === target,
       svgHitInside: engine.document.elementFromPoint(296, 36) === svgRect,
@@ -144,7 +157,7 @@ try {
   await reference.goto('about:blank');
   await reference.evaluate(markup => {
     document.open(); document.write(markup); document.close();
-  }, `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}</style><svg style="position:fixed;left:-1000px;top:0;width:1px;height:1px"><defs><filter id="native-gray"><feColorMatrix type="saturate" values="0"/></filter><clipPath id="native-circle" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath><mask id="native-half" mask-type="alpha" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect x="0" y="0" width=".5" height="1" fill="#808080"/></mask></defs></svg><div style="position:fixed;left:20px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:80px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:140px;top:20px;width:32px;height:32px"><div style="position:absolute;inset:0;background:red"></div><div style="position:absolute;inset:0;backdrop-filter:url(#native-gray)"></div></div><div style="position:fixed;left:200px;top:20px;width:32px;height:32px;background:blue;clip-path:url(#native-circle)"></div><div style="position:fixed;left:240px;top:20px;width:32px;height:32px;background:red;mask-image:url(#native-half);mask-mode:alpha;mask-repeat:no-repeat"></div><svg viewBox="0 0 32 32" style="position:fixed;left:280px;top:20px;width:32px;height:32px"><rect width="32" height="32" fill="blue" clip-path="url(#native-circle)"></rect></svg><svg viewBox="0 0 32 32" style="position:fixed;left:320px;top:20px;width:32px;height:32px"><g style="mask-mode:luminance" mask="url(#native-half)"><rect width="32" height="32" fill="red"></rect></g></svg><svg viewBox="0 0 32 32" style="position:fixed;left:360px;top:20px;width:32px;height:32px"><defs><mask id="native-local-half" mask-type="alpha" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect width=".5" height="1" fill="white"></rect></mask></defs><g mask="url(#native-local-half)"><rect width="32" height="32" fill="green"></rect></g></svg>`);
+  }, `<!doctype html><style>html,body{margin:0;width:${width}px;height:${height}px;background:white}</style><svg style="position:fixed;left:-1000px;top:0;width:1px;height:1px"><defs><filter id="native-gray"><feColorMatrix type="saturate" values="0"/></filter><clipPath id="native-circle" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath><mask id="native-half" mask-type="alpha" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect x="0" y="0" width=".5" height="1" fill="#808080"/></mask></defs></svg><div style="position:fixed;left:20px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:80px;top:20px;width:32px;height:32px;background:red;filter:url(#native-gray)"></div><div style="position:fixed;left:140px;top:20px;width:32px;height:32px"><div style="position:absolute;inset:0;background:red"></div><div style="position:absolute;inset:0;backdrop-filter:url(#native-gray)"></div></div><div style="position:fixed;left:200px;top:20px;width:32px;height:32px;background:blue;clip-path:url(#native-circle)"></div><div style="position:fixed;left:240px;top:20px;width:32px;height:32px;background:red;mask-image:url(#native-half);mask-mode:alpha;mask-repeat:no-repeat"></div><svg viewBox="0 0 32 32" style="position:fixed;left:280px;top:20px;width:32px;height:32px"><rect width="32" height="32" fill="blue" clip-path="url(#native-circle)"></rect></svg><svg viewBox="0 0 32 32" style="position:fixed;left:320px;top:20px;width:32px;height:32px"><g style="mask-mode:luminance" mask="url(#native-half)"><rect width="32" height="32" fill="red"></rect></g></svg><svg viewBox="0 0 32 32" style="position:fixed;left:360px;top:20px;width:32px;height:32px"><defs><mask id="native-local-half" mask-type="alpha" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect width=".5" height="1" fill="white"></rect></mask></defs><g mask="url(#native-local-half)"><rect width="32" height="32" fill="green"></rect></g></svg><svg viewBox="0 0 32 32" style="position:fixed;left:400px;top:20px;width:32px;height:32px"><g style="filter:grayscale(1)"><rect width="32" height="32" fill="red"></rect></g></svg>`);
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pixel = x => [...nativeImage.data.slice((36 * nativeImage.width + x) * 4, (36 * nativeImage.width + x) * 4 + 4)];
   const native = {
@@ -155,9 +168,10 @@ try {
     svgClipCorner: [...nativeImage.data.slice((22 * nativeImage.width + 282) * 4, (22 * nativeImage.width + 282) * 4 + 4)],
     svgMaskInside: pixel(324), svgMaskOutside: pixel(348),
     localSvgMaskInside: pixel(364), localSvgMaskOutside: pixel(388),
+    svgFilterPixel: pixel(416),
   };
-  const actualPixels = [...actual.filters, actual.clipCenter, actual.clipCorner, actual.maskInside, actual.maskOutside, actual.svgClipCenter, actual.svgClipCorner, actual.svgMaskInside, actual.svgMaskOutside, actual.localSvgMaskInside, actual.localSvgMaskOutside];
-  const nativePixels = [...native.filters, native.clipCenter, native.clipCorner, native.maskInside, native.maskOutside, native.svgClipCenter, native.svgClipCorner, native.svgMaskInside, native.svgMaskOutside, native.localSvgMaskInside, native.localSvgMaskOutside];
+  const actualPixels = [...actual.filters, actual.clipCenter, actual.clipCorner, actual.maskInside, actual.maskOutside, actual.svgClipCenter, actual.svgClipCorner, actual.svgMaskInside, actual.svgMaskOutside, actual.localSvgMaskInside, actual.localSvgMaskOutside, actual.svgFilterPixel];
+  const nativePixels = [...native.filters, native.clipCenter, native.clipCorner, native.maskInside, native.maskOutside, native.svgClipCenter, native.svgClipCorner, native.svgMaskInside, native.svgMaskOutside, native.localSvgMaskInside, native.localSvgMaskOutside, native.svgFilterPixel];
   const pixelMatches = actualPixels.every((sample, index) => {
     const expected = nativePixels[index];
     return sample.every((channel, channelIndex) => Math.abs(channel - expected[channelIndex]) <= 1);

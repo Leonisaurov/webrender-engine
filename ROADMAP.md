@@ -17,14 +17,16 @@ referencia alimenta pintura y hit-testing. `mask-image:url(archivo.svg#id)` acep
 `<mask>` externos y conserva el modo alfa/luminancia al aplicar la máscara al
 grupo CSS. En SVG inline, `mask`/`mask-image` ahora aísla formas y grupos, aplica
 referencias locales y externas, y respeta las unidades y el modo alfa/luminancia.
+Las funciones CSS `filter()` también se aplican a formas y grupos como unidad
+rasterizada; las referencias SVG `filter:url(#id)` en gráficos SVG quedan aparte.
 
 Verificación: `test:features` 186/186; `test:grid-intrinsic-rows`,
 `test:grid-intrinsic-spans`, `test:grid-complex` y `test:grid-fit-content`
 pasan frente a Chromium; `test:css-svg-group-opacity`,
-`test:css-svg-filter-primitive-styles`, `test:css-svg-external-references` (filtros, clip y masks SVG/HTML; hit-testing),
+`test:css-svg-filter-primitive-styles`, `test:css-svg-external-references` (filtros, clip, masks y filter CSS en SVG; hit-testing),
 `test:css-svg-3d-depth`, `test:css-svg-filters` y `test:svg-clip-path` cubren opacidad, estilos de
 primitivas, proyección, filtros y clipping SVG.
-La cobertura CSS sigue incompleta: quedan pattern y CSS `filter` en gráficos SVG,
+La cobertura CSS sigue incompleta: quedan pattern y `filter:url()` en gráficos SVG,
 capas de mask y `mask-composite` SVG, CSS interno y dependencias de filtros SVG
 externos, combinaciones con clipping/transforms y los demás límites enumerados en
 `COMPATIBILITY.md`.
