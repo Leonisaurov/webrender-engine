@@ -1800,7 +1800,7 @@ function sampleSvgGradientStops(
     blend(lower.color.b, upper.color.b), alpha * 255];
 }
 
-function objectBoundingRadialSpreadPaint(
+function svgRadialGradientRasterPaint(
   ctx: CanvasRenderingContext2D, gradient: GradientDef, bbox: { x: number; y: number; w: number; h: number }, target: Element,
 ): CanvasPattern | null {
   const objectBoundingBox = gradient.units === 'objectBoundingBox';
@@ -1976,10 +1976,12 @@ function applyPaint(
         if (grad.type === 'radial' && objectBoundingBox) {
           return (grad.spreadMethod === 'pad'
             ? objectBoundingRadialGradientPaint(ctx, grad, bbox)
-            : objectBoundingRadialSpreadPaint(ctx, grad, bbox, target)) ?? fallbackPaint;
+            : svgRadialGradientRasterPaint(ctx, grad, bbox, target)) ?? fallbackPaint;
         }
-        if (grad.type === 'radial' && grad.spreadMethod !== 'pad') {
-          return objectBoundingRadialSpreadPaint(ctx, grad, bbox, target) ?? fallbackPaint;
+        if (grad.type === 'radial' && (grad.spreadMethod !== 'pad' ||
+            Math.abs(Math.hypot(grad.transform[0], grad.transform[1]) - Math.hypot(grad.transform[4], grad.transform[5])) > 1e-8 ||
+            Math.abs(grad.transform[0] * grad.transform[4] + grad.transform[1] * grad.transform[5]) > 1e-8)) {
+          return svgRadialGradientRasterPaint(ctx, grad, bbox, target) ?? fallbackPaint;
         }
         if (grad.type === 'linear') {
           const x1Value = svgGradientCoordinateValue(grad.x1, 'x', target, grad.units);

@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 440, height = 840, dpr = Number(process.env.DPR) || 1;
+const width = 440, height = 960, dpr = Number(process.env.DPR) || 1;
 const cases = [
   {
     id: 'inherited-linear', x: 10, y: 10,
@@ -86,6 +86,12 @@ const cases = [
     ], fill: 'url(#gradient)', shapes: [
       { x: 0, y: 0, width: 50, height: 80 }, { x: 50, y: 0, width: 50, height: 80 },
     ],
+  },
+  {
+    id: 'user-space-radial-pad-transform', x: 220, y: 850,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', gradientUnits: 'userSpaceOnUse', cx: '50%', cy: '50%', r: '45%', gradientTransform: 'translate(10 5) scale(.8 1.2)' }, stops: [['0', '#ef233c'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectHeight: 80,
   },
 ];
 
