@@ -57,10 +57,12 @@ La cobertura CSS sigue incompleta; quedan el resto de límites enumerados en
 `COMPATIBILITY.md`, incluidas integraciones SVG con efectos simultáneos,
 referencias/dependencias de filtro fuera del subárbol y geometrías 3D complejas.
 
-El texto SVG ya pinta tramos `<tspan>` con sus estilos y posiciones
-`x`/`y`/`dx`/`dy`; `test:svg-text-tspan` compara el raster completo con Chromium
-sin píxeles distintos. `textPath`, rotación/ajuste de longitud por carácter y
-hit-testing preciso de glifos SVG siguen pendientes.
+El texto SVG ya pinta tramos `<tspan>` con estilos y posiciones `x`/`y`/`dx`/`dy`,
+y recorre paths locales con `<textPath>`, `startOffset` y calibración `pathLength`.
+`test:svg-text-tspan` deja 176 píxeles distintos de 76 800 al comparar dos líneas,
+una curva y texto anclado con Chromium; `test:svg-external-use` coincide a cero
+píxeles al cargar grupos, símbolos y gradientes desde otro archivo SVG. Faltan
+`textLength`/`lengthAdjust`, rotación por carácter y hit-testing preciso de glifos.
 
 ## Actualización de esta ronda (fidelidad + optimización)
 
