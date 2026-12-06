@@ -120,6 +120,8 @@ let svgMaskLayerDepth = 0;
 const svgFilterLayers: HTMLCanvasElement[] = [];
 const svgFilterStageLayers: HTMLCanvasElement[][] = [];
 let svgFilterLayerDepth = 0;
+let svgMarkerContextPaint: { fill: string; stroke: string } | null = null;
+const svgMarkerStack = new Set<Element>();
 let svgNativeFilterDefs: SVGDefsElement | null = null;
 let svgNativeFilterSequence = 0;
 const svgNativeFilterCache = new WeakMap<Element, { signature: string; id: string; node: SVGFilterElement }>();
@@ -2507,7 +2509,7 @@ function findSvgId(root: Element, id: string): Element | null {
 function copyUseInheritance(source: Element, use: Element, clone: Element) {
   // SVG presentation properties inherited by a referenced subtree. Explicit
   // values on the referenced element win; values on <use> fill the gaps.
-  const attrs = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'visibility'];
+  const attrs = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'paint-order', 'marker-start', 'marker-mid', 'marker-end', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'visibility'];
   for (const attr of attrs) {
     if (source.hasAttribute(attr)) continue;
     const useValue = getInheritedAttr(use, attr) ?? getInheritedStyleAttr(use, attr);
@@ -2519,15 +2521,333 @@ function copyUseInheritance(source: Element, use: Element, clone: Element) {
 
 function getInheritedFill(el: Element): string | null {
   const fill = getInheritedAttr(el, 'fill');
+  if (fill?.trim().toLowerCase() === 'context-fill') return svgMarkerContextPaint?.fill ?? 'none';
+  if (fill?.trim().toLowerCase() === 'context-stroke') return svgMarkerContextPaint?.stroke ?? 'none';
   return fill?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : fill;
 }
 function getInheritedStroke(el: Element): string | null {
   const stroke = getInheritedAttr(el, 'stroke');
+  if (stroke?.trim().toLowerCase() === 'context-fill') return svgMarkerContextPaint?.fill ?? 'none';
+  if (stroke?.trim().toLowerCase() === 'context-stroke') return svgMarkerContextPaint?.stroke ?? 'none';
   return stroke?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : stroke;
 }
 function getInheritedStrokeWidth(el: Element): number {
   const width = resolveSvgDashValue(getInheritedAttr(el, 'stroke-width') ?? '1', el);
   return width !== null && Number.isFinite(width) && width >= 0 ? width : 1;
+}
+
+function svgPaintOrder(el: Element): Array<'fill' | 'stroke' | 'markers'> {
+  const normal: Array<'fill' | 'stroke' | 'markers'> = ['fill', 'stroke', 'markers'];
+  const raw = (getInheritedAttr(el, 'paint-order') ?? getInheritedStyleAttr(el, 'paint-order') ?? 'normal').trim().toLowerCase();
+  if (raw === 'normal') return normal;
+  const parts = splitWhitespaceTopLevel(raw);
+  if (!parts.length || parts.some(part => !normal.includes(part as typeof normal[number])) || new Set(parts).size !== parts.length) {
+    return normal;
+  }
+  return [...parts, ...normal.filter(part => !parts.includes(part))] as Array<'fill' | 'stroke' | 'markers'>;
+}
+
+interface SvgMarkerVertex { x: number; y: number; incoming: number | null; outgoing: number | null }
+interface SvgMarkerSubpath { vertices: SvgMarkerVertex[]; closed: boolean }
+
+function svgVectorAngle(dx: number, dy: number): number | null {
+  return Math.hypot(dx, dy) > 1e-9 ? Math.atan2(dy, dx) : null;
+}
+
+function svgArcEndpointTangents(x1: number, y1: number, rx: number, ry: number, rotation: number,
+  largeArc: boolean, sweep: boolean, x2: number, y2: number): [[number, number], [number, number]] {
+  if (rx === 0 || ry === 0 || x1 === x2 && y1 === y2) {
+    const chord: [number, number] = [x2 - x1, y2 - y1];
+    return [chord, chord];
+  }
+  const phi = rotation * Math.PI / 180, cos = Math.cos(phi), sin = Math.sin(phi);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const xp = cos * dx + sin * dy, yp = -sin * dx + cos * dy;
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const lambda = xp * xp / (rx * rx) + yp * yp / (ry * ry);
+  if (lambda > 1) { const scale = Math.sqrt(lambda); rx *= scale; ry *= scale; }
+  const sign = largeArc !== sweep ? 1 : -1;
+  const numerator = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp;
+  const denominator = rx * rx * yp * yp + ry * ry * xp * xp;
+  const coefficient = denominator > 0 ? Math.sqrt(Math.max(0, sign * numerator / denominator)) : 0;
+  const cxp = coefficient * rx * yp / ry, cyp = -coefficient * ry * xp / rx;
+  const cx = cos * cxp - sin * cyp + (x1 + x2) / 2, cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
+  const theta1 = Math.atan2((yp - cyp) / ry, (xp - cxp) / rx);
+  const theta2 = Math.atan2((-yp - cyp) / ry, (-xp - cxp) / rx);
+  let delta = theta2 - theta1;
+  if (!sweep && delta > 0) delta -= Math.PI * 2;
+  else if (sweep && delta < 0) delta += Math.PI * 2;
+  const tangent = (theta: number): [number, number] => {
+    const direction = delta < 0 ? -1 : 1;
+    return [direction * (-cos * rx * Math.sin(theta) - sin * ry * Math.cos(theta)),
+      direction * (-sin * rx * Math.sin(theta) + cos * ry * Math.cos(theta))];
+  };
+  return [tangent(theta1), tangent(theta1 + delta)];
+}
+
+function svgBisectAngle(incoming: number | null, outgoing: number | null): number {
+  if (incoming === null) return outgoing ?? 0;
+  if (outgoing === null) return incoming;
+  const x = Math.cos(incoming) + Math.cos(outgoing), y = Math.sin(incoming) + Math.sin(outgoing);
+  return Math.hypot(x, y) > 1e-7 ? Math.atan2(y, x) : outgoing;
+}
+
+/** Collects the authored SVG path vertices and endpoint tangents for markers. */
+function svgPathMarkerSubpaths(data: string): SvgMarkerSubpath[] {
+  const tokens = data.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi) ?? [];
+  const paths: SvgMarkerSubpath[] = [];
+  let index = 0, command = '', x = 0, y = 0, startX = 0, startY = 0;
+  let cubicControl: [number, number] | null = null, quadraticControl: [number, number] | null = null;
+  let previousKind = '';
+  let current: SvgMarkerSubpath | null = null;
+  const isCommand = (value: string | undefined) => !!value && /^[a-z]$/i.test(value);
+  const take = () => Number.parseFloat(tokens[index++] ?? '0') || 0;
+  const addMove = (nx: number, ny: number) => {
+    x = nx; y = ny; startX = x; startY = y;
+    current = { vertices: [{ x, y, incoming: null, outgoing: null }], closed: false };
+    paths.push(current);
+    cubicControl = quadraticControl = null; previousKind = 'M';
+  };
+  const addSegment = (nx: number, ny: number, startTangent: [number, number], endTangent: [number, number]) => {
+    if (!current) addMove(x, y);
+    const vertices = current!.vertices;
+    const start = vertices[vertices.length - 1];
+    start.outgoing = svgVectorAngle(...startTangent) ?? start.outgoing;
+    vertices.push({ x: nx, y: ny, incoming: svgVectorAngle(...endTangent), outgoing: null });
+    x = nx; y = ny;
+  };
+  while (index < tokens.length) {
+    if (isCommand(tokens[index])) command = tokens[index++];
+    if (!command) { index++; continue; }
+    const relative = command === command.toLowerCase(), upper = command.toUpperCase();
+    if (upper === 'Z') {
+      const activePath = current as SvgMarkerSubpath | null;
+      if (activePath?.vertices.length) {
+        const first = activePath.vertices[0], last = activePath.vertices[activePath.vertices.length - 1];
+        if (activePath.vertices.length > 1 && first.x === last.x && first.y === last.y) {
+          first.incoming = last.incoming;
+          activePath.vertices.pop();
+        } else {
+          const closing = svgVectorAngle(first.x - last.x, first.y - last.y);
+          if (closing !== null) {
+            last.outgoing = closing;
+            first.incoming = closing;
+          }
+        }
+        activePath.closed = true;
+        x = startX; y = startY;
+      }
+      cubicControl = quadraticControl = null; previousKind = 'Z'; command = '';
+      continue;
+    }
+    if (upper === 'M') {
+      if (index >= tokens.length || isCommand(tokens[index])) { command = ''; continue; }
+      const nx = take() + (relative ? x : 0), ny = take() + (relative ? y : 0);
+      addMove(nx, ny);
+      command = relative ? 'l' : 'L';
+      continue;
+    }
+    if (index >= tokens.length || isCommand(tokens[index])) { command = ''; continue; }
+    const sx = x, sy = y;
+    let ex = x, ey = y, stx = 0, sty = 0, etx = 0, ety = 0;
+    switch (upper) {
+      case 'L': {
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        stx = etx = ex - sx; sty = ety = ey - sy; break;
+      }
+      case 'H': {
+        ex = take() + (relative ? x : 0); ey = y;
+        stx = etx = ex - sx; break;
+      }
+      case 'V': {
+        ex = x; ey = take() + (relative ? y : 0);
+        sty = ety = ey - sy; break;
+      }
+      case 'C': {
+        const c1x = take() + (relative ? x : 0), c1y = take() + (relative ? y : 0);
+        const c2x = take() + (relative ? x : 0), c2y = take() + (relative ? y : 0);
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        [stx, sty] = [c1x - sx, c1y - sy]; [etx, ety] = [ex - c2x, ey - c2y];
+        if (Math.hypot(stx, sty) < 1e-9) [stx, sty] = [c2x - sx, c2y - sy];
+        if (Math.hypot(etx, ety) < 1e-9) [etx, ety] = [ex - c1x, ey - c1y];
+        cubicControl = [c2x, c2y]; break;
+      }
+      case 'S': {
+        const c1x = (previousKind === 'C' || previousKind === 'S') && cubicControl ? 2 * x - cubicControl[0] : x;
+        const c1y = (previousKind === 'C' || previousKind === 'S') && cubicControl ? 2 * y - cubicControl[1] : y;
+        const c2x = take() + (relative ? x : 0), c2y = take() + (relative ? y : 0);
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        [stx, sty] = [c1x - sx, c1y - sy]; [etx, ety] = [ex - c2x, ey - c2y];
+        if (Math.hypot(stx, sty) < 1e-9) [stx, sty] = [c2x - sx, c2y - sy];
+        if (Math.hypot(etx, ety) < 1e-9) [etx, ety] = [ex - c1x, ey - c1y];
+        cubicControl = [c2x, c2y]; break;
+      }
+      case 'Q': case 'T': {
+        const cx = upper === 'Q' ? take() + (relative ? x : 0)
+          : (previousKind === 'Q' || previousKind === 'T') && quadraticControl ? 2 * x - quadraticControl[0] : x;
+        const cy = upper === 'Q' ? take() + (relative ? y : 0)
+          : (previousKind === 'Q' || previousKind === 'T') && quadraticControl ? 2 * y - quadraticControl[1] : y;
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        [stx, sty] = [cx - sx, cy - sy]; [etx, ety] = [ex - cx, ey - cy];
+        quadraticControl = [cx, cy]; break;
+      }
+      case 'A': {
+        const rx = take(), ry = take(), rotation = take(), largeArc = take() === 1, sweep = take() === 1;
+        ex = take() + (relative ? x : 0); ey = take() + (relative ? y : 0);
+        const [startTangent, endTangent] = svgArcEndpointTangents(sx, sy, rx, ry, rotation, largeArc, sweep, ex, ey);
+        [stx, sty] = startTangent; [etx, ety] = endTangent; break;
+      }
+      default:
+        command = ''; continue;
+    }
+    addSegment(ex, ey, [stx, sty], [etx, ety]);
+    if (upper !== 'C' && upper !== 'S') cubicControl = null;
+    if (upper !== 'Q' && upper !== 'T') quadraticControl = null;
+    previousKind = upper;
+  }
+  return paths.filter(path => path.vertices.length > 1);
+}
+
+function svgShapeMarkerSubpaths(el: Element): SvgMarkerSubpath[] {
+  const pointPath = (points: Array<[number, number]>, closed: boolean): SvgMarkerSubpath[] => {
+    if (points.length < 2) return [];
+    const vertices: SvgMarkerVertex[] = points.map(([x, y]) => ({ x, y, incoming: null, outgoing: null }));
+    for (let index = 0; index + 1 < vertices.length; index++) {
+      const start = vertices[index], end = vertices[index + 1];
+      const angle = svgVectorAngle(end.x - start.x, end.y - start.y);
+      start.outgoing = angle; end.incoming = angle;
+    }
+    if (closed) {
+      const first = vertices[0], last = vertices[vertices.length - 1];
+      const angle = svgVectorAngle(first.x - last.x, first.y - last.y);
+      if (angle !== null) { last.outgoing = angle; first.incoming = angle; }
+    }
+    return [{ vertices, closed }];
+  };
+  if (el.tagName === 'path') return svgPathMarkerSubpaths(el.getAttribute('d') ?? '');
+  if (el.tagName === 'line') return pointPath([
+    [num(el.getAttribute('x1')), num(el.getAttribute('y1'))],
+    [num(el.getAttribute('x2')), num(el.getAttribute('y2'))],
+  ], false);
+  if (el.tagName === 'polyline' || el.tagName === 'polygon') {
+    const numbers = (el.getAttribute('points') ?? '').match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
+    const points: Array<[number, number]> = [];
+    for (let index = 0; index + 1 < numbers.length; index += 2) points.push([numbers[index], numbers[index + 1]]);
+    return pointPath(points, el.tagName === 'polygon');
+  }
+  if (el.tagName === 'rect') {
+    const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+    const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
+    return w > 0 && h > 0 ? pointPath([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true) : [];
+  }
+  return [];
+}
+
+function svgMarkerReference(el: Element, property: string): Element | null {
+  const value = getInheritedAttr(el, property) ?? getInheritedStyleAttr(el, property) ?? 'none';
+  if (value.trim().toLowerCase() === 'none') return null;
+  return resolveSvgCssReference(el, value, 'marker', undefined, undefined, [property]);
+}
+
+function svgMarkerAngle(raw: string, fallback: number, start: boolean): number {
+  const value = raw.trim().toLowerCase();
+  if (value === 'auto' || value === 'auto-start-reverse') return fallback + (start && value === 'auto-start-reverse' ? Math.PI : 0);
+  const match = value.match(/^([-+]?(?:\d*\.\d+|\d+\.?\d*))(deg|rad|grad|turn)?$/);
+  if (!match) return 0;
+  const number = Number(match[1]);
+  switch (match[2]) {
+    case 'rad': return number;
+    case 'grad': return number * Math.PI / 200;
+    case 'turn': return number * Math.PI * 2;
+    default: return number * Math.PI / 180;
+  }
+}
+
+function svgMarkerLength(raw: string | null, basis: number, fallback: number): number {
+  if (!raw) return fallback;
+  const value = raw.trim();
+  if (value.endsWith('%')) return Number.parseFloat(value) * basis / 100 || 0;
+  return Number.parseFloat(value) || 0;
+}
+
+function renderSvgMarkerAt(
+  marker: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, svgRoot: Element,
+  useStack: Set<string>, point: SvgMarkerVertex, angle: number, strokeWidth: number, sourceFill: string, sourceStroke: string,
+): void {
+  if (svgMarkerStack.has(marker)) return;
+  const markerWidth = svgMarkerLength(marker.getAttribute('markerWidth'), 3, 3);
+  const markerHeight = svgMarkerLength(marker.getAttribute('markerHeight'), 3, 3);
+  const units = (marker.getAttribute('markerUnits') ?? 'strokeWidth').trim();
+  const unitScale = units === 'userSpaceOnUse' ? 1 : strokeWidth;
+  if (!(markerWidth > 0 && markerHeight > 0 && unitScale > 0)) return;
+  const viewBox = marker.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number) ?? [];
+  const map = viewBox.length === 4 && viewBox[2] > 0 && viewBox[3] > 0
+    ? svgViewBoxMapping(marker, markerWidth, markerHeight) : null;
+  const refX = svgMarkerLength(marker.getAttribute('refX'), map?.viewBox[2] ?? markerWidth, 0);
+  const refY = svgMarkerLength(marker.getAttribute('refY'), map?.viewBox[3] ?? markerHeight, 0);
+  svgMarkerStack.add(marker);
+  const previousPaint = svgMarkerContextPaint;
+  svgMarkerContextPaint = { fill: sourceFill, stroke: sourceStroke };
+  try {
+    ctx.save();
+    ctx.translate(point.x, point.y);
+    ctx.rotate(angle);
+    ctx.scale(unitScale, unitScale);
+    let clipX = 0, clipY = 0, clipWidth = markerWidth, clipHeight = markerHeight;
+    if (map) {
+      const [vx, vy] = map.viewBox;
+      clipX = vx + (0 - map.offsetX) / map.scaleX;
+      clipY = vy + (0 - map.offsetY) / map.scaleY;
+      clipWidth = markerWidth / map.scaleX;
+      clipHeight = markerHeight / map.scaleY;
+      ctx.translate(map.offsetX, map.offsetY);
+      ctx.scale(map.scaleX, map.scaleY);
+      ctx.translate(-vx, -vy);
+    }
+    ctx.translate(-refX, -refY);
+    const overflow = getOwnSvgProperty(marker, 'overflow') ?? marker.getAttribute('overflow');
+    if (overflow?.trim().toLowerCase() !== 'visible') {
+      ctx.beginPath();
+      ctx.rect(clipX, clipY, clipWidth, clipHeight);
+      ctx.clip();
+    }
+    renderShape(marker, ctx, gradients, 1, svgRoot, useStack);
+    ctx.restore();
+  } finally {
+    svgMarkerContextPaint = previousPaint;
+    svgMarkerStack.delete(marker);
+  }
+}
+
+function renderSvgMarkers(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>,
+  svgRoot: Element, useStack: Set<string>, strokeWidth: number): void {
+  const startMarker = svgMarkerReference(el, 'marker-start');
+  const midMarker = svgMarkerReference(el, 'marker-mid');
+  const endMarker = svgMarkerReference(el, 'marker-end');
+  if (!startMarker && !midMarker && !endMarker) return;
+  const subpaths = svgShapeMarkerSubpaths(el);
+  if (!subpaths.length) return;
+  const sourceFill = getInheritedFill(el) ?? 'none';
+  const sourceStroke = getInheritedStroke(el) ?? 'none';
+  for (const subpath of subpaths) {
+    const vertices = subpath.vertices;
+    const start = vertices[0], end = vertices[vertices.length - 1];
+    if (startMarker) renderSvgMarkerAt(startMarker, ctx, gradients, svgRoot, useStack, start,
+      svgMarkerAngle(startMarker.getAttribute('orient') ?? '0', start.outgoing ?? 0, true), strokeWidth, sourceFill, sourceStroke);
+    const midLimit = subpath.closed ? vertices.length : vertices.length - 1;
+    for (let index = 1; index < midLimit; index++) {
+      if (midMarker) renderSvgMarkerAt(midMarker, ctx, gradients, svgRoot, useStack, vertices[index],
+        svgMarkerAngle(midMarker.getAttribute('orient') ?? '0', svgBisectAngle(vertices[index].incoming, vertices[index].outgoing), false),
+        strokeWidth, sourceFill, sourceStroke);
+    }
+    if (subpath.closed && endMarker) {
+      renderSvgMarkerAt(endMarker, ctx, gradients, svgRoot, useStack, start,
+        svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', start.incoming ?? 0, false), strokeWidth, sourceFill, sourceStroke);
+    } else if (endMarker) {
+      renderSvgMarkerAt(endMarker, ctx, gradients, svgRoot, useStack, end,
+        svgMarkerAngle(endMarker.getAttribute('orient') ?? '0', end.incoming ?? 0, false), strokeWidth, sourceFill, sourceStroke);
+    }
+  }
 }
 
 function getInheritedStyleAttr(el: Element, prop: string): string | null {
@@ -2815,18 +3135,20 @@ export function renderShape(
       const descent = textMetrics.actualBoundingBoxDescent || fontSize * 0.2;
       bbox = { x: tx - (textMetrics.actualBoundingBoxLeft || 0), y: y - ascent, w: textMetrics.width, h: ascent + descent };
       ctx.textBaseline = 'alphabetic';
-      const paintF = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el);
-      ctx.fillStyle = paintF as string | CanvasGradient | CanvasPattern;
       const textAlpha = ctx.globalAlpha;
-      ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
-      ctx.fillText(text, tx, y);
-      ctx.globalAlpha = textAlpha;
-      if (stroke && stroke !== 'none') {
-        ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as string | CanvasGradient | CanvasPattern;
-        ctx.lineWidth = strokeWidth;
-        ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
-        ctx.strokeText(text, tx, y);
-        ctx.globalAlpha = textAlpha;
+      for (const paint of svgPaintOrder(el)) {
+        if (paint === 'fill' && fill !== 'none') {
+          ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as string | CanvasGradient | CanvasPattern;
+          ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'fill-opacity') ?? getInheritedStyleAttr(el, 'fill-opacity'));
+          ctx.fillText(text, tx, y);
+          ctx.globalAlpha = textAlpha;
+        } else if (paint === 'stroke' && stroke && stroke !== 'none') {
+          ctx.strokeStyle = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as string | CanvasGradient | CanvasPattern;
+          ctx.lineWidth = strokeWidth;
+          ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
+          ctx.strokeText(text, tx, y);
+          ctx.globalAlpha = textAlpha;
+        }
       }
       ctx.restore();
       return;
@@ -2871,8 +3193,58 @@ export function renderShape(
     }
   }
 
-  // fill y stroke comunes
-  if (fill !== 'none') {
+  let markersPainted = false;
+  const retraceShapePath = () => {
+    ctx.beginPath();
+    if (projectedGeometry) {
+      for (const subpath of projectedGeometry.subpaths ?? [{ points: projectedGeometry.points, close: projectedGeometry.close }]) {
+        subpath.points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+        if (subpath.close) ctx.closePath();
+      }
+      return;
+    }
+    if (projectedPathMatrix && tag === 'path') {
+      pathD(ctx, el.getAttribute('d') ?? '', projectedPathMatrix);
+      return;
+    }
+    switch (tag) {
+      case 'rect': {
+        const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+        const w = num(el.getAttribute('width')), h = num(el.getAttribute('height'));
+        roundRectPath(ctx, x, y, w, h, num(el.getAttribute('rx'), num(el.getAttribute('ry'), 0)));
+        break;
+      }
+      case 'circle': {
+        const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy')), r = num(el.getAttribute('r'));
+        ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2);
+        break;
+      }
+      case 'ellipse': {
+        const cx = num(el.getAttribute('cx')), cy = num(el.getAttribute('cy'));
+        ctx.ellipse(cx, cy, Math.max(0, num(el.getAttribute('rx'))), Math.max(0, num(el.getAttribute('ry'))), 0, 0, Math.PI * 2);
+        break;
+      }
+      case 'line':
+        ctx.moveTo(num(el.getAttribute('x1')), num(el.getAttribute('y1')));
+        ctx.lineTo(num(el.getAttribute('x2')), num(el.getAttribute('y2')));
+        break;
+      case 'polyline': case 'polygon': {
+        const points = (el.getAttribute('points') ?? '').split(/[\s,]+/).map(parseFloat).filter(Number.isFinite);
+        for (let index = 0; index + 1 < points.length; index += 2) {
+          if (index === 0) ctx.moveTo(points[index], points[index + 1]);
+          else ctx.lineTo(points[index], points[index + 1]);
+        }
+        if (tag === 'polygon') ctx.closePath();
+        break;
+      }
+      case 'path': pathD(ctx, el.getAttribute('d') ?? ''); break;
+    }
+  };
+
+  // SVG paint-order controls whether the outline covers the fill at their overlap.
+  const paintFill = () => {
+    if (fill === 'none') return;
+    if (markersPainted) retraceShapePath();
     ctx.fillStyle = applyPaint(ctx, fill, gradients, bbox, '#000', svgRoot, useStack, el) as any;
     const fillRule = (getInheritedAttr(el, 'fill-rule') ?? getInheritedStyleAttr(el, 'fill-rule') ?? 'nonzero').toLowerCase();
     const paintAlpha = ctx.globalAlpha;
@@ -2880,8 +3252,10 @@ export function renderShape(
     try { ctx.fill(fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
     catch { ctx.fill(); }
     ctx.globalAlpha = paintAlpha;
-  }
-  if (stroke && stroke !== 'none') {
+  };
+  const paintStroke = () => {
+    if (!stroke || stroke === 'none') return;
+    if (markersPainted) retraceShapePath();
     const strokePaint = applyPaint(ctx, stroke, gradients, bbox, '#000', svgRoot, useStack, el) as any;
     const paintAlpha = ctx.globalAlpha;
     ctx.globalAlpha = paintAlpha * svgAlpha(getInheritedAttr(el, 'stroke-opacity') ?? getInheritedStyleAttr(el, 'stroke-opacity'));
@@ -2911,6 +3285,14 @@ export function renderShape(
       ctx.stroke();
     }
     ctx.globalAlpha = paintAlpha;
+  };
+  for (const paint of svgPaintOrder(el)) {
+    if (paint === 'fill') paintFill();
+    else if (paint === 'stroke') paintStroke();
+    else if (paint === 'markers') {
+      renderSvgMarkers(el, ctx, gradients, svgRoot, useStack, strokeWidth);
+      markersPainted = true;
+    }
   }
   ctx.restore();
 }

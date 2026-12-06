@@ -15,6 +15,7 @@
     "test:geometry": "node tests/geometry-matrix.mjs",
     "test:container-scroll-state": "node tests/container-scroll-state.mjs",
     "test:svg-clip-path": "node tests/svg-clip-path.mjs",
+    "test:svg-markers": "node tests/svg-markers.mjs",
     "test:svg-shape-hit-testing": "node tests/svg-shape-hit-testing.mjs",
     "test:css-clip-basic-shapes": "node tests/css-clip-basic-shapes.mjs",
     "test:css-import-grammar": "node tests/css-import-grammar.mjs",

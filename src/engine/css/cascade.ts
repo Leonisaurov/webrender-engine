@@ -87,7 +87,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'color-interpolation-filters': 'linearRGB',
   'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
   'stroke-dasharray': 'none', 'stroke-dashoffset': '0px', 'clip-rule': 'nonzero',
-  'vector-effect': 'none',
+  'paint-order': 'normal', 'marker-start': 'none', 'marker-mid': 'none', 'marker-end': 'none', 'vector-effect': 'none',
   'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%',
   'background-size': 'auto', 'background-clip': 'border-box', 'background-origin': 'padding-box',
   'background-attachment': 'scroll', 'background-blend-mode': 'normal',
@@ -167,6 +167,7 @@ const INHERITED = new Set([
   'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
   'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
   'clip-rule',
+  'paint-order', 'marker-start', 'marker-mid', 'marker-end',
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
   'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
@@ -220,6 +221,10 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     case 'white-space': {
       const mode = /^(nowrap|pre)$/.test(s) ? 'nowrap' : 'wrap';
       out.push(['white-space', s], ['text-wrap-mode', mode]);
+      break;
+    }
+    case 'marker': {
+      out.push(['marker-start', s], ['marker-mid', s], ['marker-end', s]);
       break;
     }
     case 'text-wrap': {
@@ -2548,6 +2553,7 @@ export function isShorthand(prop: string): boolean {
 }
 
 export const SHORTHANDS = new Set([
+  'marker',
   'all', 'margin', 'padding', 'inset', 'border', 'border-width', 'border-style', 'border-color',
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'border-image', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',

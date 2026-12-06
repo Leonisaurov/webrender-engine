@@ -387,6 +387,15 @@ referencias locales y `symbol` con límites de recursión · ✅
 `clip-path:url(#id)` rasteriza geometría local de `<clipPath>`, convierte
 unidades SVG y filtra pintura/hit-test; la presentación SVG `clip-path` recorta `<g>` y formas con varios hijos geométricos locales; las reglas de relleno mezcladas y el recorte bajo proyección 3D siguen parciales. `<mask>`/`mask-image` en gráficos SVG aplica referencias URL locales o externas a formas y grupos aislados, respeta `objectBoundingBox`/`userSpaceOnUse`, modos alfa/luminancia y capas URL con `mask-composite`; las fuentes CSS de máscara que no sean referencias `<mask>` siguen pendientes. Las funciones CSS `filter()` y `filter:url(#id)` se rasterizan por grupo en formas/grupos SVG; referencias locales/externas y listas mixtas de URL con funciones coinciden en los casos medidos. Los paint servers `<pattern>` admiten `fill`/`stroke`, unidades object/user space, contenido object/user space, porcentajes, `viewBox`, `patternTransform`, `href` y URLs externas; límites grandes y efectos simultáneos con clipping/proyección 3D aún requieren más comparación · 🟡 Eventos por shape: fill/stroke, transforms y `pointer-events` en geometría básica; los límites de texto y clips complejos aún son aproximados
 
+`paint-order` reordena fill/stroke/markers y hereda en grupos. `marker-start`,
+`marker-mid`, `marker-end` y el shorthand `marker` dibujan referencias locales
+a `<marker>` en líneas, polilíneas, polígonos, rectángulos y paths; incluye
+`orient` fijo/`auto`/`auto-start-reverse`, `markerUnits`, `viewBox`, `refX`/
+`refY` y `context-fill`/`context-stroke`. Referencias externas no están medidas
+todavía. Los puntos de `<circle>` y `<ellipse>`, esquinas curvas de rectángulos,
+orientación de arcos elípticos, hit-testing de la geometría del marcador y la
+proyección 3D aún son parciales.
+
 ## Recursos
 ✅ Hojas externas (<link>) con orden de cascada · ✅ <style> inline · ✅
 <img> con tamaño natural/ratio + object-fit + alt de error · ✅ SVG externo ·

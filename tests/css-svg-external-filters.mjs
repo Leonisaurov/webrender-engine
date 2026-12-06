@@ -3,7 +3,7 @@ import pw from './cdp.mjs';
 import { PNG } from 'pngjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 800, height = 90;
+const width = 880, height = 90;
 const filterSvg = `<svg xmlns="http://www.w3.org/2000/svg"><filter id="external-gray"><feColorMatrix type="saturate" values="0"/></filter><clipPath id="external-circle" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath><mask id="external-half" mask-type="alpha" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect x="0" y="0" width=".5" height="1" fill="#808080"/></mask><pattern id="external-stripes" patternUnits="userSpaceOnUse" width="8" height="8"><rect width="4" height="8" fill="red"/></pattern><pattern id="external-pattern-alias" href="#external-stripes"/></svg>`;
 const resourceServer = createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -24,7 +24,7 @@ try {
     doc.documentElement.setAttribute('style', 'margin:0;background:white');
     doc.body.setAttribute('style', 'margin:0;background:white');
     const sheet = window.__auroraParseCSS(
-      '.external-relative { filter: url("filters.svg#external-gray"); } #external-clip-target.external-clip { clip-path: url("filters.svg#external-circle"); } .external-svg-target { clip-path: url("filters.svg#external-circle"); } .external-mask { mask-image: url("filters.svg#external-half"); mask-mode: alpha; mask-repeat: no-repeat; } .external-svg-mask { mask-image: url("filters.svg#external-half"); mask-mode: luminance; } .external-svg-filter { filter: grayscale(1); } .external-svg-filter-url { filter: url("filters.svg#external-gray"); } .external-svg-pattern { fill: url("patterns.svg#external-pattern-alias"); } .svg-multi-mask { mask-image: url(#svg-mask-wide), url(#svg-mask-half); mask-mode: alpha; mask-composite: exclude; }', `${externalBase}/css/theme.css`);
+      '.external-relative { filter: url("filters.svg#external-gray"); } #external-clip-target.external-clip { clip-path: url("filters.svg#external-circle"); } .external-svg-target { clip-path: url("filters.svg#external-circle"); } .external-mask { mask-image: url("filters.svg#external-half"); mask-mode: alpha; mask-repeat: no-repeat; } .external-svg-mask { mask-image: url("filters.svg#external-half"); mask-mode: luminance; } .external-svg-filter { filter: grayscale(1); } .external-svg-filter-url { filter: url("filters.svg#external-gray"); } .external-svg-pattern { fill: url("patterns.svg#external-pattern-alias"); } .svg-multi-mask { mask-image: url(#svg-mask-wide), url(#svg-mask-half); mask-mode: alpha; mask-composite: exclude; } .svg-stroke-first { paint-order: stroke fill; }', `${externalBase}/css/theme.css`);
     engine.styleSheets.push(sheet);
     engine.styleSheets.push(window.__auroraParseCSS(
       '.external-clip { clip-path: url("missing.svg#missing"); }', `${externalBase}/override/late.css`));
@@ -145,6 +145,12 @@ try {
     const multiMaskGroup = svgElement('g', { class: 'svg-multi-mask' }, multiMaskedSvg);
     svgElement('rect', { width: '32', height: '32', fill: 'green' }, multiMaskGroup);
     doc.body.appendChild(multiMaskedSvg);
+    const paintOrderSvg = svgElement('svg', { viewBox: '0 0 32 32', style: 'position:fixed;left:800px;top:20px;width:32px;height:32px' });
+    svgElement('rect', { width: '32', height: '32', fill: 'red', stroke: 'blue', 'stroke-width': '8' }, paintOrderSvg);
+    doc.body.appendChild(paintOrderSvg);
+    const reversedPaintOrderSvg = svgElement('svg', { viewBox: '0 0 32 32', style: 'position:fixed;left:840px;top:20px;width:32px;height:32px' });
+    const reversedPaintOrderRect = svgElement('rect', { width: '32', height: '32', fill: 'red', stroke: 'blue', 'stroke-width': '8', class: 'svg-stroke-first' }, reversedPaintOrderSvg);
+    doc.body.appendChild(reversedPaintOrderSvg);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument(); engine.paint();
   }, { externalBase });
 
@@ -168,6 +174,8 @@ try {
       .map(x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data]);
     const svgFilterUrlPixels = [696, 736].map(x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data]);
     const svgMaskCompositePixels = [762, 780, 790].map(x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data]);
+    const svgPaintOrderPixels = [802, 842].map(x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data]);
+    const paintOrderSupport = engine.scriptRuntime.evalScript(`JSON.stringify([CSS.supports('paint-order','normal'),CSS.supports('paint-order','stroke fill'),CSS.supports('paint-order','fill fill')])`);
     return first[0] === first[1] && first[1] === first[2] && first[0] > 45 &&
       second[0] === second[1] && second[1] === second[2] && second[0] > 45 &&
       third[0] === third[1] && third[1] === third[2] && third[0] > 45 &&
@@ -200,13 +208,17 @@ try {
       svgFilterUrlPixels[1][2] > 89 && svgFilterUrlPixels[1][2] < 96 &&
       svgMaskCompositePixels[0][0] > 245 && svgMaskCompositePixels[0][1] > 245 && svgMaskCompositePixels[0][2] > 245 &&
       svgMaskCompositePixels[1][1] > 100 && svgMaskCompositePixels[1][1] < 155 && svgMaskCompositePixels[1][0] < 10 &&
-      svgMaskCompositePixels[2][0] > 245 && svgMaskCompositePixels[2][1] > 245 && svgMaskCompositePixels[2][2] > 245;
+      svgMaskCompositePixels[2][0] > 245 && svgMaskCompositePixels[2][1] > 245 && svgMaskCompositePixels[2][2] > 245 &&
+      svgPaintOrderPixels[0][2] > 245 && svgPaintOrderPixels[0][0] < 10 &&
+      svgPaintOrderPixels[1][0] > 245 && svgPaintOrderPixels[1][1] < 10 && svgPaintOrderPixels[1][2] < 10 &&
+      paintOrderSupport === '[true,true,false]';
   }, null, { timeout: 15000 });
   const actual = await page.evaluate(() => {
     const engine = window.__ENGINE__, dpr = engine.dpr ?? 1;
     const sample = x => [...engine.ctx2d.getImageData(Math.round(x * dpr), Math.round(36 * dpr), 1, 1).data];
     const target = engine.document.getElementById('external-clip-target');
     const svgRect = engine.document.querySelector('.external-svg-target');
+    const paintOrderSupport = engine.scriptRuntime.evalScript(`JSON.stringify([CSS.supports('paint-order','normal'),CSS.supports('paint-order','stroke fill'),CSS.supports('paint-order','fill fill')])`);
     return {
       filters: [sample(36), sample(96), sample(156)],
       clipCenter: sample(216),
@@ -223,6 +235,9 @@ try {
       patternPixels: [442, 446, 450, 482, 486, 490, 522, 526, 530, 562, 566, 570, 602, 606, 610, 642, 646, 650].map(sample),
       svgFilterUrlPixels: [696, 736].map(sample),
       svgMaskCompositePixels: [762, 780, 790].map(sample),
+      svgPaintOrderPixels: [802, 842].map(sample),
+      paintOrder: engine.document.querySelector('.svg-stroke-first')._computedStyle.get('paint-order'),
+      paintOrderSupport,
       hitInside: engine.document.elementFromPoint(216, 36) === target,
       hitOutside: engine.document.elementFromPoint(202, 22) === target,
       svgHitInside: engine.document.elementFromPoint(296, 36) === svgRect,
@@ -282,6 +297,12 @@ try {
     const maskedGroup = add('g', { style: 'mask-image:url(#native-svg-mask-wide),url(#native-svg-mask-half);mask-mode:alpha;mask-composite:exclude' }, multiMasked);
     add('rect', { width: '32', height: '32', fill: 'green' }, maskedGroup);
     document.body.appendChild(multiMasked);
+    const paintOrderSvg = add('svg', { viewBox: '0 0 32 32', style: 'position:fixed;left:800px;top:20px;width:32px;height:32px' });
+    add('rect', { width: '32', height: '32', fill: 'red', stroke: 'blue', 'stroke-width': '8' }, paintOrderSvg);
+    document.body.appendChild(paintOrderSvg);
+    const reversedPaintOrderSvg = add('svg', { viewBox: '0 0 32 32', style: 'position:fixed;left:840px;top:20px;width:32px;height:32px' });
+    add('rect', { width: '32', height: '32', fill: 'red', stroke: 'blue', 'stroke-width': '8', 'paint-order': 'stroke fill' }, reversedPaintOrderSvg);
+    document.body.appendChild(reversedPaintOrderSvg);
   });
   const nativeImage = PNG.sync.read(await reference.screenshot());
   const pixel = x => [...nativeImage.data.slice((36 * nativeImage.width + x) * 4, (36 * nativeImage.width + x) * 4 + 4)];
@@ -297,6 +318,7 @@ try {
     patternPixels: [442, 446, 450, 482, 486, 490, 522, 526, 530, 562, 566, 570, 602, 606, 610, 642, 646, 650].map(pixel),
     svgFilterUrlPixels: [pixel(696), pixel(736)],
     svgMaskCompositePixels: [pixel(762), pixel(780), pixel(790)],
+    svgPaintOrderPixels: [pixel(802), pixel(842)],
   };
   const actualPixels = [...actual.filters, actual.clipCenter, actual.clipCorner, actual.maskInside, actual.maskOutside, actual.svgClipCenter, actual.svgClipCorner, actual.svgMaskInside, actual.svgMaskOutside, actual.localSvgMaskInside, actual.localSvgMaskOutside, actual.svgFilterPixel];
   const nativePixels = [...native.filters, native.clipCenter, native.clipCorner, native.maskInside, native.maskOutside, native.svgClipCenter, native.svgClipCorner, native.svgMaskInside, native.svgMaskOutside, native.localSvgMaskInside, native.localSvgMaskOutside, native.svgFilterPixel];
@@ -306,12 +328,14 @@ try {
   nativePixels.push(...native.svgFilterUrlPixels);
   actualPixels.push(...actual.svgMaskCompositePixels);
   nativePixels.push(...native.svgMaskCompositePixels);
+  actualPixels.push(...actual.svgPaintOrderPixels);
+  nativePixels.push(...native.svgPaintOrderPixels);
   const pixelMatches = actualPixels.every((sample, index) => {
     const expected = nativePixels[index];
     return sample.every((channel, channelIndex) => Math.abs(channel - expected[channelIndex]) <= 1);
   });
   const pass = pixelMatches && actual.hitInside && !actual.hitOutside && actual.svgHitInside && !actual.svgHitOutside;
-  console.log(`${pass ? 'PASS' : 'FAIL'} filtros, patrones, clip-path y mask-image SVG locales/externos; coinciden pintura y hit-testing — ${JSON.stringify({ actual, native })}`);
+  console.log(`${pass ? 'PASS' : 'FAIL'} filtros, patrones, máscaras y paint-order SVG; coinciden pintura y hit-testing — ${JSON.stringify({ actual, native })}`);
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();

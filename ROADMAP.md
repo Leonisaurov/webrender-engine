@@ -32,12 +32,18 @@ atributos/contenido mediante `href`, referencias locales/externas y fallback de
 pintura. Los filtros `url(#id)` ahora se aplican a grupos y formas SVG junto con
 funciones CSS; el orden y `color-interpolation-filters` siguen la salida de
 Chromium en los casos medidos. Las máscaras SVG de CSS aceptan capas de
-referencias `<mask>` con modos alfa/luminancia y `mask-composite`.
+referencias `<mask>` con modos alfa/luminancia y `mask-composite`. `paint-order`
+reordena fill/stroke/markers y hereda en grupos. Se añadieron los longhands SVG
+`marker-start/mid/end` y el shorthand `marker`, con `orient`, `markerUnits`,
+`viewBox`, referencias `refX/refY`, pinturas `context-fill/context-stroke` y
+marcadores para líneas, polilíneas, polígonos, rectángulos y paths. `test:svg-markers`
+compara colores y orden de pintura píxel a píxel con Chromium. Faltan referencias
+externas medidas, geometrías de círculo/elipse y hit-testing de las marcas.
 
 Verificación de esta ronda: `typecheck`, `build`, `test:css-svg-external-references`,
 `test:css-svg-filters`, `test:css-svg-filter-primitive-styles`,
 `test:css-svg-group-opacity`, `test:svg-clip-path` y
-`test:svg-shape-hit-testing` pasan; `npm test` pasa 152/152 y
+`test:svg-shape-hit-testing` pasan; `test:svg-markers` pasa; `npm test` pasa 152/152 y
 `test:features` pasa 186/186. La pintura de patrones, filtros y máscaras
 combinadas coincide en las muestras comparadas con Chromium.
 La cobertura CSS sigue incompleta; quedan el resto de límites enumerados en

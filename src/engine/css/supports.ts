@@ -875,7 +875,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return value === 'currentcolor' || value === 'transparent' ||
         property === 'outline-color' && value === 'invert' || parseColor(value) !== null;
     case 'fill': case 'stroke':
-      return value === 'none' || value === 'currentcolor' || parseColor(value) !== null || acceptsUrlImage(value);
+      return /^(none|currentcolor|context-fill|context-stroke)$/.test(value) || parseColor(value) !== null || acceptsUrlImage(value);
     case 'stop-color': return value === 'currentcolor' || parseColor(value) !== null;
     case 'color-interpolation-filters': return /^(auto|srgb|linearrgb)$/.test(value);
     case 'fill-opacity': case 'stroke-opacity': case 'stop-opacity':
@@ -885,6 +885,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return cssNumberToken.test(number) && Number.isFinite(Number(number));
     }
     case 'fill-rule': case 'clip-rule': return /^(nonzero|evenodd)$/.test(value);
+    case 'paint-order': {
+      if (value === 'normal') return true;
+      const parts = splitWhitespaceTopLevel(value);
+      return parts.length > 0 && parts.length <= 3 &&
+        parts.every(part => /^(fill|stroke|markers)$/.test(part)) && new Set(parts).size === parts.length;
+    }
+    case 'marker': case 'marker-start': case 'marker-mid': case 'marker-end':
+      return value === 'none' || acceptsUrlImage(rawValue);
     case 'stroke-width': return isNonNegativeLengthOrPercentage(value);
     case 'stroke-dashoffset': return isLengthOrPercentage(value);
     case 'stroke-dasharray': {
@@ -1013,6 +1021,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
       name !== 'counter-reset' && name !== 'counter-increment' && name !== 'counter-set' &&
+      name !== 'marker' && name !== 'marker-start' && name !== 'marker-mid' && name !== 'marker-end' &&
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
