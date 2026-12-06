@@ -15,8 +15,8 @@ Status in this document refers to the audited starting commit `94438a6`, not fut
 | Cookies and origin storage | No cookie jar or durable per-origin storage observed | Implement isolation before claiming normal browsing or private mode. |
 | CSP, SOP, mixed content | No complete enforcement layer observed | Required before enabling untrusted external documents. |
 | Form submission/history | Form submit has no navigation; History methods are partial/no-op | Browser Core navigation/history integration required. |
-| Android native app | Absent | No Android module, manifest, Gradle project, SDK, adb or emulator in the current execution environment. |
-| APK / Android instrumentation | Not built or run | Requires Android SDK/tooling or CI. |
+| Android native app | Absent | No Android app source or manifest yet. APKC and Android SDK/JDK/NDK are installed, but no device or emulator is available in this environment. |
+| APK / Android instrumentation | No Aurora APK or instrumentation run | A temporary Java packaging smoke APK passed APKC/unzip/manifest checks; it does not exercise Aurora. |
 | General-purpose security | Not established | Treat any Android integration as experimental until isolation and policy gates pass. |
 
 ## Platform audit inventory

@@ -24,7 +24,7 @@ Web backend                         Android backend
 
 No Android path may instantiate WebView, Chromium/Blink, Gecko, WebKit, a remote rendering service, or an embedded browser. Native Canvas/Skia may rasterize Aurora's display commands. The native app shell owns browser controls only. Aurora remains responsible for page interpretation, layout, hit-testing and display-list decisions.
 
-The first cross-platform code seam should be a backward-compatible `SchedulerBackend` and `NetworkBackend` in `EngineOptions`. The default web implementations retain the current behavior. Subsequent work should migrate URL resolution, resource loading, text measurement, image decode, offscreen surfaces and input behind interfaces. Android graphics should batch Aurora's paint operations into display lists rather than call JNI once per primitive.
+Backward-compatible `SchedulerBackend` and `NetworkBackend` seams now exist in `EngineOptions`, with web implementations preserving current behavior. The scheduler covers engine timing and cleanup. The network seam currently covers documents, scripts, stylesheets/imports and external SVG; it still returns the web `Response` type and does not cover image decoding, font loading, guest `fetch`/XHR or network policy. Next migrate URL resolution, all resource loading, text measurement, image decode, offscreen surfaces and input behind host-neutral contracts. Android graphics should batch Aurora's paint operations into display lists rather than call JNI once per primitive.
 
 ## Host dependency matrix
 
@@ -41,7 +41,7 @@ The first cross-platform code seam should be a backward-compatible `SchedulerBac
 | Storage/history | Page storage is in-memory and history bindings are partial/no-op | Requires implementation | Add per-origin persistent storage, private-session isolation, navigation history and lifecycle cleanup only behind Browser Core policy. |
 | Crypto and integrity | No browser-grade navigation policy layer observed in the audited paths | Requires implementation/specialized platform APIs | Use platform TLS verification and secure storage; define permission and scheme allowlists. Never disable certificate validation to make navigation succeed. |
 | Development UI | `src/ui/app.ts` and `index.html` are browser-hosted inspector/workbench | Replaceable; not reusable as the Android shell | Build a native Kotlin UI. The Android shell must have real functional controls and a direct Aurora-backed surface. |
-| Build/test | TypeScript/Bun scripts and Chromium CDP tests only; no Android project or workflows | Requires implementation/toolchain | Add reproducible Gradle build, Android SDK/NDK as needed, emulator CI, install/smoke/instrumentation checks and APK inspection. |
+| Build/test | TypeScript/Bun scripts and Chromium CDP tests only; no Android app project or workflows | Requires implementation/toolchain | Use the user-required `Leonisaurov/apkc` build system without Gradle, Android SDK/NDK as needed, emulator CI, install/smoke/instrumentation checks and APK inspection. |
 
 ## Runtime isolation requirements
 
