@@ -2832,7 +2832,16 @@ function svgShapeMarkerSubpaths(el: Element): SvgMarkerSubpath[] {
     const width = num(el.getAttribute('width')), height = num(el.getAttribute('height'));
     const rx = Math.max(0, num(el.getAttribute('rx'), num(el.getAttribute('ry'))));
     const ry = Math.max(0, num(el.getAttribute('ry'), num(el.getAttribute('rx'))));
-    if (rx > 0 || ry > 0) return [];
+    if (rx > 0 || ry > 0) {
+      const radiusX = Math.min(rx, width / 2), radiusY = Math.min(ry, height / 2);
+      if (!(width > 0 && height > 0 && radiusX > 0 && radiusY > 0)) return [];
+      const right = x + width, bottom = y + height;
+      const path = `M${x + radiusX} ${y} H${right - radiusX} A${radiusX} ${radiusY} 0 0 1 ${right} ${y + radiusY}` +
+        ` V${bottom - radiusY} A${radiusX} ${radiusY} 0 0 1 ${right - radiusX} ${bottom}` +
+        ` H${x + radiusX} A${radiusX} ${radiusY} 0 0 1 ${x} ${bottom - radiusY}` +
+        ` V${y + radiusY} A${radiusX} ${radiusY} 0 0 1 ${x + radiusX} ${y} Z`;
+      return svgPathMarkerSubpaths(path);
+    }
     return pointPath([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], true);
   }
   if (el.tagName === 'circle') {
