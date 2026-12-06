@@ -74,12 +74,16 @@ the persistent `adb logcat` child exited. The smoke now routes the fixture over
 the end. The full run after these harness changes is still pending.
 
 With that harness in place, HTTP navigation passed, but loading the 900-row
-stress document failed before touch input with a `TypeError` caused by
-`RenderEngine.loadUrl` reading `.message` from a null rejection. This does not
-confirm a QuickJS out-of-memory condition, but it occurred with the browser's
-32 MiB heap cap. The browser now uses a 48 MiB cap, retains the separate 96 MiB
-process PSS ceiling, and stringifies null/string rejection values safely. The
-emulator stress has not been rerun with those changes yet.
+stress document failed before touch input with `No se pudo cargar el documento:
+null`, even after raising the browser's QuickJS heap cap from 32 to 48 MiB. The
+failure occurs before any synthetic touch is sent, so it is not yet evidence
+that the touch loop itself leaks memory. QuickJS-NG uses a null exception value
+for allocator exhaustion, making heap exhaustion plausible but not conclusive
+because the engine also catches errors at the document-load boundary. The next
+emulator run now reports QuickJS allocator usage and limit alongside page-load
+errors so the cause can be confirmed before changing limits again. APKC
+successfully rebuilt both APKs and both JNI ABIs with that diagnostic change;
+the new Actions run is pending.
 
 ## Build and test evidence
 

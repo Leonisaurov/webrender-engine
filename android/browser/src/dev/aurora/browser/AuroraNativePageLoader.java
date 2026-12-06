@@ -128,8 +128,16 @@ final class AuroraNativePageLoader implements AutoCloseable {
             } catch (Exception | LinkageError error) {
                 pageLoaded = false;
                 if (generation == pageGeneration.get()) {
-                    callback.onError(error.getMessage() == null
-                            ? error.getClass().getSimpleName() : error.getMessage());
+                    String message = error.getMessage() == null
+                            ? error.getClass().getSimpleName() : error.getMessage();
+                    if (runtime != null) {
+                        try {
+                            message += " (QuickJS heap " + runtime.memoryUsage() + ")";
+                        } catch (RuntimeException ignored) {
+                            // Preserve the original page error if the runtime is no longer queryable.
+                        }
+                    }
+                    callback.onError(message);
                 }
             }
         });

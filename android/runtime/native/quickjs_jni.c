@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
@@ -259,6 +260,23 @@ static void throw_quickjs_exception(JNIEnv *env, AuroraRuntime *state) {
         }
     }
     JS_FreeValue(state->context, exception);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jclass type, jlong handle) {
+    (void)type;
+    AuroraRuntime *state = runtime_for_owner_thread(env, handle);
+    if (state == NULL) return NULL;
+    JSMemoryUsage usage;
+    JS_ComputeMemoryUsage(state->runtime, &usage);
+    char summary[96];
+    int length = snprintf(summary, sizeof(summary), "%lld/%lld bytes",
+                           (long long)usage.memory_used_size, (long long)usage.malloc_limit);
+    if (length < 0 || (size_t)length >= sizeof(summary)) {
+        throw_native_state(env, "Unable to format QuickJS memory diagnostics");
+        return NULL;
+    }
+    return (*env)->NewStringUTF(env, summary);
 }
 
 JNIEXPORT jlong JNICALL

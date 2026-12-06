@@ -63,6 +63,12 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         return evaluate(source, "<page>", DEFAULT_TIME_BUDGET_MS);
     }
 
+    /** Returns QuickJS-NG's current allocator usage for diagnostics on this owner thread. */
+    public String memoryUsage() {
+        requireOwnerAndOpen();
+        return nativeMemoryUsage(handle);
+    }
+
     /**
      * Performs a constrained, cookie-free GET for Aurora's privileged engine
      * resources. It is called only through the native engine bridge.
@@ -280,5 +286,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
 
     private static native long nativeCreate(long memoryLimitBytes, long stackLimitBytes);
     private static native String nativeEvaluate(long handle, String source, String filename, long timeBudgetMs, boolean awaitPromise);
+    private static native String nativeMemoryUsage(long handle);
     private static native void nativeDestroy(long handle);
 }
