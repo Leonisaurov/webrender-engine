@@ -22,6 +22,7 @@
     "test:svg-shape-hit-testing": "node tests/svg-shape-hit-testing.mjs",
     "test:svg-text-tspan": "node tests/svg-text-tspan.mjs",
     "test:svg-text-hit-testing": "node tests/svg-text-hit-testing.mjs",
+    "test:svg-vector-effect-text": "node tests/svg-vector-effect-text.mjs",
     "test:svg-external-use": "node tests/svg-external-use.mjs",
     "test:css-clip-basic-shapes": "node tests/css-clip-basic-shapes.mjs",
     "test:css-import-grammar": "node tests/css-import-grammar.mjs",

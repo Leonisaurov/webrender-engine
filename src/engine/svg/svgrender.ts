@@ -3516,6 +3516,8 @@ export function renderShape(
         const runFill = getInheritedFill(owner) ?? '#000';
         const runStroke = getInheritedStroke(owner);
         const runStrokeWidth = getInheritedStrokeWidth(owner);
+        const runNonScalingStroke = nonScalingStroke ||
+          (getOwnSvgProperty(owner, 'vector-effect') ?? '').trim().toLowerCase() === 'non-scaling-stroke';
         const textAlpha = ctx.globalAlpha;
         ctx.textBaseline = 'alphabetic';
         for (const paint of svgPaintOrder(owner)) {
@@ -3526,7 +3528,23 @@ export function renderShape(
             ctx.globalAlpha = textAlpha;
           } else if (paint === 'stroke' && runStroke && runStroke !== 'none') {
             ctx.strokeStyle = applyPaint(ctx, runStroke, gradients, runBounds, '#000', svgRoot, useStack, owner) as string | CanvasGradient | CanvasPattern;
-            ctx.lineWidth = runStrokeWidth;
+            if (runNonScalingStroke) {
+              // Canvas scales text outlines with the current transform. SVG's
+              // non-scaling-stroke keeps their screen-space width and dash
+              // lengths fixed, so compensate for the affine scale here.
+              const transform = ctx.getTransform();
+              const determinant = transform.a * transform.d - transform.b * transform.c;
+              const scale = Math.sqrt(Math.abs(determinant));
+              const strokeScale = scale > 1e-8 ? svgCanvasPixelRatio(ctx) / scale : 1;
+              ctx.lineWidth = runStrokeWidth * strokeScale;
+              ctx.setLineDash((dashArray ?? []).map(value => value * strokeScale));
+              ctx.lineDashOffset = dashOffset * strokeScale;
+              ctx.lineCap = (getInheritedAttr(owner, 'stroke-linecap') ?? 'butt') as CanvasLineCap;
+              ctx.lineJoin = (getInheritedAttr(owner, 'stroke-linejoin') ?? 'miter') as CanvasLineJoin;
+              ctx.miterLimit = Number.parseFloat(getInheritedAttr(owner, 'stroke-miterlimit') ?? '4') || 4;
+            } else {
+              ctx.lineWidth = runStrokeWidth;
+            }
             ctx.globalAlpha = textAlpha * svgAlpha(getInheritedAttr(owner, 'stroke-opacity') ?? getInheritedStyleAttr(owner, 'stroke-opacity'));
             ctx.strokeText(text, x, y);
             ctx.globalAlpha = textAlpha;
