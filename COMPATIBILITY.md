@@ -241,10 +241,10 @@ es fija y aproximada · ✅
 y `scrollbar-color` personalizan las barras overlay · 🟡 `float:left/right` con sizing
 shrink-to-fit y `shape-outside` para `circle()`, `ellipse()`, `inset()`, `polygon()`,
 `path()`/`shape()`, cajas de referencia, URLs raster/SVG y gradientes lineales,
-radiales, cónicos, repetidos y candidatas `image-set()` raster/SVG/gradiente; las imágenes usan alpha, `shape-image-threshold`
-y `shape-margin`. Las dieciséis variantes de la prueba, incluidas seis imágenes de
-gradiente, coinciden con Chromium dentro de 1 px en las líneas muestreadas.
-`cross-fade()`, `image()`, CORS sin permiso de lectura y polígonos
+radiales, cónicos, repetidos y candidatas `image-set()`/`cross-fade()` de fuentes raster/SVG/gradiente; combina el alfa ponderado y aplica
+`shape-image-threshold` y `shape-margin`. Las diecisiete variantes de la prueba, incluidas seis imágenes de
+gradiente y las composiciones `image-set()`/`cross-fade()`, coinciden con Chromium dentro de 1 px en las líneas muestreadas.
+`image()`, CORS sin permiso de lectura y polígonos
 cóncavos que producen varios intervalos siguen pendientes.
 `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; solapamiento y BFC aún

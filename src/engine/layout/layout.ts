@@ -6,8 +6,9 @@
 import { Element, Document, Text, ELEMENT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterStyle, formatExtendedCounterStyle } from '../css/counter-styles';
-import { createBasicShapeLineBounds, createGradientShapeLineBounds, createImageShapeLineBounds } from '../css/clip-path';
+import { CrossFadeShapeSource, createBasicShapeLineBounds, createCrossFadeShapeLineBounds, createGradientShapeLineBounds, createImageShapeLineBounds } from '../css/clip-path';
 import { orderImageSetImages, parseImageSet } from '../css/image-set';
+import { parseBorderImageCrossFade } from '../css/image-functions';
 import { parseGradient, parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
@@ -40,7 +41,15 @@ interface FloatExclusion {
   x: number; y: number; width: number; height: number; side: 'left' | 'right';
   shapeBoundsAtY?: (absoluteY: number) => { left: number; right: number } | null;
 }
-const requestedShapeImageUrls = new WeakMap<Element, string>();
+const requestedShapeImageUrls = new WeakMap<Element, Set<string>>();
+function requestShapeImage(resources: any, element: Element, url: string) {
+  if (!resources?.loadImage || !url) return;
+  let requested = requestedShapeImageUrls.get(element);
+  if (!requested) { requested = new Set(); requestedShapeImageUrls.set(element, requested); }
+  if (requested.has(url)) return;
+  requested.add(url);
+  void resources.loadImage(url);
+}
 interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
 
 export const INTRINSIC_SENTINEL = 100000;
@@ -1254,9 +1263,11 @@ export class LayoutEngine {
             const imageMatch = shapeOutside.trim().match(/^url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)])*))\s*\)(?:\s+(margin|border|padding|content)-box)?$/i);
             const gradientMatch = shapeOutside.trim().match(/^((?:repeating-)?(?:linear|radial|conic)-gradient\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             const imageSetMatch = shapeOutside.trim().match(/^((?:-webkit-)?image-set\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
+            const crossFadeMatch = shapeOutside.trim().match(/^((-webkit-)?cross-fade\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             let shapeBoundsAtY: ReturnType<typeof createBasicShapeLineBounds> = null;
             const gradientImage = gradientMatch ? parseGradient(gradientMatch[1]) : null;
             const imageSetCandidates = imageSetMatch ? parseImageSet(imageSetMatch[1]) : null;
+            const crossFadeInputs = crossFadeMatch ? parseBorderImageCrossFade(crossFadeMatch[1]) : null;
             if (gradientMatch && gradientImage) {
               const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
               shapeBoundsAtY = createGradientShapeLineBounds(childBox, gradientImage, gradientMatch[1], threshold, shapeMargin,
@@ -1281,10 +1292,52 @@ export class LayoutEngine {
                 if (image) {
                   shapeBoundsAtY = createImageShapeLineBounds(childBox, image, threshold, shapeMargin, geometryBox);
                   if (shapeBoundsAtY) break;
-                } else if (resources?.loadImage && requestedShapeImageUrls.get(child.element) !== absoluteUrl) {
-                  requestedShapeImageUrls.set(child.element, absoluteUrl);
-                  void resources.loadImage(absoluteUrl);
+                } else requestShapeImage(resources, child.element, absoluteUrl);
+              }
+            } else if (crossFadeMatch && crossFadeInputs) {
+              const resources = (this as any).engine?.resources;
+              const resourceBases = (cs as any)._resourceBases as Map<string, string | null> | undefined;
+              const sourceBase = resourceBases?.has('shape-outside')
+                ? resourceBases.get('shape-outside') || (this as any).engine?.baseUrl || '/'
+                : (this as any).engine?.baseUrl || '/';
+              const sources: CrossFadeShapeSource[] = [];
+              let unresolved = false;
+              const resolveUrlImage = (url: string, weight: number) => {
+                const absoluteUrl = resources?.resolveUrl?.(url, sourceBase) ?? url;
+                const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+                if (image) sources.push({ kind: 'image', image, weight });
+                else {
+                  unresolved = true;
+                  requestShapeImage(resources, child.element, absoluteUrl);
                 }
+              };
+              for (const input of crossFadeInputs) {
+                if (input.image.kind === 'gradient') {
+                  sources.push({ kind: 'gradient', gradient: input.image.gradient, weight: input.weight });
+                } else if (input.image.kind === 'url') {
+                  resolveUrlImage(input.image.url, input.weight);
+                } else {
+                  let found = false, pendingUrl: string | null = null;
+                  for (const candidate of orderImageSetImages(input.image.candidates, window.devicePixelRatio || 1)) {
+                    if (candidate.kind === 'gradient') {
+                      sources.push({ kind: 'gradient', gradient: candidate.gradient, weight: input.weight });
+                      found = true; break;
+                    }
+                    const absoluteUrl = resources?.resolveUrl?.(candidate.url, sourceBase) ?? candidate.url;
+                    const image = resources?.getCachedImage?.(absoluteUrl) ?? null;
+                    if (image) { sources.push({ kind: 'image', image, weight: input.weight }); found = true; break; }
+                    pendingUrl ??= absoluteUrl;
+                  }
+                  if (!found) {
+                    unresolved = true;
+                    if (pendingUrl) requestShapeImage(resources, child.element, pendingUrl);
+                  }
+                }
+              }
+              if (!unresolved) {
+                const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
+                shapeBoundsAtY = createCrossFadeShapeLineBounds(childBox, sources, crossFadeMatch[1], threshold, shapeMargin,
+                  `${crossFadeMatch[3]?.toLowerCase() ?? 'margin'}-box`);
               }
             } else if (imageMatch) {
               const rawUrl = (imageMatch[1] ?? imageMatch[2] ?? imageMatch[3] ?? '').trim();
@@ -1306,10 +1359,7 @@ export class LayoutEngine {
                 const threshold = Number.parseFloat(cs.get('shape-image-threshold')) || 0;
                 shapeBoundsAtY = createImageShapeLineBounds(childBox, image, threshold, shapeMargin,
                   `${imageMatch[4]?.toLowerCase() ?? 'margin'}-box`);
-              } else if (resources?.loadImage && url && requestedShapeImageUrls.get(child.element) !== absoluteUrl) {
-                requestedShapeImageUrls.set(child.element, absoluteUrl);
-                void resources.loadImage(absoluteUrl);
-              }
+              } else requestShapeImage(resources, child.element, absoluteUrl);
             } else if (/^(?:inset|circle|ellipse|polygon|path|shape|rect|xywh)\(/i.test(shapeOutside) ||
                 /^(?:margin|border|padding|content)-box$/i.test(shapeOutside)) {
               shapeBoundsAtY = createBasicShapeLineBounds(childBox, shapeOutside, shapeMargin);

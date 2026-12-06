@@ -11,6 +11,7 @@ interface ShapeImageRows { width: number; height: number; left: Int32Array; righ
 const shapeImageRows = new WeakMap<HTMLImageElement, Map<number, ShapeImageRows>>();
 const unreadableShapeImages = new WeakSet<HTMLImageElement>();
 const shapeGradientRows = new Map<string, ShapeImageRows>();
+const shapeCrossFadeRows = new Map<string, ShapeImageRows>();
 
 type ClipFrame = { originX: number; originY: number };
 type ClipRadii = [[number, number], [number, number], [number, number], [number, number]];
@@ -289,6 +290,124 @@ function gradientShapeRadii(gradient: Extract<GradientImage, { type: 'radial' }>
     }
   }
   return [cx, cy, Math.max(0.01, rx), Math.max(0.01, ry), Math.max(rx, ry)];
+}
+
+export type CrossFadeShapeSource =
+  | { kind: 'image'; image: HTMLImageElement; weight: number }
+  | { kind: 'gradient'; gradient: GradientImage; weight: number };
+
+export function createCrossFadeShapeLineBounds(box: Box, sources: CrossFadeShapeSource[], raw: string,
+  threshold: number, margin = 0, geometryBox = 'margin-box'):
+  ((absoluteY: number) => { left: number; right: number } | null) | null {
+  const reference = parseBasicClip(`inset(0) ${geometryBox}`, box);
+  if (!reference || reference.kind !== 'inset' || reference.width <= 0 || reference.height <= 0 || !sources.length) return null;
+  const style = box.style;
+  const alphaThreshold = Math.max(0, Math.min(1, threshold));
+  const styleKey = `${style.fontSizePx}:${style.rootFontSizeRef ?? 16}:${style.viewportRef?.width ?? 1280},${style.viewportRef?.height ?? 800}:` +
+    `${style.queryContainerSizes?.width ?? ''},${style.queryContainerSizes?.height ?? ''},${style.queryContainerSizes?.inline ?? ''},${style.queryContainerSizes?.block ?? ''}`;
+  const sourceKey = sources.map(source => source.kind === 'image'
+    ? `image:${source.image.naturalWidth}x${source.image.naturalHeight}:${source.weight}`
+    : `gradient:${JSON.stringify(source.gradient)}:${source.weight}`).join('|');
+  const key = `${raw}:${reference.width}x${reference.height}:${alphaThreshold}:${styleKey}:${sourceKey}`;
+  let rows = shapeCrossFadeRows.get(key);
+  if (!rows) {
+    const scale = Math.min(1, Math.sqrt(8_000_000 / (reference.width * reference.height)));
+    const width = Math.max(1, Math.floor(reference.width * scale));
+    const height = Math.max(1, Math.floor(reference.height * scale));
+    const imageAlphas: Array<{ weight: number; data: Uint8ClampedArray }> = [];
+    const gradientAlphas: Array<{ weight: number; sample: (x: number, y: number) => number }> = [];
+    for (const source of sources) {
+      if (source.kind === 'gradient') {
+        gradientAlphas.push({ weight: source.weight, sample: createGradientShapeAlphaSampler(source.gradient, reference.width, reference.height, style) });
+      } else {
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) return null;
+        try {
+          context.drawImage(source.image, 0, 0, width, height);
+          imageAlphas.push({ weight: source.weight, data: context.getImageData(0, 0, width, height).data });
+        } catch { return null; }
+      }
+    }
+    const left = new Int32Array(height).fill(-1), right = new Int32Array(height).fill(-1);
+    for (let y = 0; y < height; y++) {
+      const localY = (y + 0.5) * reference.height / height;
+      for (let x = 0; x < width; x++) {
+        const localX = (x + 0.5) * reference.width / width;
+        const pixel = (y * width + x) * 4;
+        let alpha = 0;
+        for (const input of imageAlphas) alpha += input.data[pixel + 3] / 255 * input.weight;
+        for (const input of gradientAlphas) alpha += input.sample(localX, localY) * input.weight;
+        if (alpha > alphaThreshold) {
+          if (left[y] < 0) left[y] = x;
+          right[y] = x;
+        }
+      }
+    }
+    rows = { width, height, left, right };
+    if (shapeCrossFadeRows.size >= 64) shapeCrossFadeRows.delete(shapeCrossFadeRows.keys().next().value!);
+    shapeCrossFadeRows.set(key, rows);
+  }
+  const originX = box.x + reference.originX, originY = box.y + reference.originY;
+  return (absoluteY: number) => {
+    const localY = absoluteY - originY;
+    let left = Infinity, right = -Infinity;
+    const steps = margin > 0 ? Math.min(64, Math.max(1, Math.ceil(margin * 2))) : 0;
+    for (let index = 0; index <= steps; index++) {
+      const deltaY = steps ? -margin + 2 * margin * index / steps : 0;
+      const sampleY = localY + deltaY;
+      if (sampleY < 0 || sampleY >= reference.height) continue;
+      const row = Math.min(rows.height - 1, Math.floor(sampleY / reference.height * rows.height));
+      if (rows.left[row] < 0) continue;
+      const horizontalReach = Math.sqrt(Math.max(0, margin * margin - deltaY * deltaY));
+      left = Math.min(left, reference.x + rows.left[row] / rows.width * reference.width - horizontalReach);
+      right = Math.max(right, reference.x + (rows.right[row] + 1) / rows.width * reference.width + horizontalReach);
+    }
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
+    return { left: originX + left, right: originX + right };
+  };
+}
+
+function createGradientShapeAlphaSampler(gradient: GradientImage, width: number, height: number, style: Box['style']):
+  (x: number, y: number) => number {
+  const lineLength = gradient.type === 'linear'
+    ? Math.abs(width * Math.sin(gradient.angle * Math.PI / 180)) + Math.abs(height * Math.cos(gradient.angle * Math.PI / 180))
+    : gradient.type === 'radial' ? gradientShapeRadii(gradient, width, height, style)[4] : 1;
+  const stops = normalizedGradientStops(gradient.stops, lineLength, style, !!gradient.repeating);
+  const alphaAt = (position: number): number => {
+    if (!stops.length) return 0;
+    let before = -1;
+    for (let index = 0; index < stops.length; index++) {
+      if (stops[index].pos <= position) before = index;
+      else break;
+    }
+    if (before < 0) return stops[0].color.a;
+    let after = before + 1;
+    while (after < stops.length && stops[after].pos === stops[before].pos) after++;
+    if (after >= stops.length) return stops[before].color.a;
+    const span = stops[after].pos - stops[before].pos;
+    const progress = span > 0 ? Math.max(0, Math.min(1, (position - stops[before].pos) / span)) : 1;
+    return stops[before].color.a + (stops[after].color.a - stops[before].color.a) * progress;
+  };
+  const radial = gradient.type === 'radial' ? gradientShapeRadii(gradient, width, height, style) : null;
+  const conicAngle = gradient.type === 'conic' ? gradient.from * Math.PI / 180 : 0;
+  return (x, y) => {
+    let position: number;
+    if (gradient.type === 'linear') {
+      const angle = gradient.angle * Math.PI / 180;
+      const dx = Math.sin(angle), dy = -Math.cos(angle);
+      position = 0.5 + ((x - width / 2) * dx + (y - height / 2) * dy) / Math.max(0.001, lineLength);
+    } else if (gradient.type === 'radial' && radial) {
+      const [cx, cy, rx, ry] = radial;
+      position = Math.hypot((x - cx) / Math.max(rx, 1e-6), (y - cy) / Math.max(ry, 1e-6));
+    } else {
+      const conic = gradient as Extract<GradientImage, { type: 'conic' }>;
+      const dx = x - width * conic.posX / 100, dy = y - height * conic.posY / 100;
+      const angle = (Math.atan2(dx, -dy) - conicAngle) / (Math.PI * 2);
+      position = ((angle % 1) + 1) % 1;
+    }
+    return alphaAt(position);
+  };
 }
 
 /** Analiza las formas de clip-path sobre la caja CSS indicada. */
