@@ -174,25 +174,40 @@ __aurora_resolve_lua_module = nil
 __aurora_load_lua_module = nil
 local loaded_lua_modules = {}
 local loading_lua_modules = {}
-local active_lua_module_source = nil
+local active_lua_module_sources = setmetatable({}, { __mode = "k" })
+local coroutine_running = coroutine.running
+local raw_coroutine_yield = coroutine.yield
+local function guarded_coroutine_yield(...)
+  local thread = coroutine_running()
+  if active_lua_module_sources[thread] ~= nil then
+    error("Lua module initialization cannot yield", 2)
+  end
+  return raw_coroutine_yield(...)
+end
+coroutine.yield = guarded_coroutine_yield
 require = function(name)
   if type(name) ~= "string" then
     error("bad argument #1 to 'require' (string expected)", 2)
   end
-  local module_id = resolve_lua_module(name, active_lua_module_source)
+  local thread = coroutine_running()
+  local module_id = resolve_lua_module(name, active_lua_module_sources[thread])
   local cached = loaded_lua_modules[module_id]
   if cached ~= nil then return cached end
-  if loading_lua_modules[module_id] then
+  local loading_thread = loading_lua_modules[module_id]
+  if loading_thread == thread then
     error("circular require is not supported for module '" .. module_id .. "'", 2)
   end
-  loading_lua_modules[module_id] = true
-  local previous_lua_module_source = active_lua_module_source
-  active_lua_module_source = module_id
+  if loading_thread ~= nil then
+    error("Lua module is already being initialized by another coroutine: " .. module_id, 2)
+  end
+  loading_lua_modules[module_id] = thread
+  local previous_lua_module_source = active_lua_module_sources[thread]
+  active_lua_module_sources[thread] = module_id
   local result = table.pack(pcall(function()
     return load_lua_module(module_id)()
   end))
-  active_lua_module_source = previous_lua_module_source
-  loading_lua_modules[module_id] = nil
+  active_lua_module_sources[thread] = previous_lua_module_source
+  if loading_lua_modules[module_id] == thread then loading_lua_modules[module_id] = nil end
   if not result[1] then error(result[2], 2) end
   local value = result[2]
   if value == nil then value = true end
@@ -204,15 +219,15 @@ task.wait = function(delay)
   local milliseconds = tonumber(delay) or 0
   if milliseconds < 0 then milliseconds = 0 end
   if milliseconds > 60000 then milliseconds = 60000 end
-  return coroutine.yield({ __aurora_task_wait = true, delay = milliseconds })
+  return guarded_coroutine_yield({ __aurora_task_wait = true, delay = milliseconds })
 end
 
 task.await = function(promise)
-  local thread, is_main = coroutine.running()
+  local thread, is_main = coroutine_running()
   if is_main or not active_tasks[thread] then
     error("task.await must be called inside task.spawn", 2)
   end
-  local fulfilled, value = coroutine.yield({
+  local fulfilled, value = guarded_coroutine_yield({
     __aurora_task_await = true,
     request = promise,
   })

@@ -25,6 +25,13 @@ try {
       ['/app/mods/empty.lua', `empty_execution_count = (empty_execution_count or 0) + 1`],
       ['/app/mods/cycle/a.lua', `return require("./b.lua")`],
       ['/app/mods/cycle/b.lua', `return require("./a.lua")`],
+      ['/app/mods/yield-root.lua', `
+        local yielded, yieldError = pcall(require, "./yielding.lua")
+        assert(not yielded and string.find(tostring(yieldError), "cannot yield", 1, true),
+          "module initialization must not yield")
+        return require("./nested.lua")
+      `],
+      ['/app/mods/yielding.lua', `coroutine.yield("suspended")`],
       ['/app/mods/redirect.lua', `return { secret = true }`],
     ]);
     const calls = [];
@@ -58,6 +65,8 @@ try {
         <script type="text/lua-module" src="/app/mods/empty.lua"></script>
         <script type="text/lua-module" src="/app/mods/cycle/a.lua"></script>
         <script type="text/lua-module" src="/app/mods/cycle/b.lua"></script>
+        <script type="text/lua-module" src="/app/mods/yield-root.lua"></script>
+        <script type="text/lua-module" src="/app/mods/yielding.lua"></script>
         <script type="text/lua-module" src="/app/mods/redirect.lua"></script>
         <script type="text/lua-module" src="https://host.app/private.lua"></script>
         <p id="module-result"></p>
@@ -80,6 +89,9 @@ try {
           assert(not cycleOk and string.find(tostring(cycleError), "circular require", 1, true), "cycle was not clearly rejected: " .. tostring(cycleError))
           local cycleAgain = pcall(require, "./mods/cycle/a.lua")
           assert(not cycleAgain, "failed circular modules must clear their loading marker")
+
+          assert(require("./mods/yield-root").answer == 41,
+            "a failed yielding initializer must restore the caller module path and loading state")
 
           local missingOk, missingError = pcall(require, "./mods/not-declared.lua")
           assert(not missingOk and string.find(tostring(missingError), "not declared and preloaded", 1, true), "undeclared module was not rejected clearly: " .. tostring(missingError))
