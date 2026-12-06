@@ -206,7 +206,10 @@ export class InputController {
     canvas.tabIndex = 0;
     canvas.style.outline = 'none';
     this.on(canvas, 'mousedown', () => {
-      setTimeout(() => canvas.focus(), 0);
+      // Android's headless canvas host may not provide browser timers. It can
+      // focus synchronously there; browser hosts retain the deferred focus.
+      if (typeof setTimeout === 'function') setTimeout(() => canvas.focus(), 0);
+      else canvas.focus();
     });
   }
 

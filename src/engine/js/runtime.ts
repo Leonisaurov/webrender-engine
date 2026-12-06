@@ -1081,7 +1081,7 @@ export class ScriptRuntime {
             for (const fragment of current.fragments ?? []) {
               if (fragment.element === node) {
                 const style = fragment.style;
-                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style)) : null;
+                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style), this.engine.textBackend) : null;
                 matches.push({
                   owner: current,
                   line: current.lineInfos?.[fragment.lineIndex],

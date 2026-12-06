@@ -4,6 +4,7 @@
 // linearGradient/radialGradient, transforms, fill/stroke/opacity.
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { FontStyle, measureText, TextBackend } from '../text/metrics';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -28,7 +29,7 @@ interface GradientDef {
 }
 
 export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
-  inheritedGradients?: Map<string, GradientDef>, svgRoot?: Element, useStack?: Set<string>) {
+  inheritedGradients?: Map<string, GradientDef>, svgRoot?: Element, useStack?: Set<string>, textBackend?: TextBackend) {
   const vbAttr = el.getAttribute('viewBox');
   let scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;
   if (vbAttr) {
@@ -55,7 +56,7 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
       ctx.scale(scaleX, scaleY);
       ctx.translate(-vb[0], -vb[1]);
       const gradients = inheritedGradients ?? collectGradients(el);
-      renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
+      renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set(), textBackend);
       ctx.restore();
       return;
     }
@@ -63,12 +64,12 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
   ctx.save();
   ctx.translate(x, y);
   const gradients = inheritedGradients ?? collectGradients(el);
-  renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
+  renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set(), textBackend);
   ctx.restore();
 }
 
 /** Rasteriza los hijos de una referencia SVG <mask> sobre la caja enmascarada. */
-export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2D, width: number, height: number, textBackend?: TextBackend): boolean {
   if (mask.namespace !== 'svg' || mask.tagName !== 'mask' || width <= 0 || height <= 0) return false;
   let svgRoot: Element | null = mask;
   while (svgRoot && !(svgRoot.namespace === 'svg' && svgRoot.tagName === 'svg')) svgRoot = svgRoot.parentElement;
@@ -95,13 +96,13 @@ export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2
   ctx.rect(x, y, w, h);
   ctx.clip();
   if (objectBoundingContent) ctx.scale(width, height);
-  renderChildren(mask, ctx, collectGradients(svgRoot), 1, svgRoot, new Set());
+  renderChildren(mask, ctx, collectGradients(svgRoot), 1, svgRoot, new Set(), textBackend);
   ctx.restore();
   return true;
 }
 
 /** Rasteriza la geometría SVG que aporta el área alfa de un <clipPath>. */
-export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRenderingContext2D, width: number, height: number, textBackend?: TextBackend): boolean {
   if (clipPath.namespace !== 'svg' || clipPath.tagName !== 'clipPath' || width <= 0 || height <= 0) return false;
   if (isSvgGeometryHidden(clipPath)) return true;
   let svgRoot: Element | null = clipPath;
@@ -165,7 +166,7 @@ export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRendering
   // for objectBoundingBox that system is normalized before mapping to the box.
   if (objectBoundingBox) ctx.scale(width, height);
   applyTransform(ctx, clipPath.getAttribute('transform'));
-  renderChildren(clone, ctx, collectGradients(renderRoot), 1, renderRoot, new Set());
+  renderChildren(clone, ctx, collectGradients(renderRoot), 1, renderRoot, new Set(), textBackend);
   ctx.restore();
   return true;
 }
@@ -542,10 +543,10 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   ctx.restore();
 }
 
-function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>) {
+function renderChildren(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, opacity: number, svgRoot: Element, useStack: Set<string>, textBackend?: TextBackend) {
   for (const child of el.childNodes) {
     if (child.nodeType !== ELEMENT_NODE) continue;
-    renderShape(child as Element, ctx, gradients, opacity, svgRoot, useStack);
+    renderShape(child as Element, ctx, gradients, opacity, svgRoot, useStack, textBackend);
   }
 }
 
@@ -641,7 +642,7 @@ function isSvgGeometryHidden(el: Element): boolean {
   return visibility === 'hidden' || visibility === 'collapse';
 }
 
-export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set()) {
+export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, GradientDef>, parentOpacity: number, svgRoot: Element = el, useStack: Set<string> = new Set(), textBackend?: TextBackend) {
   if (isSvgGeometryHidden(el)) return;
   const tag = el.tagName;
   const opacityAttr = el.getAttribute('opacity');
@@ -676,12 +677,12 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
     case 'svg': {
       // svg anidado
       const w = num(el.getAttribute('width'), 100), h = num(el.getAttribute('height'), 100);
-      renderSvgElement(el, ctx, 0, 0, w, h, gradients, svgRoot, useStack);
+      renderSvgElement(el, ctx, 0, 0, w, h, gradients, svgRoot, useStack, textBackend);
       ctx.restore();
       return;
     }
     case 'g': {
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, textBackend);
       ctx.restore();
       return;
     }
@@ -740,7 +741,9 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
       const text = el.textContent ?? '';
       let tx = x;
       if (anchor === 'middle' || anchor === 'end') {
-        const w = ctx.measureText(text).width;
+        const weight = fontWeight === 'normal' ? 400 : fontWeight === 'bold' ? 700 : Number.parseInt(fontWeight, 10) || 400;
+        const style: FontStyle = { family: fontFamily, size: fontSize, weight, style: 'normal', letterSpacing: null };
+        const w = textBackend ? measureText(text, style, textBackend) : ctx.measureText(text).width;
         tx = anchor === 'middle' ? x - w / 2 : x - w;
       }
       ctx.textBaseline = 'alphabetic';
@@ -779,17 +782,17 @@ export function renderShape(el: Element, ctx: CanvasRenderingContext2D, gradient
           clone.setAttribute('width', String(width));
           clone.setAttribute('height', String(height));
         }
-        renderSvgElement(clone, ctx, useX, useY, width, height, gradients, svgRoot, nextStack);
+        renderSvgElement(clone, ctx, useX, useY, width, height, gradients, svgRoot, nextStack, textBackend);
       } else {
         ctx.translate(useX, useY);
-        renderShape(clone, ctx, gradients, 1, svgRoot, nextStack);
+        renderShape(clone, ctx, gradients, 1, svgRoot, nextStack, textBackend);
       }
       ctx.restore();
       return;
     }
     default: {
       // elemento desconocido: seguir recorriendo hijos
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, textBackend);
       ctx.restore();
       return;
     }

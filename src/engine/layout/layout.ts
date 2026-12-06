@@ -9,7 +9,7 @@ import { CounterStyleDefinition, formatCustomCounterMarker, formatCustomCounterS
 import { parseLengthValue, resolveLength, parseColor, Color, LengthNode, ResolveContext, splitWhitespaceTopLevel, splitTopLevel } from '../css/values';
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
-  measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
+  measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle, TextBackend, createWebTextBackend,
   WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult,
 } from '../text/metrics';
 
@@ -353,6 +353,7 @@ export interface FlowItems {
 
 export class LayoutEngine {
   viewport: ViewportInfo;
+  readonly textBackend: TextBackend;
   rootFontSize = 16;
   counterStyles = new Map<string, CounterStyleDefinition>();
   layoutVersion = layoutVersionCounter++;
@@ -370,8 +371,9 @@ export class LayoutEngine {
   /** elementos fixed con CB = viewport (colección raíz para pintar) */
   rootAbsoluteBoxes: Box[] = [];
 
-  constructor(viewport: ViewportInfo) {
+  constructor(viewport: ViewportInfo, textBackend: TextBackend = createWebTextBackend()) {
     this.viewport = { ...viewport };
+    this.textBackend = textBackend;
   }
 
   /**
@@ -929,7 +931,7 @@ export class LayoutEngine {
     }
     // controles de formulario sin altura explícita: una línea de texto
     if (explicitH === null && (el.tagName === 'input' || el.tagName === 'select')) {
-      const fm = fontMetrics(this.fontStyleOf(cs));
+      const fm = fontMetrics(this.fontStyleOf(cs), this.textBackend);
       contentH = Math.max(contentH, fm.lineHeight);
     }
     // Un textarea vacío no tiene hijos DOM que le den altura. Su altura
@@ -937,7 +939,7 @@ export class LayoutEngine {
     if (explicitH === null && el.tagName === 'textarea') {
       const rawRows = parseInt(el.getAttribute('rows') ?? '2', 10);
       const rows = Number.isFinite(rawRows) ? Math.max(1, rawRows) : 2;
-      contentH = Math.max(contentH, rows * fontMetrics(this.fontStyleOf(cs)).lineHeight);
+      contentH = Math.max(contentH, rows * fontMetrics(this.fontStyleOf(cs), this.textBackend).lineHeight);
     }
 
     // Los márgenes inferiores pueden colapsar a través de bloques anidados
@@ -1157,7 +1159,7 @@ export class LayoutEngine {
         continue;
       }
       inlineBuffer.push({ node: textNode, style: parentStyle, itemType: 'text' });
-      cursorX += measureText(applyTextTransform(text, parentStyle.textTransform), this.fontStyleOf(parentStyle));
+      cursorX += measureText(applyTextTransform(text, parentStyle.textTransform), this.fontStyleOf(parentStyle), this.textBackend);
     }
     flushInline(true);
     this.flowItemsCache.set(el, items);
@@ -1690,7 +1692,7 @@ export class LayoutEngine {
           if (ws === 'normal' || ws === 'nowrap') text = text.replace(/[ \t\n\r\f]+/g, ' ');
           const transformed = applyTextTransform(text, item.style.textTransform);
           const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws === 'normal' || ws === 'nowrap');
-          const words = segmentText(transformed, fontStyle, ws);
+          const words = segmentText(transformed, fontStyle, ws, this.textBackend);
           let sourceCursor = 0;
           for (const w of words) {
             const transformedStart = w.text ? transformed.indexOf(w.text, sourceCursor) : sourceCursor;
@@ -1729,8 +1731,8 @@ export class LayoutEngine {
                 const letterText = match[0];
                 const remainder = w.text.slice(letterText.length);
                 const firstFont = this.fontStyleOf(firstLetterStyle);
-                const firstWidth = measureText(letterText, firstFont);
-                w.width = firstWidth + measureText(remainder, fontStyle);
+                const firstWidth = measureText(letterText, firstFont, this.textBackend);
+                w.width = firstWidth + measureText(remainder, fontStyle, this.textBackend);
                 lineItem.firstLetter = {
                   text: letterText,
                   width: firstWidth,
@@ -1761,7 +1763,7 @@ export class LayoutEngine {
             if (childEl.tagName === 'input' && /^(text|search|email|url|tel|password|number)$/.test((childEl.getAttribute('type') || 'text').toLowerCase())) {
               // Los campos de texto nativos alinean su baseline con el texto
               // interior, unos píxeles por encima del borde inferior.
-              baselineOffset = Math.max(0, childBox.height - fontMetrics(this.fontStyleOf(childStyle)).descent) + childBox.marginBottom;
+              baselineOffset = Math.max(0, childBox.height - fontMetrics(this.fontStyleOf(childStyle), this.textBackend).descent) + childBox.marginBottom;
             }
           } else {
             // inline-block: baseline de la última línea propia si existe
@@ -1814,8 +1816,8 @@ export class LayoutEngine {
         // vertical-align super/sub del inline desplaza TODO su texto
         const va = childStyle.get('vertical-align');
         const childFont = this.fontStyleOf(childStyle);
-        const childShift = va === 'super' ? alignedBaselineShift(parentFont, childFont, 'super')
-          : va === 'sub' ? alignedBaselineShift(parentFont, childFont, 'sub')
+        const childShift = va === 'super' ? alignedBaselineShift(parentFont, childFont, 'super', this.textBackend)
+          : va === 'sub' ? alignedBaselineShift(parentFont, childFont, 'sub', this.textBackend)
           : 0;
         buildItems(innerRun, decorationSources, childEl, shift + childShift, childFont);
         const pa = (childEl as any)._pseudoAfter as Element | undefined;
@@ -1854,7 +1856,7 @@ export class LayoutEngine {
     const align = cs.textAlign === '-aurora-center' ? 'center' : cs.textAlign;
     const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
     const strutStyle = this.fontStyleOf(cs);
-    const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
+    const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle, this.textBackend).lineHeight;
     const insideMarkerImage = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
       ? markerImageForElement(containerEl, cs)
       : null;
@@ -1864,7 +1866,7 @@ export class LayoutEngine {
     const markerStyle = (containerEl as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const markerFontStyle = markerStyle ? this.fontStyleOf(markerStyle) : strutStyle;
     const insideMarkerAdvance = insideMarkerImage ? insideMarkerImage.width + 4
-      : insideMarker ? measureText(insideMarker, markerFontStyle) + 4 : 0;
+      : insideMarker ? measureText(insideMarker, markerFontStyle, this.textBackend) + 4 : 0;
     const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
     const lineRegion = insideMarkerAdvance > 0
       ? (index: number, yOffset: number) => {
@@ -1876,12 +1878,12 @@ export class LayoutEngine {
         }
       : baseLineRegion;
     const needsStrutMetrics = lineItems.some(item => item.useMeasuredStrut);
-    const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight) : null;
+    const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight, this.textBackend) : null;
 
     const lineHeightPx = (item: LayoutItemInput): number => {
       if (item.kind === 'text') {
         const fontStyle = (item as any).style as FontStyle;
-        const fm = fontMetrics(fontStyle);
+        const fm = fontMetrics(fontStyle, this.textBackend);
         const lh = item.lineHeight ?? fm.lineHeight;
         const sameSize = Math.abs(fontStyle.size - strutStyle.size) < 0.01;
         // Different weights/styles should retain their own declared line-height.
@@ -1890,7 +1892,7 @@ export class LayoutEngine {
         // for this multiline case so the error does not accumulate per row.
         const sameFamily = fontStyle.family === strutStyle.family;
         if (containerEl.tagName === 'pre' && sameSize && !sameFamily && !(item as any).baselineShift) {
-          return inlineLineAdvance(strutStyle, fontStyle, strutLineHeight, lh) ?? lh;
+          return inlineLineAdvance(strutStyle, fontStyle, strutLineHeight, lh, this.textBackend) ?? lh;
         }
         return lh;
       }
@@ -1898,6 +1900,7 @@ export class LayoutEngine {
     };
 
     const lines = layoutLines(lineItems as any, {
+      textBackend: this.textBackend,
       maxWidth: geom.width,
       lineRegion,
       textAlign: align,
@@ -2103,7 +2106,7 @@ export class LayoutEngine {
         if (item.kind === 'text' && item.word) {
           const text = item.word.text;
           const font = item.style ?? this.fontStyleOf(cs);
-          const metrics = fontMetrics(font);
+          const metrics = fontMetrics(font, this.textBackend);
           const orientation = orientationFor(text, font);
           const inlineY = geom.y + inlineOffset + item.x;
           const shift = (item as any).baselineShift ?? 0;
@@ -2189,7 +2192,7 @@ export class LayoutEngine {
       ] as [[number, number], [number, number], [number, number], [number, number]];
       const hasBorder = borders.some(edge => edge.width > 0 && edge.style !== 'none');
       if (leftEdge + rightEdge + topEdge + bottomEdge <= 0 && !hasBorder && style.backgroundColor.a <= 0) continue;
-      const metrics = fontMetrics(this.fontStyleOf(style));
+      const metrics = fontMetrics(this.fontStyleOf(style), this.textBackend);
       for (let index = 0; index < lineIndices.length; index++) {
         const fragments = byLine.get(lineIndices[index])!;
         const left = Math.min(...fragments.map(fragment => fragment.x));
@@ -2216,7 +2219,7 @@ export class LayoutEngine {
     const lines = [...new Set(sources.flatMap(source => source.textDecorationLine.split(/\s+/).filter(line => line && line !== 'none')))];
     const decoration = lines.join(' ') || 'none';
     const fontStyle = this.fontStyleOf(pStyle);
-    const words = segmentText(applyTextTransform(text, pStyle.textTransform), fontStyle, 'normal');
+    const words = segmentText(applyTextTransform(text, pStyle.textTransform), fontStyle, 'normal', this.textBackend);
     for (const w of words) {
       lineItems.push({ kind: 'text', word: w, style: fontStyle, paintStyle: pStyle, lineHeight: pStyle.lineHeight,
         decoration, decorationSources: sources, element: owner } as any);
@@ -2324,7 +2327,7 @@ export class LayoutEngine {
     if (!markerText && !markerImage) return box;
     const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const font = this.fontStyleOf(markerStyle ?? cs);
-    const markerWidth = markerImage?.width ?? measureText(markerText, font);
+    const markerWidth = markerImage?.width ?? measureText(markerText, font, this.textBackend);
     const markerHeight = markerImage?.height ?? 0;
     const firstLine = box.lineInfos[0];
     const markerX = cs.get('list-style-position') === 'inside'
@@ -2499,7 +2502,7 @@ export class LayoutEngine {
     let pending = 0;
     for (const item of flow.inlineRun) {
       if (item.itemType === 'text') {
-        const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
+        const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
         for (const w of words) {
           textW += Math.max(w.spaceBefore, pending) + w.width;
           pending = w.spaceAfter ?? 0;
@@ -2586,7 +2589,7 @@ export class LayoutEngine {
           }
           for (const item of s.run) {
             if (item.itemType === 'text') {
-              const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle));
+              const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle), this.textBackend);
               for (const w of words) {
                 if (w.spaceBefore > 0 || state.pending > 0) flushRun();
                 const wordBreak = ownerStyle.get('word-break');
@@ -2687,7 +2690,7 @@ export class LayoutEngine {
       let pending = 0;
       for (const item of flow.inlineRun) {
         if (item.itemType === 'text') {
-          const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
+          const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
           let frag = 0;
           for (const w of words) {
             frag += Math.max(w.spaceBefore, pending) + w.width;
@@ -2706,7 +2709,7 @@ export class LayoutEngine {
         // sin items de flujo: usar textContent colapsado (value/label)
         const raw = input.tagName === 'input' ? (input.getAttribute('value') ?? '') : (input.textContent ?? '');
         const label = raw.replace(/[ \t\n\r\f]+/g, ' ').trim();
-        inner = measureText(label, font);
+        inner = measureText(label, font, this.textBackend);
       } else if (itemCount > 1) {
         const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
         inner += gap * (itemCount - 1);
@@ -2722,7 +2725,7 @@ export class LayoutEngine {
       const font = this.fontStyleOf(style);
       // Chrome's default text control is approximately 20ch plus its internal
       // control inset. Include author padding/border in the border-box size.
-      const contentW = measureText('0'.repeat(size), font) + font.size * 1.8;
+      const contentW = measureText('0'.repeat(size), font, this.textBackend) + font.size * 1.8;
       return contentW + padBorderW;
     }
     return 175 + padBorderW;
@@ -3050,7 +3053,7 @@ export class LayoutEngine {
         let sum = 0;
         let pending = 0;
         const font = this.fontStyleOf(style);
-        const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style));
+        const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
         for (const w of words) {
           sum += Math.max(w.spaceBefore, pending) + w.width;
           pending = w.spaceAfter ?? 0;
@@ -3088,7 +3091,7 @@ export class LayoutEngine {
       textBuf = '';
       if (text === null) return;
       const font = this.fontStyleOf(style);
-      const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style));
+      const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
       const textRun = Math.max(...words.map(w => w.width), 0);
       if (textRun > 0) parts.push(textRun);
     };

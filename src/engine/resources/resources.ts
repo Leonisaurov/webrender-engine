@@ -19,6 +19,49 @@ import {
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
 
+function normalizeUrlPath(path: string): string {
+  const hasLeadingSlash = path.startsWith('/');
+  const hasTrailingSlash = /\/(?:\.|\.\.)?$/.test(path);
+  const segments: string[] = [];
+  for (const segment of path.split('/')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') segments.pop();
+    else segments.push(segment);
+  }
+  let normalized = `${hasLeadingSlash ? '/' : ''}${segments.join('/')}`;
+  if (hasTrailingSlash && normalized && !normalized.endsWith('/')) normalized += '/';
+  return normalized || '/';
+}
+
+/** Resolve HTTP(S) references without depending on a browser URL global. */
+function resolveHttpReference(reference: string, baseUrl: string): string | null {
+  const base = baseUrl.match(/^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(?:#.*)?$/i);
+  if (!base) return null;
+
+  const scheme = base[1];
+  const authority = base[2];
+  const basePath = base[3] || '/';
+  const baseQuery = base[4] || '';
+  const origin = `${scheme}://${authority}`;
+
+  if (/^[a-z][a-z\d+.-]*:/i.test(reference)) return reference;
+  if (reference.startsWith('//')) return `${scheme}:${reference}`;
+  if (reference.startsWith('#')) return `${origin}${basePath}${baseQuery}${reference}`;
+  if (reference.startsWith('?')) return `${origin}${basePath}${reference}`;
+  if (!reference) return `${origin}${basePath}${baseQuery}`;
+
+  const fragmentStart = reference.indexOf('#');
+  const fragment = fragmentStart >= 0 ? reference.slice(fragmentStart) : '';
+  const withoutFragment = fragmentStart >= 0 ? reference.slice(0, fragmentStart) : reference;
+  const queryStart = withoutFragment.indexOf('?');
+  const query = queryStart >= 0 ? withoutFragment.slice(queryStart) : '';
+  const referencePath = queryStart >= 0 ? withoutFragment.slice(0, queryStart) : withoutFragment;
+  const joinedPath = referencePath.startsWith('/')
+    ? referencePath
+    : `${basePath.slice(0, basePath.lastIndexOf('/') + 1)}${referencePath}`;
+  return `${origin}${normalizeUrlPath(joinedPath)}${query}${fragment}`;
+}
+
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
@@ -30,9 +73,10 @@ export class ResourceLoader {
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
     if (url.startsWith('data:')) return url;
-    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('//')) {
-      return url.startsWith('//') ? window.location.protocol + url : url;
-    }
+    const resolvedHttp = resolveHttpReference(url, baseUrl);
+    if (resolvedHttp) return resolvedHttp;
+    if (/^https?:\/\//i.test(url)) return url;
+    if (url.startsWith('//')) return `${window.location.protocol}${url}`;
     let absoluteBase = baseUrl;
     if (baseUrl.startsWith('/')) {
       absoluteBase = window.location.origin + baseUrl;
@@ -57,6 +101,14 @@ export class ResourceLoader {
     }
     if (this.pendingImages.has(url)) {
       return this.pendingImages.get(url)!;
+    }
+    // A platform without the browser host Image API can still load the rest of
+    // a document. Its native image decoder can be added through a future
+    // adapter; until then, mark raster images unavailable instead of throwing
+    // from a Promise executor and leaving loadDocumentImages rejected.
+    if (typeof Image === 'undefined') {
+      try { this.onImageSettled?.(); } catch { /* noop */ }
+      return Promise.resolve(null);
     }
     const promise = new Promise<HTMLImageElement | null>((resolve) => {
       const finish = (img: HTMLImageElement | null) => {

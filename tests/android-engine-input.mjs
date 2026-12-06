@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+
+const androidPageRuntimeStub = {
+  name: 'android-page-runtime-boundary',
+  setup(builder) {
+    builder.onResolve({ filter: /^\.\/js\/runtime$/ }, args => ({
+      path: args.path,
+      namespace: 'android-page-runtime',
+      pluginData: { resolveDir: args.resolveDir },
+    }));
+    builder.onLoad({ filter: /.*/, namespace: 'android-page-runtime' }, () => ({
+      contents: `export class ScriptRuntime { static async create() { throw new Error('Page scripts disabled in this test'); } }`,
+      loader: 'js',
+    }));
+  },
+};
+
+const bundle = await build({
+  entryPoints: ['android/engine/entry.ts'],
+  bundle: true,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2020',
+  write: false,
+  logLevel: 'silent',
+  plugins: [androidPageRuntimeStub],
+});
+
+const nativeRequests = [];
+globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
+  nativeRequests.push({ url, destination, method });
+  if (url === 'http://redirect.example/start') {
+    return {
+      status: 200, statusText: 'OK', url: 'https://redirect.example/final',
+      redirected: true, type: 'basic', headers: { 'content-type': 'text/html' },
+      body: '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/after-redirect.css"></head><body>Redirected page</body></html>',
+    };
+  }
+  if (url === 'https://downgrade.example/start') {
+    throw new Error('HTTPS to HTTP redirects are blocked');
+  }
+  return {
+    status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+    headers: { 'content-type': 'text/css' }, body: 'body { color: #123456; }',
+  };
+};
+const bundleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
+await import(bundleUrl);
+
+const html = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  a { display:block; height:40px; padding:4px; }
+  #probe { margin-top:180px; height:36px; }
+  #spacer { height:620px; }
+  #target { height:36px; background:#f00; }
+</style></head><body>
+  <a id="jump" href="https://aurora.test/#target">Jump to target</a>
+  <div id="probe">Scroll probe</div>
+  <div id="spacer"></div>
+  <div id="target">Destination</div>
+</body></html>`;
+
+const initialJson = await globalThis.AuroraAndroid.load(html, 320, 480, 'https://aurora.test/');
+const initial = JSON.parse(initialJson);
+const textY = (commands, text) => {
+  const command = commands.find(item => item.op === 'text' && item.text.includes(text));
+  assert.ok(command, `expected a text command containing ${text}`);
+  return command.y;
+};
+const targetBeforeScroll = textY(initial, 'probe');
+
+const scrollCommands = JSON.parse(globalThis.AuroraAndroid.scrollAt(80, 120, 0, 80));
+const targetAfterScroll = textY(scrollCommands, 'probe');
+assert.ok(targetAfterScroll < targetBeforeScroll - 50,
+  `wheel input should move page content upward (${targetBeforeScroll} -> ${targetAfterScroll})`);
+
+await globalThis.AuroraAndroid.load(html, 320, 480, 'https://aurora.test/');
+const samePageResult = JSON.parse(globalThis.AuroraAndroid.tapAt(20, 20));
+assert.equal(samePageResult.navigation, null, 'fragment taps stay in the current page');
+assert.ok(textY(samePageResult.displayList, 'Destination') < 480,
+  'fragment tap scrolls its target into view');
+
+const externalHtml = '<!doctype html><html><body><a style="display:block;height:60px" href="http://links.example/path">External</a></body></html>';
+await globalThis.AuroraAndroid.load(externalHtml, 320, 480, 'https://aurora.test/start');
+const externalResult = JSON.parse(globalThis.AuroraAndroid.tapAt(12, 20));
+assert.equal(externalResult.navigation, 'http://links.example/path',
+  'external HTTP(S) navigation is returned to the Java callback instead of fetched in QuickJS');
+
+const mixedHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/mixed.css"></head><body>Secure page</body></html>';
+await globalThis.AuroraAndroid.load(mixedHtml, 320, 480, 'https://secure.example/page');
+assert.equal(nativeRequests.length, 0, 'HTTPS pages must not request cleartext HTTP subresources');
+
+const httpHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/page.css"></head><body>HTTP page</body></html>';
+await globalThis.AuroraAndroid.load(httpHtml, 320, 480, 'http://plain.example/page');
+assert.deepEqual(nativeRequests.map(request => request.url), ['http://resources.example/page.css'],
+  'HTTP pages may request HTTP resources through the native backend');
+
+nativeRequests.length = 0;
+await globalThis.AuroraAndroid.load(null, 320, 480, 'http://redirect.example/start');
+assert.deepEqual(nativeRequests.map(request => request.url), ['http://redirect.example/start'],
+  'HTTP to HTTPS redirect uses the final HTTPS URL as the document initiator and blocks HTTP subresources');
+
+await assert.rejects(
+  globalThis.AuroraAndroid.load(null, 320, 480, 'https://downgrade.example/start'),
+  /HTTPS to HTTP redirects are blocked/,
+  'HTTPS to HTTP redirect failures are surfaced before loading a downgraded document',
+);
+
+globalThis.AuroraAndroid.close();
+console.log('Android engine input: viewport scroll, fragment tap, and Java navigation callback passed');

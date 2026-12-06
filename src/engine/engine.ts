@@ -20,9 +20,8 @@ import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
-import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
-import { measureText } from './text/metrics';
+import { createWebTextBackend, measureText, TextBackend } from './text/metrics';
 import { SchedulerBackend, webSchedulerBackend } from './scheduler';
 import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 
@@ -386,11 +385,26 @@ export interface EngineOptions {
   viewport: { width: number; height: number };
   scheduler?: SchedulerBackend;
   networkBackend?: NetworkBackend;
+  /** Platform measurements used by text layout, painting, and DOM APIs. */
+  textBackend?: TextBackend;
+  /** Creates a page-script runtime only when the document contains executable scripts. */
+  scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+}
+
+/** Script operations the engine needs from a page runtime. */
+export interface EngineScriptRuntime {
+  consoleSink: (level: string, args: any[]) => void;
+  onError: (err: any, source: string) => void;
+  evalScript(code: string, filename?: string): any;
+  evalModule(code: string, filename?: string): any;
+  fireWindowEvent(event: EngineEvent): void;
+  fireMediaQueryChanges(): void;
+  dispose(): void;
 }
 
 export interface MediaFeatures {
@@ -470,7 +484,9 @@ export class RenderEngine {
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
   readonly networkBackend: NetworkBackend;
-  scriptRuntime: ScriptRuntime | null = null;
+  readonly textBackend: TextBackend;
+  readonly scriptRuntimeFactory: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  scriptRuntime: EngineScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -536,6 +552,11 @@ export class RenderEngine {
     this.canvas = opts.canvas;
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
+    this.textBackend = opts.textBackend ?? createWebTextBackend();
+    this.scriptRuntimeFactory = opts.scriptRuntimeFactory ?? (async engine => {
+      const { ScriptRuntime } = await import('./js/runtime');
+      return ScriptRuntime.create(engine);
+    });
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
       this.environmentVariables.set(name.trim().replace(/\s+/g, ' '), String(value));
@@ -547,7 +568,7 @@ export class RenderEngine {
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
-    this.layoutEngine = new LayoutEngine(this.viewport);
+    this.layoutEngine = new LayoutEngine(this.viewport, this.textBackend);
     this.styleEngine = new StyleEngine({
       viewport: this.viewport,
       rootFontSize: 16,
@@ -570,7 +591,7 @@ export class RenderEngine {
     this.layoutEngine._tableImpl = createTableLayout(this.layoutEngine);
     installReplacedLayout(this.layoutEngine);
     this.paintEngine = new PaintEngine(ctx, (url: string) =>
-      this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')));
+      this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')), this.textBackend);
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).
@@ -652,7 +673,7 @@ export class RenderEngine {
       if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = networkResponseText(res);
       if (options.signal?.aborted) return;
-      await this.loadDocument(text, url, options);
+      await this.loadDocument(text, res.url || url, options);
     } catch (err: any) {
       if (options.signal?.aborted) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -850,35 +871,42 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
-    this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
-    }
-    for (const script of scripts) {
+    const executableScripts = scripts.filter(script => {
       const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
-      const src = script.getAttribute('src');
-      if (src) {
-        const resolved = this.resources.resolveUrl(src, url);
-        try {
-          const res = await this.networkBackend.request({
-            url: resolved,
-            destination: 'script',
-            initiatorUrl: url,
-            signal: options.signal,
-          });
-          if (options.signal?.aborted) return;
-          if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${resolved}`);
-          const code = networkResponseText(res);
-          this.runScript(code, resolved, type === 'module');
-        } catch (err: any) {
-          if (options.signal?.aborted) continue;
-          this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+      return !type || ['text/javascript', 'application/javascript', 'module'].includes(type);
+    });
+    this.status = 'ejecutando scripts';
+    if (executableScripts.length > 0 && this.mediaFeatures.scripting === 'none') {
+      this.log(`[js] se omitieron ${executableScripts.length} scripts porque scripting está deshabilitado`, 'info', 'engine');
+    } else {
+      if (executableScripts.length > 0 && !this.scriptRuntime) {
+        this.scriptRuntime = await this.scriptRuntimeFactory(this);
+        this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+        this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
+      }
+      for (const script of executableScripts) {
+        const type = (script.getAttribute('type') ?? '').toLowerCase();
+        const src = script.getAttribute('src');
+        if (src) {
+          const resolved = this.resources.resolveUrl(src, url);
+          try {
+            const res = await this.networkBackend.request({
+              url: resolved,
+              destination: 'script',
+              initiatorUrl: url,
+              signal: options.signal,
+            });
+            if (options.signal?.aborted) return;
+            if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${resolved}`);
+            const code = networkResponseText(res);
+            this.runScript(code, resolved, type === 'module');
+          } catch (err: any) {
+            if (options.signal?.aborted) continue;
+            this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+          }
+        } else {
+          this.runScript(script.textContent ?? '', url, type === 'module');
         }
-      } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
       }
     }
 
@@ -1782,7 +1810,7 @@ export class RenderEngine {
     if (!style || style.textTransform !== 'none' || (writingMode && writingMode !== 'horizontal-tb') ||
         !style.get('font-variant-numeric').includes('tabular-nums')) return false;
     const font = this.layoutEngine.fontStyleOf(style);
-    if (Math.abs(measureText(previous, font) - measureText(next, font)) > 0.01) return false;
+    if (Math.abs(measureText(previous, font, this.textBackend) - measureText(next, font, this.textBackend)) > 0.01) return false;
 
     let fragment: import('./layout/box').InlineFragment | null = null;
     let matches = 0;
