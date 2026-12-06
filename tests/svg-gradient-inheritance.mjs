@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const width = 440, height = 1080, dpr = Number(process.env.DPR) || 1;
+const width = 440, height = 1220, dpr = Number(process.env.DPR) || 1;
 const cases = [
   {
     id: 'inherited-linear', x: 10, y: 10,
@@ -97,7 +97,25 @@ const cases = [
     id: 'projected-linear', x: 10, y: 970,
     gradients: [
       { tag: 'linearGradient', attrs: { id: 'gradient', x1: '0%', y1: '0%', x2: '100%', y2: '0%' }, stops: [['0', '#f72585'], ['1', '#4361ee']] },
-    ], fill: 'url(#gradient)', rectStyle: 'transform:perspective(180px) rotateY(38deg);transform-origin:center',
+    ], fill: 'url(#gradient)', rectStyle: 'transform-box:fill-box;transform:perspective(180px) rotateY(38deg);transform-origin:center',
+  },
+  {
+    id: 'projected-radial', x: 220, y: 970,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '50%' }, stops: [['0', '#f72585'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectStyle: 'transform-box:fill-box;transform:perspective(180px) rotateY(38deg);transform-origin:center',
+  },
+  {
+    id: 'projected-radial-multi-stop', x: 10, y: 1090,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '50%' }, stops: [['0', '#f72585'], ['.4', '#00b4d8'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectStyle: 'transform-box:fill-box;transform:perspective(180px) rotateY(38deg);transform-origin:center',
+  },
+  {
+    id: 'projected-radial-focal', x: 220, y: 1090,
+    gradients: [
+      { tag: 'radialGradient', attrs: { id: 'gradient', cx: '50%', cy: '50%', r: '65%', fx: '30%', fy: '40%', fr: '10%' }, stops: [['0', '#f72585'], ['1', '#4361ee']] },
+    ], fill: 'url(#gradient)', rectStyle: 'transform-box:fill-box;transform:perspective(180px) rotateY(38deg);transform-origin:center',
   },
 ];
 
@@ -182,11 +200,12 @@ try {
     // Chromium's direct CSS 3D transform on this SVG shape has a different silhouette;
     // compare gradient colors only where both renderings paint, and report geometry separately.
     const commonNative = Buffer.from(nativeRegion), commonEngine = Buffer.from(engineRegion);
+    const commonMask = new Uint8Array(regionWidth * regionHeight);
     let commonPixels = 0, geometryMismatchPixels = 0;
     for (let offset = 0; offset < nativeRegion.length; offset += 4) {
       const nativePainted = Math.abs(nativeRegion[offset] - 238) + Math.abs(nativeRegion[offset + 1] - 238) + Math.abs(nativeRegion[offset + 2] - 238) > 12;
       const enginePainted = Math.abs(engineRegion[offset] - 238) + Math.abs(engineRegion[offset + 1] - 238) + Math.abs(engineRegion[offset + 2] - 238) > 12;
-      if (nativePainted && enginePainted) commonPixels++;
+      if (nativePainted && enginePainted) { commonPixels++; commonMask[offset / 4] = 1; }
       else if (nativePainted !== enginePainted) geometryMismatchPixels++;
       if (!(nativePainted && enginePainted)) {
         commonNative[offset] = commonEngine[offset] = 238;
@@ -196,15 +215,36 @@ try {
       }
     }
     const colorDiff = pixelmatch(commonNative, commonEngine, null, regionWidth, regionHeight, { threshold: 0.1 });
+    const interiorNative = Buffer.from(commonNative), interiorEngine = Buffer.from(commonEngine);
+    const erosion = Math.max(1, Math.round(4 * dpr));
+    let interiorPixels = 0;
+    for (let row = erosion; row < regionHeight - erosion; row++) for (let column = erosion; column < regionWidth - erosion; column++) {
+      let interior = true;
+      for (let dy = -erosion; interior && dy <= erosion; dy++) for (let dx = -erosion; dx <= erosion; dx++) {
+        if (!commonMask[(row + dy) * regionWidth + column + dx]) { interior = false; break; }
+      }
+      if (interior) { interiorPixels++; continue; }
+      const offset = (row * regionWidth + column) * 4;
+      for (const data of [interiorNative, interiorEngine]) {
+        data[offset] = data[offset + 1] = data[offset + 2] = 238; data[offset + 3] = 255;
+      }
+    }
+    const interiorDiff = pixelmatch(interiorNative, interiorEngine, null, regionWidth, regionHeight, { threshold: 0.1 });
     return { id: test.id, diffPercent: +(100 * regionDiff / (regionWidth * regionHeight)).toFixed(3),
       overlapColorDiffPercent: commonPixels ? +(100 * colorDiff / commonPixels).toFixed(3) : 0,
+      interiorColorDiffPercent: interiorPixels ? +(100 * interiorDiff / interiorPixels).toFixed(3) : 0,
       geometryMismatchPercent: +(100 * geometryMismatchPixels / (regionWidth * regionHeight)).toFixed(3) };
   });
-  const pass = caseDiffs.filter(test => test.id !== 'projected-linear').every(test => test.diffPercent < 0.75) &&
-    caseDiffs.find(test => test.id === 'projected-linear')?.overlapColorDiffPercent < 0.75;
-  const projectedGeometryDifference = caseDiffs.find(test => test.id === 'projected-linear')?.geometryMismatchPercent ?? 0;
-  console.log(`${pass ? 'PASS' : 'FAIL'} SVG gradient fields match Chromium, including projected linear sampling at DPR ${dpr} (whole-page diff ${diffPercent}%, projected geometry mismatch ${projectedGeometryDifference}%)`);
+  const projectedIds = ['projected-linear', 'projected-radial', 'projected-radial-multi-stop', 'projected-radial-focal'];
+  const pass = caseDiffs.filter(test => !projectedIds.includes(test.id)).every(test => test.diffPercent < 0.75) &&
+    caseDiffs.find(test => test.id === 'projected-linear')?.overlapColorDiffPercent < 0.75 &&
+    caseDiffs.find(test => test.id === 'projected-radial')?.overlapColorDiffPercent < 1.25 &&
+    caseDiffs.find(test => test.id === 'projected-radial-focal')?.overlapColorDiffPercent < 1.25;
+  const projectedGeometryDifference = Math.max(...projectedIds.map(id => caseDiffs.find(test => test.id === id)?.geometryMismatchPercent ?? 0));
+  console.log(`${pass ? 'PASS' : 'FAIL'} SVG projected linear and two-stop/focal radial fields match Chromium at DPR ${dpr} (whole-page diff ${diffPercent}%, projected geometry mismatch ${projectedGeometryDifference}%)`);
   console.log(JSON.stringify(caseDiffs));
+  const multiStop = caseDiffs.find(test => test.id === 'projected-radial-multi-stop');
+  console.log(`KNOWN GAP projected multi-stop radial interior color diff: ${multiStop?.interiorColorDiffPercent ?? 'n/a'}%`);
   if (!pass) process.exitCode = 1;
 } finally {
   await browser.close();
