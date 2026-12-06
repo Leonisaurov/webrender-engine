@@ -69,6 +69,12 @@ assert.deepEqual([
 assert.equal(layerCommands[2].commands[0].op, 'rect');
 assert.equal(layerCommands[2].commands[0].color, '#00ff00');
 
+const emptyPath = new CanvasRecorder(8, 8);
+emptyPath.context.beginPath();
+emptyPath.context.closePath();
+emptyPath.context.fill();
+assert.deepEqual(JSON.parse(emptyPath.toJSON()), [], 'closing an empty Canvas path is a no-op');
+
 const gradientRecorder = new CanvasRecorder(64, 64);
 const gradientContext = gradientRecorder.context;
 const linearGradient = gradientContext.createLinearGradient(0, 0, 24, 0);
@@ -101,11 +107,48 @@ gradientContext.clip();
 assert.deepEqual(JSON.parse(gradientRecorder.toJSON()).at(-1).segments, [],
   'an empty Canvas path clips out subsequent native drawing');
 
-const cyclicA = new CanvasRecorder(8, 8);
-const cyclicB = new CanvasRecorder(8, 8);
-cyclicA.context.drawImage(cyclicB.canvas, 0, 0);
-cyclicB.context.drawImage(cyclicA.canvas, 0, 0);
-assert.throws(() => cyclicA.toJSON(), /cyclic offscreen canvas/);
+const selfDrawing = new CanvasRecorder(8, 8);
+assert.throws(() => selfDrawing.context.drawImage(selfDrawing.canvas, 0, 0), /cannot draw itself/);
+
+const snapshotSource = new CanvasRecorder(16, 16);
+const snapshotTarget = new CanvasRecorder(32, 32);
+snapshotSource.context.fillStyle = '#ff0000';
+snapshotSource.context.fillRect(0, 0, 16, 16);
+snapshotTarget.context.drawImage(snapshotSource.canvas, 0, 0);
+snapshotSource.context.clearRect(0, 0, 16, 16);
+snapshotSource.context.fillStyle = '#0000ff';
+snapshotSource.context.fillRect(0, 0, 16, 16);
+snapshotTarget.context.drawImage(snapshotSource.canvas, 16, 0);
+const snapshots = JSON.parse(snapshotTarget.toJSON());
+assert.equal(snapshots[0].commands[0].color, '#ff0000', 'drawImage captures the source content at call time');
+assert.equal(snapshots[1].commands.at(-1).color, '#0000ff', 'later source changes do not rewrite earlier draws');
+
+const accumulated = new CanvasRecorder(16, 16);
+for (let frame = 0; frame < 20; frame++) {
+  accumulated.context.fillStyle = frame % 2 ? '#ff0000' : '#0000ff';
+  accumulated.context.fillRect(0, 0, 16, 16);
+  accumulated.context.clearRect(0, 0, 16, 16);
+}
+accumulated.context.fillStyle = '#00ff00';
+accumulated.context.fillRect(0, 0, 16, 16);
+assert.deepEqual(JSON.parse(accumulated.toJSON()).map(command => command.op), ['clear', 'rect'],
+  'a full-surface clear discards obsolete offscreen history');
+
+const clippedClear = new CanvasRecorder(16, 16);
+clippedClear.context.fillRect(0, 0, 16, 16);
+clippedClear.context.save();
+clippedClear.context.beginPath();
+clippedClear.context.rect(0, 0, 8, 8);
+clippedClear.context.clip();
+clippedClear.context.clearRect(0, 0, 16, 16);
+assert.equal(JSON.parse(clippedClear.toJSON())[0].op, 'rect',
+  'a clipped clear preserves commands outside the clipped region');
+
+const resized = new CanvasRecorder(16, 16);
+resized.context.fillRect(0, 0, 16, 16);
+resized.canvas.width = 24;
+assert.equal(resized.context.fillStyle, '#000000', 'resizing resets Canvas drawing state');
+assert.deepEqual(JSON.parse(resized.toJSON()), [], 'resizing clears the retained bitmap commands');
 
 let tooDeep = new CanvasRecorder(1, 1);
 let deepest = tooDeep;

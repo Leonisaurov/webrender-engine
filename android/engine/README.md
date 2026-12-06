@@ -20,14 +20,15 @@ repaint at a time. The recorder rejects a frame before serialization when it
 would exceed 10,000 commands or 1 MiB.
 The display list covers clear, solid rectangles, text, lines, fill/stroke paths,
 Canvas save/restore, path clipping, and bounded nested offscreen canvases drawn
-with source cropping, destination scaling, and group alpha. Android renders a
-nested canvas into a clipped `saveLayer`, so transparent clears and group
-opacity stay isolated from the page below. Circular arcs are sampled into line
-segments by the recorder. Linear, radial, and conic Canvas gradients retain
-their color stops and render through Android shaders. Radial gradients with
-separate focal and outer circles are approximated with Android's centered
-radial shader. Bitmap-backed images, pixel readback and writeback, filters,
-blend modes, shadows, line dashes, and web fonts are still not connected.
+with source cropping, destination scaling, and group alpha. Android uses a
+clipped `saveLayer` when opacity or transparent clearing requires isolation;
+ordinary opaque nested canvases draw directly to avoid an extra full-size bitmap.
+Circular arcs are sampled into line segments by the recorder. Linear, radial,
+and conic Canvas gradients retain their color stops and render through Android
+shaders. Radial gradients with separate focal and outer circles are approximated
+with Android's centered radial shader. Bitmap-backed images, pixel readback and
+writeback, filters, blend modes, shadows, line dashes, and web fonts are still
+not connected.
 `drawImage` currently records only canvases created by this Android recorder;
 external `Image` and bitmap sources are ignored. HTTP(S)
 document, stylesheet/import, and SVG text resources pass through the Android

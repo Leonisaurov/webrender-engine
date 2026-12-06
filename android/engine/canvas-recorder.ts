@@ -17,7 +17,16 @@ interface CanvasState {
   lineCap: 'butt' | 'round' | 'square';
   lineJoin: 'miter' | 'round' | 'bevel';
   globalAlpha: number;
+  clipActive: boolean;
   matrix: [number, number, number, number, number, number];
+}
+
+interface CanvasSnapshot {
+  width: number;
+  height: number;
+  commands: Array<Record<string, unknown>>;
+  serializedBytes: number;
+  totalCommands: number;
 }
 
 type PathSegment = [string, ...number[]];
@@ -46,15 +55,34 @@ export class CanvasRecorder {
   private state: CanvasState = {
     fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
     textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+    clipActive: false,
     matrix: [1, 0, 0, 1, 0, 0],
   };
   private readonly stack: CanvasState[] = [];
   private path: PathSegment[] = [];
   private serializedBytes = 2; // ASCII JSON array brackets.
+  private totalCommands = 0;
+  private mutationVersion = 0;
+  private cachedSnapshotVersion = -1;
+  private cachedSnapshot: CanvasSnapshot | null = null;
 
   constructor(width: number, height: number) {
+    const recorder = this;
+    let canvasWidth = width, canvasHeight = height;
     this.canvas = {
-      width, height, style: {},
+      get width() { return canvasWidth; },
+      set width(value: number) {
+        if (value === canvasWidth) return;
+        canvasWidth = Math.max(0, Math.floor(Number(value) || 0));
+        recorder.resetCanvasState();
+      },
+      get height() { return canvasHeight; },
+      set height(value: number) {
+        if (value === canvasHeight) return;
+        canvasHeight = Math.max(0, Math.floor(Number(value) || 0));
+        recorder.resetCanvasState();
+      },
+      style: {},
       getContext: (kind: string) => kind === '2d' ? this.context : null,
       addEventListener: (type: string, listener: HostListener | null, options?: boolean | Record<string, unknown>) =>
         this.addEventListener(type, listener, options),
@@ -70,40 +98,13 @@ export class CanvasRecorder {
   }
 
   toJSON(): string {
-    const path = new Set<CanvasRecorder>();
-    let totalCommands = 0;
-    const validate = (recorder: CanvasRecorder, depth: number): number => {
-      if (depth > CanvasRecorder.MAX_NESTED_DEPTH) {
-        throw new Error(`Android display-list nesting exceeds ${CanvasRecorder.MAX_NESTED_DEPTH} layers`);
-      }
-      if (path.has(recorder)) throw new Error('Android display list contains a cyclic offscreen canvas');
-      path.add(recorder);
-      totalCommands += recorder.commands.length;
-      if (totalCommands > CanvasRecorder.MAX_COMMANDS) {
-        throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
-      }
-      let serializedBytes = 2;
-      for (let index = 0; index < recorder.commands.length; index++) {
-        const command = recorder.commands[index];
-        const source = (command as any).__sourceRecorder as CanvasRecorder | undefined;
-        const { __sourceRecorder: _source, ...serializableCommand } = command as any;
-        const commandJson = JSON.stringify(serializableCommand);
-        serializedBytes += (index === 0 ? 0 : 1) + CanvasRecorder.utf8ByteLength(commandJson);
-        if (source) serializedBytes += CanvasRecorder.utf8ByteLength(',"commands":') + validate(source, depth + 1);
-        if (serializedBytes > CanvasRecorder.MAX_SERIALIZED_BYTES) {
-          throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
-        }
-      }
-      path.delete(recorder);
-      return serializedBytes;
-    };
-    validate(this, 0);
-    const project = (recorder: CanvasRecorder): Array<Record<string, unknown>> =>
-      recorder.commands.map((command) => {
-        const source = (command as any).__sourceRecorder as CanvasRecorder | undefined;
+    this.validateNestedLimits();
+    const project = (node: { commands: Array<Record<string, unknown>> }): Array<Record<string, unknown>> =>
+      node.commands.map((command) => {
+        const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
         const result: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(command)) {
-          if (key !== '__sourceRecorder') result[key] = value;
+          if (key !== '__sourceRecorder' && key !== '__sourceSnapshot') result[key] = value;
         }
         if (source) result.commands = project(source);
         return result;
@@ -113,11 +114,81 @@ export class CanvasRecorder {
     return json;
   }
 
+  private validateNestedLimits(): void {
+    const path = new Set<object>();
+    let totalCommands = 0;
+    const measure = (node: { commands: Array<Record<string, unknown>> }, depth: number): number => {
+      if (depth > CanvasRecorder.MAX_NESTED_DEPTH) {
+        throw new Error(`Android display-list nesting exceeds ${CanvasRecorder.MAX_NESTED_DEPTH} layers`);
+      }
+      if (path.has(node)) throw new Error('Android display list contains a cyclic offscreen canvas');
+      path.add(node);
+      totalCommands += node.commands.length;
+      if (totalCommands > CanvasRecorder.MAX_COMMANDS) {
+        throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
+      }
+      let serializedBytes = 2;
+      for (let index = 0; index < node.commands.length; index++) {
+        const command = node.commands[index];
+        const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
+        const { __sourceRecorder: _recorder, __sourceSnapshot: _snapshot, ...serializableCommand } = command as any;
+        const commandJson = JSON.stringify(serializableCommand);
+        serializedBytes += (index === 0 ? 0 : 1) + CanvasRecorder.utf8ByteLength(commandJson);
+        if (source) serializedBytes += CanvasRecorder.utf8ByteLength(',"commands":') + measure(source, depth + 1);
+        if (serializedBytes > CanvasRecorder.MAX_SERIALIZED_BYTES) {
+          throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
+        }
+      }
+      path.delete(node);
+      return serializedBytes;
+    };
+    measure(this, 0);
+  }
+
   private static readonly recorders = new WeakMap<object, CanvasRecorder>();
 
   resetCommands(): void {
+    this.discardCommands();
+  }
+
+  private discardCommands(): void {
     this.commands.length = 0;
     this.serializedBytes = 2;
+    this.totalCommands = 0;
+    this.mutationVersion++;
+    this.cachedSnapshot = null;
+    this.cachedSnapshotVersion = -1;
+  }
+
+  private resetCanvasState(): void {
+    this.discardCommands();
+    this.stack.length = 0;
+    this.path = [];
+    this.state = {
+      fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
+      textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+      clipActive: false,
+      matrix: [1, 0, 0, 1, 0, 0],
+    };
+  }
+
+  private snapshotForImage(): CanvasSnapshot {
+    if (this.cachedSnapshot && this.cachedSnapshotVersion === this.mutationVersion) return this.cachedSnapshot;
+    this.validateNestedLimits(); // Check bounds before retaining a snapshot.
+    const commands = this.commands.map((command) => {
+      const cloned = { ...command };
+      const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
+      delete (cloned as any).__sourceRecorder;
+      if (source) (cloned as any).__sourceSnapshot = source;
+      return cloned;
+    });
+    const snapshot: CanvasSnapshot = {
+      width: Number(this.canvas.width), height: Number(this.canvas.height), commands,
+      serializedBytes: this.serializedBytes, totalCommands: this.totalCommands,
+    };
+    this.cachedSnapshot = snapshot;
+    this.cachedSnapshotVersion = this.mutationVersion;
+    return snapshot;
   }
 
   /** Host-side event target used by Android to feed the engine's InputController. */
@@ -219,19 +290,28 @@ export class CanvasRecorder {
   }
 
   private append(command: Record<string, unknown>) {
-    if (this.commands.length >= CanvasRecorder.MAX_COMMANDS) {
-      throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands`);
-    }
+    const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
     const separatorCharacters = this.commands.length === 0 ? 0 : 1;
-    const { __sourceRecorder: _source, ...serializableCommand } = command as any;
+    const { __sourceRecorder: _recorder, __sourceSnapshot: _snapshot, ...serializableCommand } = command as any;
     const commandJson = JSON.stringify(serializableCommand);
     const commandBytes = CanvasRecorder.utf8ByteLength(commandJson);
-    if (this.serializedBytes + separatorCharacters + commandBytes >
+    const nestedBytes = source
+      ? CanvasRecorder.utf8ByteLength(',"commands":') + source.serializedBytes
+      : 0;
+    const nestedCommands = source?.totalCommands ?? 0;
+    if (this.totalCommands + 1 + nestedCommands > CanvasRecorder.MAX_COMMANDS) {
+      throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
+    }
+    if (this.serializedBytes + separatorCharacters + commandBytes + nestedBytes >
         CanvasRecorder.MAX_SERIALIZED_BYTES) {
       throw new Error('Android display list exceeds the 1 MiB serialization limit');
     }
     this.commands.push(command);
-    this.serializedBytes += separatorCharacters + commandBytes;
+    this.serializedBytes += separatorCharacters + commandBytes + nestedBytes;
+    this.totalCommands += 1 + nestedCommands;
+    this.mutationVersion++;
+    this.cachedSnapshot = null;
+    this.cachedSnapshotVersion = -1;
   }
 
   private static utf8ByteLength(value: string): number {
@@ -300,7 +380,7 @@ export class CanvasRecorder {
         }
       },
       beginPath() { recorder.path = []; },
-      closePath() { recorder.appendPathSegment(['Z']); },
+      closePath() { if (recorder.path.length) recorder.appendPathSegment(['Z']); },
       moveTo(x: number, y: number) { recorder.appendPathSegment(['M', ...recorder.point(x, y)]); },
       lineTo(x: number, y: number) {
         if (recorder.path.length === 0) recorder.appendPathSegment(['M', ...recorder.point(x, y)]);
@@ -335,6 +415,7 @@ export class CanvasRecorder {
       clip(rule: string = 'nonzero') {
         recorder.append({ op: 'clip', segments: recorder.path.map(segment => [...segment]),
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero' });
+        recorder.state.clipActive = true;
       },
       fill(rule: string = 'nonzero') {
         if (!recorder.path.length) return;
@@ -352,6 +433,12 @@ export class CanvasRecorder {
         recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
       },
       clearRect(x: number, y: number, w: number, h: number) {
+        const [a, b, c, d, e, f] = recorder.state.matrix;
+        const coversCanvas = a === 1 && b === 0 && c === 0 && d === 1 && e === 0 && f === 0 &&
+          !recorder.state.clipActive && recorder.stack.length === 0 && Math.min(x, x + w) <= 0 && Math.min(y, y + h) <= 0 &&
+          Math.max(x, x + w) >= Number(recorder.canvas.width) &&
+          Math.max(y, y + h) >= Number(recorder.canvas.height);
+        if (coversCanvas) recorder.discardCommands();
         recorder.append({ op: 'clear', ...recorder.rect(x, y, w, h), color: 'transparent' });
       },
       strokeRect(x: number, y: number, w: number, h: number) {
@@ -432,7 +519,7 @@ export class CanvasRecorder {
         recorder.append({ op: 'image', ...target,
           sourceX: sx, sourceY: sy, sourceWidth: sw, sourceHeight: sh,
           canvasWidth: swidth, canvasHeight: sheight,
-          alpha: recorder.state.globalAlpha, __sourceRecorder: sourceRecorder });
+          alpha: recorder.state.globalAlpha, __sourceSnapshot: sourceRecorder.snapshotForImage() });
       },
       getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },

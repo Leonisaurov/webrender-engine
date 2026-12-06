@@ -234,10 +234,14 @@ public final class AuroraSurfaceView extends View {
     private static void drawOffscreenImage(Canvas canvas, DisplayList.Command command, Paint paint) {
         if (command.imageCommands == null || command.sourceWidth <= 0 || command.sourceHeight <= 0) return;
         int frameSave = canvas.save();
-        configurePaint(paint, Color.WHITE, command.alpha);
         RectF bounds = new RectF(command.x, command.y,
                 command.x + command.width, command.y + command.height);
-        canvas.saveLayer(bounds, paint);
+        if (command.alpha < 1f || requiresIsolatedLayer(command.imageCommands)) {
+            configurePaint(paint, Color.WHITE, command.alpha);
+            canvas.saveLayer(bounds, paint);
+        } else {
+            canvas.save();
+        }
         canvas.translate(command.x, command.y);
         canvas.scale(command.width / command.sourceWidth, command.height / command.sourceHeight);
         canvas.translate(-command.sourceX, -command.sourceY);
@@ -246,6 +250,15 @@ public final class AuroraSurfaceView extends View {
                 command.sourceX + command.sourceWidth, command.sourceY + command.sourceHeight);
         drawCommands(canvas, command.imageCommands, paint);
         canvas.restoreToCount(frameSave);
+    }
+
+    private static boolean requiresIsolatedLayer(DisplayList list) {
+        for (DisplayList.Command command : list.commands()) {
+            if (command.operation == DisplayList.Operation.CLEAR) return true;
+            if (command.operation == DisplayList.Operation.IMAGE && command.imageCommands != null
+                    && (command.alpha < 1f || requiresIsolatedLayer(command.imageCommands))) return true;
+        }
+        return false;
     }
 
     private static Path buildPath(DisplayList.Command command) {
