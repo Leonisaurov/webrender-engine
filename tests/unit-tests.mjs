@@ -1947,6 +1947,25 @@ const results = await page.evaluate(async () => {
     E.scriptRuntime.fireWindowEvent(event);
     return JSON.parse(E.scriptRuntime.evalScript('JSON.stringify(globalThis.__luaWindowEventSeen)')) === true;
   });
+  test('eventos: dispatchEvent de QuickJS llega a listeners Lua de window', async () => {
+    const runtimeReady = await E.runLuaScript(`
+      window:addEventListener("quickjs-to-lua-window", function(event)
+        local path = event:composedPath()
+        document.body:setAttribute("data-quickjs-to-lua-window",
+          tostring(event.target == window) .. "|" .. tostring(event.currentTarget == window) .. "|" ..
+          tostring(event.eventPhase == 2) .. "|" .. tostring(#path == 1 and path[1] == window))
+        event:preventDefault()
+      end, { once = true })
+    `, 'quickjs-to-lua-window.lua');
+    if (!runtimeReady) return { ok: false, info: 'Lua runtime did not initialize' };
+    const allowed = E.scriptRuntime.evalScript(`
+      window.dispatchEvent({ type: 'quickjs-to-lua-window', bubbles: false, cancelable: true });
+    `);
+    const seen = E.document.body.getAttribute('data-quickjs-to-lua-window');
+    return allowed === false && seen === 'true|true|true|true'
+      ? true
+      : { ok: false, info: `dispatch result=${allowed}; Lua observed=${seen}` };
+  });
   test('eventos: hover cambia estilos', () => {
     const link = E.document.querySelector('.nav-link');
     link._state.hover = true;

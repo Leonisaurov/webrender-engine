@@ -4043,7 +4043,13 @@ export class ScriptRuntime {
         typeHandle.dispose();
         setProp(wrapper, '__auroraDispatching', ctx.true);
         const ev = this.jsEventToEngineEvent(wrapper, type);
-        const allowed = this.dispatchWindowEvent(ev);
+        const luaRuntime = this.engine.luaRuntime;
+        if (luaRuntime) ev.target = luaRuntime.windowFacade;
+        const quickJsAllowed = this.dispatchWindowEvent(ev);
+        const luaAllowed = !ev.immediateStopped && luaRuntime
+          ? luaRuntime.dispatchWindowEvent(ev, true)
+          : true;
+        const allowed = quickJsAllowed && luaAllowed;
         setProp(wrapper, '__auroraDispatching', ctx.false);
         setProp(wrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);
         this.setPropD(wrapper, 'target', ctx.global.dup());
