@@ -8,6 +8,7 @@ import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -471,8 +472,8 @@ public final class AuroraSurfaceView extends View {
                     + (sourceRight - command.sourceX) / command.sourceWidth * command.width;
             float destinationBottom = command.y
                     + (sourceBottom - command.sourceY) / command.sourceHeight * command.height;
-            configurePaint(paint, Color.WHITE, command.alpha);
-            paint.setFilterBitmap(true);
+            configurePaint(paint, Color.WHITE, command.alpha, command.gradient);
+            paint.setFilterBitmap(command.imageSmoothingEnabled);
             canvas.drawBitmap(bitmap, new Rect(left, top, right, bottom),
                     new RectF(destinationLeft, destinationTop, destinationRight, destinationBottom), paint);
             return;
@@ -481,8 +482,9 @@ public final class AuroraSurfaceView extends View {
         int frameSave = canvas.save();
         RectF bounds = new RectF(command.x, command.y,
                 command.x + command.width, command.y + command.height);
-        if (command.alpha < 1f || requiresIsolatedLayer(command.imageCommands)) {
-            configurePaint(paint, Color.WHITE, command.alpha);
+        if (command.alpha < 1f || command.gradient.compositeMode != PorterDuff.Mode.SRC_OVER
+                || requiresIsolatedLayer(command.imageCommands)) {
+            configurePaint(paint, Color.WHITE, command.alpha, command.gradient);
             canvas.saveLayer(bounds, paint);
         } else {
             canvas.save();
@@ -500,8 +502,11 @@ public final class AuroraSurfaceView extends View {
     private static boolean requiresIsolatedLayer(DisplayList list) {
         for (DisplayList.Command command : list.commands()) {
             if (command.operation == DisplayList.Operation.CLEAR) return true;
+            if (command.gradient != null && command.gradient.compositeMode != PorterDuff.Mode.SRC_OVER) return true;
             if (command.operation == DisplayList.Operation.IMAGE && command.imageCommands != null
-                    && (command.alpha < 1f || requiresIsolatedLayer(command.imageCommands))) return true;
+                    && (command.alpha < 1f || (command.gradient != null
+                    && command.gradient.compositeMode != PorterDuff.Mode.SRC_OVER)
+                    || requiresIsolatedLayer(command.imageCommands))) return true;
         }
         return false;
     }
@@ -539,6 +544,8 @@ public final class AuroraSurfaceView extends View {
                 paint.setAlpha(Math.round(opacity * 255f));
                 paint.setShader(shader);
             }
+            paint.setXfermode(gradient.compositeMode == PorterDuff.Mode.SRC_OVER
+                    ? null : new PorterDuffXfermode(gradient.compositeMode));
         }
     }
 

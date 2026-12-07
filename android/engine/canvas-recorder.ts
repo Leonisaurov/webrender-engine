@@ -21,6 +21,9 @@ interface CanvasState {
   lineDash: number[];
   lineDashOffset: number;
   globalAlpha: number;
+  globalCompositeOperation: string;
+  imageSmoothingEnabled: boolean;
+  imageSmoothingQuality: 'low' | 'medium' | 'high';
   clipActive: boolean;
   matrix: [number, number, number, number, number, number];
 }
@@ -65,6 +68,7 @@ export class CanvasRecorder {
     textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
     letterSpacing: 0, fontStretch: 'normal',
     lineDash: [], lineDashOffset: 0, globalAlpha: 1,
+    globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
     clipActive: false,
     matrix: [1, 0, 0, 1, 0, 0],
   };
@@ -180,6 +184,7 @@ export class CanvasRecorder {
       textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
       letterSpacing: 0, fontStretch: 'normal',
       lineDash: [], lineDashOffset: 0, globalAlpha: 1,
+      globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
       clipActive: false,
       matrix: [1, 0, 0, 1, 0, 0],
     };
@@ -295,6 +300,30 @@ export class CanvasRecorder {
     return [a * x + c * y + e, b * x + d * y + f];
   }
 
+  private currentPathPoint(): [number, number] | null {
+    let current: [number, number] | null = null;
+    let subpathStart: [number, number] | null = null;
+    for (const segment of this.path) {
+      switch (segment[0]) {
+        case 'M':
+          subpathStart = [segment[1], segment[2]];
+          current = subpathStart;
+          break;
+        case 'Z':
+          if (subpathStart) current = subpathStart;
+          break;
+        case 'L':
+        case 'Q':
+          current = [segment[segment.length - 2], segment[segment.length - 1]];
+          break;
+        case 'C':
+          current = [segment[5], segment[6]];
+          break;
+      }
+    }
+    return current;
+  }
+
   private rect(x: number, y: number, width: number, height: number) {
     const corners = [this.point(x, y), this.point(x + width, y), this.point(x, y + height), this.point(x + width, y + height)];
     const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
@@ -303,6 +332,9 @@ export class CanvasRecorder {
   }
 
   private append(command: Record<string, unknown>) {
+    if (['rect', 'text', 'line', 'path', 'image'].includes(String(command.op))) {
+      command = { ...command, compositeOperation: this.state.globalCompositeOperation };
+    }
     const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
     const separatorCharacters = this.commands.length === 0 ? 0 : 1;
     const { __sourceRecorder: _recorder, __sourceSnapshot: _snapshot, ...serializableCommand } = command as any;
@@ -414,7 +446,49 @@ export class CanvasRecorder {
         recorder.appendPathSegment(['L', ...recorder.point(x, y + h)]);
         recorder.appendPathSegment(['Z']);
       },
-      roundRect(x: number, y: number, w: number, h: number) { this.rect(x, y, w, h); },
+      roundRect(x: number, y: number, w: number, h: number, rawRadii: any = 0) {
+        if (![x, y, w, h].every(Number.isFinite)) return;
+        const inputs = Array.isArray(rawRadii) ? rawRadii : [rawRadii];
+        if (inputs.length < 1 || inputs.length > 4) throw new RangeError('Canvas roundRect requires between one and four corner radii');
+        const radius = (value: any): [number, number] => {
+          const pair = typeof value === 'number' ? [value, value]
+            : value && typeof value === 'object' ? [Number(value.x), Number(value.y)] : [];
+          if (pair.length !== 2 || pair.some(item => !Number.isFinite(item))) throw new TypeError('Canvas roundRect radii must be finite numbers or point-like values');
+          if (pair.some(item => item < 0)) throw new RangeError('Canvas roundRect radii cannot be negative');
+          return [pair[0], pair[1]];
+        };
+        let corners = inputs.length === 1 ? [radius(inputs[0]), radius(inputs[0]), radius(inputs[0]), radius(inputs[0])]
+          : inputs.length === 2 ? [radius(inputs[0]), radius(inputs[1]), radius(inputs[0]), radius(inputs[1])]
+            : inputs.length === 3 ? [radius(inputs[0]), radius(inputs[1]), radius(inputs[2]), radius(inputs[1])]
+              : inputs.map(radius);
+        if (w < 0) { x += w; w = -w; corners = [corners[1], corners[0], corners[3], corners[2]]; }
+        if (h < 0) { y += h; h = -h; corners = [corners[3], corners[2], corners[1], corners[0]]; }
+        if (w === 0 || h === 0) return;
+        const [topLeft, topRight, bottomRight, bottomLeft] = corners;
+        const scale = Math.min(1,
+          topLeft[0] + topRight[0] ? w / (topLeft[0] + topRight[0]) : 1,
+          bottomLeft[0] + bottomRight[0] ? w / (bottomLeft[0] + bottomRight[0]) : 1,
+          topLeft[1] + bottomLeft[1] ? h / (topLeft[1] + bottomLeft[1]) : 1,
+          topRight[1] + bottomRight[1] ? h / (topRight[1] + bottomRight[1]) : 1);
+        const [[tlx0, tly0], [trx0, try0], [brx0, bry0], [blx0, bly0]] = corners;
+        const tlx = tlx0 * scale, tly = tly0 * scale;
+        const trx = trx0 * scale, try_ = try0 * scale;
+        const brx = brx0 * scale, bry = bry0 * scale;
+        const blx = blx0 * scale, bly = bly0 * scale;
+        recorder.appendPathSegment(['M', ...recorder.point(x + tlx, y)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x + w - trx, y)]);
+        if (trx && try_) recorder.appendArc(x + w - trx, y + try_, trx, try_, 0, -Math.PI / 2, 0, false);
+        else recorder.appendPathSegment(['L', ...recorder.point(x + w, y)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x + w, y + h - bry)]);
+        if (brx && bry) recorder.appendArc(x + w - brx, y + h - bry, brx, bry, 0, 0, Math.PI / 2, false);
+        else recorder.appendPathSegment(['L', ...recorder.point(x + w, y + h)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x + blx, y + h)]);
+        if (blx && bly) recorder.appendArc(x + blx, y + h - bly, blx, bly, 0, Math.PI / 2, Math.PI, false);
+        else recorder.appendPathSegment(['L', ...recorder.point(x, y + h)]);
+        recorder.appendPathSegment(['L', ...recorder.point(x, y + tly)]);
+        if (tlx && tly) recorder.appendArc(x + tlx, y + tly, tlx, tly, 0, Math.PI, Math.PI * 1.5, false);
+        recorder.appendPathSegment(['Z']);
+      },
       arc(x: number, y: number, radius: number, startAngle = 0, endAngle = Math.PI * 2, anticlockwise = false) {
         recorder.appendArc(x, y, radius, radius, 0, startAngle, endAngle, anticlockwise);
       },
@@ -422,10 +496,46 @@ export class CanvasRecorder {
         startAngle = 0, endAngle = Math.PI * 2, anticlockwise = false) {
         recorder.appendArc(x, y, rx, ry, rotation, startAngle, endAngle, anticlockwise);
       },
-      arcTo(x1: number, y1: number, x2: number, y2: number) {
-        if (recorder.path.length === 0) recorder.appendPathSegment(['M', ...recorder.point(x1, y1)]);
-        else recorder.appendPathSegment(['L', ...recorder.point(x1, y1)]);
-        recorder.appendPathSegment(['L', ...recorder.point(x2, y2)]);
+      arcTo(x1: number, y1: number, x2: number, y2: number, radius: number) {
+        if (![x1, y1, x2, y2, radius].every(Number.isFinite)) return;
+        if (radius < 0) throw new RangeError('Canvas arcTo radius cannot be negative');
+        const [p1x, p1y] = recorder.point(x1, y1), [p2x, p2y] = recorder.point(x2, y2);
+        const current = recorder.currentPathPoint();
+        if (!current) { recorder.appendPathSegment(['M', p1x, p1y]); return; }
+        const [a, b, c, d, e, f] = recorder.state.matrix;
+        const determinant = a * d - b * c;
+        if (Math.abs(determinant) < 1e-12) { recorder.appendPathSegment(['L', p1x, p1y]); return; }
+        const localCurrentX = (d * (current[0] - e) - c * (current[1] - f)) / determinant;
+        const localCurrentY = (-b * (current[0] - e) + a * (current[1] - f)) / determinant;
+        const dx1 = localCurrentX - x1, dy1 = localCurrentY - y1;
+        const dx2 = x2 - x1, dy2 = y2 - y1;
+        const len1 = Math.hypot(dx1, dy1), len2 = Math.hypot(dx2, dy2);
+        if (radius === 0 || len1 < 1e-8 || len2 < 1e-8) {
+          recorder.appendPathSegment(['L', p1x, p1y]); return;
+        }
+        const u1x = dx1 / len1, u1y = dy1 / len1, u2x = dx2 / len2, u2y = dy2 / len2;
+        const dot = Math.max(-1, Math.min(1, u1x * u2x + u1y * u2y));
+        const angle = Math.acos(dot), cross = u1x * u2y - u1y * u2x;
+        if (angle < 1e-7 || Math.abs(Math.PI - angle) < 1e-7 || Math.abs(cross) < 1e-8) {
+          recorder.appendPathSegment(['L', p1x, p1y]); return;
+        }
+        const tangentDistance = radius / Math.tan(angle / 2);
+        const t1x = x1 + u1x * tangentDistance, t1y = y1 + u1y * tangentDistance;
+        const t2x = x1 + u2x * tangentDistance, t2y = y1 + u2y * tangentDistance;
+        const bisectorLength = Math.hypot(u1x + u2x, u1y + u2y);
+        const centerDistance = radius / Math.sin(angle / 2);
+        const cx = x1 + (u1x + u2x) / bisectorLength * centerDistance;
+        const cy = y1 + (u1y + u2y) / bisectorLength * centerDistance;
+        recorder.appendPathSegment(['L', ...recorder.point(t1x, t1y)]);
+        let startAngle = Math.atan2(t1y - cy, t1x - cx);
+        let endAngle = Math.atan2(t2y - cy, t2x - cx);
+        if (cross < 0) { while (endAngle < startAngle) endAngle += Math.PI * 2; }
+        else { while (endAngle > startAngle) endAngle -= Math.PI * 2; }
+        const count = Math.max(1, Math.min(96, Math.ceil(Math.abs(endAngle - startAngle) / (Math.PI / 18))));
+        for (let index = 1; index <= count; index++) {
+          const angleAt = startAngle + (endAngle - startAngle) * index / count;
+          recorder.appendPathSegment(['L', ...recorder.point(cx + Math.cos(angleAt) * radius, cy + Math.sin(angleAt) * radius)]);
+        }
       },
       quadraticCurveTo(cpx: number, cpy: number, x: number, y: number) {
         recorder.appendPathSegment(['Q', ...recorder.point(cpx, cpy), ...recorder.point(x, y)]);
@@ -564,15 +674,17 @@ export class CanvasRecorder {
         const command = { op: 'image', ...target,
           sourceX: sx, sourceY: sy, sourceWidth: sw, sourceHeight: sh,
           canvasWidth: swidth, canvasHeight: sheight,
-          alpha: recorder.state.globalAlpha };
+          alpha: recorder.state.globalAlpha,
+          imageSmoothingEnabled: recorder.state.imageSmoothingEnabled,
+          imageSmoothingQuality: recorder.state.imageSmoothingQuality };
         if (sourceRecorder) recorder.append({ ...command, __sourceSnapshot: sourceRecorder.snapshotForImage() });
         else recorder.append({ ...command, imageId });
       },
       getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
-      getImageSmoothingQuality() { return 'low'; },
+      getImageSmoothingQuality() { return recorder.state.imageSmoothingQuality; },
     };
-    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha'] as const) {
+    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality'] as const) {
       Object.defineProperty(context, property, {
         enumerable: true,
         get() {
@@ -602,6 +714,26 @@ export class CanvasRecorder {
             }
             const percentage = /^(\d+(?:\.\d+)?)%$/.exec(stretch);
             if (percentage && Number.isFinite(Number(percentage[1]))) recorder.state.fontStretch = stretch;
+            return;
+          }
+          if (property === 'globalCompositeOperation') {
+            const operation = String(value);
+            if (['source-over', 'source-in', 'source-out', 'source-atop', 'destination-over',
+              'destination-in', 'destination-out', 'destination-atop', 'copy', 'xor', 'multiply',
+              'screen', 'overlay', 'darken', 'lighten', 'lighter'].includes(operation)) {
+              recorder.state.globalCompositeOperation = operation;
+            }
+            return;
+          }
+          if (property === 'imageSmoothingEnabled') {
+            recorder.state.imageSmoothingEnabled = Boolean(value);
+            return;
+          }
+          if (property === 'imageSmoothingQuality') {
+            const quality = String(value);
+            if (quality === 'low' || quality === 'medium' || quality === 'high') {
+              recorder.state.imageSmoothingQuality = quality;
+            }
             return;
           }
           (recorder.state as any)[property] = value;

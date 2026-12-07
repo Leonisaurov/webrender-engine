@@ -2,6 +2,7 @@ package dev.aurora.browser;
 
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 
 import java.util.List;
 
@@ -26,9 +27,11 @@ final class AuroraSurfaceFixtureTest {
             verifyPathAlpha();
             verifyOffscreenClipAndAlpha();
             verifyLinearGradient();
+            verifyCompositeOperation();
+            verifyImageSmoothingState();
             verifyLineDash();
             verifyTextSpacingAndStretch();
-            return "Canvas fixture, path, clip, offscreen, gradient, line dash, and text metrics tests passed";
+            return "Canvas fixture, path, clip, offscreen, gradient, composite, image smoothing, line dash, and text metrics tests passed";
         } catch (JSONException | IllegalStateException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -108,6 +111,32 @@ final class AuroraSurfaceFixtureTest {
         } finally {
             bitmap.recycle();
         }
+    }
+
+    private static void verifyCompositeOperation() throws JSONException {
+        String json = "["
+                + "{\"op\":\"clear\",\"color\":\"#0000ff\"},"
+                + "{\"op\":\"rect\",\"x\":8,\"y\":8,\"width\":24,\"height\":24,"
+                + "\"color\":\"#ff0000\",\"compositeOperation\":\"multiply\"}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 40, 40);
+        try {
+            require(bitmap.getPixel(16, 16) == Color.BLACK, "Canvas multiply composite operation");
+            require(bitmap.getPixel(2, 2) == Color.BLUE, "composite operation leaves pixels outside the shape intact");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyImageSmoothingState() throws JSONException {
+        String json = "[{\"op\":\"image\",\"x\":0,\"y\":0,\"width\":8,\"height\":8,"
+                + "\"sourceX\":0,\"sourceY\":0,\"sourceWidth\":8,\"sourceHeight\":8,"
+                + "\"canvasWidth\":8,\"canvasHeight\":8,\"imageId\":\""
+                + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+                + "\"imageSmoothingEnabled\":false}]";
+        DisplayList.Command command = DisplayList.parse(json).commands().get(0);
+        require(!command.imageSmoothingEnabled, "Canvas imageSmoothingEnabled state reaches native display list");
+        require(command.gradient.compositeMode == PorterDuff.Mode.SRC_OVER,
+                "raster image defaults to source-over compositing");
     }
 
     private static void verifyLineDash() throws JSONException {

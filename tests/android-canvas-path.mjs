@@ -266,4 +266,75 @@ pathBounded.context.moveTo(0, 0);
 for (let index = 0; index < 4_095; index++) pathBounded.context.lineTo(index, index);
 assert.throws(() => pathBounded.context.lineTo(4_096, 4_096), /4096 segments/,
   'path construction stops at the Java parser segment limit');
+
+const roundedRect = new CanvasRecorder(80, 40);
+roundedRect.context.beginPath();
+roundedRect.context.roundRect(4, 6, 20, 12, [2, { x: 4, y: 3 }, 1, 0]);
+roundedRect.context.fill();
+const roundedSegments = JSON.parse(roundedRect.toJSON())[0].segments;
+assert.deepEqual(roundedSegments[0], ['M', 6, 6], 'roundRect starts after the top-left radius');
+assert.deepEqual(roundedSegments[1], ['L', 20, 6], 'roundRect follows its top edge');
+assert.deepEqual(roundedSegments.at(-1), ['Z'], 'roundRect closes its path');
+assert.ok(roundedSegments.some(([op, x, y]) => op === 'L' && Math.abs(x - 24) < 1e-8 && Math.abs(y - 9) < 1e-8),
+  'roundRect uses independent horizontal and vertical corner radii');
+assert.throws(() => roundedRect.context.roundRect(0, 0, 10, 10, -1), RangeError,
+  'negative roundRect radii are rejected');
+assert.throws(() => roundedRect.context.roundRect(0, 0, 10, 10, [1, 2, 3, 4, 5]), RangeError,
+  'roundRect accepts no more than four radii');
+
+const arcTo = new CanvasRecorder(40, 40);
+arcTo.context.beginPath();
+arcTo.context.moveTo(0, 0);
+arcTo.context.arcTo(10, 0, 10, 10, 5);
+arcTo.context.stroke();
+const arcToSegments = JSON.parse(arcTo.toJSON())[0].segments;
+assert.deepEqual(arcToSegments[0], ['M', 0, 0]);
+assert.ok(Math.abs(arcToSegments[1][1] - 5) < 1e-8 && Math.abs(arcToSegments[1][2]) < 1e-8,
+  'arcTo reaches the first tangent point');
+const lastArcPoint = arcToSegments.at(-1);
+assert.ok(Math.abs(lastArcPoint[1] - 10) < 1e-8 && Math.abs(lastArcPoint[2] - 5) < 1e-8,
+  'arcTo reaches the second tangent point');
+
+const transformedArcTo = new CanvasRecorder(40, 40);
+transformedArcTo.context.scale(2, 3);
+transformedArcTo.context.beginPath();
+transformedArcTo.context.moveTo(0, 0);
+transformedArcTo.context.arcTo(10, 0, 10, 10, 5);
+transformedArcTo.context.stroke();
+const transformedArcSegments = JSON.parse(transformedArcTo.toJSON())[0].segments;
+assert.ok(Math.abs(transformedArcSegments[1][1] - 10) < 1e-8 && Math.abs(transformedArcSegments[1][2]) < 1e-8,
+  'arcTo applies the active nonuniform transform');
+const transformedLastArcPoint = transformedArcSegments.at(-1);
+assert.ok(Math.abs(transformedLastArcPoint[1] - 20) < 1e-8 && Math.abs(transformedLastArcPoint[2] - 15) < 1e-8,
+  'the transformed arc ends at the transformed second tangent point');
+
+const canvasState = new CanvasRecorder(32, 32);
+const canvasStateContext = canvasState.context;
+canvasStateContext.globalCompositeOperation = 'multiply';
+canvasStateContext.imageSmoothingEnabled = false;
+canvasStateContext.imageSmoothingQuality = 'high';
+canvasStateContext.fillRect(0, 0, 8, 8);
+canvasStateContext.globalCompositeOperation = 'not-a-composite-operation';
+assert.equal(canvasStateContext.globalCompositeOperation, 'multiply',
+  'unsupported composite operation values leave the previous value in place');
+canvasStateContext.drawImage({ __auroraAndroidImageId: 'a'.repeat(64), width: 8, height: 8 }, 8, 0);
+canvasStateContext.save();
+canvasStateContext.globalCompositeOperation = 'screen';
+canvasStateContext.imageSmoothingEnabled = true;
+canvasStateContext.restore();
+const canvasStateCommands = JSON.parse(canvasState.toJSON());
+assert.equal(canvasStateCommands[0].compositeOperation, 'multiply',
+  'drawing commands capture the selected Canvas composite mode');
+assert.equal(canvasStateCommands[1].compositeOperation, 'multiply');
+assert.equal(canvasStateCommands[1].imageSmoothingEnabled, false,
+  'raster drawing captures imageSmoothingEnabled');
+assert.equal(canvasStateCommands[1].imageSmoothingQuality, 'high',
+  'raster drawing captures the selected image smoothing quality');
+assert.equal(canvasStateContext.globalCompositeOperation, 'multiply',
+  'Canvas save and restore preserve composite state');
+assert.equal(canvasStateContext.imageSmoothingEnabled, false,
+  'Canvas save and restore preserve image smoothing state');
+assert.equal(canvasStateContext.imageSmoothingQuality, 'high',
+  'Canvas save and restore preserve image smoothing quality');
+
 console.log('Android Canvas recording: paths, clips, offscreen layers, and serialization limits passed');

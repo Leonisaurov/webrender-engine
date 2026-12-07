@@ -67,18 +67,27 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String guestProgram = "if (typeof hostSecret !== 'undefined' || typeof AuroraAndroid !== 'undefined' "
                     + "|| typeof __auroraNativeResourceRequest !== 'undefined') "
                     + "throw new Error('privileged-global-leak'); "
-                    + "globalThis.guestOnly='guest-only'; "
-                    + "if (!JSON.parse(__auroraGuestRpc(JSON.stringify({kind:'probe'}))).accepted) "
+                    + "globalThis.guestOnly='guest-only';";
+            String guestRpcProgram = "if (!JSON.parse(__auroraGuestRpc(JSON.stringify({kind:'probe'}))).accepted) "
                     + "throw new Error('guest-rpc-failed');";
             String guestHostBootstrap = "globalThis.hostSecret='host-only';globalThis.rpcCapture='';"
                     + "globalThis.AuroraAndroid={dispatchGuestRpc:function(request){"
                     + "globalThis.rpcCapture=request;return " + JSONObject.quote("{\"accepted\":true}") + ";}};";
+            phase("guest-isolation-start");
             String guestSuccess = runtime.evaluate(guestHostBootstrap
                             + "__auroraNativeGuestEval(" + JSONObject.quote(guestProgram)
                             + ",'guest-success.js');rpcCapture+'|'+typeof guestOnly",
                     "guest-success-host.js", 2_000);
-            assertEquals("{\"kind\":\"probe\"}|undefined", guestSuccess);
+            assertEquals("|undefined", guestSuccess);
 
+            phase("guest-isolation-complete");
+            phase("guest-rpc-start");
+            String guestRpc = runtime.evaluate("__auroraNativeGuestEval("
+                            + JSONObject.quote(guestRpcProgram) + ",'guest-rpc.js');rpcCapture",
+                    "guest-rpc-host.js", 2_000);
+            assertEquals("{\"kind\":\"probe\"}", guestRpc);
+            phase("guest-rpc-complete");
+            phase("guest-exception-mask-start");
             String guestException = runtime.evaluate(
                     "(()=>{try{__auroraNativeGuestEval("
                             + JSONObject.quote("throw new Error('guest-private-marker')")
@@ -90,6 +99,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Guest exception was not masked at the host boundary: " + guestException);
             }
 
+            phase("guest-exception-mask-complete");
+            phase("guest-context-reset-start");
             runtime.evaluate("__auroraNativeGuestDispose()", "guest-dispose.js", 2_000);
             String recreatedGuest = "if (typeof guestOnly !== 'undefined' || typeof AuroraAndroid !== 'undefined') "
                     + "throw new Error('guest-context-was-not-reset'); "
@@ -100,6 +111,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "guest-recreate-host.js", 2_000);
             assertEquals("{\"kind\":\"recreated\"}", recreatedRequest);
 
+            phase("guest-context-reset-complete");
+            phase("guest-interrupt-start");
             String guestTimeout = runtime.evaluate(
                     "(()=>{try{__auroraNativeGuestEval('while(true){}','guest-loop.js');return 'not-interrupted'}"
                             + "catch(error){return error.message}})()",
@@ -107,6 +120,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!guestTimeout.contains("Android guest script exceeded its execution budget")) {
                 throw new AssertionError("Guest deadline did not stop its infinite loop: " + guestTimeout);
             }
+            phase("guest-interrupt-complete");
             phase("guest-runtime-complete");
 
             phase("text-measure-limit-start");

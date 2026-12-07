@@ -5,6 +5,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
@@ -57,12 +58,15 @@ public final class DisplayList {
         public final float[] args;
         public final int[] colors;
         public final float[] positions;
+        public final PorterDuff.Mode compositeMode;
 
-        private Gradient(String type, float[] args, int[] colors, float[] positions) {
+        private Gradient(String type, float[] args, int[] colors, float[] positions,
+                         PorterDuff.Mode compositeMode) {
             this.type = type;
             this.args = args;
             this.colors = colors;
             this.positions = positions;
+            this.compositeMode = compositeMode;
         }
 
         Shader createShader() {
@@ -70,6 +74,8 @@ public final class DisplayList {
             int[] shaderColors = colors.length == 1 ? new int[]{colors[0], colors[0]} : colors;
             float[] shaderPositions = colors.length == 1 ? new float[]{0f, 1f} : positions;
             switch (type) {
+                case "none":
+                    return null;
                 case "linear":
                     return new LinearGradient(args[0], args[1], args[2], args[3],
                             shaderColors, shaderPositions, Shader.TileMode.CLAMP);
@@ -141,6 +147,7 @@ public final class DisplayList {
         public final float canvasWidth;
         public final float canvasHeight;
         public final Gradient gradient;
+        public final boolean imageSmoothingEnabled;
 
         private Command(Operation operation, float x, float y, float width, float height,
                         float x2, float y2, float alpha, int color, String text,
@@ -219,6 +226,25 @@ public final class DisplayList {
                         float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
                         Gradient gradient, String imageId, float[] lineDash, float lineDashOffset,
                         float letterSpacing, float fontStretch) {
+            this(operation, x, y, width, height, x2, y2, alpha, color, text,
+                    fontSize, fontFamily, fontWeight, italic, align, baseline,
+                    transparentClear, clearHasBounds, pathSegments, pathStroke,
+                    pathFillType, lineCap, lineJoin, imageCommands, sourceX, sourceY,
+                    sourceWidth, sourceHeight, canvasWidth, canvasHeight, gradient, imageId,
+                    lineDash, lineDashOffset, letterSpacing, fontStretch, true);
+        }
+
+        private Command(Operation operation, float x, float y, float width, float height,
+                        float x2, float y2, float alpha, int color, String text,
+                        float fontSize, String fontFamily, int fontWeight,
+                        boolean italic, Paint.Align align, String baseline,
+                        boolean transparentClear, boolean clearHasBounds,
+                        List<PathSegment> pathSegments, boolean pathStroke,
+                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin,
+                        DisplayList imageCommands, float sourceX, float sourceY,
+                        float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
+                        Gradient gradient, String imageId, float[] lineDash, float lineDashOffset,
+                        float letterSpacing, float fontStretch, boolean imageSmoothingEnabled) {
             this.operation = operation;
             this.x = x;
             this.y = y;
@@ -255,6 +281,7 @@ public final class DisplayList {
             this.canvasWidth = canvasWidth;
             this.canvasHeight = canvasHeight;
             this.gradient = gradient;
+            this.imageSmoothingEnabled = imageSmoothingEnabled;
         }
     }
 
@@ -332,7 +359,8 @@ public final class DisplayList {
         if ("image".equals(op)) return parseImage(source, depth, budget);
         int color = parseColor(source.getString("color"));
         float alpha = optionalAlpha(source);
-        Gradient gradient = parseGradient(source.optJSONObject("gradient"));
+        Gradient gradient = parseGradient(source.optJSONObject("gradient"),
+                source.optString("compositeOperation", "source-over"));
 
         switch (op) {
             case "clear":
@@ -433,10 +461,13 @@ public final class DisplayList {
         float height = dimension(source, "height");
         if (width == 0 || height == 0) throw new JSONException("Offscreen image destination must be positive");
         float alpha = optionalAlpha(source);
+        Gradient compositeStyle = parseGradient(null,
+                source.optString("compositeOperation", "source-over"));
         return new Command(Operation.IMAGE, x, y, width, height, 0, 0, alpha, Color.WHITE,
                 null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
                 Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
-                image, sourceX, sourceY, sourceWidth, sourceHeight, canvasWidth, canvasHeight, null, imageId);
+                image, sourceX, sourceY, sourceWidth, sourceHeight, canvasWidth, canvasHeight, compositeStyle, imageId,
+                new float[0], 0f, 0f, 1f, source.optBoolean("imageSmoothingEnabled", true));
     }
 
     private static Command parsePathLike(JSONObject source, boolean stroke, int color, float alpha) throws JSONException {
@@ -475,8 +506,28 @@ public final class DisplayList {
                 Paint.Cap.BUTT, Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, null);
     }
 
-    private static Gradient parseGradient(JSONObject source) throws JSONException {
-        if (source == null) return null;
+    private static Gradient parseGradient(JSONObject source, String compositeOperation) throws JSONException {
+        PorterDuff.Mode compositeMode;
+        switch (compositeOperation) {
+            case "source-over": compositeMode = PorterDuff.Mode.SRC_OVER; break;
+            case "source-in": compositeMode = PorterDuff.Mode.SRC_IN; break;
+            case "source-out": compositeMode = PorterDuff.Mode.SRC_OUT; break;
+            case "source-atop": compositeMode = PorterDuff.Mode.SRC_ATOP; break;
+            case "destination-over": compositeMode = PorterDuff.Mode.DST_OVER; break;
+            case "destination-in": compositeMode = PorterDuff.Mode.DST_IN; break;
+            case "destination-out": compositeMode = PorterDuff.Mode.DST_OUT; break;
+            case "destination-atop": compositeMode = PorterDuff.Mode.DST_ATOP; break;
+            case "copy": compositeMode = PorterDuff.Mode.SRC; break;
+            case "lighter": compositeMode = PorterDuff.Mode.ADD; break;
+            case "xor": compositeMode = PorterDuff.Mode.XOR; break;
+            case "multiply": compositeMode = PorterDuff.Mode.MULTIPLY; break;
+            case "screen": compositeMode = PorterDuff.Mode.SCREEN; break;
+            case "overlay": compositeMode = PorterDuff.Mode.OVERLAY; break;
+            case "darken": compositeMode = PorterDuff.Mode.DARKEN; break;
+            case "lighten": compositeMode = PorterDuff.Mode.LIGHTEN; break;
+            default: throw new JSONException("Unsupported Canvas composite operation");
+        }
+        if (source == null) return new Gradient("none", new float[0], new int[0], new float[0], compositeMode);
         String type = source.getString("type");
         int expectedArgs;
         switch (type) {
@@ -512,7 +563,7 @@ public final class DisplayList {
             positions[index] = offset;
             colors[index] = parseColor(stop.getString("color"));
         }
-        return new Gradient(type, args, colors, positions);
+        return new Gradient(type, args, colors, positions, compositeMode);
     }
 
     private static Command parsePath(JSONObject source, int color, float alpha, Gradient gradient) throws JSONException {
