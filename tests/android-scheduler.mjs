@@ -31,6 +31,21 @@ assert.equal(scheduler.dispatchFrame(Number(frame), 1250), true);
 assert.equal(frameTime, 1250);
 assert.equal(scheduler.dispatchFrame(Number(frame), 1300), false, 'frame callbacks are delivered once');
 
+const throwingFrame = scheduler.backend.requestFrame(() => { throw null; });
+assert.throws(() => scheduler.dispatchFrame(Number(throwingFrame), 1275), error => {
+  assert.match(error.message, /Android frame callback \d+ requested at /);
+  assert.match(error.message, /threw object: null/);
+  assert.doesNotMatch(error.message, /requested at <unknown call site>/);
+  return true;
+}, 'frame failures retain their original scheduling call site even when the callback throws null');
+
+const throwingTimer = scheduler.backend.setTimeout(() => { throw null; }, 10);
+assert.throws(() => scheduler.dispatchTimer(Number(throwingTimer)), error => {
+  assert.match(error.message, /Android timer callback \d+ requested at /);
+  assert.match(error.message, /threw object: null/);
+  return true;
+}, 'timer failures retain the thrown value and scheduling call site');
+
 const cancelledFrame = scheduler.backend.requestFrame(() => assert.fail('cancelled frame must not fire'));
 scheduler.backend.cancelFrame(cancelledFrame);
 assert.deepEqual(cancelledFrames, [cancelledFrame]);

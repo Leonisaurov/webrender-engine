@@ -641,7 +641,7 @@ export class Element extends DomNode {
   _computedStyle: any = undefined;
   _boxes: any = undefined;
   _cascadeDirty?: boolean;
-  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
+  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; selected?: boolean; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
@@ -961,21 +961,32 @@ export class Element extends DomNode {
   get value(): string {
     if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
     if (this.tagName === 'select') {
-      if (this._value !== null) return this._value;
       const options = this.querySelectorAll('option');
-      const selected = options.filter(option => option.hasAttribute('selected') && !option.disabled);
-      const option = selected[selected.length - 1] ?? options.find(item => !item.disabled);
+      const selected = options.filter(option => option.selected && !option.disabled);
+      const option = this.multiple ? selected[0] : selected[selected.length - 1];
       if (!option) return '';
-      return option.getAttribute('value') ?? (option.textContent ?? '').trim().replace(/\s+/g, ' ');
+      return option.value;
     }
     if (this.tagName === 'option') {
-      return this.getAttribute('value') ?? (this.textContent ?? '').trim().replace(/\s+/g, ' ');
+      return this._value ?? this.getAttribute('value') ?? (this.textContent ?? '').trim().replace(/\s+/g, ' ');
     }
     if (this.tagName === 'textarea') return this._value ?? this.textContent ?? '';
     return this._value ?? this.getAttribute('value') ?? '';
   }
   set value(v: string) {
-    this._value = String(v);
+    const value = String(v);
+    if (this.tagName === 'select') {
+      const options = this.querySelectorAll('option');
+      let matched = false;
+      for (const option of options) {
+        const selected = !matched && option.value === value;
+        option._state.selected = selected;
+        if (selected) matched = true;
+      }
+      this._value = null;
+    } else {
+      this._value = value;
+    }
     // el value no participa en la cascada (solo en el layout del control)
     if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
   }
@@ -987,6 +998,62 @@ export class Element extends DomNode {
     this._state.checked = !!v;
     // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
     this._onAttrsChanged();
+  }
+  get selected(): boolean {
+    if (this._state.selected !== undefined) return this._state.selected;
+    if (this.tagName !== 'option') return this.hasAttribute('selected');
+    if (this.hasAttribute('selected')) return true;
+    let select = this.parentElement;
+    while (select && select.tagName !== 'select') select = select.parentElement;
+    if (!select || select.multiple) return false;
+    const options = select.querySelectorAll('option');
+    const marked = options.filter(option => option._state.selected ?? option.hasAttribute('selected'));
+    if (marked.length) return marked[marked.length - 1] === this;
+    return options.find(option => !option.disabled) === this;
+  }
+  set selected(v: boolean) {
+    const selected = !!v;
+    if (this.tagName === 'option' && selected) {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      if (select && !select.multiple) {
+        for (const option of select.querySelectorAll('option')) {
+          if (option !== this) option._state.selected = false;
+        }
+      }
+    }
+    this._state.selected = selected;
+    this._onAttrsChanged();
+  }
+  get defaultSelected(): boolean { return this.hasAttribute('selected'); }
+  set defaultSelected(v: boolean) {
+    if (v) this.setAttribute('selected', '');
+    else this.removeAttribute('selected');
+  }
+  get multiple(): boolean { return this.hasAttribute('multiple'); }
+  set multiple(v: boolean) {
+    if (v) this.setAttribute('multiple', '');
+    else this.removeAttribute('multiple');
+  }
+  get selectedIndex(): number {
+    if (this.tagName !== 'select') return -1;
+    return this.querySelectorAll('option').findIndex(option => option.selected);
+  }
+  set selectedIndex(value: number) {
+    if (this.tagName !== 'select') return;
+    const index = Math.trunc(Number(value));
+    const options = this.querySelectorAll('option');
+    for (let optionIndex = 0; optionIndex < options.length; optionIndex++) {
+      options[optionIndex]._state.selected = optionIndex === index;
+    }
+    this._value = null;
+    this._engine?.invalidate('style');
+  }
+  get index(): number {
+    if (this.tagName !== 'option') return -1;
+    let select = this.parentElement;
+    while (select && select.tagName !== 'select') select = select.parentElement;
+    return select ? select.querySelectorAll('option').indexOf(this) : -1;
   }
   get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
   set disabled(v: boolean) { this._state.disabled = !!v; this._onAttrsChanged(); }
@@ -1040,6 +1107,15 @@ export class Element extends DomNode {
     for (const field of fields) {
       field._value = field.getAttribute('value') ?? '';
       field._state.checked = field.hasAttribute('checked');
+      if (field.tagName === 'select') {
+        const options = field.querySelectorAll('option');
+        if (field.multiple) {
+          for (const option of options) option._state.selected = undefined;
+        } else {
+          const selectedDefault = options.filter(option => option.hasAttribute('selected')).at(-1);
+          for (const option of options) option._state.selected = selectedDefault ? option === selectedDefault : undefined;
+        }
+      }
       field._onAttrsChanged?.();
     }
     this._engine?.invalidate('style');
@@ -1097,6 +1173,7 @@ export class Element extends DomNode {
     clone.ownerDocument = this.ownerDocument;
     clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._prefixOverride = this._prefixOverride;
+    clone._state = { ...this._state };
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);

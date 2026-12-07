@@ -720,7 +720,7 @@ export class InputController {
     };
     const selected: Element[] = [];
     for (const option of options) {
-      if (option.hasAttribute('selected') && !isDisabledOption(option)) {
+      if (option.selected && !isDisabledOption(option)) {
         selected.push(option);
         if (selected.length > maxValues) return null;
       }

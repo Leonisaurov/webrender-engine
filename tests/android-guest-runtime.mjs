@@ -276,6 +276,25 @@ assert.equal(vm.runInContext('nodeInterfaceApiResult', context),
   'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|1|9|16|1|1|true|[object HTMLElement]|[object HTMLDocument]|true|true|true|true|4|2|20|10|37|true|true|scope:root|root|scope|true|true|[object Element]|[object SVGElement]|true|true|true|2|true|true|2|true|true|true|true|true|2|true|true|[object NodeList]|[object HTMLCollection]|urn:aurora|scope|true|urn:default|true|http://www.w3.org/XML/1998/namespace',
   'Android exposes Aurora Node interfaces, identity, equality, namespace lookup, constants and tree order through real wrapper prototypes');
 assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  const select = document.createElement('select');
+  const option = document.createElement('option');
+  const canvas = document.createElement('canvas');
+  const anchor = document.createElement('a');
+  const generic = document.createElement('main');
+  return [form instanceof HTMLFormElement, input instanceof HTMLInputElement,
+    select instanceof HTMLSelectElement, option instanceof HTMLOptionElement,
+    canvas instanceof HTMLCanvasElement, anchor instanceof HTMLAnchorElement,
+    input instanceof HTMLElement, select instanceof Element,
+    !(select instanceof HTMLInputElement), generic instanceof HTMLElement,
+    Object.prototype.toString.call(option), Object.prototype.toString.call(canvas),
+    (() => { try { new HTMLInputElement(); return false; } catch (error) { return error instanceof TypeError; } })()
+  ].join('|');
+})()`, context),
+  'true|true|true|true|true|true|true|true|true|true|[object HTMLOptionElement]|[object HTMLCanvasElement]|true',
+  'Aurora HTML elements expose specialized Web IDL interfaces, prototype inheritance, and interface tags');
+assert.equal(vm.runInContext(`(() => {
   const root = document.createElement('div');
   const liveChildren = root.children;
   const liveNodes = root.childNodes;
@@ -284,14 +303,46 @@ assert.equal(vm.runInContext(`(() => {
   const child = document.createElement('span');
   root.appendChild(child);
   return [liveChildren.length, liveChildren.item(0) === child,
+    liveChildren.item(0.5) === child, liveChildren.item(-1) === null,
     liveNodes.length, liveTags.length, liveTags.item(0) === child,
     staticQuery.length, typeof staticQuery.forEach, typeof liveChildren.forEach,
     liveChildren instanceof HTMLCollection, staticQuery instanceof NodeList,
     liveChildren === root.children, liveTags === root.getElementsByTagName('span'),
     document.forms === document.forms].join('|');
 })()`, context),
-  '1|true|1|1|true|0|function|undefined|true|true|true|true|true',
+  '1|true|true|true|1|1|true|0|function|undefined|true|true|true|true|true',
   'Android DOM collections are stable live objects; querySelectorAll retains a static NodeList');
+assert.equal(vm.runInContext(`(() => {
+  const forms = document.forms;
+  const formsBefore = forms.length;
+  const form = document.createElement('form'); form.id = 'live-form';
+  const controls = form.elements;
+  const input = document.createElement('input'); form.appendChild(input);
+  const select = document.createElement('select');
+  const options = select.options, selectedOptions = select.selectedOptions;
+  const option = document.createElement('option'); option.value = 'picked'; option.selected = true;
+  select.appendChild(option); form.appendChild(select);
+  const images = document.images, links = document.links, anchors = document.anchors;
+  const image = document.createElement('img');
+  const anchor = document.createElement('a'); anchor.id = 'live-anchor'; anchor.setAttribute('href', '#target'); anchor.setAttribute('name', 'target');
+  document.body.append(form, image, anchor);
+  option.defaultSelected = true;
+  select.selectedIndex = -1;
+  const clearedByIndex = selectedOptions.length === 0;
+  form.reset();
+  const resetToDefault = selectedOptions.length === 1 && option.selected;
+  const result = [forms.length === formsBefore + 1, forms.namedItem('live-form') === form,
+    controls.length, controls[0] === input, options.length, options[0] === option,
+    selectedOptions.length, selectedOptions[0] === option, option.selected,
+    select.selectedIndex, option.index, select.value, option.defaultSelected,
+    images[images.length - 1] === image,
+    links.namedItem('live-anchor') === anchor, anchors.namedItem('target') === anchor,
+    clearedByIndex, resetToDefault].join('|');
+  form.remove(); image.remove(); anchor.remove();
+  return result;
+})()`, context),
+  'true|true|2|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
+  'Android document, form, select and link collections reflect subsequent Aurora DOM changes');
 card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
 engine.rootScroll = { x: 5, y: 7 };
 runtime.evalScript(`
