@@ -2,7 +2,7 @@
 // stopPropagation; dispatch por ruta de nodos; hit-testing sobre el árbol de
 // cajas (respeta transforms, scroll y clips aproximados).
 
-import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
+import { DomNode, Element, Document, ELEMENT_NODE, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
 import { hitTestSvgSubtreeAll } from '../svg/svgrender';
 import { getOverflowClipGeometry, pointInsideOverflowClip } from '../layout/box';
@@ -83,11 +83,17 @@ export class EngineEvent {
     this.propagationStopped = true;
     this.immediateStopped = true;
   }
-  composedPath(): any[] {
+  composedPath(maximumNodes = MAX_DOM_TRAVERSAL_NODES): any[] {
+    if (!Number.isInteger(maximumNodes) || maximumNodes < 1) {
+      throw new Error('event path node limit must be a positive integer');
+    }
     if (this.target && !(this.target instanceof DomNode)) return [this.target];
     const path: any[] = [];
     let node: DomNode | null = this.target;
     while (node) {
+      if (path.length >= maximumNodes) {
+        throw new Error(`event composed path exceeds the ${maximumNodes}-node limit`);
+      }
       path.push(node);
       node = node.parentNode;
     }

@@ -419,6 +419,9 @@ function FormDataObject:set(name, value) end
 ---@field clientY number (read-only)
 local Event = {}
 
+---@return EventTarget[]
+function Event:composedPath() end
+
 ---@return nil
 function Event:preventDefault() end
 

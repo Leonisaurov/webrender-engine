@@ -55,6 +55,7 @@ const baseTypes = {
   FormData: 'FormData',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
+  'sequence<EventTarget>': 'EventTarget[]',
   MutationObserverOptions: 'MutationObserverOptions',
   MutationRecord: 'MutationRecord',
   'sequence<Node>': 'Node[]',

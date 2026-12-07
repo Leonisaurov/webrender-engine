@@ -10,7 +10,7 @@ export type WebIDLTypeName =
   | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
-  | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
+  | 'sequence<EventTarget>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
 
 export interface WebIDLArgument {
   name: string;
@@ -263,6 +263,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('clientX', 'double', 'Event.clientX'), attr('clientY', 'double', 'Event.clientY'),
     ],
     operations: [
+      op('composedPath', 'Event.composedPath', 'sequence<EventTarget>'),
       op('preventDefault', 'Event.preventDefault', 'void'),
       op('stopPropagation', 'Event.stopPropagation', 'void'),
       op('stopImmediatePropagation', 'Event.stopImmediatePropagation', 'void'),

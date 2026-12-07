@@ -3,6 +3,7 @@ import { createSelectorMatchBudget, matchesSelector } from '../src/engine/css/ma
 import { Document, DomNode, Element, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import '../src/engine/html/parser';
+import { MAX_LUA_HOST_SEQUENCE_LENGTH } from '../src/engine/lua/bindings';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
@@ -58,8 +59,19 @@ body.appendChild(button);
 document._engine = engine;
 engine.document = document;
 
+const composedPathOverflowRoot = document.createElement('div');
+let composedPathOverflowTarget = composedPathOverflowRoot;
+for (let index = 0; index < MAX_LUA_HOST_SEQUENCE_LENGTH; index++) {
+  const child = document.createElement('div');
+  child.parentNode = composedPathOverflowTarget;
+  child.ownerDocument = document;
+  composedPathOverflowTarget.childNodes.push(child);
+  composedPathOverflowTarget = child;
+}
+
 const runtime = await LuaScriptRuntime.create(engine);
 activeRuntime = runtime;
+(runtime as any).setGlobal('composedPathOverflowTarget', composedPathOverflowTarget);
 const source = `
   assert(_VERSION == "Lua 5.4")
   assert(type(document:getElementById("go")) == "userdata")
@@ -163,17 +175,34 @@ assert.equal(await runtime.execute(`
   local target = document:createElement("button")
   parent:appendChild(target)
   local targetSawEvent, parentSawBubble = false, false
+  local savedComposedPath
   parent:addEventListener("lua-event", function(event)
-    parentSawBubble = event.target == target and event.currentTarget == parent and event.eventPhase == 3
+    local path = event:composedPath()
+    parentSawBubble = event.target == target and event.currentTarget == parent and event.eventPhase == 3 and
+      #path == 2 and path[1] == target and path[2] == parent
   end)
   target:addEventListener("lua-event", function(event)
-    targetSawEvent = event.target == target and event.currentTarget == target and event.eventPhase == 2
+    local path = event:composedPath()
+    savedComposedPath = path
+    targetSawEvent = event.target == target and event.currentTarget == target and event.eventPhase == 2 and
+      #path == 2 and path[1] == target and path[2] == parent
     event:preventDefault()
   end)
   local domEvent = Event("lua-event", { bubbles = true, cancelable = true })
   assert(target:dispatchEvent(domEvent) == false)
   assert(targetSawEvent and parentSawBubble and domEvent.defaultPrevented)
   assert(domEvent.target == target and domEvent.currentTarget == nil and domEvent.eventPhase == 0)
+  parent:removeChild(target)
+  assert(#savedComposedPath == 2 and savedComposedPath[1] == target and savedComposedPath[2] == parent,
+    "the returned composedPath list is a stable snapshot after tree changes")
+
+  local pathOverflowSeen = false
+  composedPathOverflowTarget:addEventListener("path-overflow", function(event)
+    local ok, reason = pcall(function() event:composedPath() end)
+    pathOverflowSeen = not ok and string.find(reason, "4096-node limit", 1, true) ~= nil
+  end)
+  composedPathOverflowTarget:dispatchEvent(Event("path-overflow"))
+  assert(pathOverflowSeen, "composedPath fails before materializing more than 4096 targets")
 
   local nestedTarget = document:createElement("div")
   local nestedDepth, depthLimitObserved = 0, false
@@ -207,6 +236,8 @@ assert.equal(await runtime.execute(`
   window:addEventListener("lua-window", function(event)
     windowSawEvent = event.target == window and event.currentTarget == window and event.eventPhase == 2
     assert(event.defaultPrevented, "QuickJS cancellation is visible to Lua")
+    local path = event:composedPath()
+    assert(#path == 1 and path[1] == window, "Window composedPath contains its EventTarget")
   end)
   assert(window:dispatchEvent(crossRuntime) == false)
   assert(windowSawEvent and crossRuntime.target == window and crossRuntime.currentTarget == nil and crossRuntime.eventPhase == 0)

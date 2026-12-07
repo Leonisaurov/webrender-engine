@@ -529,6 +529,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Event.bubbles': (target) => target.bubbles,
   'Event.cancelable': (target) => target.cancelable,
   'Event.defaultPrevented': (target) => target.defaultPrevented,
+  'Event.composedPath': (target) => target.composedPath(MAX_LUA_HOST_SEQUENCE_LENGTH),
   'Event.key': (target) => target.key,
   'Event.code': (target) => target.code,
   'Event.clientX': (target) => target.clientX,
