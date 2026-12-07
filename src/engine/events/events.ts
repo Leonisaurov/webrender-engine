@@ -5,6 +5,7 @@
 import { DomNode, Element, Document, ELEMENT_NODE } from '../dom/nodes';
 import { pointInsideBasicClip, pointInsideSvgClipPath } from '../css/clip-path';
 import { hitTestSvgSubtreeAll } from '../svg/svgrender';
+import { getOverflowClipGeometry, pointInsideOverflowClip } from '../layout/box';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength } from '../css/values';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
@@ -442,20 +443,10 @@ function hitWalk(
   }
 
   const inSelf = px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;
-  const clips = box.style && (box.style.overflowY !== 'visible' || box.style.overflowX !== 'visible');
-  if (clips && !inSelf) return null;
-
   const hiddenContents = box.style?.get('content-visibility') === 'hidden';
-  const paintContained = box.style?.hasContainment('paint') === true;
-  const paddingBox = {
-    left: bx + (box.borders?.[3]?.width ?? 0),
-    top: by + (box.borders?.[0]?.width ?? 0),
-    right: bx + box.width - (box.borders?.[1]?.width ?? 0),
-    bottom: by + box.height - (box.borders?.[2]?.width ?? 0),
-  };
-  const insidePaintClip = !paintContained ||
-    px >= paddingBox.left && px <= paddingBox.right && py >= paddingBox.top && py <= paddingBox.bottom;
-  const children: any[] = hiddenContents || !insidePaintClip ? [] : box.children ?? [];
+  const overflowClip = getOverflowClipGeometry(box);
+  const insideOverflowClip = !overflowClip || pointInsideOverflowClip(overflowClip, px, py);
+  const children: any[] = hiddenContents || !insideOverflowClip ? [] : box.children ?? [];
   const preserve3D = preserves3D(box);
   let preserve3DWorld: Matrix4 | null = null;
   if (preserve3D) {

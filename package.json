@@ -60,6 +60,7 @@
     "test:css-appearance": "node tests/css-appearance.mjs",
     "test:css-resize": "node tests/css-resize.mjs",
     "test:css-float-layout": "node tests/css-float-layout.mjs",
+    "test:css-overflow-clip-margin": "node tests/css-overflow-clip-margin.mjs",
     "test:css-flex-aspect-ratio": "node tests/css-flex-aspect-ratio.mjs",
     "test:css-svg-currentcolor-mix": "node tests/css-svg-currentcolor-mix.mjs",
     "test:css-color-gamut": "node tests/css-color-gamut-mapping.mjs",

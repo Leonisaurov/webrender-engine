@@ -1,7 +1,7 @@
 // Estructura de cajas del layout — resultado del cálculo de geometría.
 
 import { Element, Text } from '../dom/nodes';
-import { Matrix2D, Matrix4, Color, IDENTITY4 } from '../css/values';
+import { Matrix2D, Matrix4, Color, IDENTITY4, parseLengthValue, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { ComputedStyle } from '../css/cascade';
 
 export interface BorderEdge { width: number; style: string; color: Color }
@@ -211,6 +211,132 @@ export interface ResizeControlGeometry {
   axisX: boolean; axisY: boolean;
   signX: -1 | 1; signY: -1 | 1;
   cursor: string;
+}
+
+export interface OverflowClipGeometry {
+  x: number; y: number; width: number; height: number;
+  clipX: boolean; clipY: boolean;
+  radii: [[number, number], [number, number], [number, number], [number, number]];
+}
+
+const overflowClipGeometryCache = new WeakMap<Box, OverflowClipGeometry | null>();
+
+/** Shared CSS Overflow clip geometry for painting and hit testing. */
+export function getOverflowClipGeometry(box: Box): OverflowClipGeometry | null {
+  if (overflowClipGeometryCache.has(box)) return overflowClipGeometryCache.get(box) ?? null;
+  const overflowX = box.style.overflowX, overflowY = box.style.overflowY;
+  const containPaint = box.style.hasContainment('paint');
+  const clipX = overflowX !== 'visible' || containPaint;
+  const clipY = overflowY !== 'visible' || containPaint;
+  if (!clipX && !clipY) {
+    overflowClipGeometryCache.set(box, null);
+    return null;
+  }
+
+  const isClipX = !containPaint && overflowX === 'clip';
+  const isClipY = !containPaint && overflowY === 'clip';
+  const isScrollContainer = ['hidden', 'auto', 'scroll'].includes(overflowX) ||
+    ['hidden', 'auto', 'scroll'].includes(overflowY);
+  const useMarginX = !containPaint && (isClipX || isScrollContainer && overflowX !== 'visible');
+  const useMarginY = !containPaint && (isClipY || isScrollContainer && overflowY !== 'visible');
+  let visualBox = 'padding-box', clipMargin = 0;
+  if (useMarginX || useMarginY) {
+    for (const token of splitWhitespaceTopLevel(box.style.get('overflow-clip-margin'))) {
+      const lower = token.toLowerCase();
+      if (lower === 'border-box' || lower === 'padding-box' || lower === 'content-box') {
+        visualBox = lower;
+        continue;
+      }
+      const node = parseLengthValue(token);
+      if (!node || node.type === 'percent' || node.type === 'keyword') continue;
+      const sizes = box.style.queryContainerSizes;
+      const value = resolveLength(node, {
+        fontSize: box.style.fontSizePx,
+        rootFontSize: Number(box.style.rootFontSizeRef) || 16,
+        viewportW: Number(box.style.viewportRef?.width) || 1280,
+        viewportH: Number(box.style.viewportRef?.height) || 800,
+        queryContainerW: sizes?.width,
+        queryContainerH: sizes?.height,
+        queryContainerI: sizes?.inline,
+        queryContainerB: sizes?.block,
+      });
+      if (value !== null && Number.isFinite(value)) clipMargin = value;
+    }
+  }
+
+  const [borderTop, borderRight, borderBottom, borderLeft] = box.borders.map(edge => edge.width);
+  const { paddingTop, paddingRight, paddingBottom, paddingLeft } = box;
+  const axisEdge = (axis: 'x' | 'y', usesMargin: boolean) => {
+    // A scroll container clamps its clip edge to the padding box. Its
+    // border-box origin is explicitly ignored by CSS Overflow; content-box
+    // remains a valid origin and is then clamped to that padding box.
+    const useBox = usesMargin ? visualBox : 'padding-box';
+    const startBorder = axis === 'x' ? borderLeft : borderTop;
+    const endBorder = axis === 'x' ? borderRight : borderBottom;
+    const startPadding = axis === 'x' ? paddingLeft : paddingTop;
+    const endPadding = axis === 'x' ? paddingRight : paddingBottom;
+    const origin = axis === 'x' ? box.x : box.y;
+    const size = axis === 'x' ? box.width : box.height;
+    const startInset = useBox === 'border-box' ? 0
+      : startBorder + (useBox === 'content-box' ? startPadding : 0);
+    const endInset = useBox === 'border-box' ? 0
+      : endBorder + (useBox === 'content-box' ? endPadding : 0);
+    const ignoreBorderBoxOffset = usesMargin && isScrollContainer && visualBox === 'border-box';
+    let edgeStart = startInset - (usesMargin && !ignoreBorderBoxOffset ? clipMargin : 0);
+    let edgeEnd = size - endInset + (usesMargin && !ignoreBorderBoxOffset ? clipMargin : 0);
+    if (usesMargin && isScrollContainer) {
+      const paddingStart = startBorder + startPadding;
+      const paddingEnd = size - endBorder - endPadding;
+      edgeStart = Math.max(paddingStart, Math.min(paddingEnd, edgeStart));
+      edgeEnd = Math.max(paddingStart, Math.min(paddingEnd, edgeEnd));
+    }
+    if (edgeEnd < edgeStart) edgeEnd = edgeStart;
+    return {
+      origin: origin + edgeStart,
+      size: Math.max(0, edgeEnd - edgeStart),
+      insetStart: edgeStart, insetEnd: size - edgeEnd,
+    };
+  };
+  const xEdge = axisEdge('x', useMarginX), yEdge = axisEdge('y', useMarginY);
+  const radii: OverflowClipGeometry['radii'] = [[0, 0], [0, 0], [0, 0], [0, 0]];
+  if (clipX && clipY) {
+    for (let corner = 0; corner < 4; corner++) {
+      const [rx, ry] = box.borderRadius[corner] ?? [0, 0];
+      const left = corner === 0 || corner === 3;
+      const top = corner === 0 || corner === 1;
+      radii[corner] = [
+        Math.max(0, rx - (left ? xEdge.insetStart : xEdge.insetEnd)),
+        Math.max(0, ry - (top ? yEdge.insetStart : yEdge.insetEnd)),
+      ];
+    }
+  }
+  const geometry = { x: xEdge.origin, y: yEdge.origin, width: xEdge.size, height: yEdge.size, clipX, clipY, radii };
+  overflowClipGeometryCache.set(box, geometry);
+  return geometry;
+}
+
+export function pointInsideOverflowClip(geometry: OverflowClipGeometry, x: number, y: number): boolean {
+  if (geometry.clipX && (x < geometry.x || x > geometry.x + geometry.width) ||
+      geometry.clipY && (y < geometry.y || y > geometry.y + geometry.height)) return false;
+  if (!geometry.clipX || !geometry.clipY) return true;
+  const [tl, tr, br, bl] = geometry.radii;
+  const scale = Math.min(1,
+    geometry.width / Math.max(Number.EPSILON, tl[0] + tr[0]),
+    geometry.width / Math.max(Number.EPSILON, bl[0] + br[0]),
+    geometry.height / Math.max(Number.EPSILON, tl[1] + bl[1]),
+    geometry.height / Math.max(Number.EPSILON, tr[1] + br[1]));
+  const radii = geometry.radii.map(([rx, ry]) => [rx * scale, ry * scale] as [number, number]);
+  const [ntl, ntr, nbr, nbl] = radii;
+  const left = geometry.x, top = geometry.y;
+  const right = left + geometry.width, bottom = top + geometry.height;
+  const corner = x < left + ntl[0] && y < top + ntl[1] ? [ntl, left + ntl[0], top + ntl[1]]
+    : x > right - ntr[0] && y < top + ntr[1] ? [ntr, right - ntr[0], top + ntr[1]]
+      : x > right - nbr[0] && y > bottom - nbr[1] ? [nbr, right - nbr[0], bottom - nbr[1]]
+        : x < left + nbl[0] && y > bottom - nbl[1] ? [nbl, left + nbl[0], bottom - nbl[1]] : null;
+  if (!corner) return true;
+  const [[rx, ry], cx, cy] = corner as [[number, number], number, number];
+  if (!rx || !ry) return true;
+  return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
 }
 
 /** CSS UI resize handle at the logical block/inline end corner. */

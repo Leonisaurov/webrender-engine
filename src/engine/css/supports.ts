@@ -613,7 +613,6 @@ function acceptsOverflowClipMargin(value: string): boolean {
     if (length) return false;
     const parsed = parseLengthValue(token);
     if (!parsed || parsed.type === 'percent' || parsed.type === 'keyword') return false;
-    if (parsed.type === 'length' && parsed.num < 0) return false;
     if (parsed.type === 'number' && parsed.num !== 0) return false;
     length = true;
   }

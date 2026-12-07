@@ -1894,8 +1894,8 @@ const check = (name, ok, info = '') => {
     host.remove(); ellipseHost.remove(); engine.invalidate('dom'); engine.flushLayout(); engine.paint();
     return { insideMargin, outsideMargin, contentInside, contentOutside, ellipseCornerOutside, ellipseInside, support, computed };
   });
-  check('overflow-clip-margin expande el clip desde padding-box y valida los valores CSS',
-    result.support === '[true,true,true,false,false,false]' && result.computed === 'padding-box 10px' &&
+  check('overflow-clip-margin expande e inseta el clip y valida los valores CSS',
+    result.support === '[true,true,true,true,false,false]' && result.computed === 'padding-box 10px' &&
       result.insideMargin[0] > 220 && result.insideMargin[1] < 40 && result.outsideMargin[2] > 220 &&
       result.contentInside[0] > 220 && result.contentInside[1] < 40 && result.contentOutside[2] > 220 &&
       result.ellipseCornerOutside[2] > 220 && result.ellipseInside[0] > 220,
