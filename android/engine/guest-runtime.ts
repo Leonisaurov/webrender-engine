@@ -343,9 +343,10 @@ const BOOTSTRAP = [
   '  class InputEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.inputType = String(init.inputType ?? ""); this.isComposing = !!init.isComposing; } }',
   '  class FocusEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.relatedTarget = init.relatedTarget ?? null; } }',
   '  class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }',
+  '  class FormDataEvent extends Event { constructor(type, init = {}) { super(type, init); this.formData = init.formData ?? null; } }',
   '  class ResizeEvent extends Event {}',
   '  class MediaQueryListEvent extends Event { constructor(type, init = {}) { super(type, init); this.media = String(init.media ?? ""); this.matches = !!init.matches; } }',
-  '  Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, Touch, TouchList, TouchEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });',
+  '  Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, Touch, TouchList, TouchEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, FormDataEvent, ResizeEvent, MediaQueryListEvent });',
   '  globalThis.addEventListener = (type, callback, options) => {',
   '    if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return;',
   '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
@@ -414,7 +415,7 @@ const BOOTSTRAP = [
   '  }',
   '  globalThis.URLSearchParams = URLSearchParams; globalThis.URL = URL;',
   '  class FormData {',
-  '    constructor(form) { this._entries = form && Number.isSafeInteger(form.__auroraNodeId) ? rpc({ op: "form.entries", id: form.__auroraNodeId }) : []; }',
+  '    constructor(form, submitter) { this._entries = []; if (form == null) return; if (!Number.isSafeInteger(form.__auroraNodeId) || String(form.tagName).toLowerCase() !== "form") throw new TypeError("FormData constructor requires a form element"); this._entries = rpc({ op: "form.entries", id: form.__auroraNodeId, submitter: submitter === undefined ? null : encode(submitter) }); dispatchLocalEvent(form, new FormDataEvent("formdata", { formData: this }), false); }',
   '    append(name, value, filename) { if (this._entries.length >= 1024) throw new RangeError("Android FormData is limited to 1,024 entries"); name = String(name); if (name.length > 8192) throw new TypeError("Android FormData field name is too long"); const entry = [name, value instanceof Blob ? value : String(value)]; if (value instanceof Blob) { const fileName = filename === undefined ? "blob" : String(filename); if (fileName.length > 4096) throw new TypeError("Android FormData filename is too long"); entry.push(fileName); } this._entries.push(entry); }',
   '    set(name, value, filename) { name = String(name); if (name.length > 8192) throw new TypeError("Android FormData field name is too long"); const pair = [name, value instanceof Blob ? value : String(value)]; if (value instanceof Blob) { const fileName = filename === undefined ? "blob" : String(filename); if (fileName.length > 4096) throw new TypeError("Android FormData filename is too long"); pair.push(fileName); } const index = this._entries.findIndex(item => item[0] === name); if (index < 0 && this._entries.length >= 1024) throw new RangeError("Android FormData is limited to 1,024 entries"); if (index < 0) this._entries.push(pair); else { this._entries = this._entries.filter(item => item[0] !== name); this._entries.splice(index, 0, pair); } }',
   '    get(name) { const pair = this._entries.find(item => item[0] === String(name)); return pair ? pair[1] : null; } getAll(name) { return this._entries.filter(item => item[0] === String(name)).map(item => item[1]); }',
@@ -1010,7 +1011,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'location.set': return this.locationSet(request.key, request.value);
       case 'navigate': return this.navigate(request.url);
       case 'url.parse': return this.parseUrl(request.input, request.base);
-      case 'form.entries': return this.formEntries(request.id);
+      case 'form.entries': return this.formEntries(request.id, request.submitter);
       case 'history.get': return this.historyGet(request.key);
       case 'history.push': return this.historyPush(request);
       case 'history.go': return this.historyGo(request.delta);
@@ -2227,19 +2228,56 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return this.urlParts(resolved);
   }
 
-  private formEntries(id: unknown): Array<[string, string]> {
+  private formEntries(id: unknown, rawSubmitter?: unknown): Array<[string, string]> {
     const form = this.node(id);
-    if (form.tagName !== 'form') throw new Error('FormData constructor requires a form element');
+    if (form.tagName !== 'form') throw new TypeError('FormData constructor requires a form element');
+    const submitter = rawSubmitter == null ? null : this.decode(rawSubmitter);
+    if (submitter) {
+      const tag = String(submitter.tagName ?? '').toLowerCase();
+      const type = String(submitter.getAttribute?.('type') ?? (tag === 'button' ? 'submit' : 'text')).toLowerCase();
+      let owner = submitter;
+      while (owner && owner !== form) owner = owner.parentElement;
+      if (!((tag === 'button' && type === 'submit') || (tag === 'input' && (type === 'submit' || type === 'image')))
+          || owner !== form) {
+        throw new TypeError('FormData submitter must be a submit button owned by the form');
+      }
+    }
     const pairs: Array<[string, string]> = [];
     const controls = form.querySelectorAll('input,select,textarea,button');
-    for (const control of controls.slice(0, 1024)) {
+    if (controls.length > MAX_QUERY_RESULTS) throw new RangeError('Android FormData control limit reached');
+    const append = (name: string, value: unknown) => {
+      if (pairs.length >= 1024) throw new RangeError('Android FormData is limited to 1,024 entries');
+      pairs.push([boundedString(name, 8192), boundedString(value, MAX_DOM_STRING_CHARS)]);
+    };
+    const disabledByFieldset = (control: any) => {
+      let ancestor = control.parentElement;
+      while (ancestor && ancestor !== form) {
+        if (ancestor.tagName === 'fieldset' && ancestor.disabled) {
+          const firstLegend = ancestor.children?.find((child: any) => child.tagName === 'legend');
+          if (!firstLegend?.contains(control)) return true;
+        }
+        ancestor = ancestor.parentElement;
+      }
+      return false;
+    };
+    for (const control of controls) {
       const name = control.getAttribute('name');
-      if (!name || control.disabled) continue;
+      if (!name || control.disabled || disabledByFieldset(control)) continue;
       const type = String(control.type ?? '').toLowerCase();
-      if (['submit', 'button', 'reset', 'image', 'file'].includes(type)) continue;
+      const isSubmitter = control === submitter;
+      if (isSubmitter) {
+        if (type !== 'image') append(name, control.value ?? '');
+        continue;
+      }
+      if (['button', 'reset', 'file', 'submit', 'image'].includes(type)) continue;
       if ((type === 'checkbox' || type === 'radio') && !control.checked) continue;
-      pairs.push([boundedString(name, 8192), boundedString(control.value || (type === 'checkbox' ? 'on' : ''), MAX_DOM_STRING_CHARS)]);
-      if (pairs.length >= 1024) break;
+      if (control.tagName === 'select') {
+        const selected = control.querySelectorAll('option').filter((option: any) => option.selected && !option.disabled);
+        for (const option of selected) append(name, option.value);
+      } else {
+        const value = control.value == null || control.value === '' && type === 'checkbox' ? 'on' : control.value;
+        append(name, value);
+      }
     }
     return pairs;
   }

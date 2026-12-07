@@ -29,7 +29,9 @@ overrides; `form.submit()` skips validation and the submit event as the DOM API
 requires. Existing query strings and fragments are preserved. Submissions are
 capped at 1,024 entries and 64 KiB; POST and other methods are refused. The
 isolated guest RPC also preserves JavaScript exception names for rejected
-submitter arguments.
+submitter arguments. `new FormData(form, submitter)` snapshots successful text
+controls, includes an eligible submitter, and synchronously dispatches a mutable
+`FormDataEvent`; disabled controls and unsupported file controls are omitted.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It

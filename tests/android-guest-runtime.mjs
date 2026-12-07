@@ -264,7 +264,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -278,7 +278,23 @@ runtime.evalScript(`
   const form = document.createElement('form');
   const field = document.createElement('input');
   field.name = 'q'; field.value = 'hello'; form.appendChild(field); document.body.appendChild(form);
-  globalThis.formDataResult = new FormData(form).get('q');
+  const submitter = document.createElement('button');
+  submitter.type = 'submit'; submitter.name = 'commit'; submitter.value = 'send'; form.appendChild(submitter);
+  let formDataEventCount = 0;
+  let lastFormDataEvent = null;
+  form.addEventListener('formdata', event => {
+    formDataEventCount++;
+    lastFormDataEvent = event.formData;
+    event.formData.append('from-event', 'yes');
+  });
+  const formData = new FormData(form);
+  const submittedFormData = new FormData(form, submitter);
+  let formDataSubmitterErrorName = '';
+  try { new FormData(form, field); } catch (error) { formDataSubmitterErrorName = error.name; }
+  globalThis.formDataResult = formData.get('q');
+  globalThis.formDataApiResult = [formData.has('commit'), submittedFormData.get('commit'),
+    submittedFormData.get('from-event'), formDataEventCount,
+    lastFormDataEvent === submittedFormData, formDataSubmitterErrorName];
   field.dataset.source = 'guest';
   globalThis.domCollectionResult = document.forms.length + '|' + form.elements.length + '|' + field.form.tagName + '|' + field.dataset.source + '|' + document.styleSheets.length;
 `);
@@ -286,7 +302,9 @@ assert.deepEqual(runtimeErrors, [], `guest page script setup reports no errors: 
 assert.equal(vm.runInContext('urlResult', context), 'https://aurora.test/search|one,two');
 assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
 assert.equal(vm.runInContext('formDataResult', context), 'hello');
-assert.equal(vm.runInContext('domCollectionResult', context), '1|1|form|guest|0');
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 2, true, 'TypeError'],
+  'FormData(form, submitter) includes its submitter and synchronously dispatches a mutable formdata event');
+assert.equal(vm.runInContext('domCollectionResult', context), '1|2|form|guest|0');
 runtime.evalScript(`
   document.write('<span id="written">write</span>');
   document.writeln('<span id="written-line">line</span>');
