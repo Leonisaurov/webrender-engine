@@ -416,6 +416,18 @@ public final class MainActivity extends Activity {
         focused.clearFocus();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
+    }
+
+    @Override
+    protected void onPause() {
+        if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
+        super.onPause();
+    }
+
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }

@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+
+const bundled = await build({
+  entryPoints: ['android/engine/scheduler.ts'],
+  bundle: true,
+  platform: 'browser',
+  format: 'esm',
+  target: 'es2020',
+  write: false,
+  logLevel: 'silent',
+});
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].contents).toString('base64')}`;
+const { createAndroidScheduler } = await import(moduleUrl);
+
+const requestedFrames = [];
+const cancelledFrames = [];
+const scheduledTimers = [];
+const cancelledTimers = [];
+const scheduler = createAndroidScheduler({
+  requestFrame: id => requestedFrames.push(id),
+  cancelFrame: id => cancelledFrames.push(id),
+  scheduleTimer: (id, delayMs, repeat) => scheduledTimers.push({ id, delayMs, repeat }),
+  cancelTimer: id => cancelledTimers.push(id),
+}, () => 1234);
+
+let frameTime = 0;
+const frame = scheduler.backend.requestFrame(timestamp => { frameTime = timestamp; });
+assert.equal(requestedFrames[0], frame);
+assert.equal(scheduler.dispatchFrame(Number(frame), 1250), true);
+assert.equal(frameTime, 1250);
+assert.equal(scheduler.dispatchFrame(Number(frame), 1300), false, 'frame callbacks are delivered once');
+
+const cancelledFrame = scheduler.backend.requestFrame(() => assert.fail('cancelled frame must not fire'));
+scheduler.backend.cancelFrame(cancelledFrame);
+assert.deepEqual(cancelledFrames, [cancelledFrame]);
+assert.equal(scheduler.dispatchFrame(Number(cancelledFrame), 1400), false);
+
+let timeoutCount = 0;
+const timeout = scheduler.backend.setTimeout(() => timeoutCount++, -5);
+assert.equal(scheduledTimers.at(-1).delayMs, 1, 'timeouts have a positive bounded delay');
+assert.equal(scheduler.dispatchTimer(Number(timeout)), true);
+assert.equal(scheduler.dispatchTimer(Number(timeout)), false, 'timeouts are one-shot');
+assert.equal(timeoutCount, 1);
+
+let intervalCount = 0;
+const interval = scheduler.backend.setInterval(() => intervalCount++, 0);
+assert.equal(scheduledTimers.at(-1).delayMs, 4, 'intervals are clamped to a safe minimum cadence');
+assert.equal(scheduler.dispatchTimer(Number(interval)), true);
+assert.equal(scheduler.dispatchTimer(Number(interval)), true);
+assert.equal(intervalCount, 2);
+scheduler.backend.clearInterval(interval);
+assert.deepEqual(cancelledTimers, [interval]);
+assert.equal(scheduler.dispatchTimer(Number(interval)), false);
+
+let disposedTimeout = false;
+scheduler.backend.setTimeout(() => { disposedTimeout = true; }, 10);
+scheduler.dispose();
+assert.equal(scheduler.dispatchTimer(scheduledTimers.at(-1).id), false);
+assert.equal(disposedTimeout, false);
+assert.equal(scheduler.backend.now(), 1234);
+console.log('Android frame and timer scheduler lifecycle checks passed');

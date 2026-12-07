@@ -1,7 +1,7 @@
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse } from '../../src/engine/network';
-import { SchedulerBackend } from '../../src/engine/scheduler';
 import { CanvasRecorder } from './canvas-recorder';
+import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
 
 declare const globalThis: any;
@@ -14,6 +14,20 @@ if (typeof nativeResourceRequest !== 'function') {
 delete host.__auroraNativeResourceRequest;
 const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
+const nativeScheduler: AndroidNativeScheduler = {
+  requestFrame: typeof host.__auroraNativeRequestFrame === 'function'
+    ? host.__auroraNativeRequestFrame.bind(host) : () => {},
+  cancelFrame: typeof host.__auroraNativeCancelFrame === 'function'
+    ? host.__auroraNativeCancelFrame.bind(host) : () => {},
+  scheduleTimer: typeof host.__auroraNativeScheduleTimer === 'function'
+    ? host.__auroraNativeScheduleTimer.bind(host) : () => {},
+  cancelTimer: typeof host.__auroraNativeCancelTimer === 'function'
+    ? host.__auroraNativeCancelTimer.bind(host) : () => {},
+};
+delete host.__auroraNativeRequestFrame;
+delete host.__auroraNativeCancelFrame;
+delete host.__auroraNativeScheduleTimer;
+delete host.__auroraNativeCancelTimer;
 
 host.console = host.console ?? { log() {}, info() {}, warn() {}, error() {} };
 host.performance = host.performance ?? { now: () => Date.now() };
@@ -31,16 +45,8 @@ host.document = host.document ?? {
   },
 };
 
-let nextFrame = 1;
-const scheduler: SchedulerBackend = {
-  now: () => Date.now(),
-  requestFrame: () => nextFrame++,
-  cancelFrame() {},
-  setTimeout: () => nextFrame++,
-  clearTimeout() {},
-  setInterval: () => nextFrame++,
-  clearInterval() {},
-};
+const androidScheduler = createAndroidScheduler(nativeScheduler);
+const scheduler = androidScheduler.backend;
 
 const unavailablePageRuntime = async (): Promise<EngineScriptRuntime> => {
   throw new Error('Guest JavaScript is not connected to the Android engine runtime yet');
@@ -176,6 +182,7 @@ let pendingNavigation: string | null = null;
 
 function clearActivePage() {
   if (activeEngine) activeEngine.destroy();
+  androidScheduler.dispose();
   activeEngine = null;
   activeRecorder = null;
   pendingNavigation = null;
@@ -352,6 +359,22 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.dispatchHostEvent('keydown', { key: normalizedKey, code: normalizedCode, bubbles: true, cancelable: true });
     activeRecorder.dispatchHostEvent('keyup', { key: normalizedKey, code: normalizedCode, bubbles: true });
     return repaintActivePage('keyboard');
+  },
+  runScheduledFrame(id: number, timestamp: number): string {
+    if (!activeEngine || !activeRecorder) return 'null';
+    activeRecorder.resetCommands();
+    if (!androidScheduler.dispatchFrame(Number(id), Number(timestamp))) {
+      return 'null';
+    }
+    const displayList = activeRecorder.toJSON();
+    return displayList === '[]' ? 'null' : displayList;
+  },
+  runScheduledTimer(id: number): string {
+    if (!activeEngine || !activeRecorder) return 'null';
+    activeRecorder.resetCommands();
+    if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
+    const displayList = activeRecorder.toJSON();
+    return displayList === '[]' ? 'null' : displayList;
   },
   close(): void {
     clearActivePage();

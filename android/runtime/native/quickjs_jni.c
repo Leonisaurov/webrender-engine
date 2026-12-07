@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
+#include <math.h>
 
 #include "quickjs.h"
 
@@ -19,6 +20,10 @@ typedef struct {
     jclass runtime_class;
     jmethodID resource_request_method;
     jmethodID text_measure_method;
+    jmethodID request_frame_method;
+    jmethodID cancel_frame_method;
+    jmethodID schedule_timer_method;
+    jmethodID cancel_timer_method;
     unsigned int text_measure_calls;
     pthread_t owner_thread;
     int64_t deadline_ns;
@@ -273,6 +278,97 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
     return result;
 }
 
+static JSValue native_request_frame(JSContext *context, JSValueConst this_value,
+                                    int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->request_frame_method == NULL) {
+        return JS_ThrowInternalError(context, "Android frame scheduler is unavailable");
+    }
+    jint id = 0;
+    if (argc != 1 || JS_ToInt32(context, &id, argv[0]) < 0 || id <= 0) {
+        return JS_ThrowTypeError(context, "Android frame scheduling expects a positive integer ID");
+    }
+    JNIEnv *env = state->current_env;
+    (*env)->CallStaticVoidMethod(env, state->runtime_class, state->request_frame_method,
+                                 (jlong)(intptr_t)state, id);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return JS_ThrowInternalError(context, "Android could not schedule a frame callback");
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue native_cancel_frame(JSContext *context, JSValueConst this_value,
+                                   int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->cancel_frame_method == NULL) {
+        return JS_ThrowInternalError(context, "Android frame scheduler is unavailable");
+    }
+    jint id = 0;
+    if (argc != 1 || JS_ToInt32(context, &id, argv[0]) < 0 || id <= 0) {
+        return JS_ThrowTypeError(context, "Android frame cancellation expects a positive integer ID");
+    }
+    JNIEnv *env = state->current_env;
+    (*env)->CallStaticVoidMethod(env, state->runtime_class, state->cancel_frame_method,
+                                 (jlong)(intptr_t)state, id);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return JS_ThrowInternalError(context, "Android could not cancel a frame callback");
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue native_schedule_timer(JSContext *context, JSValueConst this_value,
+                                     int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->schedule_timer_method == NULL) {
+        return JS_ThrowInternalError(context, "Android timer scheduler is unavailable");
+    }
+    jint id = 0;
+    double delay = 0;
+    if (argc != 3 || JS_ToInt32(context, &id, argv[0]) < 0 || id <= 0 ||
+        JS_ToFloat64(context, &delay, argv[1]) < 0 || !isfinite(delay) || delay < 0 || delay > 86400000) {
+        return JS_ThrowTypeError(context, "Android timer scheduling expects a valid ID and bounded delay");
+    }
+    jboolean repeat = JS_ToBool(context, argv[2]);
+    JNIEnv *env = state->current_env;
+    (*env)->CallStaticVoidMethod(env, state->runtime_class, state->schedule_timer_method,
+                                 (jlong)(intptr_t)state, id, (jlong)delay, repeat);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return JS_ThrowInternalError(context, "Android could not schedule a timer");
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue native_cancel_timer(JSContext *context, JSValueConst this_value,
+                                   int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->cancel_timer_method == NULL) {
+        return JS_ThrowInternalError(context, "Android timer scheduler is unavailable");
+    }
+    jint id = 0;
+    if (argc != 1 || JS_ToInt32(context, &id, argv[0]) < 0 || id <= 0) {
+        return JS_ThrowTypeError(context, "Android timer cancellation expects a positive integer ID");
+    }
+    JNIEnv *env = state->current_env;
+    (*env)->CallStaticVoidMethod(env, state->runtime_class, state->cancel_timer_method,
+                                 (jlong)(intptr_t)state, id);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return JS_ThrowInternalError(context, "Android could not cancel a timer");
+    }
+    return JS_UNDEFINED;
+}
+
 static AuroraRuntime *runtime_for_owner_thread(JNIEnv *env, jlong handle) {
     AuroraRuntime *state = (AuroraRuntime *)(intptr_t)handle;
     if (state == NULL) {
@@ -343,7 +439,16 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "requestResource", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     jmethodID text_measure_method = (*env)->GetStaticMethodID(
         env, type, "measureTextMetrics", "(Ljava/lang/String;)Ljava/lang/String;");
-    if (resource_request_method == NULL || text_measure_method == NULL) return 0;
+    jmethodID request_frame_method = (*env)->GetStaticMethodID(
+        env, type, "requestFrameFromNative", "(JI)V");
+    jmethodID cancel_frame_method = (*env)->GetStaticMethodID(
+        env, type, "cancelFrameFromNative", "(JI)V");
+    jmethodID schedule_timer_method = (*env)->GetStaticMethodID(
+        env, type, "scheduleTimerFromNative", "(JIJZ)V");
+    jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
+        env, type, "cancelTimerFromNative", "(JI)V");
+    if (resource_request_method == NULL || text_measure_method == NULL || request_frame_method == NULL ||
+        cancel_frame_method == NULL || schedule_timer_method == NULL || cancel_timer_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to retain QuickJS runtime class");
@@ -359,6 +464,10 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     state->runtime_class = runtime_class;
     state->resource_request_method = resource_request_method;
     state->text_measure_method = text_measure_method;
+    state->request_frame_method = request_frame_method;
+    state->cancel_frame_method = cancel_frame_method;
+    state->schedule_timer_method = schedule_timer_method;
+    state->cancel_timer_method = cancel_timer_method;
     state->owner_thread = pthread_self();
     state->runtime = JS_NewRuntime();
     if (state->runtime == NULL) {
@@ -384,18 +493,38 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                 "__auroraNativeResourceRequest", 3);
     JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
                                                      "__auroraNativeTextMeasure", 1);
+    JSValue request_frame_function = JS_NewCFunction(state->context, native_request_frame,
+                                                      "__auroraNativeRequestFrame", 1);
+    JSValue cancel_frame_function = JS_NewCFunction(state->context, native_cancel_frame,
+                                                     "__auroraNativeCancelFrame", 1);
+    JSValue schedule_timer_function = JS_NewCFunction(state->context, native_schedule_timer,
+                                                       "__auroraNativeScheduleTimer", 3);
+    JSValue cancel_timer_function = JS_NewCFunction(state->context, native_cancel_timer,
+                                                      "__auroraNativeCancelTimer", 1);
     if (JS_IsException(request_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeResourceRequest",
                                   request_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(text_measure_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
-                                  text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
+                                  text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(request_frame_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeRequestFrame",
+                                  request_frame_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(cancel_frame_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCancelFrame",
+                                  cancel_frame_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(schedule_timer_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeScheduleTimer",
+                                  schedule_timer_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(cancel_timer_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCancelTimer",
+                                  cancel_timer_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
         JS_FreeValue(state->context, global);
         JS_FreeContext(state->context);
         JS_FreeRuntime(state->runtime);
         (*env)->DeleteGlobalRef(env, state->runtime_class);
         free(state);
-        throw_java(env, "java/lang/IllegalStateException", "Unable to install Android network bridge");
+        throw_java(env, "java/lang/IllegalStateException", "Unable to install Android host bridges");
         return 0;
     }
     JS_FreeValue(state->context, global);

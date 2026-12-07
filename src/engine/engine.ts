@@ -1878,11 +1878,20 @@ export class RenderEngine {
       } catch (err: any) {
         this.reportError(err, 'frame');
       }
-      if (this.running && !this.destroyed) {
+      if (this.running && this.hasFrameWork()) {
         this.frameHandle = this.scheduler.requestFrame(loop);
+      } else {
+        this.running = false;
       }
     };
     this.frameHandle = this.scheduler.requestFrame(loop);
+  }
+
+  private hasFrameWork(): boolean {
+    return !this.destroyed && (this.dirtyStyle || this.dirtyLayout || this.dirtyPaint ||
+      this.pendingTransitionSnapshots !== null || this.rafCallbacks.size > 0 ||
+      this.animationEngine.hasRunningAnimations() || this.smoothScroll !== null ||
+      this.smoothElementScrolls.size > 0);
   }
 
   private tick(t: number) {

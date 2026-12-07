@@ -2,6 +2,9 @@ package dev.aurora.browser;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Choreographer;
 
 import com.aurora.runtime.NativeQuickJsRuntime;
 
@@ -12,7 +15,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.HashMap;
 import java.util.concurrent.FutureTask;
+import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +46,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicLong pageGeneration = new AtomicLong();
     private final AtomicLong scrollFrameCount = new AtomicLong();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Map<Integer, Choreographer.FrameCallback> pendingFrameCallbacks = new HashMap<>();
+    private final Map<Integer, ScheduledTimer> pendingTimers = new HashMap<>();
+    private boolean frameSchedulingEnabled = true;
+    private volatile Callback currentPageCallback;
     private final Object scrollLock = new Object();
     private final Object viewportLock = new Object();
     private float pendingScrollX;
@@ -57,6 +67,22 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private boolean viewportDrainQueued;
     private NativeQuickJsRuntime runtime;
     private volatile boolean pageLoaded;
+
+    private static final class ScheduledTimer {
+        final int id;
+        final long delayMs;
+        final boolean repeat;
+        final long generation;
+        volatile boolean cancelled;
+        Runnable runnable;
+
+        ScheduledTimer(int id, long delayMs, boolean repeat, long generation) {
+            this.id = id;
+            this.delayMs = Math.max(1, Math.min(86_400_000, delayMs));
+            this.repeat = repeat;
+            this.generation = generation;
+        }
+    }
 
     private static final class ScrollInput {
         final float x;
@@ -99,6 +125,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             return;
         }
         final long generation = pageGeneration.incrementAndGet();
+        currentPageCallback = callback;
         pageLoaded = false;
         runtimeThread.getQueue().clear(); // Only the latest requested page remains queued.
         synchronized (scrollLock) {
@@ -430,6 +457,135 @@ final class AuroraNativePageLoader implements AutoCloseable {
         }
     }
 
+    void setFrameSchedulingEnabled(boolean enabled) {
+        runOnMainThread(() -> {
+            if (frameSchedulingEnabled == enabled) return;
+            frameSchedulingEnabled = enabled;
+            if (closed.get()) return;
+            Choreographer choreographer = Choreographer.getInstance();
+            for (Choreographer.FrameCallback callback : pendingFrameCallbacks.values()) {
+                if (enabled) choreographer.postFrameCallback(callback);
+                else choreographer.removeFrameCallback(callback);
+            }
+        });
+    }
+
+    private void runOnMainThread(Runnable action) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+        else mainHandler.post(action);
+    }
+
+    private void postNativeFrame(int id) {
+        postNativeFrame(id, pageGeneration.get());
+    }
+
+    private void postNativeFrame(int id, long generation) {
+        if (closed.get()) return;
+        runOnMainThread(() -> {
+            if (closed.get() || generation != pageGeneration.get() || pendingFrameCallbacks.containsKey(id)) return;
+            Choreographer.FrameCallback callback = new Choreographer.FrameCallback() {
+                @Override
+                public void doFrame(long frameTimeNanos) {
+                    if (pendingFrameCallbacks.get(id) != this) return;
+                    if (!frameSchedulingEnabled) return;
+                    pendingFrameCallbacks.remove(id);
+                    if (closed.get()) return;
+                    Runnable dispatch = () -> dispatchScheduledFrame(id, generation, System.currentTimeMillis());
+                    try {
+                        runtimeThread.execute(dispatch);
+                    } catch (RejectedExecutionException rejected) {
+                        if (currentPageCallback != null) {
+                            currentPageCallback.onError("Aurora is busy; animation frame was delayed.");
+                        }
+                        mainHandler.postDelayed(() -> postNativeFrame(id, generation), 32);
+                    }
+                }
+            };
+            pendingFrameCallbacks.put(id, callback);
+            if (frameSchedulingEnabled) Choreographer.getInstance().postFrameCallback(callback);
+        });
+    }
+
+    private void cancelNativeFrame(int id) {
+        runOnMainThread(() -> {
+            Choreographer.FrameCallback callback = pendingFrameCallbacks.remove(id);
+            if (callback != null) Choreographer.getInstance().removeFrameCallback(callback);
+        });
+    }
+
+    private void dispatchScheduledFrame(int id, long generation, long timestamp) {
+        if (closed.get() || generation != pageGeneration.get() || !pageLoaded || runtime == null) return;
+        Callback callback = currentPageCallback;
+        if (callback == null) return;
+        try {
+            String result = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + id + "," + timestamp + ")",
+                    "android-animation-frame.js", EVALUATION_BUDGET_MS);
+            if (result != null && result.trim().startsWith("[")) {
+                callback.onDisplayList(DisplayList.parse(result));
+            }
+        } catch (Exception | LinkageError error) {
+            callback.onError(withMemoryDiagnostic(error));
+        }
+    }
+
+    private void postNativeTimer(int id, long delayMs, boolean repeat) {
+        if (closed.get()) return;
+        long generation = pageGeneration.get();
+        runOnMainThread(() -> {
+            if (closed.get() || generation != pageGeneration.get()) return;
+            cancelTimerOnMain(id);
+            ScheduledTimer timer = new ScheduledTimer(id, delayMs, repeat, generation);
+            pendingTimers.put(id, timer);
+            postTimerOnMain(timer);
+        });
+    }
+
+    private void postTimerOnMain(ScheduledTimer timer) {
+        if (timer.cancelled || closed.get() || pendingTimers.get(timer.id) != timer) return;
+        timer.runnable = () -> {
+            if (timer.cancelled || closed.get() || pendingTimers.get(timer.id) != timer) return;
+            if (!timer.repeat) pendingTimers.remove(timer.id);
+            try {
+                runtimeThread.execute(() -> dispatchScheduledTimer(timer));
+            } catch (RejectedExecutionException rejected) {
+                if (!timer.repeat) pendingTimers.remove(timer.id);
+                if (currentPageCallback != null) {
+                    currentPageCallback.onError("Aurora is busy; a page timer was skipped.");
+                }
+            }
+        };
+        mainHandler.postDelayed(timer.runnable, timer.delayMs);
+    }
+
+    private void dispatchScheduledTimer(ScheduledTimer timer) {
+        if (closed.get() || timer.cancelled || timer.generation != pageGeneration.get() || runtime == null) return;
+        try {
+            String result = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timer.id + ")",
+                    "android-page-timer.js", EVALUATION_BUDGET_MS);
+            Callback callback = currentPageCallback;
+            if (callback != null && result != null && result.trim().startsWith("[")) {
+                callback.onDisplayList(DisplayList.parse(result));
+            }
+        } catch (Exception | LinkageError error) {
+            if (currentPageCallback != null) currentPageCallback.onError(withMemoryDiagnostic(error));
+        } finally {
+            if (timer.repeat && !timer.cancelled && !closed.get()) {
+                mainHandler.post(() -> postTimerOnMain(timer));
+            }
+        }
+    }
+
+    private void cancelNativeTimer(int id) {
+        runOnMainThread(() -> cancelTimerOnMain(id));
+    }
+
+    private void cancelTimerOnMain(int id) {
+        ScheduledTimer timer = pendingTimers.remove(id);
+        if (timer == null) return;
+        timer.cancelled = true;
+        if (timer.runnable != null) mainHandler.removeCallbacks(timer.runnable);
+    }
+
     private static boolean isSafeHttpAddress(String address) {
         if (address == null) return false;
         Uri uri = Uri.parse(address);
@@ -447,6 +603,14 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 PAGE_MEMORY_LIMIT_BYTES, NativeQuickJsRuntime.DEFAULT_STACK_LIMIT_BYTES);
         try {
             created.evaluate(bundle, "aurora-engine.js", EVALUATION_BUDGET_MS);
+            created.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
+                @Override public void requestFrame(int id) { postNativeFrame(id); }
+                @Override public void cancelFrame(int id) { cancelNativeFrame(id); }
+                @Override public void scheduleTimer(int id, long delayMs, boolean repeat) {
+                    postNativeTimer(id, delayMs, repeat);
+                }
+                @Override public void cancelTimer(int id) { cancelNativeTimer(id); }
+            });
             String ready = created.evaluate(
                     "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
                             + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
@@ -458,6 +622,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     "typeof __auroraNativeResourceRequest", "aurora-native-bridge-check.js", EVALUATION_BUDGET_MS);
             if (!"undefined".equals(nativeBridgeVisibility)) {
                 throw new IllegalStateException("Android native resource bridge leaked into the engine global scope");
+            }
+            String schedulerBridgeVisibility = created.evaluate(
+                    "[typeof __auroraNativeRequestFrame, typeof __auroraNativeCancelFrame, "
+                            + "typeof __auroraNativeScheduleTimer, typeof __auroraNativeCancelTimer].join(',')",
+                    "aurora-scheduler-bridge-check.js", EVALUATION_BUDGET_MS);
+            if (!"undefined,undefined,undefined,undefined".equals(schedulerBridgeVisibility)) {
+                throw new IllegalStateException("Android native scheduler bridge leaked into the engine global scope");
             }
             runtime = created;
         } catch (RuntimeException | LinkageError error) {
@@ -499,6 +670,21 @@ final class AuroraNativePageLoader implements AutoCloseable {
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
         pageGeneration.incrementAndGet();
+        pageLoaded = false;
+        currentPageCallback = null;
+        runOnMainThread(() -> {
+            frameSchedulingEnabled = false;
+            Choreographer choreographer = Choreographer.getInstance();
+            for (Choreographer.FrameCallback callback : pendingFrameCallbacks.values()) {
+                choreographer.removeFrameCallback(callback);
+            }
+            pendingFrameCallbacks.clear();
+            for (ScheduledTimer timer : pendingTimers.values()) {
+                timer.cancelled = true;
+                if (timer.runnable != null) mainHandler.removeCallbacks(timer.runnable);
+            }
+            pendingTimers.clear();
+        });
         runtimeThread.getQueue().clear();
         synchronized (scrollLock) {
             pendingScrollCallback = null;

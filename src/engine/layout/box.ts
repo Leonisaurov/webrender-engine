@@ -113,7 +113,7 @@ export class Box {
   stackingCtx = false;
   transform: Matrix2D | null = null;
   transform3D: Matrix4 | null = null;
-  opacity = 1;
+  get opacity(): number { return this.style.opacity; }
   display = 'block';
   isOutOfFlow = false;     // absolute/fixed
   isAtomicInline = false;
@@ -138,7 +138,6 @@ export class Box {
     this.display = style.display;
     this.positioned = style.position;
     this.zIndex = style.zIndex;
-    this.opacity = style.opacity;
     this.stackingCtx = style.createsStackingContext;
     this.transform = style.transformMatrix.a !== 1 || style.transformMatrix.b !== 0 || style.transformMatrix.c !== 0 || style.transformMatrix.d !== 1 || style.transformMatrix.e !== 0 || style.transformMatrix.f !== 0 ? style.transformMatrix : null;
   }

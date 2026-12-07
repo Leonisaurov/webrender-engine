@@ -197,6 +197,7 @@ verify_apk() {
       assets/aurora-engine.js \
       assets/fixtures/hello.html \
       assets/fixtures/image.html \
+      assets/fixtures/animation.html \
       assets/fixtures/pixel.png; do
       grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
     done

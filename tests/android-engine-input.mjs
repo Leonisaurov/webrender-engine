@@ -28,6 +28,12 @@ const bundle = await build({
 });
 
 const nativeRequests = [];
+const nativeFrames = new Map();
+const nativeTimers = new Map();
+globalThis.__auroraNativeRequestFrame = id => nativeFrames.set(id, true);
+globalThis.__auroraNativeCancelFrame = id => nativeFrames.delete(id);
+globalThis.__auroraNativeScheduleTimer = (id, delayMs, repeat) => nativeTimers.set(id, { delayMs, repeat });
+globalThis.__auroraNativeCancelTimer = id => nativeTimers.delete(id);
 globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
   nativeRequests.push({ url, destination, method });
   if (url === 'http://redirect.example/start') {
@@ -100,6 +106,17 @@ const parseTapResult = response => {
   const navigation = JSON.parse(response.slice(0, separator));
   const displayList = response.slice(separator + 1);
   return { navigation, displayList: displayList ? JSON.parse(displayList) : [] };
+};
+const renderedAlpha = (commands, color, inheritedAlpha = 1) => {
+  for (const command of commands) {
+    const alpha = inheritedAlpha * (Number.isFinite(command.alpha) ? command.alpha : 1);
+    if (command.op === 'rect' && command.color === color) return alpha;
+    if (command.op === 'image' && command.commands) {
+      const nested = renderedAlpha(command.commands, color, alpha);
+      if (nested !== null) return nested;
+    }
+  }
+  return null;
 };
 const targetBeforeScroll = textY(initial, 'probe');
 
@@ -235,6 +252,29 @@ const stressBefore = JSON.parse(await globalThis.AuroraAndroid.load(
 const stressAfter = JSON.parse(globalThis.AuroraAndroid.scrollAt(160, 300, 0, 160));
 assert.ok(textY(stressAfter, 'STRESS_ROW_0010') < textY(stressBefore, 'STRESS_ROW_0010'),
   'scrolling a large static page must not trigger a redundant full recascade');
+
+const animationHtml = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  #animated { width:40px; height:40px; background:#000000; opacity:0;
+    animation: aurora-fade 1000ms linear 1 forwards; }
+  @keyframes aurora-fade { from { opacity:0; } to { opacity:1; } }
+</style></head><body><div id="animated"></div></body></html>`;
+const animationStart = Date.now();
+await globalThis.AuroraAndroid.load(animationHtml, 320, 480, 'https://aurora.test/animation');
+assert.equal(nativeFrames.size, 1, 'Aurora asks Android for one initial animation frame');
+const frameId = nativeFrames.keys().next().value;
+nativeFrames.delete(frameId);
+const middleAnimationFrame = JSON.parse(globalThis.AuroraAndroid.runScheduledFrame(frameId, animationStart + 500));
+const middleOpacity = renderedAlpha(middleAnimationFrame, 'rgb(0, 0, 0)');
+assert.ok(middleOpacity !== null && middleOpacity > 0 && middleOpacity < 1,
+  'Android frame delivery advances CSS keyframes and records the intermediate opacity');
+assert.equal(nativeFrames.size, 1, 'an active CSS animation requests its next Android frame');
+const finalFrameId = nativeFrames.keys().next().value;
+nativeFrames.delete(finalFrameId);
+const finalAnimationFrame = JSON.parse(globalThis.AuroraAndroid.runScheduledFrame(finalFrameId, animationStart + 3000));
+assert.equal(renderedAlpha(finalAnimationFrame, 'rgb(0, 0, 0)'), 1,
+  'a completed CSS animation paints its filled final frame');
+assert.equal(nativeFrames.size, 0, 'the frame loop stops when the animation has finished');
 
 nativeRequests.length = 0;
 await globalThis.AuroraAndroid.load(null, 320, 480, 'http://redirect.example/start');

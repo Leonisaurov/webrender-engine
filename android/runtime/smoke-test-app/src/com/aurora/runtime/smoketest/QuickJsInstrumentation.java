@@ -200,6 +200,40 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("activity-navigation-complete");
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
 
+            View surface = findView(browserActivity.getWindow().getDecorView(),
+                    "Native Android Canvas surface", View.class);
+            if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            String animationUrl = "http://127.0.0.1:4174/animation.html";
+            runOnMainSync(() -> {
+                address.setText(animationUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + animationUrl, 120);
+            assertEquals("Aurora rendered " + animationUrl, activityStatus);
+            float intermediateOpacity = -1f;
+            float previousOpacity = -1f;
+            float finalOpacity = -1f;
+            boolean advancedAcrossFrames = false;
+            for (int attempt = 0; attempt < 60; attempt++) {
+                float opacity = animatedRedOpacity(surface);
+                if (opacity > 0.05f && opacity < 0.95f) {
+                    if (intermediateOpacity < 0) intermediateOpacity = opacity;
+                    else if (opacity > intermediateOpacity + 0.05f) advancedAcrossFrames = true;
+                    previousOpacity = opacity;
+                }
+                if (opacity >= 0.95f) {
+                    finalOpacity = opacity;
+                    break;
+                }
+                SystemClock.sleep(35);
+            }
+            if (intermediateOpacity < 0.05f || !advancedAcrossFrames || finalOpacity < 0.95f) {
+                throw new AssertionError("Android Choreographer did not advance Aurora CSS animation: start-to-end="
+                        + intermediateOpacity + " -> " + previousOpacity + " -> " + finalOpacity);
+            }
+            result.putString("animation", "AURORA_CSS_ANIMATION_OK intermediate=" + intermediateOpacity
+                    + " later=" + previousOpacity + " final=" + finalOpacity);
+
             phase("touch-stress-navigation-start");
             String stressUrl = "http://127.0.0.1:4174/touch-stress.html";
             runOnMainSync(() -> {
@@ -209,9 +243,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
             assertEquals("Aurora rendered " + stressUrl, activityStatus);
             phase("touch-stress-page-loaded");
-            View surface = findView(browserActivity.getWindow().getDecorView(),
-                    "Native Android Canvas surface", View.class);
-            if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
             long scrollFramesBefore = scrollFrameCount(browserActivity);
             phase("touch-stress-input-start");
             dispatchScrollBurst(surface, 400);
@@ -481,6 +512,30 @@ public final class QuickJsInstrumentation extends Instrumentation {
         java.lang.reflect.Field valueField = surface.getClass().getDeclaredField("textInputValue");
         valueField.setAccessible(true);
         return (String) valueField.get(surface);
+    }
+
+    private static float animatedRedOpacity(View surface) throws Exception {
+        Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+        return animatedRedOpacity(displayList, 1f);
+    }
+
+    private static float animatedRedOpacity(Object displayList, float inheritedAlpha) throws Exception {
+        java.util.List<?> commands = (java.util.List<?>) displayList.getClass().getMethod("commands").invoke(displayList);
+        for (Object command : commands) {
+            Class<?> commandType = command.getClass();
+            float commandAlpha = commandType.getField("alpha").getFloat(command);
+            float alpha = inheritedAlpha * commandAlpha;
+            Object operation = commandType.getField("operation").get(command);
+            if ("RECT".equals(String.valueOf(operation)) && commandType.getField("color").getInt(command) == Color.RED
+                    && commandType.getField("width").getFloat(command) >= 70f
+                    && commandType.getField("height").getFloat(command) >= 70f) return alpha;
+            Object nestedList = commandType.getField("imageCommands").get(command);
+            if ("IMAGE".equals(String.valueOf(operation)) && nestedList != null) {
+                float nested = animatedRedOpacity(nestedList, alpha);
+                if (nested >= 0) return nested;
+            }
+        }
+        return -1f;
     }
 
     private static long scrollFrameCount(Activity activity) throws Exception {

@@ -42,6 +42,7 @@ done
 curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
 curl --fail --silent http://127.0.0.1:4174/input.html | grep -Fq 'Aurora IME test field'
 curl --fail --silent http://127.0.0.1:4174/image.html | grep -Fq 'red pixel fixture'
+curl --fail --silent http://127.0.0.1:4174/animation.html | grep -Fq 'aurora-fade'
 curl --fail --silent http://127.0.0.1:4174/pixel.png | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a"))'
 curl --fail --silent http://127.0.0.1:4174/touch-stress.html | grep -Fq STRESS_ROW_0899
 timeout 30s adb reverse tcp:4174 tcp:4174
@@ -88,6 +89,7 @@ grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
+grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
 grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
   > "$output_dir/browser-memory-after-touch-stress.txt"
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"

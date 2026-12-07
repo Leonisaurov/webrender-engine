@@ -26,12 +26,22 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /** A minimal JNI owner for one isolated QuickJS-NG runtime/context. */
 public final class NativeQuickJsRuntime implements AutoCloseable {
     public static final long DEFAULT_MEMORY_LIMIT_BYTES = 32L * 1024L * 1024L;
     public static final long DEFAULT_STACK_LIMIT_BYTES = 512L * 1024L;
     public static final long DEFAULT_TIME_BUDGET_MS = 250L;
+    public interface HostScheduler {
+        void requestFrame(int id);
+        void cancelFrame(int id);
+        void scheduleTimer(int id, long delayMs, boolean repeat);
+        void cancelTimer(int id);
+    }
+
+    private static final ConcurrentMap<Long, HostScheduler> HOST_SCHEDULERS = new ConcurrentHashMap<>();
     private static final int NETWORK_CONNECT_TIMEOUT_MS = 10_000;
     private static final int NETWORK_READ_TIMEOUT_MS = 15_000;
     private static final int NETWORK_TOTAL_TIMEOUT_MS = 30_000;
@@ -104,6 +114,12 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
 
     public String evaluate(String source) {
         return evaluate(source, "<page>", DEFAULT_TIME_BUDGET_MS);
+    }
+
+    public void setHostScheduler(HostScheduler scheduler) {
+        requireOwnerAndOpen();
+        if (scheduler == null) HOST_SCHEDULERS.remove(handle);
+        else HOST_SCHEDULERS.put(handle, scheduler);
     }
 
     /** Returns QuickJS-NG's current allocator usage for diagnostics on this owner thread. */
@@ -569,8 +585,29 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     public void close() {
         requireOwnerThread();
         if (handle == 0) return;
+        HOST_SCHEDULERS.remove(handle);
         nativeDestroy(handle);
         handle = 0;
+    }
+
+    private static void requestFrameFromNative(long runtimeHandle, int id) {
+        HostScheduler scheduler = HOST_SCHEDULERS.get(runtimeHandle);
+        if (scheduler != null) scheduler.requestFrame(id);
+    }
+
+    private static void cancelFrameFromNative(long runtimeHandle, int id) {
+        HostScheduler scheduler = HOST_SCHEDULERS.get(runtimeHandle);
+        if (scheduler != null) scheduler.cancelFrame(id);
+    }
+
+    private static void scheduleTimerFromNative(long runtimeHandle, int id, long delayMs, boolean repeat) {
+        HostScheduler scheduler = HOST_SCHEDULERS.get(runtimeHandle);
+        if (scheduler != null) scheduler.scheduleTimer(id, delayMs, repeat);
+    }
+
+    private static void cancelTimerFromNative(long runtimeHandle, int id) {
+        HostScheduler scheduler = HOST_SCHEDULERS.get(runtimeHandle);
+        if (scheduler != null) scheduler.cancelTimer(id);
     }
 
     private void requireOwnerAndOpen() {
