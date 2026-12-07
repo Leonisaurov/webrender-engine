@@ -7,16 +7,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "aurora_lua_budget.h"
+
 #define AURORA_MEMORY_LIMIT (12u * 1024u * 1024u)
 #define AURORA_INSTRUCTION_LIMIT 250000u
 #define AURORA_HOOK_GRANULARITY 1000
 #define AURORA_OBJECTS_REGISTRY_KEY "__aurora_opaque_objects"
 
 typedef struct AuroraLuaSandbox {
+  AuroraLuaBudget budget;
   size_t bytes_used;
   size_t bytes_limit;
-  size_t instructions_remaining;
-  int instruction_limit_hit;
 } AuroraLuaSandbox;
 
 static void *aurora_quota_allocator(void *userdata, void *pointer,
@@ -48,27 +49,27 @@ static void *aurora_quota_allocator(void *userdata, void *pointer,
 }
 
 static AuroraLuaSandbox *aurora_sandbox(lua_State *L) {
-  return *(AuroraLuaSandbox **)lua_getextraspace(L);
+  return (AuroraLuaSandbox *)aurora_lua_budget(L);
 }
 
 static void aurora_instruction_hook(lua_State *L, lua_Debug *debug) {
   (void)debug;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
   if (sandbox == NULL ||
-      sandbox->instructions_remaining <= AURORA_HOOK_GRANULARITY) {
+      sandbox->budget.instructions_remaining <= AURORA_HOOK_GRANULARITY) {
     if (sandbox != NULL) {
-      sandbox->instruction_limit_hit = 1;
-      sandbox->instructions_remaining = 0;
+      sandbox->budget.instruction_limit_hit = 1;
+      sandbox->budget.instructions_remaining = 0;
     }
     luaL_error(L, "Lua instruction budget exceeded");
     return;
   }
-  sandbox->instructions_remaining -= AURORA_HOOK_GRANULARITY;
+  sandbox->budget.instructions_remaining -= AURORA_HOOK_GRANULARITY;
 }
 
 static int aurora_budget_hit(lua_State *L) {
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
-  lua_pushboolean(L, sandbox != NULL && sandbox->instruction_limit_hit);
+  lua_pushboolean(L, sandbox != NULL && sandbox->budget.instruction_limit_hit);
   return 1;
 }
 
@@ -188,14 +189,15 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_create(void) {
   AuroraLuaSandbox *sandbox = (AuroraLuaSandbox *)calloc(1, sizeof(*sandbox));
   if (sandbox == NULL) return 0;
   sandbox->bytes_limit = AURORA_MEMORY_LIMIT;
-  sandbox->instructions_remaining = AURORA_INSTRUCTION_LIMIT;
+  sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
+  sandbox->budget.instruction_limit_hit = 0;
 
   lua_State *L = lua_newstate(aurora_quota_allocator, sandbox);
   if (L == NULL) {
     free(sandbox);
     return 0;
   }
-  *(AuroraLuaSandbox **)lua_getextraspace(L) = sandbox;
+  *(AuroraLuaBudget **)lua_getextraspace(L) = &sandbox->budget;
 
   aurora_open_library(L, LUA_GNAME, luaopen_base);
   aurora_open_library(L, LUA_TABLIBNAME, luaopen_table);
@@ -248,8 +250,8 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_ERRRUN;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
-  sandbox->instructions_remaining = AURORA_INSTRUCTION_LIMIT;
-  sandbox->instruction_limit_hit = 0;
+  sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
+  sandbox->budget.instruction_limit_hit = 0;
   lua_settop(L, 0);
   int status = luaL_loadbufferx(L, source, source_length, chunk_name, "t");
   if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
@@ -291,8 +293,8 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_pcall(int state, int argument_count,
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_ERRRUN;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
-  sandbox->instructions_remaining = AURORA_INSTRUCTION_LIMIT;
-  sandbox->instruction_limit_hit = 0;
+  sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
+  sandbox->budget.instruction_limit_hit = 0;
   return lua_pcall(L, argument_count, result_count, 0);
 }
 
@@ -423,8 +425,8 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(int thread, int from,
   lua_State *L = (lua_State *)(uintptr_t)thread;
   if (L == NULL) return LUA_ERRRUN;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
-  sandbox->instructions_remaining = AURORA_INSTRUCTION_LIMIT;
-  sandbox->instruction_limit_hit = 0;
+  sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
+  sandbox->budget.instruction_limit_hit = 0;
   return lua_resume(L, (lua_State *)(uintptr_t)from, argument_count,
                     result_count);
 }

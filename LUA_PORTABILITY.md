@@ -24,6 +24,6 @@ Para ejecutarlo desde la raíz del repositorio:
 LUA_SRC=/ruta/a/lua-5.4.9/src scripts/build-lua-native-harness.sh
 ```
 
-El host mínimo de prueba modela un `document:getElementById()` que devuelve userdata con handles opacos, una propiedad `textContent`, identidad de handle y un listener `click` retenido con referencias del registro Lua. La prueba también verifica cancelación/liberación del listener, corrutinas, valores y metatablas Lua, una cuota de instrucciones heredada por corrutinas, un asignador con límite por estado y que `lua_close` libera sus asignaciones.
+El host mínimo de prueba modela un `document:getElementById()` que devuelve userdata con handles opacos, una propiedad `textContent`, identidad de handle y un listener `click` retenido con referencias del registro Lua. La prueba también verifica cancelación/liberación del listener, corrutinas, valores y metatablas Lua, una cuota compartida de instrucciones/trabajo heredada por corrutinas y consumida por el matcher de `string.find`/`match`/`gsub` y las búsquedas literales, rechazo no absorbible por `pcall`, un asignador con límite por estado y que `lua_close` libera sus asignaciones.
 
 Este harness demuestra que la VM Lua y un adaptador C pequeño pueden comunicarse sin QuickJS. Su DOM es un host de prueba local: no prueba integración con el DOM de la app Android, JNI, una ABI entre C y TypeScript, ni sustitución del runtime JavaScript en Android. El agente de Android debe integrar su host nativo en su rama sin añadir dependencias a la app.

@@ -8,6 +8,7 @@ LUA_URL="https://www.lua.org/ftp/lua-${LUA_VERSION}.tar.gz"
 LUA_SHA256="2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6"
 
 CC="${CC:-cc}"
+NODE="${NODE:-node}"
 TEMP_DIR=""
 OUT_DIR="${OUT_DIR:-}"
 
@@ -78,11 +79,32 @@ if [[ ${#LUA_C_SOURCES[@]} -eq 0 ]]; then
   fail "no Lua C sources found in '$LUA_SRC'"
 fi
 
+if [[ -z "$TEMP_DIR" ]]; then
+  TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aurora-lua-native-${LUA_VERSION}-patched.XXXXXX")"
+fi
+PATCHED_LSTRLIB="$TEMP_DIR/lstrlib.c"
+if ! command -v "$NODE" >/dev/null 2>&1; then
+  fail "Node '$NODE' is required to patch the pinned Lua string library."
+fi
+"$NODE" "$SCRIPT_DIR/patch-lua-string-budget.mjs" "$LUA_SRC/lstrlib.c" "$PATCHED_LSTRLIB"
+PATCHED_SOURCE=0
+for source_index in "${!LUA_C_SOURCES[@]}"; do
+  if [[ "${LUA_C_SOURCES[$source_index]}" == "$LUA_SRC/lstrlib.c" ]]; then
+    LUA_C_SOURCES[$source_index]="$PATCHED_LSTRLIB"
+    PATCHED_SOURCE=1
+    break
+  fi
+done
+if [[ "$PATCHED_SOURCE" != 1 ]]; then
+  fail "could not substitute budgeted Lua string library source"
+fi
+
 printf 'Building native official Lua %s ABI harness from %s\n' "$LUA_VERSION" "$LUA_SRC"
 "$CC" \
   -std=c99 \
   -O2 \
   -DLUA_COMPAT_5_3 \
+  -I"$REPO_ROOT/src/engine/lua/wasm" \
   -I"$LUA_SRC" \
   "$SCRIPT_DIR/lua-native-harness.c" \
   "${LUA_C_SOURCES[@]}" \

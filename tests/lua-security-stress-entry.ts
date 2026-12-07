@@ -92,6 +92,29 @@ for (let attempt = 0; attempt < 6; attempt++) {
 }
 assert.equal(errors.length, 6);
 
+const workBudgetCases = [
+  ['string.find backtracking', 'string.find(string.rep("a", 32), "^" .. string.rep("a*", 10) .. "b")'],
+  ['string.match backtracking', 'string.match(string.rep("a", 32), "^" .. string.rep("a*", 10) .. "b")'],
+  ['string.gsub backtracking', 'string.gsub(string.rep("a", 32), "^" .. string.rep("a*", 10) .. "b", "x")'],
+  ['literal prefix search', 'string.find(string.rep("a", 200000) .. "c", string.rep("a", 10000) .. "b", 1, true)'],
+] as const;
+
+for (let index = 0; index < workBudgetCases.length; index++) {
+  const [label, expression] = workBudgetCases[index]!;
+  const flagName = `__string_budget_continued_${index}`;
+  const previousErrors = errors.length;
+  assert.equal(await runtime.execute(
+    `_G.${flagName} = false; pcall(function() ${expression} end); _G.${flagName} = true`,
+    `string-work-budget-${index}.lua`,
+  ), false, `${label} must exhaust the shared work budget`);
+  assert.equal(errors.length, previousErrors + 1, `${label} should report one error`);
+  assert.match(String(errors.at(-1)?.error), /instruction budget exceeded/i, `${label} should report budget exhaustion`);
+  assert.equal(await runtime.execute(
+    `assert(_G.${flagName} == false)`,
+    `string-work-budget-guard-${index}.lua`,
+  ), true, `${label} must not continue after protected budget exhaustion`);
+}
+
 // Queue a DOM listener, host timers, a frame callback, and a sleeping Lua task.
 // Disposal is synchronous: it must cancel each pending timer without real
 // sleeps, detach the listener, and prevent callbacks from mutating the DOM.
@@ -116,4 +139,4 @@ dispatchEvent(button, new EngineEvent('click'));
 assert.equal(button.textContent, beforeDispose, 'disposed Lua listener cannot mutate the DOM');
 assert.equal(await runtime.execute('error("disposed")', 'disposed.lua'), false);
 
-console.log('Lua security stress: automatic-GC pressure, repeated quotas, and deterministic teardown passed');
+console.log('Lua security stress: GC pressure, VM/string work quotas, pcall enforcement, and deterministic teardown passed');

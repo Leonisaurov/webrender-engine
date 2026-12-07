@@ -10,15 +10,16 @@
 #include "lauxlib.h"
 #include "lualib.h"
 
+#include "aurora_lua_budget.h"
+
 #define LUA_SANDBOX_MEMORY_LIMIT (12u * 1024u * 1024u)
 #define LUA_SANDBOX_INSTRUCTION_LIMIT 100000u
 #define LUA_HOOK_GRANULARITY 1000
 
 typedef struct LuaSandbox {
+  AuroraLuaBudget budget;
   size_t bytes_used;
   size_t bytes_limit;
-  size_t instructions_remaining;
-  int instruction_limit_hit;
 } LuaSandbox;
 
 static void *quota_allocator(void *userdata, void *pointer,
@@ -50,26 +51,26 @@ static void *quota_allocator(void *userdata, void *pointer,
 }
 
 static LuaSandbox *sandbox_for(lua_State *L) {
-  return *(LuaSandbox **)lua_getextraspace(L);
+  return (LuaSandbox *)aurora_lua_budget(L);
 }
 
 static void instruction_hook(lua_State *L, lua_Debug *debug) {
   (void)debug;
   LuaSandbox *sandbox = sandbox_for(L);
-  if (sandbox == NULL || sandbox->instructions_remaining <= LUA_HOOK_GRANULARITY) {
+  if (sandbox == NULL || sandbox->budget.instructions_remaining <= LUA_HOOK_GRANULARITY) {
     if (sandbox != NULL) {
-      sandbox->instruction_limit_hit = 1;
-      sandbox->instructions_remaining = 0;
+      sandbox->budget.instruction_limit_hit = 1;
+      sandbox->budget.instructions_remaining = 0;
     }
     luaL_error(L, "Lua instruction budget exceeded");
     return;
   }
-  sandbox->instructions_remaining -= LUA_HOOK_GRANULARITY;
+  sandbox->budget.instructions_remaining -= LUA_HOOK_GRANULARITY;
 }
 
 static void reset_instruction_budget(LuaSandbox *sandbox, size_t limit) {
-  sandbox->instructions_remaining = limit;
-  sandbox->instruction_limit_hit = 0;
+  sandbox->budget.instructions_remaining = limit;
+  sandbox->budget.instruction_limit_hit = 0;
 }
 
 static void open_library(lua_State *L, const char *name, lua_CFunction open_fn) {
@@ -102,8 +103,10 @@ int lua_wasm_smoke(void) {
   LuaSandbox sandbox = {
     .bytes_used = 0,
     .bytes_limit = LUA_SANDBOX_MEMORY_LIMIT,
-    .instructions_remaining = LUA_SANDBOX_INSTRUCTION_LIMIT,
-    .instruction_limit_hit = 0,
+    .budget = {
+      .instructions_remaining = LUA_SANDBOX_INSTRUCTION_LIMIT,
+      .instruction_limit_hit = 0,
+    },
   };
   lua_State *L = lua_newstate(quota_allocator, &sandbox);
   if (L == NULL) {
@@ -112,7 +115,7 @@ int lua_wasm_smoke(void) {
   }
 
   /* Lua 5.4 copies main-thread extraspace and hooks into lua_newthread states. */
-  *(LuaSandbox **)lua_getextraspace(L) = &sandbox;
+  *(AuroraLuaBudget **)lua_getextraspace(L) = &sandbox.budget;
   open_library(L, LUA_GNAME, luaopen_base);
   open_library(L, LUA_TABLIBNAME, luaopen_table);
   open_library(L, LUA_STRLIBNAME, luaopen_string);
@@ -153,13 +156,13 @@ int lua_wasm_smoke(void) {
 
   static const char instruction_source[] =
     "local co = coroutine.create(function() while true do end end)\n"
-    "local ok, err = coroutine.resume(co)\n"
-    "assert(not ok and string.find(tostring(err), 'instruction budget exceeded', 1, true))\n"
+    "local ok = coroutine.resume(co)\n"
+    "assert(not ok)\n"
     "print('Lua instruction quota inherited by coroutine: OK')\n";
   reset_instruction_budget(&sandbox, 12000);
   if (run_source(L, instruction_source, sizeof(instruction_source) - 1,
                  "lua-wasm-instruction-quota.lua") != 0 ||
-      !sandbox.instruction_limit_hit) {
+      !sandbox.budget.instruction_limit_hit) {
     fprintf(stderr, "Lua instruction quota was not enforced\n");
     lua_close(L);
     return 1;

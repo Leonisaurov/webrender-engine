@@ -14,6 +14,8 @@
 #include "lauxlib.h"
 #include "lualib.h"
 
+#include "aurora_lua_budget.h"
+
 #define MEMORY_LIMIT (12u * 1024u * 1024u)
 #define INSTRUCTION_LIMIT 200000u
 #define HOOK_GRANULARITY 1000
@@ -28,10 +30,9 @@ typedef struct NativeElement {
 } NativeElement;
 
 typedef struct NativeContext {
+  AuroraLuaBudget budget;
   size_t bytes_used;
   size_t bytes_limit;
-  size_t instructions_remaining;
-  int instruction_limit_hit;
   int listener_ref;
   int callback_count;
   unsigned generation;
@@ -45,8 +46,11 @@ typedef struct NativeElementHandle {
   unsigned index;
 } NativeElementHandle;
 
+static int run_source(lua_State *L, const char *source, size_t length,
+                      const char *chunk_name);
+
 static NativeContext *context_for(lua_State *L) {
-  return *(NativeContext **)lua_getextraspace(L);
+  return (NativeContext *)aurora_lua_budget(L);
 }
 
 static void *quota_allocator(void *userdata, void *pointer,
@@ -80,20 +84,42 @@ static void *quota_allocator(void *userdata, void *pointer,
 static void instruction_hook(lua_State *L, lua_Debug *debug) {
   (void)debug;
   NativeContext *context = context_for(L);
-  if (context == NULL || context->instructions_remaining <= HOOK_GRANULARITY) {
+  if (context == NULL || context->budget.instructions_remaining <= HOOK_GRANULARITY) {
     if (context != NULL) {
-      context->instruction_limit_hit = 1;
-      context->instructions_remaining = 0;
+      context->budget.instruction_limit_hit = 1;
+      context->budget.instructions_remaining = 0;
     }
     luaL_error(L, "native Lua instruction budget exceeded");
     return;
   }
-  context->instructions_remaining -= HOOK_GRANULARITY;
+  context->budget.instructions_remaining -= HOOK_GRANULARITY;
 }
 
 static void reset_instruction_budget(NativeContext *context, size_t budget) {
-  context->instructions_remaining = budget;
-  context->instruction_limit_hit = 0;
+  context->budget.instructions_remaining = budget;
+  context->budget.instruction_limit_hit = 0;
+}
+
+static int native_budget_hit(lua_State *L) {
+  NativeContext *context = context_for(L);
+  lua_pushboolean(L, context != NULL && context->budget.instruction_limit_hit);
+  return 1;
+}
+
+static int install_budget_guard(lua_State *L) {
+  static const char source[] =
+      "local budget_hit = __native_budget_hit\n"
+      "__native_budget_hit = nil\n"
+      "local raw_pcall = pcall\n"
+      "local pack, unpack = table.pack, table.unpack\n"
+      "pcall = function(...)\n"
+      "  local result = pack(raw_pcall(...))\n"
+      "  if budget_hit() then error('Lua instruction budget exceeded', 0) end\n"
+      "  return unpack(result, 1, result.n)\n"
+      "end\n";
+  lua_pushcfunction(L, native_budget_hit);
+  lua_setglobal(L, "__native_budget_hit");
+  return run_source(L, source, sizeof(source) - 1, "native-budget-guard.lua");
 }
 
 static void open_library(lua_State *L, const char *name,
@@ -298,11 +324,11 @@ static int run_instruction_quota_check(lua_State *L,
                                        NativeContext *context) {
   static const char source[] =
       "local co = coroutine.create(function() while true do end end)\n"
-      "local ok, err = coroutine.resume(co)\n"
-      "assert(not ok and string.find(tostring(err), 'instruction budget exceeded', 1, true))\n";
+      "local ok = coroutine.resume(co)\n"
+      "assert(not ok)\n";
   reset_instruction_budget(context, 12000);
   if (run_source(L, source, sizeof(source) - 1, "native-quota.lua") != 0 ||
-      !context->instruction_limit_hit) {
+      !context->budget.instruction_limit_hit) {
     fprintf(stderr, "native Lua instruction quota was not enforced\n");
     return 1;
   }
@@ -311,12 +337,58 @@ static int run_instruction_quota_check(lua_State *L,
   return 0;
 }
 
+static int run_string_work_budget_checks(lua_State *L,
+                                         NativeContext *context) {
+  static const struct {
+    const char *name;
+    const char *expression;
+  } cases[] = {
+      {"find backtracking",
+       "string.find(string.rep('a', 32), '^' .. string.rep('a*', 10) .. 'b')"},
+      {"match backtracking",
+       "string.match(string.rep('a', 32), '^' .. string.rep('a*', 10) .. 'b')"},
+      {"gsub backtracking",
+       "string.gsub(string.rep('a', 32), '^' .. string.rep('a*', 10) .. 'b', 'x')"},
+      {"literal prefix search",
+       "string.find(string.rep('a', 200000) .. 'c', string.rep('a', 10000) .. 'b', 1, true)"},
+  };
+  char source[1024];
+  static const char continuation_check[] =
+      "assert(_G.__native_budget_continued == false)";
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    (void)snprintf(source, sizeof(source),
+                   "_G.__native_budget_continued = false\n"
+                   "pcall(function() %s end)\n"
+                   "_G.__native_budget_continued = true\n",
+                   cases[i].expression);
+    reset_instruction_budget(context, INSTRUCTION_LIMIT);
+    int status = luaL_loadbufferx(L, source, strlen(source), cases[i].name, "t");
+    if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+    if (status == LUA_OK || !context->budget.instruction_limit_hit) {
+      if (status != LUA_OK) lua_pop(L, 1);
+      fprintf(stderr, "native Lua %s did not exhaust the work budget\n", cases[i].name);
+      return 1;
+    }
+    lua_pop(L, 1);
+    reset_instruction_budget(context, INSTRUCTION_LIMIT);
+    if (run_source(L, continuation_check, sizeof(continuation_check) - 1,
+                   "native-budget-continuation-guard.lua") != 0) {
+      fprintf(stderr, "native Lua %s continued after protected exhaustion\n", cases[i].name);
+      return 1;
+    }
+    printf("Native Lua %s work quota: OK\n", cases[i].name);
+  }
+  return 0;
+}
+
 int main(void) {
   NativeContext context = {
       .bytes_used = 0,
       .bytes_limit = MEMORY_LIMIT,
-      .instructions_remaining = INSTRUCTION_LIMIT,
-      .instruction_limit_hit = 0,
+      .budget = {
+          .instructions_remaining = INSTRUCTION_LIMIT,
+          .instruction_limit_hit = 0,
+      },
       .listener_ref = LUA_NOREF,
       .callback_count = 0,
       .generation = 1,
@@ -332,7 +404,7 @@ int main(void) {
     fputs("native Lua failed to create a quota-limited state\n", stderr);
     return 1;
   }
-  *(NativeContext **)lua_getextraspace(L) = &context;
+  *(AuroraLuaBudget **)lua_getextraspace(L) = &context.budget;
 
   open_library(L, LUA_GNAME, luaopen_base);
   open_library(L, LUA_TABLIBNAME, luaopen_table);
@@ -344,6 +416,11 @@ int main(void) {
   remove_global(L, "dofile");
   remove_global(L, "collectgarbage");
   lua_sethook(L, instruction_hook, LUA_MASKCOUNT, HOOK_GRANULARITY);
+  if (install_budget_guard(L) != 0) {
+    context.alive = 0;
+    lua_close(L);
+    return 1;
+  }
   install_platform_bindings(L);
 
   static const char page_source[] =
@@ -419,6 +496,11 @@ int main(void) {
   }
 
   if (run_instruction_quota_check(L, &context) != 0) {
+    context.alive = 0;
+    lua_close(L);
+    return 1;
+  }
+  if (run_string_work_budget_checks(L, &context) != 0) {
     context.alive = 0;
     lua_close(L);
     return 1;

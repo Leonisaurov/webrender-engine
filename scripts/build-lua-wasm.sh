@@ -72,10 +72,28 @@ if [[ ${#LUA_C_SOURCES[@]} -eq 0 ]]; then
   fail "no Lua C sources found in '$LUA_SRC'"
 fi
 
+if [[ -z "$TEMP_DIR" ]]; then
+  TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aurora-lua-${LUA_VERSION}-patched.XXXXXX")"
+fi
+PATCHED_LSTRLIB="$TEMP_DIR/lstrlib.c"
+"$NODE" "$SCRIPT_DIR/patch-lua-string-budget.mjs" "$LUA_SRC/lstrlib.c" "$PATCHED_LSTRLIB"
+PATCHED_SOURCE=0
+for source_index in "${!LUA_C_SOURCES[@]}"; do
+  if [[ "${LUA_C_SOURCES[$source_index]}" == "$LUA_SRC/lstrlib.c" ]]; then
+    LUA_C_SOURCES[$source_index]="$PATCHED_LSTRLIB"
+    PATCHED_SOURCE=1
+    break
+  fi
+done
+if [[ "$PATCHED_SOURCE" != 1 ]]; then
+  fail "could not substitute budgeted Lua string library source"
+fi
+
 printf 'Building official Lua %s from %s\n' "$LUA_VERSION" "$LUA_SRC"
 "$EMCC" \
   -O2 \
   -DLUA_COMPAT_5_3 \
+  -I"$REPO_ROOT/src/engine/lua/wasm" \
   -I"$LUA_SRC" \
   "$SCRIPT_DIR/lua-wasm-smoke.c" \
   "${LUA_C_SOURCES[@]}" \
@@ -102,6 +120,7 @@ printf 'Building Aurora Lua adapter %s into %s\n' "$LUA_VERSION" "$RUNTIME_OUT_D
 "$EMCC" \
   -O2 \
   -DLUA_COMPAT_5_3 \
+  -I"$REPO_ROOT/src/engine/lua/wasm" \
   -I"$LUA_SRC" \
   "$REPO_ROOT/src/engine/lua/wasm/aurora_lua.c" \
   "${LUA_C_SOURCES[@]}" \
