@@ -1266,23 +1266,51 @@ export class LayoutEngine {
           // A float's margins do not collapse with the preceding block. This
           // also preserves the pending margin when an empty inline run between
           // the block and float creates no line box.
-          const floatY = cursorY + ((box as any)._pendingMarginBottom ?? 0) + marginTop;
+          let floatY = cursorY + ((box as any)._pendingMarginBottom ?? 0) + marginTop;
           const inheritedFloats = geom.cb.floats ?? [];
-          const overlaps = [...inheritedFloats, ...floatRects].filter(f =>
-            floatY >= f.y - 0.01 && floatY < f.y + f.height - 0.01,
-          );
-          const leftUsed = overlaps.filter(f => f.side === 'left').reduce((sum, f) => sum + f.width, 0);
-          const rightUsed = overlaps.filter(f => f.side === 'right').reduce((sum, f) => sum + f.width, 0);
-          const availableW = Math.max(0, geom.width - leftUsed - rightUsed);
-          const floatCb: ContainingBlock = {
-            ...geom.cb, width: availableW, height: geom.cbHeight,
-            x: geom.x + leftUsed, y: floatY, box,
-            floats: [...inheritedFloats, ...floatRects],
-          };
-          const childBox = this.layoutElement(child.element, cs, floatCb, floatCb.x, floatY, {
-            marginTopApplied: true,
-            collapsedTopMarginHandled: topMargin.nested,
-          });
+          const allFloats = [...inheritedFloats, ...floatRects];
+          let leftUsed = 0, rightUsed = 0, availableW = geom.width;
+          let childBox: Box | null = null;
+          // Floats may share a row only when their outer widths fit between
+          // the active left and right exclusions. If the candidate cannot fit,
+          // move it to the next float bottom and recompute its shrink-to-fit
+          // width against the newly available line band.
+          for (let attempt = 0; attempt < 256; attempt++) {
+            const overlaps = allFloats.filter(f =>
+              floatY >= f.y - 0.01 && floatY < f.y + f.height - 0.01,
+            );
+            leftUsed = overlaps.filter(f => f.side === 'left').reduce((sum, f) => sum + f.width, 0);
+            rightUsed = overlaps.filter(f => f.side === 'right').reduce((sum, f) => sum + f.width, 0);
+            availableW = Math.max(0, geom.width - leftUsed - rightUsed);
+            if (availableW <= 0.01 && overlaps.length) {
+              const nextBottom = Math.min(...overlaps.map(f => f.y + f.height).filter(bottom => bottom > floatY + 0.01));
+              if (Number.isFinite(nextBottom)) { floatY = nextBottom; continue; }
+            }
+            const floatCb: ContainingBlock = {
+              ...geom.cb, width: availableW, height: geom.cbHeight,
+              x: geom.x + leftUsed, y: floatY, box,
+              floats: allFloats,
+            };
+            childBox = this.layoutElement(child.element, cs, floatCb, floatCb.x, floatY, {
+              marginTopApplied: true,
+              collapsedTopMarginHandled: topMargin.nested,
+            });
+            if (overlaps.length && childBox.marginBoxW > availableW + 0.01) {
+              const nextBottom = Math.min(...overlaps.map(f => f.y + f.height).filter(bottom => bottom > floatY + 0.01));
+              if (Number.isFinite(nextBottom)) { floatY = nextBottom; childBox = null; continue; }
+            }
+            break;
+          }
+          if (!childBox) {
+            const floatCb: ContainingBlock = {
+              ...geom.cb, width: geom.width, height: geom.cbHeight,
+              x: geom.x, y: floatY, box, floats: allFloats,
+            };
+            childBox = this.layoutElement(child.element, cs, floatCb, floatCb.x, floatY, {
+              marginTopApplied: true,
+              collapsedTopMarginHandled: topMargin.nested,
+            });
+          }
           const targetX = floatSide === 'left'
             ? geom.x + leftUsed + childBox.marginLeft
             : geom.x + geom.width - rightUsed - childBox.marginRight - childBox.width;

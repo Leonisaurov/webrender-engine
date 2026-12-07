@@ -249,8 +249,9 @@ gradiente y las composiciones `image-set()`/`cross-fade()`, coinciden con Chromi
 `image()`, CORS sin permiso de lectura y polígonos
 cóncavos que producen varios intervalos siguen pendientes.
 `float`/`clear` también resuelven
-inline-start/end por `direction` en escritura horizontal; solapamiento y BFC aún
-son aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
+inline-start/end por `direction` en escritura horizontal; floats que no caben
+junto a exclusiones activas bajan al siguiente borde libre, y `clear` espera al
+borde de margen correspondiente; algunos casos de BFC siguen aproximados · 🟡 Multi-columna: `column-count`, `column-width`,
 `columns`, gap, `column-fill`, reglas, `column-span`, cortes forzados y
 fragmentación de líneas de párrafo; respeta `break-inside:avoid(-column)` y los
 cortes evitados en límites entre bloques; los floats directos conservan su
