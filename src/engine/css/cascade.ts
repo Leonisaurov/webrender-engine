@@ -1804,7 +1804,7 @@ export class StyleEngine {
       if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
       // memorización: los mismos pocos colores se repiten cientos de veces
       const colorScheme = computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal';
-      const hasContextualColor = /\b(?:currentcolor|accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext)\b/i.test(value);
+      const hasContextualColor = /\b(?:currentcolor|accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext|light-dark)\b/i.test(value);
       const memo = hasContextualColor ? undefined : COLOR_MEMO.get(value);
       if (memo !== undefined) return memo;
       const currentColor = parseColor(computed.get('color') ?? parentStyle?.get('color') ?? '#000000', undefined, colorScheme)
@@ -2426,7 +2426,7 @@ export function isSupportedPropertySyntax(syntax: string): boolean {
 }
 
 export function isComputationallyIndependentInitialValue(value: string): boolean {
-  return !/\b(?:currentcolor|var|env|attr|anchor-size)\s*\(/i.test(value) &&
+  return !/\b(?:currentcolor|light-dark|var|env|attr|anchor-size)\s*\(/i.test(value) &&
     !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
 }
 

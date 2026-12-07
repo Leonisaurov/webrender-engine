@@ -56,6 +56,7 @@
     "test:css-animations": "node tests/css-animation-lists.mjs",
     "test:css-color-mix": "node tests/css-color-mix.mjs",
     "test:css-system-colors": "node tests/css-system-colors.mjs",
+    "test:css-color-scheme-controls": "node tests/css-color-scheme-controls.mjs",
     "test:css-flex-aspect-ratio": "node tests/css-flex-aspect-ratio.mjs",
     "test:css-svg-currentcolor-mix": "node tests/css-svg-currentcolor-mix.mjs",
     "test:css-color-gamut": "node tests/css-color-gamut-mapping.mjs",

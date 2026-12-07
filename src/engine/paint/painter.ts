@@ -9,7 +9,7 @@ import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -3452,7 +3452,9 @@ export class PaintEngine {
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = textStyle.letterSpacingPx == null ? '0px' : `${textStyle.letterSpacingPx}px`;
     const textY = box.contentY + textStyle.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - textStyle.fontSizePx * 1.2) / 2 - 1);
     if (value) {
-      ctx.fillStyle = el.disabled ? '#999' : colorToCss(cs.color);
+      ctx.fillStyle = el.disabled
+        ? colorToCss(parseColor('GrayText', undefined, cs.get('color-scheme'), 'color') ?? cs.color)
+        : colorToCss(cs.color);
       // textarea: multilínea
       if (isTextarea) {
         const lines = value.split('\n');
@@ -3475,14 +3477,16 @@ export class PaintEngine {
         }
       }
     } else if (placeholder) {
-      ctx.fillStyle = placeholderStyle ? colorToCss(placeholderStyle.color) : '#757575';
+      ctx.fillStyle = placeholderStyle
+        ? colorToCss(placeholderStyle.color)
+        : colorToCss(parseColor('GrayText', undefined, cs.get('color-scheme'), 'color') ?? cs.color);
       const opacity = Number.parseFloat(placeholderStyle?.get('opacity') ?? '1');
       if (Number.isFinite(opacity)) ctx.globalAlpha *= Math.max(0, Math.min(1, opacity));
       ctx.fillText(applyTextTransform(placeholder, textStyle.textTransform), box.contentX + 2, textY);
     }
     // borde de focus
     if (hasFocus) {
-      ctx.strokeStyle = 'rgb(0, 95, 204)';
+      ctx.strokeStyle = colorToCss(parseColor('Highlight', undefined, cs.get('color-scheme'), 'outline-color') ?? cs.color);
       ctx.lineWidth = 2;
       ctx.strokeRect(box.x + 1, box.y + 1, box.width - 2, box.height - 2);
     }
@@ -3498,10 +3502,18 @@ export class PaintEngine {
     if (!(size > 3)) return; // control sin tamaño aún
     const cx = box.x + size / 2;
     const cy = box.y + size / 2;
-    const accent = colorToCss(parseColor(box.style.get('accent-color')) ?? { r: 0, g: 95, b: 204, a: 1 });
+    const colorScheme = box.style.get('color-scheme');
+    const accentValue = box.style.get('accent-color');
+    const prefersDark = isDarkColorScheme(colorScheme);
+    const autoAccent = prefersDark ? 'color-mix(in srgb, AccentColor 40%, CanvasText)' : 'AccentColor';
+    const accent = colorToCss(parseColor(accentValue === 'auto' ? autoAccent : accentValue,
+      box.style.color, colorScheme, 'accent-color') ??
+      parseColor('AccentColor', undefined, colorScheme, 'accent-color') ?? { r: 0, g: 95, b: 204, a: 1 });
+    const field = colorToCss(parseColor('Field', undefined, colorScheme, 'background-color') ?? { r: 255, g: 255, b: 255, a: 1 });
+    const buttonBorder = colorToCss(parseColor('ButtonBorder', undefined, colorScheme, 'border-color') ?? { r: 118, g: 118, b: 118, a: 1 });
     ctx.save();
-    ctx.strokeStyle = el.checked ? accent : 'rgb(118, 118, 118)';
-    ctx.fillStyle = !isRadio && el.checked ? accent : '#fff';
+    ctx.strokeStyle = el.checked ? accent : buttonBorder;
+    ctx.fillStyle = !isRadio && el.checked ? accent : field;
     ctx.lineWidth = 1;
     if (isRadio) {
       ctx.beginPath();
@@ -3520,7 +3532,7 @@ export class PaintEngine {
       ctx.fill();
       ctx.stroke();
       if (el.checked) {
-        ctx.strokeStyle = '#fff';
+        ctx.strokeStyle = colorToCss(parseColor('AccentColorText', undefined, colorScheme, 'color') ?? { r: 255, g: 255, b: 255, a: 1 });
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx - size * 0.22, cy);

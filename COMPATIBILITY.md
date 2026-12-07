@@ -123,7 +123,7 @@ rgb/rgba (clásica y moderna con /), hsl/hsla, transparent, currentColor,
 los 148 nombres CSS, oklab y oklch · ✅ `color()` (`srgb`, `srgb-linear`, `display-p3`,
 `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65`) conserva
 coordenadas XYZ y usa el mapeo local-MINDE de CSS Color 4 al pintar en canvas sRGB · 🟡
-`color-scheme` hereda `normal`, `light`, `dark`, `only` y esquemas personalizados; los 19 colores del sistema toman su valor de la paleta del navegador anfitrión y respetan el esquema y la propiedad CSS que los usa. Los controles nativos todavía no cambian toda su apariencia con el esquema · 🟡 color-mix() (`srgb`,
+`color-scheme` hereda `normal`, `light`, `dark`, `only` y esquemas personalizados; los 19 colores del sistema toman su valor de la paleta del navegador anfitrión y respetan el esquema y la propiedad CSS que los usa. `light-dark()` selecciona por el esquema usado; la paleta UA de campos, botones, selectores, marcas, casillas y radios cambia con `color-scheme`, y `accent-color:auto` ajusta el contraste en oscuro. Los interiores comparados con Chromium coinciden en 18 muestras · ✅ `light-dark()` · 🟡 color-mix() (`srgb`,
 `srgb-linear`, RGB amplios, XYZ, Lab/LCH, Oklab/Oklch, HSL y HWB; rutas de tono,
 componentes `none` con reglas análogas, `currentColor` contextual (también en mezclas anidadas, gradientes, sombras y `fill`/`stroke` SVG), colores anidados, pesos numéricos y porcentajes con `calc()`/`min()`/`max()`/`clamp()`, y alfa; conserva color amplio en los cálculos y usa
 mapeo local-MINDE al pintar en canvas sRGB) · ✅ Gradientes

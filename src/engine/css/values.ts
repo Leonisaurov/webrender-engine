@@ -437,12 +437,24 @@ const CSS_SYSTEM_COLOR_FALLBACKS: Record<string, [string, string]> = {
 const cssSystemColorCache = new Map<string, Color>();
 let cssSystemColorPreferenceListenerInstalled = false;
 
+export function isDarkColorScheme(colorScheme: string): boolean {
+  const scheme = colorScheme.trim().toLowerCase();
+  const names = scheme.split(/\s+/);
+  const dark = names.includes('dark');
+  const light = names.includes('light');
+  if (dark && !light) return true;
+  if (light && !dark) return false;
+  if (scheme !== 'normal' && !(dark && light)) return false;
+  try { return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  catch { return false; }
+}
+
 export function parseColor(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
   const normalized = raw.trim().toLowerCase();
   if (CSS_SYSTEM_COLOR_NAMES.has(normalized)) return resolveSystemColor(normalized, colorScheme, colorProperty);
   // `currentColor` depende del elemento que calcula el valor, por eso estas
   // llamadas no pueden usar la caché global de colores.
-  if (currentColor && /\bcurrentcolor\b/i.test(raw) || CSS_SYSTEM_COLOR_PATTERN.test(raw)) {
+  if (currentColor && /\bcurrentcolor\b/i.test(raw) || CSS_SYSTEM_COLOR_PATTERN.test(raw) || /\blight-dark\s*\(/i.test(raw)) {
     return parseColorUncached(raw, currentColor, colorScheme, colorProperty);
   }
   // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
@@ -485,6 +497,11 @@ function serializeCssIdent(value: string): string {
 
 function parseColorUncached(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
   const s = raw.trim().toLowerCase();
+  if (s.startsWith('light-dark(') && s.endsWith(')')) {
+    const colors = splitTopLevel(s.slice('light-dark('.length, -1), ',');
+    if (colors.length !== 2) return null;
+    return parseColor(colors[isDarkColorScheme(colorScheme) ? 1 : 0], currentColor, colorScheme, colorProperty);
+  }
   if (s.startsWith('color-mix(') && s.endsWith(')')) {
     return parseColorMix(s.slice('color-mix('.length, -1), currentColor, colorScheme, colorProperty);
   }
@@ -660,12 +677,7 @@ function resolveSystemColor(name: string, colorScheme: string, colorProperty = '
   } catch { /* Use the standard fallback palette in non-browser hosts. */ }
 
   if (!resolved) {
-    const schemeNames = scheme.split(/\s+/);
-    const permitsDark = schemeNames.includes('dark');
-    const permitsLight = schemeNames.includes('light');
-    const preferredDark = scheme === 'normal' || permitsDark && permitsLight
-      ? (() => { try { return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches; } catch { return false; } })()
-      : permitsDark;
+    const preferredDark = isDarkColorScheme(scheme);
     const fallback = CSS_SYSTEM_COLOR_FALLBACKS[name]?.[preferredDark ? 1 : 0] ?? '#000000';
     resolved = parseColorUncached(fallback) ?? { r: 0, g: 0, b: 0, a: 1 };
   }

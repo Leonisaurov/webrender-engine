@@ -25,6 +25,10 @@ try {
       { scheme: 'normal', value: 'Canvas', x: 176, y: 78 },
       { scheme: 'normal', value: 'Highlight', x: 204, y: 78 },
       { scheme: null, value: 'Canvas', x: 232, y: 78 },
+      { scheme: 'light', value: 'light-dark(red, blue)', x: 260, y: 78 },
+      { scheme: 'dark', value: 'light-dark(red, blue)', x: 288, y: 78 },
+      { scheme: 'light', value: 'light-dark(CanvasText, Canvas)', x: 316, y: 78 },
+      { scheme: 'dark', value: 'light-dark(CanvasText, Canvas)', x: 344, y: 78 },
     ];
     const hostCanvas = document.createElement('canvas').getContext('2d');
     if (!hostCanvas) return { error: 'reference canvas unavailable' };
@@ -63,7 +67,8 @@ try {
       engineScheme: engineElements[index]?._computedStyle.get('color-scheme'),
     }));
     const supportCases = [
-      ['color', 'Canvas'], ['color', 'AccentColorText'],
+      ['color', 'Canvas'], ['color', 'AccentColorText'], ['color', 'light-dark(red, blue)'],
+      ['color', 'light-dark(red, blue, black)'],
       ['color-scheme', 'light dark'], ['color-scheme', 'dark only'],
       ['color-scheme', 'normal dark'], ['color-scheme', 'light light'],
       ['color-scheme', 'custom Custom'], ['color-scheme', 'none'],
