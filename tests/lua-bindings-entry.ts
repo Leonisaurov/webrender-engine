@@ -396,6 +396,38 @@ const source = `
     "a variadic host call rejects more than 5 MiB of UTF-8 strings")
   assert(variadicTarget.className == "keep", "a string-byte overflow fails before mutating the host object")
 
+  do
+    local oversized = string.rep("x", 5 * 1024 * 1024 + 1)
+    local quotaTarget = document:createElement("div")
+    quotaTarget:setAttribute("data-value", "stable")
+    quotaTarget.textContent = "before"
+    quotaTarget.style.color = "red"
+    local attributeOk, attributeError = pcall(function()
+      quotaTarget:setAttribute("data-value", oversized)
+    end)
+    assert(not attributeOk and string.find(attributeError, "aggregate limit", 1, true),
+      "fixed DOMString arguments share a bounded aggregate before host conversion: ok=" .. tostring(attributeOk) ..
+        " error=" .. tostring(attributeError))
+    assert(quotaTarget:getAttribute("data-value") == "stable",
+      "an oversized method argument fails before host mutation")
+    local singleArgumentOk, singleArgumentError = pcall(function()
+      return document:getElementById(oversized)
+    end)
+    assert(not singleArgumentOk and string.find(singleArgumentError, "conversion limit", 1, true),
+      "a single non-variadic DOMString argument is bounded before host conversion")
+    local propertyOk, propertyError = pcall(function() quotaTarget.textContent = oversized end)
+    assert(not propertyOk and string.find(propertyError, "conversion limit", 1, true),
+      "a DOMString property setter applies the same conversion limit")
+    assert(quotaTarget.textContent == "before", "an oversized property value leaves the DOM unchanged")
+    local styleOk, styleError = pcall(function() quotaTarget.style.color = oversized end)
+    assert(not styleOk and string.find(styleError, "conversion limit", 1, true),
+      "a direct CSSStyleDeclaration string property is bounded")
+    assert(quotaTarget.style.color == "red", "an oversized style value leaves the style unchanged")
+    local keyOk, keyError = pcall(function() return quotaTarget[oversized] end)
+    assert(not keyOk and string.find(keyError, "conversion limit", 1, true),
+      "an oversized host property key is rejected before copying")
+  end
+
   section:remove()
   assert(not section.isConnected and not first.isConnected, "removing a subtree disconnects its descendants")
   document.body:appendChild(section)

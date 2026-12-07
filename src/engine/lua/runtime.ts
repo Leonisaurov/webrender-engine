@@ -890,7 +890,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       const iface = this.interfaceById.get(interfaceId);
       if (!iface) throw new Error(`unknown Lua interface ${interfaceId}`);
       const target = this.readHostObject(state, 1, iface.name);
-      const key = this.readLuaString(state, 2) ?? '';
+      const key = this.readLuaString(state, 2, MAX_LUA_HOST_STRING_BYTES) ?? '';
       const attribute = inheritedAttributes(iface).get(key);
       if (attribute) {
         const getter = WEB_API_IMPLEMENTATIONS[attribute.getter];
@@ -924,7 +924,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       const iface = this.interfaceById.get(interfaceId);
       if (!iface) throw new Error(`unknown Lua interface ${interfaceId}`);
       const target = this.readHostObject(state, 1, iface.name);
-      const key = this.readLuaString(state, 2) ?? '';
+      const key = this.readLuaString(state, 2, MAX_LUA_HOST_STRING_BYTES) ?? '';
       const attribute = inheritedAttributes(iface).get(key);
       if (attribute?.setter) {
         const setter = WEB_API_IMPLEMENTATIONS[attribute.setter];
@@ -935,7 +935,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       }
       if (iface.name === 'CSSStyleDeclaration') {
         const style = target as InlineStyleDeclaration;
-        style.setProp(key, this.readLuaString(state, 3) ?? '');
+        style.setProp(key, this.readLuaString(state, 3, MAX_LUA_HOST_STRING_BYTES) ?? '');
         return 0;
       }
       throw new Error(`cannot set readonly or unknown ${iface.name} property '${key}'`);
@@ -1641,6 +1641,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const module = this.module!;
     const providedCount = module._lua_gettop(state) - firstIndex + 1;
     const output: unknown[] = [];
+    let stringBytes = 0;
     for (let offset = 0; offset < definitions.length; offset++) {
       const definition = definitions[offset];
       const index = firstIndex + offset;
@@ -1650,9 +1651,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
           throw new Error(`Lua variadic host call exceeds the ${MAX_LUA_HOST_VARIADIC_ARGUMENTS}-argument limit`);
         }
         const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?';
-        let stringBytes = 0;
         for (let item = index; item < firstIndex + providedCount; item++) {
-          const remainingBytes = MAX_LUA_HOST_VARIADIC_STRING_BYTES - stringBytes;
+          const remainingBytes = MAX_LUA_HOST_STRING_BYTES - stringBytes;
           let value: unknown;
           try {
             value = this.readLuaArgument(state, item, definition.type, stringArgument ? remainingBytes : undefined);
@@ -1678,12 +1678,38 @@ export class LuaScriptRuntime implements LuaBindingContext {
         output.push(undefined);
         continue;
       }
-      output.push(this.readLuaArgument(state, index, definition.type));
+      const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?';
+      const remainingBytes = MAX_LUA_HOST_STRING_BYTES - stringBytes;
+      let value: unknown;
+      try {
+        value = this.readLuaArgument(state, index, definition.type,
+          stringArgument ? remainingBytes : undefined);
+      } catch (error) {
+        if (stringArgument && stringBytes > 0 && error instanceof Error && error.message.includes('conversion limit')) {
+          throw new Error(`Lua host strings exceed the ${MAX_LUA_HOST_STRING_BYTES}-byte aggregate limit`);
+        }
+        throw error;
+      }
+      if (stringArgument && typeof value === 'string') {
+        const bytes = measureUtf8BytesAtMost(value, remainingBytes);
+        if (bytes === null) {
+          throw new Error(`Lua host strings exceed the ${MAX_LUA_HOST_STRING_BYTES}-byte aggregate limit`);
+        }
+        stringBytes += bytes;
+      }
+      output.push(value);
     }
     return output;
   }
 
-  private readLuaArgument(state: number, index: number, rawType: string, maxStringBytes?: number): unknown {
+  private readLuaArgument(
+    state: number,
+    index: number,
+    rawType: string,
+    maxStringBytes = rawType === 'DOMString' || rawType === 'DOMString?'
+      ? MAX_LUA_HOST_STRING_BYTES
+      : undefined,
+  ): unknown {
     const module = this.module!;
     const nullable = rawType.endsWith('?');
     const type = nullable ? rawType.slice(0, -1) : rawType;

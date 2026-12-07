@@ -15,6 +15,7 @@ import type { CspPolicyChecker } from '../scripting/content-security-policy';
 let svgVersionSeq = 0;
 const MAX_FONT_RESOURCE_BYTES = 16 * 1024 * 1024;
 const MAX_FONT_LOAD_BYTES = 16 * 1024 * 1024;
+const MAX_IMAGE_RESOURCE_BYTES = 4 * 1024 * 1024;
 const MAX_STYLESHEET_RESOURCE_BYTES = 4 * 1024 * 1024;
 const MAX_SVG_RESOURCE_BYTES = 4 * 1024 * 1024;
 const SUPPORTED_FONT_TECH_HINTS = new Set([
@@ -278,6 +279,7 @@ export class ResourceLoader {
     const documentUrl = String(this.engine?.currentUrl ?? '');
     const hostOrigin = hostPageOrigin();
     if (!this.cspPolicyChecker('image', url)
+      || dataUrlExceedsByteLimit(url, MAX_IMAGE_RESOURCE_BYTES)
       || !isAllowedImageUrl(url, documentUrl, hostOrigin)) return Promise.resolve(null);
     if (this.imageCache.has(url)) {
       return Promise.resolve(this.imageCache.get(url)!);
@@ -334,6 +336,7 @@ export class ResourceLoader {
 
   getCachedImage(url: string): HTMLImageElement | null {
     if (!this.cspPolicyChecker('image', url)
+      || dataUrlExceedsByteLimit(url, MAX_IMAGE_RESOURCE_BYTES)
       || !isAllowedImageUrl(url, String(this.engine?.currentUrl ?? ''), hostPageOrigin())) return null;
     return this.imageCache.get(url) ?? null;
   }
