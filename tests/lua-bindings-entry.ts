@@ -383,6 +383,17 @@ const source = `
   assert(not section.isConnected, "a detached subtree is not connected to its document")
   assert(first:getRootNode() == section and marker:getRootNode() == section,
     "Text and Comment nodes in a detached subtree share the Element root")
+  local siblingParent = document:createElement("div")
+  local leftSibling = document:createElement("i")
+  local textGap = document:createTextNode("gap")
+  local middleSibling = document:createElement("b")
+  local commentGap = document:createComment("gap")
+  local rightSibling = document:createElement("u")
+  siblingParent:append(leftSibling, textGap, middleSibling, commentGap, rightSibling)
+  assert(leftSibling.previousElementSibling == nil and leftSibling.nextElementSibling == middleSibling)
+  assert(textGap.previousElementSibling == leftSibling and textGap.nextElementSibling == middleSibling)
+  assert(middleSibling.previousElementSibling == leftSibling and middleSibling.nextElementSibling == rightSibling)
+  assert(rightSibling.previousElementSibling == middleSibling and rightSibling.nextElementSibling == nil)
   document.body:appendChild(section)
 
   local svgNamespace = "http://www.w3.org/2000/svg"

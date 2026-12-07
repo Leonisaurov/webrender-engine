@@ -47,6 +47,8 @@ function EventTarget:dispatchEvent(event) end
 ---@field lastChild Node|nil (read-only)
 ---@field previousSibling Node|nil (read-only)
 ---@field nextSibling Node|nil (read-only)
+---@field previousElementSibling Element|nil (read-only)
+---@field nextElementSibling Element|nil (read-only)
 ---@field childNodes Node[] (read-only)
 local Node = {}
 

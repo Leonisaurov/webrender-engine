@@ -189,6 +189,13 @@ try {
       const element = document.createElement('div');
       const input = document.createElement('input');
       const scriptElement = document.createElement('script');
+      const siblingParent = document.createElement('div');
+      const leftSibling = document.createElement('i');
+      const textGap = document.createTextNode('gap');
+      const middleSibling = document.createElement('b');
+      const commentGap = document.createComment('gap');
+      const rightSibling = document.createElement('u');
+      siblingParent.append(leftSibling, textGap, middleSibling, commentGap, rightSibling);
       const textNode = document.createTextNode('text');
       const surfaceFragment = document.createDocumentFragment();
       const recordTarget = document.createElement('div');
@@ -226,6 +233,10 @@ try {
       assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
         'detached Element and Text ownerDocument point to the creating Document');
       assertGuest(element.localName === 'div', 'Element.localName is available on HTML elements');
+      assertGuest(leftSibling.previousElementSibling === null && leftSibling.nextElementSibling === middleSibling &&
+        textGap.previousElementSibling === leftSibling && textGap.nextElementSibling === middleSibling &&
+        rightSibling.previousElementSibling === middleSibling && rightSibling.nextElementSibling === null,
+        'Node element-sibling navigation skips Text and Comment nodes and preserves endpoints');
       const svgNamespace = 'http://www.w3.org/2000/svg';
       const svgRoot = document.createElementNS(svgNamespace, 'svg');
       const svgCircle = document.createElementNS(svgNamespace, 'circle');

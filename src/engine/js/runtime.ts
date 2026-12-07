@@ -1059,14 +1059,14 @@ export class ScriptRuntime {
     refProp('lastChild', () => node.lastChild);
     refProp('nextSibling', () => node.nextSibling);
     refProp('previousSibling', () => node.previousSibling);
+    refProp('nextElementSibling', () => node.nextElementSibling);
+    refProp('previousElementSibling', () => node.previousElementSibling);
     refProp('childNodes', () => node.childNodes);
     refProp('isConnected', () => (typeof node.isConnected === 'boolean' ? node.isConnected : undefined));
     refProp('ownerDocument', () => isDocument ? null : node.ownerDocument);
     if (isElement) {
       refProp('firstElementChild', () => node.firstElementChild);
       refProp('lastElementChild', () => node.lastElementChild);
-      refProp('nextElementSibling', () => node.nextElementSibling);
-      refProp('previousElementSibling', () => node.previousElementSibling);
       refProp('children', () => node.children);
     }
     if (isDocument) {

@@ -83,6 +83,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('lastChild', 'Node?', 'Node.lastChild'),
       attr('previousSibling', 'Node?', 'Node.previousSibling'),
       attr('nextSibling', 'Node?', 'Node.nextSibling'),
+      attr('previousElementSibling', 'Element?', 'Node.previousElementSibling'),
+      attr('nextElementSibling', 'Element?', 'Node.nextElementSibling'),
       attr('childNodes', 'sequence<Node>', 'Node.childNodes'),
     ],
     operations: [

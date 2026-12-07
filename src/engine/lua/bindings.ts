@@ -335,6 +335,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.lastChild': (target) => target.lastChild,
   'Node.previousSibling': (target) => target.previousSibling,
   'Node.nextSibling': (target) => target.nextSibling,
+  'Node.previousElementSibling': (target) => target.previousElementSibling,
+  'Node.nextElementSibling': (target) => target.nextElementSibling,
   'Node.childNodes': (target) => target.childNodes,
   'Node.appendChild': (target, args) => target.appendChild(args[0]),
   'Node.insertBefore': (target, args) => target.insertBefore(args[0], args[1] ?? null),
