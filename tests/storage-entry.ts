@@ -1,5 +1,42 @@
 import assert from 'node:assert/strict';
-import { EngineStorage, StorageArea } from '../src/engine/scripting/storage';
+import {
+  EngineStorage, StorageArea,
+  type StorageBackend, type StorageBackends,
+} from '../src/engine/scripting/storage';
+
+class TestStorageBackend implements StorageBackend {
+  private readonly values = new Map<string, string>();
+  failWrites = false;
+  removeFailureAfter: number | null = null;
+  private removeAttempts = 0;
+
+  get length(): number { return this.values.size; }
+
+  key(index: number): string | null {
+    return [...this.values.keys()][index] ?? null;
+  }
+
+  getItem(key: string): string | null { return this.values.get(key) ?? null; }
+
+  setItem(key: string, value: string): void {
+    if (this.failWrites) throw new Error('host storage write failed');
+    this.values.set(String(key), String(value));
+  }
+
+  removeItem(key: string): void {
+    if (this.removeFailureAfter !== null && this.removeAttempts++ === this.removeFailureAfter) {
+      this.removeFailureAfter = null;
+      throw new Error('host storage remove failed');
+    }
+    this.values.delete(String(key));
+  }
+}
+
+const createBackends = (): { backends: StorageBackends; local: TestStorageBackend; session: TestStorageBackend } => {
+  const local = new TestStorageBackend();
+  const session = new TestStorageBackend();
+  return { backends: { local, session }, local, session };
+};
 
 const originStorage = new EngineStorage('https://aurora.test/first');
 const firstLocalArea = originStorage.localStorageArea;
@@ -36,6 +73,83 @@ try {
   TextEncoder.prototype.encode = originalEncode;
 }
 
+const persisted = createBackends();
+persisted.local.setItem('host-owned', 'keep');
+const firstContext = new EngineStorage('https://aurora.test/first', persisted.backends);
+firstContext.localStorageArea.setItem('theme', 'dark');
+firstContext.sessionStorageArea.setItem('tab-state', 'active');
+
+const differentVirtualOrigin = new EngineStorage('https://other.aurora.test/page', persisted.backends);
+assert.equal(differentVirtualOrigin.localStorageArea.length, 0, 'persisted values are isolated by virtual origin');
+assert.equal(differentVirtualOrigin.sessionStorageArea.length, 0, 'session values are isolated by virtual origin');
+
+const reopenedContext = new EngineStorage('https://aurora.test/reloaded', persisted.backends);
+assert.equal(reopenedContext.localStorageArea.getItem('theme'), 'dark', 'localStorage survives EngineStorage recreation');
+assert.equal(reopenedContext.sessionStorageArea.getItem('tab-state'), 'active', 'sessionStorage survives recreation in the same host session');
+
+const staleView = new EngineStorage('https://shared-clear.test/', persisted.backends);
+const staleLocalArea = staleView.localStorageArea;
+const concurrentWriter = new EngineStorage('https://shared-clear.test/', persisted.backends);
+concurrentWriter.localStorageArea.setItem('written-later', 'shared');
+staleLocalArea.clear();
+assert.equal(
+  new EngineStorage('https://shared-clear.test/', persisted.backends).localStorageArea.length,
+  0,
+  'clear removes persisted same-origin keys written after this area was opened',
+);
+
+reopenedContext.localStorageArea.removeItem('theme');
+reopenedContext.sessionStorageArea.clear();
+assert.equal(new EngineStorage('https://aurora.test/again', persisted.backends).localStorageArea.getItem('theme'), null);
+assert.equal(new EngineStorage('https://aurora.test/again', persisted.backends).sessionStorageArea.getItem('tab-state'), null);
+assert.equal(persisted.local.getItem('host-owned'), 'keep', 'clearing an Aurora area preserves unrelated host storage');
+
+const opaqueContext = new EngineStorage('data:text/html,one', persisted.backends);
+opaqueContext.localStorageArea.setItem('secret', 'per-document');
+opaqueContext.beginDocument('data:text/html,two');
+assert.equal(opaqueContext.localStorageArea.getItem('secret'), null, 'opaque origins do not persist across documents');
+
+const writeFailure = createBackends();
+const writeFailureContext = new EngineStorage('https://write-failure.test/', writeFailure.backends);
+writeFailure.local.failWrites = true;
+assert.throws(() => writeFailureContext.localStorageArea.setItem('partial', 'value'), /host storage write failed/);
+assert.equal(writeFailureContext.localStorageArea.length, 0, 'failed persistence does not mutate memory');
+writeFailure.local.failWrites = false;
+writeFailureContext.localStorageArea.setItem('saved', 'value');
+assert.equal(new EngineStorage('https://write-failure.test/', writeFailure.backends).localStorageArea.getItem('saved'), 'value');
+
+const clearFailure = createBackends();
+const clearFailureContext = new EngineStorage('https://clear-failure.test/', clearFailure.backends);
+clearFailureContext.localStorageArea.setItem('one', '1');
+clearFailureContext.localStorageArea.setItem('two', '2');
+clearFailure.local.removeFailureAfter = 1;
+assert.throws(() => clearFailureContext.localStorageArea.clear(), /host storage remove failed/);
+assert.equal(clearFailureContext.localStorageArea.length, 2, 'failed clear leaves the in-memory area intact');
+const afterFailedClear = new EngineStorage('https://clear-failure.test/', clearFailure.backends).localStorageArea;
+assert.equal(afterFailedClear.getItem('one'), '1', 'failed clear rolls back completed host removals');
+assert.equal(afterFailedClear.getItem('two'), '2');
+clearFailureContext.localStorageArea.clear();
+assert.equal(new EngineStorage('https://clear-failure.test/', clearFailure.backends).localStorageArea.length, 0);
+
+const deniedBackend: StorageBackend = {
+  get length(): number { throw new Error('storage denied'); },
+  key() { return null; },
+  getItem() { return null; },
+  setItem() { throw new Error('storage denied'); },
+  removeItem() { throw new Error('storage denied'); },
+};
+const deniedContext = new EngineStorage('https://memory-fallback.test/', { local: deniedBackend });
+deniedContext.localStorageArea.setItem('memory-only', 'ok');
+assert.equal(deniedContext.localStorageArea.getItem('memory-only'), 'ok', 'blocked host storage falls back to memory');
+assert.equal(new EngineStorage('https://memory-fallback.test/', { local: deniedBackend }).localStorageArea.length, 0);
+
+const oversizedHostStorage = new TestStorageBackend();
+for (let index = 0; index < 16_385; index++) oversizedHostStorage.setItem(`host-${index}`, 'value');
+const oversizedHostContext = new EngineStorage('https://oversized-host.test/', { local: oversizedHostStorage });
+oversizedHostContext.localStorageArea.setItem('fallback', 'memory-only');
+assert.equal(oversizedHostContext.localStorageArea.getItem('fallback'), 'memory-only');
+assert.equal(oversizedHostStorage.length, 16_385, 'enumeration cap falls back without writing to host storage');
+
 const emptyBuckets = new EngineStorage('https://bucket-0.test/first');
 for (let index = 0; index < EngineStorage.maxOrigins; index++) {
   emptyBuckets.beginDocument(`https://bucket-${index}.test/page`, 'https://seed.test/');
@@ -65,4 +179,4 @@ for (let index = 0; index < EngineStorage.maxOrigins; index++) {
   assert.equal(fullBuckets.localStorageArea.getItem('keep'), String(index), `origin ${index} data must survive rejection`);
 }
 
-console.log('Storage quotas: Engine byte/origin limits, empty-bucket eviction, and pre-encoding rejection passed');
+console.log('Storage: quotas, virtual-origin persistence, host isolation, transactional failures, and memory fallback passed');

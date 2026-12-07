@@ -396,7 +396,7 @@ Proxy, JSON, Math, RegExp) · ✅ document/window/location/navigator/console ·
 Event*, preventDefault, stopPropagation y composedPath · ✅
 getComputedStyle (lectura; expone las propiedades longhand, alias soportados y valores de propiedades personalizadas con `getPropertyValue()`) · ✅ matchMedia con `matches` vivo, eventos `change`, `onchange` y aliases `addListener`/`removeListener` · ✅ getBoundingClientRect
 · ✅ innerHTML/textContent/classList/style (camelCase, CSSOM enumerado desde las propiedades CSS implementadas, shorthands y setProperty) · ✅
-dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (memoria)
+dataset · ✅ scrollTo/By + scrollX/Y · ✅ localStorage/sessionStorage (host opcional, por origen virtual; sin eventos)
 · ✅ FormData (append/set/get/getAll/has/delete/entries/keys/values/forEach y
 constructor desde <form>) y URLSearchParams · ✅ document.write/writeln ·
 ✅ createEvent · ✅ propiedades booleanas del DOM como true/false
@@ -404,8 +404,7 @@ constructor desde <form>) y URLSearchParams · ✅ document.write/writeln ·
 ✅ fetch + Headers/Request/Response (texto, CORS/red del host y límites de
 tamaño) · 🟡 XMLHttpRequest (texto/JSON asíncrono, estados, headers y eventos
 básicos; sin sync, upload ni tipos binarios completos) · ✅ CSS.supports/CSS.escape/CSS.registerProperty · ❌ WebSocket · ❌
-Módulos ES con imports · ❌ Workers · ❌ WebGL/WebGL2 · ❌
-localStorage persistente
+Módulos ES con imports · ❌ Workers · ❌ WebGL/WebGL2
 
 ## Animaciones
 ✅ transition con varias entradas, listas longhand cíclicas, delays negativos y

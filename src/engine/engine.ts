@@ -25,7 +25,7 @@ import { LuaScriptRuntime } from './lua/runtime';
 import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
-import { EngineStorage, StorageArea } from './scripting/storage';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 import {
   createCspPolicyChecker,
@@ -628,7 +628,7 @@ export class RenderEngine {
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
   private cspPolicyChecker: CspPolicyChecker = () => true;
-  readonly storageManager = new EngineStorage();
+  readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
   private readonly preloadedLuaModuleSources = new Map<string, string>();
   private preloadedLuaModuleBytes = 0;
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }

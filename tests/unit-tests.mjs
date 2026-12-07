@@ -2345,6 +2345,39 @@ const results = await page.evaluate(async () => {
       : { ok: false, info: `write=${wroteSeparateAreas} same-origin=${survivedSameOriginNavigation} other-origin=${isolatedOtherOrigin} return=${persistedAfterReturning}` };
   });
 
+  await test('storage: browser backends survive Engine recreation and keep virtual origins isolated', async () => {
+    const createStorageEngine = () => new E.constructor({
+      canvas: document.createElement('canvas'),
+      viewport: { width: 64, height: 48 },
+      pageScripting: { javascript: false, lua: false },
+    });
+    const first = createStorageEngine();
+    first.storageManager.beginDocument('https://storage-persistence.aurora.test/first');
+    first.localStorageArea.setItem('reopen-local', 'persisted');
+    first.sessionStorageArea.setItem('reopen-session', 'tab');
+    first.destroy();
+
+    const reopened = createStorageEngine();
+    reopened.storageManager.beginDocument('https://storage-persistence.aurora.test/reopened');
+    const localSurvived = reopened.localStorageArea.getItem('reopen-local') === 'persisted';
+    const sessionSurvived = reopened.sessionStorageArea.getItem('reopen-session') === 'tab';
+    reopened.destroy();
+
+    const differentOrigin = createStorageEngine();
+    differentOrigin.storageManager.beginDocument('https://other-storage-persistence.aurora.test/page');
+    const isolated = differentOrigin.localStorageArea.length === 0
+      && differentOrigin.sessionStorageArea.length === 0;
+    differentOrigin.destroy();
+
+    const cleanup = createStorageEngine();
+    cleanup.storageManager.beginDocument('https://storage-persistence.aurora.test/cleanup');
+    cleanup.localStorageArea.clear();
+    cleanup.sessionStorageArea.clear();
+    cleanup.destroy();
+
+    return localSurvived && sessionSurvived && isolated;
+  });
+
   return cases;
 });
 

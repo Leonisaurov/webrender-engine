@@ -127,7 +127,8 @@ InputController (ratón/teclado/rueda) ──► Event system ──► ScriptRu
   (256 MB), stack (1 MB) e interrupt handler (presupuesto por tarea).
   Bindings: `document` completo, `window`/globals, `location`, `navigator`,
   `console`, timers (setTimeout/setInterval/clear…), rAF, getComputedStyle,
-  matchMedia, scrollTo/By, viewport/scroll getters, localStorage de memoria,
+  matchMedia, scrollTo/By, viewport/scroll getters, Storage Aurora por origen
+  virtual (backend local/session del navegador cuando está disponible),
   clases Event/MouseEvent/…, alert, history stub, fetch explícitamente no
   disponible. Los nodos se envuelven con identidad estable (uid) y lifetime
   gestionado (caché posee el original, los llamadores reciben dup). Los errores
