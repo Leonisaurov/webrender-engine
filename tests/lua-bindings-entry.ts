@@ -331,22 +331,55 @@ const source = `
   assert(collected:get("username") == "Ada" and collected:get("accepted") == "yes")
   assert(not collected:has("submit"))
 
+  local resetContainer = document:createElement("section")
   local resetForm = document:createElement("form")
   local resetInput = document:createElement("input")
   resetInput:setAttribute("value", "initial")
   local resetCheckbox = document:createElement("input")
   resetCheckbox:setAttribute("type", "checkbox")
   resetCheckbox:setAttribute("checked", "")
+  resetContainer:appendChild(resetForm)
   resetForm:appendChild(resetInput)
   resetForm:appendChild(resetCheckbox)
   local resetEvents = 0
-  resetForm:addEventListener("reset", function() resetEvents = resetEvents + 1 end)
+  local resetBubbles = false
+  local resetCancelable = false
+  local resetValueDuringEvent = ""
+  local resetAncestorEvents = 0
+  resetForm:addEventListener("reset", function(event)
+    resetEvents = resetEvents + 1
+    resetBubbles = event.bubbles
+    resetCancelable = event.cancelable
+    resetValueDuringEvent = resetInput.value
+  end)
+  resetContainer:addEventListener("reset", function() resetAncestorEvents = resetAncestorEvents + 1 end)
   resetInput.value = "changed"
   resetCheckbox.checked = false
   resetForm:reset()
   assert(resetInput.value == "initial" and resetCheckbox.checked,
     "form reset restores the initial value and checked state")
-  assert(resetEvents == 0, "Element.reset does not dispatch a reset event")
+  assert(resetEvents == 1 and resetAncestorEvents == 1 and resetBubbles and resetCancelable,
+    "form reset dispatches one bubbling, cancelable reset event: " ..
+      tostring(resetEvents) .. "," .. tostring(resetAncestorEvents) .. "," .. tostring(resetBubbles) .. "," .. tostring(resetCancelable))
+  assert(resetValueDuringEvent == "changed", "reset listeners run before the default restoration")
+
+  local canceledResetForm = document:createElement("form")
+  local canceledResetInput = document:createElement("input")
+  canceledResetInput:setAttribute("value", "initial")
+  canceledResetForm:appendChild(canceledResetInput)
+  canceledResetForm:addEventListener("reset", function(event) event:preventDefault() end)
+  canceledResetInput.value = "preserved"
+  canceledResetForm:reset()
+  assert(canceledResetInput.value == "preserved", "preventDefault cancels the form reset")
+
+  local nestedResetForm = document:createElement("form")
+  local nestedResetCount = 0
+  nestedResetForm:addEventListener("reset", function()
+    nestedResetCount = nestedResetCount + 1
+    nestedResetForm:reset()
+  end, { once = true })
+  nestedResetForm:reset()
+  assert(nestedResetCount == 1, "a once reset listener is removed before a nested reset dispatch")
 
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))

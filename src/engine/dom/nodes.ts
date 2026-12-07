@@ -11,6 +11,7 @@ import {
 } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
+import { EngineEvent, dispatchEvent } from '../events/events';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -875,6 +876,10 @@ export class Element extends DomNode {
   /** reset() — restaura los campos del formulario a sus valores iniciales.
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
+    if (this.tagName === 'form') {
+      const event = new EngineEvent('reset', { bubbles: true, cancelable: true });
+      if (!dispatchEvent(this, event)) return;
+    }
     const fields = this.tagName === 'form'
       ? this.querySelectorAll('input,select,textarea', MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES)
       : [this];
@@ -883,7 +888,9 @@ export class Element extends DomNode {
       field._state.checked = field.hasAttribute('checked');
       field._onAttrsChanged?.();
     }
-    this._engine?.invalidate('style');
+    const engine = this._engine ?? this.ownerDocument?._engine;
+    engine?.invalidate('layout');
+    engine?.requestPaint();
   }
 
   // --- Selección y coincidencia (delegado al matcher CSS) ---

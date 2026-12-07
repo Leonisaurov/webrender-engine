@@ -164,6 +164,13 @@ function invokeListeners(node: DomNode, event: EngineEvent, capture: boolean) {
   for (const record of [...list]) {
     if (record.capture !== capture) continue;
     if (record.removed) continue;
+    // once listeners must be absent before invocation so a nested dispatch
+    // cannot call the same listener a second time.
+    if (record.once) {
+      record.removed = true;
+      const idx = list.indexOf(record);
+      if (idx >= 0) list.splice(idx, 1);
+    }
     try {
       record.fn(event);
     } catch (err: any) {
@@ -173,11 +180,6 @@ function invokeListeners(node: DomNode, event: EngineEvent, capture: boolean) {
       } else {
         console.error('Error en listener', event.type, err);
       }
-    }
-    if (record.once) {
-      record.removed = true;
-      const idx = list.indexOf(record);
-      if (idx >= 0) list.splice(idx, 1);
     }
     if (event.immediateStopped) break;
   }

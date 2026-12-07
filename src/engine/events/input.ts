@@ -387,11 +387,7 @@ export class InputController {
         this.submitFormOf(el);
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
-        if (form) {
-          const ev = new EngineEvent('reset', { bubbles: true });
-          const ok = dispatchEvent(form, ev);
-          if (ok) this.resetForm(form);
-        }
+        if (form) form.reset();
       }
       return;
     }
@@ -454,17 +450,6 @@ export class InputController {
       }
     }
     this.engine.console?.log?.('[form] submit cancelado: no hay navegación en el motor', 'info');
-  }
-
-  private resetForm(form: Element) {
-    for (const input of form.querySelectorAll('input, textarea')) {
-      input.value = input.getAttribute('value') ?? '';
-      if (input.type === 'checkbox' || input.type === 'radio') {
-        input.checked = input.hasAttribute('checked');
-      }
-    }
-    this.engine.invalidate('layout');
-    this.engine.requestPaint();
   }
 
   private setActiveChain(el: Element, active: boolean) {

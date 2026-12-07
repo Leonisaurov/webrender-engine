@@ -4756,20 +4756,64 @@ const check = (name, ok, info = '') => {
   const r = await page.evaluate(() => {
     const e = window.__ENGINE__;
     return e.scriptRuntime.evalScript(`
+      var container = document.createElement('section');
       var f = document.createElement('form');
-      f.innerHTML = '<input id="rf" name="q" value="inicial"><input id="rc" type="checkbox" checked>';
-      document.body.appendChild(f);
+      f.innerHTML = '<input id="rf" name="q" value="inicial"><input id="rc" type="checkbox" checked><button id="reset-button" type="reset">reset</button>';
+      container.appendChild(f);
+      document.body.appendChild(container);
       var input = document.getElementById('rf');
       input.value = 'cambiado';
       var cb = document.getElementById('rc');
       cb.checked = false;
+      var resetEvents = 0;
+      var bubbledEvents = 0;
+      var resetEventState = [];
+      f.addEventListener('reset', function(event) {
+        resetEvents++;
+        resetEventState.push([event.bubbles, event.cancelable, input.value]);
+      });
+      container.addEventListener('reset', function() { bubbledEvents++; });
       f.reset();
-      var res = JSON.stringify([input.value, cb.checked]);
-      f.remove();
+      var directReset = [input.value, cb.checked];
+
+      input.value = 'button changed';
+      document.getElementById('reset-button').click();
+      var buttonReset = [input.value, cb.checked];
+
+      var canceledForm = document.createElement('form');
+      var canceledInput = document.createElement('input');
+      canceledInput.setAttribute('value', 'initial');
+      canceledForm.appendChild(canceledInput);
+      container.appendChild(canceledForm);
+      canceledForm.addEventListener('reset', function(event) { event.preventDefault(); });
+      canceledInput.value = 'preserved';
+      canceledForm.reset();
+      var canceledValue = canceledInput.value;
+
+      var nestedForm = document.createElement('form');
+      container.appendChild(nestedForm);
+      var nestedResetCount = 0;
+      nestedForm.addEventListener('reset', function() {
+        nestedResetCount++;
+        nestedForm.reset();
+      }, { once: true });
+      nestedForm.reset();
+
+      var res = JSON.stringify({ directReset, buttonReset, canceledValue, resetEvents, bubbledEvents, resetEventState, nestedResetCount });
+      container.remove();
       res;
     `);
   });
-  check('form.reset() restaura valores iniciales', r === '["inicial",true]', r);
+  const result = JSON.parse(r);
+  check('form.reset() dispatches bubbling cancelable events before restoring controls',
+    result.directReset[0] === 'inicial' && result.directReset[1] === true &&
+    JSON.stringify(result.resetEventState[0]) === JSON.stringify([true, true, 'cambiado']) && result.bubbledEvents === 5,
+    r);
+  check('reset button dispatches exactly one reset event and restores controls',
+    result.buttonReset[0] === 'inicial' && result.buttonReset[1] === true && result.resetEvents === 2,
+    r);
+  check('preventDefault cancels form reset restoration', result.canceledValue === 'preserved', r);
+  check('once reset listener is removed before a nested reset dispatch', result.nestedResetCount === 1, r);
 }
 
 // --- Fetch / Headers / Response ------------------------------------------

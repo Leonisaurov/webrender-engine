@@ -120,6 +120,7 @@ const LUA_TTHREAD = 8;
 const LUA_OK = 0;
 const LUA_YIELD = 1;
 const MAX_LUA_EVENT_LISTENERS = 4096;
+const MAX_SYNCHRONOUS_RESET_CALLBACK_DEPTH = 32;
 const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
 const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
 const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
@@ -419,6 +420,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private nextFetchRequestId = 1;
   private taskStarterReference: number | null = null;
   private running = false;
+  private synchronousResetCallbackDepth = 0;
   private flushingDeferred = false;
   private disposed = false;
 
@@ -504,7 +506,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
       capture,
       once: !!options?.once,
       wrapper: (event) => {
-        this.invokeCallback(fn, [event], `event:${type}`);
+        if (this.running && type === 'reset') {
+          this.invokeSynchronousResetCallback(fn, event);
+        } else {
+          this.invokeCallback(fn, [event], `event:${type}`);
+        }
         if (record.once) this.removeListenerRecord(record);
       },
     };
@@ -2044,6 +2050,23 @@ export class LuaScriptRuntime implements LuaBindingContext {
       return;
     }
     this.invokeCallbackNow(callback, args, source);
+  }
+
+  private invokeSynchronousResetCallback(callback: LuaFunctionToken, event: EngineEvent): void {
+    if (this.synchronousResetCallbackDepth >= MAX_SYNCHRONOUS_RESET_CALLBACK_DEPTH) {
+      event.preventDefault();
+      this.reportLuaError(
+        new Error(`Lua synchronous reset event callback depth exceeded (${MAX_SYNCHRONOUS_RESET_CALLBACK_DEPTH})`),
+        'lua:event:reset',
+      );
+      return;
+    }
+    this.synchronousResetCallbackDepth++;
+    try {
+      this.invokeCallbackNow(callback, [event], 'event:reset');
+    } finally {
+      this.synchronousResetCallbackDepth--;
+    }
   }
 
   private invokeCallbackNow(callback: LuaFunctionToken, args: unknown[], source: string): void {
