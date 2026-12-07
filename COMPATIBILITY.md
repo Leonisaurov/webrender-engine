@@ -229,9 +229,7 @@ alineación start/center/end; `always` detiene la entrada de rueda/gesto en el
 primer destino cruzado y el scroll programático ajusta al destino más cercano.
 El ajuste funciona en rueda/gestos y `scrollTop`/`scrollLeft`; conserva y re-alinea
 el destino activo al cambiar el layout, permite recorrer el intervalo interior de
-áreas sobredimensionadas y expone `scroll-state(snapped: ...)`. Faltan los desempates
-entre áreas solapadas, navegación por fragmento y las diferencias detalladas de
-escritura vertical · ✅
+áreas sobredimensionadas y expone `scroll-state(snapped: ...)`. La navegación inicial a `#id` y `a[name]` usa el área de snap con `scroll-padding`/`scroll-margin`; faltan los desempates entre áreas solapadas, cambios de hash después de carga y las diferencias detalladas de escritura vertical · ✅
 🟡 CSSOM View de scroll: `window` y elementos exponen `scroll()`/`scrollTo()`/
 `scrollBy()`; `Element.scrollIntoView()` acepta booleano u opciones `block`, `inline`
 y `behavior`, recorre contenedores anidados y usa `scroll-padding`/`scroll-margin`.

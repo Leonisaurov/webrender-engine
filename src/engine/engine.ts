@@ -822,6 +822,7 @@ export class RenderEngine {
     console.log('[aurora] estilos ok');
     this.status = 'calculando layout';
     this.layoutDocument();
+    this.scrollToInitialFragment();
     console.log('[aurora] layout ok, docH=', Math.round(this.documentHeight));
     this.status = 'pintando';
     this.paint();
@@ -895,6 +896,22 @@ export class RenderEngine {
   navigate(url: string) {
     const resolved = this.resources.resolveUrl(url, this.currentUrl);
     this.loadUrl(resolved);
+  }
+
+  private scrollToInitialFragment(): void {
+    const fragment = this.currentUrl.match(/#(.*)$/)?.[1];
+    if (fragment === undefined) return;
+    let name = fragment;
+    try { name = decodeURIComponent(fragment); } catch { /* malformed escapes stay literal */ }
+    if (name === '' || name.toLowerCase() === 'top') {
+      this.setRootScroll(0, 0, { behavior: 'instant' });
+      return;
+    }
+    const document = this.document;
+    if (!document) return;
+    const target = document.getElementById(name) ??
+      Array.from(document.getElementsByTagName('a')).find(anchor => anchor.getAttribute('name') === name) ?? null;
+    if (target) this.scrollElementIntoView(target, { block: 'start', inline: 'nearest', behavior: 'instant' });
   }
 
   reloadDocument() {

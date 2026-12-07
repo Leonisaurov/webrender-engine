@@ -37,6 +37,7 @@
     "test:css-lang-dir": "node tests/css-lang-dir.mjs",
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
+    "test:css-scroll-snap-fragment": "node tests/css-scroll-snap-fragment.mjs",
     "test:scroll-behavior": "node tests/scroll-behavior.mjs",
     "test:multicol-breaks": "node tests/multicol-breaks.mjs",
     "test:css-writing-mode-blocks": "node tests/css-writing-mode-blocks.mjs",
