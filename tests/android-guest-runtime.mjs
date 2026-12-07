@@ -92,6 +92,17 @@ const engine = {
   },
   setSelectionPaintRange(start, end) { this.selectionPaintRange = start == null || end == null ? null : { start, end }; },
 };
+engine.input = {
+  requestSubmit(form, submitter) {
+    if (submitter && submitter.tagName !== 'button') {
+      const error = new Error('Invalid form submitter');
+      error.name = 'InvalidStateError';
+      throw error;
+    }
+    engine.lastRequestSubmit = { form, submitter };
+  },
+  submit(form) { engine.lastDirectSubmit = form; },
+};
 const context = vm.createContext({});
 let disposedNativeRuntime = false;
 let runtime;
@@ -913,6 +924,29 @@ assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidBridgeInput',
   'touchend|true|0|1|true',
 ], 'native Canvas input traverses Aurora and reaches isolated Android page PointerEvent and TouchEvent listeners');
 androidInputController.detach();
+
+runtime.evalScript(`(() => {
+  const form = document.createElement('form');
+  const button = document.createElement('button');
+  button.setAttribute('type', 'submit');
+  form.appendChild(button);
+  document.body.appendChild(form);
+  globalThis.androidFormMethodResults = [form.requestSubmit(button), form.submit()];
+})()`);
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidFormMethodResults', context))), [null, null],
+  'Android form requestSubmit() and submit() return undefined through the guest method proxies');
+assert.equal(engine.lastRequestSubmit.form.tagName, 'form');
+assert.equal(engine.lastRequestSubmit.submitter.tagName, 'button',
+  'Android requestSubmit() preserves its submitter across the guest RPC');
+assert.equal(engine.lastDirectSubmit.tagName, 'form',
+  'Android submit() forwards the form to Aurora’s non-interactive submission path');
+runtime.evalScript(`(() => {
+  const form = document.createElement('form');
+  try { form.requestSubmit(document.createElement('input')); }
+  catch (error) { globalThis.androidFormErrorName = error.name; }
+})()`);
+assert.equal(vm.runInContext('androidFormErrorName', context), 'InvalidStateError',
+  'Android RPC preserves the requestSubmit InvalidStateError name');
 
 runtime.evalScript(`setTimeout(() => { document.querySelector('#card').textContent = 'timer fired'; }, 10);`);
 assert.equal(scheduledTimers.size, 1);

@@ -87,7 +87,9 @@ try {
     await engine.loadDocument('<form id="invalid-form" action="/must-not-open"><input id="required" name="q" required><button id="invalid" type="submit">Send</button></form>',
       'https://forms.test/current');
     let invalidEventCount = 0;
+    let invalidSubmitEventCount = 0;
     engine.document.getElementById('required').addEventListener('invalid', () => invalidEventCount++);
+    engine.document.getElementById('invalid-form').addEventListener('submit', () => invalidSubmitEventCount++);
     engine.input.synthesizeClick(engine.document.getElementById('invalid'));
     const invalidNavigation = navigations.length;
 
@@ -101,6 +103,32 @@ try {
     engine.input.synthesizeClick(engine.document.getElementById('override'));
     const overrideNavigation = navigations.at(-1) ?? null;
 
+    await engine.loadDocument('<form id="request-form" action="/request"><input name="q" value="programmatic"><button id="request-button" type="submit" name="commit" value="yes">Send</button><input id="not-a-submitter" name="other" value="no"></form>',
+      'https://forms.test/current');
+    const requestForm = engine.document.getElementById('request-form');
+    const requestButton = engine.document.getElementById('request-button');
+    const requestSubmitEvents = [];
+    requestForm.addEventListener('submit', event => {
+      requestSubmitEvents.push({ submitterId: event.submitter?.id ?? null, bubbles: event.bubbles, cancelable: event.cancelable });
+    });
+    engine.input.requestSubmit(requestForm, requestButton);
+    const requestSubmitNavigation = navigations.at(-1) ?? null;
+    let invalidSubmitterName = '';
+    try { engine.input.requestSubmit(requestForm, engine.document.getElementById('not-a-submitter')); }
+    catch (error) { invalidSubmitterName = error?.name ?? ''; }
+    engine.input.requestSubmit(requestForm);
+    const requestSubmitWithoutButton = navigations.at(-1) ?? null;
+
+    await engine.loadDocument('<form id="direct-submit-form" action="/direct"><input id="direct-required" name="q" required><button type="submit">Send</button></form>',
+      'https://forms.test/current');
+    let directSubmitEventCount = 0;
+    let directInvalidEventCount = 0;
+    const directForm = engine.document.getElementById('direct-submit-form');
+    directForm.addEventListener('submit', () => directSubmitEventCount++);
+    engine.document.getElementById('direct-required').addEventListener('invalid', () => directInvalidEventCount++);
+    engine.input.submit(directForm);
+    const directSubmitNavigation = navigations.at(-1) ?? null;
+
     const navigationCount = navigations.length;
     const manyControls = Array.from({ length: 1025 }, (_, index) =>
       `<input name="field${index}" value="x">`).join('');
@@ -112,7 +140,9 @@ try {
     engine.destroy();
     return {
       getNavigation, submitEvent, canceledSubmitSeen, canceledNavigation,
-      invalidEventCount, invalidNavigation, postNavigation, overrideNavigation,
+      invalidEventCount, invalidSubmitEventCount, invalidNavigation, postNavigation, overrideNavigation,
+      requestSubmitEvents, requestSubmitNavigation, invalidSubmitterName, requestSubmitWithoutButton,
+      directSubmitEventCount, directInvalidEventCount, directSubmitNavigation,
       navigationCount, tooManyNavigationCount,
     };
   });
@@ -123,10 +153,23 @@ try {
   assert.equal(result.canceledSubmitSeen, true);
   assert.equal(result.canceledNavigation, 1, 'preventDefault blocks the form navigation');
   assert.equal(result.invalidEventCount, 1, 'native required validation dispatches invalid');
+  assert.equal(result.invalidSubmitEventCount, 0, 'invalid forms do not dispatch submit before validation');
   assert.equal(result.invalidNavigation, 1, 'invalid controls block form navigation');
   assert.equal(result.postNavigation, 1, 'POST is rejected without pretending to send GET');
   assert.equal(result.overrideNavigation, 'https://forms.test/override?old=1&q=x&send=yes#frag',
     'submitter formaction/formmethod override the form defaults while preserving query and fragment');
+  assert.deepEqual(result.requestSubmitEvents, [
+    { submitterId: 'request-button', bubbles: true, cancelable: true },
+    { submitterId: null, bubbles: true, cancelable: true },
+  ]);
+  assert.equal(result.requestSubmitNavigation, 'https://forms.test/request?q=programmatic&commit=yes&other=no',
+    'requestSubmit validates and includes its submitter');
+  assert.equal(result.invalidSubmitterName, 'InvalidStateError', 'requestSubmit rejects controls that are not submitters');
+  assert.equal(result.requestSubmitWithoutButton, 'https://forms.test/request?q=programmatic&other=no',
+    'requestSubmit without an argument sends the form without successful submitter controls');
+  assert.equal(result.directSubmitEventCount, 0, 'submit bypasses the submit event');
+  assert.equal(result.directInvalidEventCount, 0, 'submit bypasses interactive constraint validation');
+  assert.equal(result.directSubmitNavigation, 'https://forms.test/direct?q=', 'submit still applies GET serialization');
   assert.equal(result.tooManyNavigationCount, result.navigationCount,
     'GET forms above the 1,024-entry cap do not navigate');
   console.log('Form submission: GET serialization, validation, cancellation and POST rejection passed');

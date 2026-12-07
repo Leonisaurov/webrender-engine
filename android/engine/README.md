@@ -21,12 +21,15 @@ coalesces queued scroll deltas and resize events, then schedules one full
 repaint at a time. The recorder rejects a frame before serialization when it
 would exceed 10,000 commands or 1 MiB.
 
-Native form clicks run Aurora's basic constraint validation and submit event,
-then serialize successful named controls for GET navigation through the same
-Java callback. Submitter `formaction`/`formmethod`, existing query strings, and
-fragments are preserved. Submissions are capped at 1,024 entries and 64 KiB;
-POST and other methods are refused. Classic page scripts can add bounded guest
-event listeners and cancel the submit event.
+Native form clicks and page calls to `form.requestSubmit()` run Aurora's basic
+constraint validation and cancelable submit event before serializing successful
+named controls for GET navigation through the same Java callback.
+`requestSubmit()` preserves its submitter, including `formaction`/`formmethod`
+overrides; `form.submit()` skips validation and the submit event as the DOM API
+requires. Existing query strings and fragments are preserved. Submissions are
+capped at 1,024 entries and 64 KiB; POST and other methods are refused. The
+isolated guest RPC also preserves JavaScript exception names for rejected
+submitter arguments.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It

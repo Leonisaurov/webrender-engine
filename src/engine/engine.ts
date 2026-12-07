@@ -622,6 +622,8 @@ export class RenderEngine {
     this.animationEngine.engine = this;
     this.connectModules();
     this.listenForHostMediaFeatureChanges();
+    this.input = new InputController(this.canvas, this);
+    this.events = this.input;
   }
 
   now(): number {

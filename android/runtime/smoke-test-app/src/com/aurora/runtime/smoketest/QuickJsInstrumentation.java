@@ -491,7 +491,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("touch-stress-input-start");
             dispatchScrollBurst(surface, 400);
             activityStatus = waitForStatus(status, "Aurora page updated from touch input", 120);
-            assertEquals("Aurora page updated from touch input", activityStatus);
+            if (!"Aurora page updated from touch input".equals(activityStatus)) {
+                final String[] currentAddress = new String[1];
+                runOnMainSync(() -> currentAddress[0] = address.getText().toString());
+                throw new AssertionError("Touch stress did not finish updating the page; status="
+                        + activityStatus + "; address=" + currentAddress[0]);
+            }
             phase("touch-stress-input-complete");
             if (!waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 120)) {
                 throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields; page text: "

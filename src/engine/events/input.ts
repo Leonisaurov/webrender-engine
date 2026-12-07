@@ -611,16 +611,38 @@ export class InputController {
     return p;
   }
 
-  private submitFormOf(el: Element, submitter: Element | null = null) {
+  requestSubmit(form: Element, submitter: Element | null = null): void {
+    if (form?.tagName !== 'form') throw new TypeError('requestSubmit requires a form element');
+    if (submitter) {
+      const tag = submitter.tagName;
+      const type = String(submitter.getAttribute('type') ?? (tag === 'button' ? 'submit' : 'text')).toLowerCase();
+      const isSubmitter = (tag === 'button' && type === 'submit') ||
+        (tag === 'input' && (type === 'submit' || type === 'image'));
+      if (!isSubmitter || this.closestForm(submitter) !== form) {
+        const error = new Error('The submitter must be a submit button owned by this form');
+        error.name = 'InvalidStateError';
+        throw error;
+      }
+    }
+    this.submitFormOf(form, submitter);
+  }
+
+  submit(form: Element): void {
+    if (form?.tagName !== 'form') throw new TypeError('submit requires a form element');
+    this.submitFormOf(form, null, { dispatchSubmit: false, validate: false });
+  }
+
+  private submitFormOf(
+    el: Element,
+    submitter: Element | null = null,
+    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+  ) {
     const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
     if (submitter && this.closestForm(submitter) !== form) submitter = null;
-    const ev = new EngineEvent('submit', { bubbles: true, cancelable: true, submitter });
-    const notPrevented = dispatchEvent(form, ev);
-    if (!notPrevented) return;
     // validación nativa si el form la pide
     const skipValidation = form.hasAttribute('novalidate') || !!submitter?.hasAttribute('formnovalidate');
-    if (!skipValidation) {
+    if (options.validate !== false && !skipValidation) {
       let firstInvalid: Element | null = null;
       for (const input of form.querySelectorAll('input, textarea, select')) {
         if (!this.isDisabledFormControl(input) && !input.checkValidity()) {
@@ -633,6 +655,10 @@ export class InputController {
         this.engine.requestFocus(firstInvalid);
         return;
       }
+    }
+    if (options.dispatchSubmit !== false) {
+      const ev = new EngineEvent('submit', { bubbles: true, cancelable: true, submitter });
+      if (!dispatchEvent(form, ev)) return;
     }
 
     const rawMethod = submitter?.hasAttribute('formmethod')

@@ -80,6 +80,14 @@ This branch loads HTML/CSS through Aurora and executes classic page scripts in a
 
 - Actions run [47918358657](https://github.com/Leonisaurov/webrender-engine/actions/runs/47918358657) passed Aurora regressions, APKC, signature checks, Fetch/XHR binary and multipart cases, CORS, fonts, animation, and navigation. It loaded the 900-row page and completed 400 touch moves, but the page's PointerEvent and TouchEvent reports stayed pending. The run did not reach the PSS assertion, so it neither reproduced nor ruled out memory growth for that case.
 - Added a local integration regression that drives `InputController` events through `CanvasRecorder` into the isolated guest runtime; it verifies the page receives typed pointer and touch events with their fields. The test, TypeScript typecheck, Android input tests, and a local APKC build/signature check for `arm64-v8a` and `x86_64` pass. The emulator fixture now reports a ready marker plus the last delivered input phase, so the next API 35 run can distinguish script setup from event delivery.
+- Actions run [47922480604](https://github.com/Leonisaurov/webrender-engine/actions/runs/47922480604) confirmed both page listeners reached `*_SCRIPT_READY`, then failed while waiting for the first rendered touch update. The Activity reported `Navigation failed: null (QuickJS heap 32186182/67108864 bytes)`. This indicates a navigation/load callback interrupted the input case; it is not evidence that the heap was exhausted, and PSS was not measured. The instrumentation now includes the address field in this failure report so the next run reveals which URL was requested.
+
+## Programmatic form API coverage
+
+- `form.requestSubmit(submitter)` now validates submitter type/ownership, performs interactive validity checks before dispatching `submit`, and includes the submitter's named value. `form.requestSubmit()` uses no submitter. Invalid submitter references raise an `InvalidStateError` across the guest RPC boundary.
+- `form.submit()` skips validation and the `submit` event, while retaining bounded GET serialization and native URL navigation. `InputController` is available from engine construction so scripts invoked during document parsing can use these methods.
+- Local validation passed: typecheck, Android guest runtime tests (including the RPC exception name), Android input tests, Chromium GET form submission, Android bundle build, and APKC archive/signature checks for both APKs and both ABIs. The next API 35 run must validate the touch diagnostic and programmatic form callbacks inside QuickJS-NG.
+- Full API access remains incomplete. Module scripts, exact DOM/Web API behavior, streaming, renderer-wide SOP/CORS, CSP, persistent cookies, WOFF/WOFF2, partial Canvas modes/effects, and browser controls still need implementation or explicit unsupported behavior.
 
 ## Follow-up: reported memory overflow during touch
 

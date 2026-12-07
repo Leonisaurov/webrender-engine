@@ -86,12 +86,12 @@ const BOOTSTRAP = [
   '  const canvasContexts = new Map();',
   '  const canvasGradients = new Map();',
   '  const canvasPatterns = new Map();',
-  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext"]);',
+  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext"]);',
   '  let nextListener = 1;',
   '  const rpc = request => {',
   '    const raw = __auroraGuestRpc(JSON.stringify(request));',
   '    const result = JSON.parse(raw);',
-  '    if (result && result.__auroraError) throw new Error(result.__auroraError);',
+  '    if (result && result.__auroraError) throw Object.assign(new Error(result.__auroraError), { name: result.__auroraErrorName || "Error" });',
   '    return decode(result);',
   '  };',
   '  const decode = value => {',
@@ -154,7 +154,7 @@ const BOOTSTRAP = [
   '    nodeCache.set(id, proxy);',
   '    return proxy;',
   '  }',
-  '  function nodeCall(id, method) { return (...args) => rpc({ op: "node.call", id, method, args: args.map(encode) }); }',
+  '  function nodeCall(id, method) { return (...args) => { const result = rpc({ op: "node.call", id, method, args: args.map(encode) }); return method === "submit" || method === "requestSubmit" ? undefined : result; }; }',
   '  const pixelAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";',
   '  function encodePixelData(data) { let encoded = ""; for (let index = 0; index < data.length; index += 3) { const first = data[index] & 255, hasSecond = index + 1 < data.length, hasThird = index + 2 < data.length, second = hasSecond ? data[index + 1] & 255 : 0, third = hasThird ? data[index + 2] & 255 : 0; encoded += pixelAlphabet[first >> 2] + pixelAlphabet[((first & 3) << 4) | (second >> 4)] + (hasSecond ? pixelAlphabet[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? pixelAlphabet[third & 63] : "="); } return encoded; }',
   '  function decodePixelData(encoded, expectedLength) { if (typeof encoded !== "string" || !Number.isSafeInteger(expectedLength) || expectedLength < 0 || expectedLength > 32768 || encoded.length !== Math.ceil(expectedLength / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error("Android Canvas returned invalid pixel data"); const output = new Uint8ClampedArray(expectedLength); let offset = 0; for (let index = 0; index < encoded.length; index += 4) { const a = pixelAlphabet.indexOf(encoded[index]), b = pixelAlphabet.indexOf(encoded[index + 1]), c = encoded[index + 2] === "=" ? 0 : pixelAlphabet.indexOf(encoded[index + 2]), d = encoded[index + 3] === "=" ? 0 : pixelAlphabet.indexOf(encoded[index + 3]); if (a < 0 || b < 0 || c < 0 || d < 0) throw new Error("Android Canvas returned invalid base64 pixels"); if (offset < expectedLength) output[offset++] = (a << 2) | (b >> 4); if (offset < expectedLength) output[offset++] = ((b & 15) << 4) | (c >> 2); if (offset < expectedLength) output[offset++] = ((c & 3) << 6) | d; } return output; }',
@@ -771,7 +771,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return json;
     } catch (error: any) {
       const message = String(error?.message ?? error).slice(0, 512);
-      return JSON.stringify({ __auroraError: message });
+      const errorName = String(error?.name ?? 'Error').slice(0, 64);
+      return JSON.stringify({ __auroraError: message, __auroraErrorName: errorName });
     }
   }
 
@@ -1498,6 +1499,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const node = this.node(id);
     if (!Array.isArray(rawArgs) || rawArgs.length > 8) throw new Error('Invalid Aurora node method arguments');
     const args = rawArgs.map(value => this.decode(value));
+    if (method === 'requestSubmit' || method === 'submit') {
+      if (node.tagName !== 'form') throw new TypeError(`${String(method)} requires a form element`);
+      const input = this.engine.input;
+      if (!input) throw new Error('Aurora form submission is not initialized');
+      if (method === 'requestSubmit') input.requestSubmit(node, args[0] ?? null);
+      else input.submit(node);
+      return undefined;
+    }
     if (method === 'getContext' && node.tagName === 'canvas') {
       const contextType = boundedString(args[0], 64).toLowerCase();
       return contextType === '2d' ? { __auroraCanvasContext: this.remember(node) } : null;
