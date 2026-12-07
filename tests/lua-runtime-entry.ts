@@ -155,6 +155,65 @@ const click2 = new EngineEvent('click', { cancelable: true });
 dispatchEvent(button, click2);
 assert.equal(button.textContent, 'clicked');
 
+assert.equal(await runtime.execute(`
+  local defaultEvent = Event("custom")
+  assert(defaultEvent.type == "custom" and not defaultEvent.bubbles and not defaultEvent.cancelable)
+  assert(defaultEvent.target == nil and defaultEvent.currentTarget == nil)
+  local parent = document:createElement("div")
+  local target = document:createElement("button")
+  parent:appendChild(target)
+  local targetSawEvent, parentSawBubble = false, false
+  parent:addEventListener("lua-event", function(event)
+    parentSawBubble = event.target == target and event.currentTarget == parent and event.eventPhase == 3
+  end)
+  target:addEventListener("lua-event", function(event)
+    targetSawEvent = event.target == target and event.currentTarget == target and event.eventPhase == 2
+    event:preventDefault()
+  end)
+  local domEvent = Event("lua-event", { bubbles = true, cancelable = true })
+  assert(target:dispatchEvent(domEvent) == false)
+  assert(targetSawEvent and parentSawBubble and domEvent.defaultPrevented)
+  assert(domEvent.target == target and domEvent.currentTarget == nil and domEvent.eventPhase == 0)
+
+  local nestedTarget = document:createElement("div")
+  local nestedDepth, depthLimitObserved = 0, false
+  nestedTarget:addEventListener("nested-lua-event", function()
+    nestedDepth = nestedDepth + 1
+    if nestedDepth < 40 and not nestedTarget:dispatchEvent(Event("nested-lua-event", { cancelable = true })) then
+      depthLimitObserved = true
+    end
+    nestedDepth = nestedDepth - 1
+  end)
+  assert(nestedTarget:dispatchEvent(Event("nested-lua-event", { cancelable = true })))
+  assert(depthLimitObserved, "the 32-level synchronous dispatch cap rejects deeper reentry")
+
+`, 'lua-event-constructor-dispatch.lua'), true, errors.map((e) => JSON.stringify({ source: (e as any).source, message: (e as any).error?.message, stack: (e as any).error?.stack })).join('\n'));
+assert.equal(errors.length, 1, 'synchronous dispatch overflow reports once and cancels the nested event');
+assert.match(String((errors[0] as any).error?.message), /depth exceeded \(32\)/);
+errors.length = 0;
+let quickJsWindowDispatches = 0;
+engine.scriptRuntime = {
+  fireWindowEvent(event: EngineEvent) {
+    quickJsWindowDispatches++;
+    assert.equal(event.target, runtime.windowFacade, 'Lua window dispatch targets the shared Window facade before QuickJS listeners');
+    assert.deepEqual(event.composedPath(), [runtime.windowFacade], 'window composedPath contains the Window target');
+    event.preventDefault();
+  },
+};
+assert.equal(quickJsWindowDispatches, 0);
+assert.equal(await runtime.execute(`
+  local crossRuntime = Event("lua-window", { cancelable = true })
+  local windowSawEvent = false
+  window:addEventListener("lua-window", function(event)
+    windowSawEvent = event.target == window and event.currentTarget == window and event.eventPhase == 2
+    assert(event.defaultPrevented, "QuickJS cancellation is visible to Lua")
+  end)
+  assert(window:dispatchEvent(crossRuntime) == false)
+  assert(windowSawEvent and crossRuntime.target == window and crossRuntime.currentTarget == nil and crossRuntime.eventPhase == 0)
+`, 'lua-window-dispatch-cross-runtime.lua'), true, errors.map((e) => String((e as Error)?.message ?? e)).join('\n'));
+assert.equal(quickJsWindowDispatches, 1, 'Lua window dispatch forwards the same EngineEvent to QuickJS');
+delete engine.scriptRuntime;
+
 runtime.dispatchWindowEvent(new EngineEvent('resize'));
 const keyup = new EngineEvent('keyup', { key: '5', code: 'Digit5', cancelable: true });
 runtime.dispatchWindowEvent(keyup);

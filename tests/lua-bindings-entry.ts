@@ -13,7 +13,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
-  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);

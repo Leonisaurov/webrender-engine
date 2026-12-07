@@ -4,6 +4,9 @@
 
 ---@alias EventListener fun(event: Event): any
 ---@alias EventListenerOptions table|boolean
+---@class EventInit
+---@field bubbles? boolean
+---@field cancelable? boolean
 ---@class MutationObserverOptions
 ---@field childList? boolean
 ---@field attributes? boolean
@@ -27,6 +30,10 @@ function EventTarget:addEventListener(type, callback, options) end
 ---@param options? EventListenerOptions|nil
 ---@return nil
 function EventTarget:removeEventListener(type, callback, options) end
+
+---@param event Event
+---@return boolean
+function EventTarget:dispatchEvent(event) end
 
 ---@class Node: EventTarget
 ---@field nodeType integer (read-only)
@@ -400,8 +407,8 @@ function FormDataObject:set(name, value) end
 
 ---@class Event
 ---@field type string (read-only)
----@field target Node|nil (read-only)
----@field currentTarget Node|nil (read-only)
+---@field target EventTarget|nil (read-only)
+---@field currentTarget EventTarget|nil (read-only)
 ---@field eventPhase integer (read-only)
 ---@field bubbles boolean (read-only)
 ---@field cancelable boolean (read-only)
@@ -546,6 +553,9 @@ URLSearchParams = nil
 
 ---@type fun(form?: Element): FormData
 FormData = nil
+
+---@type fun(type: string, eventInitDict?: EventInit): Event
+Event = nil
 
 ---@type AuroraTask
 task = nil

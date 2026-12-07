@@ -2340,9 +2340,10 @@ export class ScriptRuntime {
     this.setPropD(obj, 'type', ctx.newString(ev.type));
     ctx.setProp(obj, 'bubbles', ev.bubbles ? ctx.true : ctx.false);
     ctx.setProp(obj, 'cancelable', ev.cancelable ? ctx.true : ctx.false);
-    if (ev.target) this.setPropD(obj, 'target', this.wrapNode(ev.target));
+    const targetIsWindow = ev.target && typeof ev.target === 'object' && '__auroraLuaWindow' in ev.target;
+    if (ev.target) this.setPropD(obj, 'target', targetIsWindow ? ctx.global.dup() : this.wrapNode(ev.target));
     if (targetNode) this.setPropD(obj, 'currentTarget', this.wrapNode(targetNode));
-    if (ev.target) this.setPropD(obj, 'srcElement', this.wrapNode(ev.target));
+    if (ev.target) this.setPropD(obj, 'srcElement', targetIsWindow ? ctx.global.dup() : this.wrapNode(ev.target));
     const numeric = ['clientX', 'clientY', 'pageX', 'pageY', 'button', 'buttons', 'deltaX', 'deltaY', 'deltaMode'];
     for (const k of numeric) {
       if (typeof ev[k] === 'number') this.setPropD(obj, k, ctx.newNumber(ev[k]));
@@ -2360,7 +2361,10 @@ export class ScriptRuntime {
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
     const composedPath = ctx.newFunction('composedPath', () => {
       const path = ctx.newArray();
-      for (const target of ev.composedPath?.() ?? []) this.arrayPush(path, this.wrapNode(target));
+      for (const target of ev.composedPath?.() ?? []) {
+        const isWindow = target && typeof target === 'object' && '__auroraLuaWindow' in target;
+        this.arrayPush(path, isWindow ? ctx.global.dup() : this.wrapNode(target));
+      }
       return path;
     });
     ctx.setProp(obj, 'composedPath', composedPath);
@@ -4053,7 +4057,7 @@ export class ScriptRuntime {
 
   /** Dispara un evento a los listeners de window registrados por la página. */
   fireWindowEvent(ev: any) {
-    this.dispatchWindowEvent(ev);
+    return this.dispatchWindowEvent(ev);
   }
 
   /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */

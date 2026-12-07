@@ -84,6 +84,7 @@ export class EngineEvent {
     this.immediateStopped = true;
   }
   composedPath(): any[] {
+    if (this.target && !(this.target instanceof DomNode)) return [this.target];
     const path: any[] = [];
     let node: DomNode | null = this.target;
     while (node) {

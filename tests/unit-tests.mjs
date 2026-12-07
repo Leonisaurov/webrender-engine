@@ -1928,6 +1928,25 @@ const results = await page.evaluate(async () => {
     dispatchEvent(child, new EngineEvent('click', {}));
     return bubble === 0 && stopped === 1;
   });
+  test('eventos: QuickJS expone Window como target de un evento compartido con Lua', () => {
+    E.scriptRuntime.evalScript(`window.addEventListener('lua-dispatch-window-test', event => {
+      globalThis.__luaWindowEventSeen = event.target === window
+        && event.currentTarget === window
+        && event.srcElement === window
+        && event.composedPath()[0] === window;
+    }, { once: true });`);
+    const target = { __auroraLuaWindow: true };
+    const event = {
+      type: 'lua-dispatch-window-test', target, currentTarget: null, eventPhase: 0,
+      bubbles: false, cancelable: true, defaultPrevented: false, immediateStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() {},
+      stopImmediatePropagation() { this.immediateStopped = true; },
+      composedPath() { return [target]; },
+    };
+    E.scriptRuntime.fireWindowEvent(event);
+    return JSON.parse(E.scriptRuntime.evalScript('JSON.stringify(globalThis.__luaWindowEventSeen)')) === true;
+  });
   test('eventos: hover cambia estilos', () => {
     const link = E.document.querySelector('.nav-link');
     link._state.hover = true;

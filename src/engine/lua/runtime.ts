@@ -1,6 +1,6 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
-import { EngineEvent } from '../events/events';
+import { EngineEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { createMutationObserver, destroyMutationObserver, type MutationRecordSnapshot } from '../dom/mutation';
 import { InlineStyleDeclaration } from '../css/styledecl';
@@ -121,7 +121,7 @@ const LUA_TTHREAD = 8;
 const LUA_OK = 0;
 const LUA_YIELD = 1;
 const MAX_LUA_EVENT_LISTENERS = 4096;
-const MAX_SYNCHRONOUS_RESET_CALLBACK_DEPTH = 32;
+const MAX_SYNCHRONOUS_EVENT_CALLBACK_DEPTH = 32;
 const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
 const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
 const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
@@ -183,6 +183,7 @@ const OP_GLOBAL_MUTATION_OBSERVER = -1013;
 const OP_GLOBAL_URL_CONSTRUCTOR = -1014;
 const OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR = -1015;
 const OP_GLOBAL_FORM_DATA_CONSTRUCTOR = -1016;
+const OP_GLOBAL_EVENT_CONSTRUCTOR = -1017;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -423,7 +424,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private nextFetchRequestId = 1;
   private taskStarterReference: number | null = null;
   private running = false;
-  private synchronousResetCallbackDepth = 0;
+  private synchronousEventDispatchDepth = 0;
+  private synchronousEventCallbackDepth = 0;
   private flushingDeferred = false;
   private disposed = false;
 
@@ -467,15 +469,35 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return this.withVmCall(() => this.executeSource(source, filename));
   }
 
-  dispatchWindowEvent(event: EngineEvent): void {
-    if (this.disposed) return;
-    const saved = event.currentTarget;
+  dispatchWindowEvent(event: EngineEvent, targetWindow = false): boolean {
+    if (this.disposed) return !event.defaultPrevented;
+    const savedCurrentTarget = event.currentTarget;
+    const savedEventPhase = event.eventPhase;
+    if (targetWindow) event.target = this.windowFacade;
     event.currentTarget = this.windowFacade;
-    for (const record of [...this.listenerRecords]) {
-      if (record.target !== this.windowFacade || record.type !== event.type) continue;
-      record.wrapper(event);
+    event.eventPhase = 2;
+    if (targetWindow) this.synchronousEventDispatchDepth++;
+    try {
+      for (const record of [...this.listenerRecords]) {
+        if (record.target !== this.windowFacade || record.type !== event.type) continue;
+        record.wrapper(event);
+        if (event.immediateStopped) break;
+      }
+      return !event.defaultPrevented;
+    } finally {
+      event.currentTarget = savedCurrentTarget;
+      event.eventPhase = savedEventPhase;
+      if (targetWindow) this.synchronousEventDispatchDepth--;
     }
-    event.currentTarget = saved;
+  }
+
+  dispatchEvent(target: DomNode, event: EngineEvent): boolean {
+    this.synchronousEventDispatchDepth++;
+    try {
+      return dispatchDomEvent(target, event);
+    } finally {
+      this.synchronousEventDispatchDepth--;
+    }
   }
 
   hostToLua(value: unknown): LuaValue {
@@ -509,8 +531,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
       capture,
       once: !!options?.once,
       wrapper: (event) => {
-        if (this.running && type === 'reset') {
-          this.invokeSynchronousResetCallback(fn, event);
+        if (this.running && (this.synchronousEventDispatchDepth > 0 || type === 'reset')) {
+          this.invokeSynchronousEventCallback(fn, event, type);
         } else {
           this.invokeCallback(fn, [event], `event:${type}`);
         }
@@ -696,6 +718,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('URL', OP_GLOBAL_URL_CONSTRUCTOR);
     this.registerGlobal('URLSearchParams', OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR);
     this.registerGlobal('FormData', OP_GLOBAL_FORM_DATA_CONSTRUCTOR);
+    this.registerGlobal('Event', OP_GLOBAL_EVENT_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -773,6 +796,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_URL_CONSTRUCTOR) return this.dispatchCreateURL(state);
         if (operationId === OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR) return this.dispatchCreateURLSearchParams(state);
         if (operationId === OP_GLOBAL_FORM_DATA_CONSTRUCTOR) return this.dispatchCreateFormData(state);
+        if (operationId === OP_GLOBAL_EVENT_CONSTRUCTOR) return this.dispatchCreateEvent(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -1039,6 +1063,38 @@ export class LuaScriptRuntime implements LuaBindingContext {
       maxBytes: MAX_LUA_FORM_DATA_BYTES,
       maxVisitedNodes: MAX_DOM_TRAVERSAL_NODES,
     })));
+    return 1;
+  }
+
+  private dispatchCreateEvent(state: number): number {
+    const module = this.module!;
+    if (module._lua_gettop(state) < 1) throw new Error("bad argument #1 to 'Event' (string expected)");
+    const type = String(this.readLuaArgument(state, 1, 'DOMString'));
+    const top = module._lua_gettop(state);
+    const optionsIndex = 2;
+    let bubbles = false;
+    let cancelable = false;
+    if (top >= optionsIndex && module._lua_type(state, optionsIndex) !== LUA_TNIL) {
+      if (module._lua_type(state, optionsIndex) !== LUA_TTABLE) {
+        throw new Error("bad argument #2 to 'Event' (EventInit table expected)");
+      }
+      const readBooleanField = (name: string): boolean => {
+        module._lua_settop(state, top);
+        this.pushLuaString(state, name);
+        module._lua_rawget(state, optionsIndex);
+        const value = !!module._lua_toboolean(state, -1);
+        module._lua_settop(state, top);
+        return value;
+      };
+      bubbles = readBooleanField('bubbles');
+      cancelable = readBooleanField('cancelable');
+    }
+    const event = new EngineEvent(type, { bubbles, cancelable });
+    // EngineEvent also supplies Aurora-specific defaults for native events;
+    // the script-facing Event constructor follows the Web EventInit defaults.
+    event.bubbles = bubbles;
+    event.cancelable = cancelable;
+    this.pushHostValue(state, event);
     return 1;
   }
 
@@ -2131,20 +2187,20 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.invokeCallbackNow(callback, args, source);
   }
 
-  private invokeSynchronousResetCallback(callback: LuaFunctionToken, event: EngineEvent): void {
-    if (this.synchronousResetCallbackDepth >= MAX_SYNCHRONOUS_RESET_CALLBACK_DEPTH) {
+  private invokeSynchronousEventCallback(callback: LuaFunctionToken, event: EngineEvent, type: string): void {
+    if (this.synchronousEventCallbackDepth >= MAX_SYNCHRONOUS_EVENT_CALLBACK_DEPTH) {
       event.preventDefault();
       this.reportLuaError(
-        new Error(`Lua synchronous reset event callback depth exceeded (${MAX_SYNCHRONOUS_RESET_CALLBACK_DEPTH})`),
-        'lua:event:reset',
+        new Error(`Lua synchronous ${type} event callback depth exceeded (${MAX_SYNCHRONOUS_EVENT_CALLBACK_DEPTH})`),
+        `lua:event:${type}`,
       );
       return;
     }
-    this.synchronousResetCallbackDepth++;
+    this.synchronousEventCallbackDepth++;
     try {
       this.invokeCallbackNow(callback, [event], 'event:reset');
     } finally {
-      this.synchronousResetCallbackDepth--;
+      this.synchronousEventCallbackDepth--;
     }
   }
 

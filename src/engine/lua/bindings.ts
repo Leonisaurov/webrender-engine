@@ -25,6 +25,8 @@ export interface LuaBindingContext {
   luaToHost(value: LuaValue, type: string): unknown;
   addEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
   removeEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
+  dispatchEvent(target: DomNode, event: EngineEvent): boolean;
+  dispatchWindowEvent(event: EngineEvent, targetWindow?: boolean): boolean;
   scheduleTimeout(callback: LuaValue, delay: number): number;
   scheduleInterval(callback: LuaValue, delay: number): number;
   clearTimer(id: number): void;
@@ -290,6 +292,18 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'EventTarget.removeEventListener': (target, args, context) => {
     context.removeEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
+  },
+  'EventTarget.dispatchEvent': (target, args, context) => {
+    const event = args[0] as EngineEvent;
+    if (!(event instanceof EngineEvent)) throw new Error('expected Event userdata');
+    if (target instanceof DomNode) return context.dispatchEvent(target, event);
+    if (target && typeof target === 'object' && '__auroraLuaWindow' in target) {
+      event.target = target;
+      context.engine.scriptRuntime?.fireWindowEvent(event);
+      if (!event.immediateStopped) context.dispatchWindowEvent(event, true);
+      return !event.defaultPrevented;
+    }
+    throw new Error('dispatchEvent receiver is not an EventTarget');
   },
 
   'Node.nodeType': (target) => target.nodeType,

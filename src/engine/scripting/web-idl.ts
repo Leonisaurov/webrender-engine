@@ -8,7 +8,7 @@ export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
-  | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
+  | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
 
@@ -66,6 +66,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
         arg('type', 'DOMString'), arg('callback', 'EventListener?'), arg('options', 'EventListenerOptions?', true)),
       op('removeEventListener', 'EventTarget.removeEventListener', 'void',
         arg('type', 'DOMString'), arg('callback', 'EventListener?'), arg('options', 'EventListenerOptions?', true)),
+      op('dispatchEvent', 'EventTarget.dispatchEvent', 'boolean', arg('event', 'Event')),
     ],
   },
   {
@@ -254,8 +255,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
   {
     name: 'Event',
     attributes: [
-      attr('type', 'DOMString', 'Event.type'), attr('target', 'Node?', 'Event.target'),
-      attr('currentTarget', 'Node?', 'Event.currentTarget'), attr('eventPhase', 'unsigned short', 'Event.eventPhase'),
+      attr('type', 'DOMString', 'Event.type'), attr('target', 'EventTarget?', 'Event.target'),
+      attr('currentTarget', 'EventTarget?', 'Event.currentTarget'), attr('eventPhase', 'unsigned short', 'Event.eventPhase'),
       attr('bubbles', 'boolean', 'Event.bubbles'), attr('cancelable', 'boolean', 'Event.cancelable'),
       attr('defaultPrevented', 'boolean', 'Event.defaultPrevented'), attr('key', 'DOMString', 'Event.key'),
       attr('code', 'DOMString', 'Event.code'),
