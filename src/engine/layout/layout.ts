@@ -352,6 +352,13 @@ function intrinsicAspectRatio(el: Element): number | null {
   return null;
 }
 
+export function preferredAspectRatio(el: Element, style: ComputedStyle): number | null {
+  const raw = style.get('aspect-ratio').trim();
+  if (raw.toLowerCase() === 'auto') return intrinsicAspectRatio(el);
+  const declared = parseAspectRatio(raw);
+  return /\bauto\b/i.test(raw) ? intrinsicAspectRatio(el) ?? declared : declared;
+}
+
 /** Normalize a direct text run that becomes an anonymous flex/grid item. */
 export function anonymousItemText(text: string, style: ComputedStyle): string | null {
   const collapse = style.get('white-space-collapse') || 'collapse';
@@ -1005,24 +1012,13 @@ export class LayoutEngine {
       contentH = Math.max(contentH, this.measureFormattingContextExtent(box));
     }
 
-    const aspectRatioRaw = cs.get('aspect-ratio').trim();
-    let preferredAspectRatio: number | null = null;
-    if (aspectRatioRaw.toLowerCase() === 'auto') {
-      if (el.tagName === 'img' || el.tagName === 'svg' || el.namespace === 'svg') {
-        preferredAspectRatio = intrinsicAspectRatio(el);
-      }
-    } else {
-      const declaredAspectRatio = parseAspectRatio(aspectRatioRaw);
-      preferredAspectRatio = /\bauto\b/i.test(aspectRatioRaw)
-        ? intrinsicAspectRatio(el) ?? declaredAspectRatio
-        : declaredAspectRatio;
-    }
+    const preferredRatio = preferredAspectRatio(el, cs);
     let height: number;
     if (explicitH !== null) {
       height = cs.boxSizing === 'border-box' ? Math.max(0, explicitH - padH - borderH) : explicitH;
-    } else if (preferredAspectRatio !== null) {
+    } else if (preferredRatio !== null) {
       const ratioWidth = cs.boxSizing === 'border-box' ? width + padW + borderW : width;
-      const ratioHeight = ratioWidth / preferredAspectRatio;
+      const ratioHeight = ratioWidth / preferredRatio;
       height = cs.boxSizing === 'border-box' ? Math.max(0, ratioHeight - padH - borderH) : ratioHeight;
     } else if (el.tagName === 'img' && width > 0) {
       height = 0;
