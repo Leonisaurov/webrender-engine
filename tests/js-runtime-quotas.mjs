@@ -340,6 +340,39 @@ try {
     rollbackWrapper.dispose();
     check('failed DOM attachment rolls back its listener handle', listenerCount() === beforeFailedDomAdd);
 
+    const originalHostFetch = globalThis.fetch;
+    let synchronousHostFetchCalls = 0;
+    globalThis.fetch = () => {
+      synchronousHostFetchCalls++;
+      throw new Error('synchronous host fetch failure');
+    };
+    evalGuest(`globalThis.__syncFetchFailure = '';
+      fetch('/synchronous-fetch-failure').catch(error => { __syncFetchFailure = error.message; });`);
+    await Promise.resolve();
+    runtime.pumpJobs();
+    check('synchronous host fetch failures reject and release their request slot',
+      synchronousHostFetchCalls === 1 && runtime.fetchRequests.size === 0 &&
+      evalGuest('__syncFetchFailure') === 'synchronous host fetch failure');
+
+    const pendingHostFetches = [];
+    globalThis.fetch = (url, init) => new Promise(resolve => {
+      pendingHostFetches.push({ url: String(url), signal: init?.signal, resolve });
+    });
+    evalGuest(`globalThis.__pendingFetchPromises = [];
+      globalThis.__fetchQuotaError = '';
+      globalThis.__lateFetchCallbacks = 0;
+      for (let i = 0; i < 64; i++) {
+        __pendingFetchPromises.push(fetch('/pending-fetch-' + i).then(
+          () => { __lateFetchCallbacks++; }, () => { __lateFetchCallbacks++; }
+        ));
+      }
+      fetch('/fetch-overflow').catch(error => { __fetchQuotaError = error.message; });`);
+    await Promise.resolve();
+    runtime.pumpJobs();
+    check('QuickJS fetch accepts 64 requests and rejects the 65th before host fetch',
+      pendingHostFetches.length === 64 && runtime.fetchRequests.size === 64 &&
+      evalGuest('__fetchQuotaError.includes("64 pending requests per runtime")') === true);
+
     const originalCallFunction = runtime.callFunction;
     let postDisposeMicrotaskDispatches = 0;
     runtime.callFunction = function(...args) {
@@ -348,16 +381,60 @@ try {
     };
     evalGuest('queueMicrotask(() => { globalThis.__disposedMicrotaskRan = true; })');
     const pendingOnDispose = [...runtime.pendingMicrotaskHandles.values()][0];
+    const qjsContext = runtime.ctx;
+    const originalContextNewString = qjsContext.newString;
+    const originalContextNewError = qjsContext.newError;
+    let postDisposeContextAllocations = 0;
+    qjsContext.newString = function(...args) {
+      if (runtime.disposed) postDisposeContextAllocations++;
+      return originalContextNewString.apply(this, args);
+    };
+    qjsContext.newError = function(...args) {
+      if (runtime.disposed) postDisposeContextAllocations++;
+      return originalContextNewError.apply(this, args);
+    };
+    const originalPumpJobs = runtime.pumpJobs;
+    let postDisposeFetchPumps = 0;
+    runtime.pumpJobs = function(...args) {
+      if (runtime.disposed) postDisposeFetchPumps++;
+      return originalPumpJobs.apply(this, args);
+    };
     const internalOnceCount = listenerCount();
     runtime.dispose();
     check('dispose releases every timer and DOM/window/MQL listener record',
       runtime.timerEngineIds.size === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
       runtime.listenerHandles.size === 0 && runtime.windowListeners.size === 0 && runtime.mediaQueryLists.size === 0 &&
       runtime.mutationObserverHandles.size === 0 && runtime.mutationRecordBudget.queuedRecords === 0 && internalOnceCount > 0);
+    check('dispose aborts and clears pending QuickJS fetch requests',
+      runtime.fetchRequests.size === 0 && pendingHostFetches.length === 64 &&
+      pendingHostFetches.every(request => request.signal?.aborted === true));
     await Promise.resolve();
     runtime.callFunction = originalCallFunction;
     check('dispose releases queued microtask handles and host reactions skip them',
       runtime.pendingMicrotaskHandles.size === 0 && pendingOnDispose?.alive === false && postDisposeMicrotaskDispatches === 0);
+
+    let lateFetchBodyReads = 0;
+    globalThis.fetch = originalHostFetch;
+    for (const request of pendingHostFetches) {
+      request.resolve({
+        url: request.url,
+        status: 200,
+        statusText: 'OK',
+        ok: true,
+        redirected: false,
+        type: 'basic',
+        headers: { get: () => null, entries: () => [] },
+        body: null,
+        text: async () => { lateFetchBodyReads++; return 'late'; },
+      });
+    }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    runtime.pumpJobs = originalPumpJobs;
+    qjsContext.newString = originalContextNewString;
+    qjsContext.newError = originalContextNewError;
+    check('late QuickJS fetch responses after dispose skip body reads and VM entry',
+      lateFetchBodyReads === 0 && postDisposeContextAllocations === 0 && postDisposeFetchPumps === 0 &&
+      runtime.fetchRequests.size === 0);
 
     engine.scheduleTimeout = originalScheduleTimeout;
     engine.scheduleInterval = originalScheduleInterval;

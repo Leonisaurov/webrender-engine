@@ -43,6 +43,7 @@ let dialogModalSequence = 0;
 const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
 const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_JS_FETCH_REQUESTS = 64;
 const MAX_JS_CALLBACK_TIMERS = 1024;
 const MAX_JS_PENDING_MICROTASKS = 1024;
 const MAX_JS_EVENT_LISTENERS = 4096;
@@ -75,6 +76,7 @@ export class ScriptRuntime {
   private timerHandles = new Map<number, QuickJSHandle>();
   private timerArgs = new Map<number, QuickJSHandle[]>();
   private timerEngineIds = new Map<number, { engineId: number; kind: 'timeout' | 'interval' | 'raf' }>();
+  private fetchRequests = new Map<number, { controller: AbortController }>();
   private pendingMicrotaskHandles = new Map<number, QuickJSHandle>();
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
@@ -87,12 +89,14 @@ export class ScriptRuntime {
   private readonly mutationRecordBudget = { maxQueuedRecords: MAX_JS_TOTAL_MUTATION_RECORDS, queuedRecords: 0 };
   private domProxyFactories: QuickJSHandle | null = null;
   private timerSeq = 1;
+  private fetchRequestSeq = 1;
   private microtaskSeq = 1;
   private listenerSeq = 1;
   private activeListenerCount = 0;
   private taskStartTime = 0;
   private taskBudgetMs = 2000;
   private interruptGeneration = 0;
+  private disposed = false;
   consoleSink: (level: string, args: any[]) => void = () => {};
   onError: (err: any, source: string) => void = () => {};
   hostFns: Map<string, any> = new Map();
@@ -128,6 +132,13 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const pendingFetches = [...this.fetchRequests.values()];
+    this.fetchRequests.clear();
+    for (const request of pendingFetches) {
+      try { request.controller.abort(); } catch { /* Host abort is best-effort during disposal. */ }
+    }
     for (const id of [...this.timerEngineIds.keys()]) {
       try { this.releaseTimer(id, true); } catch { /* keep disposing the runtime */ }
     }
@@ -3096,6 +3107,12 @@ export class ScriptRuntime {
     // navegador host sigue aplicando CORS y las reglas de red.
     setProp(global, '__auroraFetchRaw', ctx.newFunction('__auroraFetchRaw', (urlHandle, initHandle) => {
       const deferred = ctx.newPromise();
+      const schedulePump = () => {
+        if (this.disposed || this.ctx !== ctx) return;
+        deferred.settled.then(() => {
+          if (!this.disposed && this.ctx === ctx) this.pumpJobs();
+        });
+      };
       const rawUrl = ctx.getString(urlHandle);
       let init: any = {};
       try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }
@@ -3105,22 +3122,43 @@ export class ScriptRuntime {
         url = resolveVirtualFetchUrl(documentUrl, rawUrl);
       } catch (error: any) {
         deferred.reject(ctx.newError(error?.message || 'URL inválida en fetch(): ' + rawUrl));
-        deferred.settled.then(() => this.pumpJobs());
+        schedulePump();
         return deferred.handle;
       }
       if (typeof this.engine.allowsCspResource === 'function'
         && !this.engine.allowsCspResource('connect', url)) {
         deferred.reject(ctx.newError('fetch() bloqueado por la política CSP del documento'));
-        deferred.settled.then(() => this.pumpJobs());
+        schedulePump();
         return deferred.handle;
       }
       const requestBody = init.body == null ? undefined : String(init.body);
       if (requestBody !== undefined
         && new TextEncoder().encode(requestBody).byteLength > MAX_FETCH_REQUEST_BYTES) {
         deferred.reject(ctx.newError('El cuerpo de la petición supera el límite de 1 MiB'));
-        deferred.settled.then(() => this.pumpJobs());
+        schedulePump();
         return deferred.handle;
       }
+      if (this.fetchRequests.size >= MAX_JS_FETCH_REQUESTS) {
+        deferred.reject(ctx.newError(`JavaScript fetch request limit exceeded (${MAX_JS_FETCH_REQUESTS} pending requests per runtime)`));
+        schedulePump();
+        return deferred.handle;
+      }
+      const requestId = this.fetchRequestSeq++;
+      if (!Number.isSafeInteger(requestId)) {
+        deferred.reject(ctx.newError('JavaScript fetch request ID space exhausted'));
+        schedulePump();
+        return deferred.handle;
+      }
+      let request: { controller: AbortController };
+      try {
+        request = { controller: new AbortController() };
+      } catch (error) {
+        deferred.reject(ctx.newError(error instanceof Error ? error.message : String(error)));
+        schedulePump();
+        return deferred.handle;
+      }
+      this.fetchRequests.set(requestId, request);
+      const isCurrentRequest = () => !this.disposed && this.ctx === ctx && this.fetchRequests.get(requestId) === request;
       const requestInit: RequestInit = {
         method: String(init.method || 'GET').toUpperCase(),
         headers: Array.isArray(init.headers) ? init.headers : undefined,
@@ -3133,22 +3171,36 @@ export class ScriptRuntime {
         // policy can inspect it. The emulated API currently rejects redirects.
         redirect: 'error',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
+        signal: request.controller.signal,
       };
-      fetch(url, requestInit).then(async response => {
-        const responseUrl = resolveVirtualFetchResponseUrl(documentUrl, url, response.url || url);
-        const body = await readResponseTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
-        return JSON.stringify({
-          body, status: response.status, statusText: response.statusText,
-          ok: response.ok, url: responseUrl, redirected: response.redirected,
-          type: response.type, headers: Array.from(response.headers.entries()),
+      try {
+        fetch(url, requestInit).then(async response => {
+          if (!isCurrentRequest()) return null;
+          const responseUrl = resolveVirtualFetchResponseUrl(documentUrl, url, response.url || url);
+          const body = await readResponseTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
+          if (!isCurrentRequest()) return null;
+          return JSON.stringify({
+            body, status: response.status, statusText: response.statusText,
+            ok: response.ok, url: responseUrl, redirected: response.redirected,
+            type: response.type, headers: Array.from(response.headers.entries()),
+          });
+        }).then(serialized => {
+          if (serialized === null || !isCurrentRequest()) return;
+          deferred.resolve(ctx.newString(serialized));
+        }).catch((error: any) => {
+          if (!isCurrentRequest()) return;
+          deferred.reject(ctx.newError(error?.message || 'Error de red en fetch()'));
+        }).finally(() => {
+          if (this.fetchRequests.get(requestId) !== request) return;
+          this.fetchRequests.delete(requestId);
+          schedulePump();
         });
-      }).then(serialized => {
-        deferred.resolve(ctx.newString(serialized));
-      }).catch((error: any) => {
-        deferred.reject(ctx.newError(error?.message || 'Error de red en fetch()'));
-      }).finally(() => {
-        deferred.settled.then(() => this.pumpJobs());
-      });
+      } catch (error) {
+        const wasCurrent = isCurrentRequest();
+        if (wasCurrent) deferred.reject(ctx.newError(error instanceof Error ? error.message : String(error)));
+        if (this.fetchRequests.get(requestId) === request) this.fetchRequests.delete(requestId);
+        schedulePump();
+      }
       return deferred.handle;
     }));
     this.evalScript(`
