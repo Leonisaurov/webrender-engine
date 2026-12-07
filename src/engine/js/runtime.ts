@@ -40,6 +40,7 @@ type MediaQueryListRecord = {
 let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
 const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
+const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
@@ -365,6 +366,7 @@ export class ScriptRuntime {
     const ctx = this.ctx!;
     const isElement = node.nodeType === 1;
     const isDocument = node.nodeType === 9;
+    const boundedStringGetter = (read: () => string) => () => ctx.newString(read());
 
     // Métodos de estructura
     const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle) => {
@@ -394,12 +396,12 @@ export class ScriptRuntime {
     if (node.nodeType === 3 || node.nodeType === 8) {
       // Text y Comment comparten CharacterData y tienen textContent propio.
       ctx.defineProp(obj, 'data', {
-        get: () => ctx.newString(node.data),
+        get: boundedStringGetter(() => node.textContentBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)),
         set: (v) => { node.data = ctx.getString(v); return undefined; },
         enumerable: true, configurable: true,
       });
       ctx.defineProp(obj, 'textContent', {
-        get: () => ctx.newString(node.data),
+        get: boundedStringGetter(() => node.textContentBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)),
         set: (v) => { node.data = ctx.getString(v); return undefined; },
         enumerable: true, configurable: true,
       });
@@ -948,12 +950,14 @@ export class ScriptRuntime {
         get, set, enumerable: true, configurable: true,
       });
     };
-    if (node.nodeType === 1 || node.nodeType === 9 || node.nodeType === 11) {
-      def('innerHTML', () => ctx.newString(node.innerHTML), (v) => {
+    if (node.nodeType === 1) {
+      def('innerHTML', boundedStringGetter(() => node.innerHTMLBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)), (v) => {
         node.innerHTML = ctx.getString(v);
       });
-      def('outerHTML', () => ctx.newString(node.outerHTML));
-      def('textContent', () => ctx.newString(node.textContent ?? ''), (v) => {
+      def('outerHTML', boundedStringGetter(() => node.outerHTMLBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)));
+    }
+    if (node.nodeType === 1 || node.nodeType === 9 || node.nodeType === 11) {
+      def('textContent', boundedStringGetter(() => node.textContentBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)), (v) => {
         node.textContent = ctx.getString(v);
       });
       def('innerText', () => ctx.newString(this.innerTextOf(node)), (v) => {

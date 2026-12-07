@@ -126,6 +126,28 @@ const results = await page.evaluate(async () => {
     })())`));
     return result[0] === 'visible' && result[1] === 'oculto' && result[2] === 'oculto';
   });
+  test('dom: QuickJS limita textContent, data, innerHTML y outerHTML antes de exportar', () => {
+    const raw = E.scriptRuntime.evalScript(`JSON.stringify((() => {
+      const root = document.createElement('div');
+      const text = document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1));
+      root.appendChild(text);
+      const errors = [];
+      for (const read of [() => root.textContent, () => text.data, () => root.innerHTML, () => root.outerHTML]) {
+        try { read(); errors.push('getter succeeded'); }
+        catch (error) { errors.push(String(error.message)); }
+      }
+      const escaped = document.createElement('div');
+      escaped.appendChild(document.createTextNode('&'.repeat(1_048_577)));
+      try { escaped.innerHTML; errors.push('escaping succeeded'); }
+      catch (error) { errors.push(String(error.message)); }
+      return errors;
+    })())`);
+    if (typeof raw !== 'string') {
+      return { ok: false, info: JSON.stringify(E.consoleEntries.filter((entry) => entry.level === 'error').slice(-4).map((entry) => entry.parts)) };
+    }
+    const result = JSON.parse(raw);
+    return result.length === 5 && result.every((error) => error.includes('output limit'));
+  });
   test('dom: parentElement funciona en nodos de texto y comentario', () => {
     const el = E.document.createElement('div');
     const text = E.document.createTextNode('x');

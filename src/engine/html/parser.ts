@@ -416,6 +416,8 @@ domHooks.serializeElementChildrenBounded = (el, maxVisitedNodes, maxBytes) =>
 domHooks.serializeElement = (el) => {
   return serializeNode(el);
 };
+domHooks.serializeElementBounded = (el, maxVisitedNodes, maxBytes) =>
+  serializeNodesBounded([el], maxVisitedNodes, maxBytes);
 domHooks.parseFragment = (html, ownerDoc) => {
   const frag = HTMLParser.parseFragment(html);
   frag.ownerDocument = ownerDoc;
@@ -464,6 +466,10 @@ function measureEscapedHtmlBytesAtMost(value: string, maximumBytes: number, attr
 }
 
 function serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string {
+  return serializeNodesBounded(el.childNodes, maxVisitedNodes, maxBytes);
+}
+
+function serializeNodesBounded(nodes: DomNode[], maxVisitedNodes: number, maxBytes: number): string {
   const parts: string[] = [];
   let outputBytes = 0;
   let visitedNodes = 0;
@@ -483,10 +489,10 @@ function serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, m
     parts.push(escaped);
   };
 
-  const stack: Array<{ parent: DomNode; index: number; closeTag?: string }> = [{ parent: el, index: 0 }];
+  const stack: Array<{ nodes: DomNode[]; index: number; closeTag?: string }> = [{ nodes, index: 0 }];
   while (stack.length > 0) {
     const frame = stack[stack.length - 1];
-    if (frame.index >= frame.parent.childNodes.length) {
+    if (frame.index >= frame.nodes.length) {
       stack.pop();
       if (frame.closeTag !== undefined) {
         append('</');
@@ -496,7 +502,7 @@ function serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, m
       continue;
     }
 
-    const node = frame.parent.childNodes[frame.index++];
+    const node = frame.nodes[frame.index++];
     if (visitedNodes >= maxVisitedNodes) {
       throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
     }
@@ -521,7 +527,7 @@ function serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, m
       }
       append('>');
       if (!VOID_ELEMENTS.has(child.tagName)) {
-        stack.push({ parent: child, index: 0, closeTag: child.tagName });
+        stack.push({ nodes: child.childNodes, index: 0, closeTag: child.tagName });
       }
     }
   }

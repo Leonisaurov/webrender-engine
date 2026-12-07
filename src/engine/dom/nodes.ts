@@ -56,6 +56,7 @@ export interface DomHooks {
   serializeElementChildren(el: Element): string;
   serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string;
   serializeElement(el: Element): string;
+  serializeElementBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string;
   parseFragment(html: string, ownerDoc: Document): DocumentFragment;
 }
 export const domHooks: Partial<DomHooks> = {};
@@ -783,6 +784,11 @@ export class Element extends DomNode {
   }
   get outerHTML(): string {
     return domHooks.serializeElement?.(this) ?? '';
+  }
+  outerHTMLBounded(maxVisitedNodes: number, maxBytes: number): string {
+    const serialize = domHooks.serializeElementBounded;
+    if (!serialize) throw new Error('Bounded HTML serialization is unavailable');
+    return serialize(this, maxVisitedNodes, maxBytes);
   }
   set outerHTML(html: string) {
     const frag = domHooks.parseFragment?.(html, this.ownerDocument!);
