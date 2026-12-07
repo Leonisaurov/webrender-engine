@@ -119,6 +119,7 @@ const LUA_TUSERDATA = 7;
 const LUA_TTHREAD = 8;
 const LUA_OK = 0;
 const LUA_YIELD = 1;
+const MAX_LUA_EVENT_LISTENERS = 4096;
 const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
 const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
 const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
@@ -492,6 +493,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const existing = [...this.listenerRecords].find((record) =>
       record.target === target && record.type === type && record.callback.pointer === fn.pointer && record.capture === capture);
     if (existing) return;
+    if (this.listenerRecords.size >= MAX_LUA_EVENT_LISTENERS) {
+      throw new Error(`Lua event listener limit exceeded (${MAX_LUA_EVENT_LISTENERS} active listeners per runtime)`);
+    }
     this.retainFunction(fn);
     const record: ListenerRecord = {
       target: target as DomNode | LuaWindowFacade,
@@ -504,8 +508,21 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (record.once) this.removeListenerRecord(record);
       },
     };
-    this.listenerRecords.add(record);
-    if (target instanceof DomNode) target.addEventListener(type, record.wrapper, options);
+    let attachAttempted = false;
+    try {
+      if (target instanceof DomNode) {
+        attachAttempted = true;
+        target.addEventListener(type, record.wrapper, options);
+      }
+      this.listenerRecords.add(record);
+    } catch (error) {
+      if (attachAttempted && target instanceof DomNode) {
+        try { target.removeEventListener(type, record.wrapper, { capture }); } catch { /* Preserve the registration failure. */ }
+      }
+      this.listenerRecords.delete(record);
+      this.releaseFunction(fn);
+      throw error;
+    }
   }
 
   removeEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void {
@@ -2112,10 +2129,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private removeListenerRecord(record: ListenerRecord): void {
     if (!this.listenerRecords.delete(record)) return;
-    if (record.target instanceof DomNode) {
-      record.target.removeEventListener(record.type, record.wrapper, { capture: record.capture });
+    try {
+      if (record.target instanceof DomNode) {
+        record.target.removeEventListener(record.type, record.wrapper, { capture: record.capture });
+      }
+    } finally {
+      this.releaseFunction(record.callback);
     }
-    this.releaseFunction(record.callback);
   }
 
   private withVmCall<T>(callback: () => T): T {

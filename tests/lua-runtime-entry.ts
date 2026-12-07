@@ -942,10 +942,103 @@ assert.equal(await runtime.execute(`
 assert.equal(runtimeInternals.timers.size, 1024, 'released slots can be reused across timer kinds');
 assert.equal(timers.size, 1024);
 
+const listenerLimit = 4096;
+const listenersBeforeQuota = runtimeInternals.listenerRecords.size;
+const functionTokensBeforeAttachFailure = runtimeInternals.functionTokens.size;
+const originalButtonAddEventListener = button.addEventListener;
+button.addEventListener = (() => { throw new Error('simulated DOM listener registration failure'); }) as typeof button.addEventListener;
+try {
+  assert.equal(await runtime.execute(`
+    local callback = function() end
+    local ok, reason = pcall(function()
+      document:getElementById("go"):addEventListener("listener-attach-failure", callback)
+    end)
+    assert(not ok and string.find(tostring(reason), "simulated DOM listener registration failure", 1, true))
+  `, 'listener-attach-failure.lua'), true);
+} finally {
+  button.addEventListener = originalButtonAddEventListener;
+}
+assert.equal(runtimeInternals.listenerRecords.size, listenersBeforeQuota,
+  'a failed DOM listener registration rolls back its listener record');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeAttachFailure,
+  'a failed DOM listener registration releases its callback reference');
+
+assert.equal(await runtime.execute(`
+  listener_quota_calls = 0
+  listener_quota_callback = function()
+    listener_quota_calls = listener_quota_calls + 1
+    button.textContent = "listener-quota-fired"
+  end
+  document:getElementById("go"):addEventListener("listener-quota-dom-seed", listener_quota_callback)
+`, 'listener-quota-seed.lua'), true);
+const listenerQuotaSeed = [...runtimeInternals.listenerRecords]
+  .find((record: any) => record.type === 'listener-quota-dom-seed');
+assert.ok(listenerQuotaSeed, 'the Lua DOM listener is tracked by the runtime');
+const listenerQuotaCallback = listenerQuotaSeed.callback;
+const listenerQuotaFillerStart = runtimeInternals.listenerRecords.size;
+for (let index = 0; runtimeInternals.listenerRecords.size < listenerLimit; index++) {
+  runtime.addEventListener(runtime.windowFacade, `listener-quota-filler-${index}`, listenerQuotaCallback, false);
+}
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit,
+  'Lua DOM and window listeners share one per-runtime quota');
+const callbackRetainedUsesAtLimit = listenerQuotaCallback.retainedUses;
+assert.equal(await runtime.execute(`
+  document:getElementById("go"):addEventListener("listener-quota-dom-seed", listener_quota_callback)
+`, 'listener-quota-dedupe.lua'), true,
+  'a duplicate listener remains a no-op when the runtime is at its limit');
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit, 'deduplicated listeners do not consume another slot');
+assert.equal(listenerQuotaCallback.retainedUses, callbackRetainedUsesAtLimit,
+  'deduplicated listeners do not retain another callback reference');
+
+const functionTokensBeforeListenerOverflow = runtimeInternals.functionTokens.size;
+assert.equal(await runtime.execute(`
+  local excess = function() end
+  local ok, reason = pcall(function() window:addEventListener("listener-quota-overflow", excess) end)
+  assert(not ok and string.find(tostring(reason), "4096 active listeners", 1, true))
+`, 'listener-quota-overflow.lua'), true);
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit, 'an excess listener is rejected without a record');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeListenerOverflow,
+  'an excess listener does not retain its Lua callback');
+
+const firstFillerType = `listener-quota-filler-${listenerQuotaFillerStart}`;
+assert.equal(await runtime.execute(
+  `window:removeEventListener("${firstFillerType}", listener_quota_callback)`,
+  'listener-quota-remove.lua',
+), true);
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit - 1, 'removeEventListener frees a listener slot');
+assert.equal(await runtime.execute(
+  'window:addEventListener("listener-quota-after-remove", listener_quota_callback)',
+  'listener-quota-after-remove.lua',
+), true);
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit, 'a removed listener slot can be reused');
+
+const secondFillerType = `listener-quota-filler-${listenerQuotaFillerStart + 1}`;
+assert.equal(await runtime.execute(
+  `window:removeEventListener("${secondFillerType}", listener_quota_callback)`,
+  'listener-quota-once-free-slot.lua',
+), true);
+assert.equal(await runtime.execute(
+  'window:addEventListener("listener-quota-once", listener_quota_callback, { once = true })',
+  'listener-quota-once.lua',
+), true);
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit, 'a once listener can use a freed slot');
+runtime.dispatchWindowEvent(new EngineEvent('listener-quota-once'));
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit - 1, 'a once listener releases its slot after delivery');
+assert.equal(await runtime.execute('assert(listener_quota_calls == 1)', 'listener-quota-once-called.lua'), true);
+assert.equal(await runtime.execute(
+  'window:addEventListener("listener-quota-after-once", listener_quota_callback)',
+  'listener-quota-after-once.lua',
+), true);
+assert.equal(runtimeInternals.listenerRecords.size, listenerLimit, 'a once listener slot can be reused');
+
+const buttonBeforeListenerDisposal = button.textContent;
 runtime.dispose();
+assert.equal(runtimeInternals.listenerRecords.size, 0, 'runtime disposal releases all DOM and window listener records');
 assert.equal(runtimeInternals.tasks.size, 0, 'runtime disposal releases all active task records');
 assert.equal(runtimeInternals.timers.size, 0, 'runtime disposal releases all callback timer slots');
 assert.equal(runtimeInternals.functionTokens.size, 0, 'runtime disposal releases retained Lua callback references');
+dispatchEvent(button, new EngineEvent('listener-quota-dom-seed'));
+assert.equal(button.textContent, buttonBeforeListenerDisposal, 'disposal detaches Lua listeners on DOM targets');
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
 resolveDisposedFetch?.({
   status: 200, ok: true, url: 'https://aurora.test/dispose', body: null,

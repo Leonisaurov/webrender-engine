@@ -30,6 +30,8 @@ El módulo Emscripten se importa e instancia de manera diferida al ejecutar el p
 
 Los eventos DOM se despachan mediante `src/engine/events/events.ts`. Eventos de ventana soportados para Lua incluyen `DOMContentLoaded`, `load` y `resize`; eventos de nodos usan los listeners del DOM compartido.
 
+Cada `LuaScriptRuntime` conserva hasta 4.096 listeners activos en conjunto entre DOM y `window`. La deduplicación compara target, tipo, función y `capture` antes de aplicar el límite. Excederlo devuelve un error de binding antes de retener el callback Lua. `removeEventListener`, la entrega de un listener `once` y disponer el runtime liberan su registro y referencia; si falla el alta de un listener DOM, el registro/ref se revierte.
+
 ### Scheduler observado
 
 El orden de `loadDocument` es: parsear HTML, cargar estilos y fuentes, calcular estilos y layout, hacer un paint inicial y después recorrer los scripts por orden del árbol. Cada script inline se evalúa durante ese recorrido. Un clásico externo sin `async` ni `defer` detiene el recorrido hasta cargarlo y ejecutarlo. Los clásicos externos `defer` se descargan al encontrarlos y se evalúan en orden del documento después del recorrido. Los externos `async` se evalúan cuando su fuente queda lista. Tras los scripts bloqueantes y `defer`, el motor pone `readyState` en `interactive` y despacha `DOMContentLoaded`: primero al documento y luego a los listeners de ventana de QuickJS y Lua, en ese orden.
