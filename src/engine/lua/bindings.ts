@@ -474,6 +474,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'CSSStyleDeclaration.length': (target) => target.length,
   'CSSStyleDeclaration.getPropertyValue': (target, args) => target.getPropertyValue(String(args[0] ?? '')),
+  'CSSStyleDeclaration.getPropertyPriority': (target, args) => target.getPropertyPriority(String(args[0] ?? '')),
   'CSSStyleDeclaration.setProperty': (target, args) => target.setProperty(String(args[0] ?? ''), args[1] as string | null, String(args[2] ?? '')),
   'CSSStyleDeclaration.removeProperty': (target, args) => target.removeProperty(String(args[0] ?? '')),
 

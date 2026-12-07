@@ -268,6 +268,10 @@ local CSSStyleDeclaration = {}
 function CSSStyleDeclaration:getPropertyValue(property) end
 
 ---@param property string
+---@return string
+function CSSStyleDeclaration:getPropertyPriority(property) end
+
+---@param property string
 ---@param value string|nil
 ---@param priority? string
 ---@return nil

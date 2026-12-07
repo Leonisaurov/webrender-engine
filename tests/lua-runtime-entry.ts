@@ -100,10 +100,12 @@ const source = `
   assert(toggleProbe.classList:toggle("on", true))
   assert(not toggleProbe.classList:toggle("on", false))
   button.style.color = "red"
-  button.style:setProperty("background-color", "blue")
+  button.style:setProperty("background-color", "blue", "important")
   assert(button.classList:contains("existing"))
   assert(button.style:getPropertyValue("color") == "red")
   assert(button.style:getPropertyValue("background-color") == "blue")
+  assert(button.style:getPropertyPriority("background-color") == "important")
+  assert(button.style:getPropertyPriority("color") == "" and button.style:getPropertyPriority("missing") == "")
 
   local proxy = setmetatable({}, { __index = { answer = 42 } })
   assert(proxy.answer == 42)

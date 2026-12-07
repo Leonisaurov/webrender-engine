@@ -352,6 +352,12 @@ const source = `
   assert(document.isConnected, "the Document root is connected")
   assert(document:getRootNode() == document, "the Document is its own root")
   assert(section:getRootNode() == section, "a detached Element is its own root")
+  local priorityStyle = document:createElement("div").style
+  priorityStyle:setProperty("color", "red", "important")
+  assert(priorityStyle:getPropertyPriority("color") == "important")
+  priorityStyle:setProperty("color", "blue")
+  assert(priorityStyle:getPropertyPriority("color") == ""
+    and priorityStyle:getPropertyPriority("missing") == "")
   local namedAttributes = document:createElement("div")
   namedAttributes:setAttribute("data-first", "1")
   namedAttributes:setAttribute("title", "two")
