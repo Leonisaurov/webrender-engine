@@ -1487,6 +1487,8 @@ export class ScriptRuntime {
     if (ev.target) this.setPropD(obj, 'target', this.wrapNode(ev.target));
     if (targetNode) this.setPropD(obj, 'currentTarget', this.wrapNode(targetNode));
     if (ev.target) this.setPropD(obj, 'srcElement', this.wrapNode(ev.target));
+    if (ev.submitter) this.setPropD(obj, 'submitter', this.wrapNode(ev.submitter));
+    else ctx.setProp(obj, 'submitter', ctx.null);
     const numeric = ['clientX', 'clientY', 'pageX', 'pageY', 'button', 'buttons', 'deltaX', 'deltaY', 'deltaMode'];
     for (const k of numeric) {
       if (typeof ev[k] === 'number') ctx.setProp(obj, k, ctx.newNumber(ev[k]));
@@ -1591,6 +1593,7 @@ export class ScriptRuntime {
     ev.shiftKey = readBool('shiftKey');
     ev.metaKey = readBool('metaKey');
     ev.relatedTarget = this.nodeFromWrapperSafe(wrapper, 'relatedTarget');
+    if (type === 'submit') ev.submitter = this.nodeFromWrapperSafe(wrapper, 'submitter');
     return ev;
   }
 

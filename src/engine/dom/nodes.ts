@@ -717,7 +717,18 @@ export class Element extends DomNode {
   set name(v: string) { this.setAttribute('name', v); }
   get value(): string {
     if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
-    if (this.tagName === 'select') return this._value ?? '';
+    if (this.tagName === 'select') {
+      if (this._value !== null) return this._value;
+      const options = this.querySelectorAll('option');
+      const selected = options.filter(option => option.hasAttribute('selected') && !option.disabled);
+      const option = selected[selected.length - 1] ?? options.find(item => !item.disabled);
+      if (!option) return '';
+      return option.getAttribute('value') ?? (option.textContent ?? '').trim().replace(/\s+/g, ' ');
+    }
+    if (this.tagName === 'option') {
+      return this.getAttribute('value') ?? (this.textContent ?? '').trim().replace(/\s+/g, ' ');
+    }
+    if (this.tagName === 'textarea') return this._value ?? this.textContent ?? '';
     return this._value ?? this.getAttribute('value') ?? '';
   }
   set value(v: string) {

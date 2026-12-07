@@ -15,6 +15,7 @@
     "test:android-canvas-input": "node tests/android-canvas-input.mjs",
     "test:android-canvas-path": "node tests/android-canvas-path.mjs",
     "test:android-engine-input": "node tests/android-engine-input.mjs",
+    "test:form-submission": "node tests/form-submission.mjs",
     "test:android-text-backend": "node tests/android-text-backend.mjs",
     "test:text-backend": "node tests/text-backend.mjs",
     "test:scheduler-backend": "node tests/scheduler-backend.mjs",

@@ -133,6 +133,48 @@ const externalResult = parseTapResult(globalThis.AuroraAndroid.tapAt(12, 20));
 assert.equal(externalResult.navigation, 'http://links.example/path',
   'external HTTP(S) navigation is returned to the Java callback instead of fetched in QuickJS');
 
+const formHtml = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  #send-form { position:absolute; left:12px; top:12px; width:140px; height:40px; display:block; }
+</style></head><body>
+  <form action="https://aurora.test/search?existing=a%20b#results">
+    <input type="text" name="q" value="hello world &amp; 100%">
+    <input type="checkbox" name="flag" value="on" checked>
+    <input type="checkbox" name="ignored" value="unchecked">
+    <input type="text" name="disabled" value="ignored" disabled>
+    <input type="radio" name="mode" value="first" checked>
+    <input type="radio" name="mode" value="second">
+    <fieldset disabled><input name="fieldsetDisabled" value="ignored"><legend><input name="legendEnabled" value="included"></legend></fieldset>
+    <textarea name="note">one\ntwo</textarea>
+    <button id="send-form" type="submit" name="send" value="go">Search</button>
+    <button type="submit" name="other" value="not-clicked" style="display:none">Other</button>
+    <button type="submit" name="disabledSubmit" value="ignored" disabled style="display:none">Disabled</button>
+  </form>
+</body></html>`;
+await globalThis.AuroraAndroid.load(formHtml, 320, 480, 'https://aurora.test/forms');
+const formResult = parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24));
+assert.equal(formResult.navigation,
+  'https://aurora.test/search?existing=a%20b&q=hello+world+%26+100%25&flag=on&mode=first&legendEnabled=included&note=one%0D%0Atwo&send=go#results',
+  'valid GET forms navigate through the Android callback with only successful controls serialized');
+
+const invalidFormHtml = '<!doctype html><html><body><form action="/result"><input name="required" required><button id="invalid-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button></form></body></html>';
+await globalThis.AuroraAndroid.load(invalidFormHtml, 320, 480, 'https://aurora.test/forms');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
+  'constraint validation prevents invalid form navigation in the Android bridge');
+
+const postFormHtml = '<!doctype html><html><body><form method="post" action="/result"><input name="q" value="hello"><button id="post-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button></form></body></html>';
+await globalThis.AuroraAndroid.load(postFormHtml, 320, 480, 'https://aurora.test/forms');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
+  'unsupported POST forms do not navigate or imply a GET request');
+
+const oversizedFormHtml = `<!doctype html><html><body><form action="/result">
+  <input style="display:none" name="large" value="${'x'.repeat(65_537)}">
+  <button id="oversized-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button>
+</form></body></html>`;
+await globalThis.AuroraAndroid.load(oversizedFormHtml, 320, 480, 'https://aurora.test/forms');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
+  'GET form URLs above the 64 KiB cap do not cross the Android JNI navigation boundary');
+
 const imeHtml = `<!doctype html><html><head><style>
   html,body { margin:0; padding:0; }
   #ime-field { position:absolute; left:12px; top:12px; width:220px; height:36px; font-size:16px; }
