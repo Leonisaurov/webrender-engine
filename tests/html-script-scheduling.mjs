@@ -41,7 +41,18 @@ try {
         document.getElementById('module-graph').setAttribute('data-second-root', leafValue);` }],
       ['/module-graph/async-root.mjs', { delay: 35, code: `import { asyncValue } from './async-dependency.mjs';
         globalThis.__asyncModuleGraphValue = asyncValue;` }],
-      ['/module-graph/async-dependency.mjs', { delay: 0, code: `export const asyncValue = 'async-ready';` }],
+      ['/module-graph/async-dependency.mjs', { delay: 0, code: `await new Promise(resolve => setTimeout(resolve, 15));
+        export const asyncValue = 'async-ready';` }],
+      ['/module-graph/async-shared-left.mjs', { delay: 0, code: `import { sharedValue } from './async-shared-tla.mjs';
+        globalThis.__asyncSharedLeft = sharedValue;` }],
+      ['/module-graph/async-shared-right.mjs', { delay: 0, code: `import { sharedValue } from './async-shared-tla.mjs';
+        globalThis.__asyncSharedRight = sharedValue;` }],
+      ['/module-graph/async-shared-tla.mjs', { delay: 0, code: `globalThis.__asyncSharedTlaEvaluations = (globalThis.__asyncSharedTlaEvaluations || 0) + 1;
+        await new Promise(resolve => setTimeout(resolve, 25));
+        export const sharedValue = 'shared-ready';` }],
+      ['/module-graph/tla-root.mjs', { delay: 0, code: `globalThis.__tlaOrder.push('module-start');
+        await new Promise(resolve => setTimeout(resolve, 15));
+        globalThis.__tlaOrder.push('module-resume');` }],
       ['/module-graph/missing-root.mjs', { delay: 0, code: `globalThis.__missingRootEffects = (globalThis.__missingRootEffects || 0) + 1;
         import './not-found.mjs';` }],
       ['/module-graph/cross-origin-root.mjs', { delay: 0, code: `globalThis.__crossOriginRootEffects = (globalThis.__crossOriginRootEffects || 0) + 1;
@@ -207,6 +218,51 @@ try {
         fetched: moduleGraphFetches.slice(graphFetchCountBefore).sort(),
       };
 
+      await engine.loadDocument(`<!doctype html><p id="tla-marker" data-dcl=""></p>
+        <script>globalThis.__tlaOrder = [];
+          window.addEventListener('DOMContentLoaded', () => document.getElementById('tla-marker')
+            .setAttribute('data-dcl', globalThis.__tlaOrder.join('|')));</script>
+        <script type="module" src="/module-graph/tla-root.mjs"></script>
+        <script type="module">globalThis.__tlaOrder.push('following-module');</script>`,
+      'https://aurora.test/module-graph/tla.html');
+      const topLevelAwaitDclOrder = engine.document.getElementById('tla-marker')?.getAttribute('data-dcl');
+      const topLevelAwaitFinalOrder = JSON.parse(engine.scriptRuntime.evalScript(
+        'JSON.stringify(globalThis.__tlaOrder)', 'module-graph-tla-check.js',
+      ) ?? 'null');
+
+      await engine.loadDocument(`<!doctype html><p id="tla-rejection-marker" data-dcl=""></p>
+        <script>window.addEventListener('DOMContentLoaded', () => document.getElementById('tla-rejection-marker')
+          .setAttribute('data-dcl', 'fired'));</script>
+        <script type="module">await Promise.reject(new Error('expected top-level await rejection'));</script>
+        <script type="module">globalThis.__afterRejectedTla = true;</script>`,
+      'https://aurora.test/module-graph/tla-rejection.html');
+      const rejectedTopLevelAwait = {
+        dcl: engine.document.getElementById('tla-rejection-marker')?.getAttribute('data-dcl'),
+        followingModuleRan: engine.scriptRuntime.evalScript('globalThis.__afterRejectedTla === true'),
+        errorReported: engine.consoleEntries.some(entry => entry.level === 'error' &&
+          entry.parts.map(String).join(' ').includes('expected top-level await rejection')),
+      };
+
+      const neverSettlingTlaLoad = engine.loadDocument(`<!doctype html>
+        <script type="module">globalThis.__neverSettlingTlaStarted = true; await new Promise(() => {});</script>`,
+      'https://aurora.test/module-graph/tla-cancelled.html');
+      let neverSettlingTlaStarted = false;
+      for (let attempt = 0; attempt < 100 && !neverSettlingTlaStarted; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        neverSettlingTlaStarted = engine.scriptRuntime?.evalScript('globalThis.__neverSettlingTlaStarted === true') === true;
+      }
+      await engine.loadDocument('<!doctype html><p id="after-tla-cancel">ready</p>',
+        'https://aurora.test/module-graph/tla-cancel-winner.html');
+      const obsoleteTlaLoadCompleted = await Promise.race([
+        neverSettlingTlaLoad.then(() => true),
+        new Promise(resolve => setTimeout(() => resolve(false), 1000)),
+      ]);
+      const cancelledTopLevelAwait = {
+        started: neverSettlingTlaStarted,
+        staleLoadCompleted: obsoleteTlaLoadCompleted,
+        winner: engine.document.getElementById('after-tla-cancel')?.textContent,
+      };
+
       const graphFetchCountBeforeFailures = moduleGraphFetches.length;
       await engine.loadDocument(`<!doctype html>
         <script type="module" src="/module-graph/missing-root.mjs"></script>
@@ -250,6 +306,17 @@ try {
       const asyncModuleGraphValue = engine.scriptRuntime.evalScript(
         'globalThis.__asyncModuleGraphValue ?? null', 'async-module-result.js',
       );
+      await engine.loadDocument(`<!doctype html>
+        <script type="module" async src="/module-graph/async-shared-left.mjs"></script>
+        <script type="module" async src="/module-graph/async-shared-right.mjs"></script>`,
+      'https://aurora.test/module-graph/async-shared-tla.html');
+      for (let attempt = 0; attempt < 100 && engine.document.readyState !== 'complete'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const asyncSharedTlaResult = JSON.parse(engine.scriptRuntime.evalScript(
+        'JSON.stringify([globalThis.__asyncSharedLeft ?? null, globalThis.__asyncSharedRight ?? null, globalThis.__asyncSharedTlaEvaluations ?? 0])',
+        'async-shared-tla-check.js',
+      ) ?? 'null');
       engine.pageScripting = { javascript: false, lua: false };
       const navigationResponses = new Map();
       window.fetch = input => new Promise(resolve => {
@@ -1101,6 +1168,10 @@ try {
         luaRuntime: bothRuntimes,
         moduleScopes,
         staticModuleGraph,
+        topLevelAwaitDclOrder,
+        topLevelAwaitFinalOrder,
+        rejectedTopLevelAwait,
+        cancelledTopLevelAwait,
         rejectedModuleEffects,
         failureGraphFetches,
         cspModuleEffects,
@@ -1108,6 +1179,7 @@ try {
         inlineModuleLimitCount,
         asyncModuleDclSnapshot,
         asyncModuleGraphValue,
+        asyncSharedTlaResult,
         schedulerOrderAtDcl,
         schedulerOrderAfterLuaWait,
         quickJsJobFifoOrder,
@@ -1257,6 +1329,18 @@ try {
   assert.equal(report.inlineModuleLimitCount, 64, 'the per-document module source count is capped at 64');
   assert.equal(report.asyncModuleDclSnapshot, 'pending', 'async module graphs do not delay DOMContentLoaded');
   assert.equal(report.asyncModuleGraphValue, 'async-ready', 'async external modules resolve static imports after DCL');
+  assert.deepEqual(report.asyncSharedTlaResult, ['shared-ready', 'shared-ready', 1],
+    'concurrent async module roots share one top-level-await dependency evaluation before load');
+  assert.equal(report.topLevelAwaitDclOrder, 'module-start|module-resume|following-module',
+    'DOMContentLoaded waits for top-level await and later deferred modules run afterward');
+  assert.deepEqual(report.topLevelAwaitFinalOrder, ['module-start', 'module-resume', 'following-module'],
+    'top-level await resumes its module before the next deferred module');
+  assert.deepEqual(report.rejectedTopLevelAwait, {
+    dcl: 'fired', followingModuleRan: true, errorReported: true,
+  }, 'a rejected top-level await reports an error and does not strand DOMContentLoaded or later modules');
+  assert.deepEqual(report.cancelledTopLevelAwait, {
+    started: true, staleLoadCompleted: true, winner: 'ready',
+  }, 'navigation cancels a never-settling top-level await without blocking the new document');
   assert.equal(report.navigationWinner, 'B', 'a late response cannot replace a newer navigation');
   assert.equal(report.failedNavigationPreservedQueue, true,
     'a failed navigation request keeps pending work for the still-active document');

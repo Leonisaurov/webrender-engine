@@ -175,6 +175,7 @@ export class ScriptRuntime {
   private microtaskSeq = 1;
   private promisePumpQueued = false;
   private promisePumpTicket = 0;
+  private readonly moduleEvaluationCancels = new Set<() => void>();
   private listenerSeq = 1;
   private activeListenerCount = 0;
   private taskStartTime = 0;
@@ -273,6 +274,8 @@ export class ScriptRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    for (const cancel of this.moduleEvaluationCancels) cancel();
+    this.moduleEvaluationCancels.clear();
     this.promisePumpQueued = false;
     this.promisePumpTicket++;
     this.engine.cancelPlatformMicrotasks?.(this);
@@ -379,14 +382,14 @@ export class ScriptRuntime {
 
   /** Ejecuta un módulo o devuelve la URL que falta para que Engine la precargue. */
   evalModuleForEngine(code: string, filename: string):
-    | { status: 'evaluated'; value: any; moduleUrls: string[] }
+    | { status: 'evaluated'; value: any; moduleUrls: string[]; completion?: Promise<boolean> }
     | { status: 'missing'; moduleUrl: string; moduleUrls: string[] }
     | { status: 'error'; moduleUrls: string[] } {
     return this.evaluateModuleAttempt(code, filename);
   }
 
   private evaluateModuleAttempt(code: string, filename: string):
-    | { status: 'evaluated'; value: any; moduleUrls: string[] }
+    | { status: 'evaluated'; value: any; moduleUrls: string[]; completion?: Promise<boolean> }
     | { status: 'missing'; moduleUrl: string; moduleUrls: string[] }
     | { status: 'error'; moduleUrls: string[] } {
     if (!this.ctx) return { status: 'error', moduleUrls: [] };
@@ -407,6 +410,40 @@ export class ScriptRuntime {
         return { status: 'error', moduleUrls: [...this.moduleLoadRequests] };
       }
       const unwrapped = this.ctx.unwrapResult(result);
+      const promiseState = this.ctx.getPromiseState(unwrapped);
+      if (promiseState.type === 'pending') {
+        const completion = this.trackModuleEvaluation(this.ctx, unwrapped, filename);
+        unwrapped.dispose();
+        this.schedulePromiseJobPump(this.ctx);
+        return { status: 'evaluated', value: undefined, moduleUrls: [...this.moduleLoadRequests], completion };
+      }
+      if (promiseState.type === 'rejected') {
+        const errorValue = this.ctx.dump(promiseState.error);
+        const error = new Error(
+          errorValue && typeof errorValue === 'object' && typeof errorValue.message === 'string'
+            ? errorValue.message
+            : String(errorValue),
+        );
+        if (errorValue && typeof errorValue === 'object') {
+          if (typeof errorValue.name === 'string') error.name = errorValue.name;
+          if (typeof errorValue.stack === 'string') error.stack = errorValue.stack;
+        }
+        promiseState.error.dispose();
+        unwrapped.dispose();
+        this.onError(error, filename);
+        return {
+          status: 'evaluated', value: undefined, moduleUrls: [...this.moduleLoadRequests],
+          completion: Promise.resolve(false),
+        };
+      }
+      if (!promiseState.notAPromise) {
+        promiseState.value.dispose();
+        unwrapped.dispose();
+        return {
+          status: 'evaluated', value: undefined, moduleUrls: [...this.moduleLoadRequests],
+          completion: Promise.resolve(true),
+        };
+      }
       const value = this.dumpValue(unwrapped);
       unwrapped.dispose();
       return { status: 'evaluated', value, moduleUrls: [...this.moduleLoadRequests] };
@@ -417,6 +454,31 @@ export class ScriptRuntime {
       this.onError(err, filename);
       return { status: 'error', moduleUrls: [...this.moduleLoadRequests] };
     }
+  }
+
+  private trackModuleEvaluation(ctx: QuickJSContext, promise: QuickJSHandle, filename: string): Promise<boolean> {
+    let resolveCancelled!: (value: boolean) => void;
+    const cancelled = new Promise<boolean>(resolve => { resolveCancelled = resolve; });
+    const cancel = () => resolveCancelled(false);
+    this.moduleEvaluationCancels.add(cancel);
+    const settled = ctx.resolvePromise(promise).then(result => {
+      if (this.disposed || this.ctx !== ctx) {
+        result.dispose();
+        return false;
+      }
+      try {
+        const value = ctx.unwrapResult(result);
+        value.dispose();
+        return true;
+      } catch (error) {
+        this.onError(error, filename);
+        return false;
+      }
+    }, error => {
+      if (!this.disposed && this.ctx === ctx) this.onError(error, filename);
+      return false;
+    });
+    return Promise.race([settled, cancelled]).finally(() => this.moduleEvaluationCancels.delete(cancel));
   }
 
   pumpJobs(maxJobs = 10000): boolean {

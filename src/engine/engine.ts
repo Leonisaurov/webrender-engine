@@ -1101,6 +1101,21 @@ export class RenderEngine {
     const scriptLoadController = new AbortController();
     this.activePageScriptController = scriptLoadController;
     const scheduleExternalScriptLoad = createExternalScriptLoadQueue(scriptLoadController.signal);
+    const inFlightJavascriptModuleEvaluations = new Map<string, Promise<boolean>>();
+    const awaitModuleEvaluationOrAbort = async (completion: Promise<boolean>): Promise<boolean> => {
+      const signal = scriptLoadController.signal;
+      if (signal.aborted) return false;
+      let abortListener: (() => void) | null = null;
+      const aborted = new Promise<boolean>(resolve => {
+        abortListener = () => resolve(false);
+        signal.addEventListener('abort', abortListener, { once: true });
+        if (signal.aborted) abortListener();
+      });
+      try { return await Promise.race([completion, aborted]); }
+      finally {
+        if (abortListener) signal.removeEventListener('abort', abortListener);
+      }
+    };
     const deferredExternalScripts: Array<{
       source: Promise<{ code: string; filename: string } | null>;
       language: 'javascript' | 'lua';
@@ -1228,7 +1243,7 @@ export class RenderEngine {
     // QuickJS asks for one source at a time while linking. Keep its synchronous
     // loader network-free: Engine fetches the missing URL under the document's
     // origin, CSP, response-size and aggregate graph budgets, then retries.
-    const evaluateStaticJavascriptModule = async (
+    const evaluateStaticJavascriptModule = (
       runtime: ScriptRuntime,
       source: { code: string; filename: string },
     ): Promise<boolean> => {
@@ -1236,63 +1251,80 @@ export class RenderEngine {
       try { rootUrl = new URL(source.filename).href; }
       catch {
         this.log(`[js] URL base inválida para módulo ES: ${source.filename}`, 'error', 'engine');
+        return Promise.resolve(false);
+      }
+      if (this.evaluatedJavascriptModuleUrls.has(rootUrl)) return Promise.resolve(true);
+      const inFlight = inFlightJavascriptModuleEvaluations.get(rootUrl);
+      if (inFlight) return inFlight;
+
+      const evaluation = (async (): Promise<boolean> => {
+        const existingRoot = this.preloadedJavascriptModuleSources.get(rootUrl);
+        if (!cacheJavascriptModuleSource(rootUrl, existingRoot ?? source.code)) return false;
+        const rootCode = this.preloadedJavascriptModuleSources.get(rootUrl)!;
+        const moduleUrlsInGraph = new Set<string>();
+
+        for (let attempt = 0; attempt <= MAX_PRELOADED_JAVASCRIPT_MODULES; attempt++) {
+          if (!isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+          const result = runtime.evalModuleForEngine(rootCode, rootUrl);
+          for (const moduleUrl of result.moduleUrls) moduleUrlsInGraph.add(moduleUrl);
+          if (result.status === 'evaluated') {
+            const completed = result.completion
+              ? await awaitModuleEvaluationOrAbort(result.completion)
+              : true;
+            if (!isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+            this.evaluatedJavascriptModuleUrls.add(rootUrl);
+            for (const moduleUrl of moduleUrlsInGraph) this.evaluatedJavascriptModuleUrls.add(moduleUrl);
+            return completed;
+          }
+          if (result.status === 'error') {
+            this.evaluatedJavascriptModuleUrls.add(rootUrl);
+            return false;
+          }
+
+          let requestedUrl: string;
+          try {
+            requestedUrl = resolveStaticModuleSpecifier(url, rootUrl, result.moduleUrl);
+          } catch (error: any) {
+            this.log(`[js] no se pudo resolver un import del módulo ${rootUrl}: ${error?.message ?? error}`, 'error', 'engine');
+            return false;
+          }
+          if (!allowsScript(requestedUrl)) {
+            logCspScriptBlock(requestedUrl);
+            return false;
+          }
+          if (this.preloadedJavascriptModuleSources.has(requestedUrl)) {
+            this.log(`[js] el loader de módulos no encontró una fuente precargada: ${requestedUrl}`, 'error', 'engine');
+            return false;
+          }
+          if (attempt === MAX_PRELOADED_JAVASCRIPT_MODULES) {
+            this.log(`[js] el grafo de módulos ES excede ${MAX_PRELOADED_JAVASCRIPT_MODULES} fuentes`, 'error', 'engine');
+            return false;
+          }
+
+          const loaded = await loadJavascriptModuleSource(requestedUrl, requestedUrl);
+          if (!loaded || !isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+          let loadedUrl: string;
+          try { loadedUrl = new URL(loaded.filename).href; }
+          catch {
+            this.log(`[js] URL final inválida para módulo ES: ${requestedUrl}`, 'error', 'engine');
+            return false;
+          }
+          if (loadedUrl !== requestedUrl) {
+            this.log(`[js] la URL normalizada del módulo no coincide: ${requestedUrl}`, 'error', 'engine');
+            return false;
+          }
+          if (!cacheJavascriptModuleSource(loadedUrl, loaded.code)) return false;
+        }
         return false;
-      }
-      if (this.evaluatedJavascriptModuleUrls.has(rootUrl)) return true;
-      const existingRoot = this.preloadedJavascriptModuleSources.get(rootUrl);
-      if (!cacheJavascriptModuleSource(rootUrl, existingRoot ?? source.code)) return false;
-      const rootCode = this.preloadedJavascriptModuleSources.get(rootUrl)!;
-      const moduleUrlsInGraph = new Set<string>();
-
-      for (let attempt = 0; attempt <= MAX_PRELOADED_JAVASCRIPT_MODULES; attempt++) {
-        if (!isCurrentDocument() || scriptLoadController.signal.aborted) return false;
-        const result = runtime.evalModuleForEngine(rootCode, rootUrl);
-        for (const moduleUrl of result.moduleUrls) moduleUrlsInGraph.add(moduleUrl);
-        if (result.status === 'evaluated') {
-          this.evaluatedJavascriptModuleUrls.add(rootUrl);
-          for (const moduleUrl of moduleUrlsInGraph) this.evaluatedJavascriptModuleUrls.add(moduleUrl);
-          return true;
+      })();
+      inFlightJavascriptModuleEvaluations.set(rootUrl, evaluation);
+      const clearInFlightEvaluation = () => {
+        if (inFlightJavascriptModuleEvaluations.get(rootUrl) === evaluation) {
+          inFlightJavascriptModuleEvaluations.delete(rootUrl);
         }
-        if (result.status === 'error') {
-          this.evaluatedJavascriptModuleUrls.add(rootUrl);
-          return false;
-        }
-
-        let requestedUrl: string;
-        try {
-          requestedUrl = resolveStaticModuleSpecifier(url, rootUrl, result.moduleUrl);
-        } catch (error: any) {
-          this.log(`[js] no se pudo resolver un import del módulo ${rootUrl}: ${error?.message ?? error}`, 'error', 'engine');
-          return false;
-        }
-        if (!allowsScript(requestedUrl)) {
-          logCspScriptBlock(requestedUrl);
-          return false;
-        }
-        if (this.preloadedJavascriptModuleSources.has(requestedUrl)) {
-          this.log(`[js] el loader de módulos no encontró una fuente precargada: ${requestedUrl}`, 'error', 'engine');
-          return false;
-        }
-        if (attempt === MAX_PRELOADED_JAVASCRIPT_MODULES) {
-          this.log(`[js] el grafo de módulos ES excede ${MAX_PRELOADED_JAVASCRIPT_MODULES} fuentes`, 'error', 'engine');
-          return false;
-        }
-
-        const loaded = await loadJavascriptModuleSource(requestedUrl, requestedUrl);
-        if (!loaded || !isCurrentDocument() || scriptLoadController.signal.aborted) return false;
-        let loadedUrl: string;
-        try { loadedUrl = new URL(loaded.filename).href; }
-        catch {
-          this.log(`[js] URL final inválida para módulo ES: ${requestedUrl}`, 'error', 'engine');
-          return false;
-        }
-        if (loadedUrl !== requestedUrl) {
-          this.log(`[js] la URL normalizada del módulo no coincide: ${requestedUrl}`, 'error', 'engine');
-          return false;
-        }
-        if (!cacheJavascriptModuleSource(loadedUrl, loaded.code)) return false;
-      }
-      return false;
+      };
+      void evaluation.then(clearInFlightEvaluation, clearInFlightEvaluation);
+      return evaluation;
     };
 
     // Explicit declarations authorize a bounded set of same-origin Lua source

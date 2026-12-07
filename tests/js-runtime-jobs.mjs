@@ -110,6 +110,7 @@ try {
     disposed: false,
     promisePumpQueued: false,
     promisePumpTicket: 0,
+    moduleEvaluationCancels: new Set(),
     pendingMicrotaskHandles: new Map(),
     fetchRequests: new Map(),
     timerEngineIds: new Map(),
