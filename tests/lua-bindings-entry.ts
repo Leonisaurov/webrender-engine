@@ -14,7 +14,8 @@ const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
-  'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>', 'sequence<DOMString>',
+  'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
+  'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
@@ -582,6 +583,13 @@ const source = `
   assert(params:toString() == "a=3&q=hello+world&q=plus+one")
   params:delete("a")
   assert(not params:has("a") and #params:getAll("a") == 0)
+  local orderedParams = URLSearchParams("b=2&a=1&b=3")
+  local keys, values, entries = orderedParams:keys(), orderedParams:values(), orderedParams:entries()
+  assert(#keys == 3 and keys[1] == "b" and keys[2] == "a" and keys[3] == "b")
+  assert(#values == 3 and values[1] == "2" and values[2] == "1" and values[3] == "3")
+  assert(#entries == 3 and entries[1][1] == "b" and entries[1][2] == "2"
+    and entries[2][1] == "a" and entries[2][2] == "1"
+    and entries[3][1] == "b" and entries[3][2] == "3")
   local sortableParams = URLSearchParams("z=1&a=2")
   sortableParams:sort()
   assert(sortableParams:toString() == "a=2&z=1")

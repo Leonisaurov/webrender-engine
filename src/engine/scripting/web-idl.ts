@@ -9,7 +9,8 @@ export type WebIDLTypeName =
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
-  | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>' | 'sequence<DOMString>';
+  | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
+  | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
 
 export interface WebIDLArgument {
   name: string;
@@ -231,6 +232,9 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('get', 'URLSearchParams.get', 'DOMString?', arg('name', 'DOMString')),
       op('getAll', 'URLSearchParams.getAll', 'sequence<DOMString>', arg('name', 'DOMString')),
       op('has', 'URLSearchParams.has', 'boolean', arg('name', 'DOMString')),
+      op('keys', 'URLSearchParams.keys', 'sequence<DOMString>'),
+      op('values', 'URLSearchParams.values', 'sequence<DOMString>'),
+      op('entries', 'URLSearchParams.entries', 'sequence<sequence<DOMString>>'),
       op('set', 'URLSearchParams.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
       op('sort', 'URLSearchParams.sort', 'void'),
       op('toString', 'URLSearchParams.toString', 'DOMString'),

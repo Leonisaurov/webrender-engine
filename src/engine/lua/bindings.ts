@@ -144,6 +144,29 @@ function boundedSearchParamsGetAll(params: URLSearchParams, name: string): strin
   return params.getAll(name);
 }
 
+function boundedSearchParamsList(params: URLSearchParams, select: (key: string, value: string) => string): string[] {
+  const result: string[] = [];
+  params.forEach((value, key) => {
+    if (result.length >= MAX_LUA_HOST_SEQUENCE_LENGTH) {
+      throw new Error(`Lua host sequence exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit`);
+    }
+    result.push(select(key, value));
+  });
+  return result;
+}
+
+function boundedSearchParamsEntries(params: URLSearchParams): Array<[string, string]> {
+  const result: Array<[string, string]> = [];
+  params.forEach((value, key) => {
+    // The host→Lua bridge counts the outer sequence and each two-value pair.
+    if ((result.length + 1) * 3 > MAX_LUA_HOST_SEQUENCE_LENGTH) {
+      throw new Error(`Lua host sequence exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit`);
+    }
+    result.push([key, value]);
+  });
+  return result;
+}
+
 export class LuaFormDataFacade {
   readonly entries: FormDataEntry[];
   private usedBytes = 0;
@@ -470,6 +493,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     String(args[0] ?? ''),
   ),
   'URLSearchParams.has': (target, args) => (target as LuaURLSearchParamsFacade).params.has(String(args[0] ?? '')),
+  'URLSearchParams.keys': (target) => boundedSearchParamsList((target as LuaURLSearchParamsFacade).params, key => key),
+  'URLSearchParams.values': (target) => boundedSearchParamsList((target as LuaURLSearchParamsFacade).params, (_key, value) => value),
+  'URLSearchParams.entries': (target) => boundedSearchParamsEntries((target as LuaURLSearchParamsFacade).params),
   'URLSearchParams.set': (target, args) => (target as LuaURLSearchParamsFacade).params.set(String(args[0] ?? ''), String(args[1] ?? '')),
   'URLSearchParams.sort': (target) => (target as LuaURLSearchParamsFacade).params.sort(),
   'URLSearchParams.toString': (target) => (target as LuaURLSearchParamsFacade).params.toString(),

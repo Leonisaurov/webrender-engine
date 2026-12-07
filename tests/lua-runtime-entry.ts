@@ -646,6 +646,12 @@ assert.equal(await runtime.execute(`
   local repeatedParams = URLSearchParams(string.rep("x=1&", 4096) .. "x=1")
   local allOk, allReason = pcall(function() return repeatedParams:getAll("x") end)
   assert(not allOk and tostring(allReason):find("4096-item", 1, true))
+  local boundedLists = URLSearchParams(string.rep("x=1&", 4095) .. "x=1")
+  assert(#boundedLists:keys() == 4096 and #boundedLists:values() == 4096)
+  local entriesOk, entriesReason = pcall(function() return boundedLists:entries() end)
+  assert(not entriesOk and tostring(entriesReason):find("4096-item", 1, true))
+  local maxEntries = URLSearchParams(string.rep("x=1&", 1364) .. "x=1")
+  assert(#maxEntries:entries() == 1365)
 `, 'host-sequence-limit.lua'), true);
 
 const largeFormData = elementWithStyle('form');

@@ -60,6 +60,7 @@ const baseTypes = {
   'sequence<Element>': 'Element[]',
   'sequence<MutationRecord>': 'MutationRecord[]',
   'sequence<DOMString>': 'string[]',
+  'sequence<sequence<DOMString>>': 'string[][]',
 };
 
 function luaType(webIdlType) {

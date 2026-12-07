@@ -346,6 +346,15 @@ function URLSearchParamsObject:getAll(name) end
 ---@return boolean
 function URLSearchParamsObject:has(name) end
 
+---@return string[]
+function URLSearchParamsObject:keys() end
+
+---@return string[]
+function URLSearchParamsObject:values() end
+
+---@return string[][]
+function URLSearchParamsObject:entries() end
+
 ---@param name string
 ---@param value string
 ---@return nil
