@@ -15,6 +15,8 @@ import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
   WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult,
 } from '../text/metrics';
+import { computeWhiteSpaceTrimRanges, TrimmedTextRange } from '../text/white-space-trim';
+import { isTextTransformWordBoundary, parseTextTransform, transformTextCharacter } from '../text/text-transform';
 
 export interface ViewportInfo { width: number; height: number }
 
@@ -66,7 +68,7 @@ function physicalInlineSide(style: ComputedStyle, side: string): string {
   return rtl ? 'left' : 'right';
 }
 
-function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpaceMode): { text: string; offsets: number[]; ends: number[] } {
+function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpaceMode, baseOffset = 0): { text: string; offsets: number[]; ends: number[] } {
   let source = '';
   const sourceRanges: Array<[number, number]> = [];
   for (let index = 0; index < raw.length;) {
@@ -111,21 +113,20 @@ function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpa
   let text = '';
   const offsets: number[] = [];
   const ends: number[] = [];
+  const parsedTransform = parseTextTransform(transform);
+  const mathAutoSingleCharacter = Array.from(raw).length === 1;
   let capitalizeNext = true;
   for (let index = 0; index < source.length;) {
     const codePoint = source.codePointAt(index)!;
     const char = String.fromCodePoint(codePoint);
-    let output = char;
-    if (transform === 'uppercase') output = char.toUpperCase();
-    else if (transform === 'lowercase') output = char.toLowerCase();
-    else if (transform === 'capitalize' && capitalizeNext && /^[a-zà-ÿ]$/i.test(char)) output = char.toUpperCase();
-    const [sourceOffset, sourceEnd] = sourceRanges[index] ?? [index, index + char.length];
+    const output = transformTextCharacter(char, parsedTransform, capitalizeNext, mathAutoSingleCharacter);
+    const [sourceStart, sourceEnd] = sourceRanges[index] ?? [index, index + char.length];
     text += output;
     for (let unit = 0; unit < output.length; unit++) {
-      offsets.push(sourceOffset);
-      ends.push(sourceEnd);
+      offsets.push(baseOffset + sourceStart);
+      ends.push(baseOffset + sourceEnd);
     }
-    capitalizeNext = /[\s(\[{]/.test(char);
+    capitalizeNext = isTextTransformWordBoundary(char);
     index += char.length;
   }
   return { text, offsets, ends };
@@ -411,6 +412,7 @@ export class LayoutEngine {
   private _intrinsicVp = '';
   /** flujo inline por elemento, válido SOLO dentro de una pasada layoutDocument */
   private flowItemsCache = new Map<Element, FlowItems>();
+  private whiteSpaceTrimRanges = new WeakMap<Text, TrimmedTextRange>();
   /** Autocuración: resuelve el estilo de un elemento sin computed (lo inyecta
    * el RenderEngine; necesita el estilo del padre para la herencia). */
   resolveMissingStyle: ((el: Element) => void) | null = null;
@@ -422,6 +424,10 @@ export class LayoutEngine {
 
   constructor(viewport: ViewportInfo) {
     this.viewport = { ...viewport };
+  }
+
+  whiteSpaceTrimRange(text: Text): TrimmedTextRange {
+    return this.whiteSpaceTrimRanges.get(text) ?? { start: 0, end: text.data.length };
   }
 
   /**
@@ -469,6 +475,7 @@ export class LayoutEngine {
       this.minContentCache.clear();
     }
     this.flowItemsCache.clear();
+    this.whiteSpaceTrimRanges = computeWhiteSpaceTrimRanges(doc);
     this.absOwners = [];
     this.rootAbsoluteBoxes = [];
     // con la recascada acotada, los elementos NO recalculados conservan
@@ -1982,7 +1989,8 @@ export class LayoutEngine {
           const decorationSources = addDecorationSource(inheritedDecorationSources, item.style);
           const fontStyle = this.fontStyleOf(item.style);
           const ws = this.whiteSpaceMode(item.style);
-          const mappedText = transformedTextSourceMap(node.data, item.style.textTransform, ws);
+          const trimRange = this.whiteSpaceTrimRange(node);
+          const mappedText = transformedTextSourceMap(node.data.slice(trimRange.start, trimRange.end), item.style.textTransform, ws, trimRange.start);
           const transformed = mappedText.text;
           const words = segmentText(transformed, fontStyle, ws);
           let sourceCursor = 0;
@@ -2145,8 +2153,13 @@ export class LayoutEngine {
 
     // -aurora-center (elemento <center>, Chrome: -webkit-center): centra texto
     // Y TAMBIÉN cajas bloque hijas (el bloque lo implementa layoutBlockChildrenFull)
-    const align = cs.textAlign === '-aurora-center' ? 'center' : cs.textAlign;
-    const indent = this.resolveLen(cs, cs.get('text-indent'), geom.width, undefined, 'x') ?? 0;
+    const align = cs.textAlign === '-aurora-center' ? 'center'
+      : cs.textAlign === 'justify-all' ? 'justify' : cs.textAlign;
+    const textIndentTokens = splitWhitespaceTopLevel(cs.get('text-indent'));
+    const textIndentLength = textIndentTokens.find(token => !/^(hanging|each-line)$/i.test(token)) ?? '0px';
+    const indent = this.resolveLen(cs, textIndentLength, geom.width, undefined, 'x') ?? 0;
+    const indentHanging = textIndentTokens.some(token => token.toLowerCase() === 'hanging');
+    const indentEachLine = textIndentTokens.some(token => token.toLowerCase() === 'each-line');
     const strutStyle = this.fontStyleOf(cs);
     const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
     const insideMarkerImage = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
@@ -2160,7 +2173,7 @@ export class LayoutEngine {
     const insideMarkerAdvance = insideMarkerImage ? insideMarkerImage.width + 4
       : insideMarker ? measureText(insideMarker, markerFontStyle) + 4 : 0;
     const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
-    const lineRegion = insideMarkerAdvance > 0
+    const markerLineRegion = insideMarkerAdvance > 0
       ? (index: number, yOffset: number) => {
           const region = baseLineRegion?.(index, yOffset) ?? { offsetX: 0, maxWidth: geom.width };
           return index === 0
@@ -2169,6 +2182,23 @@ export class LayoutEngine {
             : region;
         }
       : baseLineRegion;
+    const lineRegion = indent !== 0
+      ? (index: number, yOffset: number, afterForcedBreak = false) => {
+          const region = markerLineRegion?.(index, yOffset) ?? { offsetX: 0, maxWidth: geom.width };
+          const applies = indentHanging && indentEachLine
+            ? index > 0 && !afterForcedBreak
+            : indentHanging
+              ? index > 0
+              : indentEachLine
+                ? index === 0 || afterForcedBreak
+                : index === 0;
+          if (!applies) return region;
+          return {
+            offsetX: region.offsetX + (cs.get('direction') === 'rtl' ? 0 : indent),
+            maxWidth: Math.max(0, region.maxWidth - indent),
+          };
+        }
+      : markerLineRegion;
     const needsStrutMetrics = lineItems.some(item => item.useMeasuredStrut);
     const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight) : null;
 
@@ -2195,6 +2225,7 @@ export class LayoutEngine {
       maxWidth: geom.width,
       lineRegion,
       textAlign: align,
+      textJustify: cs.get('text-justify'),
       direction: cs.get('direction'),
       textAlignLast: cs.get('text-align-last'),
       lineHeightPx,
@@ -2207,18 +2238,17 @@ export class LayoutEngine {
     });
 
     if (/^(?:vertical|sideways)-(?:rl|lr)$/.test(cs.get('writing-mode'))) {
-      return this.layoutVerticalInlineLines(box, cs, lines, geom, indent);
+      return this.layoutVerticalInlineLines(box, cs, lines, geom);
     }
 
     let y = geom.y;
-    let firstLine = true;
     box.lines = [];
     box.fragments = [];
     box.lineInfos = [];
     box.children = [];
 
     for (const line of lines) {
-      const lineXOffset = firstLine ? indent : 0;
+      const lineXOffset = 0;
       const lineBox: Box['lines'][0] = {
         items: [],
         height: line.height,
@@ -2357,7 +2387,6 @@ export class LayoutEngine {
         x: geom.x + (line.offsetX ?? 0), y, baseline: y + line.baseline, height: line.height, width: line.width,
       });
       y += line.height;
-      firstLine = false;
     }
     this.attachInlineDecorations(box, geom.width);
     return y - geom.y;
@@ -2366,7 +2395,7 @@ export class LayoutEngine {
   /** Calcula una caja decorada por línea para inline text, incluida en pintura y CSSOM. */
   private layoutVerticalInlineLines(
     box: Box, cs: ComputedStyle, lines: LineResult[],
-    geom: { x: number; y: number; width: number; blockWidth?: number }, indent: number,
+    geom: { x: number; y: number; width: number; blockWidth?: number },
   ): number {
     const mode = cs.get('writing-mode');
     const growsLeft = /-(?:rl)$/.test(mode);
@@ -2389,7 +2418,7 @@ export class LayoutEngine {
       const columnX = growsLeft
         ? geom.x + blockWidth - (lineIndex + 1) * line.height
         : geom.x + lineIndex * line.height;
-      const inlineOffset = (line.offsetX ?? 0) + (lineIndex === 0 ? indent : 0);
+      const inlineOffset = line.offsetX ?? 0;
       const lineBox: Box['lines'][0] = {
         items: [], height: line.height, baseline: line.baseline, x: columnX,
       };
@@ -2408,8 +2437,11 @@ export class LayoutEngine {
           const itemElement = item.element ?? box.element;
           const paintStyle = (item.paintStyle ?? itemElement._computedStyle) as ComputedStyle;
           const fragment: InlineFragment = {
-            kind: 'text', text, x, y, width: item.word.width, font: font.family,
-            letterSpacing: font.letterSpacing, style: paintStyle,
+            kind: 'text', text, x, y, width: item.width ?? item.word.width, font: font.family,
+            letterSpacing: item.justifyLetterSpacing === undefined
+              ? font.letterSpacing
+              : (font.letterSpacing ?? 0) + item.justifyLetterSpacing,
+            style: paintStyle,
             color: { r: 0, g: 0, b: 0, a: 1 }, decoration: item.decoration ?? 'none',
             decorationSources: item.decorationSources, element: itemElement,
             textNode: item.textNode, sourceMap: item.sourceMap, sourceMapEnd: item.sourceMapEnd,

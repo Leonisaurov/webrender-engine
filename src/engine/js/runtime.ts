@@ -18,7 +18,7 @@ import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scrip
 import { collectFormDataEntries } from '../scripting/form-data';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
-import { fontMetrics } from '../text/metrics';
+import { applyTextTransform, fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
   observeMutations, MutationRecordSnapshot, takeMutationRecords,
@@ -1363,19 +1363,14 @@ export class ScriptRuntime {
         }
       }
     };
-    const transform = (value: string, mode: string) => {
-      if (mode === 'uppercase') return value.toUpperCase();
-      if (mode === 'lowercase') return value.toLowerCase();
-      if (mode === 'capitalize') return value.replace(/(^|\s)([\p{L}])/gu, (_m, prefix, letter) => prefix + letter.toUpperCase());
-      return value;
-    };
     const visit = (node: any, isRoot = false) => {
       if (node.nodeType === 3) {
         let parent = node.parentNode;
         while (parent && parent.nodeType !== 1) parent = parent.parentNode;
         const parentStyle = parent?._computedStyle;
         const collapse = parentStyle?.get('white-space-collapse') ?? 'collapse';
-        let value = transform(node.data ?? '', parentStyle?.get('text-transform') ?? 'none');
+        const trimRange = this.engine.layoutEngine.whiteSpaceTrimRange(node);
+        let value = applyTextTransform((node.data ?? '').slice(trimRange.start, trimRange.end), parentStyle?.get('text-transform') ?? 'none');
         if (collapse === 'discard') value = value.replace(/[\t\n\r ]/g, '');
         else if (collapse === 'preserve-spaces') value = value.replace(/\r\n|\n/g, ' ');
         else if (collapse === 'preserve-breaks') value = value.replace(/\r\n/g, '\n').replace(/\r/g, ' ').replace(/[\t ]+/g, ' ');

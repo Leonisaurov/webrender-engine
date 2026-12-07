@@ -652,7 +652,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return value === 'none' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
+    case 'text-align': return /^(start|end|left|right|center|justify|match-parent|justify-all)$/.test(value);
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);
+    case 'text-decoration-skip-ink': return /^(auto|none|all)$/.test(value);
     case 'text-decoration-line': {
       const lines = splitWhitespaceTopLevel(value);
       return lines.length === 1 && lines[0] === 'none' ||
@@ -665,6 +667,14 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(auto|from-font)$/.test(value) || isNonNegativeLengthOrPercentage(value);
     case 'text-underline-offset':
       return value === 'auto' || isLengthOrPercentage(value);
+    case 'text-transform': {
+      const tokens = splitWhitespaceTopLevel(value);
+      if (tokens.length === 1 && /^(none|math-auto)$/.test(tokens[0])) return true;
+      const caseModes = tokens.filter(token => /^(capitalize|uppercase|lowercase)$/.test(token));
+      const extensions = tokens.filter(token => /^(full-width|full-size-kana)$/.test(token));
+      return tokens.length > 0 && caseModes.length <= 1 && extensions.length <= 2 &&
+        new Set(tokens).size === tokens.length && caseModes.length + extensions.length === tokens.length;
+    }
     case 'overflow-clip-margin': return acceptsOverflowClipMargin(value);
     case 'overscroll-behavior-x':
     case 'overscroll-behavior-y': return /^(auto|contain|none)$/.test(value);
@@ -716,12 +726,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'text-rendering':
       return /^(auto|optimizespeed|optimizelegibility|geometricprecision)$/.test(value);
     case 'text-wrap-mode': return /^(wrap|nowrap)$/.test(value);
-    case 'text-wrap-style': return /^(auto|balance|pretty)$/.test(value);
+    case 'text-wrap-style': return /^(auto|balance|stable|pretty|avoid-short-last-line)$/.test(value);
     case 'text-wrap': {
       const tokens = splitWhitespaceTopLevel(value);
       if (tokens.length < 1 || tokens.length > 2) return false;
       const modes = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
-      const styles = tokens.filter(token => /^(auto|balance|pretty)$/.test(token));
+      const styles = tokens.filter(token => /^(auto|balance|stable|pretty|avoid-short-last-line)$/.test(token));
       return modes.length <= 1 && styles.length <= 1 && modes.length + styles.length === tokens.length;
     }
     case 'list-style-type':
@@ -839,17 +849,33 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'position': return /^(static|relative|absolute|fixed|sticky)$/.test(value);
     case 'white-space': {
       const tokens = splitWhitespaceTopLevel(value.toLowerCase());
-      if (tokens.length === 1) return /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap|collapse|discard|preserve|preserve-breaks|preserve-spaces|wrap)$/.test(tokens[0]);
-      if (tokens.length !== 2) return false;
+      if (tokens.length === 1 && /^(normal|pre|pre-wrap|pre-line|break-spaces|nowrap)$/.test(tokens[0])) return true;
       const collapse = tokens.filter(token => /^(collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces)$/.test(token));
       const wrapMode = tokens.filter(token => /^(wrap|nowrap)$/.test(token));
-      return collapse.length === 1 && wrapMode.length === 1;
+      const trim = tokens.filter(token => /^(none|discard-before|discard-after|discard-inner)$/.test(token));
+      const hasNone = trim.includes('none');
+      return tokens.length > 0 && collapse.length <= 1 && wrapMode.length <= 1 && trim.length <= 3 &&
+        new Set(trim).size === trim.length && !(hasNone && trim.length > 1) &&
+        collapse.length + wrapMode.length + trim.length === tokens.length;
     }
     case 'white-space-collapse': return /^(collapse|discard|preserve|preserve-breaks|preserve-spaces|break-spaces)$/.test(value);
+    case 'white-space-trim': {
+      const tokens = splitWhitespaceTopLevel(value);
+      if (tokens.length === 1 && tokens[0] === 'none') return true;
+      return tokens.length > 0 && new Set(tokens).size === tokens.length &&
+        tokens.every(token => /^(discard-before|discard-after|discard-inner)$/.test(token));
+    }
     case 'word-break': return /^(normal|break-all|keep-all|break-word)$/.test(value);
     case 'overflow-wrap':
     case 'word-wrap': return /^(normal|break-word|anywhere)$/.test(value);
     case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
+    case 'text-justify': return /^(auto|none|inter-word|inter-character)$/.test(value);
+    case 'text-indent': {
+      const tokens = splitWhitespaceTopLevel(value);
+      const lengths = tokens.filter(token => isLengthOrPercentage(token));
+      const flags = tokens.filter(token => /^(hanging|each-line)$/.test(token));
+      return tokens.length > 0 && lengths.length === 1 && flags.length === tokens.length - 1 && new Set(flags).size === flags.length;
+    }
     case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
     case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
     case 'visibility': return /^(visible|hidden|collapse)$/.test(value);
@@ -1043,6 +1069,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (!scrollSnapValue && name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
+      name !== 'text-align' && name !== 'text-justify' && name !== 'text-indent' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
@@ -1052,7 +1079,8 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'quotes' &&
       name !== 'contain' && name !== 'content-visibility' &&
       name !== 'shape-outside' &&
-      name !== 'white-space' && name !== 'white-space-collapse' &&
+      name !== 'white-space' && name !== 'white-space-collapse' && name !== 'white-space-trim' &&
+      name !== 'text-transform' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
       !hostAcceptsDeclaration(name, value) &&

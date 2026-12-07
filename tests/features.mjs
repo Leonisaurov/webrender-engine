@@ -3359,6 +3359,7 @@ const check = (name, ok, info = '') => {
     };
     const greedy = make('text-wrap:auto');
     const balanced = make('text-wrap:balance');
+    const stable = make('text-wrap:stable');
     const nowrap = make('text-wrap:nowrap');
     const flex = make('display:flex;text-wrap:nowrap;font-variant-caps:small-caps;text-rendering:geometricPrecision');
     engine.flushLayout();
@@ -3370,19 +3371,22 @@ const check = (name, ok, info = '') => {
     const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('text-wrap','balance'), CSS.supports('text-wrap','wrap balance'),
       CSS.supports('text-wrap','wrap nowrap'), CSS.supports('text-wrap-style','balance'),
-      CSS.supports('text-wrap-style','pretty')
+      CSS.supports('text-wrap-style','pretty'), CSS.supports('text-wrap-style','stable'),
+      CSS.supports('text-wrap','stable'), CSS.supports('text-wrap-style','avoid-short-last-line'),
+      CSS.supports('text-wrap','wrap avoid-short-last-line')
     ])`);
     const actual = {
       supports,
-      greedy: read(greedy), balanced: read(balanced), nowrap: read(nowrap),
+      greedy: read(greedy), balanced: read(balanced), stable: read(stable), nowrap: read(nowrap),
       balancedStyle: [balanced._computedStyle.get('text-wrap-mode'), balanced._computedStyle.get('text-wrap-style')],
+      stableStyle: [stable._computedStyle.get('text-wrap-mode'), stable._computedStyle.get('text-wrap-style')],
       nowrapStyle: [nowrap._computedStyle.get('text-wrap-mode'), nowrap._computedStyle.get('text-wrap-style')],
       anonymousStyle: (() => {
         const item = flex._primaryBox.children[0];
         return item ? ['text-wrap-mode', 'text-wrap-style', 'font-variant-caps', 'text-rendering'].map(name => item.element._computedStyle.get(name)) : [];
       })(),
     };
-    greedy.remove(); balanced.remove(); nowrap.remove(); flex.remove();
+    greedy.remove(); balanced.remove(); stable.remove(); nowrap.remove(); flex.remove();
     return actual;
   });
   const score = lines => {
@@ -3391,9 +3395,12 @@ const check = (name, ok, info = '') => {
     return widths.reduce((sum, width) => sum + (width - mean) ** 2, 0);
   };
   check('text-wrap:balance redistribuye cortes y reduce la variación de ancho',
-    result.supports === '[true,true,false,true,true]' && result.balanced.length === result.greedy.length &&
+    result.supports === '[true,true,false,true,true,true,true,true,true]' && result.balanced.length === result.greedy.length &&
       score(result.balanced) < score(result.greedy) && result.balancedStyle.join('/') === 'wrap/balance',
     JSON.stringify(result));
+  check('text-wrap:stable conserva los cortes de auto y avoid-short-last-line se anuncia como estilo válido',
+    JSON.stringify(result.stable.map(line => line.text)) === JSON.stringify(result.greedy.map(line => line.text)) &&
+      result.stableStyle.join('/') === 'wrap/stable', JSON.stringify(result));
   check('text-wrap:nowrap cambia el modo y evita cortes automáticos',
     result.nowrap.length === 1 && result.nowrapStyle.join('/') === 'nowrap/auto' &&
       result.anonymousStyle.join('/') === 'nowrap/auto/small-caps/geometricPrecision', JSON.stringify(result));
@@ -3403,20 +3410,21 @@ const check = (name, ok, info = '') => {
   const result = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
     const element = d.createElement('div');
-    element.style.cssText = 'position:fixed;left:8px;top:8px;width:180px;font:16px Arial;line-height:20px;text-wrap:pretty';
+    element.style.cssText = 'position:fixed;left:8px;top:8px;width:180px;font:16px Arial;line-height:20px;text-wrap:avoid-short-last-line';
     element.textContent = 'This is a balanced line breaking example with several words and unequal lengths to make the final line short.';
     d.body.appendChild(element); engine.flushLayout();
     const lines = element._primaryBox.lines.map(line => line.items.map(item => item.fragment?.text ?? '').join(' '));
     const supports = engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('text-wrap-style','pretty'), CSS.supports('text-wrap','pretty'),
-      CSS.supports('text-wrap','wrap pretty'), CSS.supports('text-wrap-style','stable')
+      CSS.supports('text-wrap','wrap pretty'), CSS.supports('text-wrap-style','stable'),
+      CSS.supports('text-wrap-style','avoid-short-last-line'), CSS.supports('text-wrap','wrap avoid-short-last-line')
     ])`);
     const actual = { lines, style: element._computedStyle.get('text-wrap-style'), supports };
     element.remove(); engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     return actual;
   });
-  check('text-wrap:pretty evita una última línea huérfana en texto simple',
-    result.supports === '[true,true,true,false]' && result.style === 'pretty' &&
+  check('text-wrap:avoid-short-last-line evita una última línea huérfana en texto simple',
+    result.supports === '[true,true,true,true,true,true]' && result.style === 'avoid-short-last-line' &&
       result.lines.at(-1)?.split(' ').length >= 2,
     JSON.stringify(result));
 }

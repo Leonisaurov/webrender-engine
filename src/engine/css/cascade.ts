@@ -101,11 +101,11 @@ export const INITIAL_VALUES: Record<string, string> = {
   'font-style': 'normal', 'font-stretch': 'normal', 'font-kerning': 'auto',
   'font-variant-caps': 'normal', 'font-variant-numeric': 'normal', 'text-rendering': 'auto',
   'line-height': 'normal', 'letter-spacing': 'normal', 'word-spacing': 'normal', 'word-wrap': 'normal',
-  'text-align': 'start', 'text-transform': 'none', 'text-decoration-line': 'none',
+  'text-align': 'start', 'text-justify': 'auto', 'text-transform': 'none', 'text-decoration-line': 'none',
   'text-wrap-mode': 'wrap', 'text-wrap-style': 'auto',
   'text-decoration-color': 'currentColor', 'text-decoration-style': 'solid',
-  'text-decoration-thickness': 'auto', 'text-underline-offset': 'auto',
-  'white-space': 'normal', 'white-space-collapse': 'collapse', 'word-break': 'normal', 'overflow-wrap': 'normal',
+  'text-decoration-thickness': 'auto', 'text-decoration-skip-ink': 'auto', 'text-underline-offset': 'auto',
+  'white-space': 'normal', 'white-space-collapse': 'collapse', 'white-space-trim': 'none', 'word-break': 'normal', 'overflow-wrap': 'normal',
   'line-break': 'auto', 'text-indent': '0px', 'vertical-align': 'baseline',
   'z-index': 'auto', 'opacity': '1', 'transform': 'none', 'transform-origin': '50% 50%', 'transform-box': 'view-box',
   'perspective': 'none', 'perspective-origin': '50% 50%',
@@ -172,12 +172,12 @@ const INHERITED = new Set([
   'paint-order', 'marker-start', 'marker-mid', 'marker-end',
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-kerning',
   'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
-  'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent',
+  'letter-spacing', 'word-spacing', 'text-align', 'text-align-last', 'text-justify', 'text-transform', 'text-indent',
   'white-space', 'white-space-collapse', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break', 'quotes',
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells', 'caption-side',
-  'user-select', 'text-align-last', 'accent-color',
+  'user-select', 'text-decoration-skip-ink', 'accent-color',
   'writing-mode', 'text-orientation',
   'image-rendering',
 ]);
@@ -220,6 +220,13 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     return out;
   }
   switch (prop) {
+    case 'text-align': {
+      const normalized = s.toLowerCase();
+      if (normalized === 'justify-all') out.push(['text-align', 'justify-all'], ['text-align-last', 'justify']);
+      else if (normalized === 'match-parent') out.push(['text-align', 'match-parent']);
+      else out.push(['text-align', value], ['text-align-last', 'auto']);
+      break;
+    }
     case 'white-space': {
       const normalized = s.toLowerCase();
       const legacy: Record<string, [string, string]> = {
@@ -229,6 +236,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       };
       let collapse: string | null = null;
       let mode: string | null = null;
+      let trim: string[] = [];
       const legacyValue = legacy[normalized];
       if (legacyValue) [collapse, mode] = legacyValue;
       else {
@@ -239,6 +247,12 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
           } else if (/^(wrap|nowrap)$/.test(token)) {
             if (mode !== null) return out;
             mode = token;
+          } else if (token === 'none') {
+            if (trim.length) return out;
+            trim = ['none'];
+          } else if (/^(discard-before|discard-after|discard-inner)$/.test(token)) {
+            if (trim.includes('none') || trim.includes(token)) return out;
+            trim.push(token);
           } else return out;
         }
         collapse ??= 'collapse';
@@ -250,7 +264,10 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
         : collapse === 'discard' ? (mode === 'nowrap' ? 'discard nowrap' : 'discard')
         : collapse === 'preserve-spaces' ? (mode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces')
         : (mode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces');
-      out.push(['white-space', computedWhiteSpace], ['white-space-collapse', collapse], ['text-wrap-mode', mode]);
+      const trimValue = trim.length && !trim.includes('none')
+        ? ['discard-before', 'discard-after', 'discard-inner'].filter(token => trim.includes(token)).join(' ')
+        : 'none';
+      out.push(['white-space', computedWhiteSpace], ['white-space-collapse', collapse], ['text-wrap-mode', mode], ['white-space-trim', trimValue]);
       break;
     }
     case 'marker': {
@@ -262,7 +279,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       let mode = 'wrap', style = 'auto';
       for (const token of tokens) {
         if (token === 'wrap' || token === 'nowrap') mode = token;
-        else if (token === 'auto' || token === 'balance' || token === 'pretty') style = token;
+        else if (token === 'auto' || token === 'balance' || token === 'stable' || token === 'pretty' || token === 'avoid-short-last-line') style = token;
       }
       out.push(['text-wrap-mode', mode], ['text-wrap-style', style]);
       break;
@@ -867,8 +884,9 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
       .flatMap(longhand => mapLogicalDeclaration(longhand, keyword, flow));
   }
   const longhands: Record<string, string[]> = {
-    'white-space': ['white-space', 'white-space-collapse', 'text-wrap-mode'],
+    'white-space': ['white-space', 'white-space-collapse', 'text-wrap-mode', 'white-space-trim'],
     'text-wrap': ['text-wrap-mode', 'text-wrap-style'],
+    'text-align': ['text-align', 'text-align-last'],
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
     inset: ['top', 'right', 'bottom', 'left'],
@@ -989,15 +1007,25 @@ export class ComputedStyle {
   }
 
   get(prop: string): string {
+    if (prop === 'white-space-trim') {
+      const trim = this.longhands.get(prop) ?? 'none';
+      if (trim === 'none') return trim;
+      return ['discard-before', 'discard-after', 'discard-inner']
+        .filter(token => trim.split(/\s+/).includes(token)).join(' ');
+    }
     if (prop === 'white-space') {
       const collapse = this.longhands.get('white-space-collapse') ?? INITIAL_VALUES['white-space-collapse'] ?? 'collapse';
       const wrapMode = this.longhands.get('text-wrap-mode') ?? INITIAL_VALUES['text-wrap-mode'] ?? 'wrap';
-      if (collapse === 'collapse') return wrapMode === 'nowrap' ? 'nowrap' : 'normal';
-      if (collapse === 'discard') return wrapMode === 'nowrap' ? 'discard nowrap' : 'discard';
-      if (collapse === 'preserve') return wrapMode === 'nowrap' ? 'pre' : 'pre-wrap';
-      if (collapse === 'preserve-breaks') return wrapMode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line';
-      if (collapse === 'preserve-spaces') return wrapMode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces';
-      if (collapse === 'break-spaces') return wrapMode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces';
+      const trim = this.get('white-space-trim');
+      const base = collapse === 'collapse' ? (wrapMode === 'nowrap' ? 'nowrap' : 'normal')
+        : collapse === 'discard' ? (wrapMode === 'nowrap' ? 'discard nowrap' : 'discard')
+        : collapse === 'preserve' ? (wrapMode === 'nowrap' ? 'pre' : 'pre-wrap')
+        : collapse === 'preserve-breaks' ? (wrapMode === 'nowrap' ? 'preserve-breaks nowrap' : 'pre-line')
+        : collapse === 'preserve-spaces' ? (wrapMode === 'nowrap' ? 'preserve-spaces nowrap' : 'preserve-spaces')
+        : (wrapMode === 'nowrap' ? 'break-spaces nowrap' : 'break-spaces');
+      if (trim === 'none') return base;
+      const modernBase = `${collapse} ${wrapMode}`;
+      return `${modernBase} ${trim}`;
     }
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';
   }
@@ -1115,6 +1143,7 @@ export class ComputedStyle {
   get whiteSpace(): string { return this.get('white-space'); }
   get textTransform(): string { return this.get('text-transform'); }
   get textAlign(): string { return this.get('text-align'); }
+  get textJustify(): string { return this.get('text-justify'); }
   get textDecorationLine(): string { return this.get('text-decoration-line'); }
 
   get overflowX(): string { return this.get('overflow-x'); }
@@ -1753,6 +1782,9 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
+    if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
+      return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
+    }
     // A length-valued line-height inherits its computed length. Leaving `em`
     // (or %) unevaluated here makes a larger-font descendant resolve it again
     // against its own font size, even though CSS inherits the parent's used
@@ -2025,6 +2057,18 @@ export class StyleEngine {
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
       this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
         scope?.proximity ?? Number.MAX_SAFE_INTEGER);
+    }
+    if (!startingStyleOnly && pseudo === null && el.namespace === 'math' && el.tagName === 'mi') {
+      out.push({
+        prop: 'text-transform', value: 'math-auto', important: false, origin: 'ua',
+        specificity: [0, 0, 1], order: -3000, inlineOrder: 0, layerIndex: null, pseudo: null,
+      });
+      if (el.getAttribute('mathvariant')?.trim().toLowerCase() === 'normal') {
+        out.push({
+          prop: 'text-transform', value: 'none', important: false, origin: 'presentational',
+          specificity: [0, 0, 0], order: -3000, inlineOrder: 0, layerIndex: null, pseudo: null,
+        });
+      }
     }
     // En modo quirks, Chromium conserva un margen inferior de 1em en form.
     // El UA estándar deja ese margen en cero; mantenerlo contextual evita
@@ -2604,7 +2648,7 @@ export const SHORTHANDS = new Set([
   'scroll-padding', 'scroll-margin', 'scroll-padding-block', 'scroll-padding-inline',
   'scroll-margin-block', 'scroll-margin-inline',
   'inset-block', 'inset-inline', 'container',
-  'contain-intrinsic-size', 'text-wrap', 'white-space',
+  'contain-intrinsic-size', 'text-align', 'text-wrap', 'white-space',
 ]);
 
 function findTopLevelComma(s: string): number {

@@ -269,10 +269,9 @@ aún no comparten por completo ese algoritmo
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras
 con espacios colapsados · ✅ overflow-wrap/word-wrap conserva palabras si caben al inicio de una línea y aplica cortes de emergencia solo a palabras más anchas; word-break:break-all crea cortes por grafema · ✅ line-height (número, longitud, normal) con
-half-leading · ✅ letter-spacing / word-spacing · ✅ text-align
-left/center/right/start/end/justify (distribuye espacios colapsables en líneas
-justificadas; `start`/`end` siguen `direction`) · ✅ text-align-last
+half-leading · ✅ letter-spacing / word-spacing · ✅ `text-align` left/center/right/start/end/justify, `match-parent` y `justify-all`; el shorthand restablece `text-align-last:auto`, salvo `justify-all`, que justifica también la última línea. `start`/`end` siguen `direction` · ✅ text-indent acepta longitudes y porcentajes con `hanging`/`each-line`; afecta los anchos disponibles al envolver y distingue los cortes suaves de los saltos forzados con `<br>` · ✅ text-align-last
 auto/start/end/left/right/center/justify; `start`/`end` siguen `direction` · ✅
+`text-justify` acepta e hereda `auto`/`none`/`inter-word`/`inter-character`; `auto` elige inter-caracteres para líneas con escrituras CJK e inter-palabras para las demás. Distribuye el espacio sobrante entre sus oportunidades y alinea hacia `start` cuando no hay ninguna ·
 `white-space`: normal/pre/pre-wrap/pre-line/nowrap/break-spaces · ✅
 `white-space-collapse`: collapse/discard/preserve/preserve-breaks/preserve-spaces/
 break-spaces; hereda y se integra al shorthand moderno `white-space` con sus
@@ -280,20 +279,33 @@ componentes de colapso y ajuste de línea. `preserve-spaces` convierte saltos de
 segmento en espacios; `discard` elimina los espacios CSS, incluida la oportunidad
 de corte (la especificación CSS Text 4 deja ese detalle abierto). La prueba
 compara esos dos valores de CSS Text 4 con texto de referencia equivalente,
-porque Chromium aún no los acepta. El `white-space-trim` de CSS Text 4 aún no está
-implementado en el shorthand. En los valores que implementa Chromium, los saltos
+porque Chromium aún no los acepta. `white-space-trim:none/discard-before/discard-after/
+discard-inner` ya acepta los valores oficiales, no hereda y se incluye en el
+shorthand moderno; el motor recorta los bordes de cajas inline y los saltos de
+segmento en bloques, y conserva los offsets originales de texto. El recorte que
+cruza cajas atómicas o formatos de bloque y el contenido generado requiere más
+cobertura.
+En los valores que implementa Chromium, los saltos
 de caracteres no blancos e `innerText` coinciden en los modos medidos. El ancho
 de avance puede diferir del `Range` de Chromium para espacios colgantes al final
-de línea y por la medición subpíxel de fuentes. · 🟡 text-transform · ✅
+de línea y por la medición subpíxel de fuentes. `text-transform` acepta las
+combinaciones oficiales de `capitalize`/`uppercase`/`lowercase`, `full-width` y
+`full-size-kana`; aplica los mapas Unicode de formas anchas/estrechas y Small
+Kana de CSS Text 4. MathML `<mi>` usa `math-auto` por defecto y `mathvariant="normal"`
+lo desactiva; el mapeo de una sola letra conserva offsets de `Range`/Selection.
+La conversión de mayúsculas todavía no usa reglas locales como la turca y
+`capitalize` no implementa por completo los límites de palabra de cada idioma · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
-🟡 `text-wrap: balance` redistribuye cortes; `pretty` evita líneas finales de
-una sola palabra cuando puede reubicarla sin crear otra línea huérfana. Ambos
-operan en párrafos de texto plano y caen al algoritmo normal con floats,
-contenido inline reemplazado o cortes de emergencia. `text-wrap-mode:
-wrap/nowrap` y el shorthand `text-wrap` admiten `auto`, `balance` y `pretty`;
-`stable` aún no se anuncia como compatible ·
-✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje) y `text-underline-offset` (auto/longitud/porcentaje) · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
+🟡 `text-wrap: balance` redistribuye cortes; `pretty` y `avoid-short-last-line`
+evitan líneas finales de una sola palabra cuando pueden reubicarla sin crear
+otra línea huérfana. `stable` acepta el valor oficial y usa los mismos cortes
+estáticos que `auto`; la estabilidad durante edición dinámica no se modela.
+Estos estilos operan en párrafos de texto plano y caen al algoritmo normal con
+floats, contenido inline reemplazado o cortes de emergencia. `text-wrap-mode:
+wrap/nowrap` y el shorthand `text-wrap` admiten `auto`, `balance`, `stable`,
+`pretty` y `avoid-short-last-line` ·
+✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje), `text-decoration-skip-ink` (none/auto/all) y `text-underline-offset` (auto/longitud/porcentaje). `auto` omite el trazo bajo tinta que intersecta el subrayado; `all` aplica la misma separación a las otras líneas. La geometría por grafema aproxima grupos de glifos complejos · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
 ✅ vertical-align baseline/top/bottom/middle/sub/super/px ·
 🟡 Alineación de baseline de inline-block con líneas internas (aprox) · 🟡
 `font-kerning:auto/normal/none` usa la métrica y el pintado de Canvas · 🟡
