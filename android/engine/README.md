@@ -35,7 +35,14 @@ controls, includes an eligible submitter, and synchronously dispatches a mutable
 The page DOM bridge also exposes Aurora's descendant `getElementsByTagName()`
 and `getElementsByClassName()` queries plus recursive `Node.normalize()`; those
 operations use the engine DOM mutation path so text changes still invalidate
-layout and reach MutationObservers.
+layout and reach MutationObservers. `Text` and `Comment` expose `data`,
+`nodeValue`, `length`, and the CharacterData mutators; `Text.splitText()` inserts
+its new node beside the original. Container `textContent` excludes comments.
+The document proxy also forwards Aurora's inherited `Node` tree operations
+(`appendChild`, `insertBefore`, `removeChild`, `replaceChild`, `contains`,
+`hasChildNodes`, `getRootNode`, and `normalize`) and exposes the Document
+`nodeType`, `nodeName`, `nodeValue`, and `textContent` semantics. The bridge test
+checks returned node identity and tree membership across append/remove calls.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It
@@ -99,8 +106,10 @@ text, raster image and TTF/OTF font resources pass through the Android network
 bridge.
 The engine remains alive across touch input so it can scroll, activate fragment
 links, and return HTTP(S) links to the native Activity. Android touch down,
-move, up and cancel events reach page scripts as touch `PointerEvent`s and
-single-contact `TouchEvent`s with bounded `TouchList` and `Touch` objects.
+move, up and cancel events are routed as touch `PointerEvent`s and single-contact
+`TouchEvent`s with bounded `TouchList` and `Touch` objects. Scroll coalescing now
+keeps pointer-up/cancel behind the last queued move; the prior API 35 run did not
+deliver the full sequence, so this ordering fix still needs emulator confirmation.
 Classic page JavaScript runs in a separate QuickJS guest runtime through an
 allowlisted RPC. The guest has its own memory, stack, source, message-size and
 CPU limits. The guest bridge includes Canvas/Path2D, a bounded

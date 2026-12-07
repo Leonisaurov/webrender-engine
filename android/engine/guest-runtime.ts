@@ -66,6 +66,7 @@ const MAX_PAGE_PATH2D_OBJECTS = 128;
 const MAX_PAGE_PATH2D_SEGMENTS = 16_384;
 const MAX_QUERY_RESULTS = 2_048;
 const MAX_QUEUED_CALLBACKS = 256;
+const CHARACTER_DATA_METHOD_NAMES = new Set(['appendData', 'deleteData', 'insertData', 'replaceData']);
 const MAX_STORAGE_CHARS = 5 * 1024 * 1024;
 const MAX_FETCH_BODY_BYTES = 512 * 1024;
 const MAX_FETCH_BODY_BASE64_CHARS = Math.ceil(MAX_FETCH_BODY_BYTES / 3) * 4;
@@ -86,8 +87,9 @@ const BOOTSTRAP = [
   '  const canvasContexts = new Map();',
   '  const canvasGradients = new Map();',
   '  const canvasPatterns = new Map();',
-  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext"]);',
-  '  const nodeFacadeMethods = new Set([...nodeMethods, "addEventListener", "removeEventListener", "dispatchEvent"]);',
+  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "splitText"]);',
+  '  const nodeCharacterDataMethods = new Set(["appendData", "deleteData", "insertData", "replaceData"]);',
+  '  const nodeFacadeMethods = new Set([...nodeMethods].filter(method => !nodeCharacterDataMethods.has(method) && method !== "splitText").concat(["addEventListener", "removeEventListener", "dispatchEvent"]));',
   '  let nextListener = 1;',
   '  const rpc = request => {',
   '    const raw = __auroraGuestRpc(JSON.stringify(request));',
@@ -137,6 +139,8 @@ const BOOTSTRAP = [
   '        if (key === "style") return style(id);',
   '        if (key === "classList") return classList(id);',
   '        if (key === "dataset") return dataset(id);',
+  '        if (typeof key === "string" && nodeCharacterDataMethods.has(key) && ![3, 8].includes(Number(rpc({ op: "node.get", id, key: "nodeType" })))) return undefined;',
+  '        if (key === "splitText" && Number(rpc({ op: "node.get", id, key: "nodeType" })) !== 3) return undefined;',
   '        if (typeof key === "string" && nodeMethods.has(key)) return nodeCall(id, key);',
   '        if (key === "addEventListener") return (type, callback, options) => addListener(id, type, callback, options);',
   '        if (key === "removeEventListener") return (type, callback, options) => removeListener(id, type, callback, options);',
@@ -254,6 +258,9 @@ const BOOTSTRAP = [
   '      getOwnPropertyDescriptor(_target, key) { return typeof key === "string" ? { enumerable: true, configurable: true } : undefined; }',
   '    });',
   '  }',
+  '  const documentMethodNames = new Set(["createElement", "createElementNS", "createTextNode", "createComment", "createDocumentFragment", "createRange", "createTreeWalker", "createNodeIterator", "createEvent", "getSelection", "getElementById", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "elementFromPoint", "elementsFromPoint", "write", "writeln", "addEventListener", "removeEventListener", "dispatchEvent"]);',
+  '  const documentNodeMethodNames = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "normalize", "append", "prepend", "replaceChildren"]);',
+  '  const documentPropertyNames = new Set(["fonts", "documentElement", "head", "body", "activeElement", "parentNode", "parentElement", "ownerDocument", "childNodes", "children", "firstChild", "lastChild", "firstElementChild", "lastElementChild", "doctype", "childElementCount", "isConnected", "title", "URL", "documentURI", "readyState", "compatMode", "forms", "images", "scripts", "links", "anchors", "styleSheets", "visibilityState", "hidden", "characterSet", "charset", "referrer", "nodeType", "nodeName", "nodeValue", "textContent", "defaultView", "__auroraNodeId"]);',
   '  const document = new Proxy(Object.create(null), {',
   '    get(_target, key) {',
   '      if (key === "fonts") return documentFonts;',
@@ -270,13 +277,18 @@ const BOOTSTRAP = [
   '      if (["querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "elementFromPoint", "elementsFromPoint"].includes(key)) return (...args) => rpc({ op: "document.call", method: String(key), args: args.map(encode) });',
   '      if (key === "addEventListener") return (type, callback, options) => addWindowOrDocumentListener(0, type, callback, options);',
   '      if (key === "removeEventListener") return (type, callback, options) => removeWindowOrDocumentListener(0, type, callback, options);',
+  '      if (key === "dispatchEvent") return event => dispatchLocalEvent(document, event, false);',
+  '      if (typeof key === "string" && key.startsWith("on")) return propertyListeners.get("0:" + key.slice(2)) ?? null;',
   '      if (key === "then") return undefined;',
   '      if (Reflect.has(_target, key)) return Reflect.get(_target, key);',
   '      if (key === "_selectionPaintState") return _target._selectionPaintState ?? null;',
   '      if (key === "__auroraNodeId") return documentNodeId();',
+  '      if (typeof key === "string" && documentNodeMethodNames.has(key)) return nodeCall(documentNodeId(), key);',
+  '      if (key === "nodeValue" || key === "textContent") return null;',
   '      return rpc({ op: "document.get", key: String(key) });',
   '    },',
-  '    set(_target, key, value) { if (key === "_selectionPaintState") { _target._selectionPaintState = value; return true; } rpc({ op: "document.set", key: String(key), value: encode(value) }); return true; }',
+  '    set(_target, key, value) { if (key === "_selectionPaintState") { _target._selectionPaintState = value; return true; } if (key === "nodeValue" || key === "textContent") return true; if (typeof key === "string" && key.startsWith("on")) { setPropertyListener(0, key.slice(2), value); return true; } rpc({ op: "document.set", key: String(key), value: encode(value) }); return true; },',
+  '    has(_target, key) { return typeof key === "string" && (documentMethodNames.has(key) || documentNodeMethodNames.has(key) || documentPropertyNames.has(key) || key.startsWith("on")); }',
   '  });',
   '  documentProxy = document;',
   '  globalThis.__auroraGetDocumentTextOffset = (target, offset) => rpc({ op: "selection.textOffset", target: encode(target), offset: Number(offset) });',
@@ -1143,7 +1155,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.tagName === 'canvas' && (key === 'width' || key === 'height')) {
       return this.canvasDimension(node, key);
     }
-    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
+    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
     if (typeof key !== 'string' || !props.has(key)) throw new Error(`Unsupported Aurora node property: ${String(key)}`);
     if (key === 'innerText') return this.innerText(node);
     if (key === 'ownerDocument') return { __auroraNode: this.remember(this.engine.document) };
@@ -1209,16 +1221,22 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nodeHas(id: unknown, key: unknown): boolean {
     const node = this.node(id);
     if (typeof key !== 'string' || key.length > 128) return false;
-    return new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight', 'style', 'classList', 'dataset']).has(key) || key.startsWith('on');
+    if (key === 'data' || key === 'length') return node.nodeType === 3 || node.nodeType === 8;
+    if (key === 'wholeText') return node.nodeType === 3;
+    if (CHARACTER_DATA_METHOD_NAMES.has(key)) return node.nodeType === 3 || node.nodeType === 8;
+    if (key === 'splitText') return node.nodeType === 3;
+    return new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight', 'style', 'classList', 'dataset']).has(key) || key.startsWith('on');
   }
 
   private nodeSet(id: unknown, key: unknown, rawValue: unknown): boolean {
     const node = this.node(id);
     if (typeof key !== 'string') throw new Error('Invalid Aurora node property');
-    const writable = new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'value', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'placeholder', 'maxLength', 'tabIndex', 'scrollTop', 'scrollLeft', 'selectionStart', 'selectionEnd']);
+    const writable = new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'data', 'nodeValue', 'value', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'placeholder', 'maxLength', 'tabIndex', 'scrollTop', 'scrollLeft', 'selectionStart', 'selectionEnd']);
     if (!writable.has(key)) throw new Error('Unsupported Aurora node property write');
     let value = this.decode(rawValue);
     if (key === 'textContent' || key === 'innerText' || key === 'innerHTML') value = boundedString(value);
+    if (key === 'data' && node.nodeType !== 3 && node.nodeType !== 8) throw new TypeError('data is only available on CharacterData nodes');
+    if (key === 'data' || key === 'nodeValue') value = value == null ? null : boundedString(value);
     if (key === 'id' || key === 'className' || key === 'type' || key === 'name' || key === 'href' || key === 'src' || key === 'alt' || key === 'title' || key === 'target' || key === 'rel' || key === 'placeholder') value = boundedString(value, 8192);
     if (['disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open'].includes(key)) value = !!value;
     if (node.tagName === 'dialog' && key === 'open') {
@@ -1503,6 +1521,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const node = this.node(id);
     if (!Array.isArray(rawArgs) || rawArgs.length > 8) throw new Error('Invalid Aurora node method arguments');
     const args = rawArgs.map(value => this.decode(value));
+    if (method === 'getRootNode') {
+      let root = node;
+      while (root.parentNode) root = root.parentNode;
+      return this.value(root);
+    }
     if (method === 'requestSubmit' || method === 'submit') {
       if (node.tagName !== 'form') throw new TypeError(`${String(method)} requires a form element`);
       const input = this.engine.input;
@@ -1585,7 +1608,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
       return null;
     }
-    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset']);
+    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'splitText']);
     if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
     for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
     const result = node[method](...args);

@@ -245,11 +245,80 @@ runtime.evalScript(`
     collectionOwner.getElementsByClassName('api-probe').item(0) === collectionChild,
     collectionOwner.getElementsByClassName('missing').length,
     ['tagName', 'namespaceURI', 'attributes', 'ownerDocument', 'dispatchEvent',
-      'addEventListener', 'removeEventListener', 'getElementsByTagName'].every(name => name in collectionChild)].join('|');
+      'addEventListener', 'removeEventListener', 'getElementsByTagName'].every(name => name in collectionChild),
+    'data' in collectionChild, 'wholeText' in collectionChild,
+    'data' in collectionOwner.firstChild, 'wholeText' in collectionOwner.firstChild,
+    'length' in collectionOwner.firstChild].join('|');
 `);
 assert.deepEqual(runtimeErrors, [], `Aurora DOM collection methods complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
-assert.equal(vm.runInContext('domCollectionParityResult', context), 'AuroraEngine|2|AuroraEngine|1|true|0|true',
+assert.equal(vm.runInContext('domCollectionParityResult', context), 'AuroraEngine|2|AuroraEngine|1|true|0|true|false|false|true|true|true',
   'Android exposes Aurora Element queries, recursive Node.normalize, and DOM member reflection');
+runtime.evalScript(`
+  const characterHost = document.createElement('div');
+  const characterText = document.createTextNode('Aurora');
+  const characterComment = document.createComment('note');
+  characterHost.append(characterText, characterComment);
+  document.body.appendChild(characterHost);
+  characterText.appendData('Browser');
+  characterText.insertData(6, ' ');
+  characterText.replaceData(7, 7, 'Engine');
+  characterText.deleteData(6, 1);
+  const methodsResult = characterText.data;
+  characterText.nodeValue = 'Aurora Browser';
+  const splitText = characterText.splitText(7);
+  characterComment.replaceData(0, 4, 'memo');
+  const commentResult = [characterComment.data, characterComment.nodeValue,
+    characterComment.textContent, characterComment.length].join('|');
+  characterComment.appendData('!');
+  globalThis.characterDataApiResult = [methodsResult, characterText.data,
+    characterText.wholeText, characterText.length, splitText.data, splitText.length,
+    characterText.nextSibling === splitText, characterHost.textContent,
+    commentResult, characterComment.data].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora CharacterData APIs complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('characterDataApiResult', context),
+  'AuroraEngine|Aurora |Aurora |7|Browser|7|true|Aurora Browser|memo|memo|memo|4|memo!',
+  'Android exposes Aurora Text/Comment data, nodeValue, wholeText, mutation methods, splitText, and comment-free container textContent');
+runtime.evalScript(`
+  globalThis.documentApiReflectionResult = ['fonts', 'documentElement', 'doctype',
+    'createElement', 'createRange', 'createTreeWalker', 'createNodeIterator',
+    'getElementsByName', 'dispatchEvent', 'addEventListener', 'appendChild',
+    'insertBefore', 'removeChild', 'replaceChild', 'contains', 'hasChildNodes',
+    'getRootNode', 'normalize', 'nodeValue', 'textContent'].every(name => name in document)
+    && !('notAnAuroraDocumentMember' in document);
+  const documentComment = document.createComment('document child');
+  const documentNodeMethods = [
+    document.appendChild(documentComment) === documentComment,
+    document.hasChildNodes(), document.contains(documentComment),
+    document.getRootNode() === document, document.lastChild === documentComment,
+    document.removeChild(documentComment) === documentComment,
+    document.contains(documentComment) === false,
+  ];
+  document.nodeValue = 'ignored'; document.textContent = 'ignored';
+  globalThis.documentNodeMethodsResult = [document.nodeType, document.nodeName,
+    document.nodeValue === null, document.textContent === null,
+    document.ownerDocument === null, ...documentNodeMethods].join('|');
+  let documentTargetMatches = false;
+  document.addEventListener('aurora-document-dispatch', event => {
+    documentTargetMatches = event.target === document;
+    event.preventDefault();
+  });
+  const documentEventResult = document.dispatchEvent(
+    new Event('aurora-document-dispatch', { cancelable: true }));
+  let propertyEventCalls = 0;
+  const propertyListener = () => { propertyEventCalls++; };
+  document.onauroraDocumentProperty = propertyListener;
+  document.dispatchEvent(new Event('auroraDocumentProperty'));
+  globalThis.documentEventApiResult = [documentEventResult, documentTargetMatches,
+    propertyEventCalls, document.onauroraDocumentProperty === propertyListener].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora Document API bridge reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('documentApiReflectionResult', context), true,
+  'the Android document proxy reflects Aurora-supported methods and properties');
+assert.equal(vm.runInContext('documentNodeMethodsResult', context), '9|#document|true|true|true|true|true|true|true|true|true|true',
+  'Document inherits and dispatches the supported Node tree and traversal APIs');
+assert.equal(vm.runInContext('documentEventApiResult', context), 'false|true|1|true',
+  'document.dispatchEvent, cancellable events, and on-type handlers run through the Aurora document event target');
 runtime.evalScript(`
   const inlineOwnerNode = document.createElement('div'); inlineOwnerNode.id = 'inline-owner';
   const inlineProbe = document.createElement('span'); inlineProbe.id = 'inline-probe';

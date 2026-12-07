@@ -59,6 +59,16 @@ export class DomNode {
   // --- Estructura básica ---
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+  get nodeValue(): string | null {
+    return this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE
+      ? String((this as unknown as { data: string }).data)
+      : null;
+  }
+  set nodeValue(value: string | null) {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      (this as unknown as { data: string }).data = value == null ? '' : String(value);
+    }
+  }
   get parentElement(): Element | null {
     const parent = this.parentNode;
     return parent?.nodeType === ELEMENT_NODE ? parent as Element : null;
@@ -234,9 +244,10 @@ export class DomNode {
     let out = '';
     for (const d of this.descendants()) {
       if (d.nodeType === TEXT_NODE) out += (d as Text).data;
-      else if (d.nodeType === COMMENT_NODE) out += (d as Comment).data;
     }
-    if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      out = (this as unknown as { data: string }).data;
+    }
     return out;
   }
   set textContent(value: string) {
@@ -306,10 +317,10 @@ export class DomNode {
   }
 }
 
-export class Text extends DomNode {
+abstract class CharacterData extends DomNode {
   private _data = '';
-  constructor(data: string) {
-    super(TEXT_NODE);
+  protected constructor(nodeType: number, data: string) {
+    super(nodeType);
     this.data = data;
   }
   get data(): string { return this._data; }
@@ -319,29 +330,55 @@ export class Text extends DomNode {
     this._data = next;
     if (previous !== next) {
       queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
-      this._invalidateTextOnly(previous, next);
+      if (this.nodeType === TEXT_NODE) this._invalidateTextOnly(previous, next);
     }
   }
-  get textContent(): string { return this.data; }
-  set textContent(v: string) {
-    this.data = v;
+  get length(): number { return this.data.length; }
+  appendData(data: string): void { this.data += String(data); }
+  deleteData(offset: number, count: number): void {
+    const start = this.checkedOffset(offset);
+    const length = this.checkedCount(count);
+    this.data = this.data.slice(0, start) + this.data.slice(start + length);
   }
-  get wholeText(): string { return this.data; }
+  insertData(offset: number, data: string): void {
+    const start = this.checkedOffset(offset);
+    this.data = this.data.slice(0, start) + String(data) + this.data.slice(start);
+  }
+  replaceData(offset: number, count: number, data: string): void {
+    const start = this.checkedOffset(offset);
+    const length = this.checkedCount(count);
+    this.data = this.data.slice(0, start) + String(data) + this.data.slice(start + length);
+  }
+  protected checkedOffset(rawOffset: number): number {
+    const offset = Number(rawOffset);
+    if (!Number.isInteger(offset) || offset < 0 || offset > this.data.length) {
+      throw new RangeError('IndexSizeError: character data offset is outside the node');
+    }
+    return offset;
+  }
+  private checkedCount(rawCount: number): number {
+    const count = Number(rawCount);
+    if (!Number.isInteger(count) || count < 0) {
+      throw new RangeError('IndexSizeError: character data count must be a non-negative integer');
+    }
+    return count;
+  }
 }
 
-export class Comment extends DomNode {
-  private _data = '';
-  constructor(data: string) {
-    super(COMMENT_NODE);
-    this.data = data;
+export class Text extends CharacterData {
+  constructor(data: string) { super(TEXT_NODE, data); }
+  get wholeText(): string { return this.data; }
+  splitText(offset: number): Text {
+    const splitAt = this.checkedOffset(offset);
+    const remainder = new Text(this.data.slice(splitAt));
+    this.data = this.data.slice(0, splitAt);
+    this.parentNode?.insertBefore(remainder, this.nextSibling);
+    return remainder;
   }
-  get data(): string { return this._data; }
-  set data(value: string) {
-    const next = String(value);
-    const previous = this._data;
-    this._data = next;
-    if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
-  }
+}
+
+export class Comment extends CharacterData {
+  constructor(data: string) { super(COMMENT_NODE, data); }
 }
 
 export class DocumentType extends DomNode {
