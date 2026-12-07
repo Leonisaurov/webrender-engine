@@ -774,8 +774,9 @@ export function createFlexLayout(engine: LayoutEngine) {
     // centrado con márgenes auto
     applyAutoMargins(box, containerW);
 
-    // relative offset
-    {
+    // Absolute/fixed insets are resolved before entering the flex layout.
+    // Only relative positioning adds an offset at this stage.
+    if (cs.position === 'relative') {
       const top = engine.resolveLen(cs, cs.get('top'), undefined, cb.height ?? undefined, 'y');
       const left = engine.resolveLen(cs, cs.get('left'), containerW, undefined, 'x');
       const right = engine.resolveLen(cs, cs.get('right'), containerW, undefined, 'x');

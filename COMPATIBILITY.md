@@ -220,8 +220,9 @@ elimina filas/secciones y pistas de columnas; las celdas que abarcan a la vez
 pistas colapsadas y visibles aún reenvuelven su contenido · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
-scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones
-y fragmentación siguen parciales · ✅ Overflow:
+scrollports anidados con `auto`/`scroll`/`hidden`; Grid, Flexbox y tablas
+resuelven una sola vez los insets de cajas `absolute`/`fixed`; los casos con
+transformaciones y fragmentación siguen parciales · ✅ Overflow:
 visible/hidden/clip/auto/scroll; `clip` recorta sin crear
 un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`
 acepta longitudes con signo y `border-box`/`padding-box`/`content-box`; para

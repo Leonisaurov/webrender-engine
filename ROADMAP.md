@@ -39,9 +39,12 @@ lógico en `direction:rtl`, incluida la colocación automática y las áreas que
 abarcan varias columnas. `justify-content:start/end` conserva el sentido lógico;
 `left/right` conserva el físico; `justify-self:start/end` convierte el sentido y
 respeta ambos márgenes. También eliminé la segunda aplicación de `left/top` en
-grids `absolute` y `fixed`, que desplazaba dos veces el contenedor y sus hijos.
+layouts Grid `absolute`/`fixed`, que desplazaba dos veces los hijos. Extendí la
+misma corrección a Flexbox y tablas.
 `test:css-grid-rtl` compara ocho distribuciones RTL y un caso LTR con márgenes
-contra Chromium; `test:grid-complex`, `typecheck` y build pasan.
+contra Chromium; `test:css-positioned-layout-containers` compara seis
+contenedores `absolute`/`fixed` de Grid, Flexbox y tablas con Chromium.
+`test:grid-complex`, `typecheck` y build pasan.
 
 ## Actualización de cobertura CSS (2026-12-06)
 
