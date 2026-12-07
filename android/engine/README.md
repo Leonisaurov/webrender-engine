@@ -2,8 +2,9 @@
 
 `android/engine/entry.ts` bundles Aurora's existing `RenderEngine` for QuickJS-NG.
 The bundle deliberately excludes the browser-host QuickJS WebAssembly runtime.
-For a document without executable `<script>` elements it uses the same Aurora
-HTML parser, CSS cascade, layout engine and paint engine as the web frontend.
+It uses the same Aurora HTML parser, CSS cascade, layout engine and paint engine
+as the web frontend. Documents with executable classic scripts also attach an
+isolated, bounded QuickJS guest runtime.
 
 The Android entry supplies native Android `Paint` text advances and font
 metrics through a bounded JNI bridge, a GET-only resource backend, and a Canvas
@@ -24,8 +25,8 @@ Native form clicks run Aurora's basic constraint validation and submit event,
 then serialize successful named controls for GET navigation through the same
 Java callback. Submitter `formaction`/`formmethod`, existing query strings, and
 fragments are preserved. Submissions are capped at 1,024 entries and 64 KiB;
-POST and other methods are refused. Page scripts are disabled, so a page cannot
-install its own submit listener.
+POST and other methods are refused. Classic page scripts can add bounded guest
+event listeners and cancel the submit event.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It
@@ -46,7 +47,8 @@ and bounded nested offscreen canvases drawn
 with source cropping, destination scaling, and group alpha. Android uses a
 clipped `saveLayer` when opacity or transparent clearing requires isolation;
 ordinary opaque nested canvases draw directly to avoid an extra full-size bitmap.
-Circular arcs are sampled into line segments by the recorder. Linear, radial,
+Circular and elliptical arcs plus tangent `arcTo()` curves are recorded as
+bounded cubic Bézier segments. Linear, radial,
 and conic Canvas gradients retain their color stops and render through Android
 shaders. Radial gradients with separate focal and outer circles are approximated
 with Android's centered radial shader. `CanvasPattern` tiles can use decoded
@@ -60,7 +62,11 @@ accepts bounded blur, brightness, contrast, grayscale, hue rotation, invert,
 opacity, saturate, and sepia functions. Blur uses Android's bounded alpha-mask
 blur and approximates Canvas behavior; raster-image blur is not pixel-exact.
 Bounded `shadowBlur`, `shadowColor`, and offsets reach native `Paint` for shape
-and text commands. `putImageData()` transfers bounded RGBA pixel buffers through
+and text commands; zero-blur offsets draw explicit hard shadows. Page text
+supports `strokeText()` and uses native `Paint` to honor `maxWidth`.
+`miterLimit` and `imageSmoothingQuality` are accepted in guest Canvas state;
+Android currently uses one filtered sampling mode for all three smoothing
+quality values. `putImageData()` transfers bounded RGBA pixel buffers through
 the display list with a 512 KiB aggregate pixel limit. `getImageData()` draws a
 bounded region into a short-lived native bitmap and returns row-major sRGB
 RGBA bytes; reads are limited to 8,192 pixels and 64 calls per evaluation.
@@ -73,9 +79,10 @@ SVG text, and raster image resources pass through the Android network bridge.
 The engine remains alive across touch input so it can scroll, activate fragment
 links, and return HTTP(S) links to the native Activity. Classic page JavaScript
 runs in a separate QuickJS guest runtime through an allowlisted RPC. The guest
-has its own memory, stack, source, message-size and CPU limits; modules, binary
-fetch bodies, persistent cookies and exact browser API parity are not yet
-available.
+has its own memory, stack, source, message-size and CPU limits. Fetch response
+bytes support `arrayBuffer()` and `blob()` with UTF-8 `text()`/`json()` decoding;
+binary request bodies, modules, persistent cookies and exact browser API parity
+are not yet available.
 
 Nested display lists are checked before JSON creation and again at the native
 parser boundary. The total frame is limited to 10,000 commands, 1 MiB, 12

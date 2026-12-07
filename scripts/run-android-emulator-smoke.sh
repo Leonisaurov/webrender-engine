@@ -101,7 +101,7 @@ grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "$output_dir/instrumentation.log"
@@ -110,5 +110,5 @@ grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
 grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
-grep -Fq "Canvas fixture, path, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed" \
+grep -Fq "Canvas fixture, paths and curves, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed" \
   "$output_dir/activity-window.xml"

@@ -236,7 +236,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String fetchHtml = "<!doctype html><html><body><p id=fetch-result>pending</p><script>"
                     + "Promise.all([fetch('/fetch.json').then(response=>response.text()),"
                     + "fetch('/echo',{method:'POST',headers:{'X-Aurora-Post':'guest'},body:'fetch-body'}).then(response=>response.text()),"
-                    + "fetch('/redirect.json',{redirect:'manual'}).then(response=>response.status+':'+response.type+':'+response.url)])"
+                    + "fetch('/redirect.json',{redirect:'manual'}).then(response=>response.status+':'+response.type+':'+response.url),"
+                    + "fetch('/binary.bin').then(async response=>{const clone=response.clone();"
+                    + "const textClone=response.clone();"
+                    + "const bytes=[...new Uint8Array(await response.arrayBuffer())].join(',');"
+                    + "const blob=await clone.blob();const blobBytes=[...new Uint8Array(await blob.arrayBuffer())].join(',');"
+                    + "const text=[...await blob.text()].map(character=>character.codePointAt(0)).join(',');"
+                    + "const responseText=[...await textClone.text()].map(character=>character.codePointAt(0)).join(',');"
+                    + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'})])"
                     + ".then(values=>{document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
                     + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
                     + "</script></body></html>";
@@ -244,10 +251,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-fetch.js", 20_000);
             if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_MANUAL_REDIRECT_OK")) {
-                throw new AssertionError("Page fetch, same-origin POST or manual redirect did not resolve through the isolated Android guest API");
+                    "AURORA_BINARY_FETCH_OK")) {
+                throw new AssertionError("Page fetch, same-origin POST, manual redirect or binary response did not resolve through the isolated Android guest API");
             }
-            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, and AURORA_MANUAL_REDIRECT_OK");
+            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, and AURORA_MANUAL_REDIRECT_OK");
 
             phase("page-xhr-start");
             String xhrHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"

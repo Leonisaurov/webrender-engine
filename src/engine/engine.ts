@@ -933,8 +933,8 @@ export class RenderEngine {
     this.resources.loadDocumentImages(this.document, url, {
       signal: options.signal,
       initiatorUrl: url,
-    }).then(() => {
-      this.invalidate('layout');
+    }).then((hasImageResources) => {
+      if (hasImageResources) this.invalidate('layout');
       this.document!.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
@@ -947,10 +947,12 @@ export class RenderEngine {
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
     this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
     // DOMContentLoaded/load handlers can mutate document styles or structure
-    // when page scripting is available. The static Android runtime has no page
-    // ScriptRuntime, so the initial cascade/layout/paint above is already final;
-    // avoid forcing a second full-document recascade on the first user gesture.
-    if (this.mediaFeatures.scripting !== 'none' || this.scriptRuntime !== null) {
+    // only when a page ScriptRuntime was created for an executable script.
+    // Merely exposing script APIs is not enough: script-free Android pages
+    // still use a scripting-enabled media feature, but have no page callback
+    // that can dirty the initial cascade. Avoid repeating a full document
+    // recascade when the Android bridge collects resources after this paint.
+    if (this.scriptRuntime !== null) {
       this.invalidate('style');
     }
     this.emit('ready', null);
@@ -1675,6 +1677,11 @@ export class RenderEngine {
       selectionRange: this.selectionPaintRange,
     });
     this.dirtyPaint = false;
+  }
+
+  /** True when loading scripts/resources has invalidated the first document paint. */
+  hasPendingRenderWork(): boolean {
+    return this.dirtyStyle || this.dirtyLayout || this.dirtyPaint;
   }
 
   flushLayout() {

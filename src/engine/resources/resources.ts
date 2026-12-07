@@ -272,7 +272,7 @@ export class ResourceLoader {
     doc: Document,
     baseUrl: string,
     requestContext: { signal?: AbortSignal; initiatorUrl?: string } = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     const jobs: Promise<void>[] = [];
     for (const img of doc.getElementsByTagName('img')) {
       const src = img.getAttribute('src');
@@ -369,5 +369,6 @@ export class ResourceLoader {
       jobs.push(this.loadImage(url).then(() => undefined));
     }
     await Promise.all(jobs);
+    return jobs.length > 0;
   }
 }

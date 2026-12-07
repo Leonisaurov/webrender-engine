@@ -383,6 +383,7 @@ public final class AuroraSurfaceView extends View {
     private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {
         int frameSave = canvas.save();
         for (DisplayList.Command command : list.commands()) {
+            drawHardShadow(canvas, command);
             switch (command.operation) {
                 case CLEAR:
                     if (command.transparentClear) {
@@ -407,8 +408,14 @@ public final class AuroraSurfaceView extends View {
                     break;
                 case TEXT:
                     configureCommandPaint(paint, command);
-                    paint.setStyle(Paint.Style.FILL);
+                    paint.setStyle(command.textStroke ? Paint.Style.STROKE : Paint.Style.FILL);
+                    if (command.textStroke) {
+                        paint.setStrokeWidth(command.width);
+                        paint.setStrokeJoin(Paint.Join.MITER);
+                        paint.setStrokeMiter(command.miterLimit);
+                    }
                     configureTextPaint(paint, command);
+                    applyTextWidth(paint, command);
                     canvas.drawText(command.text, command.x, textBaseline(command, paint), paint);
                     break;
                 case LINE:
@@ -417,6 +424,7 @@ public final class AuroraSurfaceView extends View {
                     paint.setStrokeWidth(command.width);
                     paint.setStrokeCap(Paint.Cap.BUTT);
                     paint.setStrokeJoin(Paint.Join.MITER);
+                    paint.setStrokeMiter(command.miterLimit);
                     configureLineDash(paint, command);
                     canvas.drawLine(command.x, command.y, command.x2, command.y2, paint);
                     break;
@@ -428,6 +436,7 @@ public final class AuroraSurfaceView extends View {
                         paint.setStrokeWidth(command.width);
                         paint.setStrokeCap(command.lineCap);
                         paint.setStrokeJoin(command.lineJoin);
+                        paint.setStrokeMiter(command.miterLimit);
                         configureLineDash(paint, command);
                     } else {
                         paint.setStyle(Paint.Style.FILL);
@@ -606,11 +615,68 @@ public final class AuroraSurfaceView extends View {
                 paint.setMaskFilter(new BlurMaskFilter(filter.blurRadius, BlurMaskFilter.Blur.NORMAL));
             }
         }
-        if (Color.alpha(command.shadowColor) > 0 && (command.shadowBlur > 0f
-                || command.shadowOffsetX != 0f || command.shadowOffsetY != 0f)) {
+        if (Color.alpha(command.shadowColor) > 0 && command.shadowBlur > 0f) {
             paint.setShadowLayer(command.shadowBlur, command.shadowOffsetX,
                     command.shadowOffsetY, command.shadowColor);
         }
+    }
+
+    /** Android ignores zero-radius shadow layers; draw the hard shadow as its own shape. */
+    private static void drawHardShadow(Canvas canvas, DisplayList.Command command) {
+        if (command.shadowBlur > 0f || Color.alpha(command.shadowColor) == 0
+                || (command.shadowOffsetX == 0f && command.shadowOffsetY == 0f)) return;
+        if (command.operation != DisplayList.Operation.RECT
+                && command.operation != DisplayList.Operation.TEXT
+                && command.operation != DisplayList.Operation.LINE
+                && command.operation != DisplayList.Operation.PATH) return;
+        Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        configurePaint(shadow, command.shadowColor, command.alpha);
+        int save = canvas.save();
+        canvas.translate(command.shadowOffsetX, command.shadowOffsetY);
+        switch (command.operation) {
+            case RECT:
+                shadow.setStyle(Paint.Style.FILL);
+                canvas.drawRect(command.x, command.y, command.x + command.width,
+                        command.y + command.height, shadow);
+                break;
+            case TEXT:
+                shadow.setStyle(command.textStroke ? Paint.Style.STROKE : Paint.Style.FILL);
+                if (command.textStroke) {
+                    shadow.setStrokeWidth(command.width);
+                    shadow.setStrokeJoin(Paint.Join.MITER);
+                    shadow.setStrokeMiter(command.miterLimit);
+                }
+                configureTextPaint(shadow, command);
+                applyTextWidth(shadow, command);
+                canvas.drawText(command.text, command.x, textBaseline(command, shadow), shadow);
+                break;
+            case LINE:
+                shadow.setStyle(Paint.Style.STROKE);
+                shadow.setStrokeWidth(command.width);
+                shadow.setStrokeCap(Paint.Cap.BUTT);
+                shadow.setStrokeJoin(Paint.Join.MITER);
+                shadow.setStrokeMiter(command.miterLimit);
+                configureLineDash(shadow, command);
+                canvas.drawLine(command.x, command.y, command.x2, command.y2, shadow);
+                break;
+            case PATH:
+                Path path = buildPath(command);
+                if (command.pathStroke) {
+                    shadow.setStyle(Paint.Style.STROKE);
+                    shadow.setStrokeWidth(command.width);
+                    shadow.setStrokeCap(command.lineCap);
+                    shadow.setStrokeJoin(command.lineJoin);
+                    shadow.setStrokeMiter(command.miterLimit);
+                    configureLineDash(shadow, command);
+                } else {
+                    shadow.setStyle(Paint.Style.FILL);
+                }
+                canvas.drawPath(path, shadow);
+                break;
+            default:
+                break;
+        }
+        canvas.restoreToCount(save);
     }
 
     private static void configureLineDash(Paint paint, DisplayList.Command command) {
@@ -627,17 +693,29 @@ public final class AuroraSurfaceView extends View {
                 ? command.letterSpacing / command.fontSize : 0f);
     }
 
+    private static void applyTextWidth(Paint paint, DisplayList.Command command) {
+        if (command.maxTextWidth <= 0f) return;
+        float naturalWidth = paint.measureText(command.text);
+        if (naturalWidth > command.maxTextWidth && naturalWidth > 0f) {
+            paint.setTextScaleX(paint.getTextScaleX() * command.maxTextWidth / naturalWidth);
+        }
+    }
+
     static float measureTextForFixtureTest(DisplayList.Command command) {
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         configurePaint(textPaint, command.color, command.alpha, command.gradient);
         configureTextPaint(textPaint, command);
+        applyTextWidth(textPaint, command);
         return textPaint.measureText(command.text);
     }
 
     static boolean bitmapContainsTextColor(Bitmap bitmap, DisplayList.Command command) {
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         configurePaint(textPaint, command.color, command.alpha);
+        textPaint.setStyle(command.textStroke ? Paint.Style.STROKE : Paint.Style.FILL);
+        if (command.textStroke) textPaint.setStrokeWidth(command.width);
         configureTextPaint(textPaint, command);
+        applyTextWidth(textPaint, command);
 
         Rect glyphBounds = new Rect();
         textPaint.getTextBounds(command.text, 0, command.text.length(), glyphBounds);

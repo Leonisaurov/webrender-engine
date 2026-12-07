@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
+import android.util.Base64;
 
 import org.json.JSONObject;
 import org.json.JSONArray;
@@ -500,10 +501,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 byte[] body = readBoundedBody(connection, status, deadlineNanos, bodyLimit);
                 JSONObject headers = normalizedHeaders(connection.getHeaderFields());
                 String contentType = connection.getContentType();
-                String responseBody = "image".equals(destination)
-                        ? (status >= 200 && status < 300
-                            ? storeRasterImage(initialUri.toASCIIString(), body, contentType) : "")
-                        : decodeBody(body, contentType);
                 JSONObject response = new JSONObject();
                 response.put("status", status);
                 response.put("statusText", emptyIfNull(connection.getResponseMessage()));
@@ -511,7 +508,18 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 response.put("redirected", redirected);
                 response.put("type", "basic");
                 response.put("headers", headers);
-                response.put("body", responseBody);
+                if ("fetch".equals(destination)) {
+                    // JSON strings cannot carry arbitrary response bytes. Base64 keeps the native
+                    // transport lossless until the isolated guest runtime constructs a Response.
+                    response.put("bodyBase64", Base64.encodeToString(body, Base64.NO_WRAP));
+                    response.put("bodyLength", body.length);
+                } else {
+                    String responseBody = "image".equals(destination)
+                            ? (status >= 200 && status < 300
+                                ? storeRasterImage(initialUri.toASCIIString(), body, contentType) : "")
+                            : decodeBody(body, contentType);
+                    response.put("body", responseBody);
+                }
                 return response.toString();
             } finally {
                 connection.disconnect();

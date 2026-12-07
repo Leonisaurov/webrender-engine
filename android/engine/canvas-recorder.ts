@@ -29,6 +29,7 @@ interface CanvasState {
   lineWidth: number;
   lineCap: 'butt' | 'round' | 'square';
   lineJoin: 'miter' | 'round' | 'bevel';
+  miterLimit: number;
   lineDash: number[];
   lineDashOffset: number;
   globalAlpha: number;
@@ -150,7 +151,7 @@ export class CanvasRecorder {
   private readonly eventListeners = new Map<string, HostListenerRecord[]>();
   private state: CanvasState = {
     fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
-    textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+    textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10,
     letterSpacing: 0, fontStretch: 'normal',
     lineDash: [], lineDashOffset: 0, globalAlpha: 1,
     globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
@@ -283,7 +284,7 @@ export class CanvasRecorder {
     this.originClean = true;
     this.state = {
       fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
-      textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+      textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10,
       letterSpacing: 0, fontStretch: 'normal',
       lineDash: [], lineDashOffset: 0, globalAlpha: 1,
       globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
@@ -522,7 +523,8 @@ export class CanvasRecorder {
     this.append({ op: 'line', x1: ax, y1: ay, x2: bx, y2: by,
       color: this.color(this.state.strokeStyle), gradient: this.gradient(this.state.strokeStyle),
       width: this.state.lineWidth, alpha: this.state.globalAlpha,
-      lineDash: [...this.state.lineDash], lineDashOffset: this.serializedLineDashOffset() });
+      lineDash: [...this.state.lineDash], lineDashOffset: this.serializedLineDashOffset(),
+      miterLimit: this.state.miterLimit });
   }
 
   private serializedLineDashOffset(): number {
@@ -548,6 +550,34 @@ export class CanvasRecorder {
           this.stops.push({ offset, color });
         },
       };
+    };
+    const appendText = (text: string, x: number, y: number, stroke: boolean, maxWidth?: number) => {
+      if (![x, y].every(Number.isFinite)) return;
+      const [tx, ty] = recorder.point(x, y);
+      const renderedText = String(text);
+      if (renderedText.length > CanvasRecorder.MAX_TEXT_CHARACTERS) {
+        throw new Error(`Android Canvas text exceeds ${CanvasRecorder.MAX_TEXT_CHARACTERS} characters`);
+      }
+      const size = Number(recorder.state.font.match(/(?:^|\s)([0-9]+(?:\.[0-9]+)?)px(?:\s|\/|$)/)?.[1] ?? 10);
+      const family = recorder.state.font.replace(/.*?\d+(?:\.\d+)?px\s*(?:\/\s*[^ ]+\s*)?/, '').replace(/["']/g, '').split(',')[0].trim() || 'sans-serif';
+      const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
+      const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
+      const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
+      const colorStyle = stroke ? recorder.state.strokeStyle : recorder.state.fillStyle;
+      const command: Record<string, unknown> = {
+        op: 'text', x: tx, y: ty, text: renderedText,
+        color: recorder.color(colorStyle), gradient: recorder.gradient(colorStyle), pattern: recorder.pattern(colorStyle),
+        fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal',
+        align: recorder.state.textAlign, baseline: recorder.state.textBaseline,
+        letterSpacing: recorder.state.letterSpacing, fontStretch: recorder.state.fontStretch,
+        alpha: recorder.state.globalAlpha, textStroke: stroke,
+      };
+      if (stroke) {
+        command.strokeWidth = recorder.state.lineWidth;
+        command.miterLimit = recorder.state.miterLimit;
+      }
+      if (Number.isFinite(maxWidth) && Number(maxWidth) > 0) command.maxWidth = Number(maxWidth);
+      recorder.append(command);
     };
     const context: any = {
       globalCompositeOperation: 'source-over', imageSmoothingEnabled: true,
@@ -666,11 +696,7 @@ export class CanvasRecorder {
         let endAngle = Math.atan2(t2y - cy, t2x - cx);
         if (cross < 0) { while (endAngle < startAngle) endAngle += Math.PI * 2; }
         else { while (endAngle > startAngle) endAngle -= Math.PI * 2; }
-        const count = Math.max(1, Math.min(96, Math.ceil(Math.abs(endAngle - startAngle) / (Math.PI / 18))));
-        for (let index = 1; index <= count; index++) {
-          const angleAt = startAngle + (endAngle - startAngle) * index / count;
-          recorder.appendPathSegment(['L', ...recorder.point(cx + Math.cos(angleAt) * radius, cy + Math.sin(angleAt) * radius)]);
-        }
+        recorder.appendArc(cx, cy, radius, radius, 0, startAngle, endAngle, cross > 0, false);
       },
       quadraticCurveTo(cpx: number, cpy: number, x: number, y: number) {
         recorder.appendPathSegment(['Q', ...recorder.point(cpx, cpy), ...recorder.point(x, y)]);
@@ -696,7 +722,8 @@ export class CanvasRecorder {
           color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle),
           pattern: recorder.pattern(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
           width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin,
-          lineDash: [...recorder.state.lineDash], lineDashOffset: recorder.serializedLineDashOffset() });
+          lineDash: [...recorder.state.lineDash], lineDashOffset: recorder.serializedLineDashOffset(),
+          miterLimit: recorder.state.miterLimit });
       },
       fillRect(x: number, y: number, w: number, h: number) {
         recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle),
@@ -715,27 +742,8 @@ export class CanvasRecorder {
         recorder.emitLine(x, y, x + w, y); recorder.emitLine(x + w, y, x + w, y + h);
         recorder.emitLine(x + w, y + h, x, y + h); recorder.emitLine(x, y + h, x, y);
       },
-      fillText(text: string, x: number, y: number) {
-        const [tx, ty] = recorder.point(x, y);
-        const renderedText = String(text);
-        if (renderedText.length > CanvasRecorder.MAX_TEXT_CHARACTERS) {
-          throw new Error(`Android Canvas text exceeds ${CanvasRecorder.MAX_TEXT_CHARACTERS} characters`);
-        }
-        const size = Number(recorder.state.font.match(/(?:^|\s)([0-9]+(?:\.[0-9]+)?)px(?:\s|\/|$)/)?.[1] ?? 10);
-        const family = recorder.state.font.replace(/.*?\d+(?:\.\d+)?px\s*(?:\/\s*[^ ]+\s*)?/, '').replace(/["']/g, '').split(',')[0].trim() || 'sans-serif';
-        const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
-        const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
-        const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
-        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle),
-          gradient: recorder.gradient(recorder.state.fillStyle), pattern: recorder.pattern(recorder.state.fillStyle),
-          fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, letterSpacing: recorder.state.letterSpacing, fontStretch: recorder.state.fontStretch, alpha: recorder.state.globalAlpha });
-      },
-      strokeText(text: string, x: number, y: number) {
-        const old = recorder.state.fillStyle;
-        recorder.state.fillStyle = recorder.state.strokeStyle;
-        this.fillText(text, x, y);
-        recorder.state.fillStyle = old;
-      },
+      fillText(text: string, x: number, y: number, maxWidth?: number) { appendText(text, x, y, false, maxWidth); },
+      strokeText(text: string, x: number, y: number, maxWidth?: number) { appendText(text, x, y, true, maxWidth); },
       translate(x: number, y: number) { const [a, b, c, d, e, f] = recorder.state.matrix; recorder.state.matrix = [a, b, c, d, e + a * x + c * y, f + b * x + d * y]; },
       scale(x: number, y: number) { const [a, b, c, d, e, f] = recorder.state.matrix; recorder.state.matrix = [a * x, b * x, c * y, d * y, e, f]; },
       rotate(angle: number) { this.transform(Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0); },
@@ -919,7 +927,7 @@ export class CanvasRecorder {
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
       getImageSmoothingQuality() { return recorder.state.imageSmoothingQuality; },
     };
-    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality', 'filter', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY'] as const) {
+    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality', 'filter', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY'] as const) {
       Object.defineProperty(context, property, {
         enumerable: true,
         get() {
@@ -949,6 +957,11 @@ export class CanvasRecorder {
             }
             const percentage = /^(\d+(?:\.\d+)?)%$/.exec(stretch);
             if (percentage && Number.isFinite(Number(percentage[1]))) recorder.state.fontStretch = stretch;
+            return;
+          }
+          if (property === 'miterLimit') {
+            const limit = Number(value);
+            if (Number.isFinite(limit) && limit > 0 && limit <= 1_000_000) recorder.state.miterLimit = limit;
             return;
           }
           if (property === 'globalCompositeOperation') {
@@ -999,7 +1012,7 @@ export class CanvasRecorder {
   }
 
   private appendArc(x: number, y: number, rx: number, ry: number, rotation: number,
-    startAngle: number, endAngle: number, anticlockwise: boolean) {
+    startAngle: number, endAngle: number, anticlockwise: boolean, connect = true) {
     if (![x, y, rx, ry, rotation, startAngle, endAngle].every(Number.isFinite) || rx < 0 || ry < 0) return;
     const tau = Math.PI * 2;
     let sweep = endAngle - startAngle;
@@ -1010,16 +1023,35 @@ export class CanvasRecorder {
       if (sweep <= -tau) sweep = -tau;
       else while (sweep > 0) sweep -= tau;
     }
-    const sampleCount = Math.max(1, Math.min(96, Math.ceil(Math.abs(sweep) / (Math.PI / 18))));
+    if (sweep === 0) return;
+    const segmentCount = Math.max(1, Math.min(8, Math.ceil(Math.abs(sweep) / (Math.PI / 2))));
     const cosRotation = Math.cos(rotation), sinRotation = Math.sin(rotation);
-    for (let i = 0; i <= sampleCount; i++) {
-      const angle = startAngle + sweep * i / sampleCount;
+    const localPointAt = (angle: number): [number, number] => {
       const localX = rx * Math.cos(angle), localY = ry * Math.sin(angle);
-      const px = x + localX * cosRotation - localY * sinRotation;
-      const py = y + localX * sinRotation + localY * cosRotation;
-      const point = this.point(px, py);
-      if (i === 0 && this.path.length === 0) this.appendPathSegment(['M', ...point]);
-      else this.appendPathSegment(['L', ...point]);
+      return [x + localX * cosRotation - localY * sinRotation,
+        y + localX * sinRotation + localY * cosRotation];
+    };
+    const pointAt = (angle: number): [number, number] => this.point(...localPointAt(angle));
+    const tangentAt = (angle: number): [number, number] => {
+      const dx = -rx * Math.sin(angle), dy = ry * Math.cos(angle);
+      return [dx * cosRotation - dy * sinRotation, dx * sinRotation + dy * cosRotation];
+    };
+    const first = pointAt(startAngle);
+    if (this.path.length === 0) this.appendPathSegment(['M', ...first]);
+    else if (connect) this.appendPathSegment(['L', ...first]);
+    for (let index = 0; index < segmentCount; index++) {
+      const from = startAngle + sweep * index / segmentCount;
+      const to = startAngle + sweep * (index + 1) / segmentCount;
+      const delta = to - from;
+      const controlScale = (4 / 3) * Math.tan(delta / 4);
+      const localStart = localPointAt(from), localEnd = localPointAt(to);
+      const end = pointAt(to);
+      const startTangent = tangentAt(from), endTangent = tangentAt(to);
+      const control1 = this.point(localStart[0] + controlScale * startTangent[0],
+        localStart[1] + controlScale * startTangent[1]);
+      const control2 = this.point(localEnd[0] - controlScale * endTangent[0],
+        localEnd[1] - controlScale * endTangent[1]);
+      this.appendPathSegment(['C', ...control1, ...control2, ...end]);
     }
   }
 }

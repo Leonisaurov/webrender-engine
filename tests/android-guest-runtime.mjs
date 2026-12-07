@@ -108,9 +108,20 @@ const fetchBridge = {
     fetchPolls++;
     if (fetchPolls % 2 === 1) return null;
     const request = startedPageRequests.get(id);
-    if (request.url.includes('cross-origin')) return { status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: {}, body: 'private' };
+    if (request.url.includes('/binary')) return {
+      status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
+      headers: { 'content-type': 'application/octet-stream' }, bodyBase64: 'AP9Bw6k=', bodyLength: 5,
+    };
+    if (request.url.includes('cross-origin')) return {
+      status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: {},
+      bodyBase64: Buffer.from('private').toString('base64'), bodyLength: Buffer.byteLength('private'),
+    };
     const body = request.method === 'GET' ? '{"api":"ready"}' : `created:${request.options.body ?? ''}`;
-    return { status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: { 'content-type': request.method === 'GET' ? 'application/json' : 'text/plain' }, body };
+    return {
+      status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
+      headers: { 'content-type': request.method === 'GET' ? 'application/json' : 'text/plain' },
+      bodyBase64: Buffer.from(body).toString('base64'), bodyLength: Buffer.byteLength(body),
+    };
   },
   cancel(id) { cancelledFetches.push(id); },
 };
@@ -191,7 +202,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -265,6 +276,29 @@ for (let poll = 0; poll < 2; poll++) {
 }
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('fetchResult', context), '200:ready', 'page fetch resolves a bounded response through the isolated guest API');
+runtime.evalScript(`
+  globalThis.binaryFetchResult = 'pending';
+  fetch('/binary').then(async response => {
+    const clone = response.clone();
+    const textClone = response.clone();
+    const bytes = [...new Uint8Array(await response.arrayBuffer())].join(',');
+    const bodyUsedRejected = await response.text().then(() => false, error => error instanceof TypeError);
+    const responseText = [...await textClone.text()].map(character => character.codePointAt(0)).join(',');
+    const blob = await clone.blob();
+    const blobBytes = [...new Uint8Array(await blob.arrayBuffer())].join(',');
+    const decodedText = [...await blob.text()].map(character => character.codePointAt(0)).join(',');
+    globalThis.binaryFetchResult = [bytes, bodyUsedRejected, responseText, blobBytes, blob.size, blob.type, decodedText].join('|');
+  });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('binaryFetchResult', context),
+  '0,255,65,195,169|true|0,65533,65,233|0,255,65,195,169|5|application/octet-stream|0,65533,65,233',
+  'Fetch arrayBuffer and Blob preserve raw bytes, expose MIME type, decode UTF-8 text and enforce body consumption');
 runtime.evalScript(`
   globalThis.fetchWriteResult = 'pending';
   fetch('/api', { method: 'POST', headers: { 'X-Aurora-Probe': 'guest' }, body: 'post-body' })
@@ -360,6 +394,10 @@ runtime.evalScript(`
   globalThis.canvasGradientStopReturn = gradient.addColorStop(0, '#000000'); gradient.addColorStop(1, '#ffffff');
   canvasContext.fillStyle = gradient;
   canvasContext.fillRect(20, 3, 30, 13);
+  canvasContext.imageSmoothingQuality = 'high';
+  globalThis.canvasSmoothingQualityResult = canvasContext.imageSmoothingQuality;
+  canvasContext.miterLimit = 2.5;
+  globalThis.canvasMiterLimitResult = canvasContext.miterLimit;
   canvasContext.filter = 'grayscale(100%)';
   canvasContext.shadowColor = '#123456'; canvasContext.shadowBlur = 6;
   canvasContext.shadowOffsetX = 2; canvasContext.shadowOffsetY = -1;
@@ -368,6 +406,8 @@ runtime.evalScript(`
   imageData.data.set([255, 0, 0, 255, 0, 0, 255, 255]);
   globalThis.canvasImageDataTag = Object.prototype.toString.call(imageData);
   globalThis.canvasPutImageDataReturn = canvasContext.putImageData(imageData, 6, 20);
+  canvasContext.strokeStyle = '#0080ff'; canvasContext.lineWidth = 3;
+  canvasContext.strokeText('OUTLINE', 2, 35, 38);
   document.body.appendChild(canvas);
 `);
 const pageCanvas = document.querySelector('canvas');
@@ -383,7 +423,7 @@ assert.equal(vm.runInContext('canvasGradientInstance', context), true, 'CanvasGr
 assert.equal(vm.runInContext('canvasGradientStopReturn', context), undefined, 'CanvasGradient.addColorStop preserves its undefined return');
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.width, 80);
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.height, 40);
-assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 4);
+assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 5);
 assert.equal(engine.lastInvalidation, 'paint', 'page canvas drawing requests a repaint');
 const pageCanvasSurface = new CanvasRecorder(320, 240);
 pageCanvasSurface.context.drawImage(pageCanvas._androidCanvasRecorder.canvas, 10, 20, 80, 40);
@@ -391,6 +431,11 @@ const pageCanvasDisplayList = JSON.parse(pageCanvasSurface.toJSON());
 assert.equal(pageCanvasDisplayList[0].commands[0].color, '#e6007e', 'Aurora display lists retain page canvas drawing commands');
 assert.equal(pageCanvasDisplayList[0].commands[1].gradient.stops.length, 2, 'CanvasGradient stops cross the bounded RPC bridge');
 assert.equal(pageCanvasDisplayList[0].commands[2].canvasFilter, 'grayscale(100%)', 'page Canvas filters cross the isolated RPC bridge');
+assert.equal(vm.runInContext('canvasSmoothingQualityResult', context), 'high', 'Canvas smoothing quality accepts and reads all supported values');
+assert.equal(vm.runInContext('canvasMiterLimitResult', context), 2.5, 'Canvas miterLimit accepts and reads the active join limit');
+assert.equal(pageCanvasDisplayList[0].commands[4].textStroke, true, 'page strokeText remains a stroked glyph command');
+assert.equal(pageCanvasDisplayList[0].commands[4].strokeWidth, 3, 'page strokeText carries the current line width');
+assert.equal(pageCanvasDisplayList[0].commands[4].maxWidth, 38, 'page fillText/strokeText preserves maxWidth');
 assert.equal(pageCanvasDisplayList[0].commands[2].shadowColor, '#123456', 'page Canvas shadow colors cross the isolated RPC bridge');
 assert.equal(pageCanvasDisplayList[0].commands[2].shadowBlur, 6, 'page Canvas shadow bounds cross the isolated RPC bridge');
 assert.equal(vm.runInContext('canvasImageDataTag', context), '[object ImageData]', 'Canvas ImageData has its expected realm brand');

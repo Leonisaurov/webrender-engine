@@ -105,6 +105,9 @@ styledTextContext.fontStretch = 'condensed';
 styledTextContext.fillText('AURORA', 8, 56);
 styledTextContext.restore();
 styledTextContext.fillText('AURORA', 8, 84);
+styledTextContext.strokeStyle = '#ff0000';
+styledTextContext.lineWidth = 2;
+styledTextContext.strokeText('OUTLINE', 8, 94, 48);
 const styledTextCommands = JSON.parse(styledTextRecorder.toJSON());
 const textCommands = styledTextCommands.filter(command => command.op === 'text');
 assert.equal(textCommands[0].letterSpacing, 2.5, 'fillText serializes CSS pixel letter spacing');
@@ -113,8 +116,24 @@ assert.equal(textCommands[1].letterSpacing, 0);
 assert.equal(textCommands[1].fontStretch, 'condensed');
 assert.equal(textCommands[2].letterSpacing, 2.5, 'save and restore preserve letter spacing');
 assert.equal(textCommands[2].fontStretch, 'expanded', 'save and restore preserve font stretch');
+assert.equal(textCommands[3].textStroke, true, 'strokeText records an outlined text command');
+assert.equal(textCommands[3].color, '#ff0000', 'strokeText uses strokeStyle without changing fillStyle');
+assert.equal(textCommands[3].strokeWidth, 2, 'strokeText records the active line width');
+assert.equal(textCommands[3].maxWidth, 48, 'fillText and strokeText preserve a supplied maxWidth');
 assert.equal(styledTextContext.letterSpacing, '2.5px');
 assert.equal(styledTextContext.fontStretch, 'expanded');
+
+const miterRecorder = new CanvasRecorder(32, 32);
+const miterContext = miterRecorder.context;
+miterContext.miterLimit = 3;
+miterContext.beginPath(); miterContext.moveTo(2, 2); miterContext.lineTo(8, 8); miterContext.stroke();
+miterContext.save();
+miterContext.miterLimit = 7;
+miterContext.beginPath(); miterContext.moveTo(2, 10); miterContext.lineTo(8, 16); miterContext.stroke();
+miterContext.restore();
+miterContext.beginPath(); miterContext.moveTo(2, 18); miterContext.lineTo(8, 24); miterContext.stroke();
+assert.deepEqual(JSON.parse(miterRecorder.toJSON()).filter(command => command.op === 'path')
+  .map(command => command.miterLimit), [3, 7, 3], 'miterLimit is saved and restored on Canvas state');
 
 const clippedLayer = new CanvasRecorder(64, 64);
 const layerContext = clippedLayer.context;
@@ -275,7 +294,9 @@ const roundedSegments = JSON.parse(roundedRect.toJSON())[0].segments;
 assert.deepEqual(roundedSegments[0], ['M', 6, 6], 'roundRect starts after the top-left radius');
 assert.deepEqual(roundedSegments[1], ['L', 20, 6], 'roundRect follows its top edge');
 assert.deepEqual(roundedSegments.at(-1), ['Z'], 'roundRect closes its path');
-assert.ok(roundedSegments.some(([op, x, y]) => op === 'L' && Math.abs(x - 24) < 1e-8 && Math.abs(y - 9) < 1e-8),
+assert.ok(roundedSegments.some(segment => (segment[0] === 'L'
+  && Math.abs(segment[1] - 24) < 1e-8 && Math.abs(segment[2] - 9) < 1e-8)
+  || (segment[0] === 'C' && Math.abs(segment[5] - 24) < 1e-8 && Math.abs(segment[6] - 9) < 1e-8)),
   'roundRect uses independent horizontal and vertical corner radii');
 assert.throws(() => roundedRect.context.roundRect(0, 0, 10, 10, -1), RangeError,
   'negative roundRect radii are rejected');
@@ -292,8 +313,9 @@ assert.deepEqual(arcToSegments[0], ['M', 0, 0]);
 assert.ok(Math.abs(arcToSegments[1][1] - 5) < 1e-8 && Math.abs(arcToSegments[1][2]) < 1e-8,
   'arcTo reaches the first tangent point');
 const lastArcPoint = arcToSegments.at(-1);
-assert.ok(Math.abs(lastArcPoint[1] - 10) < 1e-8 && Math.abs(lastArcPoint[2] - 5) < 1e-8,
+assert.ok(Math.abs(lastArcPoint.at(-2) - 10) < 1e-8 && Math.abs(lastArcPoint.at(-1) - 5) < 1e-8,
   'arcTo reaches the second tangent point');
+assert.ok(arcToSegments.some(([op]) => op === 'C'), 'arcTo records a cubic curve rather than sampled line segments');
 
 const transformedArcTo = new CanvasRecorder(40, 40);
 transformedArcTo.context.scale(2, 3);
@@ -305,7 +327,7 @@ const transformedArcSegments = JSON.parse(transformedArcTo.toJSON())[0].segments
 assert.ok(Math.abs(transformedArcSegments[1][1] - 10) < 1e-8 && Math.abs(transformedArcSegments[1][2]) < 1e-8,
   'arcTo applies the active nonuniform transform');
 const transformedLastArcPoint = transformedArcSegments.at(-1);
-assert.ok(Math.abs(transformedLastArcPoint[1] - 20) < 1e-8 && Math.abs(transformedLastArcPoint[2] - 15) < 1e-8,
+assert.ok(Math.abs(transformedLastArcPoint.at(-2) - 20) < 1e-8 && Math.abs(transformedLastArcPoint.at(-1) - 15) < 1e-8,
   'the transformed arc ends at the transformed second tangent point');
 
 const canvasState = new CanvasRecorder(32, 32);

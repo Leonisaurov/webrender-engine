@@ -204,6 +204,8 @@ public final class DisplayList {
         public final boolean italic;
         public final Paint.Align align;
         public final String baseline;
+        public boolean textStroke;
+        public float maxTextWidth;
         public final float letterSpacing;
         /** Android Paint horizontal text scale parsed from the Canvas stretch value. */
         public final float fontStretch;
@@ -214,6 +216,7 @@ public final class DisplayList {
         public final Path.FillType pathFillType;
         public final Paint.Cap lineCap;
         public final Paint.Join lineJoin;
+        public float miterLimit = 10f;
         public final float[] lineDash;
         public final float lineDashOffset;
         public final DisplayList imageCommands;
@@ -549,6 +552,13 @@ public final class DisplayList {
                         && !"middle".equals(baseline) && !"bottom".equals(baseline)) {
                     throw new JSONException("Unsupported text baseline");
                 }
+                Object rawTextStroke = source.opt("textStroke");
+                if (rawTextStroke != null && !(rawTextStroke instanceof Boolean)) {
+                    throw new JSONException("textStroke must be a boolean");
+                }
+                boolean textStroke = source.optBoolean("textStroke", false);
+                float strokeWidth = textStroke ? dimension(source, "strokeWidth") : 0f;
+                float maxTextWidth = source.has("maxWidth") ? dimension(source, "maxWidth") : 0f;
                 float letterSpacing = source.has("letterSpacing") ? finiteFloat(source, "letterSpacing") : 0f;
                 if (Math.abs(letterSpacing) > MAX_COORDINATE) {
                     throw new JSONException("letterSpacing is out of range");
@@ -559,9 +569,12 @@ public final class DisplayList {
                     throw new JSONException("letterSpacing is out of range for the text size");
                 }
                 float fontStretch = parseFontStretch(source.optString("fontStretch", "normal"));
-                return withCanvasEffects(source, command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
+                Command textCommand = withCanvasEffects(source, command(Operation.TEXT, x, y, strokeWidth, 0, 0, 0, alpha, color,
                         text, fontSize, family, weight, "italic".equals(style), align, baseline,
                         gradient, new float[0], 0f, letterSpacing, fontStretch), budget);
+                textCommand.textStroke = textStroke;
+                textCommand.maxTextWidth = maxTextWidth;
+                return textCommand;
             }
             case "line": {
                 float x1 = coordinate(source, "x1");
@@ -594,6 +607,12 @@ public final class DisplayList {
             if (budget.canvasFilters.size() < 128) budget.canvasFilters.put(filterText, filter);
         }
         command.canvasFilter = filter;
+        if (source.has("miterLimit")) {
+            command.miterLimit = finiteFloat(source, "miterLimit");
+            if (command.miterLimit <= 0f || command.miterLimit > 1_000_000f) {
+                throw new JSONException("miterLimit must be positive and within the Android rendering limit");
+            }
+        }
         command.shadowBlur = source.has("shadowBlur") ? finiteFloat(source, "shadowBlur") : 0f;
         command.shadowOffsetX = source.has("shadowOffsetX") ? finiteFloat(source, "shadowOffsetX") : 0f;
         command.shadowOffsetY = source.has("shadowOffsetY") ? finiteFloat(source, "shadowOffsetY") : 0f;

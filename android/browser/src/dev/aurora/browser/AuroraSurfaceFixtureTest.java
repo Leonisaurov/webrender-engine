@@ -27,6 +27,7 @@ final class AuroraSurfaceFixtureTest {
             require(hasInk(bitmap, 12, 44, 100, 76), "text command");
             verifyBoundedClear();
             verifyPathAlpha();
+            verifyCubicPath();
             verifyOffscreenClipAndAlpha();
             verifyLinearGradient();
             verifyCompositeOperation();
@@ -38,7 +39,8 @@ final class AuroraSurfaceFixtureTest {
             verifyCanvasPixelReadback();
             verifyLineDash();
             verifyTextSpacingAndStretch();
-            return "Canvas fixture, path, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed";
+            verifyStrokeTextAndMaxWidth();
+            return "Canvas fixture, paths and curves, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed";
         } catch (JSONException | RuntimeException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -75,6 +77,20 @@ final class AuroraSurfaceFixtureTest {
             require(Color.alpha(pixel) >= 127 && Color.alpha(pixel) <= 129
                     && Color.red(pixel) == 255 && Color.green(pixel) == 0 && Color.blue(pixel) == 0,
                     "path alpha is preserved on a transparent bitmap");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyCubicPath() throws JSONException {
+        String json = "[{\"op\":\"path\",\"mode\":\"fill\",\"fillRule\":\"nonzero\","
+                + "\"segments\":[[\"M\",4,16],[\"C\",4,3,28,3,28,16],[\"L\",28,28],[\"L\",4,28],[\"Z\"]],"
+                + "\"color\":\"#ff0000\"}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 32, 32);
+        try {
+            require(bitmap.getPixel(16, 8) == Color.RED, "cubic Canvas path draws its curved upper edge");
+            require(bitmap.getPixel(16, 24) == Color.RED, "cubic Canvas path preserves its closed fill");
+            require(Color.alpha(bitmap.getPixel(16, 1)) == 0, "cubic Canvas path preserves the outside curve boundary");
         } finally {
             bitmap.recycle();
         }
@@ -294,6 +310,31 @@ final class AuroraSurfaceFixtureTest {
         }
     }
 
+    private static void verifyStrokeTextAndMaxWidth() throws JSONException {
+        String json = "["
+                + "{\"op\":\"text\",\"x\":8,\"y\":32,\"text\":\"O\",\"color\":\"#ff0000\","
+                + "\"fontSize\":24,\"fontFamily\":\"sans-serif\",\"textStroke\":true,\"strokeWidth\":2,\"miterLimit\":2.5},"
+                + "{\"op\":\"text\",\"x\":8,\"y\":72,\"text\":\"O\",\"color\":\"#ff0000\",\"fontSize\":24},"
+                + "{\"op\":\"text\",\"x\":40,\"y\":32,\"text\":\"WIDE\",\"color\":\"#000000\","
+                + "\"fontSize\":24,\"maxWidth\":24}]";
+        DisplayList list = DisplayList.parse(json);
+        List<DisplayList.Command> commands = list.commands();
+        require(Math.abs(commands.get(0).miterLimit - 2.5f) < 0.001f,
+                "Canvas miterLimit reaches Android Paint");
+        require(AuroraSurfaceView.measureTextForFixtureTest(commands.get(2)) <= 24.1f,
+                "Canvas maxWidth scales native text measurement");
+
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 120, 88);
+        try {
+            int strokeInk = countOpaquePixels(bitmap, 4, 4, 36, 38);
+            int fillInk = countOpaquePixels(bitmap, 4, 44, 36, 78);
+            require(strokeInk > 0 && strokeInk < fillInk,
+                    "strokeText draws outlined glyphs instead of filling them");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
     private static String textCommand(int x, int y, String text, double letterSpacing, String fontStretch) {
         return "{\"op\":\"text\",\"x\":" + x + ",\"y\":" + y
                 + ",\"text\":\"" + text + "\",\"color\":\"#000000\",\"fontSize\":20"
@@ -311,6 +352,16 @@ final class AuroraSurfaceFixtureTest {
             }
         }
         return -1;
+    }
+
+    private static int countOpaquePixels(Bitmap bitmap, int left, int top, int right, int bottom) {
+        int count = 0;
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                if (Color.alpha(bitmap.getPixel(x, y)) > 0) count++;
+            }
+        }
+        return count;
     }
 
     private static boolean hasInk(Bitmap bitmap, int left, int top, int right, int bottom) {

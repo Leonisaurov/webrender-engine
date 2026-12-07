@@ -63,6 +63,10 @@ globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
     headers: { 'content-type': 'text/css' }, body: 'body { color: #123456; }',
   };
 };
+// Match the Android production environment: page scripting is exposed, even
+// when a particular document has no executable scripts and needs no guest.
+globalThis.__auroraNativeGuestEval = () => 'null';
+globalThis.__auroraNativeGuestDispose = () => {};
 globalThis.__auroraNativeTextMeasure = requestJson => {
   const request = JSON.parse(requestJson);
   const size = request.size;
