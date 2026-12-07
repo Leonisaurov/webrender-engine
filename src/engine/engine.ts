@@ -14,7 +14,7 @@ import { createFlexLayout } from './layout/flexbox';
 import { createGridLayout } from './layout/grid';
 import { createTableLayout } from './layout/table';
 import { installReplacedLayout } from './layout/replaced';
-import { Box } from './layout/box';
+import { Box, findBox } from './layout/box';
 import { PaintEngine } from './paint/painter';
 import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
@@ -1337,7 +1337,6 @@ export class RenderEngine {
     ].join('|');
     let state = hasQueries || hasUnits ? signature() : null;
     this.layoutDocumentPass();
-    if (hasScrollStates) this.computeSticky();
     if (state === null) {
       if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
       return;
@@ -1355,7 +1354,6 @@ export class RenderEngine {
       this.computeAllStyles();
       this.dirtyStyle = false;
       this.layoutDocumentPass();
-      if (hasScrollStates) this.computeSticky();
     }
     if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
   }
@@ -1404,6 +1402,10 @@ export class RenderEngine {
         : (dx > 0 ? 'right' : 'left');
     }
     this.clampAndResnapScrollContainersAfterLayout();
+    // Layout rebuilds replace the previous Box tree, including scrollport
+    // and sticky boxes. Reapply sticky offsets after every pass so scrolling
+    // remains correct even when a recascade or resize caused the rebuild.
+    this.computeSticky();
   }
 
   private hasContainerQueries(): boolean {
@@ -2302,8 +2304,10 @@ export class RenderEngine {
   }
 
   setElementScroll(element: Element, x: number, y: number, opts?: { behavior?: 'auto' | 'smooth' | 'instant' }) {
-    const box = (element as any)._primaryBox as Box | undefined;
+    const renderedBox = this.rootBox ? findBox(this.rootBox, element) : null;
+    const box = renderedBox ?? (element as any)._primaryBox as Box | undefined;
     if (!box?.scroll) return;
+    if (renderedBox) (element as any)._primaryBox = renderedBox;
     const oldX = box.scroll.x, oldY = box.scroll.y;
     const maxX = Math.max(0, box.scroll.contentW - box.contentW);
     const maxY = Math.max(0, box.scroll.contentH - box.contentH);
