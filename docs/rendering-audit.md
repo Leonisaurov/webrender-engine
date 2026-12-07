@@ -182,8 +182,8 @@ están en `tests/comparisons/`.
 
 ## APIs, interacciones y verificación
 
-- Unitarias: 151/151.
-- Funciones DOM/CSS/JS: 114/114; el CSSOM enumera 186 nombres longhand y shorthand
+- Unitarias: 152/152 (último conteo registrado en ROADMAP).
+- Funciones DOM/CSS/JS: 187/187; el CSSOM enumera 354 nombres longhand y shorthand
   del motor y `CSS.supports()` valida sus valores computados; incluye escapes CSS en identificadores,
   `:target`, `:lang()`/`:dir()`, `outline`, radios elípticos,
   `backdrop-filter` con listas de filtros cacheadas, `background-blend-mode`,
@@ -200,6 +200,10 @@ están en `tests/comparisons/`.
   de borde de `object-position`, `overflow:clip`, sombras de texto, `TreeWalker`,
   `Range`/`Selection`, `MutationObserver`,
   `fetch`, XHR y `<dialog>`.
+- Overflow clip margin: 6 casos comprobados de pintura/hit-testing, con
+  comparación nativa para bordes redondeados, hijos fixed y expansión de un eje;
+  los márgenes negativos se verifican contra CSS Overflow 3 porque Chromium los
+  ignora en estas pruebas.
 - Interacciones: 13/13.
 - `typecheck` y build minificado pasan; las cuatro páginas externas no dieron
   errores de consola.

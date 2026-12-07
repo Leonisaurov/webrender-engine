@@ -221,9 +221,12 @@ scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformacione
 y fragmentación siguen parciales · ✅ Overflow:
 visible/hidden/clip/auto/scroll; `clip` recorta sin crear
 un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`
-acepta longitudes no negativas y `border-box`/`padding-box`/`content-box`, y
-conserva radios elípticos por esquina; el escape de descendientes `fixed` y las
-combinaciones de recorte por eje siguen aproximados · ✅
+acepta longitudes con signo y `border-box`/`padding-box`/`content-box`; para
+contenedores scroll limita el recorte a la caja de padding e ignora el offset
+con `border-box`, mientras los offsets negativos encogen el área. Pintura y
+hit-testing comparten la geometría con radios elípticos; el `fixed` que escapa,
+la expansión de un solo eje y los insets negativos tienen pruebas específicas.
+Chromium actual difiere en esos dos últimos casos según CSS Overflow 3 · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
 auto/contain/none para el encadenamiento · 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
