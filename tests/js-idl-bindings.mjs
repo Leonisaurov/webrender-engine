@@ -253,6 +253,12 @@ try {
         'createElementNS accepts a null namespace');
       assertGuest(noNamespaceElement.localName === 'custom-widget',
         'Element.localName is available when namespace is null');
+      const associatedForm = document.createElement('form');
+      const associatedControl = document.createElement('input');
+      const unassociatedControl = document.createElement('button');
+      associatedForm.appendChild(associatedControl);
+      assertGuest(associatedControl.form === associatedForm && unassociatedControl.form === null,
+        'Element.form identifies its ancestor form for controls and is null without one');
       svgRoot.appendChild(svgCircle);
       const fragment = document.createDocumentFragment();
       const fragmentWidget = document.createElementNS(null, 'custom-widget');

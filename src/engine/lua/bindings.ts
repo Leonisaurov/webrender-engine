@@ -425,6 +425,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.classList': (target) => target.classList,
   'Element.style': (target) => target.style,
   'Element.children': (target) => boundedElementChildren(target),
+  'Element.form': (target) => ['input', 'textarea', 'select', 'option', 'button'].includes(target.tagName)
+    ? target.form
+    : null,
   'Element.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
     else return target.value;

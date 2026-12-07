@@ -105,6 +105,15 @@ const source = `
   assert(#formsSnapshot == 2 and formsSnapshot[1] == firstForm
     and #currentForms == 1 and currentForms[1] == secondForm,
     "Document.forms returns a stable snapshot after later DOM changes")
+  local formOwner = document:createElement("form")
+  local formControl = document:createElement("input")
+  formOwner:appendChild(formControl)
+  assert(formControl.form == formOwner and document:createElement("input").form == nil,
+    "Element.form returns the ancestor form only for an associated control")
+  assert(document:createElement("div").form == nil,
+    "non-controls do not expose an associated form")
+  local formWriteOk = pcall(function() formControl.form = nil end)
+  assert(not formWriteOk, "Element.form is read-only")
   local commentParent = document:createElement("div")
   local comment = document:createComment("oculto")
   commentParent:appendChild(comment)
