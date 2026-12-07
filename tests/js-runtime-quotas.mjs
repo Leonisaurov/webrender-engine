@@ -354,6 +354,113 @@ try {
       synchronousHostFetchCalls === 1 && runtime.fetchRequests.size === 0 &&
       evalGuest('__syncFetchFailure') === 'synchronous host fetch failure');
 
+    const originalFetchResponseBudget = runtime.fetchResponseBudget.maxBytes;
+    runtime.fetchResponseBudget.maxBytes = 8;
+    const waitForHostCondition = async predicate => {
+      for (let turn = 0; turn < 100 && !predicate(); turn++) {
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+      }
+      return predicate();
+    };
+    let finishAdmittedBody;
+    let overflowBodyCancelled = false;
+    globalThis.fetch = url => {
+      if (String(url).endsWith('/aggregate-admitted')) {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('ABCDEF'));
+            finishAdmittedBody = () => controller.close();
+          },
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      }
+      if (String(url).endsWith('/aggregate-overflow')) {
+        const body = new ReadableStream({
+          start(controller) { controller.enqueue(new TextEncoder().encode('123')); },
+          cancel() { overflowBodyCancelled = true; },
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      }
+      throw new Error(`unexpected aggregate budget URL: ${url}`);
+    };
+    evalGuest(`globalThis.__aggregateFetchResult = '';
+      globalThis.__aggregateFetchError = '';
+      fetch('/aggregate-admitted').then(response => response.text())
+        .then(value => { __aggregateFetchResult = value; }, error => { __aggregateFetchError = error.message; });`);
+    const admittedBodyReserved = await waitForHostCondition(() => runtime.fetchResponseBudget.reservedBytes === 6);
+    evalGuest(`fetch('/aggregate-overflow').then(() => { __aggregateFetchError = 'unexpected success'; },
+      error => { __aggregateFetchError = error.message; });`);
+    const aggregateOverflowSettled = await waitForHostCondition(() =>
+      overflowBodyCancelled && runtime.fetchRequests.size === 1 && runtime.fetchResponseBudget.reservedBytes === 6 &&
+      evalGuest('__aggregateFetchError.includes("agregado")') === true);
+    finishAdmittedBody?.();
+    const admittedBodySettled = await waitForHostCondition(() =>
+      runtime.fetchRequests.size === 0 && runtime.fetchResponseBudget.reservedBytes === 0 &&
+      evalGuest('__aggregateFetchResult') === 'ABCDEF');
+    check('QuickJS fetch aggregate budget rejects an overflowing stream without partial delivery',
+      admittedBodyReserved && aggregateOverflowSettled && overflowBodyCancelled && admittedBodySettled &&
+      evalGuest('__aggregateFetchResult') === 'ABCDEF' && evalGuest('__aggregateFetchError.includes("agregado")') === true);
+
+    let fallbackTextCalls = 0;
+    let fallbackHostCalls = 0;
+    let fallbackHostUrl = '';
+    let fallbackBodyCancelled = false;
+    globalThis.fetch = url => {
+      fallbackHostCalls++;
+      fallbackHostUrl = String(url);
+      return Promise.resolve({
+      url: fallbackHostUrl,
+      status: 200,
+      statusText: 'OK',
+      ok: true,
+      redirected: false,
+      type: 'basic',
+      headers: { get: () => null, entries: () => [] },
+      body: { cancel: async () => { fallbackBodyCancelled = true; } },
+      text: async () => { fallbackTextCalls++; return 'must not materialize'; },
+      });
+    };
+    evalGuest(`globalThis.__fallbackBudgetError = '';
+      fetch('/fallback-budget').catch(error => { __fallbackBudgetError = error.message; });`);
+    const fallbackRejectedBeforeText = await waitForHostCondition(() =>
+      runtime.fetchRequests.size === 0 && fallbackTextCalls === 0 && fallbackBodyCancelled &&
+      runtime.fetchResponseBudget.reservedBytes === 0 &&
+      evalGuest('__fallbackBudgetError.includes("agregado")') === true);
+    const fallbackState = {
+      requests: runtime.fetchRequests.size,
+      engineUrl: engine.currentUrl,
+      guestLocation: evalGuest('location.href'),
+      fallbackHostCalls,
+      fallbackHostUrl,
+      fallbackTextCalls,
+      fallbackBodyCancelled,
+      reservedBytes: runtime.fetchResponseBudget.reservedBytes,
+      message: evalGuest('__fallbackBudgetError'),
+    };
+    check('QuickJS no-reader fallback reserves the per-response maximum before text()',
+      fallbackRejectedBeforeText && fallbackTextCalls === 0 && fallbackBodyCancelled &&
+      runtime.fetchResponseBudget.reservedBytes === 0 &&
+      evalGuest('__fallbackBudgetError.includes("agregado")') === true,
+      JSON.stringify(fallbackState));
+
+    let failBodyController;
+    globalThis.fetch = () => Promise.resolve(new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('bad'));
+        failBodyController = controller;
+      },
+    }), { status: 200 }));
+    evalGuest(`globalThis.__failedBodyError = '';
+      fetch('/failed-body').catch(error => { __failedBodyError = error.message; });`);
+    const failedBodyReserved = await waitForHostCondition(() => runtime.fetchResponseBudget.reservedBytes === 3);
+    failBodyController?.error(new Error('controlled response stream failure'));
+    const failedBodyReleased = await waitForHostCondition(() =>
+      runtime.fetchRequests.size === 0 && runtime.fetchResponseBudget.reservedBytes === 0);
+    check('QuickJS response stream failure releases its partial aggregate reservation',
+      failedBodyReserved && failedBodyReleased &&
+      evalGuest('__failedBodyError.includes("controlled response stream failure")') === true);
+    runtime.fetchResponseBudget.maxBytes = originalFetchResponseBudget;
+
     const pendingHostFetches = [];
     globalThis.fetch = (url, init) => new Promise(resolve => {
       pendingHostFetches.push({ url: String(url), signal: init?.signal, resolve });
@@ -372,6 +479,19 @@ try {
     check('QuickJS fetch accepts 64 requests and rejects the 65th before host fetch',
       pendingHostFetches.length === 64 && runtime.fetchRequests.size === 64 &&
       evalGuest('__fetchQuotaError.includes("64 pending requests per runtime")') === true);
+
+    let disposeBodyController;
+    const disposeBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('held'));
+        disposeBodyController = controller;
+      },
+    });
+    pendingHostFetches[0].signal?.addEventListener('abort', () => {
+      try { disposeBodyController?.error(new Error('controlled fetch abort')); } catch { /* stream already closed */ }
+    }, { once: true });
+    pendingHostFetches[0].resolve(new Response(disposeBody, { status: 200 }));
+    const reservedBodyBeforeDispose = await waitForHostCondition(() => runtime.fetchResponseBudget.reservedBytes === 4);
 
     const originalCallFunction = runtime.callFunction;
     let postDisposeMicrotaskDispatches = 0;
@@ -407,7 +527,8 @@ try {
       runtime.mutationObserverHandles.size === 0 && runtime.mutationRecordBudget.queuedRecords === 0 && internalOnceCount > 0);
     check('dispose aborts and clears pending QuickJS fetch requests',
       runtime.fetchRequests.size === 0 && pendingHostFetches.length === 64 &&
-      pendingHostFetches.every(request => request.signal?.aborted === true));
+      pendingHostFetches.every(request => request.signal?.aborted === true) &&
+      reservedBodyBeforeDispose && runtime.fetchResponseBudget.reservedBytes === 0);
     await Promise.resolve();
     runtime.callFunction = originalCallFunction;
     check('dispose releases queued microtask handles and host reactions skip them',

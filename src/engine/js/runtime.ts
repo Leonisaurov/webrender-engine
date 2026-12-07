@@ -38,11 +38,56 @@ type MediaQueryListRecord = {
   onchange: QuickJSHandle | null;
 };
 
+interface FetchResponseByteBudget {
+  maxBytes: number;
+  reservedBytes: number;
+}
+
+interface FetchResponseByteLease {
+  reserve(bytes: number): boolean;
+  shrinkTo(bytes: number): boolean;
+  release(): void;
+}
+
+interface QuickJSFetchRequest {
+  controller: AbortController;
+  responseBytes: FetchResponseByteLease;
+}
+
+function createFetchResponseByteLease(budget: FetchResponseByteBudget): FetchResponseByteLease {
+  let reservedBytes = 0;
+  let released = false;
+  return {
+    reserve(bytes) {
+      if (released || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > budget.maxBytes - budget.reservedBytes) {
+        return false;
+      }
+      budget.reservedBytes += bytes;
+      reservedBytes += bytes;
+      return true;
+    },
+    shrinkTo(bytes) {
+      if (released) return true;
+      if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > reservedBytes) return false;
+      budget.reservedBytes -= reservedBytes - bytes;
+      reservedBytes = bytes;
+      return true;
+    },
+    release() {
+      if (released) return;
+      released = true;
+      budget.reservedBytes = Math.max(0, budget.reservedBytes - reservedBytes);
+      reservedBytes = 0;
+    },
+  };
+}
+
 let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
 const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
 const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_JS_INFLIGHT_FETCH_RESPONSE_BYTES = 32 * 1024 * 1024;
 const MAX_JS_FETCH_REQUESTS = 64;
 const MAX_JS_CALLBACK_TIMERS = 1024;
 const MAX_JS_PENDING_MICROTASKS = 1024;
@@ -76,7 +121,11 @@ export class ScriptRuntime {
   private timerHandles = new Map<number, QuickJSHandle>();
   private timerArgs = new Map<number, QuickJSHandle[]>();
   private timerEngineIds = new Map<number, { engineId: number; kind: 'timeout' | 'interval' | 'raf' }>();
-  private fetchRequests = new Map<number, { controller: AbortController }>();
+  private fetchRequests = new Map<number, QuickJSFetchRequest>();
+  private readonly fetchResponseBudget: FetchResponseByteBudget = {
+    maxBytes: MAX_JS_INFLIGHT_FETCH_RESPONSE_BYTES,
+    reservedBytes: 0,
+  };
   private pendingMicrotaskHandles = new Map<number, QuickJSHandle>();
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
@@ -136,6 +185,7 @@ export class ScriptRuntime {
     this.disposed = true;
     const pendingFetches = [...this.fetchRequests.values()];
     this.fetchRequests.clear();
+    for (const request of pendingFetches) request.responseBytes.release();
     for (const request of pendingFetches) {
       try { request.controller.abort(); } catch { /* Host abort is best-effort during disposal. */ }
     }
@@ -3149,9 +3199,12 @@ export class ScriptRuntime {
         schedulePump();
         return deferred.handle;
       }
-      let request: { controller: AbortController };
+      let request: QuickJSFetchRequest;
       try {
-        request = { controller: new AbortController() };
+        request = {
+          controller: new AbortController(),
+          responseBytes: createFetchResponseByteLease(this.fetchResponseBudget),
+        };
       } catch (error) {
         deferred.reject(ctx.newError(error instanceof Error ? error.message : String(error)));
         schedulePump();
@@ -3177,7 +3230,11 @@ export class ScriptRuntime {
         fetch(url, requestInit).then(async response => {
           if (!isCurrentRequest()) return null;
           const responseUrl = resolveVirtualFetchResponseUrl(documentUrl, url, response.url || url);
-          const body = await readResponseTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
+          const body = await readResponseTextWithLimit(
+            response,
+            MAX_FETCH_RESPONSE_BYTES,
+            request.responseBytes,
+          );
           if (!isCurrentRequest()) return null;
           return JSON.stringify({
             body, status: response.status, statusText: response.statusText,
@@ -3191,6 +3248,10 @@ export class ScriptRuntime {
           if (!isCurrentRequest()) return;
           deferred.reject(ctx.newError(error?.message || 'Error de red en fetch()'));
         }).finally(() => {
+          // Keep the body budget until JSON serialization and QuickJS string
+          // allocation have both completed. dispose() can release it earlier;
+          // the lease makes this cleanup safe when the chain settles later.
+          request.responseBytes.release();
           if (this.fetchRequests.get(requestId) !== request) return;
           this.fetchRequests.delete(requestId);
           schedulePump();
@@ -3198,6 +3259,7 @@ export class ScriptRuntime {
       } catch (error) {
         const wasCurrent = isCurrentRequest();
         if (wasCurrent) deferred.reject(ctx.newError(error instanceof Error ? error.message : String(error)));
+        request.responseBytes.release();
         if (this.fetchRequests.get(requestId) === request) this.fetchRequests.delete(requestId);
         schedulePump();
       }
@@ -3952,7 +4014,11 @@ function cssComputedPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: st
   return { KEBAB_PROPS: kebab, CAMEL_PROPS: kebab.map(camelToKebabInverse) };
 }
 
-async function readResponseTextWithLimit(response: Response, maximumBytes: number): Promise<string> {
+async function readResponseTextWithLimit(
+  response: Response,
+  maximumBytes: number,
+  lease: FetchResponseByteLease,
+): Promise<string> {
   const contentLength = response.headers?.get?.('content-length');
   if (contentLength !== null && contentLength !== undefined) {
     const declaredBytes = Number(contentLength);
@@ -3964,11 +4030,25 @@ async function readResponseTextWithLimit(response: Response, maximumBytes: numbe
 
   const reader = response.body?.getReader?.();
   if (!reader) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
-      throw new Error('La respuesta supera el límite de texto de 16 MiB');
+    // A non-streaming body cannot be checked incrementally. Reserve its full
+    // per-response maximum before text() materializes it, then return unused
+    // capacity once the decoded size is known.
+    if (!lease.reserve(maximumBytes)) {
+      try { await response.body?.cancel(); } catch { /* Preserve the budget error. */ }
+      throw new Error('La respuesta excede el presupuesto agregado de cuerpos QuickJS en vuelo');
     }
-    return text;
+    try {
+      const text = await response.text();
+      const actualBytes = measureUtf8BytesAtMost(text, maximumBytes);
+      if (actualBytes === null) {
+        throw new Error('La respuesta supera el límite de texto de 16 MiB');
+      }
+      lease.shrinkTo(actualBytes);
+      return text;
+    } catch (error) {
+      try { await response.body?.cancel(); } catch { /* Preserve the read or size error. */ }
+      throw error;
+    }
   }
 
   const chunks: Uint8Array[] = [];
@@ -3978,11 +4058,15 @@ async function readResponseTextWithLimit(response: Response, maximumBytes: numbe
       const { done, value } = await reader.read();
       if (done) break;
       if (!value) continue;
-      totalBytes += value.byteLength;
-      if (totalBytes > maximumBytes) {
+      if (value.byteLength > maximumBytes - totalBytes) {
         try { await reader.cancel(); } catch { /* Preserve the size error. */ }
         throw new Error('La respuesta supera el límite de texto de 16 MiB');
       }
+      if (!lease.reserve(value.byteLength)) {
+        try { await reader.cancel(); } catch { /* Preserve the budget error. */ }
+        throw new Error('La respuesta excede el presupuesto agregado de cuerpos QuickJS en vuelo');
+      }
+      totalBytes += value.byteLength;
       chunks.push(value);
     }
   } finally {
