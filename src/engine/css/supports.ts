@@ -4,7 +4,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
-import { isCssPosition, isCssTransformOrigin, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { isCssPosition, isCssTransformOrigin, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
@@ -705,6 +705,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'scroll-margin-inline-start': case 'scroll-margin-inline-end':
       return acceptsScrollMarginValue(value);
     case 'scrollbar-width': return /^(auto|thin|none)$/.test(value);
+    case 'color-scheme': return normalizeColorScheme(value) !== null;
     case 'scrollbar-color': {
       if (value === 'auto') return true;
       const colors = splitWhitespaceTopLevel(rawValue.trim());

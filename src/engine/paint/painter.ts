@@ -1146,7 +1146,7 @@ export class PaintEngine {
       const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
         const value = raw.trim();
         if (value === 'none') return null;
-        const gradient = parseGradient(value, box.style.color);
+        const gradient = parseGradient(value, box.style.color, box.style.get('color-scheme'), 'mask-image');
         if (gradient) return gradient;
         const imageSet = parseImageSet(value);
         if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
@@ -2870,7 +2870,7 @@ export class PaintEngine {
     const url = cssImageUrl(source);
     const imageSet = url ? null : parseImageSet(source);
     const crossFade = url || imageSet ? null : parseBorderImageCrossFade(source);
-    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color);
+    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color, box.style.get('color-scheme'), 'border-image-source');
     if (!url && !imageSet && !gradient && !crossFade) return false;
     let image: CanvasImageSource | null = null;
     let imageWidth = 0, imageHeight = 0, sourceScaleX = 1, sourceScaleY = 1;

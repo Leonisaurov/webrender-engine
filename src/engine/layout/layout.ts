@@ -1308,7 +1308,7 @@ export class LayoutEngine {
             const imageSetMatch = shapeOutside.trim().match(/^((?:-webkit-)?image-set\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             const crossFadeMatch = shapeOutside.trim().match(/^((-webkit-)?cross-fade\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             let shapeBoundsAtY: ReturnType<typeof createBasicShapeLineBounds> = null;
-            const gradientImage = gradientMatch ? parseGradient(gradientMatch[1]) : null;
+            const gradientImage = gradientMatch ? parseGradient(gradientMatch[1], cs.color, cs.get('color-scheme'), 'shape-outside') : null;
             const imageSetCandidates = imageSetMatch ? parseImageSet(imageSetMatch[1]) : null;
             const crossFadeInputs = crossFadeMatch ? parseBorderImageCrossFade(crossFadeMatch[1]) : null;
             if (gradientMatch && gradientImage) {

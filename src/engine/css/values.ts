@@ -416,11 +416,35 @@ const COLOR_MIX_SPACES = new Set([
   'xyz', 'xyz-d50', 'xyz-d65', 'lab', 'lch', 'oklab', 'oklch', 'hsl', 'hwb',
 ]);
 const POLAR_COLOR_SPACES = new Set(['hsl', 'hwb', 'lch', 'oklch']);
+const CSS_SYSTEM_COLOR_NAMES = new Set([
+  'accentcolor', 'accentcolortext', 'activetext', 'buttonborder', 'buttonface', 'buttontext',
+  'canvas', 'canvastext', 'field', 'fieldtext', 'graytext', 'highlight', 'highlighttext',
+  'linktext', 'mark', 'marktext', 'selecteditem', 'selecteditemtext', 'visitedtext',
+]);
+const CSS_SYSTEM_COLOR_PATTERN = /\b(?:accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext)\b/i;
+const CSS_SYSTEM_COLOR_FALLBACKS: Record<string, [string, string]> = {
+  accentcolor: ['#0b65c2', '#4c9aff'], accentcolortext: ['#ffffff', '#000000'],
+  activetext: ['#ee0000', '#ff6b6b'], buttonborder: ['#767676', '#8c8c8c'],
+  buttonface: ['#efefef', '#2b2b2b'], buttontext: ['#000000', '#ffffff'],
+  canvas: ['#ffffff', '#1b1b1b'], canvastext: ['#000000', '#ffffff'],
+  field: ['#ffffff', '#242424'], fieldtext: ['#000000', '#ffffff'],
+  graytext: ['#6d6d6d', '#a0a0a0'], highlight: ['#0067c0', '#3b82f6'],
+  highlighttext: ['#ffffff', '#ffffff'], linktext: ['#0000ee', '#8ab4f8'],
+  mark: ['#ffff00', '#ffff00'], marktext: ['#000000', '#000000'],
+  selecteditem: ['#0067c0', '#3b82f6'], selecteditemtext: ['#ffffff', '#ffffff'],
+  visitedtext: ['#551a8b', '#c58af9'],
+};
+const cssSystemColorCache = new Map<string, Color>();
+let cssSystemColorPreferenceListenerInstalled = false;
 
-export function parseColor(raw: string, currentColor?: Color): Color | null {
+export function parseColor(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
+  const normalized = raw.trim().toLowerCase();
+  if (CSS_SYSTEM_COLOR_NAMES.has(normalized)) return resolveSystemColor(normalized, colorScheme, colorProperty);
   // `currentColor` depende del elemento que calcula el valor, por eso estas
   // llamadas no pueden usar la caché global de colores.
-  if (currentColor && /\bcurrentcolor\b/i.test(raw)) return parseColorUncached(raw, currentColor);
+  if (currentColor && /\bcurrentcolor\b/i.test(raw) || CSS_SYSTEM_COLOR_PATTERN.test(raw)) {
+    return parseColorUncached(raw, currentColor, colorScheme, colorProperty);
+  }
   // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
   const hit = colorParseCache.get(raw);
   if (hit !== undefined) return hit;
@@ -430,13 +454,43 @@ export function parseColor(raw: string, currentColor?: Color): Color | null {
   return c;
 }
 
-function parseColorUncached(raw: string, currentColor?: Color): Color | null {
+export function normalizeColorScheme(raw: string): string | null {
+  const tokens = tokenizeCss(raw).filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+  if (!tokens.length || tokens.some(token => token.type !== 'ident')) return null;
+  const names = tokens.map(token => token.value);
+  const lowered = names.map(name => name.toLowerCase());
+  if (lowered.length === 1 && lowered[0] === 'normal') return 'normal';
+  if (lowered.includes('normal') || lowered.filter(name => name === 'only').length > 1) return null;
+  const schemes = lowered.filter(name => name !== 'only');
+  if (!schemes.length || names.some(name => /^(?:inherit|initial|unset|revert|revert-layer|default)$/i.test(name))) return null;
+  return names.map((name, index) => {
+    const keyword = lowered[index];
+    if (keyword === 'only' || keyword === 'light' || keyword === 'dark') return keyword;
+    return serializeCssIdent(name);
+  }).join(' ');
+}
+
+function serializeCssIdent(value: string): string {
+  const chars = [...value];
+  return chars.map((char, index) => {
+    const code = char.codePointAt(0)!;
+    if (code === 0) return '\\fffd ';
+    if (code <= 0x1f || code === 0x7f || index === 0 && /[0-9]/.test(char) ||
+        index === 1 && /[0-9]/.test(char) && chars[0] === '-') return `\\${code.toString(16)} `;
+    if (index === 0 && char === '-' && chars.length === 1) return '\\-';
+    if (code >= 0x80 || /[-_a-zA-Z0-9]/.test(char)) return char;
+    return `\\${char}`;
+  }).join('');
+}
+
+function parseColorUncached(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
   const s = raw.trim().toLowerCase();
   if (s.startsWith('color-mix(') && s.endsWith(')')) {
-    return parseColorMix(s.slice('color-mix('.length, -1), currentColor);
+    return parseColorMix(s.slice('color-mix('.length, -1), currentColor, colorScheme, colorProperty);
   }
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
   if (s === 'currentcolor') return currentColor ?? { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };
+  if (CSS_SYSTEM_COLOR_NAMES.has(s)) return resolveSystemColor(s, colorScheme, colorProperty);
   if (NAMED_COLORS[s]) return hexToColor(NAMED_COLORS[s]);
   // hex
   if (s.startsWith('#')) {
@@ -566,6 +620,57 @@ function parseColorUncached(raw: string, currentColor?: Color): Color | null {
     return color;
   }
   return null;
+}
+
+function resolveSystemColor(name: string, colorScheme: string, colorProperty = 'color'): Color {
+  const scheme = colorScheme.trim().toLowerCase() || 'normal';
+  const isColorProperty = colorProperty === 'color' || colorProperty === 'background-color' ||
+    colorProperty === 'fill' || colorProperty === 'stroke' || colorProperty === 'stop-color' ||
+    colorProperty === 'flood-color' || colorProperty === 'lighting-color' || colorProperty.endsWith('-color');
+  const property = colorProperty === 'background-image' || colorProperty === 'mask-image' ||
+    colorProperty === 'shape-outside' || colorProperty === 'border-image-source'
+    ? 'background-color' : isColorProperty ? colorProperty : 'color';
+  const key = `${scheme}:${property}:${name}`;
+  const cached = cssSystemColorCache.get(key);
+  if (cached) return cached;
+  if (!cssSystemColorPreferenceListenerInstalled && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    cssSystemColorPreferenceListenerInstalled = true;
+    try {
+      const preference = window.matchMedia('(prefers-color-scheme: dark)');
+      preference.addEventListener?.('change', () => cssSystemColorCache.clear());
+    } catch { /* Some embedded hosts do not expose media-query listeners. */ }
+  }
+
+  let resolved: Color | null = null;
+  try {
+    if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
+      const probe = document.createElement('div');
+      // `normal` must override the host document's inherited scheme too.
+      probe.style.setProperty('color-scheme', colorScheme);
+      probe.style.setProperty(property, name);
+      const root = document.body ?? document.documentElement;
+      root?.appendChild(probe);
+      try {
+        const cssColor = getComputedStyle(probe).getPropertyValue(property);
+        if (cssColor && cssColor.toLowerCase() !== name) resolved = parseColorUncached(cssColor);
+      } finally {
+        probe.remove();
+      }
+    }
+  } catch { /* Use the standard fallback palette in non-browser hosts. */ }
+
+  if (!resolved) {
+    const schemeNames = scheme.split(/\s+/);
+    const permitsDark = schemeNames.includes('dark');
+    const permitsLight = schemeNames.includes('light');
+    const preferredDark = scheme === 'normal' || permitsDark && permitsLight
+      ? (() => { try { return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches; } catch { return false; } })()
+      : permitsDark;
+    const fallback = CSS_SYSTEM_COLOR_FALLBACKS[name]?.[preferredDark ? 1 : 0] ?? '#000000';
+    resolved = parseColorUncached(fallback) ?? { r: 0, g: 0, b: 0, a: 1 };
+  }
+  cssSystemColorCache.set(key, resolved);
+  return resolved;
 }
 
 /** Converts CSS Color 4's predefined RGB and XYZ spaces to the renderer's
@@ -788,7 +893,7 @@ function parsePercentageWeight(raw: string): number | null {
 }
 
 /** Implements color-mix() with CSS Color 4 rectangular and polar spaces. */
-function parseColorMix(body: string, currentColor?: Color): Color | null {
+function parseColorMix(body: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
   const parts = splitTopLevel(body, ',');
   if (parts.length !== 3) return null;
   const method = parts[0].trim().toLowerCase().match(/^in\s+([a-z0-9-]+)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/);
@@ -800,7 +905,7 @@ function parseColorMix(body: string, currentColor?: Color): Color | null {
   const parseWeighted = (raw: string): { color: Color; weight: number | null } | null => {
     const tokens = splitWhitespaceTopLevel(raw.trim());
     const weight = tokens.length > 1 ? parsePercentageWeight(tokens.at(-1)!) : null;
-    const color = parseColor(weight === null ? raw : tokens.slice(0, -1).join(' '), currentColor);
+    const color = parseColor(weight === null ? raw : tokens.slice(0, -1).join(' '), currentColor, colorScheme, colorProperty);
     if (!color) return null;
     if (weight !== null && (!Number.isFinite(weight) || weight < 0)) return null;
     return { color, weight };
@@ -1270,7 +1375,7 @@ export type GradientImage =
   | { type: 'radial'; shape: 'circle' | 'ellipse'; size: string; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean }
   | { type: 'conic'; from: number; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean };
 
-export function parseGradient(raw: string, currentColor?: Color): GradientImage | null {
+export function parseGradient(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'background-color'): GradientImage | null {
   const s = raw.trim();
   const m = s.match(/^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i);
   if (!m) return null;
@@ -1330,7 +1435,7 @@ export function parseGradient(raw: string, currentColor?: Color): GradientImage 
         return null;
       }
     }
-    if (startIdx === 0 && parseColor(parts[0], currentColor) === null) {
+    if (startIdx === 0 && parseColor(parts[0], currentColor, colorScheme, colorProperty) === null) {
       // Una preposición de posición sola (p.ej. `at center`) empieza en stops
       // solo si no fue reconocida como parte de la cabecera.
       if (shapeMatch || atMatch || sizeMatch) startIdx = 1;
@@ -1355,7 +1460,7 @@ export function parseGradient(raw: string, currentColor?: Color): GradientImage 
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
     const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
-    const color = parseColor(colorMatch![1] || p, currentColor);
+    const color = parseColor(colorMatch![1] || p, currentColor, colorScheme, colorProperty);
     if (!color) continue;
     const posRaw = colorMatch![2];
     let pos: number | null = null;
