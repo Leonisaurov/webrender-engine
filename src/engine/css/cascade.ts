@@ -13,7 +13,7 @@ import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, normalizeColorScheme, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  parseColor, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
@@ -136,7 +136,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'grid-column-start': 'auto', 'grid-column-end': 'auto',
   'justify-items': 'legacy', 'justify-self': 'auto',
   'object-fit': 'fill', 'object-position': '50% 50%',
-  'accent-color': 'auto',
+  'accent-color': 'auto', 'appearance': 'auto',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
   'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none',
   'quotes': 'auto',
@@ -1784,6 +1784,7 @@ export class StyleEngine {
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
+    if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
     if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
       return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
     }

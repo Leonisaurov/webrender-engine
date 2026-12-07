@@ -3497,6 +3497,7 @@ export class PaintEngine {
   private paintCheckboxRadio(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
     const el = box.element;
+    if (box.style.get('appearance') === 'none') return;
     const isRadio = el.type === 'radio';
     const size = Math.min(box.width, box.height);
     if (!(size > 3)) return; // control sin tamaño aún
