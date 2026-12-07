@@ -42,6 +42,80 @@ assert.equal(commands[1].lineCap, 'round');
 assert.equal(commands[1].lineJoin, 'bevel');
 assert.equal(commands[1].alpha, 0.75);
 
+const lineDashRecorder = new CanvasRecorder(64, 32);
+const lineDashContext = lineDashRecorder.context;
+lineDashContext.setLineDash([4, 2, 6]);
+assert.deepEqual(lineDashContext.getLineDash(), [4, 2, 6, 4, 2, 6], 'odd dash arrays repeat to an even pattern');
+const returnedDash = lineDashContext.getLineDash();
+returnedDash[0] = 99;
+assert.deepEqual(lineDashContext.getLineDash(), [4, 2, 6, 4, 2, 6], 'getLineDash returns a copy');
+lineDashContext.lineDashOffset = -3.5;
+lineDashContext.beginPath();
+lineDashContext.moveTo(2, 8);
+lineDashContext.lineTo(58, 8);
+lineDashContext.stroke();
+lineDashContext.save();
+lineDashContext.setLineDash([8, 4]);
+lineDashContext.lineDashOffset = 5;
+lineDashContext.strokeRect(2, 14, 56, 8);
+lineDashContext.restore();
+lineDashContext.strokeRect(2, 25, 56, 4);
+assert.deepEqual(lineDashContext.getLineDash(), [4, 2, 6, 4, 2, 6], 'save and restore preserve dash state');
+assert.equal(lineDashContext.lineDashOffset, -3.5, 'save and restore preserve the dash offset');
+lineDashContext.setLineDash([]);
+assert.deepEqual(lineDashContext.getLineDash(), [], 'an empty dash array disables dashing');
+lineDashContext.setLineDash([0, 0]);
+assert.deepEqual(lineDashContext.getLineDash(), [], 'an all-zero pattern disables dashing');
+for (const invalidDash of [[-1, 2], [Number.NaN, 2], [Number.POSITIVE_INFINITY, 2], [Number.MAX_VALUE, Number.MAX_VALUE]]) {
+  assert.throws(() => lineDashContext.setLineDash(invalidDash), RangeError,
+    `invalid pattern ${String(invalidDash)} throws`);
+  assert.deepEqual(lineDashContext.getLineDash(), [], 'invalid patterns leave the active dash unchanged');
+}
+assert.throws(() => lineDashContext.setLineDash([1_000_001, 1]), RangeError,
+  'dash intervals stay inside the native Canvas range');
+lineDashContext.setLineDash([8, 4]);
+lineDashContext.lineDashOffset = 5;
+const lineDashCommands = JSON.parse(lineDashRecorder.toJSON());
+assert.deepEqual(lineDashCommands[0].lineDash, [4, 2, 6, 4, 2, 6]);
+assert.equal(lineDashCommands[0].lineDashOffset, -3.5);
+const lineCommands = lineDashCommands.filter(command => command.op === 'line');
+assert.deepEqual(lineCommands[0].lineDash, [8, 4], 'strokeRect lines serialize the current pattern');
+assert.equal(lineCommands[0].lineDashOffset, 5);
+assert.deepEqual(lineCommands[4].lineDash, [4, 2, 6, 4, 2, 6], 'restore applies to later strokeRect edges');
+assert.equal(lineCommands[4].lineDashOffset, -3.5);
+const largeOffset = new CanvasRecorder(16, 16);
+largeOffset.context.setLineDash([8, 8]);
+largeOffset.context.lineDashOffset = 1_000_001;
+largeOffset.context.strokeRect(0, 0, 12, 12);
+assert.equal(JSON.parse(largeOffset.toJSON())[0].lineDashOffset, 1,
+  'serialized offsets are reduced modulo the repeating dash period');
+lineDashRecorder.canvas.width = 32;
+assert.deepEqual(lineDashContext.getLineDash(), [], 'resizing resets the dash pattern');
+assert.equal(lineDashContext.lineDashOffset, 0, 'resizing resets the dash offset');
+
+const styledTextRecorder = new CanvasRecorder(160, 96);
+const styledTextContext = styledTextRecorder.context;
+styledTextContext.font = '20px sans-serif';
+styledTextContext.letterSpacing = '2.5px';
+styledTextContext.fontStretch = 'expanded';
+styledTextContext.fillText('AURORA', 8, 28);
+styledTextContext.save();
+styledTextContext.letterSpacing = '0px';
+styledTextContext.fontStretch = 'condensed';
+styledTextContext.fillText('AURORA', 8, 56);
+styledTextContext.restore();
+styledTextContext.fillText('AURORA', 8, 84);
+const styledTextCommands = JSON.parse(styledTextRecorder.toJSON());
+const textCommands = styledTextCommands.filter(command => command.op === 'text');
+assert.equal(textCommands[0].letterSpacing, 2.5, 'fillText serializes CSS pixel letter spacing');
+assert.equal(textCommands[0].fontStretch, 'expanded', 'fillText serializes font stretch');
+assert.equal(textCommands[1].letterSpacing, 0);
+assert.equal(textCommands[1].fontStretch, 'condensed');
+assert.equal(textCommands[2].letterSpacing, 2.5, 'save and restore preserve letter spacing');
+assert.equal(textCommands[2].fontStretch, 'expanded', 'save and restore preserve font stretch');
+assert.equal(styledTextContext.letterSpacing, '2.5px');
+assert.equal(styledTextContext.fontStretch, 'expanded');
+
 const clippedLayer = new CanvasRecorder(64, 64);
 const layerContext = clippedLayer.context;
 layerContext.save();

@@ -51,6 +51,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("resolved", runtime.evaluateAwaitingPromise(
                     "Promise.resolve('resolved')", "promise.js", 250));
 
+            phase("text-measure-limit-start");
+            int textCallsBeforeLimit = runtime.textMeasurementBridgeCallsForTesting();
+            assertEquals("bounded", runtime.evaluate(
+                    "(()=>{for(let i=0;i<9000;i++)__auroraNativeTextMeasure('{}');return 'bounded'})()",
+                    "text-measure-limit.js", 20_000));
+            int textCallsForLimit = runtime.textMeasurementBridgeCallsForTesting() - textCallsBeforeLimit;
+            if (textCallsForLimit != 8192) {
+                throw new AssertionError("JNI text measurement cap allowed " + textCallsForLimit
+                        + " Java Paint calls; expected exactly 8192 per evaluation");
+            }
+            phase("text-measure-limit-complete calls=" + textCallsForLimit);
+
             phase("interrupt-start");
             boolean interrupted = false;
             try {
@@ -86,9 +98,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                             + "&& typeof AuroraAndroid.tapAt === 'function' "
                             + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
                     "aurora-bridge-check.js", 250));
+            int paintMeasurementsBeforePage = runtime.successfulPaintMeasurementsForTesting();
             String displayListJson = runtime.evaluateAwaitingPromise(
                     "AuroraAndroid.load(" + JSONObject.quote(html) + ",320,600,'https://aurora.local/')",
                     "load.html.js", 20_000);
+            int paintCallsForPage = runtime.successfulPaintMeasurementsForTesting() - paintMeasurementsBeforePage;
+            if (paintCallsForPage <= 0) {
+                throw new AssertionError("Aurora layout did not reach Android Paint through the JNI text bridge");
+            }
+            result.putString("text", "AURORA_NATIVE_TEXT_METRICS_OK Paint calls=" + paintCallsForPage);
             phase("bundled-fixture-complete");
             JSONArray displayList = new JSONArray(displayListJson);
             if (displayList.length() == 0) throw new AssertionError("Aurora returned an empty display list");

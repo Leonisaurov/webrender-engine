@@ -8,6 +8,9 @@
 #include "quickjs.h"
 
 #define AURORA_MAX_JAVA_RESULT_BYTES (1024 * 1024)
+#define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
+#define AURORA_MAX_TEXT_RESPONSE_BYTES 512
+#define AURORA_MAX_TEXT_MEASURE_CALLS_PER_EVALUATION 8192
 
 typedef struct {
     JSRuntime *runtime;
@@ -15,6 +18,8 @@ typedef struct {
     JNIEnv *current_env;
     jclass runtime_class;
     jmethodID resource_request_method;
+    jmethodID text_measure_method;
+    unsigned int text_measure_calls;
     pthread_t owner_thread;
     int64_t deadline_ns;
     int interrupt_enabled;
@@ -216,6 +221,58 @@ static JSValue native_resource_request(JSContext *context, JSValueConst this_val
     return response;
 }
 
+/* One bounded, synchronous measurement from the QuickJS owner thread. */
+static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
+                                   int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->text_measure_method == NULL) {
+        return JS_ThrowInternalError(context, "Native text measurement bridge is unavailable");
+    }
+    if (argc != 1 || !JS_IsString(argv[0])) {
+        return JS_ThrowTypeError(context, "Native text measurement expects one JSON string");
+    }
+    if (state->text_measure_calls >= AURORA_MAX_TEXT_MEASURE_CALLS_PER_EVALUATION) {
+        return JS_NewString(context, "null");
+    }
+
+    size_t request_length = 0;
+    const char *request = JS_ToCStringLen2(context, &request_length, argv[0], 0);
+    if (request == NULL) return JS_EXCEPTION;
+    if (request_length > AURORA_MAX_TEXT_REQUEST_BYTES) {
+        JS_FreeCString(context, request);
+        return JS_NewString(context, "null");
+    }
+    state->text_measure_calls++;
+    JNIEnv *env = state->current_env;
+    jstring java_request = utf8_to_java_string(env, request, request_length);
+    JS_FreeCString(context, request);
+    if (java_request == NULL) return JS_NewString(context, "null");
+
+    jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
+        env, state->runtime_class, state->text_measure_method, java_request);
+    (*env)->DeleteLocalRef(env, java_request);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
+        return JS_NewString(context, "null");
+    }
+    if (java_response == NULL) return JS_NewString(context, "null");
+
+    size_t response_length = 0;
+    char *response = java_string_to_utf8(env, java_response, &response_length);
+    (*env)->DeleteLocalRef(env, java_response);
+    if (response == NULL) return JS_NewString(context, "null");
+    if (response_length > AURORA_MAX_TEXT_RESPONSE_BYTES) {
+        free(response);
+        return JS_NewString(context, "null");
+    }
+    JSValue result = JS_NewStringLen(context, response, response_length);
+    free(response);
+    return result;
+}
+
 static AuroraRuntime *runtime_for_owner_thread(JNIEnv *env, jlong handle) {
     AuroraRuntime *state = (AuroraRuntime *)(intptr_t)handle;
     if (state == NULL) {
@@ -284,7 +341,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                            jlong memory_limit, jlong stack_limit) {
     jmethodID resource_request_method = (*env)->GetStaticMethodID(
         env, type, "requestResource", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
-    if (resource_request_method == NULL) return 0;
+    jmethodID text_measure_method = (*env)->GetStaticMethodID(
+        env, type, "measureTextMetrics", "(Ljava/lang/String;)Ljava/lang/String;");
+    if (resource_request_method == NULL || text_measure_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to retain QuickJS runtime class");
@@ -299,6 +358,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     }
     state->runtime_class = runtime_class;
     state->resource_request_method = resource_request_method;
+    state->text_measure_method = text_measure_method;
     state->owner_thread = pthread_self();
     state->runtime = JS_NewRuntime();
     if (state->runtime == NULL) {
@@ -322,9 +382,14 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     JSValue global = JS_GetGlobalObject(state->context);
     JSValue request_function = JS_NewCFunction(state->context, native_resource_request,
                                                 "__auroraNativeResourceRequest", 3);
+    JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
+                                                     "__auroraNativeTextMeasure", 1);
     if (JS_IsException(request_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeResourceRequest",
-                                  request_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
+                                  request_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(text_measure_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
+                                  text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
         JS_FreeValue(state->context, global);
         JS_FreeContext(state->context);
         JS_FreeRuntime(state->runtime);
@@ -376,6 +441,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     state->deadline_ns = monotonic_now_ns() + (budget * 1000000LL);
     state->interrupt_enabled = 1;
     state->current_env = env;
+    state->text_measure_calls = 0;
     JSValue result = JS_Eval(state->context, source_utf8, source_length, filename_utf8, JS_EVAL_TYPE_GLOBAL);
     if (!JS_IsException(result) && await_promise && JS_IsPromise(result)) {
         int jobs = 0;

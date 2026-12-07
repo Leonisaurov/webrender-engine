@@ -13,6 +13,7 @@ on:
       - "tests/android-canvas-input.mjs"
       - "tests/android-canvas-path.mjs"
       - "tests/android-engine-input.mjs"
+      - "tests/android-text-backend.mjs"
       - "tests/css-svg-clip-mixed-3d.mjs"
       - "tests/css-svg-transform-box.mjs"
       - "tests/multicol-breaks.mjs"
@@ -45,6 +46,7 @@ on:
       - "tests/android-canvas-input.mjs"
       - "tests/android-canvas-path.mjs"
       - "tests/android-engine-input.mjs"
+      - "tests/android-text-backend.mjs"
       - "tests/css-svg-clip-mixed-3d.mjs"
       - "tests/css-svg-transform-box.mjs"
       - "tests/multicol-breaks.mjs"
@@ -151,6 +153,7 @@ jobs:
           npm run test:android-canvas-input 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-canvas-path 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-engine-input 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:android-text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
 
       - name: Verify APKC and its tests
         working-directory: apkc-source

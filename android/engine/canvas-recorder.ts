@@ -13,9 +13,13 @@ interface CanvasState {
   font: string;
   textAlign: string;
   textBaseline: string;
+  letterSpacing: number;
+  fontStretch: string;
   lineWidth: number;
   lineCap: 'butt' | 'round' | 'square';
   lineJoin: 'miter' | 'round' | 'bevel';
+  lineDash: number[];
+  lineDashOffset: number;
   globalAlpha: number;
   clipActive: boolean;
   matrix: [number, number, number, number, number, number];
@@ -45,6 +49,8 @@ export class CanvasRecorder {
   private static readonly MAX_COMMANDS = 10_000;
   private static readonly MAX_SERIALIZED_BYTES = 1_048_576;
   private static readonly MAX_PATH_SEGMENTS = 4_096;
+  private static readonly MAX_LINE_DASH_SEGMENTS = 256;
+  private static readonly MAX_LINE_DASH_LENGTH = 1_000_000;
   private static readonly MAX_TEXT_CHARACTERS = 16_384;
   private static readonly MAX_SAVE_DEPTH = 128;
   private static readonly MAX_NESTED_DEPTH = 12;
@@ -54,7 +60,9 @@ export class CanvasRecorder {
   private readonly eventListeners = new Map<string, HostListenerRecord[]>();
   private state: CanvasState = {
     fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
-    textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+    textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+    letterSpacing: 0, fontStretch: 'normal',
+    lineDash: [], lineDashOffset: 0, globalAlpha: 1,
     clipActive: false,
     matrix: [1, 0, 0, 1, 0, 0],
   };
@@ -166,7 +174,9 @@ export class CanvasRecorder {
     this.path = [];
     this.state = {
       fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
-      textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+      textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+      letterSpacing: 0, fontStretch: 'normal',
+      lineDash: [], lineDashOffset: 0, globalAlpha: 1,
       clipActive: false,
       matrix: [1, 0, 0, 1, 0, 0],
     };
@@ -258,7 +268,7 @@ export class CanvasRecorder {
   }
 
   private snapshot(): CanvasState {
-    return { ...this.state, matrix: [...this.state.matrix] as CanvasState['matrix'] };
+    return { ...this.state, matrix: [...this.state.matrix] as CanvasState['matrix'], lineDash: [...this.state.lineDash] };
   }
 
   private color(value: ColorLike): string {
@@ -340,7 +350,15 @@ export class CanvasRecorder {
     const [ax, ay] = this.point(x1, y1), [bx, by] = this.point(x2, y2);
     this.append({ op: 'line', x1: ax, y1: ay, x2: bx, y2: by,
       color: this.color(this.state.strokeStyle), gradient: this.gradient(this.state.strokeStyle),
-      width: this.state.lineWidth, alpha: this.state.globalAlpha });
+      width: this.state.lineWidth, alpha: this.state.globalAlpha,
+      lineDash: [...this.state.lineDash], lineDashOffset: this.serializedLineDashOffset() });
+  }
+
+  private serializedLineDashOffset(): number {
+    const intervals = this.state.lineDash;
+    if (!Number.isFinite(this.state.lineDashOffset) || intervals.length === 0) return 0;
+    const period = intervals.reduce((sum, value) => sum + value, 0);
+    return period > 0 ? this.state.lineDashOffset % period : 0;
   }
 
   private makeContext(): any {
@@ -363,7 +381,6 @@ export class CanvasRecorder {
     const context: any = {
       globalCompositeOperation: 'source-over', imageSmoothingEnabled: true,
       filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)', shadowOffsetX: 0, shadowOffsetY: 0,
-      lineDashOffset: 0,
       save() {
         if (recorder.stack.length >= CanvasRecorder.MAX_SAVE_DEPTH) {
           throw new Error(`Android Canvas save stack exceeds ${CanvasRecorder.MAX_SAVE_DEPTH} levels`);
@@ -427,7 +444,8 @@ export class CanvasRecorder {
         if (!recorder.path.length) return;
         recorder.append({ op: 'path', mode: 'stroke', segments: recorder.path.map(segment => [...segment]),
           color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
-          width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin });
+          width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin,
+          lineDash: [...recorder.state.lineDash], lineDashOffset: recorder.serializedLineDashOffset() });
       },
       fillRect(x: number, y: number, w: number, h: number) {
         recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
@@ -456,7 +474,7 @@ export class CanvasRecorder {
         const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
         const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
         const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
-        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, alpha: recorder.state.globalAlpha });
+        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, letterSpacing: recorder.state.letterSpacing, fontStretch: recorder.state.fontStretch, alpha: recorder.state.globalAlpha });
       },
       strokeText(text: string, x: number, y: number) {
         const old = recorder.state.fillStyle;
@@ -477,7 +495,28 @@ export class CanvasRecorder {
       },
       resetTransform() { recorder.state.matrix = [1, 0, 0, 1, 0, 0]; },
       getTransform() { const [a, b, c, d, e, f] = recorder.state.matrix; return { a, b, c, d, e, f }; },
-      setLineDash() {},
+      setLineDash(segments: ArrayLike<number>) {
+        if (segments == null || typeof segments.length !== 'number') {
+          throw new TypeError('Canvas line dash must be a sequence of numbers');
+        }
+        const values = Array.from(segments, value => Number(value));
+        if (values.length > CanvasRecorder.MAX_LINE_DASH_SEGMENTS) {
+          throw new RangeError(`Android Canvas supports at most ${CanvasRecorder.MAX_LINE_DASH_SEGMENTS} line dash entries`);
+        }
+        if (values.some(value => !Number.isFinite(value) || value < 0 || value > CanvasRecorder.MAX_LINE_DASH_LENGTH)) {
+          throw new RangeError(`Canvas line dash entries must be finite, nonnegative, and at most ${CanvasRecorder.MAX_LINE_DASH_LENGTH}`);
+        }
+        const normalized = values.length % 2 === 1 ? values.concat(values) : values;
+        if (normalized.length > CanvasRecorder.MAX_LINE_DASH_SEGMENTS) {
+          throw new RangeError(`Android Canvas supports at most ${CanvasRecorder.MAX_LINE_DASH_SEGMENTS} normalized line dash entries`);
+        }
+        const total = normalized.reduce((sum, value) => sum + value, 0);
+        if (!Number.isFinite(total)) {
+          throw new RangeError('Canvas line dash total must be finite');
+        }
+        recorder.state.lineDash = total === 0 ? [] : normalized;
+      },
+      getLineDash() { return [...recorder.state.lineDash]; },
       createLinearGradient(x0: number, y0: number, x1: number, y1: number) {
         return makeGradient('linear', [...recorder.point(x0, y0), ...recorder.point(x1, y1)]);
       },
@@ -529,11 +568,40 @@ export class CanvasRecorder {
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
       getImageSmoothingQuality() { return 'low'; },
     };
-    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'lineWidth', 'lineCap', 'lineJoin', 'globalAlpha'] as const) {
+    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha'] as const) {
       Object.defineProperty(context, property, {
         enumerable: true,
-        get() { return recorder.state[property]; },
-        set(value) { (recorder.state as any)[property] = value; },
+        get() {
+          if (property === 'letterSpacing') return `${recorder.state.letterSpacing}px`;
+          return recorder.state[property];
+        },
+        set(value) {
+          if (property === 'letterSpacing') {
+            const raw = String(value).trim().toLowerCase();
+            if (raw === 'normal') {
+              recorder.state.letterSpacing = 0;
+              return;
+            }
+            const match = /^([+-]?(?:\d+\.?\d*|\.\d+))(?:px)?$/.exec(raw);
+            if (match) {
+              const pixels = Number(match[1]);
+              if (Number.isFinite(pixels) && Math.abs(pixels) <= 1_000_000) recorder.state.letterSpacing = pixels;
+            }
+            return;
+          }
+          if (property === 'fontStretch') {
+            const stretch = String(value).trim().toLowerCase();
+            if (['ultra-condensed', 'extra-condensed', 'condensed', 'semi-condensed', 'normal',
+              'semi-expanded', 'expanded', 'extra-expanded', 'ultra-expanded'].includes(stretch)) {
+              recorder.state.fontStretch = stretch;
+              return;
+            }
+            const percentage = /^(\d+(?:\.\d+)?)%$/.exec(stretch);
+            if (percentage && Number.isFinite(Number(percentage[1]))) recorder.state.fontStretch = stretch;
+            return;
+          }
+          (recorder.state as any)[property] = value;
+        },
       });
     }
     return context;

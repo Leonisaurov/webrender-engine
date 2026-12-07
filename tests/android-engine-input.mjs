@@ -52,6 +52,25 @@ globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
     headers: { 'content-type': 'text/css' }, body: 'body { color: #123456; }',
   };
 };
+globalThis.__auroraNativeTextMeasure = requestJson => {
+  const request = JSON.parse(requestJson);
+  const size = request.size;
+  if (request.kind === 'font') {
+    const digit = size * 0.54;
+    return JSON.stringify({ ascent: size * 0.8, descent: size * 0.2,
+      lineHeight: size * 1.2, xHeight: size * 0.5,
+      tabularDigitAdvance: digit, digitWidths: Array(10).fill(digit) });
+  }
+  const widthOf = character => /\s/.test(character) ? size * 0.29
+    : /[ilI.,'`!:;|]/.test(character) ? size * 0.29
+      : /[MW@#%&]/.test(character) ? size * 0.86
+        : /[\u2e80-\u9fff\uf900-\ufaff]/.test(character) ? size
+          : size * (request.weight >= 600 ? 0.59 : 0.54);
+  const text = Array.from(request.text);
+  const width = text.reduce((sum, character) => sum + widthOf(character), 0)
+    + Math.max(0, text.length - 1) * request.letterSpacing;
+  return JSON.stringify({ width });
+};
 const bundleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
 await import(bundleUrl);
 

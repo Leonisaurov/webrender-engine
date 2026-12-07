@@ -2,8 +2,13 @@ package com.aurora.runtime;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.os.Build;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -34,9 +39,21 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_NETWORK_BODY_BYTES = 4 * 1024 * 1024;
     private static final long MAX_DECODED_IMAGE_PIXELS = 1_250_000L;
     private static final int MAX_IMAGE_CACHE_BYTES = 6 * 1024 * 1024;
+    private static final int MAX_TEXT_REQUEST_CHARS = 16 * 1024;
+    private static final int MAX_TEXT_RUN_CHARS = 4_096;
+    private static final int MAX_TEXT_CACHE_ENTRIES = 512;
+    private static final int MAX_TEXT_CACHE_CHARS = 128 * 1024;
     private static final Map<String, StoredImage> IMAGES_BY_ID = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<String, String> IMAGE_IDS_BY_URL = new HashMap<>();
+    private static final Map<String, String> TEXT_METRICS_CACHE = new LinkedHashMap<>(32, 0.75f, true);
+    private static final ThreadLocal<Integer> TEXT_MEASURE_CALLS = new ThreadLocal<Integer>() {
+        @Override protected Integer initialValue() { return 0; }
+    };
+    private static final ThreadLocal<Integer> TEXT_PAINT_MEASUREMENTS = new ThreadLocal<Integer>() {
+        @Override protected Integer initialValue() { return 0; }
+    };
     private static int imageCacheBytes;
+    private static int textMetricsCacheChars;
 
     private static final class StoredImage {
         final String url;
@@ -93,6 +110,166 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     public String memoryUsage() {
         requireOwnerAndOpen();
         return nativeMemoryUsage(handle);
+    }
+
+    /** Number of bounded Java Paint measurements reached from JNI on this owner thread. */
+    public int textMeasurementBridgeCallsForTesting() {
+        requireOwnerAndOpen();
+        return TEXT_MEASURE_CALLS.get();
+    }
+
+    /** Number of valid requests that reached Paint and produced a result on this owner thread. */
+    public int successfulPaintMeasurementsForTesting() {
+        requireOwnerAndOpen();
+        return TEXT_PAINT_MEASUREMENTS.get();
+    }
+
+    /**
+     * Measures one validated JSON request synchronously from QuickJS. Results
+     * use a small process-wide LRU; no page-controlled font files are loaded.
+     */
+    private static synchronized String measureTextMetrics(String requestJson) {
+        int calls = TEXT_MEASURE_CALLS.get();
+        if (calls < Integer.MAX_VALUE) TEXT_MEASURE_CALLS.set(calls + 1);
+        if (requestJson == null || requestJson.length() > MAX_TEXT_REQUEST_CHARS) return null;
+        String cached = TEXT_METRICS_CACHE.get(requestJson);
+        if (cached != null) return cached;
+
+        try {
+            JSONObject request = new JSONObject(requestJson);
+            String kind = request.optString("kind", "");
+            String text = request.optString("text", "");
+            String rawFamily = request.optString("family", "sans-serif");
+            double rawSize = request.optDouble("size", Double.NaN);
+            double rawWeight = request.optDouble("weight", Double.NaN);
+            double rawLetterSpacing = request.optDouble("letterSpacing", 0.0);
+            String fontStyle = request.optString("style", "normal");
+            String fontStretch = request.optString("fontStretch", "normal");
+            boolean tabular = request.optBoolean("tabular", false);
+            if (!("font".equals(kind) || "measure".equals(kind))
+                    || text.length() > MAX_TEXT_RUN_CHARS
+                    || rawFamily.length() > 512
+                    || Double.isNaN(rawSize) || Double.isInfinite(rawSize) || rawSize < 0 || rawSize > 512
+                    || Double.isNaN(rawWeight) || Double.isInfinite(rawWeight) || rawWeight < 100 || rawWeight > 900
+                    || Double.isNaN(rawLetterSpacing) || Double.isInfinite(rawLetterSpacing)
+                    || Math.abs(rawLetterSpacing) > Math.max(1, rawSize * 8)) {
+                return null;
+            }
+            float size = (float) rawSize;
+            int weight = (int) Math.round(rawWeight);
+            Paint paint = createTextPaint(rawFamily, size, weight, fontStyle, fontStretch,
+                    "font".equals(kind) ? 0f : (float) rawLetterSpacing);
+            JSONObject result = new JSONObject();
+            if ("measure".equals(kind)) {
+                float width = paint.measureText(text);
+                if (Float.isNaN(width) || Float.isInfinite(width)) return null;
+                result.put("width", Math.max(0, width));
+            } else {
+                Paint.FontMetrics metrics = paint.getFontMetrics();
+                Rect xBounds = new Rect();
+                paint.getTextBounds("x", 0, 1, xBounds);
+                Paint digitPaint = createTextPaint(rawFamily, size, weight, fontStyle, fontStretch, 0f);
+                float[] digitWidths = new float[10];
+                float tabularAdvance = 0f;
+                for (int digit = 0; digit < 10; digit++) {
+                    digitWidths[digit] = digitPaint.measureText(String.valueOf((char) ('0' + digit)));
+                    tabularAdvance = Math.max(tabularAdvance, digitWidths[digit]);
+                }
+                result.put("ascent", Math.max(0f, -metrics.ascent));
+                result.put("descent", Math.max(0f, metrics.descent));
+                result.put("lineHeight", Math.max(0f, metrics.bottom - metrics.top));
+                result.put("xHeight", Math.max(0f, -xBounds.top));
+                result.put("tabularDigitAdvance", Math.max(0f, tabularAdvance));
+                JSONArray digits = new JSONArray();
+                for (float digitWidth : digitWidths) digits.put(Math.max(0f, digitWidth));
+                result.put("digitWidths", digits);
+            }
+            String serialized = result.toString();
+            int successfulMeasurements = TEXT_PAINT_MEASUREMENTS.get();
+            if (successfulMeasurements < Integer.MAX_VALUE) {
+                TEXT_PAINT_MEASUREMENTS.set(successfulMeasurements + 1);
+            }
+            if (requestJson.length() + serialized.length() <= MAX_TEXT_CACHE_CHARS) {
+                TEXT_METRICS_CACHE.put(requestJson, serialized);
+                textMetricsCacheChars += requestJson.length() + serialized.length();
+                while (TEXT_METRICS_CACHE.size() > MAX_TEXT_CACHE_ENTRIES
+                        || textMetricsCacheChars > MAX_TEXT_CACHE_CHARS) {
+                    Iterator<Map.Entry<String, String>> iterator = TEXT_METRICS_CACHE.entrySet().iterator();
+                    if (!iterator.hasNext()) break;
+                    Map.Entry<String, String> eldest = iterator.next();
+                    textMetricsCacheChars -= eldest.getKey().length() + eldest.getValue().length();
+                    iterator.remove();
+                }
+            }
+            return serialized;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static Paint createTextPaint(String rawFamily, float size, int weight,
+                                         String fontStyle, String fontStretch,
+                                         float letterSpacingPx) {
+        String family = firstFontFamily(rawFamily);
+        if ("system-ui".equalsIgnoreCase(family) || "ui-sans-serif".equalsIgnoreCase(family)
+                || "sans-serif-ui".equalsIgnoreCase(family)) family = "sans-serif";
+        else if ("ui-serif".equalsIgnoreCase(family)) family = "serif";
+        else if ("ui-monospace".equalsIgnoreCase(family)) family = "monospace";
+        boolean italic = "italic".equalsIgnoreCase(fontStyle) || "oblique".equalsIgnoreCase(fontStyle);
+        Typeface base = Typeface.create(family, Typeface.NORMAL);
+        Typeface typeface;
+        if (Build.VERSION.SDK_INT >= 28) {
+            typeface = Typeface.create(base, weight, italic);
+        } else {
+            int styleBits = (weight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
+                    | (italic ? Typeface.ITALIC : Typeface.NORMAL);
+            typeface = Typeface.create(base, styleBits);
+        }
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        paint.setTypeface(typeface);
+        paint.setTextSize(size);
+        float stretch = textScaleX(fontStretch);
+        paint.setTextScaleX(stretch);
+        if (size > 0f) paint.setLetterSpacing(letterSpacingPx / size);
+        return paint;
+    }
+
+    private static String firstFontFamily(String rawFamily) {
+        String family = rawFamily == null ? "" : rawFamily.trim();
+        if (family.isEmpty()) return "sans-serif";
+        char quote = family.charAt(0);
+        if (quote == '\'' || quote == '"') {
+            int end = family.indexOf(quote, 1);
+            if (end > 1) family = family.substring(1, end);
+        } else {
+            int comma = family.indexOf(',');
+            if (comma >= 0) family = family.substring(0, comma).trim();
+        }
+        return family.isEmpty() ? "sans-serif" : family;
+    }
+
+    private static float textScaleX(String value) {
+        if (value == null) return 1f;
+        switch (value.toLowerCase(Locale.ROOT)) {
+            case "ultra-condensed": return 0.5f;
+            case "extra-condensed": return 0.625f;
+            case "condensed": return 0.75f;
+            case "semi-condensed": return 0.875f;
+            case "normal": return 1f;
+            case "semi-expanded": return 1.125f;
+            case "expanded": return 1.25f;
+            case "extra-expanded": return 1.5f;
+            case "ultra-expanded": return 2f;
+            default:
+                if (!value.endsWith("%")) return 1f;
+                try {
+                    float percentage = Float.parseFloat(value.substring(0, value.length() - 1).trim());
+                    return !Float.isNaN(percentage) && !Float.isInfinite(percentage)
+                            ? Math.max(0.5f, Math.min(2f, percentage / 100f)) : 1f;
+                } catch (NumberFormatException ignored) {
+                    return 1f;
+                }
+        }
     }
 
     /**

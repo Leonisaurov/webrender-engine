@@ -3,6 +3,8 @@ package dev.aurora.browser;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 
+import java.util.List;
+
 import org.json.JSONException;
 
 /** Deterministic Android Canvas smoke test exercised when the shell Activity starts. */
@@ -24,7 +26,9 @@ final class AuroraSurfaceFixtureTest {
             verifyPathAlpha();
             verifyOffscreenClipAndAlpha();
             verifyLinearGradient();
-            return "Canvas fixture, path, clip, offscreen, and gradient tests passed";
+            verifyLineDash();
+            verifyTextSpacingAndStretch();
+            return "Canvas fixture, path, clip, offscreen, gradient, line dash, and text metrics tests passed";
         } catch (JSONException | IllegalStateException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -104,6 +108,74 @@ final class AuroraSurfaceFixtureTest {
         } finally {
             bitmap.recycle();
         }
+    }
+
+    private static void verifyLineDash() throws JSONException {
+        String json = "["
+                + "{\"op\":\"clear\",\"mode\":\"clear\",\"color\":\"transparent\"},"
+                + "{\"op\":\"path\",\"mode\":\"stroke\",\"width\":4,\"lineCap\":\"butt\","
+                + "\"lineDash\":[8,8],\"lineDashOffset\":0,"
+                + "\"segments\":[[\"M\",4,10],[\"L\",60,10]],\"color\":\"#ff000000\"},"
+                + "{\"op\":\"line\",\"x1\":4,\"y1\":24,\"x2\":60,\"y2\":24,\"width\":4,"
+                + "\"lineDash\":[8,8],\"lineDashOffset\":8,\"color\":\"#ff000000\"}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 64, 32);
+        try {
+            require(Color.alpha(bitmap.getPixel(6, 10)) > 0, "path dash starts with ink");
+            require(Color.alpha(bitmap.getPixel(14, 10)) == 0, "path dash leaves a gap");
+            require(Color.alpha(bitmap.getPixel(22, 10)) > 0, "path dash repeats");
+            require(Color.alpha(bitmap.getPixel(6, 24)) == 0, "line dash offset shifts the pattern");
+            require(Color.alpha(bitmap.getPixel(14, 24)) > 0, "line dash offset exposes ink");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyTextSpacingAndStretch() throws JSONException {
+        String json = "["
+                + "{\"op\":\"clear\",\"mode\":\"clear\",\"color\":\"transparent\"},"
+                + textCommand(8, 28, "AURORA", 0, "normal") + ","
+                + textCommand(8, 56, "AURORA", 2.5, "normal") + ","
+                + textCommand(8, 84, "AURORA", 0, "expanded") + "]";
+        DisplayList list = DisplayList.parse(json);
+        List<DisplayList.Command> commands = list.commands();
+        DisplayList.Command normal = commands.get(1);
+        DisplayList.Command spaced = commands.get(2);
+        DisplayList.Command expanded = commands.get(3);
+        float normalWidth = AuroraSurfaceView.measureTextForFixtureTest(normal);
+        float spacedWidth = AuroraSurfaceView.measureTextForFixtureTest(spaced);
+        float expandedWidth = AuroraSurfaceView.measureTextForFixtureTest(expanded);
+        require(spacedWidth > normalWidth + 8f, "Paint measurement includes letter spacing");
+        require(expandedWidth > normalWidth * 1.2f, "Paint measurement includes font stretch");
+
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 160, 96);
+        try {
+            int normalRight = rightmostInk(bitmap, 8, 32);
+            int spacedRight = rightmostInk(bitmap, 36, 60);
+            int expandedRight = rightmostInk(bitmap, 64, 88);
+            require(spacedRight > normalRight + 5, "letter spacing changes rendered text pixels");
+            require(expandedRight > normalRight + 5, "font stretch changes rendered text pixels");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static String textCommand(int x, int y, String text, double letterSpacing, String fontStretch) {
+        return "{\"op\":\"text\",\"x\":" + x + ",\"y\":" + y
+                + ",\"text\":\"" + text + "\",\"color\":\"#000000\",\"fontSize\":20"
+                + ",\"fontFamily\":\"sans-serif\",\"fontWeight\":400,\"fontStyle\":\"normal\""
+                + ",\"align\":\"left\",\"baseline\":\"alphabetic\",\"letterSpacing\":"
+                + letterSpacing + ",\"fontStretch\":\"" + fontStretch + "\"}";
+    }
+
+    private static int rightmostInk(Bitmap bitmap, int top, int bottom) {
+        for (int x = bitmap.getWidth() - 1; x >= 0; x--) {
+            for (int y = top; y < bottom; y++) {
+                int pixel = bitmap.getPixel(x, y);
+                if (Color.alpha(pixel) >= 200 && Color.red(pixel) < 80
+                        && Color.green(pixel) < 80 && Color.blue(pixel) < 80) return x;
+            }
+        }
+        return -1;
     }
 
     private static boolean hasInk(Bitmap bitmap, int left, int top, int right, int bottom) {

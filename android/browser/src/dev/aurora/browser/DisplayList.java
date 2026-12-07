@@ -26,7 +26,9 @@ public final class DisplayList {
     private static final int MAX_COMMANDS = 10_000;
     private static final int MAX_NESTED_DEPTH = 12;
     private static final int MAX_SAVE_DEPTH = 128;
+    private static final int MAX_LINE_DASH_SEGMENTS = 256;
     private static final float MAX_COORDINATE = 1_000_000f;
+    private static final float MAX_LINE_DASH_OFFSET = MAX_COORDINATE * MAX_LINE_DASH_SEGMENTS;
 
     public enum Operation { CLEAR, RECT, TEXT, LINE, PATH, SAVE, RESTORE, CLIP, IMAGE }
 
@@ -118,6 +120,9 @@ public final class DisplayList {
         public final boolean italic;
         public final Paint.Align align;
         public final String baseline;
+        public final float letterSpacing;
+        /** Android Paint horizontal text scale parsed from the Canvas stretch value. */
+        public final float fontStretch;
         public final boolean transparentClear;
         public final boolean clearHasBounds;
         public final List<PathSegment> pathSegments;
@@ -125,6 +130,8 @@ public final class DisplayList {
         public final Path.FillType pathFillType;
         public final Paint.Cap lineCap;
         public final Paint.Join lineJoin;
+        public final float[] lineDash;
+        public final float lineDashOffset;
         public final DisplayList imageCommands;
         public final String imageId;
         public final float sourceX;
@@ -161,7 +168,8 @@ public final class DisplayList {
                     fontSize, fontFamily, fontWeight, italic, align, baseline,
                     transparentClear, clearHasBounds, pathSegments, pathStroke,
                     pathFillType, lineCap, lineJoin, imageCommands, sourceX, sourceY,
-                    sourceWidth, sourceHeight, canvasWidth, canvasHeight, gradient, null);
+                    sourceWidth, sourceHeight, canvasWidth, canvasHeight, gradient, null,
+                    new float[0], 0f);
         }
 
         private Command(Operation operation, float x, float y, float width, float height,
@@ -174,6 +182,43 @@ public final class DisplayList {
                         DisplayList imageCommands, float sourceX, float sourceY,
                         float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
                         Gradient gradient, String imageId) {
+            this(operation, x, y, width, height, x2, y2, alpha, color, text,
+                    fontSize, fontFamily, fontWeight, italic, align, baseline,
+                    transparentClear, clearHasBounds, pathSegments, pathStroke,
+                    pathFillType, lineCap, lineJoin, imageCommands, sourceX, sourceY,
+                    sourceWidth, sourceHeight, canvasWidth, canvasHeight, gradient, imageId,
+                    new float[0], 0f);
+        }
+
+        private Command(Operation operation, float x, float y, float width, float height,
+                        float x2, float y2, float alpha, int color, String text,
+                        float fontSize, String fontFamily, int fontWeight,
+                        boolean italic, Paint.Align align, String baseline,
+                        boolean transparentClear, boolean clearHasBounds,
+                        List<PathSegment> pathSegments, boolean pathStroke,
+                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin,
+                        DisplayList imageCommands, float sourceX, float sourceY,
+                        float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
+                        Gradient gradient, String imageId, float[] lineDash, float lineDashOffset) {
+            this(operation, x, y, width, height, x2, y2, alpha, color, text,
+                    fontSize, fontFamily, fontWeight, italic, align, baseline,
+                    transparentClear, clearHasBounds, pathSegments, pathStroke,
+                    pathFillType, lineCap, lineJoin, imageCommands, sourceX, sourceY,
+                    sourceWidth, sourceHeight, canvasWidth, canvasHeight, gradient, imageId,
+                    lineDash, lineDashOffset, 0f, 1f);
+        }
+
+        private Command(Operation operation, float x, float y, float width, float height,
+                        float x2, float y2, float alpha, int color, String text,
+                        float fontSize, String fontFamily, int fontWeight,
+                        boolean italic, Paint.Align align, String baseline,
+                        boolean transparentClear, boolean clearHasBounds,
+                        List<PathSegment> pathSegments, boolean pathStroke,
+                        Path.FillType pathFillType, Paint.Cap lineCap, Paint.Join lineJoin,
+                        DisplayList imageCommands, float sourceX, float sourceY,
+                        float sourceWidth, float sourceHeight, float canvasWidth, float canvasHeight,
+                        Gradient gradient, String imageId, float[] lineDash, float lineDashOffset,
+                        float letterSpacing, float fontStretch) {
             this.operation = operation;
             this.x = x;
             this.y = y;
@@ -190,6 +235,8 @@ public final class DisplayList {
             this.italic = italic;
             this.align = align;
             this.baseline = baseline;
+            this.letterSpacing = letterSpacing;
+            this.fontStretch = fontStretch;
             this.transparentClear = transparentClear;
             this.clearHasBounds = clearHasBounds;
             this.pathSegments = Collections.unmodifiableList(new ArrayList<>(pathSegments));
@@ -197,6 +244,8 @@ public final class DisplayList {
             this.pathFillType = pathFillType;
             this.lineCap = lineCap;
             this.lineJoin = lineJoin;
+            this.lineDash = lineDash.clone();
+            this.lineDashOffset = lineDashOffset;
             this.imageCommands = imageCommands;
             this.imageId = imageId;
             this.sourceX = sourceX;
@@ -237,6 +286,16 @@ public final class DisplayList {
 
     private static final class ParseBudget {
         int commands;
+    }
+
+    private static final class DashPattern {
+        final float[] intervals;
+        final float offset;
+
+        DashPattern(float[] intervals, float offset) {
+            this.intervals = intervals;
+            this.offset = offset;
+        }
     }
 
     private static DisplayList parseArray(JSONArray source, int depth, ParseBudget budget) throws JSONException {
@@ -308,8 +367,19 @@ public final class DisplayList {
                         && !"middle".equals(baseline) && !"bottom".equals(baseline)) {
                     throw new JSONException("Unsupported text baseline");
                 }
+                float letterSpacing = source.has("letterSpacing") ? finiteFloat(source, "letterSpacing") : 0f;
+                if (Math.abs(letterSpacing) > MAX_COORDINATE) {
+                    throw new JSONException("letterSpacing is out of range");
+                }
+                float letterSpacingEm = fontSize > 0f ? letterSpacing / fontSize : 0f;
+                if (Float.isNaN(letterSpacingEm) || Float.isInfinite(letterSpacingEm)
+                        || Math.abs(letterSpacingEm) > MAX_COORDINATE) {
+                    throw new JSONException("letterSpacing is out of range for the text size");
+                }
+                float fontStretch = parseFontStretch(source.optString("fontStretch", "normal"));
                 return command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
-                        text, fontSize, family, weight, "italic".equals(style), align, baseline, gradient);
+                        text, fontSize, family, weight, "italic".equals(style), align, baseline,
+                        gradient, new float[0], 0f, letterSpacing, fontStretch);
             }
             case "line": {
                 float x1 = coordinate(source, "x1");
@@ -318,8 +388,10 @@ public final class DisplayList {
                 float y2 = coordinate(source, "y2");
                 float width = dimension(source, "width");
                 if (width == 0) throw new JSONException("Line width must be positive");
+                DashPattern dash = parseLineDash(source);
                 return command(Operation.LINE, x1, y1, width, 0, x2, y2, alpha,
-                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient);
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
+                        gradient, dash.intervals, dash.offset);
             }
             case "path":
                 return parsePath(source, color, alpha, gradient);
@@ -490,11 +562,49 @@ public final class DisplayList {
         }
         Paint.Cap cap = parseLineCap(source.optString("lineCap", "butt"));
         Paint.Join join = parseLineJoin(source.optString("lineJoin", "miter"));
+        DashPattern dash = stroke ? parseLineDash(source) : new DashPattern(new float[0], 0f);
         return new Command(Operation.PATH, 0, 0, width, 0, 0, 0, alpha, color,
                 null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
                 false, false, segments, stroke,
                 "evenodd".equals(rule) ? Path.FillType.EVEN_ODD : Path.FillType.WINDING, cap, join,
-                null, 0, 0, 0, 0, 0, 0, gradient);
+                null, 0, 0, 0, 0, 0, 0, gradient, null, dash.intervals, dash.offset);
+    }
+
+    private static DashPattern parseLineDash(JSONObject source) throws JSONException {
+        JSONArray raw = source.optJSONArray("lineDash");
+        if (source.has("lineDash") && raw == null) throw new JSONException("lineDash must be an array");
+        if (raw == null || raw.length() == 0) {
+            float offset = source.has("lineDashOffset") ? finiteFloat(source, "lineDashOffset") : 0f;
+            if (Math.abs(offset) > MAX_LINE_DASH_OFFSET) throw new JSONException("lineDashOffset is out of range");
+            return new DashPattern(new float[0], offset);
+        }
+        if (raw.length() > MAX_LINE_DASH_SEGMENTS) {
+            throw new JSONException("lineDash exceeds the entry limit");
+        }
+        int normalizedLength = raw.length() % 2 == 0 ? raw.length() : raw.length() * 2;
+        if (normalizedLength > MAX_LINE_DASH_SEGMENTS) {
+            throw new JSONException("normalized lineDash exceeds the entry limit");
+        }
+        float[] intervals = new float[normalizedLength];
+        double total = 0;
+        for (int index = 0; index < raw.length(); index++) {
+            Object item = raw.get(index);
+            if (!(item instanceof Number)) throw new JSONException("lineDash entries must be numeric");
+            float value = ((Number) item).floatValue();
+            if (Float.isNaN(value) || Float.isInfinite(value) || value < 0 || value > MAX_COORDINATE) {
+                throw new JSONException("lineDash entries must be finite, nonnegative, and in range");
+            }
+            intervals[index] = value;
+            if (normalizedLength != raw.length()) intervals[index + raw.length()] = value;
+            total += value;
+        }
+        if (Double.isInfinite(total) || Double.isNaN(total)) {
+            throw new JSONException("lineDash total must be finite");
+        }
+        float offset = source.has("lineDashOffset") ? finiteFloat(source, "lineDashOffset") : 0f;
+        if (Math.abs(offset) > MAX_LINE_DASH_OFFSET) throw new JSONException("lineDashOffset is out of range");
+        if (total == 0) return new DashPattern(new float[0], offset);
+        return new DashPattern(intervals, offset);
     }
 
     private static float finiteCoordinate(JSONArray source, int index) throws JSONException {
@@ -560,10 +670,57 @@ public final class DisplayList {
                                    float height, float x2, float y2, float alpha, int color,
                                    String text, float fontSize, String fontFamily, int fontWeight,
                                    boolean italic, Paint.Align align, String baseline, Gradient gradient) {
+        return command(operation, x, y, width, height, x2, y2, alpha, color, text,
+                fontSize, fontFamily, fontWeight, italic, align, baseline, gradient,
+                new float[0], 0f);
+    }
+
+    private static Command command(Operation operation, float x, float y, float width,
+                                   float height, float x2, float y2, float alpha, int color,
+                                   String text, float fontSize, String fontFamily, int fontWeight,
+                                   boolean italic, Paint.Align align, String baseline, Gradient gradient,
+                                   float[] lineDash, float lineDashOffset) {
+        return command(operation, x, y, width, height, x2, y2, alpha, color, text,
+                fontSize, fontFamily, fontWeight, italic, align, baseline, gradient,
+                lineDash, lineDashOffset, 0f, 1f);
+    }
+
+    private static Command command(Operation operation, float x, float y, float width,
+                                   float height, float x2, float y2, float alpha, int color,
+                                   String text, float fontSize, String fontFamily, int fontWeight,
+                                   boolean italic, Paint.Align align, String baseline, Gradient gradient,
+                                   float[] lineDash, float lineDashOffset,
+                                   float letterSpacing, float fontStretch) {
         return new Command(operation, x, y, width, height, x2, y2, alpha, color, text,
                 fontSize, fontFamily, fontWeight, italic, align, baseline, false, false,
                 Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT,
-                Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, gradient);
+                Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, gradient, null,
+                lineDash, lineDashOffset, letterSpacing, fontStretch);
+    }
+
+    private static float parseFontStretch(String value) throws JSONException {
+        switch (value.toLowerCase(Locale.ROOT)) {
+            case "ultra-condensed": return 0.5f;
+            case "extra-condensed": return 0.625f;
+            case "condensed": return 0.75f;
+            case "semi-condensed": return 0.875f;
+            case "normal": return 1f;
+            case "semi-expanded": return 1.125f;
+            case "expanded": return 1.25f;
+            case "extra-expanded": return 1.5f;
+            case "ultra-expanded": return 2f;
+            default:
+                if (!value.endsWith("%")) throw new JSONException("Unsupported fontStretch");
+                try {
+                    float percentage = Float.parseFloat(value.substring(0, value.length() - 1).trim());
+                    if (Float.isNaN(percentage) || Float.isInfinite(percentage)) {
+                        throw new NumberFormatException();
+                    }
+                    return Math.max(0.5f, Math.min(2f, percentage / 100f));
+                } catch (NumberFormatException error) {
+                    throw new JSONException("fontStretch must be finite");
+                }
+        }
     }
 
     private static Command command(Operation operation, float x, float y, float width,

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -402,9 +403,7 @@ public final class AuroraSurfaceView extends View {
                 case TEXT:
                     configurePaint(paint, command.color, command.alpha, command.gradient);
                     paint.setStyle(Paint.Style.FILL);
-                    paint.setTextSize(command.fontSize);
-                    paint.setTextAlign(command.align);
-                    paint.setTypeface(createTypeface(command));
+                    configureTextPaint(paint, command);
                     canvas.drawText(command.text, command.x, textBaseline(command, paint), paint);
                     break;
                 case LINE:
@@ -413,6 +412,7 @@ public final class AuroraSurfaceView extends View {
                     paint.setStrokeWidth(command.width);
                     paint.setStrokeCap(Paint.Cap.BUTT);
                     paint.setStrokeJoin(Paint.Join.MITER);
+                    configureLineDash(paint, command);
                     canvas.drawLine(command.x, command.y, command.x2, command.y2, paint);
                     break;
                 case PATH:
@@ -423,6 +423,7 @@ public final class AuroraSurfaceView extends View {
                         paint.setStrokeWidth(command.width);
                         paint.setStrokeCap(command.lineCap);
                         paint.setStrokeJoin(command.lineJoin);
+                        configureLineDash(paint, command);
                     } else {
                         paint.setStyle(Paint.Style.FILL);
                     }
@@ -541,12 +542,31 @@ public final class AuroraSurfaceView extends View {
         }
     }
 
+    private static void configureLineDash(Paint paint, DisplayList.Command command) {
+        paint.setPathEffect(command.lineDash.length == 0
+                ? null : new DashPathEffect(command.lineDash, command.lineDashOffset));
+    }
+
+    private static void configureTextPaint(Paint paint, DisplayList.Command command) {
+        paint.setTextSize(command.fontSize);
+        paint.setTextAlign(command.align);
+        paint.setTypeface(createTypeface(command));
+        paint.setTextScaleX(command.fontStretch);
+        paint.setLetterSpacing(command.fontSize > 0f
+                ? command.letterSpacing / command.fontSize : 0f);
+    }
+
+    static float measureTextForFixtureTest(DisplayList.Command command) {
+        Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        configurePaint(textPaint, command.color, command.alpha, command.gradient);
+        configureTextPaint(textPaint, command);
+        return textPaint.measureText(command.text);
+    }
+
     static boolean bitmapContainsTextColor(Bitmap bitmap, DisplayList.Command command) {
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         configurePaint(textPaint, command.color, command.alpha);
-        textPaint.setTextSize(command.fontSize);
-        textPaint.setTextAlign(command.align);
-        textPaint.setTypeface(createTypeface(command));
+        configureTextPaint(textPaint, command);
 
         Rect glyphBounds = new Rect();
         textPaint.getTextBounds(command.text, 0, command.text.length(), glyphBounds);

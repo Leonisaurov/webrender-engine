@@ -1,8 +1,8 @@
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse } from '../../src/engine/network';
-import { TextBackend } from '../../src/engine/text/metrics';
 import { SchedulerBackend } from '../../src/engine/scheduler';
 import { CanvasRecorder } from './canvas-recorder';
+import { createAndroidTextBackend } from './text-backend';
 
 declare const globalThis: any;
 
@@ -12,6 +12,8 @@ if (typeof nativeResourceRequest !== 'function') {
   throw new Error('Android native resource bridge was not installed');
 }
 delete host.__auroraNativeResourceRequest;
+const nativeTextMeasure = host.__auroraNativeTextMeasure;
+if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
 
 host.console = host.console ?? { log() {}, info() {}, warn() {}, error() {} };
 host.performance = host.performance ?? { now: () => Date.now() };
@@ -27,27 +29,6 @@ host.document = host.document ?? {
     if (tag.toLowerCase() === 'canvas') return new CanvasRecorder(1, 1).canvas;
     throw new Error(`Android renderer does not provide host DOM element <${tag}>`);
   },
-};
-
-const textBackend: TextBackend = {
-  measureText(text, style) {
-    const widthOf = (character: string) => {
-      if (/\s/.test(character)) return style.size * 0.29;
-      if (/[ilI.,'`!:;|]/.test(character)) return style.size * 0.29;
-      if (/[MW@#%&]/.test(character)) return style.size * 0.86;
-      if (/[\u2e80-\u9fff\uf900-\ufaff]/.test(character)) return style.size;
-      return style.size * (style.weight >= 600 ? 0.59 : 0.54);
-    };
-    const glyphWidth = Array.from(text).reduce((sum, character) => sum + widthOf(character), 0);
-    return glyphWidth + Math.max(0, Array.from(text).length - 1) * (style.letterSpacing ?? 0);
-  },
-  fontMetrics(style) {
-    return { ascent: style.size * 0.8, descent: style.size * 0.2, lineHeight: style.size * 1.2, xHeight: style.size * 0.5 };
-  },
-  tabularDigitAdvance(style) { return style.size * 0.58; },
-  inlineLineAdvance() { return null; },
-  lineStrutMetrics() { return null; },
-  alignedBaselineShift(parent, child, align) { return align === 'super' ? -parent.size * 0.35 : child.size * 0.2; },
 };
 
 let nextFrame = 1;
@@ -241,6 +222,7 @@ host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
     clearActivePage();
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)));
+    const textBackend = createAndroidTextBackend(nativeTextMeasure);
     const engine = new RenderEngine({
       canvas: recorder.canvas,
       viewport: { width, height },
