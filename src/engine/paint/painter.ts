@@ -27,6 +27,14 @@ const CSS_URL_FUNCTION = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^
 const SVG_FILTER_STYLE_PROPERTIES = [
   'color', 'color-interpolation-filters', 'flood-color', 'flood-opacity', 'lighting-color',
 ] as const;
+let decorationGraphemeSegmenter: any = null;
+
+function textDecorationGraphemes(text: string): string[] {
+  const Segmenter = (Intl as any).Segmenter;
+  if (!Segmenter) return Array.from(text);
+  if (!decorationGraphemeSegmenter) decorationGraphemeSegmenter = new Segmenter(undefined, { granularity: 'grapheme' });
+  return Array.from(decorationGraphemeSegmenter.segment(text), (part: any) => part.segment as string);
+}
 let nextFilterMirrorNamespace = 1;
 
 function unescapeCssReference(value: string): string {
@@ -3714,13 +3722,16 @@ export class PaintEngine {
       const decorationThickness = this.decorationLength(thicknessValue, source, size, true) ?? Math.max(1, size / 16);
       const offsetValue = source.get('text-underline-offset');
       const underlineOffset = offsetValue === 'auto' ? 0 : this.decorationLength(offsetValue, source, size, false) ?? 0;
-      const stroke = (y: number, style: string) => {
+      const skipInkMode = source.get('text-decoration-skip-ink');
+      const stroke = (y: number, style: string, segments: Array<[number, number]>) => {
         if (style === 'double' && decorationThickness >= 3) {
           const width = Math.max(1, decorationThickness / 3);
           ctx.save(); ctx.strokeStyle = colorToCss(color); ctx.lineWidth = width; ctx.lineCap = 'butt';
           ctx.setLineDash([]);
-          ctx.beginPath(); ctx.moveTo(frag.x, y - decorationThickness / 3); ctx.lineTo(frag.x + frag.width, y - decorationThickness / 3); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(frag.x, y + decorationThickness / 3); ctx.lineTo(frag.x + frag.width, y + decorationThickness / 3); ctx.stroke();
+          for (const [start, end] of segments) {
+            ctx.beginPath(); ctx.moveTo(start, y - decorationThickness / 3); ctx.lineTo(end, y - decorationThickness / 3); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(start, y + decorationThickness / 3); ctx.lineTo(end, y + decorationThickness / 3); ctx.stroke();
+          }
           ctx.restore();
           return;
         }
@@ -3728,24 +3739,34 @@ export class PaintEngine {
         if (style === 'dotted') { ctx.lineCap = 'round'; ctx.setLineDash([0, Math.max(2, decorationThickness * 2)]); }
         else if (style === 'dashed') ctx.setLineDash([decorationThickness * 3, decorationThickness * 2]);
         else ctx.setLineDash([]);
-        ctx.beginPath();
-        if (style === 'wavy') {
-          const amplitude = Math.max(1, decorationThickness);
-          const wavelength = Math.max(4, decorationThickness * 4);
-          ctx.moveTo(frag.x, y);
-          for (let x = frag.x + 1; x < frag.x + frag.width; x += 2) {
-            ctx.lineTo(x, y + Math.sin((x - frag.x) * Math.PI * 2 / wavelength) * amplitude);
+        for (const [start, end] of segments) {
+          ctx.lineDashOffset = -(start - frag.x);
+          ctx.beginPath();
+          if (style === 'wavy') {
+            const amplitude = Math.max(1, decorationThickness);
+            const wavelength = Math.max(4, decorationThickness * 4);
+            ctx.moveTo(start, y + Math.sin((start - frag.x) * Math.PI * 2 / wavelength) * amplitude);
+            for (let x = start + 1; x < end; x += 2) {
+              ctx.lineTo(x, y + Math.sin((x - frag.x) * Math.PI * 2 / wavelength) * amplitude);
+            }
+            ctx.lineTo(end, y + Math.sin((end - frag.x) * Math.PI * 2 / wavelength) * amplitude);
+          } else {
+            ctx.moveTo(start, y); ctx.lineTo(end, y);
           }
-        } else {
-          ctx.moveTo(frag.x, y); ctx.lineTo(frag.x + frag.width, y);
+          ctx.stroke();
         }
-        ctx.stroke(); ctx.restore();
+        ctx.restore();
       };
       const style = source.get('text-decoration-style');
       for (const line of lines) {
-        if (line === 'underline') stroke(frag.y + Math.max(1, metrics.descent - 1) + underlineOffset, style);
-        else if (line === 'overline') stroke(frag.y - metrics.ascent + decorationThickness / 2, style);
-        else if (line === 'line-through') stroke(frag.y - size * 0.28, style);
+        const y = line === 'underline' ? frag.y + Math.max(1, metrics.descent - 1) + underlineOffset
+          : line === 'overline' ? frag.y - metrics.ascent + decorationThickness / 2
+            : frag.y - size * 0.28;
+        const shouldSkipInk = skipInkMode === 'all' || skipInkMode === 'auto' && line === 'underline';
+        const segments = shouldSkipInk
+          ? this.decorationInkSegments(ctx, frag, y, decorationThickness)
+          : [[frag.x, frag.x + frag.width] as [number, number]];
+        stroke(y, style, segments);
       }
     }
     this.stats.runs++;
@@ -3767,6 +3788,53 @@ export class PaintEngine {
       queryContainerB: style.queryContainerSizes?.block,
     });
     return resolved === null || nonNegative && resolved < 0 ? null : resolved;
+  }
+
+  private decorationInkSegments(ctx: CanvasRenderingContext2D, frag: InlineFragment, lineY: number, thickness: number): Array<[number, number]> {
+    const units = textDecorationGraphemes(frag.text);
+    const previousSpacing = 'letterSpacing' in ctx ? (ctx as any).letterSpacing : null;
+    if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
+    const tracking = frag.letterSpacing ?? 0;
+    const intervals: Array<[number, number]> = [];
+    let prefix = '';
+    const halfThickness = Math.max(0.5, thickness / 2);
+    for (let index = 0; index < units.length; index++) {
+      const unit = units[index];
+      const prefixWidth = ctx.measureText(prefix).width;
+      const glyphX = frag.x + prefixWidth + index * tracking;
+      const ink = ctx.measureText(unit);
+      const ascent = ink.actualBoundingBoxAscent ?? 0;
+      const descent = ink.actualBoundingBoxDescent ?? 0;
+      const lineTop = lineY - halfThickness;
+      const lineBottom = lineY + halfThickness;
+      const inkTop = frag.y - ascent;
+      const inkBottom = frag.y + descent;
+      if (lineBottom >= inkTop && lineTop <= inkBottom) {
+        const left = ink.actualBoundingBoxLeft ?? 0;
+        const right = ink.actualBoundingBoxRight ?? ink.width;
+        const start = Math.max(frag.x, glyphX - left - 1);
+        const end = Math.min(frag.x + frag.width, glyphX + right + 1);
+        if (end > start) intervals.push([start, end]);
+      }
+      prefix += unit;
+    }
+    if ('letterSpacing' in ctx) (ctx as any).letterSpacing = previousSpacing ?? '0px';
+    if (!intervals.length) return [[frag.x, frag.x + frag.width]];
+    intervals.sort((a, b) => a[0] - b[0]);
+    const merged: Array<[number, number]> = [];
+    for (const interval of intervals) {
+      const previous = merged[merged.length - 1];
+      if (previous && interval[0] <= previous[1]) previous[1] = Math.max(previous[1], interval[1]);
+      else merged.push([...interval]);
+    }
+    const segments: Array<[number, number]> = [];
+    let cursor = frag.x;
+    for (const [start, end] of merged) {
+      if (start > cursor) segments.push([cursor, start]);
+      cursor = Math.max(cursor, end);
+    }
+    if (cursor < frag.x + frag.width) segments.push([cursor, frag.x + frag.width]);
+    return segments;
   }
 
   /** Canvas no expone font-variant-numeric; emula tnum igualando los avances de dígitos. */

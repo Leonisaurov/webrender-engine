@@ -362,6 +362,8 @@ export interface Color {
   kind?: 'currentColor' | 'system';
 }
 
+const srgbGamutMappingCache = new WeakMap<Color, [number, number, number]>();
+
 const NAMED_COLORS: Record<string, string> = {
   antiquewhite: '#faebd7',
   black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff',
@@ -1034,8 +1036,87 @@ export function hslToRgb(h: number, s: number, l: number): [number, number, numb
 }
 
 export function colorToCss(c: Color): string {
-  if (c.a >= 1) return `rgb(${c.r}, ${c.g}, ${c.b})`;
-  return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a})`;
+  const [r, g, b] = c.xyzD65 ? mapXyzD65ToSrgb(c) : [c.r, c.g, c.b];
+  if (c.a >= 1) return `rgb(${r}, ${g}, ${b})`;
+  return `rgba(${r}, ${g}, ${b}, ${c.a})`;
+}
+
+/** CSS Color 4 local-MINDE gamut mapping from the retained XYZ color to sRGB. */
+function mapXyzD65ToSrgb(color: Color): [number, number, number] {
+  const cached = srgbGamutMappingCache.get(color);
+  if (cached) return cached;
+  const xyz = color.xyzD65!;
+  const linear = xyzD65ToLinearSrgb(...xyz);
+  if (linear.every(channel => channel >= -1e-7 && channel <= 1 + 1e-7)) {
+    // Keep the existing 8-bit result for in-gamut colors to avoid changing
+    // ordinary sRGB paint due only to matrix round-off.
+    const result: [number, number, number] = [color.r, color.g, color.b];
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+
+  const [L, a, b] = srgbToOklab(color);
+  if (L >= 1) {
+    const result: [number, number, number] = [255, 255, 255];
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+  if (L <= 0) {
+    const result: [number, number, number] = [0, 0, 0];
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+
+  const chroma = Math.hypot(a, b);
+  const hue = Math.atan2(b, a);
+  const clip = (channels: [number, number, number]): [number, number, number] =>
+    channels.map(channel => Math.max(0, Math.min(1, channel))) as [number, number, number];
+  const encoded = (channels: [number, number, number]): [number, number, number] =>
+    channels.map(channel => Math.round(255 * (channel <= 0.0031308
+      ? 12.92 * channel
+      : 1.055 * Math.pow(channel, 1 / 2.4) - 0.055))) as [number, number, number];
+  const clippedLab = (channels: [number, number, number]): [number, number, number] =>
+    srgbToOklab({ r: 0, g: 0, b: 0, a: 1, xyzD65: srgbLinearToXyzD65(...channels) });
+  const deltaE = (one: [number, number, number], two: [number, number, number]): number =>
+    Math.hypot(one[0] - two[0], one[1] - two[1], one[2] - two[2]);
+
+  let clipped = clip(linear);
+  if (deltaE([L, a, b], clippedLab(clipped)) < 0.02) {
+    const result = encoded(clipped);
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+
+  let min = 0;
+  let max = chroma;
+  let minInGamut = true;
+  while (max - min > 0.0001) {
+    const currentChroma = (min + max) / 2;
+    const currentA = currentChroma * Math.cos(hue);
+    const currentB = currentChroma * Math.sin(hue);
+    const currentLinear = xyzD65ToLinearSrgb(...oklabToXyzD65(L, currentA, currentB));
+    if (minInGamut && currentLinear.every(channel => channel >= -1e-7 && channel <= 1 + 1e-7)) {
+      min = currentChroma;
+      continue;
+    }
+
+    clipped = clip(currentLinear);
+    const difference = deltaE([L, currentA, currentB], clippedLab(clipped));
+    if (difference < 0.02) {
+      if (0.02 - difference < 0.0001) {
+        const result = encoded(clipped);
+        srgbGamutMappingCache.set(color, result);
+        return result;
+      }
+      minInGamut = false;
+      min = currentChroma;
+    } else {
+      max = currentChroma;
+    }
+  }
+  const result = encoded(clipped);
+  srgbGamutMappingCache.set(color, result);
+  return result;
 }
 
 export function mixColors(a: Color, b: Color, t: number): Color {
