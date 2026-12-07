@@ -218,14 +218,24 @@ assert.equal(card.style.getPropertyValue('color'), 'rgb(1, 2, 3)');
 runtime.evalScript(`
   const orderParent = document.createElement('div');
   const beforeNode = document.createElement('span');
+  beforeNode.id = 'node-before';
   const afterNode = document.createElement('span');
   const nestedNode = document.createTextNode('nested');
   beforeNode.appendChild(nestedNode);
   orderParent.append(beforeNode, afterNode);
+  const queryNodes = orderParent.querySelectorAll('span');
+  const elementChildren = orderParent.children;
+  const tagChildren = orderParent.getElementsByTagName('span');
+  const childNodes = orderParent.childNodes;
   document.body.appendChild(orderParent);
   const detachedA = document.createElement('i');
   const detachedB = document.createElement('i');
   const svgNode = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const namespacedRoot = document.createElementNS('urn:aurora', 'scope:root');
+  namespacedRoot.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:scope', 'urn:aurora');
+  const namespacedChild = document.createElementNS('urn:aurora', 'scope:child');
+  namespacedRoot.appendChild(namespacedChild);
+  const defaultNamespaceNode = document.createElementNS('urn:default', 'item');
   const fragmentNode = document.createDocumentFragment();
   const commentNode = document.createComment('node interface');
   const deepClone = orderParent.cloneNode(true);
@@ -244,13 +254,44 @@ runtime.evalScript(`
     beforeNode.compareDocumentPosition(afterNode), afterNode.compareDocumentPosition(beforeNode),
     orderParent.compareDocumentPosition(nestedNode), nestedNode.compareDocumentPosition(orderParent),
     detachedA.compareDocumentPosition(detachedB), deepClone.isEqualNode(orderParent),
-    !deepClone.isSameNode(orderParent)
+    !deepClone.isSameNode(orderParent), namespacedRoot.nodeName, namespacedRoot.localName,
+    namespacedRoot.prefix, namespacedRoot instanceof Element,
+    !(namespacedRoot instanceof SVGElement), Object.prototype.toString.call(namespacedRoot),
+    Object.prototype.toString.call(svgNode), queryNodes instanceof NodeList,
+    !Array.isArray(queryNodes), !(queryNodes instanceof HTMLCollection),
+    queryNodes.length, queryNodes[0] === beforeNode, queryNodes.item(1) === afterNode,
+    Array.from(queryNodes).length, elementChildren instanceof HTMLCollection,
+    !(elementChildren instanceof NodeList), elementChildren[0] === beforeNode,
+    elementChildren.namedItem('node-before') === beforeNode,
+    tagChildren instanceof HTMLCollection, tagChildren.length, childNodes instanceof NodeList,
+    childNodes[0] === beforeNode, Object.prototype.toString.call(queryNodes),
+    Object.prototype.toString.call(elementChildren), namespacedChild.lookupNamespaceURI('scope'),
+    namespacedChild.lookupPrefix('urn:aurora'), namespacedChild.isDefaultNamespace(null),
+    defaultNamespaceNode.lookupNamespaceURI(null), defaultNamespaceNode.isDefaultNamespace('urn:default'),
+    namespacedChild.lookupNamespaceURI('xml')
   ].join('|');
 `);
 assert.deepEqual(runtimeErrors, [], `Aurora Node interfaces complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('nodeInterfaceApiResult', context),
-  'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|1|9|16|1|1|true|[object HTMLElement]|[object HTMLDocument]|true|true|true|true|4|2|20|10|37|true|true',
-  'Android exposes Aurora Node interfaces, identity, equality, constants and tree order through real wrapper prototypes');
+  'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|1|9|16|1|1|true|[object HTMLElement]|[object HTMLDocument]|true|true|true|true|4|2|20|10|37|true|true|scope:root|root|scope|true|true|[object Element]|[object SVGElement]|true|true|true|2|true|true|2|true|true|true|true|true|2|true|true|[object NodeList]|[object HTMLCollection]|urn:aurora|scope|true|urn:default|true|http://www.w3.org/XML/1998/namespace',
+  'Android exposes Aurora Node interfaces, identity, equality, namespace lookup, constants and tree order through real wrapper prototypes');
+assert.equal(vm.runInContext(`(() => {
+  const root = document.createElement('div');
+  const liveChildren = root.children;
+  const liveNodes = root.childNodes;
+  const liveTags = root.getElementsByTagName('span');
+  const staticQuery = root.querySelectorAll('span');
+  const child = document.createElement('span');
+  root.appendChild(child);
+  return [liveChildren.length, liveChildren.item(0) === child,
+    liveNodes.length, liveTags.length, liveTags.item(0) === child,
+    staticQuery.length, typeof staticQuery.forEach, typeof liveChildren.forEach,
+    liveChildren instanceof HTMLCollection, staticQuery instanceof NodeList,
+    liveChildren === root.children, liveTags === root.getElementsByTagName('span'),
+    document.forms === document.forms].join('|');
+})()`, context),
+  '1|true|1|1|true|0|function|undefined|true|true|true|true|true',
+  'Android DOM collections are stable live objects; querySelectorAll retains a static NodeList');
 card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
 engine.rootScroll = { x: 5, y: 7 };
 runtime.evalScript(`
@@ -404,7 +445,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');

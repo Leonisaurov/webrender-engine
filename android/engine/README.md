@@ -49,7 +49,11 @@ The guest wrappers also use `Node`, `Document`, `HTMLDocument`, `Element`,
 `HTMLElement`, `SVGElement`, `MathMLElement`, `CharacterData`, `Text`, `Comment`,
 `DocumentType`, and `DocumentFragment` prototypes. `instanceof`, `Node` constants,
 identity/equality checks, and `compareDocumentPosition()` operate on Aurora node
-identities and tree order.
+identities and tree order. Namespace prefixes and bindings are available through
+`prefix`, `lookupPrefix()`, `lookupNamespaceURI()`, and `isDefaultNamespace()`.
+`childNodes`, `children`, `getElementsBy*`, document collections, form controls,
+and select options reflect current Aurora nodes on access. `querySelectorAll()`
+returns a static `NodeList`; collection iterators read a bounded snapshot.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It

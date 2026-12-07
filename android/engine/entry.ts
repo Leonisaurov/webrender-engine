@@ -527,6 +527,14 @@ function getTextInputState(): string {
   });
 }
 
+function scheduledCallbackFailure(error: unknown): Error {
+  const value = error as { name?: unknown; message?: unknown; stack?: unknown } | null;
+  const name = value && typeof value.name === 'string' ? value.name : typeof error;
+  const message = value && typeof value.message === 'string' ? value.message : String(error);
+  const stack = value && typeof value.stack === 'string' ? value.stack.slice(0, 4096) : '';
+  return new Error(`Android scheduler callback threw ${name}: ${message}${stack ? `\n${stack}` : ''}`);
+}
+
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
     let loadPhase = 'page reset';
@@ -705,18 +713,26 @@ host.AuroraAndroid = Object.freeze({
   runScheduledFrame(id: number, timestamp: number): string {
     if (!activeEngine || !activeRecorder) return 'null';
     activeRecorder.resetCommands();
-    if (!androidScheduler.dispatchFrame(Number(id), Number(timestamp))) {
-      return 'null';
+    try {
+      if (!androidScheduler.dispatchFrame(Number(id), Number(timestamp))) {
+        return 'null';
+      }
+      const displayList = activeRecorder.toJSON();
+      return displayList === '[]' ? 'null' : displayList;
+    } catch (error) {
+      throw scheduledCallbackFailure(error);
     }
-    const displayList = activeRecorder.toJSON();
-    return displayList === '[]' ? 'null' : displayList;
   },
   runScheduledTimer(id: number): string {
     if (!activeEngine || !activeRecorder) return 'null';
     activeRecorder.resetCommands();
-    if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
-    const displayList = activeRecorder.toJSON();
-    return displayList === '[]' ? 'null' : displayList;
+    try {
+      if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
+      const displayList = activeRecorder.toJSON();
+      return displayList === '[]' ? 'null' : displayList;
+    } catch (error) {
+      throw scheduledCallbackFailure(error);
+    }
   },
   dispatchGuestRpc(requestJson: string): string {
     if (!activeGuestRuntime) return JSON.stringify({ __auroraError: 'Android page runtime is not ready' });

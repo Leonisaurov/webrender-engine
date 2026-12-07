@@ -82,18 +82,23 @@ const BOOTSTRAP = [
   '  const listeners = new Map();',
   '  const propertyListeners = new Map();',
   '  const timers = new Map();',
+  '  const liveCollections = new Map();',
   '  const mutationObservers = new Map();',
   '  const mediaLists = new Map();',
   '  const canvasContexts = new Map();',
   '  const canvasGradients = new Map();',
   '  const canvasPatterns = new Map();',
-  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "splitText"]);',
+  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "splitText"]);',
   '  class Node { constructor() { throw new TypeError("Illegal constructor"); } static [Symbol.hasInstance](value) { return !!value && Number.isInteger(Number(value.nodeType)) && (this === Node || this.nodeType === undefined || Number(value.nodeType) === this.nodeType); } }',
   '  for (const [name, value] of Object.entries({ ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) { Object.defineProperty(Node, name, { value }); Object.defineProperty(Node.prototype, name, { value }); }',
   '  class Element extends Node { static nodeType = 1; } class HTMLElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/1999/xhtml"; } } class SVGElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/2000/svg"; } } class MathMLElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/1998/Math/MathML"; } }',
   '  class CharacterData extends Node { static [Symbol.hasInstance](value) { return [3, 8].includes(Number(value?.nodeType)); } } class Text extends CharacterData { static nodeType = 3; } class Comment extends CharacterData { static nodeType = 8; } class Document extends Node { static nodeType = 9; } class HTMLDocument extends Document {} class DocumentType extends Node { static nodeType = 10; } class DocumentFragment extends Node { static nodeType = 11; }',
-  '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Document, HTMLDocument, DocumentType, DocumentFragment });',
-  '  const nodeCoreMethods = ["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "normalize", "cloneNode"]; for (const method of nodeCoreMethods) Object.defineProperty(Node.prototype, method, { configurable: true, value(...args) { const id = Number(this && this.__auroraNodeId); if (!Number.isSafeInteger(id)) throw new TypeError("Illegal Node receiver"); return nodeCall(id, method)(...args); } });',
+  '  class DOMCollectionBase { constructor() { throw new TypeError("Illegal constructor"); } get length() { return this._items.length; } item(index) { return this._items[Number(index)] ?? null; } entries() { return this._items.entries(); } keys() { return this._items.keys(); } values() { return this._items.values(); } [Symbol.iterator]() { return this.values(); } }',
+  '  class NodeList extends DOMCollectionBase { forEach(callback, thisArg) { this._items.forEach(callback, thisArg); } } Object.defineProperty(NodeList.prototype, Symbol.toStringTag, { value: "NodeList" });',
+  '  class HTMLCollection extends DOMCollectionBase { namedItem(name) { const key = String(name); return this._items.find(item => item.id === key || item.getAttribute("name") === key) ?? null; } } Object.defineProperty(HTMLCollection.prototype, Symbol.toStringTag, { value: "HTMLCollection" });',
+  '  function makeCollection(items, kind, source) { const cacheKey = source ? JSON.stringify([kind, source.id, source.key, source.query ?? null]) : null; if (cacheKey && liveCollections.has(cacheKey)) return liveCollections.get(cacheKey); const Class = kind === "HTMLCollection" ? HTMLCollection : NodeList; const target = Object.create(Class.prototype); Object.defineProperty(target, "_items", { get() { return source ? rpc({ op: "collection.get", id: source.id, key: source.key, query: source.query }) : items; }, configurable: true }); const collection = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object._items[Number(key)]; if (kind === "HTMLCollection" && typeof key === "string" && !Reflect.has(object, key)) return object.namedItem(key) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object._items.length; return Reflect.has(object, key) || kind === "HTMLCollection" && typeof key === "string" && object.namedItem(key) !== null; }, ownKeys(object) { return [...object._items.keys()].map(String).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object._items.length ? { configurable: true, enumerable: true, value: object._items[index], writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); }, set() { return false; } }); if (cacheKey) { liveCollections.set(cacheKey, collection); if (liveCollections.size > 128) liveCollections.delete(liveCollections.keys().next().value); } return collection; }',
+  '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Document, HTMLDocument, DocumentType, DocumentFragment, NodeList, HTMLCollection });',
+  '  const nodeCoreMethods = ["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace", "normalize", "cloneNode"]; for (const method of nodeCoreMethods) Object.defineProperty(Node.prototype, method, { configurable: true, value(...args) { const id = Number(this && this.__auroraNodeId); if (!Number.isSafeInteger(id)) throw new TypeError("Illegal Node receiver"); return nodeCall(id, method)(...args); } });',
   '  const nodeCharacterDataMethods = new Set(["appendData", "deleteData", "insertData", "replaceData"]);',
   '  const nodeFacadeMethods = new Set([...nodeMethods].filter(method => !nodeCharacterDataMethods.has(method) && method !== "splitText").concat(["addEventListener", "removeEventListener", "dispatchEvent"]));',
   '  let nextListener = 1;',
@@ -106,6 +111,7 @@ const BOOTSTRAP = [
   '  const decode = value => {',
   '    if (Array.isArray(value)) { const result = value.map(decode); Object.defineProperty(result, "item", { value(index) { return result[Number(index)] ?? null; }, configurable: true }); return result; }',
   '    if (!value || typeof value !== "object") return value;',
+  '    if ((value.auroraCollection === "NodeList" || value.auroraCollection === "HTMLCollection") && Array.isArray(value.items)) return makeCollection(value.items.map(decode), value.auroraCollection, Number.isSafeInteger(value.sourceNode) && typeof value.sourceKey === "string" ? { id: value.sourceNode, key: value.sourceKey, query: value.sourceQuery } : null);',
   '    if (typeof value.__auroraNode === "number") return node(value.__auroraNode);',
   '    if (typeof value.__auroraStyle === "number") return style(value.__auroraStyle);',
   '    if (typeof value.__auroraClassList === "number") return classList(value.__auroraClassList);',
@@ -132,7 +138,7 @@ const BOOTSTRAP = [
   '  let documentProxy = null;',
   '  let documentId = 0;',
   '  function documentNodeId() { if (!documentId) documentId = rpc({ op: "document.get", key: "__auroraNodeId" }); return documentId; }',
-  '  function nodePrototype(id) { const type = Number(rpc({ op: "node.get", id, key: "nodeType" })); if (type === 1) { const namespace = rpc({ op: "node.get", id, key: "namespaceURI" }); return namespace === "http://www.w3.org/1999/xhtml" ? HTMLElement.prototype : namespace === "http://www.w3.org/1998/Math/MathML" ? MathMLElement.prototype : SVGElement.prototype; } if (type === 3) return Text.prototype; if (type === 8) return Comment.prototype; if (type === 9) return HTMLDocument.prototype; if (type === 10) return DocumentType.prototype; if (type === 11) return DocumentFragment.prototype; return Node.prototype; }',
+  '  function nodePrototype(id) { const type = Number(rpc({ op: "node.get", id, key: "nodeType" })); if (type === 1) { const namespace = rpc({ op: "node.get", id, key: "namespaceURI" }); return namespace === "http://www.w3.org/1999/xhtml" ? HTMLElement.prototype : namespace === "http://www.w3.org/2000/svg" ? SVGElement.prototype : namespace === "http://www.w3.org/1998/Math/MathML" ? MathMLElement.prototype : Element.prototype; } if (type === 3) return Text.prototype; if (type === 8) return Comment.prototype; if (type === 9) return HTMLDocument.prototype; if (type === 10) return DocumentType.prototype; if (type === 11) return DocumentFragment.prototype; return Node.prototype; }',
   '  function node(id) {',
   '    if (documentProxy && id === documentNodeId()) return documentProxy;',
   '    if (nodeCache.has(id)) return nodeCache.get(id);',
@@ -142,7 +148,7 @@ const BOOTSTRAP = [
   '      get(_target, key) {',
   '        if (key === "then") return undefined;',
   '        if (key === "__auroraNodeId") return id;',
-  '        if (key === Symbol.toStringTag) { const type = Number(rpc({ op: "node.get", id, key: "nodeType" })); if (type === 1) return rpc({ op: "node.get", id, key: "namespaceURI" }) === "http://www.w3.org/1999/xhtml" ? "HTMLElement" : "Element"; return ({ 3: "Text", 8: "Comment", 9: "HTMLDocument", 10: "DocumentType", 11: "DocumentFragment" })[type] || "Node"; }',
+  '        if (key === Symbol.toStringTag) { const type = Number(rpc({ op: "node.get", id, key: "nodeType" })); if (type === 1) { const namespace = rpc({ op: "node.get", id, key: "namespaceURI" }); return namespace === "http://www.w3.org/1999/xhtml" ? "HTMLElement" : namespace === "http://www.w3.org/2000/svg" ? "SVGElement" : namespace === "http://www.w3.org/1998/Math/MathML" ? "MathMLElement" : "Element"; } return ({ 3: "Text", 8: "Comment", 9: "HTMLDocument", 10: "DocumentType", 11: "DocumentFragment" })[type] || "Node"; }',
   '        if (key === "style") return style(id);',
   '        if (key === "classList") return classList(id);',
   '        if (key === "dataset") return dataset(id);',
@@ -267,7 +273,7 @@ const BOOTSTRAP = [
   '    });',
   '  }',
   '  const documentMethodNames = new Set(["createElement", "createElementNS", "createTextNode", "createComment", "createDocumentFragment", "createRange", "createTreeWalker", "createNodeIterator", "createEvent", "getSelection", "getElementById", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "elementFromPoint", "elementsFromPoint", "write", "writeln", "addEventListener", "removeEventListener", "dispatchEvent"]);',
-  '  const documentNodeMethodNames = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "normalize", "cloneNode", "append", "prepend", "replaceChildren"]);',
+  '  const documentNodeMethodNames = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace", "normalize", "cloneNode", "append", "prepend", "replaceChildren"]);',
   '  const documentPropertyNames = new Set(["fonts", "documentElement", "head", "body", "activeElement", "parentNode", "parentElement", "ownerDocument", "childNodes", "children", "firstChild", "lastChild", "firstElementChild", "lastElementChild", "doctype", "childElementCount", "isConnected", "title", "URL", "documentURI", "readyState", "compatMode", "forms", "images", "scripts", "links", "anchors", "styleSheets", "visibilityState", "hidden", "characterSet", "charset", "referrer", "nodeType", "nodeName", "nodeValue", "textContent", "defaultView", "__auroraNodeId"]);',
   '  const document = new Proxy(Object.create(HTMLDocument.prototype), {',
   '    get(_target, key) {',
@@ -921,6 +927,48 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return null;
   }
 
+  private collectionValue(items: any[], kind: 'NodeList' | 'HTMLCollection'): Record<string, any> {
+    return { auroraCollection: kind, items: items.slice(0, MAX_QUERY_RESULTS) };
+  }
+
+  private liveCollectionValue(source: any, key: string, kind: 'NodeList' | 'HTMLCollection', query?: string): Record<string, any> {
+    return {
+      auroraCollection: kind,
+      items: [],
+      sourceNode: this.remember(source),
+      sourceKey: key,
+      sourceQuery: query,
+    };
+  }
+
+  private liveCollectionItems(request: Record<string, any>): any[] {
+    if (typeof request.key !== 'string') throw new Error('Invalid Aurora live collection source');
+    const source = this.node(request.id);
+    let items: any[];
+    switch (request.key) {
+      case 'childNodes': items = source.childNodes; break;
+      case 'children': items = source.children ?? []; break;
+      case 'forms': items = this.engine.document.getElementsByTagName('form'); break;
+      case 'images': items = this.engine.document.getElementsByTagName('img'); break;
+      case 'scripts': items = this.engine.document.scripts; break;
+      case 'links': items = [...this.engine.document.getElementsByTagName('a'), ...this.engine.document.getElementsByTagName('area')]
+        .filter((element: any) => element.hasAttribute('href')); break;
+      case 'anchors': items = this.engine.document.getElementsByTagName('a')
+        .filter((element: any) => element.hasAttribute('name')); break;
+      case 'getElementsByTagName': items = source.getElementsByTagName(boundedString(request.query, 8192)); break;
+      case 'getElementsByClassName': items = source.getElementsByClassName(boundedString(request.query, 8192)); break;
+      case 'getElementsByName': items = [...this.engine.document.descendants()]
+        .filter((node: any) => node.nodeType === 1 && node.getAttribute('name') === boundedString(request.query, 8192)); break;
+      case 'elements': items = source.querySelectorAll('input,select,textarea,button,fieldset,object,output'); break;
+      case 'options': items = source.querySelectorAll('option'); break;
+      case 'selectedOptions': items = source.querySelectorAll('option').filter((option: any) => option.selected); break;
+      default: throw new Error('Unsupported Aurora live collection source');
+    }
+    if (!Array.isArray(items)) throw new Error('Aurora live collection returned invalid items');
+    if (items.length > MAX_QUERY_RESULTS) throw new Error('Aurora live collection exceeded the Android result limit');
+    return items;
+  }
+
   private decode(value: any): any {
     if (Array.isArray(value)) return value.map(item => this.decode(item));
     if (isRecord(value) && Object.keys(value).length === 1 && Number.isSafeInteger(value.__auroraNode)) return this.node(value.__auroraNode);
@@ -954,6 +1002,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'document.get': return this.documentGet(request.key);
       case 'document.set': return this.documentSet(request.key, request.value);
       case 'document.call': return this.documentCall(request.method, request.args);
+      case 'collection.get': return this.value(this.liveCollectionItems(request));
       case 'node.get': return this.nodeGet(request.id, request.key);
       case 'node.has': return this.nodeHas(request.id, request.key);
       case 'node.set': return this.nodeSet(request.id, request.key, request.value);
@@ -1077,8 +1126,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'body': return this.value(this.engine.document.body);
       case 'activeElement': return this.value(this.engine.document.activeElement);
       case 'parentNode': case 'parentElement': case 'ownerDocument': return null;
-      case 'childNodes': return this.value(this.engine.document.childNodes);
-      case 'children': return this.value(this.engine.document.children ?? []);
+      case 'childNodes': return this.value(this.liveCollectionValue(this.engine.document, 'childNodes', 'NodeList'));
+      case 'children': return this.value(this.liveCollectionValue(this.engine.document, 'children', 'HTMLCollection'));
       case 'firstChild': return this.value(this.engine.document.firstChild);
       case 'lastChild': return this.value(this.engine.document.lastChild);
       case 'firstElementChild': return this.value(this.engine.document.documentElement);
@@ -1090,11 +1139,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'URL': case 'documentURI': return this.engine.currentUrl;
       case 'readyState': return this.engine.document.readyState;
       case 'compatMode': return this.engine.document.compatMode;
-      case 'forms': return this.value(this.engine.document.getElementsByTagName('form'));
-      case 'images': return this.value(this.engine.document.getElementsByTagName('img'));
-      case 'scripts': return this.value(this.engine.document.scripts);
-      case 'links': return this.value([...this.engine.document.getElementsByTagName('a'), ...this.engine.document.getElementsByTagName('area')].filter((element: any) => element.hasAttribute('href')));
-      case 'anchors': return this.value(this.engine.document.getElementsByTagName('a').filter((element: any) => element.hasAttribute('name')));
+      case 'forms': case 'images': case 'scripts': case 'links': case 'anchors':
+        return this.value(this.liveCollectionValue(this.engine.document, key, 'HTMLCollection'));
       case 'styleSheets': return this.styleSheetSnapshot();
       case 'visibilityState': return 'visible';
       case 'hidden': return false;
@@ -1156,7 +1202,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       ? [...doc.descendants()].filter((node: any) => node.nodeType === 1 && node.getAttribute('name') === args[0])
       : doc[method](...args);
     if (Array.isArray(result) && result.length > MAX_QUERY_RESULTS) throw new Error('Guest DOM query exceeded the Android result limit');
-    return this.value(result);
+    if (['getElementsByTagName', 'getElementsByClassName', 'getElementsByName'].includes(String(method))) {
+      return this.value(this.liveCollectionValue(doc, String(method), 'HTMLCollection', String(args[0] ?? '')));
+    }
+    const collectionKind = method === 'querySelectorAll' || method === 'elementsFromPoint'
+      ? 'NodeList' : null;
+    return this.value(collectionKind && Array.isArray(result)
+      ? this.collectionValue(result, collectionKind) : result);
   }
 
   private nodeGet(id: unknown, key: unknown): any {
@@ -1164,9 +1216,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.tagName === 'canvas' && (key === 'width' || key === 'height')) {
       return this.canvasDimension(node, key);
     }
-    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
+    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'prefix', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
     if (typeof key !== 'string' || !props.has(key)) throw new Error(`Unsupported Aurora node property: ${String(key)}`);
     if (node.nodeType === 9 && (key === 'nodeValue' || key === 'textContent')) return null;
+    if (key === 'childNodes') return this.value(this.liveCollectionValue(node, 'childNodes', 'NodeList'));
+    if (key === 'children') return this.value(this.liveCollectionValue(node, 'children', 'HTMLCollection'));
+    if (key === 'elements' && node.tagName === 'form') return this.value(this.liveCollectionValue(node, 'elements', 'HTMLCollection'));
+    if (key === 'options' && node.tagName === 'select') return this.value(this.liveCollectionValue(node, 'options', 'HTMLCollection'));
+    if (key === 'selectedOptions' && node.tagName === 'select') return this.value(this.liveCollectionValue(node, 'selectedOptions', 'HTMLCollection'));
     if (key === 'innerText') return this.innerText(node);
     if (key === 'ownerDocument') return node.nodeType === 9
       ? null : { __auroraNode: this.remember(node.ownerDocument ?? this.engine.document) };
@@ -1186,11 +1243,6 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       const rawHref = node.getAttribute('href') ?? '';
       return rawHref ? this.engine.resources.resolveUrl(rawHref, this.engine.currentUrl) : '';
     }
-    if (key === 'childNodes') return this.value(node.childNodes);
-    if (key === 'children') return this.value(node.children ?? []);
-    if (key === 'elements' && node.tagName === 'form') return this.value(node.querySelectorAll('input,select,textarea,button,fieldset,object,output'));
-    if (key === 'options' && node.tagName === 'select') return this.value(node.querySelectorAll('option'));
-    if (key === 'selectedOptions' && node.tagName === 'select') return this.value(node.querySelectorAll('option').filter((option: any) => option.selected));
     if (key === 'attributes') return [...(node.getAttributeNames?.() ?? [])].slice(0, MAX_QUERY_RESULTS).map((name: string) => ({ name, value: node.getAttribute(name) }));
     const box = node._primaryBox;
     if (key === 'scrollTop' || key === 'scrollLeft') {
@@ -1236,7 +1288,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (key === 'wholeText') return node.nodeType === 3;
     if (CHARACTER_DATA_METHOD_NAMES.has(key)) return node.nodeType === 3 || node.nodeType === 8;
     if (key === 'splitText') return node.nodeType === 3;
-    return new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight', 'style', 'classList', 'dataset']).has(key) || key.startsWith('on');
+    return new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'prefix', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight', 'style', 'classList', 'dataset']).has(key) || key.startsWith('on');
   }
 
   private nodeSet(id: unknown, key: unknown, rawValue: unknown): boolean {
@@ -1620,7 +1672,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
       return null;
     }
-    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'isSameNode', 'isEqualNode', 'compareDocumentPosition', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'splitText']);
+    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'isSameNode', 'isEqualNode', 'compareDocumentPosition', 'lookupPrefix', 'lookupNamespaceURI', 'isDefaultNamespace', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'splitText']);
     if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
     for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
     const result = node[method](...args);
@@ -1636,7 +1688,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       const name = String(args[method === 'setAttributeNS' || method === 'removeAttributeNS' ? 1 : 0] ?? '').toLowerCase();
       if (name === 'src') this.loadDynamicImage(node, node.getAttribute('src') ?? '');
     }
-    return this.value(result);
+    if (['getElementsByTagName', 'getElementsByClassName'].includes(String(method))) {
+      return this.value(this.liveCollectionValue(node, String(method), 'HTMLCollection', String(args[0] ?? '')));
+    }
+    const collectionKind = method === 'querySelectorAll' ? 'NodeList'
+      : null;
+    return this.value(collectionKind && Array.isArray(result)
+      ? this.collectionValue(result, collectionKind) : result);
   }
 
   private zeroRect(): Record<string, number> {

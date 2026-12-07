@@ -272,6 +272,54 @@ export class DomNode {
     return leftIndex < rightIndex ? FOLLOWING : PRECEDING;
   }
 
+  lookupNamespaceURI(prefix: string | null): string | null {
+    const requestedPrefix = prefix == null || prefix === '' ? null : String(prefix);
+    if (requestedPrefix === 'xml') return 'http://www.w3.org/XML/1998/namespace';
+    if (requestedPrefix === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+    let element: Element | null = this.nodeType === ELEMENT_NODE
+      ? this as unknown as Element
+      : this.nodeType === DOCUMENT_NODE
+        ? (this as unknown as Document).documentElement
+        : this.parentElement;
+    while (element) {
+      const declarationName = requestedPrefix === null ? 'xmlns' : `xmlns:${requestedPrefix}`;
+      const declaration = element.getAttribute(declarationName);
+      if (declaration !== null) return declaration || null;
+      if ((element.prefix ?? null) === requestedPrefix) return element.namespaceURI;
+      element = element.parentElement;
+    }
+    return null;
+  }
+
+  lookupPrefix(namespace: string | null): string | null {
+    if (!namespace) return null;
+    const requestedNamespace = String(namespace);
+    if (requestedNamespace === 'http://www.w3.org/XML/1998/namespace') return 'xml';
+    if (requestedNamespace === 'http://www.w3.org/2000/xmlns/') return 'xmlns';
+    let element: Element | null = this.nodeType === ELEMENT_NODE
+      ? this as unknown as Element
+      : this.nodeType === DOCUMENT_NODE
+        ? (this as unknown as Document).documentElement
+        : this.parentElement;
+    while (element) {
+      for (const name of element.getAttributeNames()) {
+        if (!name.startsWith('xmlns:') || element.getAttribute(name) !== requestedNamespace) continue;
+        const prefix = name.slice(6);
+        if (prefix && element.lookupNamespaceURI(prefix) === requestedNamespace) return prefix;
+      }
+      const prefix = element.prefix;
+      if (prefix && element.namespaceURI === requestedNamespace && element.lookupNamespaceURI(prefix) === requestedNamespace) {
+        return prefix;
+      }
+      element = element.parentElement;
+    }
+    return null;
+  }
+
+  isDefaultNamespace(namespace: string | null): boolean {
+    return this.lookupNamespaceURI(null) === (namespace == null || namespace === '' ? null : String(namespace));
+  }
+
   /**
    * Merge adjacent text nodes and remove empty text nodes throughout this
    * subtree. Keep the mutations on the normal DOM path so layout invalidation
@@ -582,6 +630,7 @@ export class ClassList {
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   private _namespaceURIOverride: string | null | undefined;
+  private _prefixOverride: string | null | undefined;
   _attributeNamespaces = new Map<string, string | null>();
   tagName: string;
   _attrs: Map<string, string>;
@@ -612,8 +661,19 @@ export class Element extends DomNode {
     this.style = null;
   }
 
-  get localName(): string { return this.tagName; }
-  get nodeName(): string { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.tagName.toUpperCase() : this.tagName; }
+  get localName(): string {
+    const colon = this.tagName.indexOf(':');
+    return colon < 0 ? this.tagName : this.tagName.slice(colon + 1);
+  }
+  get prefix(): string | null {
+    if (this._prefixOverride !== undefined) return this._prefixOverride;
+    const colon = this.tagName.indexOf(':');
+    return colon < 0 ? null : this.tagName.slice(0, colon);
+  }
+  get nodeName(): string {
+    const qualifiedName = this.prefix ? `${this.prefix}:${this.localName}` : this.localName;
+    return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? qualifiedName.toUpperCase() : qualifiedName;
+  }
   get namespaceURI(): string | null {
     if (this._namespaceURIOverride !== undefined) return this._namespaceURIOverride;
     if (this.namespace === 'svg') return 'http://www.w3.org/2000/svg';
@@ -621,6 +681,7 @@ export class Element extends DomNode {
     return 'http://www.w3.org/1999/xhtml';
   }
   _setNamespaceURI(value: string | null): void { this._namespaceURIOverride = value; }
+  _setNamespacePrefix(value: string | null): void { this._prefixOverride = value; }
 
   // --- Atributos ---
   getAttribute(name: string): string | null {
@@ -1035,6 +1096,7 @@ export class Element extends DomNode {
     const clone = new Element(this.tagName, this.namespace);
     clone.ownerDocument = this.ownerDocument;
     clone._namespaceURIOverride = this._namespaceURIOverride;
+    clone._prefixOverride = this._prefixOverride;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);
@@ -1133,12 +1195,14 @@ export class Document extends DomNode {
   }
   createElementNS(ns: string | null, qualifiedName: string): Element {
     const localName = qualifiedName.includes(':') ? qualifiedName.slice(qualifiedName.indexOf(':') + 1) : qualifiedName;
+    const prefix = qualifiedName.includes(':') ? qualifiedName.slice(0, qualifiedName.indexOf(':')) : null;
     const namespace = ns === 'http://www.w3.org/2000/svg' ? 'svg'
       : ns === 'http://www.w3.org/1998/Math/MathML' ? 'math'
         : ns === 'http://www.w3.org/1999/xhtml' ? 'html' : 'html';
     const el = elementWithStyle(namespace === 'html' && ns && ns !== 'http://www.w3.org/1999/xhtml' ? localName :
       namespace === 'html' ? localName.toLowerCase() : localName, namespace);
     el._setNamespaceURI(ns);
+    el._setNamespacePrefix(prefix);
     el.ownerDocument = this;
     return el;
   }
