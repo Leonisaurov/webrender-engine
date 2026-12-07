@@ -10,6 +10,7 @@ const bundle = await build({
       export { domHooks } from './src/engine/dom/nodes.ts';
       export { EngineEvent, dispatchEvent } from './src/engine/events/events.ts';
       export { CanvasRecorder } from './android/engine/canvas-recorder.ts';
+      export { InputController } from './src/engine/events/input.ts';
       export { HTMLParser } from './src/engine/html/parser.ts';
     `,
     resolveDir: process.cwd(),
@@ -23,7 +24,8 @@ const bundle = await build({
   logLevel: 'silent',
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
-const { AndroidGuestScriptRuntime, Document, domHooks, EngineEvent, dispatchEvent, CanvasRecorder } = await import(moduleUrl);
+const { AndroidGuestScriptRuntime, Document, domHooks, EngineEvent, dispatchEvent, CanvasRecorder, InputController } = await import(moduleUrl);
+globalThis.window = { devicePixelRatio: 1 };
 assert.equal(typeof domHooks.parseFragment, 'function', 'HTML parser fragment hook is installed for DOM API tests');
 
 const document = new Document();
@@ -865,6 +867,52 @@ dispatchEvent(card, new EngineEvent('touchstart', {
 }));
 assert.equal(vm.runInContext('touchDispatchResult', context), 'true|true|true|1|42|true|14|54|0.75',
   'trusted Aurora touch events retain bounded Touch objects, lists, target identity and coordinates in the guest runtime');
+
+runtime.evalScript(`
+  globalThis.androidBridgeInput = [];
+  document.addEventListener('pointerdown', event => androidBridgeInput.push(
+    ['pointerdown', event instanceof PointerEvent, event.pointerId, event.pointerType,
+      event.isPrimary, event.width, event.height, event.pressure].join('|')));
+  document.addEventListener('pointermove', event => androidBridgeInput.push(
+    ['pointermove', event instanceof PointerEvent, event.pointerId, event.pointerType,
+      event.isPrimary, event.width, event.height, event.pressure].join('|')));
+  document.addEventListener('pointerup', event => androidBridgeInput.push(
+    ['pointerup', event instanceof PointerEvent, event.pointerId, event.pointerType,
+      event.isPrimary, event.width, event.height, event.pressure].join('|')));
+  document.addEventListener('touchstart', event => androidBridgeInput.push(
+    ['touchstart', event instanceof TouchEvent, event.touches.length,
+      event.changedTouches.item(0).identifier, event.changedTouches.item(0).target === event.target].join('|')));
+  document.addEventListener('touchmove', event => androidBridgeInput.push(
+    ['touchmove', event instanceof TouchEvent, event.touches.length,
+      event.changedTouches.item(0).identifier, event.changedTouches.item(0).target === event.target].join('|')));
+  document.addEventListener('touchend', event => androidBridgeInput.push(
+    ['touchend', event instanceof TouchEvent, event.touches.length,
+      event.changedTouches.item(0).identifier, event.changedTouches.item(0).target === event.target].join('|')));
+`);
+const androidInputSurface = new CanvasRecorder(320, 240);
+const androidInputController = new InputController(androidInputSurface.canvas, engine);
+androidInputController.hit = () => ({ element: card });
+androidInputSurface.dispatchHostEvent('pointerdown', {
+  clientX: 12, clientY: 14, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  width: 1, height: 1, pressure: 0.5, button: 0, buttons: 1, cancelable: true,
+});
+androidInputSurface.dispatchHostEvent('pointermove', {
+  clientX: 18, clientY: 20, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  width: 1, height: 1, pressure: 0.5, button: 0, buttons: 1,
+});
+androidInputSurface.dispatchHostEvent('pointerup', {
+  clientX: 18, clientY: 20, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  width: 1, height: 1, pressure: 0, button: 0, buttons: 0, cancelable: true,
+});
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidBridgeInput', context))), [
+  'pointerdown|true|1|touch|true|1|1|0.5',
+  'touchstart|true|1|1|true',
+  'pointermove|true|1|touch|true|1|1|0.5',
+  'touchmove|true|1|1|true',
+  'pointerup|true|1|touch|true|1|1|0',
+  'touchend|true|0|1|true',
+], 'native Canvas input traverses Aurora and reaches isolated Android page PointerEvent and TouchEvent listeners');
+androidInputController.detach();
 
 runtime.evalScript(`setTimeout(() => { document.querySelector('#card').textContent = 'timer fired'; }, 10);`);
 assert.equal(scheduledTimers.size, 1);

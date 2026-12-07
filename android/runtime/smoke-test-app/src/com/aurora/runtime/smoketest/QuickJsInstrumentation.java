@@ -482,6 +482,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
             activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
             assertEquals("Aurora rendered " + stressUrl, activityStatus);
             phase("touch-stress-page-loaded");
+            if (!waitForSurfaceText(surface, "POINTER_SCRIPT_READY", 20)
+                    || !waitForSurfaceText(surface, "TOUCH_SCRIPT_READY", 20)) {
+                throw new AssertionError("Android touch fixture page script did not register its listeners: "
+                        + surfaceTextSummary(surface));
+            }
             long scrollFramesBefore = scrollFrameCount(browserActivity);
             phase("touch-stress-input-start");
             dispatchScrollBurst(surface, 400);
