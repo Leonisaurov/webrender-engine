@@ -417,7 +417,10 @@ const COLOR_MIX_SPACES = new Set([
 ]);
 const POLAR_COLOR_SPACES = new Set(['hsl', 'hwb', 'lch', 'oklch']);
 
-export function parseColor(raw: string): Color | null {
+export function parseColor(raw: string, currentColor?: Color): Color | null {
+  // `currentColor` depende del elemento que calcula el valor, por eso estas
+  // llamadas no pueden usar la caché global de colores.
+  if (currentColor && /\bcurrentcolor\b/i.test(raw)) return parseColorUncached(raw, currentColor);
   // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
   const hit = colorParseCache.get(raw);
   if (hit !== undefined) return hit;
@@ -427,13 +430,13 @@ export function parseColor(raw: string): Color | null {
   return c;
 }
 
-function parseColorUncached(raw: string): Color | null {
+function parseColorUncached(raw: string, currentColor?: Color): Color | null {
   const s = raw.trim().toLowerCase();
   if (s.startsWith('color-mix(') && s.endsWith(')')) {
-    return parseColorMix(s.slice('color-mix('.length, -1));
+    return parseColorMix(s.slice('color-mix('.length, -1), currentColor);
   }
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
-  if (s === 'currentcolor') return { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };
+  if (s === 'currentcolor') return currentColor ?? { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };
   if (NAMED_COLORS[s]) return hexToColor(NAMED_COLORS[s]);
   // hex
   if (s.startsWith('#')) {
@@ -785,7 +788,7 @@ function parsePercentageWeight(raw: string): number | null {
 }
 
 /** Implements color-mix() with CSS Color 4 rectangular and polar spaces. */
-function parseColorMix(body: string): Color | null {
+function parseColorMix(body: string, currentColor?: Color): Color | null {
   const parts = splitTopLevel(body, ',');
   if (parts.length !== 3) return null;
   const method = parts[0].trim().toLowerCase().match(/^in\s+([a-z0-9-]+)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/);
@@ -797,7 +800,7 @@ function parseColorMix(body: string): Color | null {
   const parseWeighted = (raw: string): { color: Color; weight: number | null } | null => {
     const tokens = splitWhitespaceTopLevel(raw.trim());
     const weight = tokens.length > 1 ? parsePercentageWeight(tokens.at(-1)!) : null;
-    const color = parseColor(weight === null ? raw : tokens.slice(0, -1).join(' '));
+    const color = parseColor(weight === null ? raw : tokens.slice(0, -1).join(' '), currentColor);
     if (!color) return null;
     if (weight !== null && (!Number.isFinite(weight) || weight < 0)) return null;
     return { color, weight };
@@ -1267,7 +1270,7 @@ export type GradientImage =
   | { type: 'radial'; shape: 'circle' | 'ellipse'; size: string; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean }
   | { type: 'conic'; from: number; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean };
 
-export function parseGradient(raw: string): GradientImage | null {
+export function parseGradient(raw: string, currentColor?: Color): GradientImage | null {
   const s = raw.trim();
   const m = s.match(/^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i);
   if (!m) return null;
@@ -1327,7 +1330,7 @@ export function parseGradient(raw: string): GradientImage | null {
         return null;
       }
     }
-    if (startIdx === 0 && parseColor(parts[0]) === null) {
+    if (startIdx === 0 && parseColor(parts[0], currentColor) === null) {
       // Una preposición de posición sola (p.ej. `at center`) empieza en stops
       // solo si no fue reconocida como parte de la cabecera.
       if (shapeMatch || atMatch || sizeMatch) startIdx = 1;
@@ -1352,7 +1355,7 @@ export function parseGradient(raw: string): GradientImage | null {
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
     const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
-    const color = parseColor(colorMatch![1] || p);
+    const color = parseColor(colorMatch![1] || p, currentColor);
     if (!color) continue;
     const posRaw = colorMatch![2];
     let pos: number | null = null;

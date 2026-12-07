@@ -1146,7 +1146,7 @@ export class PaintEngine {
       const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
         const value = raw.trim();
         if (value === 'none') return null;
-        const gradient = parseGradient(value);
+        const gradient = parseGradient(value, box.style.color);
         if (gradient) return gradient;
         const imageSet = parseImageSet(value);
         if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
@@ -1502,7 +1502,7 @@ export class PaintEngine {
     ctx.save();
     const previousLineCap = ctx.lineCap;
     const baseColor = rawColor === 'invert' ? parseColor('#ffffff')! :
-      rawColor === 'currentcolor' ? cs.color : parseColor(rawColor) ?? cs.color;
+      rawColor === 'currentcolor' ? cs.color : parseColor(rawColor, cs.color) ?? cs.color;
     const shade = (light: boolean) => {
       const mix = 0.55;
       const channel = (value: number) => Math.round(light ? value + (255 - value) * mix : value * (1 - mix));
@@ -1512,7 +1512,7 @@ export class PaintEngine {
       ctx.globalCompositeOperation = 'difference';
       ctx.strokeStyle = '#fff';
     } else {
-      ctx.strokeStyle = colorToCss(rawColor === 'currentcolor' ? cs.color : parseColor(rawColor) ?? cs.color);
+      ctx.strokeStyle = colorToCss(rawColor === 'currentcolor' ? cs.color : parseColor(rawColor, cs.color) ?? cs.color);
     }
     if (outlineStyle === 'dashed') ctx.setLineDash([width * 3, width * 3]);
     else if (outlineStyle === 'dotted') { ctx.lineCap = 'round'; ctx.setLineDash([width, width]); }
@@ -2870,7 +2870,7 @@ export class PaintEngine {
     const url = cssImageUrl(source);
     const imageSet = url ? null : parseImageSet(source);
     const crossFade = url || imageSet ? null : parseBorderImageCrossFade(source);
-    const gradient = url || imageSet || crossFade ? null : parseGradient(source);
+    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color);
     if (!url && !imageSet && !gradient && !crossFade) return false;
     let image: CanvasImageSource | null = null;
     let imageWidth = 0, imageHeight = 0, sourceScaleX = 1, sourceScaleY = 1;
@@ -4093,7 +4093,7 @@ export class PaintEngine {
     const customColors = splitWhitespaceTopLevel(box.style.get('scrollbar-color') || 'auto');
     const hasCustomColors = customColors.length === 2;
     const resolveScrollbarColor = (raw: string): Color | null =>
-      raw.toLowerCase() === 'currentcolor' ? box.style.color : parseColor(raw);
+      raw.toLowerCase() === 'currentcolor' ? box.style.color : parseColor(raw, box.style.color);
     const thumbColor = hasCustomColors ? resolveScrollbarColor(customColors[0]) : null;
     const trackColor = hasCustomColors ? resolveScrollbarColor(customColors[1]) : null;
     // The normal track remains overlay and transparent. `thin` narrows the

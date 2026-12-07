@@ -1224,7 +1224,7 @@ export class ComputedStyle {
       if (!raw || raw === 'none') return [];
       const out: Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: ImageSetCandidate[] } | { type: 'cross-fade'; source: string; inputs: CrossFadeInput[] }> = [];
       for (const part of splitImageList(raw)) {
-        const grad = parseGradient(part);
+        const grad = parseGradient(part, this.color);
         if (grad) { out.push(grad); continue; }
         const imageSet = parseImageSet(part);
         if (imageSet) { out.push({ type: 'image-set', candidates: imageSet }); continue; }
@@ -1287,7 +1287,7 @@ export class ComputedStyle {
         let valid = true;
         for (const token of splitWhitespaceTopLevel(shadowStr)) {
           if (token.toLowerCase() === 'inset') continue;
-          const parsedColor = parseColor(token);
+          const parsedColor = parseColor(token, currentColor);
           if (parsedColor) {
             color = parsedColor.kind === 'currentColor' ? currentColor : parsedColor;
             continue;
@@ -1322,7 +1322,7 @@ export class ComputedStyle {
         let color = currentColor;
         const lengths: number[] = [];
         for (const token of splitWhitespaceTopLevel(shadowStr)) {
-          const parsedColor = parseColor(token);
+          const parsedColor = parseColor(token, currentColor);
           if (parsedColor) {
             color = parsedColor.kind === 'currentColor' ? currentColor : parsedColor;
             continue;
@@ -1572,7 +1572,7 @@ export class StyleEngine {
     // Resolve each longhand only after expanding every declaration. Keeping
     // the full candidate stack is required for `revert` and `revert-layer` to
     // expose the declaration from the previous origin or cascade layer.
-    for (const [prop, candidates] of expandedCandidates) {
+    for (const [prop, candidates] of candidatesWithColorFirst(expandedCandidates)) {
       const item = selectCascadeCandidate(candidates);
       if (!item) continue;
       let value = item.value;
@@ -1800,13 +1800,16 @@ export class StyleEngine {
       if (value === 'currentColor') return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
       if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
       // memorización: los mismos pocos colores se repiten cientos de veces
-      const memo = COLOR_MEMO.get(value);
+      const hasContextualCurrentColor = /\bcurrentcolor\b/i.test(value);
+      const memo = hasContextualCurrentColor ? undefined : COLOR_MEMO.get(value);
       if (memo !== undefined) return memo;
-      const c = parseColor(value);
+      const currentColor = parseColor(computed.get('color') ?? parentStyle?.get('color') ?? '#000000')
+        ?? parseColor('#000000')!;
+      const c = parseColor(value, currentColor);
       if (c) {
         if (c.kind === 'currentColor') return computed.get('color') ?? '#000000';
         const str = rgbaStr(c);
-        if (COLOR_MEMO.size < 4096) COLOR_MEMO.set(value, str);
+        if (!hasContextualCurrentColor && COLOR_MEMO.size < 4096) COLOR_MEMO.set(value, str);
         return str;
       }
       return value;
@@ -2263,7 +2266,7 @@ export class StyleEngine {
       viewportW: viewport.width, viewportH: viewport.height,
       ...queryContainerResolveContext(querySizes),
     };
-    for (const [prop, candidates] of expandedCandidates) {
+    for (const [prop, candidates] of candidatesWithColorFirst(expandedCandidates)) {
       const selected = selectCascadeCandidate(candidates);
       if (!selected) continue;
       const value = selected.value;
@@ -2304,6 +2307,18 @@ interface CascadeCandidate {
   layerIndex: number | null;
   scopeProximity?: number;
   sheetUrl?: string | null;
+}
+
+function candidatesWithColorFirst(
+  candidates: Map<string, CascadeCandidate[]>,
+): Iterable<[string, CascadeCandidate[]]> {
+  // Keep the common case allocation-free; reorder only when this element has
+  // an explicit `color` declaration after another longhand.
+  if (!candidates.has('color') || candidates.keys().next().value === 'color') return candidates;
+  const entries = [...candidates.entries()];
+  const colorIndex = entries.findIndex(([property]) => property === 'color');
+  if (colorIndex > 0) entries.unshift(entries.splice(colorIndex, 1)[0]);
+  return entries;
 }
 
 // Nivel de origen+importancia, de menor a mayor prioridad. Las prioridades de
