@@ -1,4 +1,4 @@
-import type { Document, Element } from '../dom/nodes';
+import type { Document, DomNode, Element } from '../dom/nodes';
 
 type Policy = Map<string, string[]>;
 export type CspDestination = 'script' | 'script-attr' | 'style' | 'style-attr' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
@@ -7,6 +7,31 @@ const MAX_META_POLICIES = 64;
 const MAX_HEADER_POLICIES = 64;
 const MAX_HEADER_CONTENT_LENGTH = 1024 * 1024;
 const MAX_POLICY_CONTENT_LENGTH = 16 * 1024;
+const MAX_CSP_META_INSERTION_NODES = 65_536;
+
+interface CspMetaObserver {
+  observeMeta(meta: Element): void;
+  observeSubtree(node: DomNode): void;
+}
+
+const cspMetaObservers = new WeakMap<object, Set<CspMetaObserver>>();
+
+/** Notify active policy checkers after a connected meta CSP attribute changes. */
+export function notifyCspMetaAttributeChanged(element: Element, attributeName: string): void {
+  const name = attributeName.toLowerCase();
+  if (element.tagName !== 'meta' || (name !== 'http-equiv' && name !== 'content') || !element.isConnected) return;
+  const observers = cspMetaObservers.get(element.ownerDocument as object);
+  if (!observers) return;
+  for (const observer of observers) observer.observeMeta(element);
+}
+
+/** Observe CSP metas when a connected subtree is inserted into a document. */
+export function notifyCspMetaSubtreeInserted(node: DomNode): void {
+  if (!node.isConnected) return;
+  const observers = cspMetaObservers.get(node.ownerDocument as object);
+  if (!observers) return;
+  for (const observer of observers) observer.observeSubtree(node);
+}
 const DIRECTIVE_FALLBACKS: Record<CspDestination, string[]> = {
   script: ['script-src-elem', 'script-src', 'default-src'],
   // Inline event handlers follow script-src-attr → script-src → default-src;
@@ -136,33 +161,57 @@ export function createCspPolicyChecker(
       }
     }
   }
-  const refreshPolicies = () => {
-    for (const meta of document.getElementsByTagName('meta')) {
-      if ((meta.getAttribute('http-equiv') ?? '').trim().toLowerCase() !== 'content-security-policy') continue;
-      const content = meta.getAttribute('content') ?? '';
-      if (exceedsUtf8ByteLimit(content, MAX_POLICY_CONTENT_LENGTH)) {
-        policyLimitExceeded = true;
-        return;
-      }
-      let contents = observedContents.get(meta);
-      if (!contents) {
-        contents = new Set();
-        observedContents.set(meta, contents);
-      }
-      if (contents.has(content)) continue;
-      if (metaPolicyCount >= MAX_META_POLICIES || policyCount >= MAX_META_POLICIES + MAX_HEADER_POLICIES) {
-        policyLimitExceeded = true;
-        return;
-      }
-      contents.add(content);
-      metaPolicyCount++;
-      policyCount++;
-      policies.push(parsePolicy(content));
+  const observeMeta = (meta: Element) => {
+    if ((meta.getAttribute('http-equiv') ?? '').trim().toLowerCase() !== 'content-security-policy') return;
+    const content = meta.getAttribute('content') ?? '';
+    if (exceedsUtf8ByteLimit(content, MAX_POLICY_CONTENT_LENGTH)) {
+      policyLimitExceeded = true;
+      return;
     }
+    let contents = observedContents.get(meta);
+    if (!contents) {
+      contents = new Set();
+      observedContents.set(meta, contents);
+    }
+    if (contents.has(content)) return;
+    if (metaPolicyCount >= MAX_META_POLICIES || policyCount >= MAX_META_POLICIES + MAX_HEADER_POLICIES) {
+      policyLimitExceeded = true;
+      return;
+    }
+    contents.add(content);
+    metaPolicyCount++;
+    policyCount++;
+    policies.push(parsePolicy(content));
   };
-  refreshPolicies();
+  const observer: CspMetaObserver = {
+    observeMeta,
+    observeSubtree(root) {
+      if (root.nodeType === 1 && (root as Element).tagName === 'meta') observeMeta(root as Element);
+      try {
+        // The DOM iterator keeps only a depth-sized stack; pushing all sibling
+        // nodes here could exceed memory before the visit limit is reached.
+        for (const node of root.descendants(MAX_CSP_META_INSERTION_NODES - 1)) {
+          if (node.nodeType === 1 && (node as Element).tagName === 'meta') observeMeta(node as Element);
+        }
+      } catch {
+        // An unvisited suffix could contain a restrictive policy. Fail closed
+        // rather than let a very large inserted subtree bypass CSP observation.
+        policyLimitExceeded = true;
+      }
+    },
+  };
+  let observers = cspMetaObservers.get(document as object);
+  if (!observers) {
+    observers = new Set();
+    cspMetaObservers.set(document as object, observers);
+  }
+  observers.add(observer);
+
+  // One initial scan is necessary for parser-created metas. Subsequent changes
+  // arrive synchronously from the DOM mutation hooks, avoiding a whole-document
+  // walk on every CSP decision and inline-handler invocation.
+  for (const meta of document.getElementsByTagName('meta')) observeMeta(meta);
   return (destination: CspDestination, resourceUrl: string | null): boolean => {
-    refreshPolicies();
     if (policyLimitExceeded) return false;
     for (const policy of policies) {
       const sources = DIRECTIVE_FALLBACKS[destination]

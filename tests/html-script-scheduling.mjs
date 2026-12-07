@@ -76,6 +76,24 @@ try {
       }
       const schedulerOrderAfterLuaWait = schedulerReport.getAttribute('data-order');
 
+      const quickJsFifoRuntime = engine.scriptRuntime;
+      quickJsFifoRuntime?.evalScript(`
+        globalThis.__quickJsJobFifoProbe = { promiseFirst: [], microtaskFirst: [] };
+        Promise.resolve().then(() => __quickJsJobFifoProbe.promiseFirst.push('promise'));
+        queueMicrotask(() => __quickJsJobFifoProbe.promiseFirst.push('microtask'));
+        queueMicrotask(() => __quickJsJobFifoProbe.microtaskFirst.push('microtask'));
+        Promise.resolve().then(() => __quickJsJobFifoProbe.microtaskFirst.push('promise'));
+      `, 'quickjs-job-fifo-probe.js');
+      for (let attempt = 0; attempt < 80 && !quickJsFifoRuntime?.evalScript(
+        '__quickJsJobFifoProbe.promiseFirst.length === 2 && __quickJsJobFifoProbe.microtaskFirst.length === 2',
+        'quickjs-job-fifo-poll.js',
+      ); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const quickJsJobFifoOrder = JSON.parse(quickJsFifoRuntime?.evalScript(
+        'JSON.stringify(__quickJsJobFifoProbe)', 'quickjs-job-fifo-result.js',
+      ) ?? 'null');
+
       await engine.loadDocument(`<!doctype html><p id="scheduler-fetch-report" data-order=""></p>
         <script type="text/lua">
           task.spawn(function()
@@ -766,11 +784,41 @@ try {
       const latePolicyMeta = engine.document.createElement('meta');
       latePolicyMeta.setAttribute('http-equiv', 'Content-Security-Policy');
       latePolicyMeta.setAttribute('content', "script-src 'unsafe-inline'; script-src-attr 'none'");
-      engine.document.body?.appendChild(latePolicyMeta);
+      const latePolicyContainer = engine.document.createElement('div');
+      latePolicyContainer.appendChild(latePolicyMeta);
+      engine.document.body?.appendChild(latePolicyContainer);
       const latePolicyAllowsHandler = engine.allowsCspResource('script-attr', null);
       latePolicyRuntime?.evalScript(`document.getElementById('inline-handler-late-policy').dispatchEvent(new Event('click'))`);
       const cspLateMetaRestrictsCompiledHandler = latePolicyTarget?.getAttribute('data-ran') === '1'
         && !latePolicyAllowsHandler;
+
+      await engine.loadDocument(`<!doctype html>
+        <button id="csp-meta-increment" onclick="this.setAttribute('data-ran', String(Number(this.getAttribute('data-ran') || 0) + 1))"></button>
+      `, 'https://aurora.test/csp-meta-cache-page');
+      const cspMetaCacheRuntime = engine.scriptRuntime;
+      const cspMetaCacheTarget = engine.document.getElementById('csp-meta-increment');
+      const cspDocument = engine.document;
+      const originalGetElementsByTagName = cspDocument.getElementsByTagName;
+      let cspMetaTraversalCount = 0;
+      cspDocument.getElementsByTagName = function(tag, ...args) {
+        if (String(tag).toLowerCase() === 'meta') cspMetaTraversalCount++;
+        return originalGetElementsByTagName.call(this, tag, ...args);
+      };
+      cspMetaCacheRuntime?.evalScript(`for (let i = 0; i < 5; i++) document.getElementById('csp-meta-increment').dispatchEvent(new Event('click'))`);
+      cspDocument.getElementsByTagName = originalGetElementsByTagName;
+      const cspHandlerChecksDoNotRescanMeta = cspMetaTraversalCount === 0
+        && cspMetaCacheTarget?.getAttribute('data-ran') === '5';
+
+      const connectedAttributeMeta = engine.document.createElement('meta');
+      engine.document.body?.appendChild(connectedAttributeMeta);
+      connectedAttributeMeta.setAttribute('http-equiv', 'Content-Security-Policy');
+      connectedAttributeMeta.setAttribute('content', "script-src-attr 'none'");
+      cspMetaCacheRuntime?.evalScript(`document.getElementById('csp-meta-increment').dispatchEvent(new Event('click'))`);
+      const cspConnectedMetaAttributeRestrictsHandler = cspMetaCacheTarget?.getAttribute('data-ran') === '5';
+      connectedAttributeMeta.removeAttribute('content');
+      connectedAttributeMeta.removeAttribute('http-equiv');
+      cspMetaCacheRuntime?.evalScript(`document.getElementById('csp-meta-increment').dispatchEvent(new Event('click'))`);
+      const cspRemovedMetaDoesNotRelaxPolicy = cspMetaCacheTarget?.getAttribute('data-ran') === '5';
 
       const pageScriptingBeforeInlineDisabled = engine.pageScripting;
       engine.pageScripting = { javascript: false, lua: pageScriptingBeforeInlineDisabled.lua };
@@ -895,7 +943,8 @@ try {
         luaRuntime: bothRuntimes,
         schedulerOrderAtDcl,
         schedulerOrderAfterLuaWait,
-      schedulerFetchOrder,
+        quickJsJobFifoOrder,
+        schedulerFetchOrder,
         navigationWinner,
       failedNavigationPreservedQueue,
         currentDocument: currentDocumentAfterCss,
@@ -953,6 +1002,9 @@ try {
         cspInlineHandlerSourceLimit,
         cspInlineHandlerDisposeReleases,
         cspLateMetaRestrictsCompiledHandler,
+        cspHandlerChecksDoNotRescanMeta,
+        cspConnectedMetaAttributeRestrictsHandler,
+        cspRemovedMetaDoesNotRelaxPolicy,
         cspJavascriptDisabledHandlersBlocked,
         cspHeaderInlineHandlerAllowed,
         cspDefaultStylesBlocked,
@@ -999,6 +1051,10 @@ try {
     `${report.schedulerOrderAtDcl}|lua-wait`,
     'Lua task.wait resumes from a timer after DOMContentLoaded',
   );
+  assert.deepEqual(report.quickJsJobFifoOrder, {
+    promiseFirst: ['promise', 'microtask'],
+    microtaskFirst: ['microtask', 'promise'],
+  }, 'Chromium observes FIFO ordering between QuickJS Promise jobs and queueMicrotask in both enqueue orders');
   assert.equal(report.schedulerFetchOrder, 'lua-fetch|timer-0',
     'Lua task.await(fetch()) resumes on the Engine microtask queue before a timer scheduled during fetch');
   assert.equal(report.dclSnapshot, 'BIXLD1D2', 'DOMContentLoaded waits for deferred external scripts');
@@ -1072,6 +1128,12 @@ try {
     'disposing a runtime releases every active inline handler handle and removes its host listener');
   assert.equal(report.cspLateMetaRestrictsCompiledHandler, true,
     'a meta policy added after handler compilation blocks subsequent invocations');
+  assert.equal(report.cspHandlerChecksDoNotRescanMeta, true,
+    'repeated handler invocations consult accumulated CSP policies without rescanning document metas');
+  assert.equal(report.cspConnectedMetaAttributeRestrictsHandler, true,
+    'setting CSP meta attributes on a connected element synchronously restricts inline handlers');
+  assert.equal(report.cspRemovedMetaDoesNotRelaxPolicy, true,
+    'removing or editing an observed CSP meta cannot relax the accumulated policy');
   assert.equal(report.cspJavascriptDisabledHandlersBlocked, true,
     'pageScripting.javascript=false prevents inline handlers and avoids creating a JavaScript runtime');
   assert.equal(report.cspHeaderInlineHandlerAllowed, true,

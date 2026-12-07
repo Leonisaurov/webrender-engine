@@ -154,6 +154,8 @@ export class ScriptRuntime {
   private timerSeq = 1;
   private fetchRequestSeq = 1;
   private microtaskSeq = 1;
+  private promisePumpQueued = false;
+  private promisePumpTicket = 0;
   private listenerSeq = 1;
   private activeListenerCount = 0;
   private taskStartTime = 0;
@@ -198,6 +200,8 @@ export class ScriptRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.promisePumpQueued = false;
+    this.promisePumpTicket++;
     this.engine.cancelPlatformMicrotasks?.(this);
     const pendingFetches = [...this.fetchRequests.values()];
     this.fetchRequests.clear();
@@ -277,10 +281,10 @@ export class ScriptRuntime {
     this.taskStartTime = performance.now();
     try {
       const result = this.ctx.evalCode(code, filename);
+      this.schedulePromiseJobPump(this.ctx);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
       unwrapped.dispose();
-      this.pumpJobs();
       return value;
     } catch (err: any) {
       this.onError(err, filename);
@@ -329,16 +333,38 @@ export class ScriptRuntime {
     return guard >= maxJobs || (guard > 0 && performance.now() - started > this.taskBudgetMs);
   }
 
+  private schedulePromiseJobPump(ctx: QuickJSContext): void {
+    const vm = this.vm;
+    if (this.disposed || this.ctx !== ctx || !vm?.hasPendingJob() || this.promisePumpQueued) return;
+    this.promisePumpQueued = true;
+    const ticket = ++this.promisePumpTicket;
+    const resetIfCurrent = () => {
+      if (this.promisePumpTicket === ticket) this.promisePumpQueued = false;
+    };
+    try {
+      const accepted = this.enqueuePlatformMicrotask(() => {
+        if (this.promisePumpTicket !== ticket) return;
+        this.promisePumpQueued = false;
+        if (this.disposed || this.ctx !== ctx || this.vm !== vm) return;
+        try {
+          this.pumpJobs(1);
+        } catch (error) {
+          this.onError(error, 'promise');
+        }
+        if (!this.disposed && this.ctx === ctx && this.vm === vm && vm.hasPendingJob()) {
+          this.schedulePromiseJobPump(ctx);
+        }
+      }, resetIfCurrent);
+      if (!accepted) resetIfCurrent();
+    } catch (error) {
+      resetIfCurrent();
+      throw error;
+    }
+  }
+
+  /** Backward-compatible name for the host-settled fetch path. */
   private enqueueAsyncPromiseJobPump(ctx: QuickJSContext): void {
-    if (this.disposed || this.ctx !== ctx) return;
-    this.enqueuePlatformMicrotask(() => {
-      if (this.disposed || this.ctx !== ctx) return;
-      try {
-        if (this.pumpJobs(1)) this.enqueueAsyncPromiseJobPump(ctx);
-      } catch (error) {
-        this.onError(error, 'promise');
-      }
-    });
+    this.schedulePromiseJobPump(ctx);
   }
 
   /** Llama a una función QuickJS (por handle) con argumentos host. */
@@ -347,10 +373,10 @@ export class ScriptRuntime {
     this.taskStartTime = performance.now();
     try {
       const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
+      this.schedulePromiseJobPump(this.ctx);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
       unwrapped.dispose();
-      this.pumpJobs();
       return value;
     } catch (err: any) {
       this.onError(err, 'callback');
@@ -704,6 +730,94 @@ export class ScriptRuntime {
     }
     enqueueHostPlatformMicrotask(callback);
     return true;
+  }
+
+  /** Install queueMicrotask as a native QuickJS Promise job. */
+  private installQueueMicrotask(ctx: QuickJSContext): void {
+    const global = ctx.global;
+    const setProp = (name: string, value: QuickJSHandle) => {
+      ctx.setProp(global, name, value);
+      value.dispose();
+    };
+    setProp('__auroraRetainMicrotask', ctx.newFunction('__auroraRetainMicrotask', (...args) => {
+      const callback = args[0];
+      if (!callback || ctx.typeof(callback) !== 'function') {
+        return { error: ctx.newError('queueMicrotask callback must be a function') };
+      }
+      if (this.pendingMicrotaskHandles.size >= MAX_JS_PENDING_MICROTASKS) {
+        return { error: ctx.newError(`JavaScript queueMicrotask limit exceeded (${MAX_JS_PENDING_MICROTASKS} pending callbacks per runtime)`) };
+      }
+      const id = this.microtaskSeq++;
+      let stored: QuickJSHandle | null = null;
+      try {
+        stored = callback.dup();
+        this.pendingMicrotaskHandles.set(id, stored);
+        stored = null;
+        return ctx.newNumber(id);
+      } catch (error) {
+        try { stored?.dispose(); } catch { /* preserve the retention error */ }
+        return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
+      }
+    }));
+    setProp('__auroraReleaseMicrotask', ctx.newFunction('__auroraReleaseMicrotask', (...args) => {
+      const id = Number(ctx.getNumber(args[0]));
+      const callback = this.releasePendingMicrotask(id);
+      try { callback?.dispose(); } catch { /* release remaining VM state */ }
+      return ctx.undefined;
+    }));
+    setProp('__auroraReportMicrotaskError', ctx.newFunction('__auroraReportMicrotaskError', (...args) => {
+      let dumped: any;
+      try { dumped = ctx.dump(args[0]); } catch { dumped = 'queueMicrotask callback failed'; }
+      const error = new Error(
+        dumped && typeof dumped === 'object' && typeof dumped.message === 'string'
+          ? dumped.message
+          : String(dumped),
+      );
+      if (dumped && typeof dumped === 'object') {
+        if (typeof dumped.name === 'string') error.name = dumped.name;
+        if (typeof dumped.stack === 'string') error.stack = dumped.stack;
+      }
+      this.onError(error, 'queueMicrotask');
+      return ctx.undefined;
+    }));
+
+    const installed = ctx.evalCode(`(() => {
+      const NativePromise = Promise;
+      const nativeResolve = NativePromise.resolve;
+      const nativeThen = NativePromise.prototype.then;
+      const nativeApply = Reflect.apply;
+      const resolved = nativeApply(nativeResolve, NativePromise, []);
+      const retain = globalThis.__auroraRetainMicrotask;
+      const release = globalThis.__auroraReleaseMicrotask;
+      const report = globalThis.__auroraReportMicrotaskError;
+      function queueMicrotask(callback) {
+        if (typeof callback !== 'function') throw new TypeError('queueMicrotask callback must be a function');
+        const id = retain(callback);
+        try {
+          nativeApply(nativeThen, resolved, [() => {
+            try { nativeApply(callback, undefined, []); }
+            catch (error) { report(error); }
+            finally { release(id); }
+          }]);
+        } catch (error) {
+          release(id);
+          throw error;
+        }
+      }
+      Object.defineProperty(globalThis, 'queueMicrotask', {
+        value: queueMicrotask, writable: true, configurable: true
+      });
+      delete globalThis.__auroraRetainMicrotask;
+      delete globalThis.__auroraReleaseMicrotask;
+      delete globalThis.__auroraReportMicrotaskError;
+    })()`, '<aurora-queue-microtask>');
+    try {
+      const result = ctx.unwrapResult(installed);
+      result.dispose();
+    } catch (error) {
+      installed.dispose();
+      throw error;
+    }
   }
 
   private duplicateHandles(handles: QuickJSHandle[]): QuickJSHandle[] {
@@ -2703,41 +2817,7 @@ export class ScriptRuntime {
       this.releaseTimer(timerId, true);
       return ctx.undefined;
     }));
-    setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
-      const fn = args[0];
-      if (this.pendingMicrotaskHandles.size >= MAX_JS_PENDING_MICROTASKS) {
-        return { error: ctx.newError(`JavaScript queueMicrotask limit exceeded (${MAX_JS_PENDING_MICROTASKS} pending callbacks per runtime)`) };
-      }
-      if (!fn || ctx.typeof(fn) !== 'function') {
-        return { error: ctx.newError('queueMicrotask callback must be a function') };
-      }
-
-      const id = this.microtaskSeq++;
-      let stored: QuickJSHandle | null = null;
-      try {
-        stored = fn.dup();
-        this.pendingMicrotaskHandles.set(id, stored);
-        stored = null;
-        this.enqueuePlatformMicrotask(() => {
-          const callback = this.releasePendingMicrotask(id);
-          if (!callback) return;
-          try {
-            if (!this.disposed && this.ctx === ctx) this.callFunction(callback, ctx.undefined, []);
-          } finally {
-            callback.dispose();
-          }
-        }, () => {
-          const callback = this.releasePendingMicrotask(id);
-          try { callback?.dispose(); } catch { /* discarded callbacks still release their handles */ }
-        });
-      } catch (error) {
-        const callback = this.releasePendingMicrotask(id);
-        try { callback?.dispose(); } catch { /* scheduling failure still releases the callback */ }
-        try { stored?.dispose(); } catch { /* release an unregistered duplicate */ }
-        return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
-      }
-      return ctx.undefined;
-    }));
+    this.installQueueMicrotask(ctx);
     setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
       if (this.timerEngineIds.size >= MAX_JS_CALLBACK_TIMERS) {

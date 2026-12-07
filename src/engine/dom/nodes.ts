@@ -12,6 +12,7 @@ import {
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
 import { EngineEvent, dispatchEvent } from '../events/events';
+import { notifyCspMetaAttributeChanged, notifyCspMetaSubtreeInserted } from '../scripting/content-security-policy';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -144,6 +145,7 @@ export class DomNode {
     adopt(node);
     this.childNodes.splice(requestedIndex, 0, node);
     this._elChildren = null;
+    notifyCspMetaSubtreeInserted(node);
     queueMutationRecord({ type: 'childList', target: this, addedNodes: [node], removedNodes: [], previousSibling, nextSibling });
     this._invalidateSubtree(node);
     return node;
@@ -669,6 +671,7 @@ export class Element extends DomNode {
   _onAttrsChanged(name?: string, mutation?: { oldValue: string | null }, attributeNamespace: string | null = null): void {
     const unprefixed = !!name && !name.includes(':');
     const localName = name?.includes(':') ? name.slice(name.indexOf(':') + 1) : name;
+    if (name) notifyCspMetaAttributeChanged(this, name);
     if (name && mutation) {
       queueMutationRecord({ type: 'attributes', target: this, attributeName: name, attributeNamespace, oldValue: mutation.oldValue });
     }
