@@ -1573,13 +1573,43 @@ export class LayoutEngine {
         if (item.kind !== 'block') continue;
         const childBox = (item.element as any)._primaryBox as Box | undefined;
         if (!childBox) continue;
+        const originalX = childBox.x;
+        const originalRight = childBox.x + childBox.width;
+        if (childBox.style.get('width') === 'auto' && childBox.lines.length > 0 &&
+            !this.isReplaced(item.element) && preferredAspectRatio(item.element, childBox.style) === null) {
+          // In vertical writing, an auto physical width is the block size.
+          // Its used value comes from the laid out columns, while the physical
+          // height already fills the available inline size above.
+          const extraWidth = childBox.paddingLeft + childBox.paddingRight +
+            childBox.borders[1].width + childBox.borders[3].width;
+          let contentWidth = childBox.lines.reduce((sum, line) => sum + line.height, 0);
+          const minWidth = this.resolveInlineSize(item.element, childBox.style,
+            childBox.style.get('min-width'), geom.width);
+          const maxWidth = this.resolveInlineSize(item.element, childBox.style,
+            childBox.style.get('max-width'), geom.width);
+          const toContentWidth = (value: number) => childBox.style.boxSizing === 'border-box'
+            ? Math.max(0, value - extraWidth) : value;
+          if (minWidth !== null) contentWidth = Math.max(contentWidth, toContentWidth(minWidth));
+          if (maxWidth !== null) contentWidth = Math.min(contentWidth, toContentWidth(maxWidth));
+          childBox.contentW = Math.max(0, contentWidth);
+          childBox.width = childBox.contentW + extraWidth;
+          childBox.resolveTransform();
+          this.applyRadiiTo(childBox);
+        }
         const childX = verticalRightToLeft
           ? blockCursor - childBox.marginRight - childBox.width
           : blockCursor + childBox.marginLeft;
         const childY = rtlInline && geom.cbHeight !== null
           ? geom.y + geom.cbHeight - childBox.marginBottom - childBox.height
           : geom.y + childBox.marginTop;
-        this.shiftBox(childBox, childX - childBox.x, childY - childBox.y);
+        const contentDx = verticalRightToLeft
+          ? childX + childBox.width - originalRight
+          : childX - originalX;
+        this.shiftBox(childBox, contentDx, childY - childBox.y);
+        // The contents are anchored to the inline-start side: preserve that
+        // absolute column geometry while moving the auto-sized border box.
+        childBox.x = childX;
+        childBox.resolveTransform();
         blockCursor = verticalRightToLeft
           ? childX - childBox.marginLeft
           : childX + childBox.width + childBox.marginRight;
