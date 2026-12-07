@@ -215,6 +215,11 @@ try {
         await new Promise(resolve => setTimeout(resolve, 5));
       }
       const dynamicInlineRan = engine.document.getElementById('dynamic-target')?.getAttribute('data-dynamic') === 'ran';
+      inlineLuaScript.textContent = 'document:getElementById("dynamic-target"):setAttribute("data-dynamic-clone", "ran")';
+      const executedDynamicScriptClone = inlineLuaScript.cloneNode(true);
+      engine.document.body.appendChild(executedDynamicScriptClone);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const dynamicScriptCloneStayedInert = engine.document.getElementById('dynamic-target')?.getAttribute('data-dynamic-clone') === null;
 
       const fragmentHtmlTarget = engine.document.createElement('div');
       fragmentHtmlTarget.setAttribute('id', 'fragment-html-target');
@@ -1005,6 +1010,7 @@ try {
         currentDocument: currentDocumentAfterCss,
         staleStylesheets: staleStylesheetsAfterCss,
         dynamicInlineRan,
+        dynamicScriptCloneStayedInert,
         htmlFragmentScriptsStayedInert,
         htmlFragmentScriptDetails,
         dynamicOrderedScriptsRan,
@@ -1128,6 +1134,8 @@ try {
   assert.equal(report.currentDocument, 'new', 'a stylesheet from an older document cannot replace the current document');
   assert.equal(report.staleStylesheets, 0, 'stale stylesheet completion cannot mutate the current stylesheet list');
   assert.equal(report.dynamicInlineRan, true, 'dynamically inserted inline Lua executes on the shared DOM');
+  assert.equal(report.dynamicScriptCloneStayedInert, true,
+    'clones of dynamically started scripts stay inert when their source is edited later');
   assert.equal(report.htmlFragmentScriptsStayedInert, true,
     `scripts parsed by innerHTML, outerHTML, and insertAdjacentHTML remain inert, including cloned fragments: ${JSON.stringify(report.htmlFragmentScriptDetails)}`);
   assert.equal(report.dynamicOrderedScriptsRan, true, 'external dynamic scripts with async=false execute in insertion order');

@@ -1289,6 +1289,7 @@ export class RenderEngine {
         if (seenDynamicScripts.has(script)) continue;
         seenDynamicScripts.add(script);
         if (script._scriptAlreadyStarted) continue;
+        script._scriptAlreadyStarted = true;
         // Start all downloads immediately. Scripts with async=false share an
         // insertion-order execution chain; the default async scripts race.
         const source = loadDynamicScript(script);
