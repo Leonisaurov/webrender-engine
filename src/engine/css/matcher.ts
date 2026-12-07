@@ -665,18 +665,25 @@ export function matchForStyle(
   scopeRoot: Element = (el.ownerDocument as any)?.documentElement ?? el,
   enforceScopeBoundary = false,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): string | null | false {
+  const matchBudget = budget ?? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
   // false = no coincide; null = coincide sin pseudoelemento; 'before'/'after' = pseudoelemento
   const last = complex.compounds[complex.compounds.length - 1];
-  const peSimple = last.simples.find(s => s.kind === 'pseudoElement');
-  const compoundWithoutPe = { simples: last.simples.filter(s => s.kind !== 'pseudoElement') };
-  if (compoundWithoutPe.simples.length === 0 && complex.compounds.length === 1) {
+  let peSimple: Extract<SimpleSelector, { kind: 'pseudoElement' }> | undefined;
+  let hasNonPseudoElementSimple = false;
+  for (const simple of last.simples) {
+    chargeSelectorMatchBudget(matchBudget);
+    if (simple.kind === 'pseudoElement') peSimple = simple;
+    else hasNonPseudoElementSimple = true;
+  }
+  if (!hasNonPseudoElementSimple && complex.compounds.length === 1) {
     // Solo pseudoelemento, p.ej. ::before
     return peSimple?.name ?? null;
   }
-  if (!matchesCompound(el, compoundWithoutPe, scopeRoot, namespaces)) return false;
-  if (!matchRest(el, complex.compounds.map(c => c === last ? compoundWithoutPe : c), complex.combinators,
-    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces)) {
+  if (!matchesCompound(el, last, scopeRoot, namespaces, matchBudget)) return false;
+  if (!matchRest(el, complex.compounds, complex.combinators,
+    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces, matchBudget)) {
     return false;
   }
   return peSimple?.name ?? null;

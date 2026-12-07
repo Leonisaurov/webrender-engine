@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { createSelectorMatchBudget, matchesSelector } from '../src/engine/css/matcher';
+import {
+  createSelectorMatchBudget, matchForStyle, matchesSelector, parseSelectorList,
+} from '../src/engine/css/matcher';
 import { Document, DomNode, Element, domHooks, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import '../src/engine/html/parser';
@@ -912,6 +914,15 @@ assert.throws(
   () => matchesSelector(selectorBudgetLeaf, ':lang(en)', undefined, selectorBudgetLeaf, undefined,
     createSelectorMatchBudget(14)),
   /14-work limit/,
+);
+const styleBudgetElement = elementWithStyle('div');
+styleBudgetElement.className = 'cascade-budget';
+const styleBudgetSelector = parseSelectorList('.cascade-budget')?.[0];
+assert.ok(styleBudgetSelector);
+styleBudgetSelector.compounds[0].simples = Array(40_000).fill(styleBudgetSelector.compounds[0].simples[0]);
+assert.throws(
+  () => matchForStyle(styleBudgetElement, styleBudgetSelector),
+  /1048576-work limit/,
 );
 const siblingBudgetRoot = elementWithStyle('div');
 siblingBudgetRoot.id = 'lua-selector-sibling-budget-root';
