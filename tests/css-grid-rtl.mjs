@@ -17,6 +17,20 @@ const cases = [
     children: Array.from({ length: 4 }, () => 'width:10px;height:10px;justify-self:start'),
   },
   {
+    id: 'negative-lines-leading-implicit-track',
+    parent: 'position:fixed;left:20px;top:80px;width:240px;height:40px;display:grid;direction:rtl;grid-template-columns:40px 60px;grid-auto-columns:30px;grid-template-rows:30px;gap:0;justify-content:start;align-content:start',
+    children: [
+      'grid-column:-4/-3;grid-row:1;width:10px;height:10px;justify-self:start',
+      'grid-column:-3/-2;grid-row:1;width:10px;height:10px;justify-self:start',
+      'grid-column:-2/-1;grid-row:1;width:10px;height:10px;justify-self:start',
+    ],
+  },
+  {
+    id: 'column-auto-placement-direction',
+    parent: 'position:fixed;left:20px;top:140px;width:240px;height:60px;display:grid;direction:rtl;grid-template-columns:40px 50px;grid-template-rows:20px 30px;grid-auto-flow:column;gap:0;justify-content:start;align-content:start',
+    children: Array.from({ length: 4 }, () => 'width:10px;height:10px;justify-self:start'),
+  },
+  {
     id: 'logical-end-track-alignment',
     parent: 'position:fixed;left:20px;top:180px;width:240px;height:40px;display:grid;direction:rtl;grid-template-columns:40px 60px;grid-template-rows:30px;gap:0;justify-content:end;align-content:start',
     children: [

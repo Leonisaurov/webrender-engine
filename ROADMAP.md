@@ -41,8 +41,9 @@ abarcan varias columnas. `justify-content:start/end` conserva el sentido lógico
 respeta ambos márgenes. También eliminé la segunda aplicación de `left/top` en
 layouts Grid `absolute`/`fixed`, que desplazaba dos veces los hijos. Extendí la
 misma corrección a Flexbox y tablas.
-`test:css-grid-rtl` compara ocho distribuciones RTL y un caso LTR con márgenes
-contra Chromium; `test:css-positioned-layout-containers` compara seis
+`test:css-grid-rtl` compara diez distribuciones RTL (incluye líneas negativas,
+auto-placement por filas/columnas, spans y distribución de tracks) y un caso LTR
+con márgenes contra Chromium; `test:css-positioned-layout-containers` compara seis
 contenedores `absolute`/`fixed` de Grid, Flexbox y tablas con Chromium.
 `test:grid-complex`, `typecheck` y build pasan.
 
