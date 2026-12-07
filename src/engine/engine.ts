@@ -1077,6 +1077,7 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = loadedDocument.getElementsByTagName('script');
+    for (const script of scripts) script._scriptAlreadyStarted = true;
     const allowsScript = (scriptUrl: string | null) => this.allowsCspResource('script', scriptUrl);
     const logCspScriptBlock = (source: string) => this.log(`[csp] script blocked by the document policy: ${source}`, 'warn', 'engine');
     this.status = 'ejecutando scripts';
@@ -1287,6 +1288,7 @@ export class RenderEngine {
       for (const script of addedScripts) {
         if (seenDynamicScripts.has(script)) continue;
         seenDynamicScripts.add(script);
+        if (script._scriptAlreadyStarted) continue;
         // Start all downloads immediately. Scripts with async=false share an
         // insertion-order execution chain; the default async scripts race.
         const source = loadDynamicScript(script);

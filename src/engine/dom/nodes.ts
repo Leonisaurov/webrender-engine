@@ -1049,6 +1049,8 @@ export class Element extends DomNode {
   _attrs: Map<string, string>;
   _settingStyleAttribute = false;
   _scriptAsync = false;
+  /** @internal Script elements parsed from HTML fragments must remain inert. */
+  _scriptAlreadyStarted = false;
   classList: ClassList;
   style: any; // InlineStyleDeclaration (css/styledecl.ts) — evita import circular
   // Estado del motor
@@ -1527,6 +1529,7 @@ export class Element extends DomNode {
     clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
+    clone._scriptAlreadyStarted = this._scriptAlreadyStarted;
     (clone.classList as any)._set = new Set((this.classList as any)._set);
     if (this.style) clone.style = this.style.cloneFor(clone);
     clone._value = this._value;

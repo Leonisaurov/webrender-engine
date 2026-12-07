@@ -216,6 +216,45 @@ try {
       }
       const dynamicInlineRan = engine.document.getElementById('dynamic-target')?.getAttribute('data-dynamic') === 'ran';
 
+      const fragmentHtmlTarget = engine.document.createElement('div');
+      fragmentHtmlTarget.setAttribute('id', 'fragment-html-target');
+      engine.document.body.appendChild(fragmentHtmlTarget);
+      fragmentHtmlTarget.innerHTML = `<script>document.getElementById('dynamic-target').setAttribute('data-inner-html-js', 'ran')</script>
+        <script type="text/lua">document:getElementById("dynamic-target"):setAttribute("data-inner-html-lua", "ran")</script>`;
+      const inertFragmentScriptClone = fragmentHtmlTarget.querySelector('script').cloneNode(true);
+      engine.document.body.appendChild(inertFragmentScriptClone);
+
+      const adjacentHtmlTarget = engine.document.createElement('div');
+      adjacentHtmlTarget.setAttribute('id', 'adjacent-html-target');
+      engine.document.body.appendChild(adjacentHtmlTarget);
+      adjacentHtmlTarget.insertAdjacentHTML('beforeend', `<script>document.getElementById('dynamic-target').setAttribute('data-adjacent-html-js', 'ran')</script>
+        <script type="text/lua">document:getElementById("dynamic-target"):setAttribute("data-adjacent-html-lua", "ran")</script>`);
+
+      const outerHtmlTarget = engine.document.createElement('p');
+      outerHtmlTarget.setAttribute('id', 'outer-html-target');
+      engine.document.body.appendChild(outerHtmlTarget);
+      outerHtmlTarget.outerHTML = `<div id="outer-html-container"><script>document.getElementById('dynamic-target').setAttribute('data-outer-html-js', 'ran')</script>
+        <script type="text/lua">document:getElementById("dynamic-target"):setAttribute("data-outer-html-lua", "ran")</script></div>`;
+      const outerHtmlContainer = engine.document.getElementById('outer-html-container');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const htmlFragmentScriptsStayedInert = fragmentHtmlTarget.querySelectorAll('script').length === 2 &&
+        adjacentHtmlTarget.querySelectorAll('script').length === 2 &&
+        outerHtmlContainer?.querySelectorAll('script').length === 2 &&
+        ['data-inner-html-js', 'data-inner-html-lua', 'data-adjacent-html-js', 'data-adjacent-html-lua',
+          'data-outer-html-js', 'data-outer-html-lua']
+          .every(name => engine.document.getElementById('dynamic-target')?.getAttribute(name) === null);
+      const htmlFragmentScriptDetails = {
+        innerCount: fragmentHtmlTarget.querySelectorAll('script').length,
+        adjacentCount: adjacentHtmlTarget.querySelectorAll('script').length,
+        outerCount: outerHtmlContainer?.querySelectorAll('script').length ?? 0,
+        attributes: ['data-inner-html-js', 'data-inner-html-lua', 'data-adjacent-html-js', 'data-adjacent-html-lua',
+          'data-outer-html-js', 'data-outer-html-lua']
+          .map(name => [name, engine.document.getElementById('dynamic-target')?.getAttribute(name)]),
+        markers: [fragmentHtmlTarget.querySelector('script')?._scriptAlreadyStarted,
+          adjacentHtmlTarget.querySelector('script')?._scriptAlreadyStarted,
+          outerHtmlContainer?.querySelector('script')?._scriptAlreadyStarted],
+      };
+
       let finishStaleDynamic;
       window.fetch = input => {
         const url = new URL(String(input), location.href);
@@ -966,6 +1005,8 @@ try {
         currentDocument: currentDocumentAfterCss,
         staleStylesheets: staleStylesheetsAfterCss,
         dynamicInlineRan,
+        htmlFragmentScriptsStayedInert,
+        htmlFragmentScriptDetails,
         dynamicOrderedScriptsRan,
         staleDynamicRequestStarted,
         staleDynamicDidNotRun,
@@ -1087,6 +1128,8 @@ try {
   assert.equal(report.currentDocument, 'new', 'a stylesheet from an older document cannot replace the current document');
   assert.equal(report.staleStylesheets, 0, 'stale stylesheet completion cannot mutate the current stylesheet list');
   assert.equal(report.dynamicInlineRan, true, 'dynamically inserted inline Lua executes on the shared DOM');
+  assert.equal(report.htmlFragmentScriptsStayedInert, true,
+    `scripts parsed by innerHTML, outerHTML, and insertAdjacentHTML remain inert, including cloned fragments: ${JSON.stringify(report.htmlFragmentScriptDetails)}`);
   assert.equal(report.dynamicOrderedScriptsRan, true, 'external dynamic scripts with async=false execute in insertion order');
   assert.equal(report.staleDynamicRequestStarted, true, 'dynamically inserted external Lua begins loading');
   assert.equal(report.staleDynamicDidNotRun, true, 'an external script from an obsolete document cannot execute after navigation');

@@ -87,7 +87,7 @@ export class HTMLParser {
     }
     // Cerrar lo que quede abierto
     while (this.stack.length > 1) this.stack.pop();
-    if (!this.fragmentContext && !root) {
+    if (!this.parsingFragment) {
       this.finalizeDocument();
     }
   }
@@ -145,7 +145,7 @@ export class HTMLParser {
     const cur = this.stack[this.stack.length - 1];
     // Foster parenting mínimo: texto directo en tabla (fuera de celdas)
     const tag = cur.tag;
-    if (!this.fragmentContext && (tag === 'table' || tag === 'tbody' || tag === 'thead' || tag === 'tfoot' || tag === 'tr')) {
+    if (!this.parsingFragment && (tag === 'table' || tag === 'tbody' || tag === 'thead' || tag === 'tfoot' || tag === 'tr')) {
       if (data.trim() !== '') {
         const tableNode = this.stack.find(e => e.tag === 'table');
         if (tableNode && tableNode.node.parentNode) {
@@ -215,7 +215,7 @@ export class HTMLParser {
     }
 
     // --- Gestión html/head/body ---
-    if (!this.fragmentContext) {
+    if (!this.parsingFragment) {
       if (tag === 'html') {
         // Atributos del <html> explícito
         const htmlEl = this.ensureHtml(t);
@@ -264,7 +264,7 @@ export class HTMLParser {
     }
 
     // head → body implícito si aparece contenido de body
-    if (!this.fragmentContext && !this.bodyStarted) {
+    if (!this.parsingFragment && !this.bodyStarted) {
       const top = this.stack[this.stack.length - 1].tag;
       const isHeadOnly = HEAD_ELEMENTS.has(tag);
       if (top === 'head' && !isHeadOnly) {
@@ -319,6 +319,7 @@ export class HTMLParser {
       else el.setAttribute(k, decodeEntities(v));
     }
     applyPresentationalHints(el, tag);
+    if (this.parsingFragment && tag === 'script') el._scriptAlreadyStarted = true;
     this.insertNode(el);
     if (tag === 'script') this.scripts.push(el);
     if (!VOID_ELEMENTS.has(tag) && !t.selfClosing) {
@@ -341,6 +342,7 @@ export class HTMLParser {
       const key = isSvg ? adjustSvgAttrName(k.toLowerCase()) : k;
       setForeignAttribute(el, key, decodeEntities(v));
     }
+    if (this.parsingFragment && name.toLowerCase() === 'script') el._scriptAlreadyStarted = true;
     this.insertNode(el);
     if (!isSelfClosing) {
       this.stack.push({ node: el, tag: name.toLowerCase(), namespace: el.namespace as 'svg' | 'math' });
@@ -362,7 +364,7 @@ export class HTMLParser {
       }
       return;
     }
-    if (!this.fragmentContext) {
+    if (!this.parsingFragment) {
       if (tag === 'body') { this.bodyStarted = true; return; }
       if (tag === 'head') {
         this.headDone = true;
