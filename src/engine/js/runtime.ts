@@ -1111,6 +1111,15 @@ export class ScriptRuntime {
       while (root.parentNode) root = root.parentNode;
       return this.wrapNode(root);
     });
+    const isEqualNodeMethod = ctx.newFunction('isEqualNode', (...args) => {
+      try {
+        return node.isEqualNode(this.nodeFromWrapper(args[0] ?? null)) ? ctx.true : ctx.false;
+      } catch (error) {
+        return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
+      }
+    });
+    ctx.setProp(obj, 'isEqualNode', isEqualNodeMethod);
+    isEqualNodeMethod.dispose();
     const normalizeMethod = ctx.newFunction('normalize', () => {
       try {
         node.normalize();

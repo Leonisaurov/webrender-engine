@@ -90,6 +90,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('hasChildNodes', 'Node.hasChildNodes', 'boolean'),
       op('contains', 'Node.contains', 'boolean', arg('other', 'Node?')),
       op('getRootNode', 'Node.getRootNode', 'Node'),
+      op('isEqualNode', 'Node.isEqualNode', 'boolean', arg('otherNode', 'Node?')),
       op('normalize', 'Node.normalize', 'void'),
     ],
   },

@@ -70,6 +70,10 @@ function Node:contains(other) end
 ---@return Node
 function Node:getRootNode() end
 
+---@param otherNode Node|nil
+---@return boolean
+function Node:isEqualNode(otherNode) end
+
 ---@return nil
 function Node:normalize() end
 

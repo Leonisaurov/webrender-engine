@@ -73,10 +73,56 @@ try {
     appendFixtureChild(byteOverflow, engine.document.createTextNode('left'));
     appendFixtureChild(byteOverflow, engine.document.createTextNode('right'));
     appendFixtureChild(byteOverflow, engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1)));
+    const equalityNodeBoundaryLeft = engine.document.createDocumentFragment();
+    const equalityNodeBoundaryRight = engine.document.createDocumentFragment();
+    for (let index = 0; index < 65_535; index++) {
+      appendFixtureChild(equalityNodeBoundaryLeft, engine.document.createComment(''));
+      appendFixtureChild(equalityNodeBoundaryRight, engine.document.createComment(''));
+    }
+    const equalityNodeOverflow = engine.document.createDocumentFragment();
+    for (let index = 0; index < 65_536; index++) {
+      appendFixtureChild(equalityNodeOverflow, engine.document.createComment(''));
+    }
+    const equalityByteBoundaryLeft = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 - '#text'.length));
+    const equalityByteBoundaryRight = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 - '#text'.length));
+    const equalityByteOverflow = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 - '#text'.length + 1));
+    const equalityAttributePrefixLeft = engine.document.createElementNS('urn:elements', 'left:root');
+    const equalityAttributePrefixRight = engine.document.createElementNS('urn:elements', 'right:root');
+    equalityAttributePrefixLeft._attrs.set('first:label', 'value');
+    equalityAttributePrefixLeft._attributeNamespaces.set('first:label', 'urn:attributes');
+    equalityAttributePrefixRight._attrs.set('second:label', 'value');
+    equalityAttributePrefixRight._attributeNamespaces.set('second:label', 'urn:attributes');
+    const equalityAttributeNamespaceMismatch = engine.document.createElementNS('urn:elements', 'other:root');
+    equalityAttributeNamespaceMismatch._attrs.set('other:label', 'value');
+    equalityAttributeNamespaceMismatch._attributeNamespaces.set('other:label', 'urn:other-attributes');
+    const equalityDuplicateAttributesLeft = engine.document.createElementNS('urn:elements', 'root');
+    const equalityDuplicateAttributesRight = engine.document.createElementNS('urn:elements', 'root');
+    equalityDuplicateAttributesLeft._attrs.set('first:label', 'one');
+    equalityDuplicateAttributesLeft._attributeNamespaces.set('first:label', 'urn:attributes');
+    equalityDuplicateAttributesLeft._attrs.set('second:label', 'two');
+    equalityDuplicateAttributesLeft._attributeNamespaces.set('second:label', 'urn:attributes');
+    equalityDuplicateAttributesRight._attrs.set('third:label', 'two');
+    equalityDuplicateAttributesRight._attributeNamespaces.set('third:label', 'urn:attributes');
+    equalityDuplicateAttributesRight._attrs.set('fourth:label', 'one');
+    equalityDuplicateAttributesRight._attributeNamespaces.set('fourth:label', 'urn:attributes');
+    const equalityAttributeOverflow = engine.document.createElement('div');
+    for (let index = 0; index < 65_536; index++) equalityAttributeOverflow._attrs.set(`data-${index}`, 'v');
     setQuickGlobal('__normalizeNodeBoundary', nodeBoundary);
     setQuickGlobal('__normalizeNodeOverflow', nodeOverflow);
     setQuickGlobal('__normalizeByteBoundary', byteBoundary);
     setQuickGlobal('__normalizeByteOverflow', byteOverflow);
+    setQuickGlobal('__equalityNodeBoundaryLeft', equalityNodeBoundaryLeft);
+    setQuickGlobal('__equalityNodeBoundaryRight', equalityNodeBoundaryRight);
+    setQuickGlobal('__equalityNodeOverflow', equalityNodeOverflow);
+    setQuickGlobal('__equalityByteBoundaryLeft', equalityByteBoundaryLeft);
+    setQuickGlobal('__equalityByteBoundaryRight', equalityByteBoundaryRight);
+    setQuickGlobal('__equalityByteOverflow', equalityByteOverflow);
+    setQuickGlobal('__equalityAttributePrefixLeft', equalityAttributePrefixLeft);
+    setQuickGlobal('__equalityAttributePrefixRight', equalityAttributePrefixRight);
+    setQuickGlobal('__equalityAttributeNamespaceMismatch', equalityAttributeNamespaceMismatch);
+    setQuickGlobal('__equalityDuplicateAttributesLeft', equalityDuplicateAttributesLeft);
+    setQuickGlobal('__equalityDuplicateAttributesRight', equalityDuplicateAttributesRight);
+    setQuickGlobal('__equalityAttributeOverflow', equalityAttributeOverflow);
     const source = `(() => {
       const element = document.createElement('div');
       const input = document.createElement('input');
@@ -178,6 +224,62 @@ try {
         byteOverflowFirst.nextSibling === byteOverflowSecond && byteOverflowSecond.nextSibling === byteOverflowLast &&
         byteOverflowFirst.data === 'left' && byteOverflowSecond.data === 'right',
         'Text-byte overflow is rejected before merging earlier siblings');
+
+      const equalityLeft = document.createElement('article');
+      const equalityRight = document.createElement('article');
+      equalityLeft.setAttribute('data-z', 'last');
+      equalityLeft.setAttribute('data-a', 'first');
+      equalityRight.setAttribute('data-a', 'first');
+      equalityRight.setAttribute('data-z', 'last');
+      const equalityLeftNested = document.createElement('span');
+      const equalityRightNested = document.createElement('span');
+      equalityLeftNested.appendChild(document.createTextNode('same'));
+      equalityLeftNested.appendChild(document.createComment('mark'));
+      equalityRightNested.appendChild(document.createTextNode('same'));
+      equalityRightNested.appendChild(document.createComment('mark'));
+      equalityLeft.appendChild(equalityLeftNested);
+      equalityRight.appendChild(equalityRightNested);
+      assertGuest(equalityLeft !== equalityRight && equalityLeft.isEqualNode(equalityRight),
+        'isEqualNode compares nested structure and unordered attributes');
+      equalityRightNested.lastChild.data = 'different';
+      assertGuest(!equalityLeft.isEqualNode(equalityRight), 'nested Comment data differences are detected');
+      equalityRightNested.lastChild.data = 'mark';
+      equalityRightNested.firstChild.data = 'different';
+      assertGuest(!equalityLeft.isEqualNode(equalityRight), 'nested Text data differences are detected');
+      equalityRightNested.firstChild.data = 'same';
+      equalityRight.setAttribute('data-z', 'changed');
+      assertGuest(!equalityLeft.isEqualNode(equalityRight), 'attribute value differences are detected');
+      equalityRight.setAttribute('data-z', 'last');
+      assertGuest(!equalityLeft.isEqualNode(null), 'isEqualNode(null) is false');
+      assertGuest(__equalityAttributePrefixLeft.isEqualNode(__equalityAttributePrefixRight),
+        'attribute prefixes are ignored when namespace and local name match');
+      assertGuest(!__equalityAttributePrefixLeft.isEqualNode(__equalityAttributeNamespaceMismatch),
+        'attribute namespace differences are detected');
+      assertGuest(__equalityDuplicateAttributesLeft.isEqualNode(__equalityDuplicateAttributesRight),
+        'attribute equality compares duplicate namespace/local-name values as a multiset');
+      const sameText = document.createTextNode('text');
+      const otherText = document.createTextNode('text');
+      const differentText = document.createTextNode('other');
+      const sameComment = document.createComment('text');
+      assertGuest(sameText.isEqualNode(otherText) && !sameText.isEqualNode(differentText),
+        'Text data equality is checked');
+      assertGuest(!sameText.isEqualNode(sameComment), 'different node types are unequal');
+      assertGuest(__equalityNodeBoundaryLeft.isEqualNode(__equalityNodeBoundaryRight),
+        'exactly 65,536 nodes are accepted');
+      assertGuest(__equalityByteBoundaryLeft.isEqualNode(__equalityByteBoundaryRight),
+        'exactly 5 MiB of compared UTF-8 strings are accepted');
+      let nodeEqualityOverflowRejected = false;
+      try { __equalityNodeOverflow.isEqualNode(document.createElement('div')); }
+      catch (error) { nodeEqualityOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(nodeEqualityOverflowRejected, '65,537 nodes exceed the equality work budget');
+      let attributeEqualityOverflowRejected = false;
+      try { __equalityAttributeOverflow.isEqualNode(document.createElement('div')); }
+      catch (error) { attributeEqualityOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(attributeEqualityOverflowRejected, 'attributes count toward the equality work budget');
+      let byteEqualityOverflowRejected = false;
+      try { __equalityByteOverflow.isEqualNode(document.createTextNode('')); }
+      catch (error) { byteEqualityOverflowRejected = String(error.message).includes('UTF-8 string limit'); }
+      assertGuest(byteEqualityOverflowRejected, 'more than 5 MiB of compared strings are rejected');
 
       assertGuest('children' in document, 'Document.children is present');
       assertGuest('children' in element, 'Element.children is present');

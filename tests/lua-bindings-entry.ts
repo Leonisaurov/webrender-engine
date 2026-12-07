@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
-  Document, elementWithStyle, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES,
+  Document, DocumentFragment, elementWithStyle, MAX_DOM_EQUALITY_STRING_BYTES,
+  MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES,
 } from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
@@ -213,6 +214,54 @@ runtimeWithTestGlobals.setGlobal('normalizeNodeBoundary', normalizeNodeBoundary)
 runtimeWithTestGlobals.setGlobal('normalizeNodeOverflow', normalizeNodeOverflow);
 runtimeWithTestGlobals.setGlobal('normalizeByteBoundary', normalizeByteBoundary);
 runtimeWithTestGlobals.setGlobal('normalizeByteOverflow', normalizeByteOverflow);
+const equalityNodeBoundaryLeft = new DocumentFragment(document);
+const equalityNodeBoundaryRight = new DocumentFragment(document);
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES - 1; index++) {
+  appendFixtureChild(equalityNodeBoundaryLeft, document.createComment(''));
+  appendFixtureChild(equalityNodeBoundaryRight, document.createComment(''));
+}
+const equalityNodeOverflow = new DocumentFragment(document);
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
+  appendFixtureChild(equalityNodeOverflow, document.createComment(''));
+}
+const equalityByteBoundaryLeft = document.createTextNode('x'.repeat(MAX_DOM_EQUALITY_STRING_BYTES - '#text'.length));
+const equalityByteBoundaryRight = document.createTextNode('x'.repeat(MAX_DOM_EQUALITY_STRING_BYTES - '#text'.length));
+const equalityByteOverflow = document.createTextNode('x'.repeat(MAX_DOM_EQUALITY_STRING_BYTES - '#text'.length + 1));
+const equalityAttributePrefixLeft = document.createElementNS('urn:elements', 'left:root');
+const equalityAttributePrefixRight = document.createElementNS('urn:elements', 'right:root');
+equalityAttributePrefixLeft._attrs.set('first:label', 'value');
+equalityAttributePrefixLeft._attributeNamespaces.set('first:label', 'urn:attributes');
+equalityAttributePrefixRight._attrs.set('second:label', 'value');
+equalityAttributePrefixRight._attributeNamespaces.set('second:label', 'urn:attributes');
+const equalityAttributeNamespaceMismatch = document.createElementNS('urn:elements', 'other:root');
+equalityAttributeNamespaceMismatch._attrs.set('other:label', 'value');
+equalityAttributeNamespaceMismatch._attributeNamespaces.set('other:label', 'urn:other-attributes');
+const equalityDuplicateAttributesLeft = document.createElementNS('urn:elements', 'root');
+const equalityDuplicateAttributesRight = document.createElementNS('urn:elements', 'root');
+equalityDuplicateAttributesLeft._attrs.set('first:label', 'one');
+equalityDuplicateAttributesLeft._attributeNamespaces.set('first:label', 'urn:attributes');
+equalityDuplicateAttributesLeft._attrs.set('second:label', 'two');
+equalityDuplicateAttributesLeft._attributeNamespaces.set('second:label', 'urn:attributes');
+equalityDuplicateAttributesRight._attrs.set('third:label', 'two');
+equalityDuplicateAttributesRight._attributeNamespaces.set('third:label', 'urn:attributes');
+equalityDuplicateAttributesRight._attrs.set('fourth:label', 'one');
+equalityDuplicateAttributesRight._attributeNamespaces.set('fourth:label', 'urn:attributes');
+const equalityAttributeOverflow = document.createElement('div');
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
+  equalityAttributeOverflow._attrs.set(`data-${index}`, 'v');
+}
+runtimeWithTestGlobals.setGlobal('equalityNodeBoundaryLeft', equalityNodeBoundaryLeft);
+runtimeWithTestGlobals.setGlobal('equalityNodeBoundaryRight', equalityNodeBoundaryRight);
+runtimeWithTestGlobals.setGlobal('equalityNodeOverflow', equalityNodeOverflow);
+runtimeWithTestGlobals.setGlobal('equalityByteBoundaryLeft', equalityByteBoundaryLeft);
+runtimeWithTestGlobals.setGlobal('equalityByteBoundaryRight', equalityByteBoundaryRight);
+runtimeWithTestGlobals.setGlobal('equalityByteOverflow', equalityByteOverflow);
+runtimeWithTestGlobals.setGlobal('equalityAttributePrefixLeft', equalityAttributePrefixLeft);
+runtimeWithTestGlobals.setGlobal('equalityAttributePrefixRight', equalityAttributePrefixRight);
+runtimeWithTestGlobals.setGlobal('equalityAttributeNamespaceMismatch', equalityAttributeNamespaceMismatch);
+runtimeWithTestGlobals.setGlobal('equalityDuplicateAttributesLeft', equalityDuplicateAttributesLeft);
+runtimeWithTestGlobals.setGlobal('equalityDuplicateAttributesRight', equalityDuplicateAttributesRight);
+runtimeWithTestGlobals.setGlobal('equalityAttributeOverflow', equalityAttributeOverflow);
 const variadicTostringFailure = `
   local target = document:createElement("div")
   target.className = "keep"
@@ -560,6 +609,69 @@ assert.equal(await runtime.execute(normalizeSource, 'lua-normalize.lua'), true, 
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.equal(engine.layoutInvalidations - beforeNormalizeInvalidations, 2,
   'normalize invalidates layout once for each changed parent');
+const equalitySource = `
+  local left = document:createElement("article")
+  local right = document:createElement("article")
+  left:setAttribute("data-z", "last")
+  left:setAttribute("data-a", "first")
+  right:setAttribute("data-a", "first")
+  right:setAttribute("data-z", "last")
+  local leftNested = document:createElement("span")
+  local rightNested = document:createElement("span")
+  leftNested:appendChild(document:createTextNode("same"))
+  leftNested:appendChild(document:createComment("mark"))
+  rightNested:appendChild(document:createTextNode("same"))
+  rightNested:appendChild(document:createComment("mark"))
+  left:appendChild(leftNested)
+  right:appendChild(rightNested)
+  assert(left ~= right and left:isEqualNode(right),
+    "isEqualNode compares nested structure and unordered attributes")
+  rightNested.lastChild.textContent = "different"
+  assert(not left:isEqualNode(right), "nested Comment data differences are detected")
+  rightNested.lastChild.textContent = "mark"
+  rightNested.firstChild.textContent = "different"
+  assert(not left:isEqualNode(right), "nested Text data differences are detected")
+  rightNested.firstChild.textContent = "same"
+  right:setAttribute("data-z", "changed")
+  assert(not left:isEqualNode(right), "attribute value differences are detected")
+  right:setAttribute("data-z", "last")
+  assert(not left:isEqualNode(nil), "isEqualNode(null) is false")
+  assert(equalityAttributePrefixLeft:isEqualNode(equalityAttributePrefixRight),
+    "attribute prefixes are ignored when namespace and local name match")
+  assert(not equalityAttributePrefixLeft:isEqualNode(equalityAttributeNamespaceMismatch),
+    "attribute namespace differences are detected")
+  assert(equalityDuplicateAttributesLeft:isEqualNode(equalityDuplicateAttributesRight),
+    "attribute equality preserves duplicate namespace/local-name values as a multiset")
+
+  local sameText = document:createTextNode("text")
+  local otherText = document:createTextNode("text")
+  local differentText = document:createTextNode("other")
+  local sameComment = document:createComment("comment")
+  assert(sameText:isEqualNode(otherText) and not sameText:isEqualNode(differentText))
+  assert(not sameText:isEqualNode(sameComment), "different node types are unequal")
+
+  assert(equalityNodeBoundaryLeft:isEqualNode(equalityNodeBoundaryRight),
+    "exactly 65,536 nodes are accepted")
+  assert(equalityByteBoundaryLeft:isEqualNode(equalityByteBoundaryRight),
+    "exactly 5 MiB of compared UTF-8 strings are accepted")
+  local nodeOverflowOk, nodeOverflowError = pcall(function()
+    equalityNodeOverflow:isEqualNode(document:createElement("div"))
+  end)
+  assert(not nodeOverflowOk and string.find(nodeOverflowError, "item work limit", 1, true),
+    "65,537 nodes are rejected by the equality work budget")
+  local attributeOverflowOk, attributeOverflowError = pcall(function()
+    equalityAttributeOverflow:isEqualNode(document:createElement("div"))
+  end)
+  assert(not attributeOverflowOk and string.find(attributeOverflowError, "item work limit", 1, true),
+    "attributes count toward the equality work budget")
+  local byteOverflowOk, byteOverflowError = pcall(function()
+    equalityByteOverflow:isEqualNode(document:createTextNode(""))
+  end)
+  assert(not byteOverflowOk and string.find(byteOverflowError, "UTF-8 string limit", 1, true),
+    "more than 5 MiB of compared strings are rejected")
+`;
+assert.equal(await runtime.execute(equalitySource, 'lua-node-is-equal.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
 const ownerDocumentRoot = document.createElement('div');
 const ownerDocumentFirst = document.createTextNode('left');
 const ownerDocumentSecond = document.createTextNode('right');

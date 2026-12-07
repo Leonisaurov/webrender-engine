@@ -22,6 +22,7 @@ export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
 export const MAX_DOM_TRAVERSAL_NODES = 65_536;
 export const MAX_DOM_NORMALIZE_TEXT_BYTES = 5 * 1024 * 1024;
+export const MAX_DOM_EQUALITY_STRING_BYTES = 5 * 1024 * 1024;
 
 /** UTF-8 length without allocating an encoded copy; null means the cap was exceeded. */
 export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
@@ -509,6 +510,179 @@ export class DomNode {
       plan.parent._elChildren = null;
       engine?.invalidate?.('layout');
     }
+  }
+
+  /**
+   * Compare the structure represented by Aurora's current DOM node model.
+   * Each subtree is preflighted before any names, data, or attribute strings
+   * are compared; the shared walk budget counts nodes plus attributes.
+   */
+  isEqualNode(otherNode: DomNode | null): boolean {
+    if (!otherNode) return false;
+    if (otherNode === this) return true;
+
+    interface NodeFrame {
+      node: DomNode;
+      childIndex: number;
+      entered: boolean;
+    }
+    const nodeName = (node: DomNode): string => {
+      switch (node.nodeType) {
+        case ELEMENT_NODE: return (node as Element).nodeName;
+        case TEXT_NODE: return '#text';
+        case COMMENT_NODE: return '#comment';
+        case DOCUMENT_NODE: return '#document';
+        case DOCUMENT_TYPE_NODE: return (node as DocumentType).name;
+        case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+        default: return '';
+      }
+    };
+    const preflight = (root: DomNode): number => {
+      let visitedNodes = 0;
+      let workItems = 0;
+      let stringBytes = 0;
+      const chargeItem = (): void => {
+        if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-item work limit`);
+        }
+      };
+      const measureString = (value: string): void => {
+        const bytes = measureUtf8BytesAtMost(value, MAX_DOM_EQUALITY_STRING_BYTES - stringBytes);
+        if (bytes === null) {
+          throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_EQUALITY_STRING_BYTES}-byte UTF-8 string limit`);
+        }
+        stringBytes += bytes;
+      };
+      const stack: NodeFrame[] = [{ node: root, childIndex: 0, entered: false }];
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        if (!frame.entered) {
+          frame.entered = true;
+          visitedNodes++;
+          chargeItem();
+          const current = frame.node;
+          switch (current.nodeType) {
+            case ELEMENT_NODE: {
+              const element = current as Element;
+              measureString(nodeName(current));
+              measureString(element.tagName);
+              if (element.namespaceURI !== null) measureString(element.namespaceURI);
+              for (const [name, value] of element._attrs) {
+                chargeItem();
+                measureString(name);
+                measureString(value);
+                const namespace = element._attributeNamespaces.get(name);
+                if (namespace) measureString(namespace);
+              }
+              break;
+            }
+            case TEXT_NODE:
+              measureString(nodeName(current));
+              measureString((current as Text).data);
+              break;
+            case COMMENT_NODE:
+              measureString(nodeName(current));
+              measureString((current as Comment).data);
+              break;
+            case DOCUMENT_TYPE_NODE:
+              measureString(nodeName(current));
+              break;
+            case DOCUMENT_NODE:
+            case DOCUMENT_FRAGMENT_NODE:
+              measureString(nodeName(current));
+              break;
+            default:
+              break;
+          }
+        }
+        if (frame.childIndex < frame.node.childNodes.length) {
+          const child = frame.node.childNodes[frame.childIndex++];
+          stack.push({ node: child, childIndex: 0, entered: false });
+        } else {
+          stack.pop();
+        }
+      }
+      return visitedNodes;
+    };
+
+    // Check both full subtrees and all compared string data before doing any
+    // structural equality work. A limit failure therefore cannot return a
+    // misleading partial comparison result.
+    const leftNodeCount = preflight(this);
+    const rightNodeCount = preflight(otherNode);
+    if (leftNodeCount !== rightNodeCount) return false;
+
+    const equalAttributes = (left: Element, right: Element): boolean => {
+      if (left._attrs.size !== right._attrs.size) return false;
+      const localName = (qualifiedName: string): string => {
+        const colon = qualifiedName.indexOf(':');
+        return colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+      };
+      const rightAttributes = new Map<string | null, Map<string, Map<string, number>>>();
+      for (const [qualifiedName, value] of right._attrs) {
+        const namespace = right._attributeNamespaces.get(qualifiedName) ?? null;
+        let byLocalName = rightAttributes.get(namespace);
+        if (!byLocalName) {
+          byLocalName = new Map();
+          rightAttributes.set(namespace, byLocalName);
+        }
+        const name = localName(qualifiedName);
+        let byValue = byLocalName.get(name);
+        if (!byValue) {
+          byValue = new Map();
+          byLocalName.set(name, byValue);
+        }
+        byValue.set(value, (byValue.get(value) ?? 0) + 1);
+      }
+      for (const [qualifiedName, value] of left._attrs) {
+        const namespace = left._attributeNamespaces.get(qualifiedName) ?? null;
+        const byValue = rightAttributes.get(namespace)?.get(localName(qualifiedName));
+        const count = byValue?.get(value) ?? 0;
+        if (count === 0) return false;
+        if (count === 1) byValue!.delete(value);
+        else byValue!.set(value, count - 1);
+      }
+      return true;
+    };
+    const equalNodeFields = (left: DomNode, right: DomNode): boolean => {
+      if (left.nodeType !== right.nodeType || nodeName(left) !== nodeName(right)) return false;
+      switch (left.nodeType) {
+        case ELEMENT_NODE: {
+          const leftElement = left as Element;
+          const rightElement = right as Element;
+          return leftElement.tagName === rightElement.tagName &&
+            leftElement.namespaceURI === rightElement.namespaceURI &&
+            equalAttributes(leftElement, rightElement);
+        }
+        case TEXT_NODE:
+          return (left as Text).data === (right as Text).data;
+        case COMMENT_NODE:
+          return (left as Comment).data === (right as Comment).data;
+        case DOCUMENT_TYPE_NODE:
+          return (left as DocumentType).name === (right as DocumentType).name;
+        case DOCUMENT_NODE:
+        case DOCUMENT_FRAGMENT_NODE:
+          return true;
+        default:
+          // Aurora does not currently model the remaining WHATWG Node types.
+          return false;
+      }
+    };
+
+    const pairs: Array<[DomNode, DomNode]> = [[this, otherNode]];
+    let comparedNodes = 0;
+    while (pairs.length > 0) {
+      const [left, right] = pairs.pop()!;
+      if (++comparedNodes > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node comparison limit`);
+      }
+      if (left === right) continue;
+      if (!equalNodeFields(left, right) || left.childNodes.length !== right.childNodes.length) return false;
+      for (let index = left.childNodes.length - 1; index >= 0; index--) {
+        pairs.push([left.childNodes[index], right.childNodes[index]]);
+      }
+    }
+    return true;
   }
 
   // --- Listeners ---
