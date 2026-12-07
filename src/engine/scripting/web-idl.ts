@@ -148,6 +148,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('value', 'DOMString', 'Element.value', 'Element.value'),
       attr('checked', 'boolean', 'Element.checked', 'Element.checked'),
       attr('disabled', 'boolean', 'Element.disabled', 'Element.disabled'),
+      attr('required', 'boolean', 'Element.required', 'Element.required'),
       attr('async', 'boolean', 'Element.async', 'Element.async'),
       attr('form', 'Element?', 'Element.form'),
     ],

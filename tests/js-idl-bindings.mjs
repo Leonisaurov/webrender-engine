@@ -259,6 +259,17 @@ try {
       associatedForm.appendChild(associatedControl);
       assertGuest(associatedControl.form === associatedForm && unassociatedControl.form === null,
         'Element.form identifies its ancestor form for controls and is null without one');
+      const requiredControl = document.createElement('input');
+      const startsOptional = !requiredControl.required && requiredControl.checkValidity();
+      requiredControl.required = true;
+      const rejectsEmptyRequired = requiredControl.required && requiredControl.hasAttribute('required') &&
+        !requiredControl.checkValidity();
+      requiredControl.value = 'ready';
+      const acceptsFilledRequired = requiredControl.checkValidity();
+      requiredControl.required = false;
+      assertGuest(startsOptional && rejectsEmptyRequired && acceptsFilledRequired &&
+        !requiredControl.required && !requiredControl.hasAttribute('required') && requiredControl.checkValidity(),
+      'Element.required reflects its attribute and basic constraint validation');
       svgRoot.appendChild(svgCircle);
       const fragment = document.createDocumentFragment();
       const fragmentWidget = document.createElementNS(null, 'custom-widget');
@@ -548,6 +559,13 @@ try {
       return JSON.stringify(missing);
     })()`;
     const guestResult = engine.scriptRuntime.evalScript(source, 'web-idl-surface-check.js');
+    if (typeof guestResult !== 'string') {
+      const errors = engine.consoleEntries
+        .filter(entry => entry.level === 'error')
+        .slice(-5)
+        .map(entry => entry.parts.map(String).join(' '));
+      return JSON.stringify(errors.length ? errors : ['QuickJS API probe did not return a string']);
+    }
     const missing = JSON.parse(guestResult);
     const context = engine.scriptRuntime.ctx;
     const global = context.global;

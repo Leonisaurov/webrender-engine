@@ -163,6 +163,7 @@ local DocumentFragment = {}
 ---@field value string
 ---@field checked boolean
 ---@field disabled boolean
+---@field required boolean
 ---@field async boolean
 ---@field form Element|nil (read-only)
 local Element = {}

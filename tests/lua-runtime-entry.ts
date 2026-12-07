@@ -114,6 +114,19 @@ const source = `
     "non-controls do not expose an associated form")
   local formWriteOk = pcall(function() formControl.form = nil end)
   assert(not formWriteOk, "Element.form is read-only")
+  local requiredControl = document:createElement("input")
+  assert(not requiredControl.required and requiredControl:checkValidity(),
+    "Element.required defaults to false for an empty control")
+  requiredControl.required = true
+  assert(requiredControl.required and requiredControl:hasAttribute("required")
+    and not requiredControl:checkValidity(),
+    "Element.required adds the required attribute and rejects an empty control")
+  requiredControl.value = "ready"
+  assert(requiredControl:checkValidity(), "a non-empty required control is valid")
+  requiredControl.required = false
+  assert(not requiredControl.required and not requiredControl:hasAttribute("required")
+    and requiredControl:checkValidity(),
+    "clearing Element.required removes the attribute")
   local commentParent = document:createElement("div")
   local comment = document:createComment("oculto")
   commentParent:appendChild(comment)
