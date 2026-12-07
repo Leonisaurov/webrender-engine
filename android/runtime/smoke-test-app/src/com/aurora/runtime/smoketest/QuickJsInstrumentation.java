@@ -278,13 +278,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const blob=await clone.blob();const blobBytes=[...new Uint8Array(await blob.arrayBuffer())].join(',');"
                     + "const text=[...await blob.text()].map(character=>character.codePointAt(0)).join(',');"
                     + "const responseText=[...await textClone.text()].map(character=>character.codePointAt(0)).join(',');"
-                    + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'}),"
-                    + "Promise.all([fetch('/binary-echo',{method:'POST',body:new Uint8Array([0,255,65,195,169]).buffer}),"
+                    + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'})])"
+                    + ".then(async values=>{const responses=await Promise.all([fetch('/binary-echo',{method:'POST',body:new Uint8Array([0,255,65,195,169]).buffer}),"
                     + "fetch('/binary-echo',{method:'POST',body:new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6)}),"
-                    + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})})])"
-                    + ".then(async responses=>{const buffers=await Promise.all(responses.map(response=>response.arrayBuffer()));"
-                    + "return buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169')?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL'})])"
-                    + ".then(values=>{document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
+                    + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})})]);"
+                    + "const buffers=await Promise.all(responses.map(response=>response.arrayBuffer()));"
+                    + "values.push(buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169'?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL'));"
+                    + "document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
                     + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
                     + "</script></body></html>";
             runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fetchHtml)
@@ -292,7 +292,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "load-page-fetch.js", 20_000);
             if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
                     "AURORA_BINARY_REQUEST_OK")) {
-                throw new AssertionError("Page fetch, same-origin POST, manual redirect or binary Fetch request/response did not resolve through the isolated Android guest API");
+                throw new AssertionError("Page fetch, same-origin POST, manual redirect or binary Fetch request/response did not resolve through the isolated Android guest API; last page text: "
+                        + lastScheduledPageText);
             }
             result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, and AURORA_MANUAL_REDIRECT_OK");
 
@@ -570,6 +571,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
             ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
             String marker) throws Exception {
+        lastScheduledPageText = "";
         for (int attempt = 0; attempt < 1_200; attempt++) {
             Integer timerId = timers.keySet().stream().findFirst().orElse(null);
             if (timerId != null) {
@@ -577,6 +579,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 if (Boolean.FALSE.equals(repeat)) timers.remove(timerId);
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
                         "page-fetch-timer.js", 2_000);
+                lastScheduledPageText = displayListText(displayList);
                 if (displayListContainsText(displayList, marker)) return true;
             }
             Integer frameId = frames.keySet().stream().findFirst().orElse(null);
@@ -585,6 +588,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + frameId + ","
                                 + System.currentTimeMillis() + ")",
                         "page-fetch-frame.js", 2_000);
+                lastScheduledPageText = displayListText(displayList);
                 if (displayListContainsText(displayList, marker)) return true;
             }
             SystemClock.sleep(25);
@@ -600,6 +604,23 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if ("text".equals(command.optString("op")) && command.optString("text").contains(marker)) return true;
         }
         return false;
+    }
+
+    private static volatile String lastScheduledPageText = "";
+
+    private static String displayListText(String json) throws Exception {
+        if (json == null || !json.trim().startsWith("[")) return "";
+        JSONArray commands = new JSONArray(json);
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.getJSONObject(index);
+            if ("text".equals(command.optString("op"))) {
+                if (text.length() > 0) text.append(" | ");
+                text.append(command.optString("text"));
+                if (text.length() >= 2048) return text.substring(0, 2048);
+            }
+        }
+        return text.toString();
     }
 
     private boolean waitForSurfaceText(View surface, String marker, int timeoutSeconds) throws Exception {
