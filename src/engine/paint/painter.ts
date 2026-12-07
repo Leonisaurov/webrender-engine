@@ -8,8 +8,8 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
-import { Box, InlineFragment } from '../layout/box';
-import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
+import { Box, InlineFragment, resizeControlGeometry } from '../layout/box';
+import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
@@ -1146,7 +1146,7 @@ export class PaintEngine {
       const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
         const value = raw.trim();
         if (value === 'none') return null;
-        const gradient = parseGradient(value);
+        const gradient = parseGradient(value, box.style.color, box.style.get('color-scheme'), 'mask-image');
         if (gradient) return gradient;
         const imageSet = parseImageSet(value);
         if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
@@ -1400,6 +1400,7 @@ export class PaintEngine {
       if (pctx.opts.showScrollbars) this.paintScrollbarFor(box, pctx);
       ctx.translate(-box.scroll.x, -box.scroll.y);
     }
+    if (!hiddenContents) this.paintResizeControl(box, pctx);
 
     // The element's outline sits outside its own overflow clip and paints over
     // its descendants. Ancestor clips remain active in the parent context.
@@ -1408,6 +1409,34 @@ export class PaintEngine {
 
     ctx.restore();
     if (filterFrame) pctx.filterFrames.pop();
+  }
+
+  private paintResizeControl(box: Box, pctx: PaintCtx) {
+    const handle = resizeControlGeometry(box);
+    if (!handle) return;
+    const ctx = pctx.ctx;
+    const cornerX = handle.signX > 0 ? handle.x + handle.width : handle.x;
+    const cornerY = handle.signY > 0 ? handle.y + handle.height : handle.y;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cornerX, cornerY);
+    ctx.lineTo(cornerX - handle.signX * handle.width, cornerY);
+    ctx.lineTo(cornerX, cornerY - handle.signY * handle.height);
+    ctx.closePath();
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fill();
+    ctx.strokeStyle = '#a0a0a0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 1;
+    for (const inset of [5, 9, 13]) {
+      ctx.beginPath();
+      ctx.moveTo(cornerX - handle.signX * inset, cornerY);
+      ctx.lineTo(cornerX, cornerY - handle.signY * inset);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private paintPreserved3DChildren(box: Box, pctx: PaintCtx, world: Matrix4 | null) {
@@ -1502,7 +1531,7 @@ export class PaintEngine {
     ctx.save();
     const previousLineCap = ctx.lineCap;
     const baseColor = rawColor === 'invert' ? parseColor('#ffffff')! :
-      rawColor === 'currentcolor' ? cs.color : parseColor(rawColor) ?? cs.color;
+      rawColor === 'currentcolor' ? cs.color : parseColor(rawColor, cs.color) ?? cs.color;
     const shade = (light: boolean) => {
       const mix = 0.55;
       const channel = (value: number) => Math.round(light ? value + (255 - value) * mix : value * (1 - mix));
@@ -1512,7 +1541,7 @@ export class PaintEngine {
       ctx.globalCompositeOperation = 'difference';
       ctx.strokeStyle = '#fff';
     } else {
-      ctx.strokeStyle = colorToCss(rawColor === 'currentcolor' ? cs.color : parseColor(rawColor) ?? cs.color);
+      ctx.strokeStyle = colorToCss(rawColor === 'currentcolor' ? cs.color : parseColor(rawColor, cs.color) ?? cs.color);
     }
     if (outlineStyle === 'dashed') ctx.setLineDash([width * 3, width * 3]);
     else if (outlineStyle === 'dotted') { ctx.lineCap = 'round'; ctx.setLineDash([width, width]); }
@@ -2870,7 +2899,7 @@ export class PaintEngine {
     const url = cssImageUrl(source);
     const imageSet = url ? null : parseImageSet(source);
     const crossFade = url || imageSet ? null : parseBorderImageCrossFade(source);
-    const gradient = url || imageSet || crossFade ? null : parseGradient(source);
+    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color, box.style.get('color-scheme'), 'border-image-source');
     if (!url && !imageSet && !gradient && !crossFade) return false;
     let image: CanvasImageSource | null = null;
     let imageWidth = 0, imageHeight = 0, sourceScaleX = 1, sourceScaleY = 1;
@@ -3452,7 +3481,9 @@ export class PaintEngine {
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = textStyle.letterSpacingPx == null ? '0px' : `${textStyle.letterSpacingPx}px`;
     const textY = box.contentY + textStyle.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - textStyle.fontSizePx * 1.2) / 2 - 1);
     if (value) {
-      ctx.fillStyle = el.disabled ? '#999' : colorToCss(cs.color);
+      ctx.fillStyle = el.disabled
+        ? colorToCss(parseColor('GrayText', undefined, cs.get('color-scheme'), 'color') ?? cs.color)
+        : colorToCss(cs.color);
       // textarea: multilínea
       if (isTextarea) {
         const lines = value.split('\n');
@@ -3475,14 +3506,16 @@ export class PaintEngine {
         }
       }
     } else if (placeholder) {
-      ctx.fillStyle = placeholderStyle ? colorToCss(placeholderStyle.color) : '#757575';
+      ctx.fillStyle = placeholderStyle
+        ? colorToCss(placeholderStyle.color)
+        : colorToCss(parseColor('GrayText', undefined, cs.get('color-scheme'), 'color') ?? cs.color);
       const opacity = Number.parseFloat(placeholderStyle?.get('opacity') ?? '1');
       if (Number.isFinite(opacity)) ctx.globalAlpha *= Math.max(0, Math.min(1, opacity));
       ctx.fillText(applyTextTransform(placeholder, textStyle.textTransform), box.contentX + 2, textY);
     }
     // borde de focus
     if (hasFocus) {
-      ctx.strokeStyle = 'rgb(0, 95, 204)';
+      ctx.strokeStyle = colorToCss(parseColor('Highlight', undefined, cs.get('color-scheme'), 'outline-color') ?? cs.color);
       ctx.lineWidth = 2;
       ctx.strokeRect(box.x + 1, box.y + 1, box.width - 2, box.height - 2);
     }
@@ -3493,15 +3526,24 @@ export class PaintEngine {
   private paintCheckboxRadio(box: Box, pctx: PaintCtx) {
     const ctx = pctx.ctx;
     const el = box.element;
+    if (box.style.get('appearance') === 'none') return;
     const isRadio = el.type === 'radio';
     const size = Math.min(box.width, box.height);
     if (!(size > 3)) return; // control sin tamaño aún
     const cx = box.x + size / 2;
     const cy = box.y + size / 2;
-    const accent = colorToCss(parseColor(box.style.get('accent-color')) ?? { r: 0, g: 95, b: 204, a: 1 });
+    const colorScheme = box.style.get('color-scheme');
+    const accentValue = box.style.get('accent-color');
+    const prefersDark = isDarkColorScheme(colorScheme);
+    const autoAccent = prefersDark ? 'color-mix(in srgb, AccentColor 40%, CanvasText)' : 'AccentColor';
+    const accent = colorToCss(parseColor(accentValue === 'auto' ? autoAccent : accentValue,
+      box.style.color, colorScheme, 'accent-color') ??
+      parseColor('AccentColor', undefined, colorScheme, 'accent-color') ?? { r: 0, g: 95, b: 204, a: 1 });
+    const field = colorToCss(parseColor('Field', undefined, colorScheme, 'background-color') ?? { r: 255, g: 255, b: 255, a: 1 });
+    const buttonBorder = colorToCss(parseColor('ButtonBorder', undefined, colorScheme, 'border-color') ?? { r: 118, g: 118, b: 118, a: 1 });
     ctx.save();
-    ctx.strokeStyle = el.checked ? accent : 'rgb(118, 118, 118)';
-    ctx.fillStyle = !isRadio && el.checked ? accent : '#fff';
+    ctx.strokeStyle = el.checked ? accent : buttonBorder;
+    ctx.fillStyle = !isRadio && el.checked ? accent : field;
     ctx.lineWidth = 1;
     if (isRadio) {
       ctx.beginPath();
@@ -3520,7 +3562,7 @@ export class PaintEngine {
       ctx.fill();
       ctx.stroke();
       if (el.checked) {
-        ctx.strokeStyle = '#fff';
+        ctx.strokeStyle = colorToCss(parseColor('AccentColorText', undefined, colorScheme, 'color') ?? { r: 255, g: 255, b: 255, a: 1 });
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx - size * 0.22, cy);
@@ -4093,7 +4135,7 @@ export class PaintEngine {
     const customColors = splitWhitespaceTopLevel(box.style.get('scrollbar-color') || 'auto');
     const hasCustomColors = customColors.length === 2;
     const resolveScrollbarColor = (raw: string): Color | null =>
-      raw.toLowerCase() === 'currentcolor' ? box.style.color : parseColor(raw);
+      raw.toLowerCase() === 'currentcolor' ? box.style.color : parseColor(raw, box.style.color);
     const thumbColor = hasCustomColors ? resolveScrollbarColor(customColors[0]) : null;
     const trackColor = hasCustomColors ? resolveScrollbarColor(customColors[1]) : null;
     // The normal track remains overlay and transparent. `thin` narrows the

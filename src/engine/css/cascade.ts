@@ -14,7 +14,7 @@ import { tokenizeCss } from './tokenizer';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  parseColor, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
@@ -80,7 +80,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'border-bottom-right-radius': '0px', 'border-bottom-left-radius': '0px',
   'border-image-source': 'none', 'border-image-slice': '100%', 'border-image-width': '1',
   'border-image-outset': '0', 'border-image-repeat': 'stretch',
-  'color': '#000000', 'background-color': 'rgba(0, 0, 0, 0)',
+  'color': '#000000', 'color-scheme': 'normal', 'background-color': 'rgba(0, 0, 0, 0)',
   'fill': 'black', 'fill-opacity': '1', 'fill-rule': 'nonzero',
   'stroke': 'none', 'stroke-opacity': '1', 'stroke-width': '1px',
   'stop-color': 'black', 'stop-opacity': '1',
@@ -137,7 +137,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'grid-column-start': 'auto', 'grid-column-end': 'auto',
   'justify-items': 'legacy', 'justify-self': 'auto',
   'object-fit': 'fill', 'object-position': '50% 50%',
-  'accent-color': 'auto',
+  'accent-color': 'auto', 'appearance': 'none',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
   'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none',
   'quotes': 'auto',
@@ -165,7 +165,7 @@ export const INITIAL_VALUES: Record<string, string> = {
 };
 
 const INHERITED = new Set([
-  'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+  'color', 'color-scheme', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
   'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
   'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
   'clip-rule',
@@ -1225,7 +1225,7 @@ export class ComputedStyle {
       if (!raw || raw === 'none') return [];
       const out: Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: ImageSetCandidate[] } | { type: 'cross-fade'; source: string; inputs: CrossFadeInput[] }> = [];
       for (const part of splitImageList(raw)) {
-        const grad = parseGradient(part);
+        const grad = parseGradient(part, this.color, this.get('color-scheme'), 'background-image');
         if (grad) { out.push(grad); continue; }
         const imageSet = parseImageSet(part);
         if (imageSet) { out.push({ type: 'image-set', candidates: imageSet }); continue; }
@@ -1280,7 +1280,8 @@ export class ComputedStyle {
         viewportH: this.viewportRef?.height ?? 800,
         ...queryContainerResolveContext(this.queryContainerSizes),
       };
-      const currentColor = parseColor(this.get('color')) ?? parseColor('#000000')!;
+      const colorScheme = this.get('color-scheme');
+      const currentColor = parseColor(this.get('color'), undefined, colorScheme) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         const inset = /(^|\s)inset(\s|$)/.test(shadowStr);
         let color = currentColor;
@@ -1288,7 +1289,7 @@ export class ComputedStyle {
         let valid = true;
         for (const token of splitWhitespaceTopLevel(shadowStr)) {
           if (token.toLowerCase() === 'inset') continue;
-          const parsedColor = parseColor(token);
+          const parsedColor = parseColor(token, currentColor, colorScheme, 'box-shadow');
           if (parsedColor) {
             color = parsedColor.kind === 'currentColor' ? currentColor : parsedColor;
             continue;
@@ -1318,12 +1319,13 @@ export class ComputedStyle {
         viewportH: this.viewportRef?.height ?? 800,
         ...queryContainerResolveContext(this.queryContainerSizes),
       };
-      const currentColor = parseColor(this.get('color')) ?? parseColor('#000000')!;
+      const colorScheme = this.get('color-scheme');
+      const currentColor = parseColor(this.get('color'), undefined, colorScheme) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         let color = currentColor;
         const lengths: number[] = [];
         for (const token of splitWhitespaceTopLevel(shadowStr)) {
-          const parsedColor = parseColor(token);
+          const parsedColor = parseColor(token, currentColor, colorScheme, 'text-shadow');
           if (parsedColor) {
             color = parsedColor.kind === 'currentColor' ? currentColor : parsedColor;
             continue;
@@ -1573,7 +1575,7 @@ export class StyleEngine {
     // Resolve each longhand only after expanding every declaration. Keeping
     // the full candidate stack is required for `revert` and `revert-layer` to
     // expose the declaration from the previous origin or cascade layer.
-    for (const [prop, candidates] of expandedCandidates) {
+    for (const [prop, candidates] of candidatesWithColorContextFirst(expandedCandidates)) {
       const item = selectCascadeCandidate(candidates);
       if (!item) continue;
       let value = item.value;
@@ -1782,6 +1784,8 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
+    if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
+    if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
     if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
       return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
     }
@@ -1801,13 +1805,17 @@ export class StyleEngine {
       if (value === 'currentColor') return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
       if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
       // memorización: los mismos pocos colores se repiten cientos de veces
-      const memo = COLOR_MEMO.get(value);
+      const colorScheme = computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal';
+      const hasContextualColor = /\b(?:currentcolor|accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext|light-dark)\b/i.test(value);
+      const memo = hasContextualColor ? undefined : COLOR_MEMO.get(value);
       if (memo !== undefined) return memo;
-      const c = parseColor(value);
+      const currentColor = parseColor(computed.get('color') ?? parentStyle?.get('color') ?? '#000000', undefined, colorScheme)
+        ?? parseColor('#000000')!;
+      const c = parseColor(value, currentColor, colorScheme, prop);
       if (c) {
         if (c.kind === 'currentColor') return computed.get('color') ?? '#000000';
         const str = rgbaStr(c);
-        if (COLOR_MEMO.size < 4096) COLOR_MEMO.set(value, str);
+        if (!hasContextualColor && COLOR_MEMO.size < 4096) COLOR_MEMO.set(value, str);
         return str;
       }
       return value;
@@ -2264,7 +2272,7 @@ export class StyleEngine {
       viewportW: viewport.width, viewportH: viewport.height,
       ...queryContainerResolveContext(querySizes),
     };
-    for (const [prop, candidates] of expandedCandidates) {
+    for (const [prop, candidates] of candidatesWithColorContextFirst(expandedCandidates)) {
       const selected = selectCascadeCandidate(candidates);
       if (!selected) continue;
       const value = selected.value;
@@ -2305,6 +2313,26 @@ interface CascadeCandidate {
   layerIndex: number | null;
   scopeProximity?: number;
   sheetUrl?: string | null;
+}
+
+function candidatesWithColorContextFirst(
+  candidates: Map<string, CascadeCandidate[]>,
+): Iterable<[string, CascadeCandidate[]]> {
+  // System colors can depend on color-scheme, and currentColor depends on
+  // color. Keep the common case allocation-free and order those declarations
+  // only when this element authored them out of dependency order.
+  const hasScheme = candidates.has('color-scheme');
+  const hasColor = candidates.has('color');
+  if (!hasScheme && !hasColor) return candidates;
+  const desired = hasScheme ? ['color-scheme', ...(hasColor ? ['color'] : [])] : ['color'];
+  const current = [...candidates.keys()].slice(0, desired.length);
+  if (desired.every((property, index) => current[index] === property)) return candidates;
+  const entries = [...candidates.entries()];
+  entries.sort(([first], [second]) => {
+    const rank = (property: string) => property === 'color-scheme' ? 0 : property === 'color' ? 1 : 2;
+    return rank(first) - rank(second);
+  });
+  return entries;
 }
 
 // Nivel de origen+importancia, de menor a mayor prioridad. Las prioridades de
@@ -2400,7 +2428,7 @@ export function isSupportedPropertySyntax(syntax: string): boolean {
 }
 
 export function isComputationallyIndependentInitialValue(value: string): boolean {
-  return !/\b(?:currentcolor|var|env|attr|anchor-size)\s*\(/i.test(value) &&
+  return !/\b(?:currentcolor|light-dark|var|env|attr|anchor-size)\s*\(/i.test(value) &&
     !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
 }
 

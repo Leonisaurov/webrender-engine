@@ -205,3 +205,42 @@ export function* walkBoxes(root: Box): Generator<Box> {
     yield* walkBoxes(child);
   }
 }
+
+export interface ResizeControlGeometry {
+  x: number; y: number; width: number; height: number;
+  axisX: boolean; axisY: boolean;
+  signX: -1 | 1; signY: -1 | 1;
+  cursor: string;
+}
+
+/** CSS UI resize handle at the logical block/inline end corner. */
+export function resizeControlGeometry(box: Box): ResizeControlGeometry | null {
+  const resize = box.style.get('resize') || 'none';
+  if (resize === 'none' || (box.style.overflowX === 'visible' || box.style.overflowX === 'clip') &&
+      (box.style.overflowY === 'visible' || box.style.overflowY === 'clip')) return null;
+  if (box.width < 4 || box.height < 4) return null;
+
+  const writingMode = box.style.get('writing-mode') || 'horizontal-tb';
+  const vertical = /^(?:vertical|sideways)-/.test(writingMode);
+  const direction = box.style.get('direction') || 'ltr';
+  const signX: -1 | 1 = vertical
+    ? writingMode === 'vertical-rl' || writingMode === 'sideways-rl' ? -1 : 1
+    : direction === 'rtl' ? -1 : 1;
+  const signY: -1 | 1 = vertical && direction === 'rtl' ? -1 : 1;
+  const axisX = resize === 'both' || resize === 'horizontal' ||
+    resize === 'block' && vertical || resize === 'inline' && !vertical;
+  const axisY = resize === 'both' || resize === 'vertical' ||
+    resize === 'inline' && vertical || resize === 'block' && !vertical;
+  if (!axisX && !axisY) return null;
+
+  const width = Math.min(16, box.width), height = Math.min(16, box.height);
+  const cornerX = signX > 0 ? box.x + box.width : box.x;
+  const cornerY = signY > 0 ? box.y + box.height : box.y;
+  return {
+    x: signX > 0 ? cornerX - width : cornerX,
+    y: signY > 0 ? cornerY - height : cornerY,
+    width, height, axisX, axisY, signX, signY,
+    cursor: axisX && axisY ? signX === signY ? 'nwse-resize' : 'nesw-resize'
+      : axisX ? 'ew-resize' : 'ns-resize',
+  };
+}

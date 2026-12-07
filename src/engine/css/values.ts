@@ -360,7 +360,13 @@ export interface Color {
   /** Unclipped CSS Color 4 coordinates retained until the final sRGB paint. */
   xyzD65?: [number, number, number];
   kind?: 'currentColor' | 'system';
+  /** Original CSS Color 4 space and components authored as `none`. */
+  sourceSpace?: string;
+  missingComponents?: [boolean, boolean, boolean];
+  missingAlpha?: boolean;
 }
+
+const srgbGamutMappingCache = new WeakMap<Color, [number, number, number]>();
 
 const NAMED_COLORS: Record<string, string> = {
   antiquewhite: '#faebd7',
@@ -410,8 +416,51 @@ const COLOR_MIX_SPACES = new Set([
   'xyz', 'xyz-d50', 'xyz-d65', 'lab', 'lch', 'oklab', 'oklch', 'hsl', 'hwb',
 ]);
 const POLAR_COLOR_SPACES = new Set(['hsl', 'hwb', 'lch', 'oklch']);
+const CSS_SYSTEM_COLOR_NAMES = new Set([
+  'accentcolor', 'accentcolortext', 'activetext', 'buttonborder', 'buttonface', 'buttontext',
+  'canvas', 'canvastext', 'field', 'fieldtext', 'graytext', 'highlight', 'highlighttext',
+  'linktext', 'mark', 'marktext', 'selecteditem', 'selecteditemtext', 'visitedtext',
+]);
+const CSS_APPEARANCE_COMPAT_VALUES = new Set([
+  'button', 'checkbox', 'listbox', 'menulist', 'meter', 'progress-bar',
+  'radio', 'searchfield', 'textarea', 'textfield', 'menulist-button',
+]);
+const CSS_SYSTEM_COLOR_PATTERN = /\b(?:accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext)\b/i;
+const CSS_SYSTEM_COLOR_FALLBACKS: Record<string, [string, string]> = {
+  accentcolor: ['#0b65c2', '#4c9aff'], accentcolortext: ['#ffffff', '#000000'],
+  activetext: ['#ee0000', '#ff6b6b'], buttonborder: ['#767676', '#8c8c8c'],
+  buttonface: ['#efefef', '#2b2b2b'], buttontext: ['#000000', '#ffffff'],
+  canvas: ['#ffffff', '#1b1b1b'], canvastext: ['#000000', '#ffffff'],
+  field: ['#ffffff', '#242424'], fieldtext: ['#000000', '#ffffff'],
+  graytext: ['#6d6d6d', '#a0a0a0'], highlight: ['#0067c0', '#3b82f6'],
+  highlighttext: ['#ffffff', '#ffffff'], linktext: ['#0000ee', '#8ab4f8'],
+  mark: ['#ffff00', '#ffff00'], marktext: ['#000000', '#000000'],
+  selecteditem: ['#0067c0', '#3b82f6'], selecteditemtext: ['#ffffff', '#ffffff'],
+  visitedtext: ['#551a8b', '#c58af9'],
+};
+const cssSystemColorCache = new Map<string, Color>();
+let cssSystemColorPreferenceListenerInstalled = false;
 
-export function parseColor(raw: string): Color | null {
+export function isDarkColorScheme(colorScheme: string): boolean {
+  const scheme = colorScheme.trim().toLowerCase();
+  const names = scheme.split(/\s+/);
+  const dark = names.includes('dark');
+  const light = names.includes('light');
+  if (dark && !light) return true;
+  if (light && !dark) return false;
+  if (scheme !== 'normal' && !(dark && light)) return false;
+  try { return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  catch { return false; }
+}
+
+export function parseColor(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
+  const normalized = raw.trim().toLowerCase();
+  if (CSS_SYSTEM_COLOR_NAMES.has(normalized)) return resolveSystemColor(normalized, colorScheme, colorProperty);
+  // `currentColor` depende del elemento que calcula el valor, por eso estas
+  // llamadas no pueden usar la caché global de colores.
+  if (currentColor && /\bcurrentcolor\b/i.test(raw) || CSS_SYSTEM_COLOR_PATTERN.test(raw) || /\blight-dark\s*\(/i.test(raw)) {
+    return parseColorUncached(raw, currentColor, colorScheme, colorProperty);
+  }
   // caché pura: los mismos valores de color se re-parsean en cada layout/pintura
   const hit = colorParseCache.get(raw);
   if (hit !== undefined) return hit;
@@ -421,13 +470,56 @@ export function parseColor(raw: string): Color | null {
   return c;
 }
 
-function parseColorUncached(raw: string): Color | null {
+export function normalizeColorScheme(raw: string): string | null {
+  const tokens = tokenizeCss(raw).filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+  if (!tokens.length || tokens.some(token => token.type !== 'ident')) return null;
+  const names = tokens.map(token => token.value);
+  const lowered = names.map(name => name.toLowerCase());
+  if (lowered.length === 1 && lowered[0] === 'normal') return 'normal';
+  if (lowered.includes('normal') || lowered.filter(name => name === 'only').length > 1) return null;
+  const schemes = lowered.filter(name => name !== 'only');
+  if (!schemes.length || names.some(name => /^(?:inherit|initial|unset|revert|revert-layer|default)$/i.test(name))) return null;
+  return names.map((name, index) => {
+    const keyword = lowered[index];
+    if (keyword === 'only' || keyword === 'light' || keyword === 'dark') return keyword;
+    return serializeCssIdent(name);
+  }).join(' ');
+}
+
+export function normalizeAppearance(raw: string): string | null {
+  const tokens = tokenizeCss(raw).filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+  if (tokens.length !== 1 || tokens[0].type !== 'ident') return null;
+  const value = tokens[0].value.toLowerCase();
+  return value === 'auto' || value === 'none' || value === 'base' || value === 'base-select' ||
+    CSS_APPEARANCE_COMPAT_VALUES.has(value) ? value : null;
+}
+
+function serializeCssIdent(value: string): string {
+  const chars = [...value];
+  return chars.map((char, index) => {
+    const code = char.codePointAt(0)!;
+    if (code === 0) return '\\fffd ';
+    if (code <= 0x1f || code === 0x7f || index === 0 && /[0-9]/.test(char) ||
+        index === 1 && /[0-9]/.test(char) && chars[0] === '-') return `\\${code.toString(16)} `;
+    if (index === 0 && char === '-' && chars.length === 1) return '\\-';
+    if (code >= 0x80 || /[-_a-zA-Z0-9]/.test(char)) return char;
+    return `\\${char}`;
+  }).join('');
+}
+
+function parseColorUncached(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
   const s = raw.trim().toLowerCase();
+  if (s.startsWith('light-dark(') && s.endsWith(')')) {
+    const colors = splitTopLevel(s.slice('light-dark('.length, -1), ',');
+    if (colors.length !== 2) return null;
+    return parseColor(colors[isDarkColorScheme(colorScheme) ? 1 : 0], currentColor, colorScheme, colorProperty);
+  }
   if (s.startsWith('color-mix(') && s.endsWith(')')) {
-    return parseColorMix(s.slice('color-mix('.length, -1));
+    return parseColorMix(s.slice('color-mix('.length, -1), currentColor, colorScheme, colorProperty);
   }
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
-  if (s === 'currentcolor') return { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };
+  if (s === 'currentcolor') return currentColor ?? { r: 0, g: 0, b: 0, a: 1, kind: 'currentColor' };
+  if (CSS_SYSTEM_COLOR_NAMES.has(s)) return resolveSystemColor(s, colorScheme, colorProperty);
   if (NAMED_COLORS[s]) return hexToColor(NAMED_COLORS[s]);
   // hex
   if (s.startsWith('#')) {
@@ -447,26 +539,48 @@ function parseColorUncached(raw: string): Color | null {
     const argText = fnMatch[2];
     const parts = splitTopLevel(argText, ',');
     let nums: number[] = [];
+    let componentTokens: string[] = [];
+    let alphaToken: string | null = null;
     let alpha = 1;
     if (parts.length >= 3) {
       // sintaxis clásica
-      nums = parts.slice(0, 3).map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p.trim(), i === 0) : parseColorComponent(p.trim(), false));
-      if (parts.length >= 4) alpha = parseAlpha(parts[3].trim());
+      componentTokens = parts.slice(0, 3).map(p => p.trim());
+      alphaToken = parts[3]?.trim() ?? null;
+      if (componentTokens.includes('none') || alphaToken === 'none') return null;
+      nums = componentTokens.map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
+      if (alphaToken !== null) alpha = parseAlpha(alphaToken);
     } else {
       // sintaxis moderna "1 2 3 / 0.5"
       const slash = argText.indexOf('/');
       const main = slash >= 0 ? argText.slice(0, slash).trim() : argText.trim();
-      nums = main.split(/\s+/).slice(0, 3).map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
-      if (slash >= 0) alpha = parseAlpha(argText.slice(slash + 1).trim());
+      componentTokens = main.split(/\s+/).slice(0, 3);
+      alphaToken = slash >= 0 ? argText.slice(slash + 1).trim() : null;
+      nums = componentTokens.map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
+      if (alphaToken !== null) alpha = parseAlpha(alphaToken);
     }
-    if (nums.some(n => n === null)) return null;
+    if (nums.length !== 3 || nums.some(n => !Number.isFinite(n))) return null;
+    if (alphaToken !== null && alphaToken !== 'none' && !Number.isFinite(alpha)) return null;
+    const missingComponents = componentTokens.map(component => component === 'none') as [boolean, boolean, boolean];
+    const missingAlpha = alphaToken === 'none';
     if (fn.startsWith('rgb')) {
-      return { r: clamp255(nums[0]), g: clamp255(nums[1]), b: clamp255(nums[2]), a: clamp01(alpha) };
+      const color: Color = { r: clamp255(nums[0]), g: clamp255(nums[1]), b: clamp255(nums[2]), a: clamp01(alpha) };
+      if (missingComponents.some(Boolean) || missingAlpha) {
+        color.sourceSpace = 'srgb';
+        color.missingComponents = missingComponents;
+        color.missingAlpha = missingAlpha;
+      }
+      return color;
     }
     // hsl
     const h = nums[0], sn = nums[1] / 100, ln = nums[2] / 100;
     const rgb = hslToRgb(h, sn, ln);
-    return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
+    const color: Color = { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
+    if (missingComponents.some(Boolean) || missingAlpha) {
+      color.sourceSpace = 'hsl';
+      color.missingComponents = missingComponents;
+      color.missingAlpha = missingAlpha;
+    }
+    return color;
   }
   const colorFunction = s.match(/^color\((.*)\)$/);
   if (colorFunction) return parseColorFunction(colorFunction[1]);
@@ -476,9 +590,12 @@ function parseColorUncached(raw: string): Color | null {
     const slash = modern[2].indexOf('/');
     const components = (slash < 0 ? modern[2] : modern[2].slice(0, slash)).trim().split(/\s+/);
     if (components.length !== 3) return null;
-    const alpha = slash < 0 ? 1 : parseAlpha(modern[2].slice(slash + 1).trim());
-    const number = (v: string, pctScale: number) => v.endsWith('%') ? parseFloat(v) * pctScale / 100 : parseFloat(v);
+    const alphaToken = slash < 0 ? null : modern[2].slice(slash + 1).trim();
+    const alpha = alphaToken === null ? 1 : parseAlpha(alphaToken);
+    const number = (v: string, pctScale: number) => v === 'none' ? 0
+      : v.endsWith('%') ? parseFloat(v) * pctScale / 100 : parseFloat(v);
     const hue = (v: string) => {
+      if (v === 'none') return 0;
       const n = parseFloat(v);
       if (!Number.isFinite(n)) return NaN;
       if (v.endsWith('turn')) return n * 360;
@@ -521,9 +638,63 @@ function parseColorUncached(raw: string): Color | null {
       if (![L, a, b].every(Number.isFinite)) return null;
       xyz = xyzD50ToD65(...labToXyzD50(L, a, b));
     }
-    return xyz ? xyzD65ToColor(...xyz, alpha) : null;
+    if (!xyz) return null;
+    const color = xyzD65ToColor(...xyz, alpha);
+    const missingComponents = components.map(component => component === 'none') as [boolean, boolean, boolean];
+    if (missingComponents.some(Boolean) || alphaToken === 'none') {
+      color.sourceSpace = kind;
+      color.missingComponents = missingComponents;
+      color.missingAlpha = alphaToken === 'none';
+    }
+    return color;
   }
   return null;
+}
+
+function resolveSystemColor(name: string, colorScheme: string, colorProperty = 'color'): Color {
+  const scheme = colorScheme.trim().toLowerCase() || 'normal';
+  const isColorProperty = colorProperty === 'color' || colorProperty === 'background-color' ||
+    colorProperty === 'fill' || colorProperty === 'stroke' || colorProperty === 'stop-color' ||
+    colorProperty === 'flood-color' || colorProperty === 'lighting-color' || colorProperty.endsWith('-color');
+  const property = colorProperty === 'background-image' || colorProperty === 'mask-image' ||
+    colorProperty === 'shape-outside' || colorProperty === 'border-image-source'
+    ? 'background-color' : isColorProperty ? colorProperty : 'color';
+  const key = `${scheme}:${property}:${name}`;
+  const cached = cssSystemColorCache.get(key);
+  if (cached) return cached;
+  if (!cssSystemColorPreferenceListenerInstalled && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    cssSystemColorPreferenceListenerInstalled = true;
+    try {
+      const preference = window.matchMedia('(prefers-color-scheme: dark)');
+      preference.addEventListener?.('change', () => cssSystemColorCache.clear());
+    } catch { /* Some embedded hosts do not expose media-query listeners. */ }
+  }
+
+  let resolved: Color | null = null;
+  try {
+    if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
+      const probe = document.createElement('div');
+      // `normal` must override the host document's inherited scheme too.
+      probe.style.setProperty('color-scheme', colorScheme);
+      probe.style.setProperty(property, name);
+      const root = document.body ?? document.documentElement;
+      root?.appendChild(probe);
+      try {
+        const cssColor = getComputedStyle(probe).getPropertyValue(property);
+        if (cssColor && cssColor.toLowerCase() !== name) resolved = parseColorUncached(cssColor);
+      } finally {
+        probe.remove();
+      }
+    }
+  } catch { /* Use the standard fallback palette in non-browser hosts. */ }
+
+  if (!resolved) {
+    const preferredDark = isDarkColorScheme(scheme);
+    const fallback = CSS_SYSTEM_COLOR_FALLBACKS[name]?.[preferredDark ? 1 : 0] ?? '#000000';
+    resolved = parseColorUncached(fallback) ?? { r: 0, g: 0, b: 0, a: 1 };
+  }
+  cssSystemColorCache.set(key, resolved);
+  return resolved;
 }
 
 /** Converts CSS Color 4's predefined RGB and XYZ spaces to the renderer's
@@ -558,7 +729,14 @@ function parseColorFunction(body: string): Color | null {
   if (space.startsWith('xyz')) {
     let xyz: [number, number, number] = [c1, c2, c3];
     if (space === 'xyz-d50') xyz = xyzD50ToD65(...xyz);
-    return xyzD65ToColor(...xyz, alpha);
+    const color = xyzD65ToColor(...xyz, alpha);
+    const missingComponents = channels.slice(1).map(channel => channel === 'none') as [boolean, boolean, boolean];
+    if (missingComponents.some(Boolean) || rawAlphaIsNone(body, slash)) {
+      color.sourceSpace = space;
+      color.missingComponents = missingComponents;
+      color.missingAlpha = rawAlphaIsNone(body, slash);
+    }
+    return color;
   }
 
   const decode = space === 'srgb-linear' ? (v: number) => v
@@ -606,7 +784,18 @@ function parseColorFunction(body: string): Color | null {
         0.0193308187 * r + 0.1191947798 * g + 0.9505321522 * b,
       ];
   }
-  return xyzD65ToColor(...xyz, alpha);
+  const color = xyzD65ToColor(...xyz, alpha);
+  const missingComponents = channels.slice(1).map(channel => channel === 'none') as [boolean, boolean, boolean];
+  if (missingComponents.some(Boolean) || rawAlphaIsNone(body, slash)) {
+    color.sourceSpace = space;
+    color.missingComponents = missingComponents;
+    color.missingAlpha = rawAlphaIsNone(body, slash);
+  }
+  return color;
+}
+
+function rawAlphaIsNone(body: string, slash: number): boolean {
+  return slash >= 0 && body.slice(slash + 1).trim() === 'none';
 }
 
 function decodeSrgb(v: number): number {
@@ -717,8 +906,18 @@ function colorFromMixSpace(channels: [number, number, number], space: string, al
   }
 }
 
+function parsePercentageWeight(raw: string): number | null {
+  const node = parseLengthValue(raw);
+  if (node?.type === 'percent') return node.num;
+  if (node?.type !== 'calc' || calcDimension(node.expr) !== 'percentage') return null;
+  const value = resolveLength(node, {
+    fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800, containerW: 100,
+  }, 'x');
+  return value !== null && Number.isFinite(value) ? value : null;
+}
+
 /** Implements color-mix() with CSS Color 4 rectangular and polar spaces. */
-function parseColorMix(body: string): Color | null {
+function parseColorMix(body: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'color'): Color | null {
   const parts = splitTopLevel(body, ',');
   if (parts.length !== 3) return null;
   const method = parts[0].trim().toLowerCase().match(/^in\s+([a-z0-9-]+)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/);
@@ -728,10 +927,10 @@ function parseColorMix(body: string): Color | null {
   const hueMethod = method[2] ?? 'shorter';
 
   const parseWeighted = (raw: string): { color: Color; weight: number | null } | null => {
-    const m = raw.match(/^(.*\S)\s+([+-]?(?:\d*\.)?\d+)%\s*$/);
-    const color = parseColor(m ? m[1] : raw);
+    const tokens = splitWhitespaceTopLevel(raw.trim());
+    const weight = tokens.length > 1 ? parsePercentageWeight(tokens.at(-1)!) : null;
+    const color = parseColor(weight === null ? raw : tokens.slice(0, -1).join(' '), currentColor, colorScheme, colorProperty);
     if (!color) return null;
-    const weight = m ? Number(m[2]) : null;
     if (weight !== null && (!Number.isFinite(weight) || weight < 0)) return null;
     return { color, weight };
   };
@@ -746,18 +945,40 @@ function parseColorMix(body: string): Color | null {
   const sum = w1! + w2!;
   if (sum <= 0) return null;
   const n1 = w1! / sum, n2 = w2! / sum;
-  const alphaMix = first.color.a * n1 + second.color.a * n2;
+  let alpha1 = first.color.a, alpha2 = second.color.a;
+  if (first.color.missingAlpha && !second.color.missingAlpha) alpha1 = alpha2;
+  else if (!first.color.missingAlpha && second.color.missingAlpha) alpha2 = alpha1;
+  const alphaMix = alpha1 * n1 + alpha2 * n2;
   const alpha = alphaMix * Math.min(1, sum / 100);
   if (alphaMix <= 0) return { r: 0, g: 0, b: 0, a: 0 };
 
   let channels1 = colorToMixSpace(first.color, space);
   let channels2 = colorToMixSpace(second.color, space);
+  const missing1 = missingComponentsInMixSpace(first.color, space);
+  const missing2 = missingComponentsInMixSpace(second.color, space);
+  for (let i = 0; i < 3; i++) {
+    if (missing1[i] && !missing2[i]) channels1[i] = channels2[i];
+    else if (!missing1[i] && missing2[i]) channels2[i] = channels1[i];
+    else if (missing1[i] && missing2[i]) channels1[i] = channels2[i] = 0;
+  }
+  const finish = (channels: [number, number, number]) => {
+    const color = colorFromMixSpace(channels, space, alpha);
+    const missing: [boolean, boolean, boolean] = [
+      missing1[0] && missing2[0], missing1[1] && missing2[1], missing1[2] && missing2[2],
+    ];
+    if (missing.some(Boolean) || (first.color.missingAlpha && second.color.missingAlpha)) {
+      color.sourceSpace = space;
+      color.missingComponents = missing;
+      color.missingAlpha = !!first.color.missingAlpha && !!second.color.missingAlpha;
+    }
+    return color;
+  };
   if (POLAR_COLOR_SPACES.has(space)) {
     const hueIndex = space === 'lch' || space === 'oklch' ? 2 : 0;
     const neutral1 = space === 'hwb' ? channels1[1] + channels1[2] >= 1 - 1e-6 : channels1[1] < 1e-6;
     const neutral2 = space === 'hwb' ? channels2[1] + channels2[2] >= 1 - 1e-6 : channels2[1] < 1e-6;
-    if (neutral1) channels1[hueIndex] = channels2[hueIndex];
-    if (neutral2) channels2[hueIndex] = channels1[hueIndex];
+    if (neutral1 && !missing1[hueIndex]) channels1[hueIndex] = channels2[hueIndex];
+    if (neutral2 && !missing2[hueIndex]) channels2[hueIndex] = channels1[hueIndex];
     let delta = ((channels2[hueIndex] - channels1[hueIndex]) % 360 + 360) % 360;
     if (hueMethod === 'shorter') {
       if (delta > 180) delta -= 360;
@@ -765,21 +986,59 @@ function parseColorMix(body: string): Color | null {
       if (delta === 0) delta = 360;
       else if (delta < 180) delta -= 360;
     } else if (hueMethod === 'decreasing' && delta > 0) delta -= 360;
-    const hueProgress = (second.color.a * n2) / alphaMix;
-    const mixedHue = normalizeHue(channels1[hueIndex] + delta * hueProgress);
+    const hueProgress = (alpha2 * n2) / alphaMix;
+    const mixedHue = missing1[hueIndex] && missing2[hueIndex]
+      ? 0 : normalizeHue(channels1[hueIndex] + delta * hueProgress);
     const mixed = channels1.map((value, index) => index === hueIndex ? mixedHue
-      : (value * first.color.a * n1 + channels2[index] * second.color.a * n2) / alphaMix) as [number, number, number];
-    return colorFromMixSpace(mixed, space, alpha);
+      : (value * alpha1 * n1 + channels2[index] * alpha2 * n2) / alphaMix) as [number, number, number];
+    return finish(mixed);
   }
 
   const mixed = channels1.map((value, index) =>
-    (value * first.color.a * n1 + channels2[index] * second.color.a * n2) / alphaMix,
+    (value * alpha1 * n1 + channels2[index] * alpha2 * n2) / alphaMix,
   ) as [number, number, number];
-  return colorFromMixSpace(mixed, space, alpha);
+  return finish(mixed);
 }
 
 function normalizeHue(value: number): number {
   return ((value % 360) + 360) % 360;
+}
+
+function colorSpaceComponents(space: string): [string | null, string | null, string | null] {
+  if (space === 'hsl') return ['hue', 'colorfulness', 'lightness'];
+  if (space === 'hwb') return ['hue', null, null];
+  if (space === 'lab' || space === 'oklab') return ['lightness', 'opponent-a', 'opponent-b'];
+  if (space === 'lch' || space === 'oklch') return ['lightness', 'colorfulness', 'hue'];
+  // CSS Color 4 treats XYZ coordinates as analogous to the RGB primaries.
+  if (space.startsWith('xyz') || ['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020'].includes(space)) {
+    return ['red', 'green', 'blue'];
+  }
+  return [null, null, null];
+}
+
+function missingComponentsInMixSpace(color: Color, targetSpace: string): [boolean, boolean, boolean] {
+  const sourceMissing = color.missingComponents;
+  if (!sourceMissing || !color.sourceSpace) return [false, false, false];
+  const sourceComponents = colorSpaceComponents(color.sourceSpace);
+  const targetComponents = colorSpaceComponents(targetSpace);
+  const targetMissing: [boolean, boolean, boolean] = [false, false, false];
+  const matchedSource = new Set<number>(), matchedTarget = new Set<number>();
+  for (let sourceIndex = 0; sourceIndex < 3; sourceIndex++) {
+    const component = sourceComponents[sourceIndex];
+    if (!component) continue;
+    const targetIndex = targetComponents.indexOf(component);
+    if (targetIndex < 0) continue;
+    matchedSource.add(sourceIndex);
+    matchedTarget.add(targetIndex);
+    targetMissing[targetIndex] = sourceMissing[sourceIndex];
+  }
+
+  const remainingSource = [0, 1, 2].filter(index => !matchedSource.has(index));
+  const remainingTarget = [0, 1, 2].filter(index => !matchedTarget.has(index));
+  if (remainingSource.length > 0 && remainingTarget.length > 0 && remainingSource.every(index => sourceMissing[index])) {
+    for (const index of remainingTarget) targetMissing[index] = true;
+  }
+  return targetMissing;
 }
 
 function srgbLinearToXyzD65(r: number, g: number, b: number): [number, number, number] {
@@ -950,6 +1209,7 @@ function srgbToHsl(color: Color): [number, number, number] {
 }
 
 function parseHslComponent(p: string, hue: boolean): number {
+  if (p === 'none') return 0;
   if (hue) {
     const n = parseFloat(p);
     if (!Number.isFinite(n)) return NaN;
@@ -1034,8 +1294,91 @@ export function hslToRgb(h: number, s: number, l: number): [number, number, numb
 }
 
 export function colorToCss(c: Color): string {
-  if (c.a >= 1) return `rgb(${c.r}, ${c.g}, ${c.b})`;
-  return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a})`;
+  const [r, g, b] = colorChannelsInSrgb(c);
+  if (c.a >= 1) return `rgb(${r}, ${g}, ${b})`;
+  return `rgba(${r}, ${g}, ${b}, ${c.a})`;
+}
+
+function colorChannelsInSrgb(color: Color): [number, number, number] {
+  return color.xyzD65 ? mapXyzD65ToSrgb(color) : [color.r, color.g, color.b];
+}
+
+/** CSS Color 4 local-MINDE gamut mapping from the retained XYZ color to sRGB. */
+function mapXyzD65ToSrgb(color: Color): [number, number, number] {
+  const cached = srgbGamutMappingCache.get(color);
+  if (cached) return cached;
+  const xyz = color.xyzD65!;
+  const linear = xyzD65ToLinearSrgb(...xyz);
+  if (linear.every(channel => channel >= -1e-7 && channel <= 1 + 1e-7)) {
+    // Keep the existing 8-bit result for in-gamut colors to avoid changing
+    // ordinary sRGB paint due only to matrix round-off.
+    const result: [number, number, number] = [color.r, color.g, color.b];
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+
+  const [L, a, b] = srgbToOklab(color);
+  if (L >= 1) {
+    const result: [number, number, number] = [255, 255, 255];
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+  if (L <= 0) {
+    const result: [number, number, number] = [0, 0, 0];
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+
+  const chroma = Math.hypot(a, b);
+  const hue = Math.atan2(b, a);
+  const clip = (channels: [number, number, number]): [number, number, number] =>
+    channels.map(channel => Math.max(0, Math.min(1, channel))) as [number, number, number];
+  const encoded = (channels: [number, number, number]): [number, number, number] =>
+    channels.map(channel => Math.round(255 * (channel <= 0.0031308
+      ? 12.92 * channel
+      : 1.055 * Math.pow(channel, 1 / 2.4) - 0.055))) as [number, number, number];
+  const clippedLab = (channels: [number, number, number]): [number, number, number] =>
+    srgbToOklab({ r: 0, g: 0, b: 0, a: 1, xyzD65: srgbLinearToXyzD65(...channels) });
+  const deltaE = (one: [number, number, number], two: [number, number, number]): number =>
+    Math.hypot(one[0] - two[0], one[1] - two[1], one[2] - two[2]);
+
+  let clipped = clip(linear);
+  if (deltaE([L, a, b], clippedLab(clipped)) < 0.02) {
+    const result = encoded(clipped);
+    srgbGamutMappingCache.set(color, result);
+    return result;
+  }
+
+  let min = 0;
+  let max = chroma;
+  let minInGamut = true;
+  while (max - min > 0.0001) {
+    const currentChroma = (min + max) / 2;
+    const currentA = currentChroma * Math.cos(hue);
+    const currentB = currentChroma * Math.sin(hue);
+    const currentLinear = xyzD65ToLinearSrgb(...oklabToXyzD65(L, currentA, currentB));
+    if (minInGamut && currentLinear.every(channel => channel >= -1e-7 && channel <= 1 + 1e-7)) {
+      min = currentChroma;
+      continue;
+    }
+
+    clipped = clip(currentLinear);
+    const difference = deltaE([L, currentA, currentB], clippedLab(clipped));
+    if (difference < 0.02) {
+      if (0.02 - difference < 0.0001) {
+        const result = encoded(clipped);
+        srgbGamutMappingCache.set(color, result);
+        return result;
+      }
+      minInGamut = false;
+      min = currentChroma;
+    } else {
+      max = currentChroma;
+    }
+  }
+  const result = encoded(clipped);
+  srgbGamutMappingCache.set(color, result);
+  return result;
 }
 
 export function mixColors(a: Color, b: Color, t: number): Color {
@@ -1056,7 +1399,7 @@ export type GradientImage =
   | { type: 'radial'; shape: 'circle' | 'ellipse'; size: string; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean }
   | { type: 'conic'; from: number; posX: number; posY: number; stops: GradientStop[]; repeating?: boolean };
 
-export function parseGradient(raw: string): GradientImage | null {
+export function parseGradient(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'background-color'): GradientImage | null {
   const s = raw.trim();
   const m = s.match(/^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i);
   if (!m) return null;
@@ -1116,7 +1459,7 @@ export function parseGradient(raw: string): GradientImage | null {
         return null;
       }
     }
-    if (startIdx === 0 && parseColor(parts[0]) === null) {
+    if (startIdx === 0 && parseColor(parts[0], currentColor, colorScheme, colorProperty) === null) {
       // Una preposición de posición sola (p.ej. `at center`) empieza en stops
       // solo si no fue reconocida como parte de la cabecera.
       if (shapeMatch || atMatch || sizeMatch) startIdx = 1;
@@ -1141,7 +1484,7 @@ export function parseGradient(raw: string): GradientImage | null {
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
     const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
-    const color = parseColor(colorMatch![1] || p);
+    const color = parseColor(colorMatch![1] || p, currentColor, colorScheme, colorProperty);
     if (!color) continue;
     const posRaw = colorMatch![2];
     let pos: number | null = null;
@@ -1240,16 +1583,32 @@ export function normalizedGradientStops(stops: GradientStop[], lineLength: numbe
   const firstCycle = Math.floor(-first / period) - 1;
   const lastCycle = Math.ceil((1 - first) / period) + 1;
   const cycleCount = lastCycle - firstCycle + 1;
-  if (cycleCount * base.length > 4096) {
-    // Repetitions below pixel resolution collapse to their area-weighted color.
-    let r = 0, g = 0, b = 0, a = 0, total = 0;
+  if (cycleCount * base.length > 16384) {
+    // Collapse extremely dense repetitions to their exact premultiplied
+    // area-average in the sRGB paint space, matching gradient compositing.
+    let premulR = 0, premulG = 0, premulB = 0, totalAlpha = 0, totalWidth = 0;
     for (let i = 0; i + 1 < base.length; i++) {
       const width = Math.max(0, base[i + 1].pos - base[i].pos);
       if (!width) continue;
-      const color = mixColors(base[i].color, base[i + 1].color, 0.5);
-      r += color.r * width; g += color.g * width; b += color.b * width; a += color.a * width; total += width;
+      const firstChannels = colorChannelsInSrgb(base[i].color);
+      const secondChannels = colorChannelsInSrgb(base[i + 1].color);
+      const firstAlpha = clamp01(base[i].color.a);
+      const secondAlpha = clamp01(base[i + 1].color.a);
+      const alphaAverage = (firstAlpha + secondAlpha) / 2;
+      premulR += (firstChannels[0] * firstAlpha + secondChannels[0] * secondAlpha) * width / 2;
+      premulG += (firstChannels[1] * firstAlpha + secondChannels[1] * secondAlpha) * width / 2;
+      premulB += (firstChannels[2] * firstAlpha + secondChannels[2] * secondAlpha) * width / 2;
+      totalAlpha += alphaAverage * width;
+      totalWidth += width;
     }
-    const color = total > 0 ? { r: r / total, g: g / total, b: b / total, a: a / total } : base.at(-1)!.color;
+    const color = totalWidth > 0
+      ? {
+        r: totalAlpha > 0 ? premulR / totalAlpha : 0,
+        g: totalAlpha > 0 ? premulG / totalAlpha : 0,
+        b: totalAlpha > 0 ? premulB / totalAlpha : 0,
+        a: totalAlpha / totalWidth,
+      }
+      : base.at(-1)!.color;
     return [{ color, pos: 0 }, { color, pos: 1 }];
   }
 

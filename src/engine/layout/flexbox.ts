@@ -5,7 +5,7 @@
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box } from './box';
-import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, collapseMargins, applyAutoMargins, anonymousItemText } from './layout';
+import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, collapseMargins, applyAutoMargins, anonymousItemText, preferredAspectRatio as preferredRatioForElement } from './layout';
 
 interface FlexItem {
   element: Element;
@@ -29,6 +29,8 @@ interface FlexItem {
   minMain: number;
   /** Maximum outer size used when the flex target is clamped. */
   maxMain: number;
+  /** Preferred ratio used to transfer a definite size between flex axes. */
+  preferredRatio: number | null;
   /** containing block que se usó para medir el tamaño del eje cruzado */
   probeWidth: number;
   probeHeight: number | null;
@@ -178,7 +180,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         itemPadMain: isRow ? itemPadding[1] + itemPadding[3] : itemPadding[0] + itemPadding[2],
         itemBorderMain: isRow ? itemBorders[1].width + itemBorders[3].width : itemBorders[0].width + itemBorders[2].width,
         outerMain: 0, outerCross: 0, frozen: false, mainSize: 0, minMain: 0, maxMain: Infinity,
-        probeWidth: 0, probeHeight: null,
+        probeWidth: 0, probeHeight: null, preferredRatio: preferredRatioForElement(raw.element, st),
       });
     }
     items.sort((a, b) => a.order - b.order);
@@ -206,6 +208,28 @@ export function createFlexLayout(engine: LayoutEngine) {
           : engine.resolveLen(st, mainLenRaw, undefined, mainSize, 'y');
         if (mainLen !== null) {
           base = mainLen + (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain);
+        } else if (item.preferredRatio !== null) {
+          const crossRaw = isRow ? st.get('height') : st.get('width');
+          const crossSize = isRow
+            ? engine.resolveLen(st, crossRaw, undefined, cb.height ?? undefined, 'y')
+            : engine.resolveInlineSize(item.element, st, crossRaw, containerW);
+          if (crossSize !== null) {
+            if (st.boxSizing === 'border-box') {
+              base = isRow ? crossSize * item.preferredRatio : crossSize / item.preferredRatio;
+            } else {
+              const mainContent = isRow ? crossSize * item.preferredRatio : crossSize / item.preferredRatio;
+              base = mainContent + item.itemPadMain + item.itemBorderMain;
+            }
+          }
+          if (base === null) {
+            // content: preferred ratio can size the main axis only from a
+            // definite cross size; otherwise use the normal intrinsic basis.
+            base = isRow
+              ? engine.measureIntrinsicWidth(item.element)
+              : engine.layoutElement(item.element, st, {
+                width: Math.max(0, cb.width - padW - borderW), height: null, x: 0, y: 0, box: null, isInitial: false,
+              }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+          }
         } else {
           // contenido
           if (isRow) {
@@ -456,7 +480,19 @@ export function createFlexLayout(engine: LayoutEngine) {
         // conserva su dimensión intrínseca (por ejemplo listas y controles).
         // Materializar el tamaño resuelto en el estilo de layout hace que la
         // caja y su contenido usen la misma medida que distribuyó Flexbox.
-        const usedStyle = styleWithMainSize(item, isRow);
+        let usedStyle = styleWithMainSize(item, isRow);
+        if (!isRow && item.preferredRatio !== null && item.style.get('width').trim().toLowerCase() === 'auto' &&
+            item.align !== 'stretch' && item.align !== 'normal' && item.align !== 'auto') {
+          const itemPadding = engine.resolveSideLengths(item.style, 'padding', crossAvailContent);
+          const itemBorders = engine.readBorders(item.style, crossAvailContent);
+          const crossExtras = itemPadding[1] + itemPadding[3] + itemBorders[1].width + itemBorders[3].width;
+          const mainContent = item.style.boxSizing === 'border-box'
+            ? item.mainSize * item.preferredRatio
+            : Math.max(0, item.mainSize - item.itemPadMain - item.itemBorderMain) * item.preferredRatio;
+          const widthBorderBox = item.style.boxSizing === 'border-box' ? mainContent : mainContent + crossExtras;
+          const widthCss = item.style.boxSizing === 'border-box' ? widthBorderBox : Math.max(0, widthBorderBox - crossExtras);
+          usedStyle = styleWithCrossSize(usedStyle, false, widthCss);
+        }
         item.probeWidth = Math.max(0, probeWidth);
         item.probeHeight = isRow ? (cb.height ?? null) : item.mainSize;
         const probe = engine.layoutElement(item.element, usedStyle, {

@@ -55,30 +55,34 @@ u, ins { text-decoration-line: underline; }
 abbr, acronym { }
 sub { vertical-align: sub; font-size: smaller; }
 sup { vertical-align: super; font-size: smaller; }
-mark { display: inline; background-color: rgb(255, 255, 0); color: rgb(0, 0, 0); }
+mark { display: inline; background-color: Mark; color: MarkText; }
 nobr { white-space: nowrap; }
 
 form { display: block; margin-block-start: 0em; margin-block-end: 0em; }
 
+button, input, select, textarea, progress, meter { appearance: auto; }
+input[type=hidden i] { appearance: none; }
+
 input:not([type=file i]):not([type=checkbox i]):not([type=radio i]), textarea {
-  border: 1px solid rgb(118, 118, 118);
+  border: 1px solid ButtonBorder;
   padding: 2px 1px;
   font-family: Arial;
   font-size: 13.33px;
-  background-color: white;
-  color: black;
+  background-color: Field;
+  color: FieldText;
   box-sizing: border-box;
 }
 input[type=text i], input[type=email i], input[type=search i], input[type=tel i], input[type=url i], input[type=number i], input[type=password i] {
   display: inline-block;
 }
-textarea { display: inline-block; resize: none; white-space: pre-wrap; line-height: normal; }
+textarea { display: inline-block; resize: both; overflow: auto; white-space: pre-wrap; line-height: normal; }
 input[type=checkbox i], input[type=radio i] { box-sizing: border-box; }
 input[type=checkbox i] { margin: 4px 3px 3px 4px; }
 input[type=radio i] { margin: 3px 3px 0 5px; }
 input[type=checkbox i] { width: 13px; height: 13px; }
-input[type=radio i] { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgb(118, 118, 118); background-color: white; }
-input::placeholder, textarea::placeholder { color: rgb(117, 117, 117); opacity: 1; }
+input[type=radio i] { width: 13px; height: 13px; border-radius: 50%; border: 1px solid ButtonBorder; background-color: Field; }
+input[type=checkbox i] { border: 1px solid ButtonBorder; background-color: Field; }
+input::placeholder, textarea::placeholder { color: GrayText; opacity: 1; }
 
 button, input[type=button i], input[type=submit i], input[type=reset i] {
   display: inline-block;
@@ -86,10 +90,10 @@ button, input[type=button i], input[type=submit i], input[type=reset i] {
   text-align: center;
   cursor: pointer;
   box-sizing: border-box;
-  background-color: rgb(239, 239, 239);
-  color: rgb(0, 0, 0);
+  background-color: ButtonFace;
+  color: ButtonText;
   padding: 2px 6px 3px;
-  border: 1px solid rgb(118, 118, 118);
+  border: 1px solid ButtonBorder;
   border-radius: 2px;
   font: 400 13.33px Arial;
   letter-spacing: normal;
@@ -98,11 +102,11 @@ button, input[type=button i], input[type=submit i], input[type=reset i] {
 }
 button, input[type=button i], input[type=submit i], input[type=reset i] { line-height: normal; }
 button:active, input[type=button i]:active, input[type=submit i]:active, input[type=reset i]:active {
-  background-color: rgb(219, 219, 219);
+  background-color: color-mix(in srgb, ButtonFace 85%, ButtonText);
 }
 
 input[type=file i] { display: none; }
-select { box-sizing: border-box; }
+select { box-sizing: border-box; border: 1px solid ButtonBorder; background-color: Field; color: FieldText; }
 
 img, canvas, video { display: inline; }
 audio { display: none; }
@@ -139,11 +143,14 @@ label { cursor: default; }
 option { display: none; }
 optgroup { display: none; }
 
-button:disabled, input:disabled, select:disabled, textarea:disabled, optgroup:disabled, option:disabled {
+button:disabled, input:not([type=file i]):not([type=checkbox i]):not([type=radio i]):disabled,
+input[type=checkbox i]:disabled, input[type=radio i]:disabled, select:disabled, textarea:disabled,
+optgroup:disabled, option:disabled {
   cursor: default;
   color: GrayText;
 }
-input:disabled { background-color: rgba(239, 239, 239, 0.3); }
+input:not([type=file i]):not([type=checkbox i]):not([type=radio i]):disabled,
+textarea:disabled { background-color: light-dark(color-mix(in srgb, Field 60%, ButtonFace), Field); }
 `;
 
 // margin-block-start ≈ margin-top para nuestro motor LTR/TTB.

@@ -27,6 +27,12 @@ try {
       'color-mix(in hsl decreasing hue, red, blue)',
       'color-mix(in hwb increasing hue, orange 25%, blue 75%)',
       'color-mix(in oklab, transparent 25%, blue 75%)',
+      'color-mix(in srgb, rgb(none 0 0), red)',
+      'color-mix(in srgb, rgb(none none none), red)',
+      'color-mix(in srgb, rgb(0 0 0 / none), rgb(255 0 0 / 1))',
+      'color-mix(in oklch shorter hue, oklch(0.5 0.05 none), oklch(0.7 0.05 120))',
+      'color-mix(in srgb, red calc(25% + 25%), blue)',
+      'color-mix(in srgb, red max(20%, 30%), blue)',
     ];
     const host = document.createElement('canvas').getContext('2d');
     if (!host) return { error: 'host canvas unavailable' };
@@ -49,20 +55,102 @@ try {
       engine.flushLayout();
       return { value, accepted, expected, actual };
     });
+    const contextualCases = [
+      {
+        name: 'inherited currentColor in color-mix',
+        parentStyle: 'color: rgb(18, 86, 224)',
+        childStyle: 'background-color: color-mix(in srgb, currentColor 40%, red 60%)',
+        property: 'backgroundColor',
+      },
+      {
+        name: 'same color-mix uses each element currentColor',
+        parentStyle: 'color: rgb(220, 24, 142)',
+        childStyle: 'background-color: color-mix(in srgb, currentColor 40%, red 60%)',
+        property: 'backgroundColor',
+      },
+      {
+        name: 'own color computed before dependent background-color',
+        parentStyle: 'color: rgb(240, 160, 20)',
+        childStyle: 'background-color: color-mix(in srgb, currentColor 25%, blue 75%); color: rgb(12, 220, 40)',
+        property: 'backgroundColor',
+      },
+      {
+        name: 'currentColor nested in color-mix on color',
+        parentStyle: 'color: rgb(20, 80, 230)',
+        childStyle: 'color: color-mix(in srgb, color-mix(in srgb, currentColor, white), red 25%)',
+        property: 'color',
+      },
+      {
+        name: 'currentColor in a gradient stop',
+        parentStyle: 'color: rgb(18, 86, 224)',
+        childStyle: 'background-image: linear-gradient(color-mix(in srgb, currentColor 50%, white), black)',
+        property: 'gradient',
+        expectedColor: 'color-mix(in srgb, rgb(18, 86, 224) 50%, white)',
+      },
+      {
+        name: 'currentColor in a shadow color',
+        parentStyle: 'color: rgb(18, 86, 224)',
+        childStyle: 'box-shadow: color-mix(in srgb, currentColor 50%, white) 0 0 1px',
+        property: 'shadow',
+        expectedColor: 'color-mix(in srgb, rgb(18, 86, 224) 50%, white)',
+      },
+    ];
+    const contextual = contextualCases.map(testCase => {
+      const nativeParent = document.createElement('div');
+      const nativeChild = document.createElement('div');
+      nativeParent.style.cssText = testCase.parentStyle;
+      nativeChild.style.cssText = testCase.childStyle;
+      nativeParent.appendChild(nativeChild);
+      document.body.appendChild(nativeParent);
+      const expectedCss = testCase.expectedColor ?? getComputedStyle(nativeChild)[testCase.property];
+      host.clearRect(0, 0, 1, 1);
+      host.fillStyle = expectedCss;
+      host.fillRect(0, 0, 1, 1);
+      const expected = Array.from(host.getImageData(0, 0, 1, 1).data);
+
+      const engineParent = engine.document.createElement('div');
+      const engineChild = engine.document.createElement('div');
+      engineParent.setAttribute('style', testCase.parentStyle);
+      engineChild.setAttribute('style', testCase.childStyle);
+      engineParent.appendChild(engineChild);
+      engine.document.body.appendChild(engineParent);
+      engine.invalidate('style');
+      engine.flushLayout();
+      const color = testCase.property === 'gradient'
+        ? engineChild._computedStyle.backgroundImages[0]?.stops[0]?.color
+        : testCase.property === 'shadow'
+          ? engineChild._computedStyle.boxShadowList[0]?.color
+          : engineChild._computedStyle[testCase.property];
+      if (!color) throw new Error(`${testCase.name}: engine did not parse the contextual color`);
+      const actual = [color.r, color.g, color.b, color.a * 255];
+      nativeParent.remove();
+      engineParent.remove();
+      engine.invalidate('dom');
+      engine.flushLayout();
+      return { name: testCase.name, expected, actual };
+    });
     const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('color', 'color-mix(in hwb shorter hue, red, blue)'),
       CSS.supports('color', 'color-mix(in lch longer hue, red, blue)'),
-      CSS.supports('color', 'color-mix(in xyz-d50 decreasing hue, red, blue)')
+      CSS.supports('color', 'color-mix(in xyz-d50 decreasing hue, red, blue)'),
+      CSS.supports('color', 'rgb(none 0 0)'),
+      CSS.supports('color', 'oklch(0.5 0.1 none)'),
+      CSS.supports('color', 'color(display-p3 none 0.5 0.2)'),
+      CSS.supports('color', 'color-mix(in srgb, rgb(none 0 0), red)'),
+      CSS.supports('color', 'color-mix(in srgb, red calc(25% + 25%), blue)'),
+      CSS.supports('color', 'color-mix(in srgb, red calc(10px + 50%), blue)')
     ])`));
-    return { results, supports };
+    return { results, contextual, supports };
   });
 
   const failed = report.error ? [report.error] : [
     ...report.results.filter(result => !result.accepted || result.expected.some((value, index) => Math.abs(value - result.actual[index]) > 3))
       .map(result => `${result.value}: browser=[${result.expected}] engine=[${result.actual}]`),
-    ...(JSON.stringify(report.supports) === '[true,true,false]' ? [] : [`CSS.supports=${JSON.stringify(report.supports)}`]),
+    ...report.contextual.filter(result => result.expected.some((value, index) => Math.abs(value - result.actual[index]) > 3))
+      .map(result => `${result.name}: browser=[${result.expected}] engine=[${result.actual}]`),
+    ...(JSON.stringify(report.supports) === '[true,true,false,true,true,true,true,true,false]' ? [] : [`CSS.supports=${JSON.stringify(report.supports)}`]),
   ];
-  console.log(`${failed.length ? 'FAIL' : 'PASS'} color-mix across CSS Color 4 interpolation spaces and hue paths (${report.results?.length ?? 0} values)`);
+  console.log(`${failed.length ? 'FAIL' : 'PASS'} color-mix across CSS Color 4 interpolation spaces, hue paths, and contextual currentColor (${report.results?.length ?? 0} values; ${report.contextual?.length ?? 0} contextual cases)`);
   for (const failure of failed) console.error(failure);
   if (failed.length) process.exitCode = 1;
 } finally {
