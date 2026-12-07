@@ -1351,10 +1351,7 @@ export class RenderEngine {
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         const loadSource = () => loadExternalScriptSource(resolved, src);
-        // HTML's async/defer flags affect classic external scripts. Modules
-        // are not implemented as modules yet, so preserve their existing path.
-        const isClassicExternal = !isModule;
-        if (isClassicExternal && script.hasAttribute('async')) {
+        if (script.hasAttribute('async')) {
           const job = (async () => {
             const source = await loadSource();
             if (source && isCurrentDocument()) await run(source.code, source.filename);
@@ -1364,7 +1361,7 @@ export class RenderEngine {
               this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
             }
           }));
-        } else if (isClassicExternal && script.hasAttribute('defer')) {
+        } else if (isModule || script.hasAttribute('defer')) {
           deferredExternalScripts.push({ source: loadSource(), language, isModule });
         } else {
           const source = await loadSource();
@@ -1375,13 +1372,20 @@ export class RenderEngine {
             }
           }
         }
+      } else if (isModule) {
+        // Static module scripts are deferred by default, like external modules.
+        deferredExternalScripts.push({
+          source: Promise.resolve({ code: script.textContent ?? '', filename: url }),
+          language,
+          isModule,
+        });
       } else {
         await run(script.textContent ?? '', url);
       }
     }
 
-    // Deferred classic external scripts run after parsing in document order,
-    // regardless of the order their network requests finished.
+    // Deferred classic external scripts and static modules run after parsing
+    // in document order, regardless of the order their network requests finished.
     for (let deferredIndex = 0; deferredIndex < deferredExternalScripts.length; deferredIndex++) {
       if (!isCurrentDocument()) return;
       const deferred = deferredExternalScripts[deferredIndex];

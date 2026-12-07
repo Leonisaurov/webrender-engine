@@ -15,6 +15,8 @@ try {
       ['/blocking.js', { delay: 5, code: `document.getElementById('out').textContent += 'B';` }],
       ['/defer-first.lua', { delay: 25, code: `local out = document:getElementById("out"); out.textContent = out.textContent .. "D1"` }],
       ['/defer-second.js', { delay: 0, code: `document.getElementById('out').textContent += 'D2';` }],
+      ['/defer-module.js', { delay: 0, code: `const moduleScopedName = 'external'; export {}; globalThis.__externalModuleScope = typeof moduleScopedName; document.getElementById('out').textContent += 'E';` }],
+      ['/module-scope-check.js', { delay: 0, code: `globalThis.__moduleScopeAfterModule = typeof moduleScopedName; document.getElementById('out').textContent += 'Q';` }],
       ['/async.lua', { delay: 160, code: `local out = document:getElementById("out"); out.textContent = out.textContent .. "A"` }],
     ]);
     window.fetch = async input => {
@@ -116,10 +118,18 @@ try {
             document.getElementById('out').setAttribute('data-dcl', document.getElementById('out').textContent);
           });
         </script>
+        <script type="module">
+          const moduleScopedName = 'inline';
+          export {};
+          globalThis.__inlineModuleScope = typeof moduleScopedName;
+          document.getElementById('out').textContent += 'M';
+        </script>
+        <script type="module" src="/defer-module.js"></script>
         <script type="text/lua" defer src="/defer-first.lua"></script>
         <script type="application/lua" async src="/async.lua"></script>
         <script defer src="/defer-second.js"></script>
         <script defer>document.getElementById('out').textContent += 'X';</script>
+        <script defer src="/module-scope-check.js"></script>
         <script type="text/lua">
           local out = document:getElementById("out")
           out.textContent = out.textContent .. "L"
@@ -133,6 +143,11 @@ try {
       const dclSnapshot = output.getAttribute('data-dcl');
       const loadBeforeAsync = output.getAttribute('data-load');
       const bothRuntimes = !!engine.scriptRuntime && !!engine.luaRuntime;
+      const moduleScopes = {
+        inline: engine.scriptRuntime?.evalScript('globalThis.__inlineModuleScope', 'module-scope-inline-check.js'),
+        external: engine.scriptRuntime?.evalScript('globalThis.__externalModuleScope', 'module-scope-external-check.js'),
+        afterModule: engine.scriptRuntime?.evalScript('globalThis.__moduleScopeAfterModule', 'module-scope-classic-check.js'),
+      };
       for (let attempt = 0; attempt < 80 && engine.document.readyState !== 'complete'; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 10));
       }
@@ -941,6 +956,7 @@ try {
         readyState: readyStateAfterScheduling,
         jsRuntime: bothRuntimes,
         luaRuntime: bothRuntimes,
+        moduleScopes,
         schedulerOrderAtDcl,
         schedulerOrderAfterLuaWait,
         quickJsJobFifoOrder,
@@ -1040,7 +1056,7 @@ try {
     }
   });
 
-  assert.equal(report.afterDcl, 'BIXLD1D2', 'blocking and inline scripts stay ordered; defer runs in document order');
+  assert.equal(report.afterDcl, 'BIXLMED1D2Q', 'static modules run in module scope and document order before DOMContentLoaded');
   assert.equal(
     report.schedulerOrderAtDcl,
     'js-sync|mutation:data-js-sync|queueMicrotask|mutation:data-lua-sync|DOMContentLoaded',
@@ -1057,12 +1073,14 @@ try {
   }, 'Chromium observes FIFO ordering between QuickJS Promise jobs and queueMicrotask in both enqueue orders');
   assert.equal(report.schedulerFetchOrder, 'lua-fetch|timer-0',
     'Lua task.await(fetch()) resumes on the Engine microtask queue before a timer scheduled during fetch');
-  assert.equal(report.dclSnapshot, 'BIXLD1D2', 'DOMContentLoaded waits for deferred external scripts');
+  assert.equal(report.dclSnapshot, 'BIXLMED1D2Q', 'DOMContentLoaded waits for deferred classic scripts and modules');
   assert.equal(report.loadBeforeAsync, null, 'the async script does not delay DOMContentLoaded');
-  assert.equal(report.afterLoad, 'BIXLD1D2A', 'the async Lua script runs when its source becomes available');
-  assert.equal(report.loadSnapshot, 'BIXLD1D2A', 'load waits for async scripts');
+  assert.equal(report.afterLoad, 'BIXLMED1D2QA', 'the async Lua script runs when its source becomes available');
+  assert.equal(report.loadSnapshot, 'BIXLMED1D2QA', 'load waits for async scripts');
   assert.equal(report.readyState, 'complete');
   assert.ok(report.jsRuntime && report.luaRuntime, 'both language runtimes execute their scripts');
+  assert.deepEqual(report.moduleScopes, { inline: 'string', external: 'string', afterModule: 'undefined' },
+    'inline and external static modules support export syntax and keep lexical declarations out of classic scripts');
   assert.equal(report.navigationWinner, 'B', 'a late response cannot replace a newer navigation');
   assert.equal(report.failedNavigationPreservedQueue, true,
     'a failed navigation request keeps pending work for the still-active document');

@@ -330,9 +330,21 @@ export class ScriptRuntime {
     }
   }
 
-  /** Los módulos ES no están soportados en la variante sync; se ejecutan como script. */
+  /** Ejecuta un módulo ES en su propio scope con el loader del runtime actual. */
   evalModule(code: string, filename = 'module.mjs'): any {
-    return this.evalScript(code, filename);
+    if (!this.ctx) return undefined;
+    this.taskStartTime = performance.now();
+    try {
+      const result = this.ctx.evalCode(code, filename, { type: 'module' });
+      this.schedulePromiseJobPump(this.ctx);
+      const unwrapped = this.ctx.unwrapResult(result);
+      const value = this.dumpValue(unwrapped);
+      unwrapped.dispose();
+      return value;
+    } catch (err: any) {
+      this.onError(err, filename);
+      return undefined;
+    }
   }
 
   pumpJobs(maxJobs = 10000): boolean {
