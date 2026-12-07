@@ -400,6 +400,15 @@ function FormDataObject:getAll(name) end
 ---@return boolean
 function FormDataObject:has(name) end
 
+---@return string[]
+function FormDataObject:keys() end
+
+---@return string[]
+function FormDataObject:values() end
+
+---@return string[][]
+function FormDataObject:entries() end
+
 ---@param name string
 ---@param value string
 ---@return nil

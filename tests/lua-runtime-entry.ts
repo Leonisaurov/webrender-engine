@@ -769,6 +769,9 @@ assert.equal(await runtime.execute(`
   assert(not ok and tostring(reason):find("4096-entry", 1, true))
   local small = FormData(document:getElementById("lua-small-form-data"))
   assert(small:get("status") == "ready")
+  local keys, values, entries = small:keys(), small:values(), small:entries()
+  assert(#keys == 1 and keys[1] == "status" and #values == 1 and values[1] == "ready")
+  assert(#entries == 1 and entries[1][1] == "status" and entries[1][2] == "ready")
 `, 'form-data-preflight.lua'), true);
 const oversizedFormValue = 'v'.repeat(4 * 1024 * 1024 + 1);
 const oversizedForm = elementWithStyle('form');

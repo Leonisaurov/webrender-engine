@@ -7,7 +7,9 @@ import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
-import { inheritedAttributes, inheritedOperations, LuaFormDataFacade, WEB_API_IMPLEMENTATIONS } from '../src/engine/lua/bindings';
+import {
+  inheritedAttributes, inheritedOperations, LuaFormDataFacade, MAX_LUA_HOST_SEQUENCE_LENGTH, WEB_API_IMPLEMENTATIONS,
+} from '../src/engine/lua/bindings';
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
@@ -136,6 +138,12 @@ const boundedFormData = new LuaFormDataFacade();
 for (let index = 0; index < 4096; index++) boundedFormData.append('k', 'v');
 assert.throws(() => boundedFormData.append('k', 'overflow'), /4096-entry limit/);
 assert.throws(() => new LuaFormDataFacade([['large', 'x'.repeat(4 * 1024 * 1024 + 1)]]), /4194304-byte limit/);
+assert.equal(boundedFormData.keys().length, MAX_LUA_HOST_SEQUENCE_LENGTH);
+assert.equal(boundedFormData.values().length, MAX_LUA_HOST_SEQUENCE_LENGTH);
+assert.throws(() => boundedFormData.snapshotEntries(), /4096-item limit/);
+const formDataEntryBoundary = new LuaFormDataFacade(Array.from({ length: 1365 }, (_, index): [string, string] => [`k${index}`, 'v']));
+assert.equal(formDataEntryBoundary.snapshotEntries().length, 1365);
+assert.throws(() => new LuaFormDataFacade(Array.from({ length: 1366 }, (_, index): [string, string] => [`k${index}`, 'v'])).snapshotEntries(), /4096-item limit/);
 
 const timers = new Map<number, () => void>();
 const errors: unknown[] = [];
@@ -191,6 +199,9 @@ document._engine = engine;
 engine.document = document;
 
 const runtime = await LuaScriptRuntime.create(engine);
+const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_, index): [string, string] => [`k${index}`, 'v']));
+const runtimeInternals = runtime as any;
+runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);
 const appendFixtureChild = (parent: any, child: any): void => {
   child.parentNode = parent;
   child.ownerDocument = document;
@@ -611,10 +622,24 @@ const source = `
   formData:append("tag", "lua")
   formData:append("tag", "aurora")
   assert(formData:get("name") == "Ada" and #formData:getAll("tag") == 2)
+  local formKeys, formValues, formEntries = formData:keys(), formData:values(), formData:entries()
+  assert(#formKeys == 3 and formKeys[1] == "name" and formKeys[2] == "tag" and formKeys[3] == "tag")
+  assert(#formValues == 3 and formValues[1] == "Ada" and formValues[2] == "lua" and formValues[3] == "aurora")
+  assert(#formEntries == 3 and formEntries[2][1] == "tag" and formEntries[2][2] == "lua")
   formData:set("tag", "polyglot")
   assert(#formData:getAll("tag") == 1 and formData:get("tag") == "polyglot")
+  assert(formEntries[2][2] == "lua" and formEntries[3][2] == "aurora",
+    "FormData entries returns a snapshot that survives later mutation")
   formData:delete("tag")
   assert(not formData:has("tag"))
+  assert(#formData:keys() == 1 and #formData:values() == 1 and #formData:entries() == 1)
+  assert(#formDataEntryLimit:keys() == 1365 and #formDataEntryLimit:values() == 1365)
+  assert(#formDataEntryLimit:entries() == 1365)
+  formDataEntryLimit:append("last", "v")
+  assert(#formDataEntryLimit:keys() == 1366 and #formDataEntryLimit:values() == 1366)
+  local formEntriesOk, formEntriesError = pcall(function() return formDataEntryLimit:entries() end)
+  assert(not formEntriesOk and string.find(formEntriesError, "4096-item limit", 1, true),
+    "FormData entries rejects nested results over the host sequence quota before returning a partial list")
   local form = document:createElement("form")
   local username = document:createElement("input")
   username:setAttribute("name", "username")
@@ -962,7 +987,6 @@ const cloneSource = `
 `;
 assert.equal(await runtime.execute(cloneSource, 'lua-node-clone.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
-const runtimeInternals = runtime as any;
 const getClonedLuaNode = (name: string): any => {
   const module = runtimeInternals.module;
   const state = runtimeInternals.state;

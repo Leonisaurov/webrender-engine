@@ -212,6 +212,21 @@ export class LuaFormDataFacade {
     return this.entries.filter(([key]) => key === name).map(([, value]) => value);
   }
 
+  keys(): string[] {
+    return this.entries.map(([name]) => name);
+  }
+
+  values(): string[] {
+    return this.entries.map(([, value]) => value);
+  }
+
+  snapshotEntries(): Array<[string, string]> {
+    if (this.entries.length * 3 > MAX_LUA_HOST_SEQUENCE_LENGTH) {
+      throw new Error(`Lua host sequence exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit`);
+    }
+    return this.entries.map(([name, value]) => [name, value]);
+  }
+
   has(name: string): boolean {
     return this.entries.some(([key]) => key === name);
   }
@@ -520,6 +535,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'FormData.get': (target, args) => (target as LuaFormDataFacade).get(String(args[0] ?? '')),
   'FormData.getAll': (target, args) => (target as LuaFormDataFacade).getAll(String(args[0] ?? '')),
   'FormData.has': (target, args) => (target as LuaFormDataFacade).has(String(args[0] ?? '')),
+  'FormData.keys': (target) => (target as LuaFormDataFacade).keys(),
+  'FormData.values': (target) => (target as LuaFormDataFacade).values(),
+  'FormData.entries': (target) => (target as LuaFormDataFacade).snapshotEntries(),
   'FormData.set': (target, args) => (target as LuaFormDataFacade).set(String(args[0] ?? ''), String(args[1] ?? '')),
 
   'Event.type': (target) => target.type,
