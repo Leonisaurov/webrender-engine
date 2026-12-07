@@ -39,7 +39,6 @@ function EventTarget:removeEventListener(type, callback, options) end
 ---@field previousSibling Node|nil (read-only)
 ---@field nextSibling Node|nil (read-only)
 ---@field childNodes Node[] (read-only)
----@field children Element[] (read-only)
 local Node = {}
 
 ---@param child Node
@@ -67,10 +66,8 @@ function Node:hasChildNodes() end
 ---@return boolean
 function Node:contains(other) end
 
----@return nil
-function Node:remove() end
-
 ---@class Document: Node
+---@field children Element[] (read-only)
 ---@field documentElement Element|nil (read-only)
 ---@field head Element|nil (read-only)
 ---@field body Element|nil (read-only)
@@ -112,6 +109,7 @@ function Document:createTextNode(data) end
 function Document:createComment(data) end
 
 ---@class Element: Node
+---@field children Element[] (read-only)
 ---@field tagName string (read-only)
 ---@field id string
 ---@field className string
@@ -161,6 +159,9 @@ function Element:querySelector(selectors) end
 ---@param selectors string
 ---@return Element[]
 function Element:querySelectorAll(selectors) end
+
+---@return nil
+function Element:remove() end
 
 ---@class DOMTokenList
 ---@field value string
