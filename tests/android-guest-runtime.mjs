@@ -215,6 +215,42 @@ assert.equal(card.textContent, 'Aurora guest');
 assert.equal(card.getAttribute('data-ready'), 'yes');
 assert.equal(card.classList.contains('active'), true);
 assert.equal(card.style.getPropertyValue('color'), 'rgb(1, 2, 3)');
+runtime.evalScript(`
+  const orderParent = document.createElement('div');
+  const beforeNode = document.createElement('span');
+  const afterNode = document.createElement('span');
+  const nestedNode = document.createTextNode('nested');
+  beforeNode.appendChild(nestedNode);
+  orderParent.append(beforeNode, afterNode);
+  document.body.appendChild(orderParent);
+  const detachedA = document.createElement('i');
+  const detachedB = document.createElement('i');
+  const svgNode = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const fragmentNode = document.createDocumentFragment();
+  const commentNode = document.createComment('node interface');
+  const deepClone = orderParent.cloneNode(true);
+  globalThis.nodeInterfaceApiResult = [
+    document instanceof Node, document instanceof Document, document instanceof HTMLDocument,
+    card instanceof Node, card instanceof Element, card instanceof HTMLElement,
+    svgNode instanceof Node, svgNode instanceof Element, svgNode instanceof SVGElement,
+    !(svgNode instanceof HTMLElement), nestedNode instanceof Text,
+    nestedNode instanceof CharacterData, commentNode instanceof Comment,
+    commentNode instanceof CharacterData, fragmentNode instanceof DocumentFragment,
+    Node.ELEMENT_NODE, Node.DOCUMENT_NODE, Node.DOCUMENT_POSITION_CONTAINED_BY,
+    card.ELEMENT_NODE, document.ELEMENT_NODE, Node.prototype.isPrototypeOf(card),
+    Object.prototype.toString.call(card), Object.prototype.toString.call(document),
+    beforeNode.isSameNode(beforeNode), !beforeNode.isSameNode(afterNode),
+    beforeNode.isEqualNode(beforeNode.cloneNode(true)), !beforeNode.isEqualNode(afterNode),
+    beforeNode.compareDocumentPosition(afterNode), afterNode.compareDocumentPosition(beforeNode),
+    orderParent.compareDocumentPosition(nestedNode), nestedNode.compareDocumentPosition(orderParent),
+    detachedA.compareDocumentPosition(detachedB), deepClone.isEqualNode(orderParent),
+    !deepClone.isSameNode(orderParent)
+  ].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora Node interfaces complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('nodeInterfaceApiResult', context),
+  'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|1|9|16|1|1|true|[object HTMLElement]|[object HTMLDocument]|true|true|true|true|4|2|20|10|37|true|true',
+  'Android exposes Aurora Node interfaces, identity, equality, constants and tree order through real wrapper prototypes');
 card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
 engine.rootScroll = { x: 5, y: 7 };
 runtime.evalScript(`
@@ -266,25 +302,30 @@ runtime.evalScript(`
   const methodsResult = characterText.data;
   characterText.nodeValue = 'Aurora Browser';
   const splitText = characterText.splitText(7);
+  const textClone = characterText.cloneNode();
   characterComment.replaceData(0, 4, 'memo');
+  const commentClone = characterComment.cloneNode();
   const commentResult = [characterComment.data, characterComment.nodeValue,
     characterComment.textContent, characterComment.length].join('|');
   characterComment.appendData('!');
   globalThis.characterDataApiResult = [methodsResult, characterText.data,
     characterText.wholeText, characterText.length, splitText.data, splitText.length,
     characterText.nextSibling === splitText, characterHost.textContent,
-    commentResult, characterComment.data].join('|');
+    commentResult, characterComment.data, textClone.nodeType, textClone.nodeName,
+    textClone.data, textClone.parentNode === null, textClone.ownerDocument === document,
+    splitText.ownerDocument === document, commentClone.nodeType, commentClone.nodeName,
+    commentClone.data, commentClone.ownerDocument === document].join('|');
 `);
 assert.deepEqual(runtimeErrors, [], `Aurora CharacterData APIs complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('characterDataApiResult', context),
-  'AuroraEngine|Aurora |Aurora |7|Browser|7|true|Aurora Browser|memo|memo|memo|4|memo!',
-  'Android exposes Aurora Text/Comment data, nodeValue, wholeText, mutation methods, splitText, and comment-free container textContent');
+  'AuroraEngine|Aurora |Aurora |7|Browser|7|true|Aurora Browser|memo|memo|memo|4|memo!|3|#text|Aurora |true|true|true|8|#comment|memo|true',
+  'Android exposes CharacterData mutations, Text splitting/cloning, and comment-free container textContent');
 runtime.evalScript(`
   globalThis.documentApiReflectionResult = ['fonts', 'documentElement', 'doctype',
     'createElement', 'createRange', 'createTreeWalker', 'createNodeIterator',
     'getElementsByName', 'dispatchEvent', 'addEventListener', 'appendChild',
     'insertBefore', 'removeChild', 'replaceChild', 'contains', 'hasChildNodes',
-    'getRootNode', 'normalize', 'nodeValue', 'textContent'].every(name => name in document)
+    'getRootNode', 'normalize', 'cloneNode', 'nodeValue', 'textContent'].every(name => name in document)
     && !('notAnAuroraDocumentMember' in document);
   const documentComment = document.createComment('document child');
   const documentNodeMethods = [
@@ -294,10 +335,17 @@ runtime.evalScript(`
     document.removeChild(documentComment) === documentComment,
     document.contains(documentComment) === false,
   ];
+  const documentClone = document.cloneNode(true);
+  const documentCloneResult = [documentClone.nodeType, documentClone.nodeName,
+    documentClone.childNodes.length, documentClone.firstChild.nodeName,
+    documentClone.nodeValue === null, documentClone.textContent === null,
+    documentClone.ownerDocument === null,
+    documentClone.firstChild.ownerDocument === documentClone].join('|');
+  documentClone.textContent = 'ignored';
   document.nodeValue = 'ignored'; document.textContent = 'ignored';
   globalThis.documentNodeMethodsResult = [document.nodeType, document.nodeName,
     document.nodeValue === null, document.textContent === null,
-    document.ownerDocument === null, ...documentNodeMethods].join('|');
+    documentCloneResult, document.ownerDocument === null, ...documentNodeMethods].join('|');
   let documentTargetMatches = false;
   document.addEventListener('aurora-document-dispatch', event => {
     documentTargetMatches = event.target === document;
@@ -315,7 +363,7 @@ runtime.evalScript(`
 assert.deepEqual(runtimeErrors, [], `Aurora Document API bridge reports no errors: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('documentApiReflectionResult', context), true,
   'the Android document proxy reflects Aurora-supported methods and properties');
-assert.equal(vm.runInContext('documentNodeMethodsResult', context), '9|#document|true|true|true|true|true|true|true|true|true|true',
+assert.equal(vm.runInContext('documentNodeMethodsResult', context), '9|#document|true|true|9|#document|1|HTML|true|true|true|true|true|true|true|true|true|true|true|true',
   'Document inherits and dispatches the supported Node tree and traversal APIs');
 assert.equal(vm.runInContext('documentEventApiResult', context), 'false|true|1|true',
   'document.dispatchEvent, cancellable events, and on-type handlers run through the Aurora document event target');

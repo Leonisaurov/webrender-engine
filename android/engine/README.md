@@ -43,6 +43,13 @@ The document proxy also forwards Aurora's inherited `Node` tree operations
 `hasChildNodes`, `getRootNode`, and `normalize`) and exposes the Document
 `nodeType`, `nodeName`, `nodeValue`, and `textContent` semantics. The bridge test
 checks returned node identity and tree membership across append/remove calls.
+Aurora's `cloneNode()` now creates same-type text, comment, fragment, doctype,
+and document nodes, keeps owner-document links, and deep-clones document roots.
+The guest wrappers also use `Node`, `Document`, `HTMLDocument`, `Element`,
+`HTMLElement`, `SVGElement`, `MathMLElement`, `CharacterData`, `Text`, `Comment`,
+`DocumentType`, and `DocumentFragment` prototypes. `instanceof`, `Node` constants,
+identity/equality checks, and `compareDocumentPosition()` operate on Aurora node
+identities and tree order.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It

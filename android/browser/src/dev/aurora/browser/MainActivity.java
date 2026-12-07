@@ -131,14 +131,14 @@ public final class MainActivity extends Activity {
                                  boolean dispatchWheel) {
                 if (pageLoader != null) {
                     pageLoader.scrollAt(xCssPx, yCssPx, deltaXCssPx, deltaYCssPx,
-                            dispatchWheel, inputCallback());
+                            dispatchWheel, scrollCallback());
                 }
             }
 
             @Override
             public void onPointerEvent(String type, float xCssPx, float yCssPx, int buttons) {
                 if (pageLoader != null) {
-                    pageLoader.pointerEvent(type, xCssPx, yCssPx, buttons, inputCallback());
+                    pageLoader.pointerEvent(type, xCssPx, yCssPx, buttons, pointerCallback());
                 }
             }
 
@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
                 inputTapCount++;
                 if (pageLoader != null) {
                     showKeyboardAfterTap = true;
-                    pageLoader.tapAt(xCssPx, yCssPx, inputCallback());
+                    pageLoader.tapAt(xCssPx, yCssPx, tapCallback());
                 }
             }
 
@@ -332,13 +332,29 @@ public final class MainActivity extends Activity {
     }
 
     private AuroraNativePageLoader.Callback inputCallback() {
+        return inputCallback(null);
+    }
+
+    private AuroraNativePageLoader.Callback scrollCallback() {
+        return inputCallback("Aurora page updated from touch input");
+    }
+
+    private AuroraNativePageLoader.Callback pointerCallback() {
+        return inputCallback(null);
+    }
+
+    private AuroraNativePageLoader.Callback tapCallback() {
+        return inputCallback("Aurora page updated from tap input");
+    }
+
+    private AuroraNativePageLoader.Callback inputCallback(String completionStatus) {
         return new AuroraNativePageLoader.Callback() {
             @Override
             public void onDisplayList(DisplayList displayList) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     surfaceView.setDisplayList(displayList);
-                    statusView.setText("Aurora page updated from touch input");
+                    if (completionStatus != null) statusView.setText(completionStatus);
                 });
             }
 

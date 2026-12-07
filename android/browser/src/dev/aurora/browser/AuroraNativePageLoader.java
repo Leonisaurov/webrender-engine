@@ -106,10 +106,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
         final int pointerButtons;
         final long generation;
         final Callback callback;
+        final Callback scrollCallback;
+        final Callback pointerCallback;
 
         ScrollInput(float x, float y, float deltaX, float deltaY, boolean dispatchWheel,
                     boolean hasScroll, String pointerType, float pointerX, float pointerY,
-                    int pointerButtons, long generation, Callback callback) {
+                    int pointerButtons, long generation, Callback callback,
+                    Callback scrollCallback, Callback pointerCallback) {
             this.x = x;
             this.y = y;
             this.deltaX = deltaX;
@@ -122,6 +125,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
             this.pointerButtons = pointerButtons;
             this.generation = generation;
             this.callback = callback;
+            this.scrollCallback = scrollCallback;
+            this.pointerCallback = pointerCallback;
         }
     }
 
@@ -189,16 +194,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             } catch (Exception | LinkageError error) {
                 pageLoaded = false;
                 if (generation == pageGeneration.get()) {
-                    String message = error.getMessage() == null
-                            ? error.getClass().getSimpleName() : error.getMessage();
-                    if (runtime != null) {
-                        try {
-                            message += " (QuickJS heap " + runtime.memoryUsage() + ")";
-                        } catch (RuntimeException ignored) {
-                            // Preserve the original page error if the runtime is no longer queryable.
-                        }
-                    }
-                    callback.onError(message);
+                    callback.onError(withMemoryDiagnostic("load.html.js", error));
                 }
             }
         });
@@ -350,7 +346,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     pendingScrollDispatchWheel, pendingScrollInput, pendingPointerType,
                     pendingPointerX, pendingPointerY, pendingPointerButtons,
                     pendingPointerCallback != null ? pendingPointerGeneration : pendingScrollGeneration,
-                    pendingPointerCallback != null ? pendingPointerCallback : pendingScrollCallback);
+                    pendingPointerCallback != null ? pendingPointerCallback : pendingScrollCallback,
+                    pendingScrollCallback, pendingPointerCallback);
             pendingScrollCallback = null;
             pendingScrollDeltaX = 0;
             pendingScrollDeltaY = 0;
@@ -375,10 +372,18 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
                 String result = runtime.evaluate(expression.toString(), "android-scroll.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(input.callback)) return;
-                input.callback.onDisplayList(DisplayList.parse(result));
+                DisplayList displayList = DisplayList.parse(result);
+                if (input.scrollCallback != null) input.scrollCallback.onDisplayList(displayList);
+                if (input.pointerCallback != null && input.pointerCallback != input.scrollCallback) {
+                    input.pointerCallback.onDisplayList(displayList);
+                }
                 if (input.dispatchWheel) scrollFrameCount.incrementAndGet();
             } catch (Exception | LinkageError error) {
-                input.callback.onError(withMemoryDiagnostic(error));
+                String message = withMemoryDiagnostic("android-scroll.js", error);
+                if (input.scrollCallback != null) input.scrollCallback.onError(message);
+                if (input.pointerCallback != null && input.pointerCallback != input.scrollCallback) {
+                    input.pointerCallback.onError(message);
+                }
             }
         }
         rescheduleScrollDrainIfNeeded();
@@ -409,7 +414,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if (dispatchPendingNavigation(callback)) return;
                 callback.onDisplayList(DisplayList.parse(result));
             } catch (Exception | LinkageError error) {
-                callback.onError(withMemoryDiagnostic(error));
+                callback.onError(withMemoryDiagnostic("android-resize.js", error));
             }
         }
         rescheduleViewportDrainIfNeeded();
@@ -484,14 +489,14 @@ final class AuroraNativePageLoader implements AutoCloseable {
         return key.length() <= 64 ? key : key.substring(0, 64);
     }
 
-    private String withMemoryDiagnostic(Throwable error) {
-        String message = error.getMessage() == null
-                ? error.getClass().getSimpleName() : error.getMessage();
-        if (runtime != null && ("null".equals(message) || message.endsWith(": null"))) {
+    private String withMemoryDiagnostic(String source, Throwable error) {
+        String detail = error.getMessage() == null ? "<no message>" : error.getMessage();
+        String message = source + ": " + error.getClass().getSimpleName() + ": " + detail;
+        if (runtime != null) {
             try {
-                return message + " (QuickJS heap " + runtime.memoryUsage() + ")";
+                message += " (QuickJS heap " + runtime.memoryUsage() + ")";
             } catch (RuntimeException ignored) {
-                // Keep the original renderer error if the runtime is no longer queryable.
+                // Keep the source and Java/QuickJS exception details if memory stats are unavailable.
             }
         }
         return message;
@@ -545,8 +550,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 callback.onTextInputState(runtime.evaluate(
                         "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
             } catch (Exception | LinkageError error) {
-                callback.onError(error.getMessage() == null
-                        ? error.getClass().getSimpleName() : error.getMessage());
+                callback.onError(withMemoryDiagnostic(filename, error));
             }
         });
     }
@@ -638,7 +642,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 callback.onDisplayList(DisplayList.parse(result));
             }
         } catch (Exception | LinkageError error) {
-            callback.onError(withMemoryDiagnostic(error));
+            callback.onError(withMemoryDiagnostic("android-animation-frame.js", error));
         }
     }
 
@@ -682,7 +686,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 callback.onDisplayList(DisplayList.parse(result));
             }
         } catch (Exception | LinkageError error) {
-            if (currentPageCallback != null) currentPageCallback.onError(withMemoryDiagnostic(error));
+            if (currentPageCallback != null) currentPageCallback.onError(withMemoryDiagnostic("android-page-timer.js", error));
         } finally {
             if (timer.repeat && !timer.cancelled && !closed.get()) {
                 mainHandler.post(() -> postTimerOnMain(timer));

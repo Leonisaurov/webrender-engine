@@ -87,7 +87,13 @@ const BOOTSTRAP = [
   '  const canvasContexts = new Map();',
   '  const canvasGradients = new Map();',
   '  const canvasPatterns = new Map();',
-  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "splitText"]);',
+  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "splitText"]);',
+  '  class Node { constructor() { throw new TypeError("Illegal constructor"); } static [Symbol.hasInstance](value) { return !!value && Number.isInteger(Number(value.nodeType)) && (this === Node || this.nodeType === undefined || Number(value.nodeType) === this.nodeType); } }',
+  '  for (const [name, value] of Object.entries({ ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) { Object.defineProperty(Node, name, { value }); Object.defineProperty(Node.prototype, name, { value }); }',
+  '  class Element extends Node { static nodeType = 1; } class HTMLElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/1999/xhtml"; } } class SVGElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/2000/svg"; } } class MathMLElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/1998/Math/MathML"; } }',
+  '  class CharacterData extends Node { static [Symbol.hasInstance](value) { return [3, 8].includes(Number(value?.nodeType)); } } class Text extends CharacterData { static nodeType = 3; } class Comment extends CharacterData { static nodeType = 8; } class Document extends Node { static nodeType = 9; } class HTMLDocument extends Document {} class DocumentType extends Node { static nodeType = 10; } class DocumentFragment extends Node { static nodeType = 11; }',
+  '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Document, HTMLDocument, DocumentType, DocumentFragment });',
+  '  const nodeCoreMethods = ["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "normalize", "cloneNode"]; for (const method of nodeCoreMethods) Object.defineProperty(Node.prototype, method, { configurable: true, value(...args) { const id = Number(this && this.__auroraNodeId); if (!Number.isSafeInteger(id)) throw new TypeError("Illegal Node receiver"); return nodeCall(id, method)(...args); } });',
   '  const nodeCharacterDataMethods = new Set(["appendData", "deleteData", "insertData", "replaceData"]);',
   '  const nodeFacadeMethods = new Set([...nodeMethods].filter(method => !nodeCharacterDataMethods.has(method) && method !== "splitText").concat(["addEventListener", "removeEventListener", "dispatchEvent"]));',
   '  let nextListener = 1;',
@@ -126,16 +132,17 @@ const BOOTSTRAP = [
   '  let documentProxy = null;',
   '  let documentId = 0;',
   '  function documentNodeId() { if (!documentId) documentId = rpc({ op: "document.get", key: "__auroraNodeId" }); return documentId; }',
+  '  function nodePrototype(id) { const type = Number(rpc({ op: "node.get", id, key: "nodeType" })); if (type === 1) { const namespace = rpc({ op: "node.get", id, key: "namespaceURI" }); return namespace === "http://www.w3.org/1999/xhtml" ? HTMLElement.prototype : namespace === "http://www.w3.org/1998/Math/MathML" ? MathMLElement.prototype : SVGElement.prototype; } if (type === 3) return Text.prototype; if (type === 8) return Comment.prototype; if (type === 9) return HTMLDocument.prototype; if (type === 10) return DocumentType.prototype; if (type === 11) return DocumentFragment.prototype; return Node.prototype; }',
   '  function node(id) {',
   '    if (documentProxy && id === documentNodeId()) return documentProxy;',
   '    if (nodeCache.has(id)) return nodeCache.get(id);',
-  '    const target = Object.create(null);',
+  '    const target = Object.create(nodePrototype(id));',
   '    Object.defineProperty(target, "__auroraNodeId", { value: id });',
   '    const proxy = new Proxy(target, {',
   '      get(_target, key) {',
   '        if (key === "then") return undefined;',
   '        if (key === "__auroraNodeId") return id;',
-  '        if (key === Symbol.toStringTag) return "AuroraNode";',
+  '        if (key === Symbol.toStringTag) { const type = Number(rpc({ op: "node.get", id, key: "nodeType" })); if (type === 1) return rpc({ op: "node.get", id, key: "namespaceURI" }) === "http://www.w3.org/1999/xhtml" ? "HTMLElement" : "Element"; return ({ 3: "Text", 8: "Comment", 9: "HTMLDocument", 10: "DocumentType", 11: "DocumentFragment" })[type] || "Node"; }',
   '        if (key === "style") return style(id);',
   '        if (key === "classList") return classList(id);',
   '        if (key === "dataset") return dataset(id);',
@@ -146,6 +153,7 @@ const BOOTSTRAP = [
   '        if (key === "removeEventListener") return (type, callback, options) => removeListener(id, type, callback, options);',
   '        if (key === "dispatchEvent") return event => dispatchLocalEvent(proxy, event, false);',
   '        if (key === "toString") return () => "[object AuroraNode]";',
+  '        if (Reflect.has(_target, key)) return Reflect.get(_target, key);',
   '        return rpc({ op: "node.get", id, key: String(key) });',
   '      },',
   '      set(_target, key, value) {',
@@ -154,7 +162,7 @@ const BOOTSTRAP = [
   '        rpc({ op: "node.set", id, key, value: encode(value) });',
   '        return true;',
   '      },',
-  '      has(_target, key) { return typeof key === "string" && (nodeFacadeMethods.has(key) || !!rpc({ op: "node.has", id, key })); },',
+  '      has(_target, key) { return Reflect.has(_target, key) || typeof key === "string" && (nodeFacadeMethods.has(key) || !!rpc({ op: "node.has", id, key })); },',
   '    });',
   '    nodeCache.set(id, proxy);',
   '    return proxy;',
@@ -259,11 +267,12 @@ const BOOTSTRAP = [
   '    });',
   '  }',
   '  const documentMethodNames = new Set(["createElement", "createElementNS", "createTextNode", "createComment", "createDocumentFragment", "createRange", "createTreeWalker", "createNodeIterator", "createEvent", "getSelection", "getElementById", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "elementFromPoint", "elementsFromPoint", "write", "writeln", "addEventListener", "removeEventListener", "dispatchEvent"]);',
-  '  const documentNodeMethodNames = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "normalize", "append", "prepend", "replaceChildren"]);',
+  '  const documentNodeMethodNames = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "normalize", "cloneNode", "append", "prepend", "replaceChildren"]);',
   '  const documentPropertyNames = new Set(["fonts", "documentElement", "head", "body", "activeElement", "parentNode", "parentElement", "ownerDocument", "childNodes", "children", "firstChild", "lastChild", "firstElementChild", "lastElementChild", "doctype", "childElementCount", "isConnected", "title", "URL", "documentURI", "readyState", "compatMode", "forms", "images", "scripts", "links", "anchors", "styleSheets", "visibilityState", "hidden", "characterSet", "charset", "referrer", "nodeType", "nodeName", "nodeValue", "textContent", "defaultView", "__auroraNodeId"]);',
-  '  const document = new Proxy(Object.create(null), {',
+  '  const document = new Proxy(Object.create(HTMLDocument.prototype), {',
   '    get(_target, key) {',
   '      if (key === "fonts") return documentFonts;',
+  '      if (key === Symbol.toStringTag) return "HTMLDocument";',
   '      if (key === "createElement") return tag => rpc({ op: "document.call", method: "createElement", args: [String(tag)] });',
   '      if (key === "createElementNS") return (ns, name) => rpc({ op: "document.call", method: "createElementNS", args: [ns == null ? null : String(ns), String(name)] });',
   '      if (key === "createTextNode") return text => rpc({ op: "document.call", method: "createTextNode", args: [String(text)] });',
@@ -288,7 +297,7 @@ const BOOTSTRAP = [
   '      return rpc({ op: "document.get", key: String(key) });',
   '    },',
   '    set(_target, key, value) { if (key === "_selectionPaintState") { _target._selectionPaintState = value; return true; } if (key === "nodeValue" || key === "textContent") return true; if (typeof key === "string" && key.startsWith("on")) { setPropertyListener(0, key.slice(2), value); return true; } rpc({ op: "document.set", key: String(key), value: encode(value) }); return true; },',
-  '    has(_target, key) { return typeof key === "string" && (documentMethodNames.has(key) || documentNodeMethodNames.has(key) || documentPropertyNames.has(key) || key.startsWith("on")); }',
+  '    has(_target, key) { return Reflect.has(_target, key) || typeof key === "string" && (documentMethodNames.has(key) || documentNodeMethodNames.has(key) || documentPropertyNames.has(key) || key.startsWith("on")); }',
   '  });',
   '  documentProxy = document;',
   '  globalThis.__auroraGetDocumentTextOffset = (target, offset) => rpc({ op: "selection.textOffset", target: encode(target), offset: Number(offset) });',
@@ -1157,8 +1166,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
     if (typeof key !== 'string' || !props.has(key)) throw new Error(`Unsupported Aurora node property: ${String(key)}`);
+    if (node.nodeType === 9 && (key === 'nodeValue' || key === 'textContent')) return null;
     if (key === 'innerText') return this.innerText(node);
-    if (key === 'ownerDocument') return { __auroraNode: this.remember(this.engine.document) };
+    if (key === 'ownerDocument') return node.nodeType === 9
+      ? null : { __auroraNode: this.remember(node.ownerDocument ?? this.engine.document) };
     if (node.tagName === 'dialog' && key === 'open') return node.hasAttribute('open');
     if (node.tagName === 'dialog' && key === 'returnValue') return String(node._state.returnValue ?? '');
     if (node.tagName === 'img') {
@@ -1233,6 +1244,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (typeof key !== 'string') throw new Error('Invalid Aurora node property');
     const writable = new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'data', 'nodeValue', 'value', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'placeholder', 'maxLength', 'tabIndex', 'scrollTop', 'scrollLeft', 'selectionStart', 'selectionEnd']);
     if (!writable.has(key)) throw new Error('Unsupported Aurora node property write');
+    if (node.nodeType === 9 && (key === 'nodeValue' || key === 'textContent')) return true;
     let value = this.decode(rawValue);
     if (key === 'textContent' || key === 'innerText' || key === 'innerHTML') value = boundedString(value);
     if (key === 'data' && node.nodeType !== 3 && node.nodeType !== 8) throw new TypeError('data is only available on CharacterData nodes');
@@ -1608,7 +1620,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
       return null;
     }
-    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'splitText']);
+    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'isSameNode', 'isEqualNode', 'compareDocumentPosition', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'splitText']);
     if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
     for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
     const result = node[method](...args);

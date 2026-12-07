@@ -59,6 +59,16 @@ export class DomNode {
   // --- Estructura básica ---
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+  get nodeName(): string {
+    switch (this.nodeType) {
+      case DOCUMENT_NODE: return '#document';
+      case DOCUMENT_TYPE_NODE: return String((this as unknown as DocumentType).name ?? '');
+      case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+      case TEXT_NODE: return '#text';
+      case COMMENT_NODE: return '#comment';
+      default: return '';
+    }
+  }
   get nodeValue(): string | null {
     return this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE
       ? String((this as unknown as { data: string }).data)
@@ -75,6 +85,48 @@ export class DomNode {
   }
   hasChildNodes(): boolean { return this.childNodes.length > 0; }
   indexOfChild(node: DomNode): number { return this.childNodes.indexOf(node); }
+
+  cloneNode(deep = false): DomNode {
+    let clone: DomNode;
+    switch (this.nodeType) {
+      case DOCUMENT_NODE: {
+        const source = this as unknown as Document;
+        const document = new Document();
+        document.compatMode = source.compatMode;
+        document._title = source._title;
+        document.readyState = source.readyState;
+        document._location = source._location;
+        clone = document;
+        break;
+      }
+      case DOCUMENT_TYPE_NODE:
+        clone = new DocumentType(String((this as unknown as DocumentType).name ?? ''));
+        break;
+      case DOCUMENT_FRAGMENT_NODE:
+        clone = new DocumentFragment(this.ownerDocument);
+        break;
+      case TEXT_NODE:
+        clone = new Text(String((this as unknown as Text).data ?? ''));
+        break;
+      case COMMENT_NODE:
+        clone = new Comment(String((this as unknown as Comment).data ?? ''));
+        break;
+      default:
+        clone = new DomNode(this.nodeType);
+    }
+    if (clone.nodeType !== DOCUMENT_NODE) clone.ownerDocument = this.ownerDocument;
+    if (deep) {
+      for (const child of this.childNodes) clone.appendChild(child.cloneNode(true));
+    }
+    if (clone.nodeType === DOCUMENT_NODE) {
+      const document = clone as Document;
+      const root = document.childNodes.find(child => child.nodeType === ELEMENT_NODE) as Element | undefined;
+      document.documentElement = root ?? null;
+      document.head = root?.children.find(child => child.tagName === 'head') ?? null;
+      document.body = root?.children.find(child => child.tagName === 'body') ?? null;
+    }
+    return clone;
+  }
 
   get previousSibling(): DomNode | null {
     if (!this.parentNode) return null;
@@ -159,6 +211,65 @@ export class DomNode {
       n = n.parentNode;
     }
     return false;
+  }
+
+  isSameNode(otherNode: DomNode | null): boolean {
+    return this === otherNode;
+  }
+
+  isEqualNode(otherNode: DomNode | null): boolean {
+    if (this === otherNode) return true;
+    if (!otherNode || this.nodeType !== otherNode.nodeType || this.nodeName !== otherNode.nodeName ||
+        this.nodeValue !== otherNode.nodeValue || this.childNodes.length !== otherNode.childNodes.length) return false;
+    if (this.nodeType === ELEMENT_NODE) {
+      const left = this as unknown as Element;
+      const right = otherNode as Element;
+      if (left.namespaceURI !== right.namespaceURI || left.localName !== right.localName ||
+          left._attrs.size !== right._attrs.size) return false;
+      for (const [name, value] of left._attrs) {
+        if (right._attrs.get(name) !== value ||
+            (right._attributeNamespaces.get(name) ?? null) !== (left._attributeNamespaces.get(name) ?? null)) return false;
+      }
+    }
+    return this.childNodes.every((child, index) => child.isEqualNode(otherNode.childNodes[index]));
+  }
+
+  /** DOM Node.compareDocumentPosition() bit flags for nodes in Aurora's tree. */
+  compareDocumentPosition(otherNode: DomNode): number {
+    if (!(otherNode instanceof DomNode)) throw new TypeError('compareDocumentPosition requires a Node');
+    if (this === otherNode) return 0;
+    const root = (node: DomNode): DomNode => {
+      let current = node;
+      while (current.parentNode) current = current.parentNode;
+      return current;
+    };
+    const DISCONNECTED = 1, PRECEDING = 2, FOLLOWING = 4, CONTAINS = 8, CONTAINED_BY = 16,
+      IMPLEMENTATION_SPECIFIC = 32;
+    if (root(this) !== root(otherNode)) {
+      return DISCONNECTED | IMPLEMENTATION_SPECIFIC | (this.uid < otherNode.uid ? FOLLOWING : PRECEDING);
+    }
+    const containsNode = (ancestor: DomNode, node: DomNode): boolean => {
+      let current: DomNode | null = node.parentNode;
+      while (current) {
+        if (current === ancestor) return true;
+        current = current.parentNode;
+      }
+      return false;
+    };
+    if (containsNode(this, otherNode)) return FOLLOWING | CONTAINED_BY;
+    if (containsNode(otherNode, this)) return PRECEDING | CONTAINS;
+    const path = (node: DomNode): DomNode[] => {
+      const nodes: DomNode[] = [];
+      let current: DomNode | null = node;
+      while (current) { nodes.push(current); current = current.parentNode; }
+      return nodes.reverse();
+    };
+    const leftPath = path(this), rightPath = path(otherNode);
+    let index = 0;
+    while (index < leftPath.length && leftPath[index] === rightPath[index]) index++;
+    const leftIndex = leftPath[index - 1].indexOfChild(leftPath[index]);
+    const rightIndex = rightPath[index - 1].indexOfChild(rightPath[index]);
+    return leftIndex < rightIndex ? FOLLOWING : PRECEDING;
   }
 
   /**
@@ -371,6 +482,7 @@ export class Text extends CharacterData {
   splitText(offset: number): Text {
     const splitAt = this.checkedOffset(offset);
     const remainder = new Text(this.data.slice(splitAt));
+    remainder.ownerDocument = this.ownerDocument;
     this.data = this.data.slice(0, splitAt);
     this.parentNode?.insertBefore(remainder, this.nextSibling);
     return remainder;
@@ -921,6 +1033,7 @@ export class Element extends DomNode {
 
   cloneNode(deep = false): DomNode {
     const clone = new Element(this.tagName, this.namespace);
+    clone.ownerDocument = this.ownerDocument;
     clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
@@ -1029,8 +1142,8 @@ export class Document extends DomNode {
     el.ownerDocument = this;
     return el;
   }
-  createTextNode(data: string): Text { return new Text(data); }
-  createComment(data: string): Comment { return new Comment(data); }
+  createTextNode(data: string): Text { const node = new Text(data); node.ownerDocument = this; return node; }
+  createComment(data: string): Comment { const node = new Comment(data); node.ownerDocument = this; return node; }
   createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
   createEvent(): any { return {}; }
 
