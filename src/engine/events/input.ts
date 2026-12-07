@@ -445,7 +445,7 @@ export class InputController {
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
     void p;
     const tag = el.tagName;
-    const inputType = el.type.toLowerCase();
+    const inputType = tag === 'input' ? el.type.toLowerCase() : '';
     if (el.disabled && (tag === 'button' || tag === 'input' && ['button', 'submit', 'reset'].includes(inputType))) return;
     if (tag === 'a') {
       const href = el.getAttribute('href') ?? '';
