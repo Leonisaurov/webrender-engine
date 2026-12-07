@@ -142,6 +142,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
     operations: [
       op('getAttribute', 'Element.getAttribute', 'DOMString?', arg('name', 'DOMString')),
+      op('getAttributeNames', 'Element.getAttributeNames', 'sequence<DOMString>'),
       op('setAttribute', 'Element.setAttribute', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
       op('hasAttribute', 'Element.hasAttribute', 'boolean', arg('name', 'DOMString')),
       op('removeAttribute', 'Element.removeAttribute', 'void', arg('name', 'DOMString')),

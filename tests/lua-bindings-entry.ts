@@ -341,6 +341,12 @@ const source = `
   assert(document.isConnected, "the Document root is connected")
   assert(document:getRootNode() == document, "the Document is its own root")
   assert(section:getRootNode() == section, "a detached Element is its own root")
+  local namedAttributes = document:createElement("div")
+  namedAttributes:setAttribute("data-first", "1")
+  namedAttributes:setAttribute("title", "two")
+  local attributeNames = namedAttributes:getAttributeNames()
+  assert(#attributeNames == 2 and attributeNames[1] == "data-first" and attributeNames[2] == "title",
+    "Element.getAttributeNames returns ordered attribute names")
 
   local first = document:createTextNode("before")
   local marker = document:createComment("marker")

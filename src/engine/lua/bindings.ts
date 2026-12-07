@@ -385,6 +385,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     else return target.async;
   },
   'Element.getAttribute': (target, args) => target.getAttribute(String(args[0] ?? '')),
+  'Element.getAttributeNames': (target) => target.getAttributeNames(),
   'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
   'Element.hasAttribute': (target, args) => target.hasAttribute(String(args[0] ?? '')),
   'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),

@@ -154,6 +154,9 @@ local Element = {}
 ---@return string|nil
 function Element:getAttribute(name) end
 
+---@return string[]
+function Element:getAttributeNames() end
+
 ---@param name string
 ---@param value string
 ---@return nil
