@@ -487,6 +487,19 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Android touch fixture page script did not register its listeners: "
                         + surfaceTextSummary(surface));
             }
+            java.lang.reflect.Field lastInputNavigation = browserActivity.getClass()
+                    .getDeclaredField("lastInputNavigationRequest");
+            lastInputNavigation.setAccessible(true);
+            java.lang.reflect.Field inputTapCount = browserActivity.getClass().getDeclaredField("inputTapCount");
+            inputTapCount.setAccessible(true);
+            runOnMainSync(() -> {
+                try {
+                    lastInputNavigation.set(browserActivity, "");
+                    inputTapCount.setInt(browserActivity, 0);
+                } catch (IllegalAccessException reflectionFailure) {
+                    throw new AssertionError("Could not reset touch diagnostics", reflectionFailure);
+                }
+            });
             long scrollFramesBefore = scrollFrameCount(browserActivity);
             phase("touch-stress-input-start");
             dispatchScrollBurst(surface, 400);
@@ -494,8 +507,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!"Aurora page updated from touch input".equals(activityStatus)) {
                 final String[] currentAddress = new String[1];
                 runOnMainSync(() -> currentAddress[0] = address.getText().toString());
+                String requestedAddress = (String) lastInputNavigation.get(browserActivity);
+                int taps = inputTapCount.getInt(browserActivity);
                 throw new AssertionError("Touch stress did not finish updating the page; status="
-                        + activityStatus + "; address=" + currentAddress[0]);
+                        + activityStatus + "; address=" + currentAddress[0]
+                        + "; inputNavigation=" + requestedAddress + "; tapCallbacks=" + taps);
             }
             phase("touch-stress-input-complete");
             if (!waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 120)) {
@@ -849,11 +865,27 @@ public final class QuickJsInstrumentation extends Instrumentation {
         float x = surface.getWidth() / 2f;
         float startY = Math.min(surface.getHeight() - 24, surface.getHeight() * 0.75f);
         float endY = Math.max(24, startY - Math.min(160, surface.getHeight() * 0.35f));
+        java.lang.reflect.Field touchMoved;
+        try {
+            touchMoved = surface.getClass().getDeclaredField("touchMoved");
+            touchMoved.setAccessible(true);
+        } catch (ReflectiveOperationException reflectionFailure) {
+            throw new AssertionError("Could not inspect Android drag classification", reflectionFailure);
+        }
         runOnMainSync(() -> {
             dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, x, startY);
             for (int index = 1; index <= moveCount; index++) {
                 float y = startY + (endY - startY) * index / moveCount;
                 dispatchTouch(surface, downTime, downTime + index, MotionEvent.ACTION_MOVE, x, y);
+                if (index == moveCount / 4) {
+                    try {
+                        if (!touchMoved.getBoolean(surface)) {
+                            throw new AssertionError("Android did not classify the gesture as a drag after crossing touch slop");
+                        }
+                    } catch (IllegalAccessException reflectionFailure) {
+                        throw new AssertionError("Could not read Android drag classification", reflectionFailure);
+                    }
+                }
             }
             dispatchTouch(surface, downTime, downTime + moveCount + 1,
                     MotionEvent.ACTION_UP, x, endY);

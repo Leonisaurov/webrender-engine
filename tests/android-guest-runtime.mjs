@@ -100,6 +100,7 @@ engine.input = {
       throw error;
     }
     engine.lastRequestSubmit = { form, submitter };
+    dispatchEvent(form, new EngineEvent('submit', { bubbles: true, cancelable: true, submitter }));
   },
   submit(form) { engine.lastDirectSubmit = form; },
 };
@@ -227,6 +228,28 @@ runtime.evalScript(`
 `);
 assert.equal(vm.runInContext('domNodeApiResult', context), 'Aurora guest DOM|15|28|50|1|7|44|25|true|true|1|3',
   'the Android DOM facade exposes Aurora text, geometry, scrolling and selection methods');
+runtime.evalScript(`
+  const collectionOwner = document.createElement('div');
+  const firstText = document.createTextNode('Aurora');
+  const emptyText = document.createTextNode('');
+  const secondText = document.createTextNode('Engine');
+  collectionOwner.append(firstText, emptyText, secondText);
+  const collectionChild = document.createElement('span');
+  collectionChild.className = 'api-probe visible';
+  collectionOwner.appendChild(collectionChild);
+  document.body.appendChild(collectionOwner);
+  collectionOwner.normalize();
+  globalThis.domCollectionParityResult = [collectionOwner.textContent,
+    collectionOwner.childNodes.length, collectionOwner.firstChild.data,
+    collectionOwner.getElementsByTagName('span').length,
+    collectionOwner.getElementsByClassName('api-probe').item(0) === collectionChild,
+    collectionOwner.getElementsByClassName('missing').length,
+    ['tagName', 'namespaceURI', 'attributes', 'ownerDocument', 'dispatchEvent',
+      'addEventListener', 'removeEventListener', 'getElementsByTagName'].every(name => name in collectionChild)].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora DOM collection methods complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('domCollectionParityResult', context), 'AuroraEngine|2|AuroraEngine|1|true|0|true',
+  'Android exposes Aurora Element queries, recursive Node.normalize, and DOM member reflection');
 runtime.evalScript(`
   const inlineOwnerNode = document.createElement('div'); inlineOwnerNode.id = 'inline-owner';
   const inlineProbe = document.createElement('span'); inlineProbe.id = 'inline-probe';
@@ -948,7 +971,9 @@ runtime.evalScript(`(() => {
   const button = document.createElement('button');
   button.setAttribute('type', 'submit');
   form.appendChild(button);
+  form.addEventListener('submit', event => { globalThis.androidRequestSubmitEventSubmitter = event.submitter; });
   document.body.appendChild(form);
+  globalThis.androidRequestSubmitButton = button;
   globalThis.androidFormMethodResults = [form.requestSubmit(button), form.submit()];
 })()`);
 assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidFormMethodResults', context))), [null, null],
@@ -956,6 +981,8 @@ assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidFormMethodRes
 assert.equal(engine.lastRequestSubmit.form.tagName, 'form');
 assert.equal(engine.lastRequestSubmit.submitter.tagName, 'button',
   'Android requestSubmit() preserves its submitter across the guest RPC');
+assert.equal(vm.runInContext('androidRequestSubmitEventSubmitter?.__auroraNodeId', context), engine.lastRequestSubmit.submitter.uid,
+  'Android SubmitEvent exposes the original requestSubmit() submitter to page script');
 assert.equal(engine.lastDirectSubmit.tagName, 'form',
   'Android submit() forwards the form to Aurora’s non-interactive submission path');
 runtime.evalScript(`(() => {

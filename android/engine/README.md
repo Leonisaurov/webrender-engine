@@ -32,6 +32,10 @@ isolated guest RPC also preserves JavaScript exception names for rejected
 submitter arguments. `new FormData(form, submitter)` snapshots successful text
 controls, includes an eligible submitter, and synchronously dispatches a mutable
 `FormDataEvent`; disabled controls and unsupported file controls are omitted.
+The page DOM bridge also exposes Aurora's descendant `getElementsByTagName()`
+and `getElementsByClassName()` queries plus recursive `Node.normalize()`; those
+operations use the engine DOM mutation path so text changes still invalidate
+layout and reach MutationObservers.
 
 The text bridge measures the first CSS font-family candidate with Android
 `Paint`, including size, weight, italic style, letter spacing and stretch. It

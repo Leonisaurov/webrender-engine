@@ -151,6 +151,33 @@ export class DomNode {
     return false;
   }
 
+  /**
+   * Merge adjacent text nodes and remove empty text nodes throughout this
+   * subtree. Keep the mutations on the normal DOM path so layout invalidation
+   * and MutationObserver records stay consistent with other tree edits.
+   */
+  normalize(): void {
+    let previousText: Text | null = null;
+    for (const child of [...this.childNodes]) {
+      if (child.nodeType === TEXT_NODE) {
+        const text = child as Text;
+        if (!text.data) {
+          this.removeChild(text);
+          continue;
+        }
+        if (previousText) {
+          previousText.data += text.data;
+          this.removeChild(text);
+          continue;
+        }
+        previousText = text;
+        continue;
+      }
+      previousText = null;
+      child.normalize();
+    }
+  }
+
   /** Recorre en profundidad (preorden) todos los descendientes. */
   *descendants(): Generator<DomNode> {
     for (const child of this.childNodes) {
@@ -841,6 +868,18 @@ export class Element extends DomNode {
     };
     visit(root);
     return out;
+  }
+
+  getElementsByTagName(tag: string): Element[] {
+    const lower = String(tag).toLowerCase();
+    return [...this.descendants()].filter(node => node.nodeType === ELEMENT_NODE &&
+      (lower === '*' || (node as Element).tagName === lower)) as Element[];
+  }
+
+  getElementsByClassName(classNames: string): Element[] {
+    const tokens = String(classNames).split(/\s+/).filter(Boolean);
+    return [...this.descendants()].filter(node => node.nodeType === ELEMENT_NODE &&
+      tokens.every(token => (node as Element).classList.contains(token))) as Element[];
   }
 
   cloneNode(deep = false): DomNode {

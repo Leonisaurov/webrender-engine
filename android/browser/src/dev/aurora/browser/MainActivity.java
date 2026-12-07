@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
     private String surfaceFixtureResult;
     private String restoredAddress;
     private volatile boolean showKeyboardAfterTap;
+    private volatile String lastInputNavigationRequest = "";
+    private volatile int inputTapCount;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -142,6 +144,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onTap(float xCssPx, float yCssPx) {
+                inputTapCount++;
                 if (pageLoader != null) {
                     showKeyboardAfterTap = true;
                     pageLoader.tapAt(xCssPx, yCssPx, inputCallback());
@@ -350,6 +353,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onNavigationRequested(String address) {
+                lastInputNavigationRequest = address;
                 runOnUiThread(() -> loadPageFromLink(address));
             }
 

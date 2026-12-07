@@ -87,6 +87,7 @@ const BOOTSTRAP = [
   '  const canvasGradients = new Map();',
   '  const canvasPatterns = new Map();',
   '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext"]);',
+  '  const nodeFacadeMethods = new Set([...nodeMethods, "addEventListener", "removeEventListener", "dispatchEvent"]);',
   '  let nextListener = 1;',
   '  const rpc = request => {',
   '    const raw = __auroraGuestRpc(JSON.stringify(request));',
@@ -149,7 +150,7 @@ const BOOTSTRAP = [
   '        rpc({ op: "node.set", id, key, value: encode(value) });',
   '        return true;',
   '      },',
-  '      has(_target, key) { return typeof key === "string" && (nodeMethods.has(key) || !!rpc({ op: "node.has", id, key })); },',
+  '      has(_target, key) { return typeof key === "string" && (nodeFacadeMethods.has(key) || !!rpc({ op: "node.has", id, key })); },',
   '    });',
   '    nodeCache.set(id, proxy);',
   '    return proxy;',
@@ -581,6 +582,7 @@ const BOOTSTRAP = [
   '    const type = String(payload.event.type || "").toLowerCase(); const EventType = payload.event.__auroraMediaQuery ? MediaQueryListEvent : type.startsWith("pointer") ? PointerEvent : type.startsWith("touch") ? TouchEvent : type.startsWith("key") ? KeyboardEvent : type === "wheel" ? WheelEvent : type.startsWith("mouse") || type === "click" || type === "dblclick" || type === "contextmenu" ? MouseEvent : type === "input" ? InputEvent : type === "focus" || type === "blur" || type === "focusin" || type === "focusout" ? FocusEvent : type === "submit" ? SubmitEvent : Event;',
   '    const event = Object.assign(Object.create(EventType.prototype), payload.event);',
   '    if (EventType === TouchEvent) { event.touches = makeTouchList(payload.event.touches); event.targetTouches = makeTouchList(payload.event.targetTouches); event.changedTouches = makeTouchList(payload.event.changedTouches); }',
+  '    if (EventType === SubmitEvent) event.submitter = decode(payload.event.submitter);',
   '    event.target = decode(payload.event.target); event.currentTarget = decode(payload.event.currentTarget);',
   '    event.preventDefault = () => rpc({ op: "event.control", eventId: payload.eventId, action: "preventDefault" });',
   '    event.stopPropagation = () => rpc({ op: "event.control", eventId: payload.eventId, action: "stopPropagation" });',
@@ -659,6 +661,7 @@ function serializableEvent(event: any, nodeRef: (node: any) => number): Record<s
       target: isDomNode(touch?.target) ? { __auroraNode: nodeRef(touch.target) } : null,
     }));
   }
+  result.submitter = isDomNode(event?.submitter) ? { __auroraNode: nodeRef(event.submitter) } : null;
   result.target = isDomNode(event?.target) ? { __auroraNode: nodeRef(event.target) } : { __auroraWindow: true };
   result.currentTarget = isDomNode(event?.currentTarget) ? { __auroraNode: nodeRef(event.currentTarget) } : { __auroraWindow: true };
   return result;
@@ -1206,7 +1209,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nodeHas(id: unknown, key: unknown): boolean {
     const node = this.node(id);
     if (typeof key !== 'string' || key.length > 128) return false;
-    return new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'value', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'nodeType', 'nodeName', 'tagName', 'localName', 'style', 'classList', 'dataset', 'parentNode', 'parentElement', 'childNodes', 'children', 'ownerDocument', 'offsetParent', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']).has(key) || key.startsWith('on');
+    return new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight', 'style', 'classList', 'dataset']).has(key) || key.startsWith('on');
   }
 
   private nodeSet(id: unknown, key: unknown, rawValue: unknown): boolean {
