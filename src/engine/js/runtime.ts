@@ -1103,6 +1103,16 @@ export class ScriptRuntime {
       const other = this.nodeFromWrapper(args[0]);
       return node.contains(other) ? ctx.true : ctx.false;
     });
+    const cloneNodeMethod = ctx.newFunction('cloneNode', (...args) => {
+      try {
+        const deep = args[0] ? this.toBoolean(args[0]) : false;
+        return this.wrapNode(node.cloneNode(deep));
+      } catch (error) {
+        return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
+      }
+    });
+    ctx.setProp(obj, 'cloneNode', cloneNodeMethod);
+    cloneNodeMethod.dispose();
     method('hasChildNodes', () => node.hasChildNodes() ? ctx.true : ctx.false);
     // getRootNode() — shared by Document, Element, Text and Comment wrappers.
     method('getRootNode', () => {
@@ -1256,10 +1266,6 @@ export class ScriptRuntime {
       });
 
       // Manipulación de contenido
-      method('cloneNode', (...args) => {
-        const deep = args[0] ? this.toBoolean(args[0]) : false;
-        return this.wrapNode(node.cloneNode(deep));
-      });
       method('append', (...args) => {
         for (const a of args) {
           const n = this.argToNode(a);

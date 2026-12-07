@@ -67,6 +67,10 @@ function Node:hasChildNodes() end
 ---@return boolean
 function Node:contains(other) end
 
+---@param deep? boolean
+---@return Node
+function Node:cloneNode(deep) end
+
 ---@return Node
 function Node:getRootNode() end
 

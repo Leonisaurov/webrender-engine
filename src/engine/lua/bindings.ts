@@ -246,6 +246,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.removeChild': (target, args) => target.removeChild(args[0]),
   'Node.hasChildNodes': (target) => target.hasChildNodes(),
   'Node.contains': (target, args) => target.contains(args[0] ?? null, MAX_LUA_DOM_TRAVERSAL_NODES),
+  'Node.cloneNode': (target, args) => target.cloneNode(args[0] ?? false),
   'Node.getRootNode': (target) => target.getRootNode(),
   'Node.isEqualNode': (target, args) => target.isEqualNode(args[0] ?? null),
   'Node.normalize': (target) => target.normalize(),

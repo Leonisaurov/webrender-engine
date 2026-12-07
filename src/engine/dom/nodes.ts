@@ -23,6 +23,7 @@ export const DOCUMENT_FRAGMENT_NODE = 11;
 export const MAX_DOM_TRAVERSAL_NODES = 65_536;
 export const MAX_DOM_NORMALIZE_TEXT_BYTES = 5 * 1024 * 1024;
 export const MAX_DOM_EQUALITY_STRING_BYTES = 5 * 1024 * 1024;
+export const MAX_DOM_CLONE_STRING_BYTES = 5 * 1024 * 1024;
 
 /** UTF-8 length without allocating an encoded copy; null means the cap was exceeded. */
 export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
@@ -685,6 +686,156 @@ export class DomNode {
     return true;
   }
 
+  /** Clone a represented DOM subtree without mutating or observing either tree. */
+  cloneNode(deep = false): DomNode {
+    let workItems = 0;
+    let stringBytes = 0;
+    const chargeWorkItems = (count: number): void => {
+      if (workItems + count > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM cloneNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-item work limit`);
+      }
+      workItems += count;
+    };
+    const measureString = (value: string): void => {
+      const bytes = measureUtf8BytesAtMost(value, MAX_DOM_CLONE_STRING_BYTES - stringBytes);
+      if (bytes === null) {
+        throw new Error(`DOM cloneNode exceeds the ${MAX_DOM_CLONE_STRING_BYTES}-byte UTF-8 clone data limit`);
+      }
+      stringBytes += bytes;
+    };
+    const preflightNode = (node: DomNode): void => {
+      chargeWorkItems(1);
+      switch (node.nodeType) {
+        case ELEMENT_NODE: {
+          const element = node as Element;
+          const styleLength = element.style && typeof element.style.length === 'number' ? element.style.length : 0;
+          chargeWorkItems(element._attrs.size + element.classList.length + styleLength);
+          measureString(element.tagName);
+          if (element.namespaceURI !== null) measureString(element.namespaceURI);
+          for (const [name, value] of element._attrs) {
+            measureString(name);
+            measureString(value);
+            const namespace = element._attributeNamespaces.get(name);
+            if (namespace !== null && namespace !== undefined) measureString(namespace);
+          }
+          for (const token of element.classList) measureString(token);
+          if (element.style && typeof element.style.entries === 'function') {
+            for (const [name, value] of element.style.entries() as Array<[string, string]>) {
+              measureString(name);
+              measureString(value);
+            }
+          }
+          if (element._value !== null) measureString(element._value);
+          break;
+        }
+        case TEXT_NODE:
+          measureString((node as Text).data);
+          break;
+        case COMMENT_NODE:
+          measureString((node as Comment).data);
+          break;
+        case DOCUMENT_TYPE_NODE:
+          measureString((node as DocumentType).name);
+          break;
+        case DOCUMENT_NODE: {
+          const document = node as Document;
+          measureString(document._title);
+          measureString(document.compatMode);
+          measureString(document.readyState);
+          break;
+        }
+        case DOCUMENT_FRAGMENT_NODE:
+          break;
+        default:
+          throw new Error(`NotSupportedError: DOM cloneNode does not support node type ${node.nodeType}`);
+      }
+    };
+
+    // Check the complete requested copy before allocating clones so quota
+    // failures cannot leave partly copied subtrees or side effects. The work
+    // count includes nodes, attributes, class tokens, and inline declarations.
+    const preflight: Array<{ node: DomNode; childIndex: number; entered: boolean }> = [
+      { node: this, childIndex: 0, entered: false },
+    ];
+    while (preflight.length > 0) {
+      const frame = preflight[preflight.length - 1];
+      if (!frame.entered) {
+        frame.entered = true;
+        preflightNode(frame.node);
+      }
+      if (deep && frame.childIndex < frame.node.childNodes.length) {
+        const child = frame.node.childNodes[frame.childIndex++];
+        preflight.push({ node: child, childIndex: 0, entered: false });
+      } else {
+        preflight.pop();
+      }
+    }
+
+    const shallowClone = (source: DomNode): DomNode => {
+      switch (source.nodeType) {
+        case ELEMENT_NODE:
+          return (source as Element).cloneShallowForNode();
+        case TEXT_NODE: {
+          const clone = new Text('');
+          clone._setDataForClone((source as Text).data);
+          return clone;
+        }
+        case COMMENT_NODE: {
+          const clone = new Comment('');
+          clone._setDataForClone((source as Comment).data);
+          return clone;
+        }
+        case DOCUMENT_TYPE_NODE:
+          return new DocumentType((source as DocumentType).name);
+        case DOCUMENT_NODE: {
+          const document = source as Document;
+          const clone = new Document();
+          clone._title = document._title;
+          clone.compatMode = document.compatMode;
+          clone.readyState = document.readyState;
+          return clone;
+        }
+        case DOCUMENT_FRAGMENT_NODE:
+          return new DocumentFragment(source.ownerDocument);
+        default:
+          throw new Error(`NotSupportedError: DOM cloneNode does not support node type ${source.nodeType}`);
+      }
+    };
+
+    const clone = shallowClone(this);
+    const clonedOwnerDocument = this instanceof Document ? clone as Document : this.ownerDocument;
+    clone.ownerDocument = this instanceof Document ? clone as Document : clonedOwnerDocument;
+    const sourceToClone = new Map<DomNode, DomNode>([[this, clone]]);
+    if (deep) {
+      const pending: Array<{ source: DomNode; clone: DomNode; childIndex: number }> = [
+        { source: this, clone, childIndex: 0 },
+      ];
+      while (pending.length > 0) {
+        const frame = pending[pending.length - 1];
+        if (frame.childIndex >= frame.source.childNodes.length) {
+          pending.pop();
+          continue;
+        }
+        const sourceChild = frame.source.childNodes[frame.childIndex++];
+        const childClone = shallowClone(sourceChild);
+        childClone.parentNode = frame.clone;
+        childClone.ownerDocument = childClone instanceof Document ? childClone : clonedOwnerDocument;
+        frame.clone.childNodes.push(childClone);
+        sourceToClone.set(sourceChild, childClone);
+        pending.push({ source: sourceChild, clone: childClone, childIndex: 0 });
+      }
+    }
+    for (const [source, childClone] of sourceToClone) {
+      if (!(source instanceof Document) || !(childClone instanceof Document)) continue;
+      childClone.documentElement = source.documentElement
+        ? sourceToClone.get(source.documentElement) as Element | undefined ?? null
+        : null;
+      childClone.head = source.head ? sourceToClone.get(source.head) as Element | undefined ?? null : null;
+      childClone.body = source.body ? sourceToClone.get(source.body) as Element | undefined ?? null : null;
+    }
+    return clone;
+  }
+
   // --- Listeners ---
   addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
     if (!this._listeners) this._listeners = new Map();
@@ -724,6 +875,8 @@ export class Text extends DomNode {
   }
   /** @internal Update data after normalize queued its records and before one parent-level layout invalidation. */
   _setDataForNormalize(value: string): void { this._data = value; }
+  /** @internal Initialize a clone without creating mutation records. */
+  _setDataForClone(value: string): void { this._data = value; }
   get textContent(): string { return this.data; }
   set textContent(v: string) {
     this.data = v;
@@ -744,6 +897,8 @@ export class Comment extends DomNode {
     this._data = next;
     if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
   }
+  /** @internal Initialize a clone without creating mutation records. */
+  _setDataForClone(value: string): void { this._data = value; }
 }
 
 export class DocumentType extends DomNode {
@@ -1312,19 +1467,17 @@ export class Element extends DomNode {
     return out;
   }
 
-  cloneNode(deep = false): DomNode {
+  /** @internal Create the shallow element state for the iterative Node clone. */
+  cloneShallowForNode(): Element {
     const clone = new Element(this.tagName, this.namespace);
     clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);
     if (this.style) clone.style = this.style.cloneFor(clone);
-    if (!deep) return clone;
-    for (const child of this.childNodes) {
-      if (child.nodeType === TEXT_NODE) clone.appendChild(new Text((child as Text).data));
-      else if (child.nodeType === COMMENT_NODE) clone.appendChild(new Comment((child as Comment).data));
-      else if (child.nodeType === ELEMENT_NODE) clone.appendChild((child as Element).cloneNode(true));
-    }
+    clone._value = this._value;
+    clone._state.checked = this._state.checked;
+    clone._state.disabled = this._state.disabled;
     return clone;
   }
 
@@ -1414,8 +1567,16 @@ export class Document extends DomNode {
     el.ownerDocument = this;
     return el;
   }
-  createTextNode(data: string): Text { return new Text(data); }
-  createComment(data: string): Comment { return new Comment(data); }
+  createTextNode(data: string): Text {
+    const text = new Text(data);
+    text.ownerDocument = this;
+    return text;
+  }
+  createComment(data: string): Comment {
+    const comment = new Comment(data);
+    comment.ownerDocument = this;
+    return comment;
+  }
   createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
   createEvent(): any { return {}; }
 

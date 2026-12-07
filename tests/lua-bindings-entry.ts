@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
-  Document, DocumentFragment, elementWithStyle, MAX_DOM_EQUALITY_STRING_BYTES,
-  MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES,
+  Document, DocumentFragment, DocumentType, elementWithStyle, MAX_DOM_CLONE_STRING_BYTES,
+  MAX_DOM_EQUALITY_STRING_BYTES, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES,
 } from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
@@ -262,6 +262,64 @@ runtimeWithTestGlobals.setGlobal('equalityAttributeNamespaceMismatch', equalityA
 runtimeWithTestGlobals.setGlobal('equalityDuplicateAttributesLeft', equalityDuplicateAttributesLeft);
 runtimeWithTestGlobals.setGlobal('equalityDuplicateAttributesRight', equalityDuplicateAttributesRight);
 runtimeWithTestGlobals.setGlobal('equalityAttributeOverflow', equalityAttributeOverflow);
+const cloneTextFixture = document.createTextNode('text source');
+const cloneCommentFixture = document.createComment('comment source');
+assert.equal(cloneTextFixture.ownerDocument, document, 'Document.createTextNode sets ownerDocument before insertion');
+assert.equal(cloneCommentFixture.ownerDocument, document, 'Document.createComment sets ownerDocument before insertion');
+const cloneFragmentFixture = new DocumentFragment(document);
+appendFixtureChild(cloneFragmentFixture, document.createTextNode('fragment text'));
+appendFixtureChild(cloneFragmentFixture, document.createComment('fragment comment'));
+const cloneDoctypeFixture = new DocumentType('html');
+cloneDoctypeFixture.ownerDocument = document;
+const cloneByteBoundaryFixture = document.createTextNode('x'.repeat(MAX_DOM_CLONE_STRING_BYTES));
+cloneByteBoundaryFixture.ownerDocument = document;
+const cloneByteOverflowText = document.createTextNode('x'.repeat(MAX_DOM_CLONE_STRING_BYTES + 1));
+cloneByteOverflowText.ownerDocument = document;
+const cloneByteOverflowParent = document.createElement('div');
+cloneByteOverflowParent.appendChild(cloneByteOverflowText);
+const cloneDocumentFixture = new Document();
+cloneDocumentFixture._title = 'cloned document title';
+cloneDocumentFixture.compatMode = 'BackCompat';
+cloneDocumentFixture.readyState = 'complete';
+const cloneDocumentDoctype = new DocumentType('html');
+const cloneDocumentHtml = elementWithStyle('html');
+const cloneDocumentHead = elementWithStyle('head');
+const cloneDocumentBody = elementWithStyle('body');
+const appendCloneDocumentChild = (parent: any, child: any): void => {
+  child.parentNode = parent;
+  child.ownerDocument = cloneDocumentFixture;
+  parent.childNodes.push(child);
+};
+appendCloneDocumentChild(cloneDocumentFixture, cloneDocumentDoctype);
+appendCloneDocumentChild(cloneDocumentFixture, cloneDocumentHtml);
+appendCloneDocumentChild(cloneDocumentHtml, cloneDocumentHead);
+appendCloneDocumentChild(cloneDocumentHtml, cloneDocumentBody);
+cloneDocumentFixture.documentElement = cloneDocumentHtml;
+cloneDocumentFixture.head = cloneDocumentHead;
+cloneDocumentFixture.body = cloneDocumentBody;
+const cloneCacheFixture = document.createElement('input');
+cloneCacheFixture.ownerDocument = document;
+cloneCacheFixture._engine = engine;
+cloneCacheFixture._computedStyle = { sentinel: true };
+cloneCacheFixture._boxes = [{ sentinel: true }];
+cloneCacheFixture._listeners = new Map([['clone-test', [{ fn: () => {}, capture: false, once: false }]]]);
+cloneCacheFixture._value = 'live value';
+cloneCacheFixture._state.checked = false;
+cloneCacheFixture._state.disabled = true;
+cloneCacheFixture.style.setProperty('color', 'red');
+const cloneClassOverflowFixture = document.createElement('div');
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
+  (cloneClassOverflowFixture.classList as any)._set.add(`class-${index}`);
+}
+const cloneStyleOverflowFixture = document.createElement('div');
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
+  (cloneStyleOverflowFixture.style as any)._props.set(`--style-${index}`, '');
+}
+for (const [name, value] of Object.entries({
+  cloneTextFixture, cloneCommentFixture, cloneFragmentFixture, cloneDoctypeFixture,
+  cloneByteBoundaryFixture, cloneByteOverflowText, cloneByteOverflowParent,
+  cloneDocumentFixture, cloneCacheFixture, cloneClassOverflowFixture, cloneStyleOverflowFixture,
+})) runtimeWithTestGlobals.setGlobal(name, value);
 const variadicTostringFailure = `
   local target = document:createElement("div")
   target.className = "keep"
@@ -672,6 +730,120 @@ const equalitySource = `
 `;
 assert.equal(await runtime.execute(equalitySource, 'lua-node-is-equal.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
+const cloneSource = `
+  local source = document:createElement("div")
+  source:setAttribute("data-root", "before")
+  source.style:setProperty("color", "red")
+  local sourceChild = document:createElement("span")
+  sourceChild:setAttribute("data-child", "original")
+  sourceChild:appendChild(document:createTextNode("nested text"))
+  source:appendChild(sourceChild)
+  source:addEventListener("clone-test", function() end)
+  local observer = MutationObserver(function() end)
+  observer:observe(source, { attributes = true, childList = true, characterData = true, subtree = true })
+  local shallow = source:cloneNode()
+  assert(shallow ~= source and shallow:getAttribute("data-root") == "before")
+  assert(not shallow:hasChildNodes(), "cloneNode() is shallow by default")
+  local deep = source:cloneNode(true)
+  assert(deep ~= source and deep.firstChild ~= sourceChild and deep.firstChild.firstChild ~= sourceChild.firstChild)
+  assert(deep.firstChild.firstChild.textContent == "nested text")
+  deep:setAttribute("data-root", "copy")
+  deep.firstChild:setAttribute("data-child", "copy")
+  deep.firstChild.firstChild.textContent = "clone text"
+  deep.style:setProperty("color", "blue")
+  assert(source:getAttribute("data-root") == "before" and sourceChild:getAttribute("data-child") == "original")
+  assert(sourceChild.firstChild.textContent == "nested text" and source.style:getPropertyValue("color") == "red")
+  assert(#observer:takeRecords() == 0, "clone operations do not queue mutation records on the source tree")
+  observer:disconnect()
+
+  clonedTextFixture = cloneTextFixture:cloneNode()
+  clonedCommentFixture = cloneCommentFixture:cloneNode()
+  clonedFragmentFixture = cloneFragmentFixture:cloneNode(true)
+  clonedDoctypeFixture = cloneDoctypeFixture:cloneNode()
+  assert(clonedTextFixture ~= cloneTextFixture and clonedTextFixture.textContent == "text source")
+  assert(clonedCommentFixture ~= cloneCommentFixture and clonedCommentFixture.textContent == "comment source")
+  assert(clonedFragmentFixture ~= cloneFragmentFixture and clonedFragmentFixture.firstChild ~= cloneFragmentFixture.firstChild)
+  assert(clonedFragmentFixture.firstChild.textContent == "fragment text")
+  clonedFragmentFixture.firstChild.textContent = "changed fragment copy"
+  assert(cloneFragmentFixture.firstChild.textContent == "fragment text")
+  assert(clonedDoctypeFixture ~= cloneDoctypeFixture and clonedDoctypeFixture.nodeType == 10)
+
+  clonedCacheFixture = cloneCacheFixture:cloneNode()
+  assert(clonedCacheFixture.value == "live value" and not clonedCacheFixture.checked and clonedCacheFixture.disabled,
+    "Element clones retain live form state")
+  assert(clonedCacheFixture.style:getPropertyValue("color") == "red")
+  clonedCacheFixture.style:setProperty("color", "blue")
+  clonedCacheFixture.value = "changed copy"
+  assert(cloneCacheFixture.style:getPropertyValue("color") == "red" and cloneCacheFixture.value == "live value",
+    "cloned style and form state are independent")
+
+  clonedDocumentShallow = cloneDocumentFixture:cloneNode()
+  clonedDocumentDeep = cloneDocumentFixture:cloneNode(true)
+  assert(not clonedDocumentShallow:hasChildNodes() and clonedDocumentShallow.documentElement == nil and
+    clonedDocumentShallow.head == nil and clonedDocumentShallow.body == nil,
+    "a shallow Document clone has no original document pointers")
+  assert(clonedDocumentDeep ~= cloneDocumentFixture and clonedDocumentDeep.documentElement ~= cloneDocumentFixture.documentElement)
+  assert(clonedDocumentDeep.head.parentNode == clonedDocumentDeep.documentElement and
+    clonedDocumentDeep.body.parentNode == clonedDocumentDeep.documentElement)
+  assert(clonedDocumentDeep.title == "cloned document title" and clonedDocumentDeep.readyState == "complete")
+
+  clonedNodeBoundary = equalityNodeBoundaryLeft:cloneNode(true)
+  assert(clonedNodeBoundary:hasChildNodes(), "exactly 65,536 cloned nodes are accepted")
+  local firstOverflowNode = equalityNodeOverflow.firstChild
+  local lastOverflowNode = equalityNodeOverflow.lastChild
+  local nodeOverflowOk, nodeOverflowError = pcall(function() equalityNodeOverflow:cloneNode(true) end)
+  assert(not nodeOverflowOk and string.find(nodeOverflowError, "item work limit", 1, true),
+    "65,537 cloned nodes overflow before allocation")
+  assert(equalityNodeOverflow.firstChild == firstOverflowNode and equalityNodeOverflow.lastChild == lastOverflowNode)
+  local shallowOverflow = equalityNodeOverflow:cloneNode()
+  assert(not shallowOverflow:hasChildNodes(), "shallow clones do not preflight omitted descendants")
+  local attrOverflowOk, attrOverflowError = pcall(function() equalityAttributeOverflow:cloneNode() end)
+  assert(not attrOverflowOk and string.find(attrOverflowError, "item work limit", 1, true),
+    "attribute entries count toward the clone work budget")
+  local classOverflowOk, classOverflowError = pcall(function() cloneClassOverflowFixture:cloneNode() end)
+  assert(not classOverflowOk and string.find(classOverflowError, "item work limit", 1, true),
+    "class tokens count toward the clone work budget")
+  local styleOverflowOk, styleOverflowError = pcall(function() cloneStyleOverflowFixture:cloneNode() end)
+  assert(not styleOverflowOk and string.find(styleOverflowError, "item work limit", 1, true),
+    "style entries count toward the clone work budget before listing them")
+  clonedByteBoundary = cloneByteBoundaryFixture:cloneNode()
+  assert(clonedByteBoundary ~= cloneByteBoundaryFixture, "exactly 5 MiB of Text data is accepted")
+  local byteOverflowOk, byteOverflowError = pcall(function() cloneByteOverflowText:cloneNode() end)
+  assert(not byteOverflowOk and string.find(byteOverflowError, "UTF-8 clone data limit", 1, true),
+    "more than 5 MiB of cloned data overflows")
+  local byteShallow = cloneByteOverflowParent:cloneNode()
+  assert(not byteShallow:hasChildNodes(), "shallow clone omits over-limit descendant data")
+  assert(not pcall(function() cloneByteOverflowParent:cloneNode(true) end),
+    "deep clone preflights descendant data before copying")
+`;
+assert.equal(await runtime.execute(cloneSource, 'lua-node-clone.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
+const runtimeInternals = runtime as any;
+const getClonedLuaNode = (name: string): any => {
+  const module = runtimeInternals.module;
+  const state = runtimeInternals.state;
+  runtimeInternals.withCString(name, (pointer: number) => module._lua_getglobal(state, pointer));
+  try { return runtimeInternals.readHostObject(state, -1, 'Node'); }
+  finally { module._lua_settop(state, 0); }
+};
+assert.equal(getClonedLuaNode('clonedTextFixture').ownerDocument, document);
+assert.equal(getClonedLuaNode('clonedCommentFixture').ownerDocument, document);
+const clonedFragmentHost = getClonedLuaNode('clonedFragmentFixture');
+assert.equal(clonedFragmentHost.ownerDocument, document);
+assert.equal(clonedFragmentHost.firstChild.ownerDocument, document);
+assert.equal(getClonedLuaNode('clonedDoctypeFixture').ownerDocument, document);
+const clonedNodeBoundaryHost = getClonedLuaNode('clonedNodeBoundary');
+assert.equal(clonedNodeBoundaryHost.childNodes.length, 65_535);
+assert.notEqual(clonedNodeBoundaryHost.firstChild, equalityNodeBoundaryLeft.firstChild);
+const clonedCacheHost = getClonedLuaNode('clonedCacheFixture');
+assert.equal(clonedCacheHost.ownerDocument, document);
+assert.equal(clonedCacheHost._engine, null);
+assert.equal(clonedCacheHost._listeners, null);
+assert.equal(clonedCacheHost._computedStyle, undefined);
+assert.equal(clonedCacheHost._boxes, undefined);
+const clonedDocumentHost = getClonedLuaNode('clonedDocumentDeep');
+assert.equal(clonedDocumentHost.ownerDocument, clonedDocumentHost);
+assert.equal(clonedDocumentHost.documentElement.ownerDocument, clonedDocumentHost);
 const ownerDocumentRoot = document.createElement('div');
 const ownerDocumentFirst = document.createTextNode('left');
 const ownerDocumentSecond = document.createTextNode('right');
