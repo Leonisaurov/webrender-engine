@@ -28,7 +28,7 @@ Path(sys.argv[1]).write_text(
     'document.addEventListener("pointerdown",e=>{down=valid(e)});'
     'document.addEventListener("pointermove",e=>{if(down&&valid(e))moved=true});'
     'document.addEventListener("pointerup",e=>{document.getElementById("pointer-report").textContent='
-    'valid(e)&&down&&moved?"AURORA_POINTER_EVENTS_OK":"AURORA_POINTER_EVENTS_FAIL"});'
+    'valid(e)&&down&&moved?"AURORA_POINTER_EVENTS_OK":"AURORA_POINTER_EVENTS_FAIL down="+down+" moved="+moved+" upValid="+valid(e)+" id="+e.pointerId+" type="+e.pointerType+" primary="+e.isPrimary+" size="+e.width+"x"+e.height+" pressure="+e.pressure});'
     'let touchDown=false,touchMoved=false;const validTouch=e=>e instanceof TouchEvent&&'
     'e.changedTouches instanceof TouchList&&e.changedTouches.length===1&&'
     'e.changedTouches.item(0) instanceof Touch&&e.changedTouches.item(0).identifier===1&&'

@@ -489,7 +489,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("Aurora page updated from touch input", activityStatus);
             phase("touch-stress-input-complete");
             if (!waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 120)) {
-                throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields");
+                throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields; page text: "
+                        + surfaceTextSummary(surface));
             }
             result.putString("pointerEvents", "AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script");
             if (!waitForSurfaceText(surface, "AURORA_TOUCH_EVENTS_OK", 120)) {
@@ -689,6 +690,29 @@ public final class QuickJsInstrumentation extends Instrumentation {
             SystemClock.sleep(50);
         }
         return false;
+    }
+
+    private String surfaceTextSummary(View surface) throws Exception {
+        final String[] summary = { "" };
+        runOnMainSync(() -> {
+            try {
+                Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                Object rawCommands = displayList.getClass().getMethod("commands").invoke(displayList);
+                if (!(rawCommands instanceof Iterable)) return;
+                StringBuilder text = new StringBuilder();
+                for (Object command : (Iterable<?>) rawCommands) {
+                    String value = (String) command.getClass().getField("text").get(command);
+                    if (value == null || value.isEmpty()) continue;
+                    if (text.length() > 0) text.append(" | ");
+                    text.append(value);
+                    if (text.length() >= 2048) break;
+                }
+                summary[0] = text.length() > 2048 ? text.substring(0, 2048) : text.toString();
+            } catch (Exception error) {
+                throw new RuntimeException(error);
+            }
+        });
+        return summary[0];
     }
 
     private static String readAsset(Context context, String name) throws IOException {
