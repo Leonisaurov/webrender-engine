@@ -285,19 +285,21 @@ try {
       runtime.pendingMicrotaskHandles.size === 0 && singleMicrotaskHandle?.alive === false &&
       evalGuest('__singleMicrotaskRan') === true);
 
+    const microtaskSlotsBeforeQuota = runtime.pendingMicrotaskHandles.size;
+    const microtaskCallbacksToQueue = Math.max(0, 1024 - microtaskSlotsBeforeQuota);
     const microtaskOverflow = countGuest(`globalThis.__quotaMicrotaskCalls = 0;
-      for (let i = 0; i < 1024; i++) queueMicrotask(() => { __quotaMicrotaskCalls++; });
+      for (let i = 0; i < ${microtaskCallbacksToQueue}; i++) queueMicrotask(() => { __quotaMicrotaskCalls++; });
       let overflowCaught = false;
       try { queueMicrotask(() => {}); } catch (error) { overflowCaught = /1024 pending callbacks/.test(error.message); }
       JSON.stringify({ overflowCaught })`);
-    check('queueMicrotask quota rejects overflow without retaining a callback',
+    check('queueMicrotask quota fills the remaining slots and rejects overflow without retaining a callback',
       microtaskOverflow.overflowCaught && runtime.pendingMicrotaskHandles.size === 1024);
     const microtaskDrainDeadline = performance.now() + 5000;
     while (runtime.pendingMicrotaskHandles.size > 0 && performance.now() < microtaskDrainDeadline) {
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     check('draining queued microtasks releases every slot and executes each callback',
-      runtime.pendingMicrotaskHandles.size === 0 && evalGuest('__quotaMicrotaskCalls') === 1024);
+      runtime.pendingMicrotaskHandles.size === 0 && evalGuest('__quotaMicrotaskCalls') === microtaskCallbacksToQueue);
 
     const originalMutationOnError = runtime.onError;
     const mutationErrors = [];
