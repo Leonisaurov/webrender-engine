@@ -35,6 +35,8 @@ interface LuaWasmModule {
   HEAP32: Int32Array;
   _aurora_lua_memory_remaining(state: number): number;
   _aurora_lua_force_gc(state: number): number;
+  _aurora_lua_begin_handle_gc_window(state: number, handleId: number): number;
+  _aurora_lua_finish_handle_gc_window(state: number): number;
   _aurora_lua_load_module_source(state: number, source: number, length: number, chunkName: number): number;
   _aurora_lua_push_caller_source(state: number): number;
   UTF8ToString(pointer: number, maxBytes?: number): string;

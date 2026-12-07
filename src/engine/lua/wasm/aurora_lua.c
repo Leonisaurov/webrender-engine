@@ -244,6 +244,44 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_force_gc(int state) {
   return lua_gc(L, LUA_GCCOLLECT, 0);
 }
 
+static int aurora_handle_cache_contains(lua_State *L, uint32_t handle_id) {
+  int top = lua_gettop(L);
+  lua_getfield(L, LUA_REGISTRYINDEX, AURORA_OBJECTS_REGISTRY_KEY);
+  lua_rawgeti(L, -1, (lua_Integer)handle_id);
+  int contains = !lua_isnil(L, -1);
+  lua_settop(L, top);
+  return contains;
+}
+
+/* Host-only test hook: stop after weak-cache clearing, before pending __gc calls. */
+EMSCRIPTEN_KEEPALIVE int aurora_lua_begin_handle_gc_window(int state,
+                                                            uint32_t handle_id) {
+  lua_State *L = (lua_State *)(uintptr_t)state;
+  if (L == NULL || handle_id == 0 ||
+      !aurora_handle_cache_contains(L, handle_id)) return 0;
+
+  /* A one-unit incremental step makes the weak-cache/finalizer boundary stable. */
+  lua_gc(L, LUA_GCINC, 0, 1, 1);
+  for (int step = 1; step <= 100000; step++) {
+    lua_gc(L, LUA_GCSTEP, 0);
+    if (!aurora_handle_cache_contains(L, handle_id)) {
+      lua_gc(L, LUA_GCSTOP);
+      return step;
+    }
+  }
+  return 0;
+}
+
+/* Host-only test hook: finish the paused collection and restore Lua defaults. */
+EMSCRIPTEN_KEEPALIVE int aurora_lua_finish_handle_gc_window(int state) {
+  lua_State *L = (lua_State *)(uintptr_t)state;
+  if (L == NULL) return LUA_ERRRUN;
+  lua_gc(L, LUA_GCRESTART);
+  int status = lua_gc(L, LUA_GCCOLLECT, 0);
+  lua_gc(L, LUA_GCINC, 200, 100, 13);
+  return status;
+}
+
 EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
                                              size_t source_length,
                                              const char *chunk_name) {

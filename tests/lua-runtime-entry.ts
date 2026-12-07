@@ -238,13 +238,66 @@ assert.equal(button.classList.value, 'ready existing');
 assert.equal(button.style.getPropertyValue('color'), 'red');
 
 const runtimeInternals = runtime as any;
-assert.equal(await runtime.execute('__host_handle_gc_test = document:createElement("aside"); __host_handle_gc_test.id = "temporary"', 'gc-host-handle.lua'), true);
+assert.equal(await runtime.execute(`
+  local element = document:createElement("aside")
+  element.id = "temporary"
+  document.body:appendChild(element)
+  __host_handle_gc_first = document:getElementById("temporary")
+  __host_handle_gc_second = document:querySelector("#temporary")
+  assert(__host_handle_gc_first == __host_handle_gc_second,
+    "different host API paths return the same canonical DOM userdata")
+`, 'gc-host-handle-aliases.lua'), true);
 const gcTestHandleId = [...runtimeInternals.objectsByHandle.entries()]
   .find(([, value]: [number, any]) => value.id === 'temporary')?.[0];
 assert.notEqual(gcTestHandleId, undefined, 'Lua userdata keeps its opaque host handle alive');
-assert.equal(await runtime.execute('__host_handle_gc_test = nil', 'gc-host-handle-release.lua'), true);
+assert.equal(runtimeInternals.objectHandleReferences.get(gcTestHandleId), 1,
+  'canonical Lua aliases share one retained userdata handle');
+assert.equal(await runtime.execute('__host_handle_gc_first = nil', 'gc-host-handle-first-release.lua'), true);
+runtimeInternals.module._aurora_lua_force_gc(runtimeInternals.state);
+assert.equal(runtimeInternals.objectsByHandle.has(gcTestHandleId), true,
+  'collecting with another Lua alias alive does not release its host handle');
+assert.equal(await runtime.execute('assert(__host_handle_gc_second.id == "temporary")', 'gc-host-handle-live-alias.lua'), true);
+assert.equal(await runtime.execute('__host_handle_gc_second = nil', 'gc-host-handle-last-release.lua'), true);
+const pendingFinalizerSteps = runtimeInternals.module._aurora_lua_begin_handle_gc_window(
+  runtimeInternals.state, gcTestHandleId,
+);
+assert.ok(pendingFinalizerSteps > 0, 'host-only incremental GC hook reaches the weak-cache/finalizer boundary');
+assert.equal(runtimeInternals.objectsByHandle.has(gcTestHandleId), true,
+  'clearing the weak cache does not release a handle before its finalizer runs');
+assert.equal(runtimeInternals.objectHandleReferences.get(gcTestHandleId), 1,
+  'the old userdata remains counted while its finalizer is pending');
+assert.equal(await runtime.execute(`
+  __host_handle_gc_rewrapped = document:getElementById("temporary")
+  assert(__host_handle_gc_rewrapped == document:querySelector("#temporary"))
+  assert(__host_handle_gc_rewrapped.id == "temporary")
+`, 'gc-host-handle-rewrap.lua'), true);
+const gcRewrappedHandleId = [...runtimeInternals.objectsByHandle.entries()]
+  .find(([, value]: [number, any]) => value.id === 'temporary')?.[0];
+assert.equal(gcRewrappedHandleId, gcTestHandleId,
+  'a new userdata retains the same handle while the former userdata is pending finalization');
+assert.equal(runtimeInternals.objectHandleReferences.get(gcTestHandleId), 2,
+  'old and new userdatas are both counted before the old finalizer runs');
+assert.equal(runtimeInternals.module._aurora_lua_finish_handle_gc_window(runtimeInternals.state), 0);
+assert.equal(runtimeInternals.objectsByHandle.has(gcTestHandleId), true,
+  'the old userdata finalizer does not release the newly wrapped live host object');
+assert.equal(runtimeInternals.objectHandleReferences.get(gcTestHandleId), 1,
+  'the delayed finalizer decrements only its own userdata reference');
+assert.equal(await runtime.execute('assert(__host_handle_gc_rewrapped.id == "temporary")', 'gc-host-handle-after-finalizer.lua'), true);
+assert.equal(await runtime.execute('__host_handle_gc_rewrapped = nil', 'gc-host-handle-final-release.lua'), true);
 runtimeInternals.module._aurora_lua_force_gc(runtimeInternals.state);
 assert.equal(runtimeInternals.objectsByHandle.has(gcTestHandleId), false, 'forced Lua GC releases unreachable host handles');
+assert.equal(runtimeInternals.objectHandleReferences.has(gcTestHandleId), false,
+  'finalized userdata removes its handle reference count');
+assert.equal(await runtime.execute(`
+  __host_handle_gc_rewrapped = document:getElementById("temporary")
+  assert(__host_handle_gc_rewrapped.id == "temporary")
+`, 'gc-host-handle-new-id.lua'), true);
+const gcFreshHandleId = [...runtimeInternals.objectsByHandle.entries()]
+  .find(([, value]: [number, any]) => value.id === 'temporary')?.[0];
+assert.notEqual(gcFreshHandleId, undefined);
+assert.notEqual(gcFreshHandleId, gcTestHandleId,
+  'a live host node receives a fresh handle after all former userdata are finalized');
+assert.equal(runtimeInternals.objectHandleReferences.get(gcFreshHandleId), 1);
 
 const click1 = new EngineEvent('click', { cancelable: true });
 dispatchEvent(button, click1);
@@ -1300,6 +1353,8 @@ assert.equal(runtimeInternals.listenerRecords.size, 0, 'runtime disposal release
 assert.equal(runtimeInternals.tasks.size, 0, 'runtime disposal releases all active task records');
 assert.equal(runtimeInternals.timers.size, 0, 'runtime disposal releases all callback timer slots');
 assert.equal(runtimeInternals.functionTokens.size, 0, 'runtime disposal releases retained Lua callback references');
+assert.equal(runtimeInternals.objectsByHandle.size, 0, 'runtime disposal releases all DOM handles');
+assert.equal(runtimeInternals.objectHandleReferences.size, 0, 'runtime disposal clears DOM handle reference counts');
 dispatchEvent(button, new EngineEvent('listener-quota-dom-seed'));
 assert.equal(button.textContent, buttonBeforeListenerDisposal, 'disposal detaches Lua listeners on DOM targets');
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
