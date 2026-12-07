@@ -367,6 +367,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
 
   'Document.children': (target) => boundedElementChildren(target),
   'Document.documentElement': (target) => target.documentElement,
+  'Document.doctype': (target) => target.doctype,
   'Document.head': (target) => target.head,
   'Document.body': (target) => target.body,
   'Document.activeElement': (target) => target.activeElement,

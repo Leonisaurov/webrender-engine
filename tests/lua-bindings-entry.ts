@@ -348,6 +348,10 @@ const variadicTostringFailure = `
 assert.equal(await runtime.execute(variadicTostringFailure, 'lua-variadic-tostring-quota.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 const source = `
+  local fixtureDoctype = cloneDocumentFixture.doctype
+  assert(fixtureDoctype.nodeType == 10 and fixtureDoctype.nodeName == "html"
+    and fixtureDoctype.ownerDocument == cloneDocumentFixture,
+    "Document.doctype exposes its DocumentType through the shared Node binding")
   local section = document:createElement("section")
   assert(not section:hasChildNodes())
   assert(section.localName == "section", "HTML Element.localName is lowercase and read-only")

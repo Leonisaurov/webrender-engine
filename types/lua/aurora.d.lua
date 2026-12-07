@@ -94,6 +94,7 @@ function Node:normalize() end
 ---@class Document: Node
 ---@field children Element[] (read-only)
 ---@field documentElement Element|nil (read-only)
+---@field doctype Node|nil (read-only)
 ---@field head Element|nil (read-only)
 ---@field body Element|nil (read-only)
 ---@field activeElement Element|nil (read-only)
