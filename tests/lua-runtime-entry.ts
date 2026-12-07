@@ -87,6 +87,13 @@ const source = `
   assert(document.children[1] == document.documentElement)
   button.textContent = "Listo"
   button.classList:add("active", "ready")
+  assert(button.classList:replace("active", "selected"))
+  assert(not button.classList:contains("active") and button.classList:contains("selected"))
+  assert(not button.classList:replace("missing", "unused"))
+  button.classList:add("existing")
+  assert(button.classList:replace("selected", "existing"))
+  assert(button.classList.value == "ready existing" and button.classList.length == 2,
+    "replace avoids duplicating an existing token")
   local toggleProbe = document:createElement("div")
   assert(toggleProbe.classList:toggle("on"))
   assert(not toggleProbe.classList:toggle("on"))
@@ -94,7 +101,7 @@ const source = `
   assert(not toggleProbe.classList:toggle("on", false))
   button.style.color = "red"
   button.style:setProperty("background-color", "blue")
-  assert(button.classList:contains("active"))
+  assert(button.classList:contains("existing"))
   assert(button.style:getPropertyValue("color") == "red")
   assert(button.style:getPropertyValue("background-color") == "blue")
 
@@ -147,7 +154,7 @@ assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 assert.deepEqual(logs[0], { parts: ['format', '7.0', 'custom tostring'], level: 'log' });
 logs.length = 0;
 assert.equal(button.textContent, 'Listo');
-assert.equal(button.classList.value, 'active ready');
+assert.equal(button.classList.value, 'ready existing');
 assert.equal(button.style.getPropertyValue('color'), 'red');
 
 const runtimeInternals = runtime as any;

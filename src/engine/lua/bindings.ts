@@ -466,6 +466,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'DOMTokenList.remove': (target, args) => target.remove(...args.map(String)),
   'DOMTokenList.toggle': (target, args) => args[1] === undefined
     ? target.toggle(String(args[0] ?? '')) : target.toggle(String(args[0] ?? ''), !!args[1]),
+  'DOMTokenList.replace': (target, args) => target.replace(String(args[0] ?? ''), String(args[1] ?? '')),
 
   'CSSStyleDeclaration.cssText': (target, args) => {
     if (args.length) target.cssText = String(args[0] ?? '');

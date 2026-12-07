@@ -173,6 +173,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('add', 'DOMTokenList.add', 'void', arg('tokens', 'DOMString', false, true)),
       op('remove', 'DOMTokenList.remove', 'void', arg('tokens', 'DOMString', false, true)),
       op('toggle', 'DOMTokenList.toggle', 'boolean', arg('token', 'DOMString'), arg('force', 'boolean', true)),
+      op('replace', 'DOMTokenList.replace', 'boolean', arg('oldToken', 'DOMString'), arg('newToken', 'DOMString')),
     ],
   },
   {

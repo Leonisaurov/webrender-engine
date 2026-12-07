@@ -84,6 +84,13 @@ const results = await page.evaluate(async () => {
     el.classList.toggle('c', true);
     return t1 && t2 && el.classList.contains('c');
   });
+  test('dom: classList.replace', () => {
+    const list = E.document.createElement('div').classList;
+    list.add('old', 'existing');
+    const replaced = list.replace('old', 'existing');
+    const absent = list.replace('missing', 'new');
+    return replaced && !absent && list.value === 'existing' && list.length === 1;
+  });
   test('dom: appendChild/removeChild/insertBefore', () => {
     const el = E.document.createElement('div');
     const a = E.document.createElement('span'); a.textContent = 'A';

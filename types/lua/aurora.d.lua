@@ -253,6 +253,11 @@ function DOMTokenList:remove(...) end
 ---@return boolean
 function DOMTokenList:toggle(token, force) end
 
+---@param oldToken string
+---@param newToken string
+---@return boolean
+function DOMTokenList:replace(oldToken, newToken) end
+
 ---@class CSSStyleDeclaration
 ---@field cssText string
 ---@field length integer (read-only)
