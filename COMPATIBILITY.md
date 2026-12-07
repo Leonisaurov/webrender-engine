@@ -126,7 +126,7 @@ coordenadas XYZ y usa el mapeo local-MINDE de CSS Color 4 al pintar en canvas sR
 `color-scheme` hereda `normal`, `light`, `dark`, `only` y esquemas personalizados; los 19 colores del sistema toman su valor de la paleta del navegador anfitrión y respetan el esquema y la propiedad CSS que los usa. `light-dark()` selecciona por el esquema usado; la paleta UA de campos, botones, selectores, marcas, casillas y radios cambia con `color-scheme`, y `accent-color:auto` ajusta el contraste en oscuro. Los interiores comparados con Chromium coinciden en 18 muestras · ✅ `light-dark()` · 🟡 color-mix() (`srgb`,
 `srgb-linear`, RGB amplios, XYZ, Lab/LCH, Oklab/Oklch, HSL y HWB; rutas de tono,
 componentes `none` con reglas análogas, `currentColor` contextual (también en mezclas anidadas, gradientes, sombras y `fill`/`stroke` SVG), colores anidados, pesos numéricos y porcentajes con `calc()`/`min()`/`max()`/`clamp()`, y alfa; conserva color amplio en los cálculos y usa
-mapeo local-MINDE al pintar en canvas sRGB) · ✅ Gradientes
+mapeo local-MINDE al pintar en canvas sRGB) · ✅ `image(<color>)` de CSS Images 4 representa imágenes sólidas y funciona en `background`/`background-image`, `mask-image` y `shape-outside`; el fondo y el ajuste de líneas alrededor de floats se comparan con Chromium · ✅ Gradientes
 linear/radial/conic (ángulos, to-*, posiciones, tamaños radiales circulares/elípticos y radios explícitos con unidades del viewport) · 🟡 repeating-* lineal/radial/cónico; expande hasta 16.384 stops y aproxima frecuencias mayores con promedio de área premultiplicado, contrastado con Chromium · 🟡 Transforms 2D/3D: `translate`/`scale`/`rotate`/`skew`/`matrix` y variantes 3D (`translateZ`/`translate3d`, `scaleZ`/`scale3d`, `rotateX`/`rotateY`/`rotate3d`, `matrix3d`, `perspective()`); propiedades independientes 3D, `transform-origin` XYZ, `perspective`/`perspective-origin`, `transform-style:preserve-3d`, `backface-visibility` y `transform-box`. En cajas HTML se comparan pintura, hit-testing y `getBoundingClientRect()`/`getClientRects()` con ancestros que aplanan o conservan profundidad, scroll de página y scroll dentro de contenedores transformados; `getComputedStyle()` serializa matrices 2D/3D, resuelve `transform-origin`/`perspective-origin` y valores de perspectiva/transformaciones individuales como CSSOM y matrices descompuestas para sufijos incompatibles; `perspective()` interpola su coeficiente inverso. En gráficos SVG, transforms CSS 2D/3D y propiedades individuales aplican `transform-origin` y cajas `content-box`/`border-box`/`fill-box`/`stroke-box`/`view-box`; los grupos y formas rectangulares, circulares, lineales y poligonales tienen comparación visual directa con Chromium. Los límites de `<path>` calculan extremos geométricos de curvas cúbicas `C`/`S`, cuadráticas `Q`/`T` y arcos `A` rotados, incluso bajo transforms affine SVG, para que `transform-box:fill-box` y `transform-origin` usen la caja real; siguen pendientes límites precisos para texto, `<use>`, marcadores; `vector-effect:non-scaling-stroke` conserva el ancho en formas y paths bajo transforms SVG 2D afines y proyección 3D, también en trazos simples que cruzan el plano de cámara; en texto también mantiene ancho y patrón de guiones bajo escalas y rotaciones afines uniformes, aunque la escala no uniforme y la proyección 3D siguen aproximadas; los contornos compuestos recortados siguen parciales. Los grupos SVG con `preserve-3d` proyectan los descendientes y ordenan por profundidad las hojas que comparten el contexto, también entre ramas anidadas que conservan profundidad. `perspective` y `rotateX()`/`rotateY()` proyectan `<rect>` con y sin radios, círculos/elipses y polígonos rellenos con color plano; círculos, curvas y esquinas redondeadas usan segmentos adaptativos. Polígonos cerrados, `<line>`, `<polyline>` y paths muestreados recortan geometría simple al cruzar el plano de cámara; el rectángulo y el path de prueba coinciden con Chromium en más del 98% del área a DPR 1 y 2. Los gradientes lineales y radiales de formas y paths se muestrean en el plano proyectado, incluidos fill y stroke; `<text>` con gradientes bajo proyección 3D y los contornos compuestos que se separan en varias regiones al recortarse siguen pendientes. Los trazos 3D sólidos y discontinuos de `<rect>`, `<line>`, `<polyline>`, `<polygon>` y `<path>`, además de `<circle>` y `<ellipse>`, se construyen en coordenadas SVG antes de la proyección; se respetan cap/join y `stroke-width`, `stroke-dasharray` y `stroke-dashoffset` resuelven longitudes CSS y porcentajes del `viewBox`. El caso anidado con `translateZ()` y `rotateY()` coincide píxel a píxel con su equivalente HTML a DPR 1 y 2; Chromium actual aplana SVG y pinta ese caso por orden del árbol, en desacuerdo con el comportamiento CSS esperado. Las transiciones individuales de `translate`/`rotate`/`scale`/`perspective` y `transform-origin` se comparan con animaciones nativas; las pruebas HTML 3D cubren DPR 1 y 2. Los contenedores de perspectiva crean el containing block de absolutos/fixed; el aplanado por propiedades de agrupación y la opacidad del grupo están cubiertos. `overflow:clip` conserva `preserve-3d` según [CSS Transforms 2, §7.1](https://drafts.csswg.org/css-transforms-2/#grouping-property-values); Chromium aplana ese caso en la prueba comparativa y devuelve otro resultado de hit-testing, así que la prueba verifica la regla especificada y deja visible la divergencia. El cruce del plano de cámara se compara visualmente con Chromium para rotateX/rotateY, perspectiva en función y propiedad, grupos con opacidad y DPR 1/2, y la geometría `getBoundingClientRect()` coincide; `elementFromPoint()` de Chromium omite entre 23% y 35% de los puntos interiores visibles en una cuadrícula de 10 px al cruzar la cámara; el hit-test del motor acierta todas las muestras interiores en DPR 1 y 2. La discrepancia nativa queda registrada y los bordes cercanos al plano requieren una malla de muestreo más fina; persisten diferencias de rasterización en otros efectos combinados ·
 ✅ `border-radius` con radios elípticos independientes por esquina y normalización CSS · 🟡 `border-image` con fuentes URL raster, `image-set()` (URL mediante `url()` o cadena, y gradientes) por densidad (`x`/`dppx`/`dpi`/`dpcm`, `type()`), gradientes lineales/radiales/cónicos y `cross-fade()` estándar y `-webkit-cross-fade()` (URLs, image-set y gradientes; compositado y cacheado según tamaño/DPR); shorthand y longhands `slice`/`fill`, `width`, `outset` y `stretch`/`repeat`/`round`/`space`, recortados en nueve zonas. Siguen pendientes comparación de radios y transforms complejos y otras fuentes CSS como `element()` · ✅ box-shadow exterior (blur/spread) ·
 🟡 `outline` con ancho, offset, `invert`, solid/dashed/dotted/double; groove/ridge/inset/outset usan biseles de dos tonos aproximados y `auto` se aproxima a solid ·
@@ -221,9 +221,12 @@ scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformacione
 y fragmentación siguen parciales · ✅ Overflow:
 visible/hidden/clip/auto/scroll; `clip` recorta sin crear
 un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`
-acepta longitudes no negativas y `border-box`/`padding-box`/`content-box`, y
-conserva radios elípticos por esquina; el escape de descendientes `fixed` y las
-combinaciones de recorte por eje siguen aproximados · ✅
+acepta longitudes con signo y `border-box`/`padding-box`/`content-box`; para
+contenedores scroll limita el recorte a la caja de padding e ignora el offset
+con `border-box`, mientras los offsets negativos encogen el área. Pintura y
+hit-testing comparten la geometría con radios elípticos; el `fixed` que escapa,
+la expansión de un solo eje y los insets negativos tienen pruebas específicas.
+Chromium actual difiere en esos dos últimos casos según CSS Overflow 3 · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
 auto/contain/none para el encadenamiento · 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
@@ -246,7 +249,7 @@ shrink-to-fit y `shape-outside` para `circle()`, `ellipse()`, `inset()`, `polygo
 radiales, cónicos, repetidos y candidatas `image-set()`/`cross-fade()` de fuentes raster/SVG/gradiente; combina el alfa ponderado y aplica
 `shape-image-threshold` y `shape-margin`. Las diecisiete variantes de la prueba, incluidas seis imágenes de
 gradiente y las composiciones `image-set()`/`cross-fade()`, coinciden con Chromium dentro de 1 px en las líneas muestreadas.
-`image()`, CORS sin permiso de lectura y polígonos
+las fuentes de imagen bloqueadas por CORS y polígonos
 cóncavos que producen varios intervalos siguen pendientes.
 `float`/`clear` también resuelven
 inline-start/end por `direction` en escritura horizontal; floats que no caben
@@ -261,12 +264,14 @@ en columnas de desbordamiento. Los bloques anidados complejos, floats dentro de
 esos flujos, balanceo completo y fragmentación de reglas siguen parciales ·
 🟡 `writing-mode`/`text-orientation`: flujo de texto inline en horizontal,
 vertical y sideways, con columnas verticales y giro básico de glifos; secuencias
-simples de bloques directos con dimensiones explícitas avanzan en el eje de
-bloque (`vertical-rl` de derecha a izquierda, `vertical-lr` de izquierda a
-derecha), y `direction:rtl` alinea su eje inline al borde inferior, con cajas
-comparadas exactamente con Chromium. Los flujos mixtos, tamaños automáticos e
-intrínsecos, floats, elementos reemplazados, flex/grid y decoraciones verticales
-aún no comparten por completo ese algoritmo
+simples de bloques directos avanzan en el eje de bloque (`vertical-rl` de
+derecha a izquierda, `vertical-lr` de izquierda a derecha). Los hijos de bloque
+de texto con `width:auto` calculan el tamaño de bloque desde sus columnas
+inline, respetando `min-width`/`max-width` y `box-sizing`; `direction:rtl`
+alinea el eje inline al borde inferior. Dimensiones explícitas, tamaños
+automáticos de texto y límites `min-width`/`max-width` se comparan con Chromium. Los flujos mixtos,
+contenedores anidados, elementos reemplazados, flex/grid, floats y decoraciones
+verticales aún no comparten por completo ese algoritmo
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras

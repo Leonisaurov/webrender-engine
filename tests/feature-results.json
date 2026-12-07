@@ -1,7 +1,7 @@
 {
-  "fecha": "2026-12-05T03:59:45.614Z",
-  "total": 186,
-  "passed": 186,
+  "fecha": "2026-12-07T03:09:55.231Z",
+  "total": 187,
+  "passed": 187,
   "casos": [
     {
       "name": "CSS.supports y CSS.escape están disponibles en el runtime",
@@ -31,7 +31,7 @@
     {
       "name": "Grid spans resuelven mínimo y máximo por separado según sus funciones de pista",
       "ok": true,
-      "info": "{\"actual\":[[119.81,120.81,231.88],[120.81,120.81,231.88],[120.81,120.81,231.88],[230.88,120.81,231.88],[230.88,120.81,231.88],[0,120.81,231.88]],\"native\":[119.81,119.81,119.81,230.89,230.89,0]}"
+      "info": "{\"actual\":[[119.81,120.81,231.88],[119.81,120.81,231.88],[119.81,120.81,231.88],[230.88,120.81,231.88],[230.88,120.81,231.88],[0,120.81,231.88]],\"native\":[119.81,119.81,119.81,230.89,230.89,0]}"
     },
     {
       "name": "Grid interpreta líneas negativas desde la última línea explícita en ambos ejes",
@@ -176,7 +176,7 @@
     {
       "name": "CSS.supports cubre todas las propiedades CSS expuestas por computed style",
       "ok": true,
-      "info": "{\"count\":316,\"unsupported\":[]}"
+      "info": "{\"count\":354,\"unsupported\":[]}"
     },
     {
       "name": "writing-mode vertical fluye por columnas y respeta text-orientation mixed/upright",
@@ -216,7 +216,7 @@
     {
       "name": "filter acepta funciones CSS, crea contexto de apilado y altera la pintura",
       "ok": true,
-      "info": "{\"support\":\"[true,true,false,false]\",\"computed\":\"grayscale(100%)\",\"pixel\":[54,54,54,255],\"stackingContext\":true}"
+      "info": "{\"support\":\"[true,true,true,false]\",\"computed\":\"grayscale(100%)\",\"pixel\":[54,54,54,255],\"stackingContext\":true}"
     },
     {
       "name": "backdrop-filter reutiliza el blur estático e invalida la caché al cambiar el contenido",
@@ -226,7 +226,7 @@
     {
       "name": "backdrop-filter compone filtros de color y valida la lista completa",
       "ok": true,
-      "info": "{\"pixel\":[27,27,27,255],\"support\":\"[true,true,false]\",\"computed\":\"brightness(50%) grayscale(100%)\"}"
+      "info": "{\"pixel\":[27,27,27,255],\"support\":\"[true,true,true]\",\"computed\":\"brightness(50%) grayscale(100%)\"}"
     },
     {
       "name": "overflow:clip recorta pintura, no crea scroll programático y se anuncia en CSS.supports",
@@ -234,9 +234,9 @@
       "info": "{\"inside\":[255,0,0,255],\"outside\":[0,0,255,255],\"api\":\"[true,0,0,80,40]\"}"
     },
     {
-      "name": "overflow-clip-margin expande el clip desde padding-box y valida los valores CSS",
+      "name": "overflow-clip-margin expande e inseta el clip y valida los valores CSS",
       "ok": true,
-      "info": "{\"insideMargin\":[255,0,0,255],\"outsideMargin\":[0,0,255,255],\"contentInside\":[255,0,0,255],\"contentOutside\":[0,0,255,255],\"ellipseCornerOutside\":[0,0,255,255],\"ellipseInside\":[255,0,0,255],\"support\":\"[true,true,true,false,false,false]\",\"computed\":\"padding-box 10px\"}"
+      "info": "{\"insideMargin\":[255,0,0,255],\"outsideMargin\":[0,0,255,255],\"contentInside\":[255,0,0,255],\"contentOutside\":[0,0,255,255],\"ellipseCornerOutside\":[0,0,255,255],\"ellipseInside\":[255,0,0,255],\"support\":\"[true,true,true,true,false,false]\",\"computed\":\"padding-box 10px\"}"
     },
     {
       "name": "border-radius dibuja radios elípticos independientes en el fondo y los bordes",
@@ -261,7 +261,7 @@
     {
       "name": "background-position usa offsets de ambos bordes y background-origin/clip separan las cajas",
       "ok": true,
-      "info": "{\"support\":\"[true,true,true,true,true]\",\"computed\":[\"padding-box\",\"content-box\",\"right 5px bottom 3px\",\"20px 20px\"],\"samples\":{\"tileStart\":[235,0,19,255],\"tileEnd\":[45,0,211,255],\"beforeTile\":[0,255,0,255],\"clippedPadding\":[10,17,31,255],\"firstLayerClipped\":[0,0,255,255],\"firstLayerVisible\":[255,0,0,255],\"calcPositionStart\":[236,0,19,255],\"calcPositionEnd\":[45,0,211,255]}}"
+      "info": "{\"support\":\"[true,true,true,true,true]\",\"computed\":[\"padding-box\",\"content-box\",\"right 5px bottom 3px\",\"20px 20px\"],\"samples\":{\"tileStart\":[235,0,19,255],\"tileEnd\":[45,0,211,255],\"beforeTile\":[0,255,0,255],\"clippedPadding\":[10,18,32,255],\"firstLayerClipped\":[0,0,255,255],\"firstLayerVisible\":[255,0,0,255],\"calcPositionStart\":[236,0,19,255],\"calcPositionEnd\":[45,0,211,255]}}"
     },
     {
       "name": "background-repeat round reajusta los mosaicos y space distribuye los huecos",
@@ -321,7 +321,7 @@
     {
       "name": "@container conserva el orden de cascada entre hojas de estilo",
       "ok": true,
-      "info": "{\"height\":\"20px\",\"sourceOrders\":[387,389]}"
+      "info": "{\"height\":\"20px\",\"sourceOrders\":[390,392]}"
     },
     {
       "name": "@container resuelve cq* en layout, herencia, efectos, fallback y resize",
@@ -371,12 +371,12 @@
     {
       "name": "text-shadow pinta todos los colores de la lista en el canvas",
       "ok": true,
-      "info": "{\"red\":436,\"blue\":419,\"box\":[160,160,39.984375,55]}"
+      "info": "{\"red\":436,\"blue\":421,\"box\":[160,160,39.984375,55]}"
     },
     {
       "name": "text-decoration propaga color de origen y pinta overline wavy y underline double",
       "ok": true,
-      "info": "{\"support\":\"[true,true,true,false,true]\",\"computed\":[\"underline\",\"rgb(255, 0, 0)\",\"solid\",\"3px\"],\"computedOffset\":\"6px\",\"inheritedRedRows\":3,\"waveBluePixels\":99,\"doubleGreenRows\":3,\"childTextColor\":{\"r\":0,\"g\":0,\"b\":255,\"a\":1}}"
+      "info": "{\"support\":\"[true,true,true,false,true]\",\"computed\":[\"underline\",\"rgb(255, 0, 0)\",\"solid\",\"3px\"],\"computedOffset\":\"6px\",\"inheritedRedRows\":3,\"waveBluePixels\":100,\"doubleGreenRows\":3,\"childTextColor\":{\"r\":0,\"g\":0,\"b\":255,\"a\":1}}"
     },
     {
       "name": "@property aplica tipo, valor inicial, herencia y cascada de custom properties",
@@ -411,7 +411,7 @@
     {
       "name": "object-position acepta offsets desde ambos bordes y cambia el recorte",
       "ok": true,
-      "info": "{\"pixel\":[0,255,0,255],\"reversedPixel\":[0,255,0,255],\"support\":\"[true,true,false,false]\",\"box\":[24,24,100,100]}"
+      "info": "{\"pixel\":[0,255,0,255],\"reversedPixel\":[0,255,0,255],\"threeValuePixel\":[0,255,0,255],\"support\":\"[true,true,true,false]\",\"box\":[24,24,100,100]}"
     },
     {
       "name": "overflow-wrap:anywhere cambia min-content y break-word conserva la palabra",
@@ -421,17 +421,22 @@
     {
       "name": "text-wrap:balance redistribuye cortes y reduce la variación de ancho",
       "ok": true,
-      "info": "{\"supports\":\"[true,true,false,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+      "info": "{\"supports\":\"[true,true,false,true,true,true,true,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"stable\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"stableStyle\":[\"wrap\",\"stable\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+    },
+    {
+      "name": "text-wrap:stable conserva los cortes de auto y avoid-short-last-line se anuncia como estilo válido",
+      "ok": true,
+      "info": "{\"supports\":\"[true,true,false,true,true,true,true,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"stable\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"stableStyle\":[\"wrap\",\"stable\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
     },
     {
       "name": "text-wrap:nowrap cambia el modo y evita cortes automáticos",
       "ok": true,
-      "info": "{\"supports\":\"[true,true,false,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
+      "info": "{\"supports\":\"[true,true,false,true,true,true,true,true,true]\",\"greedy\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"balanced\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":191.25,\"text\":\"wordsandunequallengths\"},{\"width\":191.2109375,\"text\":\"tomakethefinallineshort.\"}],\"stable\":[{\"width\":158.3125,\"text\":\"Thisisabalancedline\"},{\"width\":215.21875,\"text\":\"breakingexamplewithseveral\"},{\"width\":209.0390625,\"text\":\"wordsandunequallengthsto\"},{\"width\":173.421875,\"text\":\"makethefinallineshort.\"}],\"nowrap\":[{\"width\":769.328125,\"text\":\"Thisisabalancedlinebreakingexamplewithseveralwordsandunequallengthstomakethefinallineshort.\"}],\"balancedStyle\":[\"wrap\",\"balance\"],\"stableStyle\":[\"wrap\",\"stable\"],\"nowrapStyle\":[\"nowrap\",\"auto\"],\"anonymousStyle\":[\"nowrap\",\"auto\",\"small-caps\",\"geometricPrecision\"]}"
     },
     {
-      "name": "text-wrap:pretty evita una última línea huérfana en texto simple",
+      "name": "text-wrap:avoid-short-last-line evita una última línea huérfana en texto simple",
       "ok": true,
-      "info": "{\"lines\":[\"This is a balanced line\",\"breaking example with\",\"several words and\",\"unequal lengths to make\",\"the final line short.\"],\"style\":\"pretty\",\"supports\":\"[true,true,true,false]\"}"
+      "info": "{\"lines\":[\"This is a balanced line\",\"breaking example with\",\"several words and\",\"unequal lengths to make\",\"the final line short.\"],\"style\":\"avoid-short-last-line\",\"supports\":\"[true,true,true,true,true,true]\"}"
     },
     {
       "name": "list-style-type pinta estilos romano, alfabético, cero inicial y cadenas CSS",
@@ -606,17 +611,17 @@
     {
       "name": "classList y dataset reflejan mutaciones externas y escriben atributos",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[316,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[354,\"display\",\"\"]]"
     },
     {
       "name": "CSSStyleDeclaration expone cssText, longitud, item y prioridad",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[316,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[354,\"display\",\"\"]]"
     },
     {
       "name": "getComputedStyle actualiza propiedades y enumera las soportadas",
       "ok": true,
-      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[316,\"display\",\"\"]]"
+      "info": "[[\"tercero cuarto\",\"tercero\",\"cuarto\",\"tercero,cuarto\"],[\"1\",\"2\",\"3\",\"antes,nuevoValor,tercero\"],true,false,true,[2,\"color\",\"red\"],[\"important\",\"none\"],[354,\"display\",\"\"]]"
     },
     {
       "name": "MutationObserver y MutationRecord están disponibles",
@@ -906,12 +911,12 @@
     {
       "name": "font-kerning cambia medición y píxeles, y hereda auto/normal/none",
       "ok": true,
-      "info": "{\"support\":\"[true,true,true,false]\",\"widths\":[177.796875,192.046875],\"inherited\":\"none\",\"diffPixels\":19127}"
+      "info": "{\"support\":\"[true,true,true,false]\",\"widths\":[177.796875,192.046875],\"inherited\":\"none\",\"diffPixels\":19134}"
     },
     {
       "name": "font-stretch, font-variant-caps y text-rendering llegan a Canvas, heredan y se validan",
       "ok": true,
-      "info": "{\"support\":\"[true,true,true,false,true,true,false,true,true,false]\",\"widths\":[109.3828125,111.49609375],\"inherited\":[\"condensed\",\"small-caps\",\"geometricPrecision\"],\"reset\":[\"condensed\",\"normal\"],\"diffPixels\":14805}"
+      "info": "{\"support\":\"[true,true,true,false,true,true,false,true,true,false]\",\"widths\":[109.3828125,111.49609375],\"inherited\":[\"condensed\",\"small-caps\",\"geometricPrecision\"],\"reset\":[\"condensed\",\"normal\"],\"diffPixels\":18829}"
     },
     {
       "name": "@import anidado respeta la cascada de la hoja y el orden DOM entre link y style",

@@ -349,7 +349,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       let source = 'none', slice = '100%', width = '1', outset = '0', repeat = 'stretch';
       const sections = splitTopLevel(s, '/');
       const modes = new Set(['stretch', 'repeat', 'round', 'space']);
-      const isImageSource = (token: string) => /^(?:none|url\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
+      const isImageSource = (token: string) => /^(?:none|url\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
       const collectFirst = splitCssWhitespaceTopLevel(sections[0] ?? '');
       const firstRepeat: string[] = [];
       const firstSlice: string[] = [];
@@ -2890,7 +2890,7 @@ export const evaluateMediaConditionString = evaluateMediaQueryString;
 
 /** Busca una función de imagen (gradiente/url) con paréntesis balanceados. */
 function matchBalancedImageFn(s: string): string | null {
-  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|url\(/i;
+  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|url\(/i;
   const m = re.exec(s);
   if (!m) return null;
   let depth = 0;

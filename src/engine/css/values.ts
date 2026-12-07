@@ -1401,6 +1401,15 @@ export type GradientImage =
 
 export function parseGradient(raw: string, currentColor?: Color, colorScheme = 'normal', colorProperty = 'background-color'): GradientImage | null {
   const s = raw.trim();
+  const solidImage = s.match(/^image\(([\s\S]*)\)$/i);
+  if (solidImage) {
+    const color = parseColor(solidImage[1].trim(), currentColor, colorScheme, colorProperty);
+    if (!color) return null;
+    // CSS Images 4 image(<color>) is a solid-color image without natural
+    // dimensions. A constant two-stop gradient uses the existing image sizing,
+    // painting, masking, and alpha-sampling paths without changing its pixels.
+    return { type: 'linear', angle: 180, stops: [{ color, pos: 0 }, { color, pos: 1 }] };
+  }
   const m = s.match(/^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i);
   if (!m) return null;
   const repeating = !!m[1];

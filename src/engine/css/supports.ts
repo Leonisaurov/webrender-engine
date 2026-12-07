@@ -120,7 +120,7 @@ function acceptsBorderImageShorthand(source: string): boolean {
   if (sections.length > 3) return false;
   const first = splitWhitespaceTopLevel(sections[0] ?? '');
   if (!first.length) return false;
-  const isSourceToken = (token: string) => /^(?:none|url\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
+  const isSourceToken = (token: string) => /^(?:none|url\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
   const sourceTokens = first.filter(isSourceToken);
   if (sourceTokens.length > 1) return false;
   const sourceValue = sourceTokens[0] ?? 'none';
@@ -615,7 +615,6 @@ function acceptsOverflowClipMargin(value: string): boolean {
     if (length) return false;
     const parsed = parseLengthValue(token);
     if (!parsed || parsed.type === 'percent' || parsed.type === 'keyword') return false;
-    if (parsed.type === 'length' && parsed.num < 0) return false;
     if (parsed.type === 'number' && parsed.num !== 0) return false;
     length = true;
   }

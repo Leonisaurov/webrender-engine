@@ -99,12 +99,14 @@ matrices geométricas. La prueba externa recorrió cuatro páginas en Chromium, 
 - La capa de `backdrop-filter` se conserva entre repintados estáticos. Se invalida
   con cambios de estilo/contenido, scroll y animaciones; una prueba cambia el
   contenido bajo el vidrio y verifica que se pinta el nuevo píxel.
-- `overflow-clip-margin` ahora resuelve su borde visual (`border-box`,
-  `padding-box` o `content-box`) y longitud no negativa. El clip de overflow se
-  aplica al contenido tras pintar el fondo y el borde; el scroll mueve los
-  descendientes dentro de ese clip. Las esquinas mantienen radios elípticos
-  independientes y se ajustan al borde visual y al margen. El escape de fixed y
-  las combinaciones de recorte por eje aún requieren más paridad con Chromium.
+- `overflow-clip-margin` resuelve su borde visual (`border-box`, `padding-box`
+  o `content-box`) y longitudes negativas. Para contenedores scroll, el borde se
+  limita a la caja de padding y `border-box` equivale a `padding-box`; los
+  insets negativos encogen el área desplazable visible. El mismo borde y las
+  esquinas elípticas se usan al pintar y en `elementFromPoint`; los descendientes
+  `fixed` que escapan del contenedor quedan fuera de ese clip. Chromium aún no
+  coincide con la especificación vigente en la expansión de un solo eje ni en
+  los insets negativos de contenedores scroll.
 - Los fondos radiales conservan radios elípticos explícitos y resuelven `vw`/
   `vh` con el viewport actual. En el hero móvil, el peor scroll medido bajó de
   5.56% a 2.15% de diferencia visual.
@@ -180,8 +182,8 @@ están en `tests/comparisons/`.
 
 ## APIs, interacciones y verificación
 
-- Unitarias: 151/151.
-- Funciones DOM/CSS/JS: 114/114; el CSSOM enumera 186 nombres longhand y shorthand
+- Unitarias: 152/152 (último conteo registrado en ROADMAP).
+- Funciones DOM/CSS/JS: 187/187; el CSSOM enumera 354 nombres longhand y shorthand
   del motor y `CSS.supports()` valida sus valores computados; incluye escapes CSS en identificadores,
   `:target`, `:lang()`/`:dir()`, `outline`, radios elípticos,
   `backdrop-filter` con listas de filtros cacheadas, `background-blend-mode`,
@@ -198,6 +200,17 @@ están en `tests/comparisons/`.
   de borde de `object-position`, `overflow:clip`, sombras de texto, `TreeWalker`,
   `Range`/`Selection`, `MutationObserver`,
   `fetch`, XHR y `<dialog>`.
+- Overflow clip margin: 6 casos comprobados de pintura/hit-testing, con
+  comparación nativa para bordes redondeados, hijos fixed y expansión de un eje;
+  los márgenes negativos se verifican contra CSS Overflow 3 porque Chromium los
+  ignora en estas pruebas.
+- CSS Images 4 `image(<color>)`: `background`, `mask-image` y `shape-outside`
+  comparan con Chromium; la prueba verifica composición alfa y wrapping alrededor
+  de floats opacos y transparentes.
+- `writing-mode:vertical-rl/lr`: los bloques directos de texto resuelven
+  `width:auto` desde sus columnas y respetan `min-width` junto con
+  `max-width`, `box-sizing:border-box` y padding/borde; siete casos y 14 cajas
+  comparadas con Chromium quedan alineados.
 - Interacciones: 13/13.
 - `typecheck` y build minificado pasan; las cuatro páginas externas no dieron
   errores de consola.

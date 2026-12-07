@@ -10,6 +10,10 @@ try {
     { id: 'vertical-rl', parent: 'position:fixed;left:20px;top:30px;width:120px;height:180px;writing-mode:vertical-rl', child: 'width:30px;height:60px', texts: ['A中B文', 'Second'] },
     { id: 'vertical-lr', parent: 'position:fixed;left:180px;top:30px;width:120px;height:180px;writing-mode:vertical-lr', child: 'width:30px;height:60px', texts: ['A中B文', 'Second'] },
     { id: 'vertical-rl-rtl-inline', parent: 'position:fixed;left:340px;top:250px;width:120px;height:180px;writing-mode:vertical-rl;direction:rtl', child: 'width:30px;height:60px', texts: ['A中B文', 'Second'] },
+    { id: 'vertical-rl-auto-blocks', parent: 'position:fixed;left:20px;top:250px;width:120px;height:180px;writing-mode:vertical-rl;font:16px/20px Arial,sans-serif', child: '', texts: ['Automatic block sizing', 'Second auto block'] },
+    { id: 'vertical-lr-auto-blocks', parent: 'position:fixed;left:180px;top:250px;width:120px;height:180px;writing-mode:vertical-lr;font:16px/20px Arial,sans-serif', child: '', texts: ['Automatic block sizing', 'Second auto block'] },
+    { id: 'vertical-rl-auto-min-width', parent: 'position:fixed;left:340px;top:250px;width:120px;height:180px;writing-mode:vertical-rl;font:16px/20px Arial,sans-serif', child: 'min-width:30px;box-sizing:border-box;padding:2px;border:1px solid black', texts: ['Automatic block sizing', 'Second auto block'] },
+    { id: 'vertical-lr-auto-max-width', parent: 'position:fixed;left:480px;top:250px;width:100px;height:180px;writing-mode:vertical-lr;font:16px/20px Arial,sans-serif', child: 'max-width:15px', texts: ['Automatic block sizing', 'Second auto block'] },
   ];
   const actual = await page.evaluate(cases => {
     const engine = window.__ENGINE__, d = engine.document;
@@ -19,7 +23,7 @@ try {
       parent.style.cssText = `${test.parent};padding:0;border:0;margin:0`;
       for (const text of test.texts) {
         const child = d.createElement('div');
-        child.style.cssText = `${test.child};padding:0;border:0;margin:0`;
+        child.style.cssText = `padding:0;border:0;margin:0;${test.child}`;
         child.textContent = text;
         parent.appendChild(child);
       }
@@ -31,7 +35,9 @@ try {
       return { id: test.id, children: [...parent.children].map(child => {
         const box = child._primaryBox;
         return [box.x, box.y, box.width, box.height];
-      }) };
+      }), lineMetrics: [...parent.children].map(child => child._primaryBox.lines.map(line => ({
+        height: line.height, itemWidths: line.items.map(item => item.width),
+      }))) };
     });
   }, cases);
   const reference = await browser.newPage({ viewport: { width: 600, height: 500 } });
@@ -40,7 +46,7 @@ try {
     document.open();
     document.write(`<!doctype html><style>html,body{margin:0}</style>${cases.map(test =>
       `<div data-writing-mode-test="${test.id}" style="${test.parent};padding:0;border:0;margin:0">${test.texts.map(text =>
-        `<div style="${test.child};padding:0;border:0;margin:0">${text}</div>`).join('')}</div>`).join('')}`);
+        `<div style="padding:0;border:0;margin:0;${test.child}">${text}</div>`).join('')}</div>`).join('')}`);
     document.close();
   }, cases);
   const expected = await reference.evaluate(() => [...document.querySelectorAll('[data-writing-mode-test]')].map(parent => ({

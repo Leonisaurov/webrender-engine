@@ -1,5 +1,31 @@
 # ROADMAP — Etapas y objetivos
 
+## Actualización de cobertura CSS (2026-12-07)
+
+`overflow-clip-margin` ahora acepta offsets negativos según CSS Overflow 3.
+La geometría de recorte es compartida entre pintura y `elementFromPoint()`,
+incluye radios elípticos y la excepción de descendientes `fixed`; en
+contenedores scroll limita el borde a la caja de padding y aplica solo el
+encogimiento normativo. Se cubrieron la expansión por un eje y los insets
+negativos, registrando las diferencias del Chromium instalado frente al borrador
+vigente.
+
+Verificación: `typecheck`, `build`, `test:features` 187/187,
+`test:css-overflow-clip-margin` y `test:css-clip-basic-shapes` pasan. El commit
+`98cd9ff` está publicado en `main`.
+
+También se implementó `image(<color>)` de CSS Images 4 como fuente sólida de
+imagen. El parser común la expone en fondos, máscaras y `shape-outside`; la
+comparación con Chromium verifica composición alfa de fondo/máscara y wrapping
+de floats con fuente opaca y transparente. `test:css-image-color` pasa junto
+con `typecheck` y build.
+
+En `writing-mode` vertical, los bloques directos de texto ya calculan el ancho
+automático desde sus columnas inline y aplican `min-width`/`max-width` con ambos
+modelos de caja. La comparación nueva cubre progresión `vertical-rl` y
+`vertical-lr`; sus rectángulos coinciden con Chromium. `test:css-writing-mode-blocks`,
+`typecheck` y build pasan.
+
 ## Actualización de cobertura CSS (2026-12-06)
 
 Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,

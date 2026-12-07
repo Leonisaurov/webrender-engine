@@ -8,7 +8,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
-import { Box, InlineFragment, resizeControlGeometry } from '../layout/box';
+import { Box, InlineFragment, OverflowClipGeometry, getOverflowClipGeometry, resizeControlGeometry } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
@@ -230,10 +230,7 @@ export class PaintEngine {
   private clipPathCanvasPool: HTMLCanvasElement[] = [];
   private isolationDepth = 0;
   /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
-  private overflowClipCache = new WeakMap<Box, {
-    x: number; y: number; width: number; height: number;
-    clipX: boolean; clipY: boolean; radii: [[number, number], [number, number], [number, number], [number, number]];
-  }>();
+  private overflowClipCache = new WeakMap<Box, OverflowClipGeometry | null>();
   probeHits: string[] = [];
 
   constructor(
@@ -1747,89 +1744,9 @@ export class PaintEngine {
     for (const detached of (root as any)._rootAbsoluteBoxes ?? []) walk(detached);
   }
 
-  private overflowClipGeometry(box: Box): {
-    x: number; y: number; width: number; height: number;
-    clipX: boolean; clipY: boolean; radii: [[number, number], [number, number], [number, number], [number, number]];
-  } | null {
-    const overflowX = box.style.overflowX;
-    const overflowY = box.style.overflowY;
-    const containPaint = box.style.hasContainment('paint');
-    const clipX = overflowX !== 'visible' || containPaint;
-    const clipY = overflowY !== 'visible' || containPaint;
-    if (!clipX && !clipY) return null;
-    const cached = this.overflowClipCache.get(box);
-    if (cached) return cached;
-
-    const isClipX = !containPaint && overflowX === 'clip';
-    const isClipY = !containPaint && overflowY === 'clip';
-    let visualBox = 'padding-box';
-    let clipMargin = 0;
-    if (isClipX || isClipY) {
-      for (const token of splitWhitespaceTopLevel(box.style.get('overflow-clip-margin'))) {
-        const lower = token.toLowerCase();
-        if (lower === 'border-box' || lower === 'padding-box' || lower === 'content-box') {
-          visualBox = lower;
-          continue;
-        }
-        const node = parseLengthValue(token);
-        if (!node || node.type === 'percent' || node.type === 'keyword') continue;
-        const sizes = box.style.queryContainerSizes;
-        const value = resolveLength(node, {
-          fontSize: box.style.fontSizePx,
-          rootFontSize: Number(box.style.rootFontSizeRef) || 16,
-          viewportW: Number(box.style.viewportRef?.width) || 1280,
-          viewportH: Number(box.style.viewportRef?.height) || 800,
-          queryContainerW: sizes?.width,
-          queryContainerH: sizes?.height,
-          queryContainerI: sizes?.inline,
-          queryContainerB: sizes?.block,
-        });
-        if (value !== null && Number.isFinite(value) && value >= 0) clipMargin = value;
-      }
-    }
-
-    const [borderTop, borderRight, borderBottom, borderLeft] = box.borders.map(edge => edge.width);
-    const { paddingTop, paddingRight, paddingBottom, paddingLeft } = box;
-    const axisEdge = (axis: 'x' | 'y', clipsWithClip: boolean) => {
-      const useBox = clipsWithClip ? visualBox : 'padding-box';
-      const margin = clipsWithClip ? clipMargin : 0;
-      const startBorder = axis === 'x' ? borderLeft : borderTop;
-      const endBorder = axis === 'x' ? borderRight : borderBottom;
-      const startPadding = axis === 'x' ? paddingLeft : paddingTop;
-      const endPadding = axis === 'x' ? paddingRight : paddingBottom;
-      const origin = axis === 'x' ? box.x : box.y;
-      const size = axis === 'x' ? box.width : box.height;
-      const startInset = useBox === 'border-box' ? 0
-        : startBorder + (useBox === 'content-box' ? startPadding : 0);
-      const endInset = useBox === 'border-box' ? 0
-        : endBorder + (useBox === 'content-box' ? endPadding : 0);
-      return {
-        origin: origin + startInset - margin,
-        size: Math.max(0, size - startInset - endInset + margin * 2),
-        insetStart: startInset,
-        insetEnd: endInset,
-        margin,
-      };
-    };
-    const xEdge = axisEdge('x', isClipX);
-    const yEdge = axisEdge('y', isClipY);
-    const radii: [[number, number], [number, number], [number, number], [number, number]] = [[0, 0], [0, 0], [0, 0], [0, 0]];
-    if (clipX && clipY) {
-      for (let corner = 0; corner < 4; corner++) {
-        const [rx, ry] = box.borderRadius[corner] ?? [0, 0];
-        const left = corner === 0 || corner === 3;
-        const top = corner === 0 || corner === 1;
-        radii[corner] = [
-          Math.max(0, rx - (left ? xEdge.insetStart : xEdge.insetEnd) + xEdge.margin),
-          Math.max(0, ry - (top ? yEdge.insetStart : yEdge.insetEnd) + yEdge.margin),
-        ];
-      }
-    }
-    const geometry = {
-      x: xEdge.origin, y: yEdge.origin,
-      width: xEdge.size, height: yEdge.size,
-      clipX, clipY, radii,
-    };
+  private overflowClipGeometry(box: Box): OverflowClipGeometry | null {
+    if (this.overflowClipCache.has(box)) return this.overflowClipCache.get(box) ?? null;
+    const geometry = getOverflowClipGeometry(box);
     this.overflowClipCache.set(box, geometry);
     return geometry;
   }
