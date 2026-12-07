@@ -12,7 +12,7 @@ import { inheritedAttributes, inheritedOperations, LuaFormDataFacade, WEB_API_IM
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
-  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'Document?', 'DOMTokenList',
+  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>', 'sequence<DOMString>',
 ]);
@@ -25,6 +25,7 @@ const expectedParents: Record<string, string | undefined> = {
   EventTarget: undefined,
   Node: 'EventTarget',
   Document: 'Node',
+  DocumentFragment: 'Node',
   Element: 'Node',
   DOMTokenList: undefined,
   CSSStyleDeclaration: undefined,
@@ -348,6 +349,44 @@ const source = `
   assert(first:getRootNode() == section and marker:getRootNode() == section,
     "Text and Comment nodes in a detached subtree share the Element root")
   document.body:appendChild(section)
+
+  local svgNamespace = "http://www.w3.org/2000/svg"
+  local fragment = document:createDocumentFragment()
+  local svgRoot = document:createElementNS(svgNamespace, "svg")
+  local svgCircle = document:createElementNS(svgNamespace, "circle")
+  local noNamespaceElement = document:createElementNS(nil, "custom-widget")
+  assert(fragment.nodeType == 11 and fragment.ownerDocument == document,
+    "createDocumentFragment returns an owned DocumentFragment userdata")
+  assert(svgRoot.namespaceURI == svgNamespace and svgCircle.namespaceURI == svgNamespace,
+    "createElementNS preserves the requested namespace")
+  assert(svgRoot.nodeName == "svg" and svgCircle.nodeName == "circle",
+    "createElementNS preserves case-sensitive SVG node names")
+  assert(noNamespaceElement.namespaceURI == nil and noNamespaceElement.nodeName == "custom-widget",
+    "createElementNS accepts a nil namespace")
+  svgRoot:appendChild(svgCircle)
+  fragment:appendChild(svgRoot)
+  fragment:appendChild(noNamespaceElement)
+  local fragmentParent = document:createElement("main")
+  local beforeFragment = document:createElement("i")
+  local afterFragment = document:createElement("b")
+  fragmentParent:appendChild(beforeFragment)
+  fragmentParent:appendChild(afterFragment)
+  local fragmentObserver = MutationObserver(function() end)
+  fragmentObserver:observe(fragment, { childList = true })
+  fragmentObserver:observe(fragmentParent, { childList = true })
+  fragmentParent:insertBefore(fragment, afterFragment)
+  local fragmentRecords = fragmentObserver:takeRecords()
+  assert(fragment.firstChild == nil and fragmentParent.childNodes[2] == svgRoot and
+    fragmentParent.childNodes[3] == noNamespaceElement,
+    "inserting a DocumentFragment moves all children in order and empties it")
+  assert(svgRoot.firstChild == svgCircle and svgCircle.ownerDocument == document,
+    "DocumentFragment insertion preserves nested nodes and ownerDocument")
+  assert(#fragmentRecords == 2 and fragmentRecords[1].target == fragment and
+    #fragmentRecords[1].removedNodes == 2 and fragmentRecords[2].target == fragmentParent and
+    #fragmentRecords[2].addedNodes == 2 and fragmentRecords[2].previousSibling == beforeFragment and
+    fragmentRecords[2].nextSibling == afterFragment,
+    "DocumentFragment insertion queues one removal and one ordered insertion record")
+  fragmentObserver:disconnect()
 
   assert(section:hasChildNodes())
   assert(section.isConnected and first.isConnected, "inserting a subtree connects its descendant nodes")

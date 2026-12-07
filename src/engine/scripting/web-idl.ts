@@ -6,7 +6,7 @@
  */
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
-  | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
+  | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>' | 'sequence<DOMString>';
@@ -114,15 +114,21 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('querySelector', 'Document.querySelector', 'Element?', arg('selector', 'DOMString')),
       op('querySelectorAll', 'Document.querySelectorAll', 'sequence<Element>', arg('selector', 'DOMString')),
       op('createElement', 'Document.createElement', 'Element', arg('tagName', 'DOMString')),
+      op('createElementNS', 'Document.createElementNS', 'Element', arg('namespace', 'DOMString?'), arg('qualifiedName', 'DOMString')),
       op('createTextNode', 'Document.createTextNode', 'Node', arg('data', 'DOMString')),
       op('createComment', 'Document.createComment', 'Node', arg('data', 'DOMString')),
+      op('createDocumentFragment', 'Document.createDocumentFragment', 'DocumentFragment'),
     ],
+  },
+  {
+    name: 'DocumentFragment', inherits: 'Node', attributes: [], operations: [],
   },
   {
     name: 'Element', inherits: 'Node',
     attributes: [
       attr('children', 'sequence<Element>', 'Element.children'),
       attr('tagName', 'DOMString', 'Element.tagName'),
+      attr('namespaceURI', 'DOMString?', 'Element.namespaceURI'),
       attr('id', 'DOMString', 'Element.id', 'Element.id'),
       attr('className', 'DOMString', 'Element.className', 'Element.className'),
       attr('innerHTML', 'DOMString', 'Element.innerHTML', 'Element.innerHTML'),

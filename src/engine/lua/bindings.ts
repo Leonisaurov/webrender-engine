@@ -1,4 +1,4 @@
-import { ClassList, Document, DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
+import { ClassList, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { createSelectorMatchBudget } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
@@ -181,6 +181,7 @@ export class LuaMutationRecord {
 
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
+  if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
   if (value instanceof Element) return findInterface('Element');
   if (value instanceof ClassList) return findInterface('DOMTokenList');
   if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
@@ -280,10 +281,13 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
   ),
   'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
+  'Document.createElementNS': (target, args) => target.createElementNS(args[0] as string | null, String(args[1] ?? '')),
+  'Document.createDocumentFragment': (target) => target.createDocumentFragment(),
   'Document.createTextNode': (target, args) => target.createTextNode(String(args[0] ?? '')),
   'Document.createComment': (target, args) => target.createComment(String(args[0] ?? '')),
 
   'Element.tagName': (target) => target.tagName,
+  'Element.namespaceURI': (target) => target.namespaceURI,
   'Element.id': (target, args) => {
     if (args.length) target.id = String(args[0] ?? '');
     else return target.id;
@@ -507,9 +511,7 @@ function setOrReadUrlValue(target: unknown, args: unknown[], property: MutableUR
 }
 
 export function formatNodeName(node: DomNode): string {
-  if (node instanceof Element) return node.tagName.toUpperCase();
-  if (node instanceof Document) return '#document';
-  return node.nodeType === 3 ? '#text' : `#node-${node.nodeType}`;
+  return node.nodeName;
 }
 
 export function makeEvent(type: string): EngineEvent {

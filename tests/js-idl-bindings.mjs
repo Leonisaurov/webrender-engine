@@ -190,6 +190,7 @@ try {
       const input = document.createElement('input');
       const scriptElement = document.createElement('script');
       const textNode = document.createTextNode('text');
+      const surfaceFragment = document.createDocumentFragment();
       const recordTarget = document.createElement('div');
       const observer = new MutationObserver(() => {});
       observer.observe(recordTarget, { attributes: true, attributeOldValue: true });
@@ -203,6 +204,7 @@ try {
         EventTarget: [window],
         Node: [element],
         Document: [document],
+        DocumentFragment: [surfaceFragment],
         Element: [element, input, scriptElement],
         DOMTokenList: [element.classList],
         CSSStyleDeclaration: [element.style],
@@ -223,6 +225,39 @@ try {
       assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
       assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
         'detached Element and Text ownerDocument point to the creating Document');
+      const svgNamespace = 'http://www.w3.org/2000/svg';
+      const svgRoot = document.createElementNS(svgNamespace, 'svg');
+      const svgCircle = document.createElementNS(svgNamespace, 'circle');
+      const noNamespaceElement = document.createElementNS(null, 'custom-widget');
+      assertGuest(svgRoot.namespaceURI === svgNamespace && svgCircle.namespaceURI === svgNamespace &&
+        svgRoot.nodeName === 'svg' && svgCircle.nodeName === 'circle',
+        'createElementNS preserves SVG namespace and case-sensitive node names');
+      assertGuest(noNamespaceElement.namespaceURI === null && noNamespaceElement.nodeName === 'custom-widget',
+        'createElementNS accepts a null namespace');
+      svgRoot.appendChild(svgCircle);
+      const fragment = document.createDocumentFragment();
+      const fragmentWidget = document.createElementNS(null, 'custom-widget');
+      fragment.appendChild(svgRoot);
+      fragment.appendChild(fragmentWidget);
+      const fragmentParent = document.createElement('main');
+      const beforeFragment = document.createElement('i');
+      const afterFragment = document.createElement('b');
+      fragmentParent.appendChild(beforeFragment);
+      fragmentParent.appendChild(afterFragment);
+      const fragmentObserver = new MutationObserver(() => {});
+      fragmentObserver.observe(fragment, { childList: true });
+      fragmentObserver.observe(fragmentParent, { childList: true });
+      fragmentParent.insertBefore(fragment, afterFragment);
+      const fragmentRecords = fragmentObserver.takeRecords();
+      assertGuest(fragment.firstChild === null && fragmentParent.childNodes[1] === svgRoot &&
+        fragmentParent.childNodes[2] === fragmentWidget,
+        'inserting a DocumentFragment moves its children in order and empties it');
+      assertGuest(fragmentRecords.length === 2 && fragmentRecords[0].target === fragment &&
+        fragmentRecords[0].removedNodes.length === 2 && fragmentRecords[1].target === fragmentParent &&
+        fragmentRecords[1].addedNodes.length === 2 && fragmentRecords[1].previousSibling === beforeFragment &&
+        fragmentRecords[1].nextSibling === afterFragment,
+        'DocumentFragment insertion queues grouped removal and addition records');
+      fragmentObserver.disconnect();
 
       const root = document.createElement('div');
       const leadingEmpty = document.createTextNode('');

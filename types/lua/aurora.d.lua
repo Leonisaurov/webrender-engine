@@ -116,6 +116,11 @@ function Document:querySelectorAll(selector) end
 ---@return Element
 function Document:createElement(tagName) end
 
+---@param namespace string|nil
+---@param qualifiedName string
+---@return Element
+function Document:createElementNS(namespace, qualifiedName) end
+
 ---@param data string
 ---@return Node
 function Document:createTextNode(data) end
@@ -124,9 +129,16 @@ function Document:createTextNode(data) end
 ---@return Node
 function Document:createComment(data) end
 
+---@return DocumentFragment
+function Document:createDocumentFragment() end
+
+---@class DocumentFragment: Node
+local DocumentFragment = {}
+
 ---@class Element: Node
 ---@field children Element[] (read-only)
 ---@field tagName string (read-only)
+---@field namespaceURI string|nil (read-only)
 ---@field id string
 ---@field className string
 ---@field innerHTML string

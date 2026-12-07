@@ -95,6 +95,17 @@ export class DomNode {
   }
 
   // --- Estructura básica ---
+  get nodeName(): string {
+    switch (this.nodeType) {
+      case ELEMENT_NODE: return String((this as any).tagName ?? '');
+      case TEXT_NODE: return '#text';
+      case COMMENT_NODE: return '#comment';
+      case DOCUMENT_NODE: return '#document';
+      case DOCUMENT_TYPE_NODE: return String((this as any).name ?? '');
+      case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+      default: return '';
+    }
+  }
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
   get parentElement(): Element | null {
@@ -132,6 +143,49 @@ export class DomNode {
   }
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
+    if (node instanceof DocumentFragment) {
+      if ((node as DomNode) === (this as DomNode)) {
+        throw new Error('HierarchyRequestError: a DocumentFragment cannot contain itself');
+      }
+      if (node.childNodes.length > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM DocumentFragment insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+      }
+      const insertedNodes = node.childNodes.slice();
+      if (insertedNodes.length === 0) return node;
+
+      const adoptionOrder: DomNode[] = [];
+      const pending = insertedNodes.slice();
+      while (pending.length > 0) {
+        const current = pending.pop()!;
+        if (adoptionOrder.length >= MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`DOM DocumentFragment insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+        }
+        adoptionOrder.push(current);
+        for (const child of current.childNodes) pending.push(child);
+      }
+
+      const insertionIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
+      const previousSibling = insertionIndex > 0 ? this.childNodes[insertionIndex - 1] : null;
+      const nextSibling = insertionIndex < this.childNodes.length ? this.childNodes[insertionIndex] : null;
+      const ownerDocument = this.ownerDocument ?? (this as any);
+      node.childNodes.length = 0;
+      node._elChildren = null;
+      for (const child of insertedNodes) child.parentNode = this;
+      for (const adopted of adoptionOrder) adopted.ownerDocument = ownerDocument;
+      this.childNodes.splice(insertionIndex, 0, ...insertedNodes);
+      this._elChildren = null;
+      for (const child of insertedNodes) notifyCspMetaSubtreeInserted(child);
+      queueMutationRecord({
+        type: 'childList', target: node, addedNodes: [], removedNodes: insertedNodes,
+        previousSibling: null, nextSibling: null,
+      });
+      queueMutationRecord({
+        type: 'childList', target: this, addedNodes: insertedNodes, removedNodes: [],
+        previousSibling, nextSibling,
+      });
+      for (const child of insertedNodes) this._invalidateSubtree(child);
+      return node;
+    }
     if (node.parentNode) node.parentNode.removeChild(node);
     const requestedIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
     const previousSibling = requestedIndex > 0 ? this.childNodes[requestedIndex - 1] : null;

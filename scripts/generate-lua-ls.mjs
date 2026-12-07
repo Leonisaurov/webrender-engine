@@ -40,6 +40,7 @@ const baseTypes = {
   Function: 'fun(...: any): any',
   DOMString: 'string',
   Node: 'Node',
+  DocumentFragment: 'DocumentFragment',
   Element: 'Element',
   Event: 'Event',
   Document: 'Document',

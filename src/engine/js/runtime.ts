@@ -923,12 +923,15 @@ export class ScriptRuntime {
 
     this.setPropD(obj, 'nodeType', ctx.newNumber(node.nodeType));
     if (isElement) {
-      this.setPropD(obj, 'tagName', ctx.newString(node.tagName.toUpperCase()));
-      this.setPropD(obj, 'localName', ctx.newString(node.tagName));
-      this.setPropD(obj, 'nodeName', ctx.newString(node.tagName.toUpperCase()));
-    }
-    if (isDocument) {
+      const isHtmlNamespace = node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+      this.setPropD(obj, 'tagName', ctx.newString(isHtmlNamespace ? node.tagName.toUpperCase() : node.tagName));
+      this.setPropD(obj, 'localName', ctx.newString(node.localName));
+      this.setPropD(obj, 'nodeName', ctx.newString(node.nodeName));
+      this.setPropD(obj, 'namespaceURI', node.namespaceURI === null ? ctx.null : ctx.newString(node.namespaceURI));
+    } else if (isDocument) {
       this.setPropD(obj, 'nodeName', ctx.newString('#document'));
+    } else {
+      this.setPropD(obj, 'nodeName', ctx.newString(node.nodeName));
     }
     if (node.nodeType === 3 || node.nodeType === 8) {
       // Text y Comment comparten CharacterData y tienen textContent propio.
@@ -1032,7 +1035,9 @@ export class ScriptRuntime {
         return this.wrapNode(el);
       });
       method('createElementNS', (...args) => {
-        const el = node.createElementNS(ctx.getString(args[0]), ctx.getString(args[1]));
+        if (args[0] === undefined) throw new TypeError('createElementNS requires a namespace argument');
+        const namespace = ctx.eq(args[0], ctx.null) ? null : ctx.getString(args[0]);
+        const el = node.createElementNS(namespace, ctx.getString(args[1]));
         return this.wrapNode(el);
       });
       method('createTextNode', (...args) => {
@@ -1061,7 +1066,6 @@ export class ScriptRuntime {
         this.engine.invalidate('dom');
         return ctx.undefined;
       });
-      this.defineEventMethods(node, obj, method, ctx);
     }
 
 
@@ -1140,6 +1144,8 @@ export class ScriptRuntime {
     });
     ctx.setProp(obj, 'normalize', normalizeMethod);
     normalizeMethod.dispose();
+
+    this.defineEventMethods(node, obj, method, ctx);
 
     if (isElement) {
       // Atributos
@@ -1362,9 +1368,6 @@ export class ScriptRuntime {
         return ctx.undefined;
       });
       method('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false);
-
-      // Eventos
-      this.defineEventMethods(node, obj, method, ctx);
 
       // DOMTokenList is live: class/id mutations made through another route
       // must be immediately visible through this already-held object.
