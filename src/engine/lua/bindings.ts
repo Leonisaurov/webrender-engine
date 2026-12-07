@@ -94,6 +94,22 @@ function boundedElementChildren(node: DomNode): Element[] {
   return result;
 }
 
+function boundedElementChild(node: Element, fromEnd: boolean): Element | null {
+  const children = node.childNodes;
+  let index = fromEnd ? children.length - 1 : 0;
+  let visited = 0;
+  while (index >= 0 && index < children.length) {
+    if (visited >= MAX_LUA_DOM_TRAVERSAL_NODES) {
+      throw new Error(`DOM traversal exceeds the ${MAX_LUA_DOM_TRAVERSAL_NODES}-node limit`);
+    }
+    visited++;
+    const child = children[index];
+    if (child.nodeType === 1) return child as Element;
+    index += fromEnd ? -1 : 1;
+  }
+  return null;
+}
+
 function prepareElementChildNodes(target: Element, values: unknown[]): DomNode[] {
   const targetAncestors = new Set<DomNode>();
   for (let current: DomNode | null = target; current; current = current.parentNode) {
@@ -385,6 +401,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.tagName': (target) => target.tagName,
   'Element.localName': (target) => target.localName,
   'Element.namespaceURI': (target) => target.namespaceURI,
+  'Element.firstElementChild': (target) => boundedElementChild(target, false),
+  'Element.lastElementChild': (target) => boundedElementChild(target, true),
   'Element.id': (target, args) => {
     if (args.length) target.id = String(args[0] ?? '');
     else return target.id;

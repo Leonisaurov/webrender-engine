@@ -146,6 +146,8 @@ local DocumentFragment = {}
 
 ---@class Element: Node
 ---@field children Element[] (read-only)
+---@field firstElementChild Element|nil (read-only)
+---@field lastElementChild Element|nil (read-only)
 ---@field localName string (read-only)
 ---@field tagName string (read-only)
 ---@field namespaceURI string|nil (read-only)

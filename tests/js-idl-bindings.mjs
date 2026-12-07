@@ -237,6 +237,9 @@ try {
         textGap.previousElementSibling === leftSibling && textGap.nextElementSibling === middleSibling &&
         rightSibling.previousElementSibling === middleSibling && rightSibling.nextElementSibling === null,
         'Node element-sibling navigation skips Text and Comment nodes and preserves endpoints');
+      assertGuest(siblingParent.firstElementChild === leftSibling && siblingParent.lastElementChild === rightSibling &&
+        element.firstElementChild === null && element.lastElementChild === null,
+        'Element firstElementChild and lastElementChild skip non-elements and return null for empty children');
       const svgNamespace = 'http://www.w3.org/2000/svg';
       const svgRoot = document.createElementNS(svgNamespace, 'svg');
       const svgCircle = document.createElementNS(svgNamespace, 'circle');

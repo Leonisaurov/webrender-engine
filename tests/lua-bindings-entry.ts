@@ -394,6 +394,9 @@ const source = `
   assert(textGap.previousElementSibling == leftSibling and textGap.nextElementSibling == middleSibling)
   assert(middleSibling.previousElementSibling == leftSibling and middleSibling.nextElementSibling == rightSibling)
   assert(rightSibling.previousElementSibling == middleSibling and rightSibling.nextElementSibling == nil)
+  assert(siblingParent.firstElementChild == leftSibling and siblingParent.lastElementChild == rightSibling)
+  local emptyChildren = document:createElement("div")
+  assert(emptyChildren.firstElementChild == nil and emptyChildren.lastElementChild == nil)
   document.body:appendChild(section)
 
   local svgNamespace = "http://www.w3.org/2000/svg"
