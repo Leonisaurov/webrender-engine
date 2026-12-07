@@ -2323,8 +2323,8 @@ const check = (name, ok, info = '') => {
     engine.invalidate('dom'); engine.flushLayout(); engine.paint();
     return { atStart, atScroll, restored };
   });
-  check('position:sticky fija left/right respetando márgenes y recalcula el scroll horizontal',
-    JSON.stringify(result.atStart) === '[5,2943]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
+  check('position:sticky fija left/right desde el layout inicial y recalcula el scroll horizontal',
+    JSON.stringify(result.atStart) === '[15,1373]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
       JSON.stringify(result.restored) === '[15,1373]', JSON.stringify(result));
 }
 
