@@ -123,6 +123,29 @@ assert.equal(textCommands[3].maxWidth, 48, 'fillText and strokeText preserve a s
 assert.equal(styledTextContext.letterSpacing, '2.5px');
 assert.equal(styledTextContext.fontStretch, 'expanded');
 
+const transformRecorder = new CanvasRecorder(64, 64);
+const transformContext = transformRecorder.context;
+const transformSource = new CanvasRecorder(4, 4);
+transformContext.translate(20, 10);
+transformContext.rotate(Math.PI / 2);
+transformContext.fillRect(1, 2, 5, 8);
+transformContext.fillText('R', 3, 12);
+transformContext.strokeRect(0, 0, 8, 8);
+transformContext.drawImage(transformSource.canvas, 2, 4, 6, 7);
+transformContext.clearRect(1, 2, 3, 4);
+const transformed = JSON.parse(transformRecorder.toJSON());
+for (const command of transformed) {
+  assert.ok(Math.abs(command.transform[0]) < 1e-10 && command.transform[1] === 1
+    && command.transform[2] === -1 && Math.abs(command.transform[3]) < 1e-10
+    && command.transform[4] === 20 && command.transform[5] === 10,
+  `${command.op} retains its affine transform`);
+}
+assert.deepEqual([transformed[0].x, transformed[0].y, transformed[0].width, transformed[0].height],
+  [1, 2, 5, 8], 'fillRect preserves local geometry for native matrix rendering');
+assert.deepEqual([transformed[1].x, transformed[1].y], [3, 12], 'text keeps its local baseline under rotation');
+assert.deepEqual([transformed[7].x, transformed[7].y, transformed[7].width, transformed[7].height],
+  [1, 2, 3, 4], 'clearRect preserves its local bounds under rotation');
+
 const miterRecorder = new CanvasRecorder(32, 32);
 const miterContext = miterRecorder.context;
 miterContext.miterLimit = 3;

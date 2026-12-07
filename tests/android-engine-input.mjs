@@ -107,7 +107,8 @@ const initial = JSON.parse(initialJson);
 const textY = (commands, text) => {
   const command = commands.find(item => item.op === 'text' && item.text.includes(text));
   assert.ok(command, `expected a text command containing ${text}`);
-  return command.y;
+  const transform = command.transform ?? [1, 0, 0, 1, 0, 0];
+  return transform[1] * command.x + transform[3] * command.y + transform[5];
 };
 const parseTapResult = response => {
   const separator = response.indexOf('\n');

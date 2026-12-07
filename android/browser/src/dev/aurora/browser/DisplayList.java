@@ -91,16 +91,18 @@ public final class DisplayList {
             this.compositeMode = compositeMode;
         }
 
-        Shader createShader() {
+        Shader createShader(float[] cancelCanvasTransform) {
             if (colors.length == 0) return null;
             int[] shaderColors = colors.length == 1 ? new int[]{colors[0], colors[0]} : colors;
             float[] shaderPositions = colors.length == 1 ? new float[]{0f, 1f} : positions;
+            Shader shader;
             switch (type) {
                 case "none":
                     return null;
                 case "linear":
-                    return new LinearGradient(args[0], args[1], args[2], args[3],
+                    shader = new LinearGradient(args[0], args[1], args[2], args[3],
                             shaderColors, shaderPositions, Shader.TileMode.CLAMP);
+                    break;
                 case "radial": {
                     float innerRadius = Math.max(0f, args[2]);
                     float outerRadius = Math.max(0f, args[5]);
@@ -114,20 +116,41 @@ public final class DisplayList {
                                     (innerRadius + positions[index] * span) / outerRadius));
                         }
                     }
-                    return new RadialGradient(args[3], args[4], outerRadius,
+                    shader = new RadialGradient(args[3], args[4], outerRadius,
                             shaderColors, radialPositions, Shader.TileMode.CLAMP);
+                    break;
                 }
                 case "conic": {
-                    SweepGradient shader = new SweepGradient(args[1], args[2],
+                    SweepGradient sweep = new SweepGradient(args[1], args[2],
                             shaderColors, shaderPositions);
                     Matrix matrix = new Matrix();
                     matrix.setRotate((float) Math.toDegrees(args[0]), args[1], args[2]);
-                    shader.setLocalMatrix(matrix);
-                    return shader;
+                    sweep.setLocalMatrix(matrix);
+                    shader = sweep;
+                    break;
                 }
                 default:
                     return null;
             }
+            if (cancelCanvasTransform != null && !isIdentity(cancelCanvasTransform)) {
+                Matrix canvas = new Matrix();
+                canvas.setValues(new float[]{cancelCanvasTransform[0], cancelCanvasTransform[2], cancelCanvasTransform[4],
+                        cancelCanvasTransform[1], cancelCanvasTransform[3], cancelCanvasTransform[5], 0f, 0f, 1f});
+                Matrix inverse = new Matrix();
+                if (canvas.invert(inverse)) {
+                    Matrix shaderMatrix = new Matrix();
+                    if (!shader.getLocalMatrix(shaderMatrix)) shaderMatrix.reset();
+                    Matrix combined = new Matrix();
+                    combined.setConcat(inverse, shaderMatrix);
+                    shader.setLocalMatrix(combined);
+                }
+            }
+            return shader;
+        }
+
+        private static boolean isIdentity(float[] transform) {
+            return transform[0] == 1f && transform[1] == 0f && transform[2] == 0f
+                    && transform[3] == 1f && transform[4] == 0f && transform[5] == 0f;
         }
     }
 
@@ -216,6 +239,8 @@ public final class DisplayList {
         public final Path.FillType pathFillType;
         public final Paint.Cap lineCap;
         public final Paint.Join lineJoin;
+        /** Canvas 2D affine transform carried by immediate drawing commands. */
+        public float[] transform = new float[]{1f, 0f, 0f, 1f, 0f, 0f};
         public float miterLimit = 10f;
         public final float[] lineDash;
         public final float lineDashOffset;
@@ -444,6 +469,7 @@ public final class DisplayList {
         for (int i = 0; i < source.length(); i++) {
             JSONObject sourceCommand = source.getJSONObject(i);
             Command command = parseCommand(sourceCommand, depth, budget);
+            command.transform = parseCanvasTransform(sourceCommand);
             JSONObject patternSource = sourceCommand.optJSONObject("pattern");
             if (patternSource != null) {
                 String patternKey = patternSource.toString();
@@ -463,6 +489,23 @@ public final class DisplayList {
             commands.add(command);
         }
         return new DisplayList(commands);
+    }
+
+    private static float[] parseCanvasTransform(JSONObject source) throws JSONException {
+        if (!source.has("transform")) return new float[]{1f, 0f, 0f, 1f, 0f, 0f};
+        JSONArray values = source.optJSONArray("transform");
+        if (values == null || values.length() != 6) {
+            throw new JSONException("Canvas command transform must contain six numbers");
+        }
+        float[] transform = new float[6];
+        for (int index = 0; index < transform.length; index++) {
+            double value = values.optDouble(index, Double.NaN);
+            if (Double.isNaN(value) || Double.isInfinite(value) || Math.abs(value) > MAX_COORDINATE) {
+                throw new JSONException("Canvas command transform is out of range");
+            }
+            transform[index] = (float) value;
+        }
+        return transform;
     }
 
     private static Pattern parsePattern(JSONObject source, int depth, ParseBudget budget) throws JSONException {

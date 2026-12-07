@@ -28,6 +28,7 @@ final class AuroraSurfaceFixtureTest {
             verifyBoundedClear();
             verifyPathAlpha();
             verifyCubicPath();
+            verifyImmediateCommandTransforms();
             verifyOffscreenClipAndAlpha();
             verifyLinearGradient();
             verifyCompositeOperation();
@@ -40,7 +41,7 @@ final class AuroraSurfaceFixtureTest {
             verifyLineDash();
             verifyTextSpacingAndStretch();
             verifyStrokeTextAndMaxWidth();
-            return "Canvas fixture, paths and curves, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed";
+            return "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed";
         } catch (JSONException | RuntimeException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -96,6 +97,27 @@ final class AuroraSurfaceFixtureTest {
         }
     }
 
+    private static void verifyImmediateCommandTransforms() throws JSONException {
+        String json = "["
+                + "{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":8,\"height\":4,"
+                + "\"transform\":[0,1,-1,0,20,2],\"color\":\"#ff0000\"},"
+                + "{\"op\":\"rect\",\"x\":1,\"y\":1,\"width\":3,\"height\":2,"
+                + "\"transform\":[2,0,0,3,2,20],\"color\":\"#0000ff\"}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 32, 32);
+        try {
+            require(bitmap.getPixel(18, 6) == Color.RED,
+                    "Canvas rotation transforms a filled rectangle into a rotated shape");
+            require(Color.alpha(bitmap.getPixel(21, 6)) == 0,
+                    "Canvas rotation does not paint the rectangle's axis-aligned bounding box");
+            require(bitmap.getPixel(5, 24) == Color.BLUE,
+                    "Canvas scale transforms the local rectangle dimensions");
+            require(Color.alpha(bitmap.getPixel(5, 21)) == 0,
+                    "Canvas translation and scale preserve the expected outside pixels");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
     private static void verifyOffscreenClipAndAlpha() throws JSONException {
         String json = "["
                 + "{\"op\":\"clear\",\"color\":\"#0000ff\"},"
@@ -133,6 +155,19 @@ final class AuroraSurfaceFixtureTest {
             require(Color.blue(right) > 240 && Color.red(right) < 16, "linear gradient end stop");
         } finally {
             bitmap.recycle();
+        }
+
+        String transformed = "[{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":10,\"height\":10,"
+                + "\"transform\":[1,0,0,1,10,0],\"color\":\"#ff0000\","
+                + "\"gradient\":{\"type\":\"linear\",\"args\":[10,0,20,0],"
+                + "\"stops\":[{\"offset\":0,\"color\":\"#ff0000\"},{\"offset\":1,\"color\":\"#0000ff\"}]}}]";
+        Bitmap transformedBitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(transformed), 24, 12);
+        try {
+            int pixel = transformedBitmap.getPixel(12, 5);
+            require(Color.red(pixel) > Color.blue(pixel),
+                    "Canvas transform keeps a creation-space gradient aligned with its rectangle");
+        } finally {
+            transformedBitmap.recycle();
         }
     }
 
@@ -321,8 +356,8 @@ final class AuroraSurfaceFixtureTest {
         List<DisplayList.Command> commands = list.commands();
         require(Math.abs(commands.get(0).miterLimit - 2.5f) < 0.001f,
                 "Canvas miterLimit reaches Android Paint");
-        require(AuroraSurfaceView.measureTextForFixtureTest(commands.get(2)) <= 24.1f,
-                "Canvas maxWidth scales native text measurement");
+        require(Math.abs(commands.get(2).maxTextWidth - 24f) < 0.001f,
+                "Canvas maxWidth reaches the native text command");
 
         Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 120, 88);
         try {
@@ -330,6 +365,8 @@ final class AuroraSurfaceFixtureTest {
             int fillInk = countOpaquePixels(bitmap, 4, 44, 36, 78);
             require(strokeInk > 0 && strokeInk < fillInk,
                     "strokeText draws outlined glyphs instead of filling them");
+            require(rightmostInk(bitmap, 20, 38) <= 65,
+                    "Canvas maxWidth bounds the rendered native text");
         } finally {
             bitmap.recycle();
         }

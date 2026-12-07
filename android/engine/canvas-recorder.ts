@@ -399,11 +399,11 @@ export class CanvasRecorder {
     };
   }
 
-  private pattern(value: ColorLike): Record<string, unknown> | undefined {
+  private pattern(value: ColorLike, includeContextTransform = false): Record<string, unknown> | undefined {
     if (!value || typeof value !== 'object' || (value as any).kind !== 'pattern') return undefined;
     const pattern = value as CanvasPatternLike;
     const { setTransform: _setTransform, kind: _kind, ...serialized } = pattern as any;
-    const [a, b, c, d, e, f] = this.state.matrix;
+    const [a, b, c, d, e, f] = includeContextTransform ? this.state.matrix : [1, 0, 0, 1, 0, 0];
     const [pa, pb, pc, pd, pe, pf] = pattern.transform;
     return {
       ...serialized,
@@ -441,11 +441,9 @@ export class CanvasRecorder {
     return current;
   }
 
-  private rect(x: number, y: number, width: number, height: number) {
-    const corners = [this.point(x, y), this.point(x + width, y), this.point(x, y + height), this.point(x + width, y + height)];
-    const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
-    const left = Math.min(...xs), top = Math.min(...ys);
-    return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+  private rawRect(x: number, y: number, width: number, height: number) {
+    const left = Math.min(x, x + width), top = Math.min(y, y + height);
+    return { x: left, y: top, width: Math.abs(width), height: Math.abs(height) };
   }
 
   private append(command: Record<string, unknown>) {
@@ -470,6 +468,9 @@ export class CanvasRecorder {
         compositeOperation: this.state.globalCompositeOperation,
         ...effects,
       };
+    }
+    if (['rect', 'text', 'line', 'image', 'clear'].includes(String(command.op))) {
+      command = { ...command, transform: [...this.state.matrix] };
     }
     const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
     const separatorCharacters = this.commands.length === 0 ? 0 : 1;
@@ -519,8 +520,7 @@ export class CanvasRecorder {
   }
 
   private emitLine(x1: number, y1: number, x2: number, y2: number) {
-    const [ax, ay] = this.point(x1, y1), [bx, by] = this.point(x2, y2);
-    this.append({ op: 'line', x1: ax, y1: ay, x2: bx, y2: by,
+    this.append({ op: 'line', x1, y1, x2, y2,
       color: this.color(this.state.strokeStyle), gradient: this.gradient(this.state.strokeStyle),
       width: this.state.lineWidth, alpha: this.state.globalAlpha,
       lineDash: [...this.state.lineDash], lineDashOffset: this.serializedLineDashOffset(),
@@ -553,7 +553,6 @@ export class CanvasRecorder {
     };
     const appendText = (text: string, x: number, y: number, stroke: boolean, maxWidth?: number) => {
       if (![x, y].every(Number.isFinite)) return;
-      const [tx, ty] = recorder.point(x, y);
       const renderedText = String(text);
       if (renderedText.length > CanvasRecorder.MAX_TEXT_CHARACTERS) {
         throw new Error(`Android Canvas text exceeds ${CanvasRecorder.MAX_TEXT_CHARACTERS} characters`);
@@ -565,7 +564,7 @@ export class CanvasRecorder {
       const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
       const colorStyle = stroke ? recorder.state.strokeStyle : recorder.state.fillStyle;
       const command: Record<string, unknown> = {
-        op: 'text', x: tx, y: ty, text: renderedText,
+        op: 'text', x, y, text: renderedText,
         color: recorder.color(colorStyle), gradient: recorder.gradient(colorStyle), pattern: recorder.pattern(colorStyle),
         fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal',
         align: recorder.state.textAlign, baseline: recorder.state.textBaseline,
@@ -714,19 +713,19 @@ export class CanvasRecorder {
         recorder.append({ op: 'path', mode: 'fill', segments: recorder.path.map(segment => [...segment]),
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero',
           color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle),
-          pattern: recorder.pattern(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+          pattern: recorder.pattern(recorder.state.fillStyle, true), alpha: recorder.state.globalAlpha });
       },
       stroke() {
         if (!recorder.path.length) return;
         recorder.append({ op: 'path', mode: 'stroke', segments: recorder.path.map(segment => [...segment]),
           color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle),
-          pattern: recorder.pattern(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
+          pattern: recorder.pattern(recorder.state.strokeStyle, true), alpha: recorder.state.globalAlpha,
           width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin,
           lineDash: [...recorder.state.lineDash], lineDashOffset: recorder.serializedLineDashOffset(),
           miterLimit: recorder.state.miterLimit });
       },
       fillRect(x: number, y: number, w: number, h: number) {
-        recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle),
+        recorder.append({ op: 'rect', ...recorder.rawRect(x, y, w, h), color: recorder.color(recorder.state.fillStyle),
           gradient: recorder.gradient(recorder.state.fillStyle), pattern: recorder.pattern(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
       },
       clearRect(x: number, y: number, w: number, h: number) {
@@ -736,7 +735,7 @@ export class CanvasRecorder {
           Math.max(x, x + w) >= Number(recorder.canvas.width) &&
           Math.max(y, y + h) >= Number(recorder.canvas.height);
         if (coversCanvas) recorder.discardCommands();
-        recorder.append({ op: 'clear', ...recorder.rect(x, y, w, h), color: 'transparent' });
+        recorder.append({ op: 'clear', ...recorder.rawRect(x, y, w, h), color: 'transparent' });
       },
       strokeRect(x: number, y: number, w: number, h: number) {
         recorder.emitLine(x, y, x + w, y); recorder.emitLine(x + w, y, x + w, y + h);
@@ -891,7 +890,7 @@ export class CanvasRecorder {
         if (sh < 0) { sy += sh; sh = -sh; }
         if (dw < 0) { dx += dw; dw = -dw; }
         if (dh < 0) { dy += dh; dh = -dh; }
-        const target = recorder.rect(dx, dy, dw, dh);
+        const target = recorder.rawRect(dx, dy, dw, dh);
         const command = { op: 'image', ...target,
           sourceX: sx, sourceY: sy, sourceWidth: sw, sourceHeight: sh,
           canvasWidth: swidth, canvasHeight: sheight,

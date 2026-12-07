@@ -6,6 +6,7 @@ import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -382,9 +383,33 @@ public final class AuroraSurfaceView extends View {
 
     private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {
         int frameSave = canvas.save();
+        Matrix commandMatrix = new Matrix();
         for (DisplayList.Command command : list.commands()) {
-            drawHardShadow(canvas, command);
-            switch (command.operation) {
+            if (command.operation == DisplayList.Operation.SAVE) {
+                canvas.save();
+                continue;
+            }
+            if (command.operation == DisplayList.Operation.RESTORE) {
+                canvas.restore();
+                continue;
+            }
+            if (command.operation == DisplayList.Operation.CLIP) {
+                canvas.clipPath(buildPath(command));
+                continue;
+            }
+            int commandSave = canvas.save();
+            try {
+                if (command.operation != DisplayList.Operation.PIXEL_DATA) {
+                    float[] transform = command.transform;
+                    if (transform[0] != 1f || transform[1] != 0f || transform[2] != 0f
+                            || transform[3] != 1f || transform[4] != 0f || transform[5] != 0f) {
+                        commandMatrix.setValues(new float[]{transform[0], transform[2], transform[4],
+                                transform[1], transform[3], transform[5], 0f, 0f, 1f});
+                        canvas.concat(commandMatrix);
+                    }
+                }
+                drawHardShadow(canvas, command);
+                switch (command.operation) {
                 case CLEAR:
                     if (command.transparentClear) {
                         if (command.clearHasBounds) {
@@ -444,10 +469,7 @@ public final class AuroraSurfaceView extends View {
                     canvas.drawPath(path, paint);
                     break;
                 case SAVE:
-                    canvas.save();
-                    break;
                 case RESTORE:
-                    canvas.restore();
                     break;
                 case CLIP:
                     canvas.clipPath(buildPath(command));
@@ -458,6 +480,9 @@ public final class AuroraSurfaceView extends View {
                 case PIXEL_DATA:
                     drawPixelData(canvas, command, paint);
                     break;
+                }
+            } finally {
+                canvas.restoreToCount(commandSave);
             }
         }
         canvas.restoreToCount(frameSave);
@@ -569,6 +594,11 @@ public final class AuroraSurfaceView extends View {
 
     private static void configurePaint(Paint paint, int color, float opacity, DisplayList.Gradient gradient,
                                        DisplayList.Pattern pattern) {
+        configurePaint(paint, color, opacity, gradient, pattern, null);
+    }
+
+    private static void configurePaint(Paint paint, int color, float opacity, DisplayList.Gradient gradient,
+                                       DisplayList.Pattern pattern, float[] commandTransform) {
         int alpha = Math.round((color >>> 24) * opacity);
         paint.reset();
         paint.setAntiAlias(true);
@@ -580,7 +610,7 @@ public final class AuroraSurfaceView extends View {
             paint.setShader(patternShader);
         }
         if (gradient != null) {
-            android.graphics.Shader shader = patternShader == null ? gradient.createShader() : null;
+            android.graphics.Shader shader = patternShader == null ? gradient.createShader(commandTransform) : null;
             if (shader != null) {
                 paint.setAlpha(Math.round(opacity * 255f));
                 paint.setShader(shader);
@@ -591,12 +621,12 @@ public final class AuroraSurfaceView extends View {
     }
 
     private static void configureCommandPaint(Paint paint, DisplayList.Command command) {
-        configurePaint(paint, command.color, command.alpha, command.gradient, command.pattern);
+        configurePaint(paint, command.color, command.alpha, command.gradient, command.pattern, command.transform);
         applyCanvasEffects(paint, command);
     }
 
     private static void configureCommandPaint(Paint paint, int color, DisplayList.Command command) {
-        configurePaint(paint, color, command.alpha, command.gradient);
+        configurePaint(paint, color, command.alpha, command.gradient, null, command.transform);
         applyCanvasEffects(paint, command);
     }
 

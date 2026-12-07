@@ -64,6 +64,10 @@ blur and approximates Canvas behavior; raster-image blur is not pixel-exact.
 Bounded `shadowBlur`, `shadowColor`, and offsets reach native `Paint` for shape
 and text commands; zero-blur offsets draw explicit hard shadows. Page text
 supports `strokeText()` and uses native `Paint` to honor `maxWidth`.
+Immediate Canvas commands (`fillRect()`, `clearRect()`, `strokeRect()`, text,
+and `drawImage()`) carry the current affine matrix to Android Canvas, including
+rotation and skew. Path vertices are transformed while recording; transformed
+stroke width and dash behavior for those paths remains a parity gap.
 `miterLimit` and `imageSmoothingQuality` are accepted in guest Canvas state;
 Android currently uses one filtered sampling mode for all three smoothing
 quality values. `putImageData()` transfers bounded RGBA pixel buffers through
