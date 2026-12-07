@@ -8,7 +8,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
-import { Box, InlineFragment } from '../layout/box';
+import { Box, InlineFragment, resizeControlGeometry } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
@@ -1400,6 +1400,7 @@ export class PaintEngine {
       if (pctx.opts.showScrollbars) this.paintScrollbarFor(box, pctx);
       ctx.translate(-box.scroll.x, -box.scroll.y);
     }
+    if (!hiddenContents) this.paintResizeControl(box, pctx);
 
     // The element's outline sits outside its own overflow clip and paints over
     // its descendants. Ancestor clips remain active in the parent context.
@@ -1408,6 +1409,34 @@ export class PaintEngine {
 
     ctx.restore();
     if (filterFrame) pctx.filterFrames.pop();
+  }
+
+  private paintResizeControl(box: Box, pctx: PaintCtx) {
+    const handle = resizeControlGeometry(box);
+    if (!handle) return;
+    const ctx = pctx.ctx;
+    const cornerX = handle.signX > 0 ? handle.x + handle.width : handle.x;
+    const cornerY = handle.signY > 0 ? handle.y + handle.height : handle.y;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cornerX, cornerY);
+    ctx.lineTo(cornerX - handle.signX * handle.width, cornerY);
+    ctx.lineTo(cornerX, cornerY - handle.signY * handle.height);
+    ctx.closePath();
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fill();
+    ctx.strokeStyle = '#a0a0a0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 1;
+    for (const inset of [5, 9, 13]) {
+      ctx.beginPath();
+      ctx.moveTo(cornerX - handle.signX * inset, cornerY);
+      ctx.lineTo(cornerX, cornerY - handle.signY * inset);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private paintPreserved3DChildren(box: Box, pctx: PaintCtx, world: Matrix4 | null) {

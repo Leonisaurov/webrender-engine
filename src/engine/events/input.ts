@@ -4,7 +4,7 @@
 
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
-import { Box } from '../layout/box';
+import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
 export class InputController {
   canvas: HTMLCanvasElement;
@@ -14,6 +14,11 @@ export class InputController {
   downPoint = { x: 0, y: 0 };
   lastPoint = { x: 0, y: 0 };
   private _detach: Array<() => void> = [];
+  private resizeOutsideDetach: Array<() => void> = [];
+  private resizeDrag: {
+    element: Element; box: Box; startX: number; startY: number;
+    startWidth: number; startHeight: number; handle: ResizeControlGeometry;
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement, engine: any) {
     this.canvas = canvas;
@@ -24,6 +29,8 @@ export class InputController {
   detach() {
     for (const fn of this._detach) fn();
     this._detach = [];
+    this.resizeDrag = null;
+    this.stopResizeOutsideTracking();
   }
 
   private on(target: any, type: string, fn: (e: any) => void, opts?: any) {
@@ -34,7 +41,7 @@ export class InputController {
   private bind() {
     const canvas = this.canvas;
 
-    const toDoc = (e: MouseEvent) => {
+    const toDoc = (e: { clientX: number; clientY: number }) => {
       const rect = canvas.getBoundingClientRect();
       const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (window.devicePixelRatio || 1));
       const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (window.devicePixelRatio || 1));
@@ -45,6 +52,8 @@ export class InputController {
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);
       this.lastPoint = { x: p.clientX, y: p.clientY };
+      if (this.resizeDrag) this.updateResizeDrag(p);
+      else this.updateResizeCursor(p);
       const hit = this.hit(p);
       const newHover = hit?.element ?? null;
       this.updateHover(newHover, p);
@@ -62,7 +71,12 @@ export class InputController {
 
     this.on(canvas, 'mousedown', (e: MouseEvent) => {
       const p = toDoc(e);
-      const hit = this.hit(p);
+      const resizeHit = this.findResizeTarget(p);
+      if (resizeHit) {
+        this.beginResizeDrag(resizeHit, p);
+        this.trackResizeOutside(canvas, toDoc);
+      }
+      const hit = resizeHit ? { element: resizeHit.element } : this.hit(p);
       const target = hit?.element ?? this.engine.document?.documentElement ?? null;
       this.downElement = target;
       this.downPoint = { x: p.clientX, y: p.clientY };
@@ -89,6 +103,8 @@ export class InputController {
 
     this.on(canvas, 'mouseup', (e: MouseEvent) => {
       const p = toDoc(e);
+      this.resizeDrag = null;
+      this.stopResizeOutsideTracking();
       const hit = this.hit(p);
       const target = hit?.element ?? this.engine.document?.documentElement ?? null;
       if (this.downElement) {
@@ -119,8 +135,33 @@ export class InputController {
         this.downElement = null;
         this.engine.requestPaint();
       }
+      this.updateResizeCursor(p);
       e.preventDefault();
     });
+
+    this.on(canvas, 'touchstart', (e: TouchEvent) => {
+      if (this.resizeDrag || e.changedTouches.length === 0) return;
+      const touch = e.changedTouches[0];
+      const point = toDoc(touch);
+      const target = this.findResizeTarget(point);
+      if (!target) return;
+      this.beginResizeDrag(target, point);
+      e.preventDefault();
+    }, { passive: false });
+    this.on(canvas, 'touchmove', (e: TouchEvent) => {
+      const touch = e.touches[0];
+      if (!this.resizeDrag || !touch) return;
+      this.updateResizeDrag(toDoc(touch));
+      e.preventDefault();
+    }, { passive: false });
+    const finishTouchResize = (e: TouchEvent) => {
+      if (!this.resizeDrag || e.touches.length > 0) return;
+      this.resizeDrag = null;
+      this.engine.requestPaint();
+      e.preventDefault();
+    };
+    this.on(canvas, 'touchend', finishTouchResize, { passive: false });
+    this.on(canvas, 'touchcancel', finishTouchResize, { passive: false });
 
     this.on(canvas, 'dblclick', (e: MouseEvent) => {
       const p = toDoc(e);
@@ -516,6 +557,96 @@ export class InputController {
       // en modo inspector el hit-test se usa para selección (llamado aparte)
     }
     return hitTest(root, p.docX, p.docY, p.clientX, p.clientY, scroll.x, scroll.y);
+  }
+
+  private findResizeTarget(p: { clientX: number; clientY: number; docX: number; docY: number }) {
+    for (const hit of this.hits(p)) {
+      const handle = resizeControlGeometry(hit.box as Box);
+      if (!handle) continue;
+      if (p.docX >= handle.x && p.docX <= handle.x + handle.width &&
+          p.docY >= handle.y && p.docY <= handle.y + handle.height) return { ...hit, handle };
+    }
+    return null;
+  }
+
+  private updateResizeCursor(p: { clientX: number; clientY: number; docX: number; docY: number }) {
+    this.canvas.style.cursor = this.findResizeTarget(p)?.handle.cursor ?? '';
+  }
+
+  private beginResizeDrag(hit: HitResult & { handle: ResizeControlGeometry },
+    point: { clientX: number; clientY: number; docX: number; docY: number }) {
+    const box = hit.box as Box;
+    this.resizeDrag = {
+      element: hit.element, box, startX: point.clientX, startY: point.clientY,
+      startWidth: box.style.boxSizing === 'border-box' ? box.width : box.contentW,
+      startHeight: box.style.boxSizing === 'border-box' ? box.height : box.contentH,
+      handle: hit.handle,
+    };
+  }
+
+  private trackResizeOutside(canvas: HTMLCanvasElement,
+    toDoc: (event: { clientX: number; clientY: number }) => { clientX: number; clientY: number; docX: number; docY: number }) {
+    this.stopResizeOutsideTracking();
+    const move = (event: MouseEvent) => {
+      if (event.target === canvas || !this.resizeDrag) return;
+      this.updateResizeDrag(toDoc(event));
+    };
+    const up = (event: MouseEvent) => {
+      if (event.target === canvas || !this.resizeDrag) return;
+      const point = toDoc(event);
+      const drag = this.resizeDrag;
+      this.resizeDrag = null;
+      this.stopResizeOutsideTracking();
+      if (this.downElement) this.setActiveChain(this.downElement, false);
+      dispatchEvent(drag.element, new EngineEvent('mouseup', {
+        clientX: point.clientX, clientY: point.clientY,
+        pageX: point.docX, pageY: point.docY, button: event.button,
+      }));
+      this.downElement = null;
+      this.engine.requestPaint();
+      event.preventDefault();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    this.resizeOutsideDetach.push(() => window.removeEventListener('mousemove', move));
+    this.resizeOutsideDetach.push(() => window.removeEventListener('mouseup', up));
+  }
+
+  private stopResizeOutsideTracking() {
+    for (const detach of this.resizeOutsideDetach) detach();
+    this.resizeOutsideDetach = [];
+  }
+
+  private updateResizeDrag(p: { clientX: number; clientY: number }) {
+    const drag = this.resizeDrag;
+    if (!drag) return;
+    const { box, element, handle } = drag;
+    const cs = box.style;
+    const parentBox = (element.parentElement as any)?._primaryBox as Box | undefined;
+    const widthBasis = parentBox?.contentW ?? this.engine.viewport.width;
+    const heightBasis = parentBox?.contentH ?? this.engine.viewport.height;
+    const resolveLimit = (property: string, axis: 'x' | 'y'): number | null => {
+      const raw = cs.get(property);
+      if (!raw || raw === 'none' || raw === 'auto') return null;
+      return this.engine.layoutEngine.resolveLen(cs, raw, widthBasis, heightBasis, axis);
+    };
+    const clamp = (value: number, min: number | null, max: number | null) =>
+      Math.max(min ?? 0, Math.min(max ?? Number.POSITIVE_INFINITY, value));
+    let changed = false;
+    if (handle.axisX) {
+      const min = resolveLimit('min-width', 'x'), max = resolveLimit('max-width', 'x');
+      const value = clamp(drag.startWidth + (p.clientX - drag.startX) * handle.signX, min, max);
+      if (Number.isFinite(value)) { element.style.setProperty('width', `${Math.round(value * 1000) / 1000}px`); changed = true; }
+    }
+    if (handle.axisY) {
+      const min = resolveLimit('min-height', 'y'), max = resolveLimit('max-height', 'y');
+      const value = clamp(drag.startHeight + (p.clientY - drag.startY) * handle.signY, min, max);
+      if (Number.isFinite(value)) { element.style.setProperty('height', `${Math.round(value * 1000) / 1000}px`); changed = true; }
+    }
+    if (changed) {
+      this.engine.flushLayout();
+      this.engine.requestPaint();
+    }
   }
 
   hits(p: { clientX: number; clientY: number; docX: number; docY: number }): HitResult[] {

@@ -75,7 +75,7 @@ input:not([type=file i]):not([type=checkbox i]):not([type=radio i]), textarea {
 input[type=text i], input[type=email i], input[type=search i], input[type=tel i], input[type=url i], input[type=number i], input[type=password i] {
   display: inline-block;
 }
-textarea { display: inline-block; resize: none; white-space: pre-wrap; line-height: normal; }
+textarea { display: inline-block; resize: both; overflow: auto; white-space: pre-wrap; line-height: normal; }
 input[type=checkbox i], input[type=radio i] { box-sizing: border-box; }
 input[type=checkbox i] { margin: 4px 3px 3px 4px; }
 input[type=radio i] { margin: 3px 3px 0 5px; }
