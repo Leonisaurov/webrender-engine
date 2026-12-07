@@ -47,6 +47,7 @@
     "test:css-text-justify": "node tests/css-text-justify.mjs",
     "test:css-text-indent": "node tests/css-text-indent.mjs",
     "test:css-text-align-values": "node tests/css-text-align-values.mjs",
+    "test:css-text-wrap-atomic-balance": "node tests/css-text-wrap-atomic-balance.mjs",
     "test:css-text-decoration-skip-ink": "node tests/css-text-decoration-skip-ink.mjs",
     "test:css-shape-outside": "node tests/css-shape-outside.mjs",
     "test:container-logical-axes": "node tests/container-logical-axes.mjs",

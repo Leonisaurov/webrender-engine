@@ -27,6 +27,13 @@ comparación cubre `vertical-rl`, `vertical-lr`, `direction:rtl` y límites de
 caja; 20 rectángulos coinciden con Chromium. `test:css-writing-mode-blocks`,
 `typecheck` y build pasan.
 
+`text-wrap:balance` ahora planifica líneas con `inline-block` y otros elementos
+inline atómicos. Ajusté el límite subpíxel de salto para no dejar que contenido
+rebasara el ancho de su línea al colocar elementos atómicos; los cortes
+automáticos y balanceados de la prueba focalizada coinciden con Chromium, con
+diferencias menores a 0.1 px en anchos. Floats y cortes de emergencia aún usan
+el ajuste greedy.
+
 ## Actualización de cobertura CSS (2026-12-06)
 
 Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,

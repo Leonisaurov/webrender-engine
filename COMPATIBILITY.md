@@ -305,12 +305,13 @@ La conversión de mayúsculas todavía no usa reglas locales como la turca y
 `capitalize` no implementa por completo los límites de palabra de cada idioma · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
-🟡 `text-wrap: balance` redistribuye cortes; `pretty` y `avoid-short-last-line`
-evitan líneas finales de una sola palabra cuando pueden reubicarla sin crear
-otra línea huérfana. `stable` acepta el valor oficial y usa los mismos cortes
-estáticos que `auto`; la estabilidad durante edición dinámica no se modela.
-Estos estilos operan en párrafos de texto plano y caen al algoritmo normal con
-floats, contenido inline reemplazado o cortes de emergencia. `text-wrap-mode:
+🟡 `text-wrap:balance` redistribuye cortes en texto y elementos inline atómicos
+cuando el ancho de línea es estático; los cortes y anchos de `inline-block`
+coinciden con Chromium en la prueba focalizada. `pretty` y
+`avoid-short-last-line` evitan líneas finales de una sola palabra en párrafos
+simples. `stable` acepta el valor oficial y usa los mismos cortes estáticos que
+`auto`; la estabilidad durante edición dinámica no se modela. El balanceo cae
+al algoritmo normal con floats o cortes de emergencia. `text-wrap-mode:
 wrap/nowrap` y el shorthand `text-wrap` admiten `auto`, `balance`, `stable`,
 `pretty` y `avoid-short-last-line` ·
 ✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje), `text-decoration-skip-ink` (none/auto/all) y `text-underline-offset` (auto/longitud/porcentaje). `auto` omite el trazo bajo tinta que intersecta el subrayado; `all` aplica la misma separación a las otras líneas. La geometría por grafema aproxima grupos de glifos complejos · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅

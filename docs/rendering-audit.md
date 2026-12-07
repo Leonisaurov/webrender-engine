@@ -207,6 +207,9 @@ están en `tests/comparisons/`.
 - CSS Images 4 `image(<color>)`: `background`, `mask-image` y `shape-outside`
   comparan con Chromium; la prueba verifica composición alfa y wrapping alrededor
   de floats opacos y transparentes.
+- CSS Text `text-wrap:balance`: el planificador redistribuye cortes entre
+  `inline-block` atómicos; cortes automáticos y balanceados coinciden con
+  Chromium y las anchuras difieren menos de 0.1 px en la prueba focalizada.
 - `writing-mode:vertical-rl/lr`: los bloques directos de texto resuelven
   `width:auto` desde sus columnas; contenedores verticales anidados propagan el
   alto inline disponible y resuelven el ancho desde sus bloques hijos. También
