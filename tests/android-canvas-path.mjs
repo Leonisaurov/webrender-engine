@@ -337,4 +337,62 @@ assert.equal(canvasStateContext.imageSmoothingEnabled, false,
 assert.equal(canvasStateContext.imageSmoothingQuality, 'high',
   'Canvas save and restore preserve image smoothing quality');
 
+const canvasEffectRecorder = new CanvasRecorder(48, 32);
+const canvasEffectContext = canvasEffectRecorder.context;
+canvasEffectContext.filter = 'grayscale(100%) brightness(125%)';
+canvasEffectContext.shadowBlur = 8;
+canvasEffectContext.shadowColor = '#123456';
+canvasEffectContext.shadowOffsetX = 3;
+canvasEffectContext.shadowOffsetY = -2;
+canvasEffectContext.fillRect(0, 0, 12, 12);
+canvasEffectContext.save();
+canvasEffectContext.filter = 'invert(1)';
+canvasEffectContext.shadowBlur = 200;
+canvasEffectContext.fillRect(16, 0, 12, 12);
+canvasEffectContext.restore();
+canvasEffectContext.filter = 'url(#page-filter)';
+canvasEffectContext.fillRect(32, 0, 12, 12);
+const canvasEffectCommands = JSON.parse(canvasEffectRecorder.toJSON()).filter(command => command.op === 'rect');
+assert.equal(canvasEffectCommands[0].canvasFilter, 'grayscale(100%) brightness(125%)');
+assert.equal(canvasEffectCommands[0].shadowBlur, 8);
+assert.equal(canvasEffectCommands[0].shadowColor, '#123456');
+assert.equal(canvasEffectCommands[0].shadowOffsetX, 3);
+assert.equal(canvasEffectCommands[0].shadowOffsetY, -2);
+assert.equal(canvasEffectCommands[1].canvasFilter, 'invert(1)', 'Canvas filters participate in save and restore');
+assert.equal(canvasEffectCommands[1].shadowBlur, 8, 'Canvas shadows participate in save and restore');
+assert.equal(canvasEffectCommands[2].canvasFilter, 'grayscale(100%) brightness(125%)',
+  'invalid filter assignments leave the current Canvas filter unchanged');
+assert.equal(canvasEffectContext.shadowBlur, 8, 'out-of-range shadow blur leaves the active value unchanged');
+
+const patternTile = new CanvasRecorder(2, 3);
+patternTile.context.fillStyle = '#f00';
+patternTile.context.fillRect(0, 0, 2, 3);
+const patternRecorder = new CanvasRecorder(24, 12);
+const canvasPattern = patternRecorder.context.createPattern(patternTile.canvas, 'repeat-x');
+assert.ok(canvasPattern, 'offscreen Canvas sources produce CanvasPattern objects');
+canvasPattern.setTransform({ a: 2, b: 0, c: 0, d: 2, e: 3, f: 4 });
+patternRecorder.context.fillStyle = canvasPattern;
+patternRecorder.context.fillRect(0, 0, 24, 12);
+const patternCommand = JSON.parse(patternRecorder.toJSON())[0];
+assert.equal(patternCommand.color, 'transparent');
+assert.deepEqual(patternCommand.pattern.transform, [2, 0, 0, 2, 3, 4]);
+assert.equal(patternCommand.pattern.repetition, 'repeat-x');
+assert.equal(patternCommand.pattern.width, 2);
+assert.equal(patternCommand.pattern.height, 3);
+assert.equal(patternCommand.pattern.commands[0].color, '#f00',
+  'CanvasPattern retains the bounded offscreen display list used as its tile');
+assert.throws(() => patternRecorder.context.createPattern(patternTile.canvas, 'diagonal'), TypeError,
+  'CanvasPattern rejects an invalid repetition mode');
+const imagePatternRecorder = new CanvasRecorder(16, 8);
+const imagePattern = imagePatternRecorder.context.createPattern({
+  __auroraAndroidImageId: 'b'.repeat(64), naturalWidth: 4, naturalHeight: 2,
+}, 'repeat');
+imagePatternRecorder.context.strokeStyle = imagePattern;
+imagePatternRecorder.context.beginPath();
+imagePatternRecorder.context.moveTo(0, 4);
+imagePatternRecorder.context.lineTo(16, 4);
+imagePatternRecorder.context.stroke();
+assert.equal(JSON.parse(imagePatternRecorder.toJSON())[0].pattern.imageId, 'b'.repeat(64),
+  'native raster Image IDs can be used as pattern tiles');
+
 console.log('Android Canvas recording: paths, clips, offscreen layers, and serialization limits passed');

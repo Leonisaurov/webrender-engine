@@ -32,7 +32,7 @@ cors_server_pid=$!
 cleanup() {
   status=$?
   trap - EXIT
-  timeout 30s adb logcat -d -t 5000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
+  timeout 30s adb logcat -d -t 20000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
   kill "$fixture_server_pid" 2>/dev/null || true
   kill "$cors_server_pid" 2>/dev/null || true
   exit "$status"
@@ -110,5 +110,5 @@ grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
 grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
-grep -Fq "Canvas fixture, path, clip, offscreen, gradient, line dash, and text metrics tests passed" \
+grep -Fq "Canvas fixture, path, clip, offscreen, gradient, pattern, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed" \
   "$output_dir/activity-window.xml"

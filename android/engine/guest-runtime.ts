@@ -61,6 +61,7 @@ const BOOTSTRAP = [
   '  const mediaLists = new Map();',
   '  const canvasContexts = new Map();',
   '  const canvasGradients = new Map();',
+  '  const canvasPatterns = new Map();',
   '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext"]);',
   '  let nextListener = 1;',
   '  const rpc = request => {',
@@ -79,11 +80,13 @@ const BOOTSTRAP = [
   '    if (typeof value.__auroraMedia === "number") return mediaLists.get(value.__auroraMedia);',
   '    if (typeof value.__auroraCanvasContext === "number") return canvasContext(value.__auroraCanvasContext);',
   '    if (typeof value.__auroraGradient === "number") return canvasGradient(value.__auroraGradient);',
+  '    if (typeof value.__auroraPattern === "number") return canvasPattern(value.__auroraPattern);',
   '    return value;',
   '  };',
   '  const encode = value => {',
   '    if (value && Number.isSafeInteger(value.__auroraNodeId)) return { __auroraNode: value.__auroraNodeId };',
   '    if (value && Number.isSafeInteger(value.__auroraGradientId)) return { __auroraGradient: value.__auroraGradientId };',
+  '    if (value && Number.isSafeInteger(value.__auroraPatternId)) return { __auroraPattern: value.__auroraPatternId };',
   '    if (Array.isArray(value)) return value.map(encode);',
   '    if (value === undefined) return null;',
   '    if (value == null || ["string", "number", "boolean"].includes(typeof value)) return value;',
@@ -128,8 +131,9 @@ const BOOTSTRAP = [
   '  function nodeCall(id, method) { return (...args) => rpc({ op: "node.call", id, method, args: args.map(encode) }); }',
   '  const canvasMethods = new Set(["save", "restore", "beginPath", "closePath", "moveTo", "lineTo", "rect", "roundRect", "arc", "ellipse", "arcTo", "quadraticCurveTo", "bezierCurveTo", "clip", "fill", "stroke", "fillRect", "clearRect", "strokeRect", "fillText", "strokeText", "translate", "scale", "rotate", "transform", "setTransform", "resetTransform", "getTransform", "setLineDash", "getLineDash", "createLinearGradient", "createRadialGradient", "createConicGradient", "createPattern", "drawImage", "getImageData", "putImageData", "measureText", "getImageSmoothingQuality"]);',
   '  const canvasProperties = new Set(["fillStyle", "strokeStyle", "font", "textAlign", "textBaseline", "letterSpacing", "fontStretch", "lineWidth", "lineCap", "lineJoin", "lineDashOffset", "globalAlpha", "globalCompositeOperation", "imageSmoothingEnabled", "imageSmoothingQuality", "filter", "shadowBlur", "shadowColor", "shadowOffsetX", "shadowOffsetY"]);',
-  '  function canvasContext(id) { if (canvasContexts.has(id)) return canvasContexts.get(id); const context = new Proxy(Object.create(null), { get(_target, key) { if (key === "canvas") return node(id); if (key === "__auroraCanvasContextId") return id; if (key === Symbol.toStringTag) return "CanvasRenderingContext2D"; if (typeof key === "string" && canvasMethods.has(key)) return (...args) => rpc({ op: "canvas.call", id, method: key, args: args.map(encode) }); if (typeof key === "string" && canvasProperties.has(key)) return rpc({ op: "canvas.get", id, key }); return undefined; }, set(_target, key, value) { if (typeof key === "string" && canvasProperties.has(key)) rpc({ op: "canvas.set", id, key, value: encode(value) }); return true; } }); canvasContexts.set(id, context); return context; }',
-  '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(null); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); Object.defineProperty(gradient, Symbol.toStringTag, { value: "CanvasGradient" }); canvasGradients.set(id, gradient); return gradient; }',
+  '  function canvasContext(id) { if (canvasContexts.has(id)) return canvasContexts.get(id); const context = new Proxy(Object.create(CanvasRenderingContext2D.prototype), { get(_target, key) { if (key === "canvas") return node(id); if (key === "__auroraCanvasContextId") return id; if (key === Symbol.toStringTag) return "CanvasRenderingContext2D"; if (typeof key === "string" && canvasMethods.has(key)) return (...args) => rpc({ op: "canvas.call", id, method: key, args: args.map(encode) }); if (typeof key === "string" && canvasProperties.has(key)) return rpc({ op: "canvas.get", id, key }); return undefined; }, set(_target, key, value) { if (typeof key === "string" && canvasProperties.has(key)) rpc({ op: "canvas.set", id, key, value: encode(value) }); return true; } }); canvasContexts.set(id, context); return context; }',
+  '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(CanvasGradient.prototype); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => { rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); }; canvasGradients.set(id, gradient); return gradient; }',
+  '  function canvasPattern(id) { if (canvasPatterns.has(id)) return canvasPatterns.get(id); const pattern = Object.create(CanvasPattern.prototype); Object.defineProperty(pattern, "__auroraPatternId", { value: id }); pattern.setTransform = transform => { const source = transform == null ? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 } : transform; const keys = ["a", "b", "c", "d", "e", "f"], aliases = ["m11", "m12", "m21", "m22", "m41", "m42"]; const matrix = Object.fromEntries(keys.map((key, index) => [key, Number(source[key] ?? source[aliases[index]] ?? [1, 0, 0, 1, 0, 0][index])])); rpc({ op: "canvas.patternTransform", id, transform: encode(matrix) }); }; canvasPatterns.set(id, pattern); return pattern; }',
   '  function addListener(id, type, callback, options) {',
   '    if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return;',
   '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
@@ -274,6 +278,8 @@ const BOOTSTRAP = [
   '  globalThis.self = globalThis;',
   '  globalThis.top = globalThis.parent = globalThis.frames = globalThis;',
   '  globalThis.document = document;',
+  '  class CanvasRenderingContext2D { constructor() { throw new TypeError("Illegal constructor"); } } class CanvasGradient { constructor() { throw new TypeError("Illegal constructor"); } } class CanvasPattern { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CanvasGradient.prototype, Symbol.toStringTag, { value: "CanvasGradient" }); Object.defineProperty(CanvasPattern.prototype, Symbol.toStringTag, { value: "CanvasPattern" });',
+  '  Object.assign(globalThis, { CanvasRenderingContext2D, CanvasGradient, CanvasPattern });',
   '  class HTMLImageElement { constructor(width, height) { const image = document.createElement("img"); if (width !== undefined) image.width = Number(width); if (height !== undefined) image.height = Number(height); return image; } static [Symbol.hasInstance](value) { return !!value && String(value.tagName || "").toLowerCase() === "img"; } }',
   '  globalThis.HTMLImageElement = HTMLImageElement; globalThis.Image = HTMLImageElement;',
   '  class Event {',
@@ -550,6 +556,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly mutationObservers = new Map<number, number>();
   private readonly canvasGradients = new Map<number, any>();
   private readonly canvasGradientIds = new WeakMap<object, number>();
+  private readonly canvasPatterns = new Map<number, any>();
+  private readonly canvasPatternIds = new WeakMap<object, number>();
   private readonly pageCanvases = new Set<CanvasRecorder>();
   private readonly eventsById = new Map<number, EngineEvent>();
   private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number }> = [];
@@ -558,6 +566,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nextEventId = 1;
   private nextMediaId = 1;
   private nextGradientId = 1;
+  private nextPatternId = 1;
   private nextDialogModalOrder = 1;
   private evaluating = false;
   private disposed = false;
@@ -659,6 +668,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     for (const recorder of this.pageCanvases) recorder.onChange = null;
     this.pageCanvases.clear();
     this.canvasGradients.clear();
+    this.canvasPatterns.clear();
     this.sessionStorage.clear();
     for (const id of this.fetchRequests.keys()) {
       try { this.fetchBridge?.cancel(id); } catch { /* Request cancellation is best effort during page teardown. */ }
@@ -731,6 +741,15 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
       return { __auroraGradient: id };
     }
+    if (value && typeof value === 'object' && typeof value.setTransform === 'function' && value.kind === 'pattern') {
+      let id = this.canvasPatternIds.get(value);
+      if (!id) {
+        id = this.nextPatternId++;
+        this.canvasPatternIds.set(value, id);
+        this.canvasPatterns.set(id, value);
+      }
+      return { __auroraPattern: id };
+    }
     if (Array.isArray(value)) return value.slice(0, MAX_QUERY_RESULTS).map(item => this.value(item, depth + 1));
     if (typeof value === 'string') return value.slice(0, MAX_DOM_STRING_CHARS);
     if (value === null || ['number', 'boolean'].includes(typeof value)) return value;
@@ -752,6 +771,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       const gradient = this.canvasGradients.get(Number(value.__auroraGradient));
       if (!gradient) throw new Error('Unknown Android Canvas gradient');
       return gradient;
+    }
+    if (isRecord(value) && Object.keys(value).length === 1 && Number.isSafeInteger(value.__auroraPattern)) {
+      const pattern = this.canvasPatterns.get(Number(value.__auroraPattern));
+      if (!pattern) throw new Error('Unknown Android Canvas pattern');
+      return pattern;
     }
     if (isRecord(value)) {
       const safe: Record<string, unknown> = {};
@@ -776,6 +800,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'canvas.set': return this.canvasSet(request.id, request.key, request.value);
       case 'canvas.call': return this.canvasCall(request.id, request.method, request.args);
       case 'canvas.gradientStop': return this.canvasGradientStop(request);
+      case 'canvas.patternTransform': return this.canvasPatternTransform(request);
       case 'selection.textOffset': return this.selectionTextOffset(request);
       case 'selection.paintRange': return this.selectionPaintRange(request);
       case 'matrix.parse': return this.parseMatrix(request.input);
@@ -1507,7 +1532,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const allowed = new Set(['save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'roundRect', 'arc', 'ellipse', 'arcTo', 'quadraticCurveTo', 'bezierCurveTo', 'clip', 'fill', 'stroke', 'fillRect', 'clearRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'getTransform', 'setLineDash', 'getLineDash', 'createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern', 'drawImage', 'getImageData', 'putImageData', 'measureText', 'getImageSmoothingQuality']);
     if (typeof method !== 'string' || !allowed.has(method) || !Array.isArray(rawArgs) || rawArgs.length > 9) throw new Error('Unsupported Android Canvas method');
     const args = rawArgs.map((value: unknown) => this.decode(value));
-    if (method === 'drawImage' && isDomNode(args[0])) {
+    if ((method === 'drawImage' || method === 'createPattern') && isDomNode(args[0])) {
       const source = args[0];
       args[0] = source.tagName === 'canvas'
         ? this.ensureCanvasRecorder(source).canvas
@@ -1564,6 +1589,15 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const offset = Number(request.offset);
     if (!Number.isFinite(offset) || typeof request.color !== 'string' || request.color.length > 2048) throw new Error('Invalid Android Canvas gradient stop');
     gradient.addColorStop(offset, request.color);
+    return true;
+  }
+
+  private canvasPatternTransform(request: Record<string, any>): boolean {
+    const pattern = this.canvasPatterns.get(Number(request.id));
+    if (!pattern || typeof pattern.setTransform !== 'function') throw new Error('Unknown Android Canvas pattern');
+    const transform = this.decode(request.transform);
+    if (!isRecord(transform)) throw new Error('Invalid Android Canvas pattern transform');
+    pattern.setTransform(transform);
     return true;
   }
 

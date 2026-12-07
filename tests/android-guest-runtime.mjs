@@ -63,7 +63,7 @@ const engine = {
   rootScroll: { x: 0, y: 0 },
   resources: {
     resolveUrl(url, base) { return new URL(url, base).href; },
-    loadImage(url) { this.lastImageUrl = url; return Promise.resolve({ src: url, naturalWidth: 16, naturalHeight: 8, __auroraAndroidImageId: 'image-fixture' }); },
+    loadImage(url) { this.lastImageUrl = url; return Promise.resolve({ src: url, naturalWidth: 16, naturalHeight: 8, __auroraAndroidImageId: 'c'.repeat(64) }); },
   },
   navigate(url) { this.lastNavigation = url; },
   evaluateMediaQuery(query) { return query.includes('min-width: 500px') && this.viewportWidth >= 500; },
@@ -189,7 +189,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -342,7 +342,8 @@ runtime.evalScript(`
   const canvas = document.createElement('canvas');
   canvas.width = 80; canvas.height = 40;
   const canvasContext = canvas.getContext('2d');
-  globalThis.canvasApiResult = canvasContext.canvas === canvas && canvas.getContext('webgl') === null;
+  globalThis.canvasApiResult = canvasContext.canvas === canvas && canvas.getContext('webgl') === null
+    && canvasContext instanceof CanvasRenderingContext2D;
   canvasContext.font = '20px sans-serif'; canvasContext.letterSpacing = '2px';
   const canvasTextMetrics = canvasContext.measureText('Aurora');
   globalThis.canvasTextMetricsResult = [canvasTextMetrics.width, canvasTextMetrics.actualBoundingBoxAscent,
@@ -350,32 +351,58 @@ runtime.evalScript(`
   canvasContext.fillStyle = '#e6007e';
   canvasContext.fillRect(2, 3, 11, 13);
   const gradient = canvasContext.createLinearGradient(0, 0, 80, 0);
-  gradient.addColorStop(0, '#000000'); gradient.addColorStop(1, '#ffffff');
+  globalThis.canvasGradientInstance = gradient instanceof CanvasGradient;
+  globalThis.canvasGradientStopReturn = gradient.addColorStop(0, '#000000'); gradient.addColorStop(1, '#ffffff');
   canvasContext.fillStyle = gradient;
   canvasContext.fillRect(20, 3, 30, 13);
+  canvasContext.filter = 'grayscale(100%)';
+  canvasContext.shadowColor = '#123456'; canvasContext.shadowBlur = 6;
+  canvasContext.shadowOffsetX = 2; canvasContext.shadowOffsetY = -1;
+  canvasContext.fillRect(54, 3, 12, 13);
   document.body.appendChild(canvas);
 `);
 const pageCanvas = document.querySelector('canvas');
 assert.equal(vm.runInContext('canvasApiResult', context), true, 'page canvas returns one stable 2D context and rejects unsupported context types');
 assert.equal(vm.runInContext('canvasTextMetricsResult', context), '70|8|2|8',
   'page Canvas measureText uses Aurora platform font metrics and letter spacing');
+assert.equal(vm.runInContext('canvasGradientInstance', context), true, 'CanvasGradient has the expected isolated realm brand');
+assert.equal(vm.runInContext('canvasGradientStopReturn', context), undefined, 'CanvasGradient.addColorStop preserves its undefined return');
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.width, 80);
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.height, 40);
-assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 2);
+assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 3);
 assert.equal(engine.lastInvalidation, 'paint', 'page canvas drawing requests a repaint');
 const pageCanvasSurface = new CanvasRecorder(320, 240);
 pageCanvasSurface.context.drawImage(pageCanvas._androidCanvasRecorder.canvas, 10, 20, 80, 40);
 const pageCanvasDisplayList = JSON.parse(pageCanvasSurface.toJSON());
 assert.equal(pageCanvasDisplayList[0].commands[0].color, '#e6007e', 'Aurora display lists retain page canvas drawing commands');
 assert.equal(pageCanvasDisplayList[0].commands[1].gradient.stops.length, 2, 'CanvasGradient stops cross the bounded RPC bridge');
+assert.equal(pageCanvasDisplayList[0].commands[2].canvasFilter, 'grayscale(100%)', 'page Canvas filters cross the isolated RPC bridge');
+assert.equal(pageCanvasDisplayList[0].commands[2].shadowColor, '#123456', 'page Canvas shadow colors cross the isolated RPC bridge');
+assert.equal(pageCanvasDisplayList[0].commands[2].shadowBlur, 6, 'page Canvas shadow bounds cross the isolated RPC bridge');
 runtime.evalScript(`
   globalThis.dynamicImageResult = 'pending';
   const dynamicImage = new Image(12, 6);
-  dynamicImage.onload = () => { globalThis.dynamicImageResult = [dynamicImage instanceof Image, dynamicImage.complete, dynamicImage.naturalWidth, dynamicImage.naturalHeight, dynamicImage.width, dynamicImage.currentSrc].join('|'); };
+  dynamicImage.onload = () => {
+    globalThis.dynamicImageResult = [dynamicImage instanceof Image, dynamicImage.complete, dynamicImage.naturalWidth, dynamicImage.naturalHeight, dynamicImage.width, dynamicImage.currentSrc].join('|');
+    const canvas = document.querySelector('canvas');
+    const context = canvas.getContext('2d');
+    const pattern = context.createPattern(dynamicImage, 'repeat');
+    globalThis.canvasPatternInstance = pattern instanceof CanvasPattern;
+    globalThis.canvasPatternTransformReturn = pattern.setTransform(new DOMMatrix([2, 0, 0, 2, 3, 4]));
+    context.fillStyle = pattern;
+    context.fillRect(52, 3, 18, 12);
+    globalThis.canvasPatternTag = Object.prototype.toString.call(pattern);
+  };
   dynamicImage.src = '/pixel.png';
 `);
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('dynamicImageResult', context), 'true|true|16|8|12|https://aurora.test/pixel.png', 'the Aurora image loader accepts page-created images and delivers their load event');
+assert.equal(vm.runInContext('canvasPatternTag', context), '[object CanvasPattern]', 'CanvasPattern is branded in the isolated page runtime');
+assert.equal(vm.runInContext('canvasPatternInstance', context), true, 'CanvasPattern supports instanceof in the guest realm');
+assert.equal(vm.runInContext('canvasPatternTransformReturn', context), undefined, 'CanvasPattern.setTransform preserves its undefined return');
+const dynamicPatternCommand = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).find(command => command.pattern);
+assert.equal(dynamicPatternCommand.pattern.imageId, 'c'.repeat(64), 'guest CanvasPattern state crosses the bounded RPC boundary');
+assert.deepEqual(dynamicPatternCommand.pattern.transform, [2, 0, 0, 2, 3, 4], 'guest CanvasPattern.setTransform reaches the native recorder');
 runtime.evalScript(`
   const media = matchMedia('(min-width: 500px)');
   globalThis.mediaInitial = media.matches;

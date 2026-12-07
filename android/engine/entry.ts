@@ -260,6 +260,7 @@ function getTextInputState(): string {
 
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
+    let loadPhase = 'page reset';
     clearActivePage();
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
@@ -291,15 +292,22 @@ host.AuroraAndroid = Object.freeze({
       pendingNavigation = resolved;
     };
     try {
+      loadPhase = 'document request and parse';
       if (html === null) await engine.loadUrl(url);
       else await engine.loadDocument(html, url);
       if (engine.document) {
+        loadPhase = 'document image loading';
         await engine.resources.loadDocumentImages(engine.document, url, { initiatorUrl: url });
         recorder.resetCommands();
+        loadPhase = 'initial layout and paint';
         engine.flushLayout();
         engine.paint();
       }
-      if (engine.loadError) throw new Error(engine.loadError);
+      if (engine.loadError) {
+        loadPhase = 'document network request';
+        throw new Error(engine.loadError);
+      }
+      loadPhase = 'display-list serialization';
       return recorder.toJSON();
     } catch (error: any) {
       engine.destroy();
@@ -307,7 +315,11 @@ host.AuroraAndroid = Object.freeze({
         activeEngine = null;
         activeRecorder = null;
       }
-      throw error;
+      const detail = error instanceof Error
+        ? `${error.name}: ${error.message}`
+        : error === null ? 'null rejection' : error === undefined ? 'undefined rejection' : String(error);
+      const status = engine.status ? `; Aurora status=${engine.status}` : '';
+      throw new Error(`Android page load failed during ${loadPhase}${status}: ${detail}`);
     }
   },
   scrollAt(x: number, y: number, deltaX: number, deltaY: number): string {

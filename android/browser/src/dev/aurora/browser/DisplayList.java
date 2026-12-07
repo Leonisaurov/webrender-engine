@@ -1,6 +1,11 @@
 package dev.aurora.browser;
 
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -18,8 +23,12 @@ import org.json.JSONTokener;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import android.os.Build;
 
 /** Immutable, versioned draw commands that a native surface can consume as one frame. */
 public final class DisplayList {
@@ -28,8 +37,19 @@ public final class DisplayList {
     private static final int MAX_NESTED_DEPTH = 12;
     private static final int MAX_SAVE_DEPTH = 128;
     private static final int MAX_LINE_DASH_SEGMENTS = 256;
+    private static final long MAX_PATTERN_TILE_PIXELS = 1_250_000L;
     private static final float MAX_COORDINATE = 1_000_000f;
     private static final float MAX_LINE_DASH_OFFSET = MAX_COORDINATE * MAX_LINE_DASH_SEGMENTS;
+
+    public static final class CanvasFilter {
+        public final ColorFilter colorFilter;
+        public final float blurRadius;
+
+        private CanvasFilter(ColorFilter colorFilter, float blurRadius) {
+            this.colorFilter = colorFilter;
+            this.blurRadius = blurRadius;
+        }
+    }
 
     public enum Operation { CLEAR, RECT, TEXT, LINE, PATH, SAVE, RESTORE, CLIP, IMAGE }
 
@@ -109,6 +129,62 @@ public final class DisplayList {
         }
     }
 
+    /** CanvasPattern metadata backed by either a decoded Android bitmap or an offscreen Canvas list. */
+    public static final class Pattern {
+        public final String imageId;
+        public final float width;
+        public final float height;
+        public final String repetition;
+        public final float[] transform;
+        private final DisplayList sourceCommands;
+        private Bitmap renderedSource;
+
+        private Pattern(String imageId, float width, float height, String repetition,
+                        float[] transform, DisplayList sourceCommands) {
+            this.imageId = imageId;
+            this.width = width;
+            this.height = height;
+            this.repetition = repetition;
+            this.transform = transform;
+            this.sourceCommands = sourceCommands;
+        }
+
+        Shader createShader() {
+            Bitmap bitmap = imageId == null ? renderedSource : com.aurora.runtime.NativeQuickJsRuntime.imageBitmap(imageId);
+            if (bitmap == null && sourceCommands != null) {
+                int bitmapWidth = Math.max(1, (int) Math.ceil(width));
+                int bitmapHeight = Math.max(1, (int) Math.ceil(height));
+                try {
+                    renderedSource = AuroraSurfaceView.renderPatternTile(sourceCommands, bitmapWidth, bitmapHeight);
+                    bitmap = renderedSource;
+                } catch (RuntimeException ignored) {
+                    return null;
+                }
+            }
+            if (bitmap == null || bitmap.isRecycled()) return null;
+            Shader.TileMode xMode = repeatsX() ? Shader.TileMode.REPEAT : nonRepeatingTileMode();
+            Shader.TileMode yMode = repeatsY() ? Shader.TileMode.REPEAT : nonRepeatingTileMode();
+            BitmapShader shader = new BitmapShader(bitmap, xMode, yMode);
+            Matrix matrix = new Matrix();
+            matrix.setValues(new float[]{transform[0], transform[2], transform[4],
+                    transform[1], transform[3], transform[5], 0f, 0f, 1f});
+            shader.setLocalMatrix(matrix);
+            return shader;
+        }
+
+        private boolean repeatsX() { return "repeat".equals(repetition) || "repeat-x".equals(repetition); }
+        private boolean repeatsY() { return "repeat".equals(repetition) || "repeat-y".equals(repetition); }
+        private static Shader.TileMode nonRepeatingTileMode() {
+            return Build.VERSION.SDK_INT >= 31 ? Shader.TileMode.DECAL : Shader.TileMode.CLAMP;
+        }
+
+        void recycle() {
+            if (renderedSource != null && !renderedSource.isRecycled()) renderedSource.recycle();
+            renderedSource = null;
+            if (sourceCommands != null) sourceCommands.recycleTransientResources();
+        }
+    }
+
     public static final class Command {
         public final Operation operation;
         public final float x;
@@ -148,6 +224,12 @@ public final class DisplayList {
         public final float canvasHeight;
         public final Gradient gradient;
         public final boolean imageSmoothingEnabled;
+        public Pattern pattern;
+        public CanvasFilter canvasFilter;
+        public float shadowBlur;
+        public int shadowColor = Color.TRANSPARENT;
+        public float shadowOffsetX;
+        public float shadowOffsetY;
 
         private Command(Operation operation, float x, float y, float width, float height,
                         float x2, float y2, float alpha, int color, String text,
@@ -282,6 +364,7 @@ public final class DisplayList {
             this.canvasHeight = canvasHeight;
             this.gradient = gradient;
             this.imageSmoothingEnabled = imageSmoothingEnabled;
+            this.pattern = null;
         }
     }
 
@@ -293,6 +376,13 @@ public final class DisplayList {
 
     public List<Command> commands() {
         return commands;
+    }
+
+    void recycleTransientResources() {
+        for (Command command : commands) {
+            if (command.pattern != null) command.pattern.recycle();
+            if (command.imageCommands != null) command.imageCommands.recycleTransientResources();
+        }
     }
 
     /** Parse one JSON array. The bridge should call this once per frame, not per command. */
@@ -313,6 +403,8 @@ public final class DisplayList {
 
     private static final class ParseBudget {
         int commands;
+        long patternTilePixels;
+        final Map<String, Pattern> patterns = new HashMap<>();
     }
 
     private static final class DashPattern {
@@ -336,7 +428,17 @@ public final class DisplayList {
         List<Command> commands = new ArrayList<>(source.length());
         int saveDepth = 0;
         for (int i = 0; i < source.length(); i++) {
-            Command command = parseCommand(source.getJSONObject(i), depth, budget);
+            JSONObject sourceCommand = source.getJSONObject(i);
+            Command command = parseCommand(sourceCommand, depth, budget);
+            JSONObject patternSource = sourceCommand.optJSONObject("pattern");
+            if (patternSource != null) {
+                String patternKey = patternSource.toString();
+                command.pattern = budget.patterns.get(patternKey);
+                if (command.pattern == null) {
+                    command.pattern = parsePattern(patternSource, depth, budget);
+                    budget.patterns.put(patternKey, command.pattern);
+                }
+            }
             if (command.operation == Operation.SAVE && ++saveDepth > MAX_SAVE_DEPTH) {
                 throw new JSONException("Display list save stack exceeds the depth limit");
             }
@@ -349,6 +451,46 @@ public final class DisplayList {
         return new DisplayList(commands);
     }
 
+    private static Pattern parsePattern(JSONObject source, int depth, ParseBudget budget) throws JSONException {
+        if (source == null) return null;
+        JSONArray nested = source.optJSONArray("commands");
+        String imageId = source.optString("imageId", null);
+        if ((nested == null) == (imageId == null)) {
+            throw new JSONException("Canvas pattern must contain either native image data or offscreen commands");
+        }
+        if (imageId != null && !imageId.matches("[0-9a-f]{64}")) {
+            throw new JSONException("Canvas pattern image ID is invalid");
+        }
+        float width = dimension(source, "width");
+        float height = dimension(source, "height");
+        long tilePixels = (long) Math.ceil(width) * (long) Math.ceil(height);
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || tilePixels > MAX_PATTERN_TILE_PIXELS) {
+            throw new JSONException("Canvas pattern dimensions exceed the Android bitmap limit");
+        }
+        String repetition = source.optString("repetition", "repeat");
+        if (!("repeat".equals(repetition) || "repeat-x".equals(repetition)
+                || "repeat-y".equals(repetition) || "no-repeat".equals(repetition))) {
+            throw new JSONException("Canvas pattern repetition is invalid");
+        }
+        JSONArray sourceTransform = source.optJSONArray("transform");
+        if (sourceTransform == null || sourceTransform.length() != 6) {
+            throw new JSONException("Canvas pattern transform must contain six numbers");
+        }
+        float[] transform = new float[6];
+        for (int index = 0; index < transform.length; index++) {
+            double value = sourceTransform.optDouble(index, Double.NaN);
+            if (Double.isNaN(value) || Double.isInfinite(value) || Math.abs(value) > MAX_COORDINATE) {
+                throw new JSONException("Canvas pattern transform is out of range");
+            }
+            transform[index] = (float) value;
+        }
+        if (nested != null && (budget.patternTilePixels += tilePixels) > MAX_PATTERN_TILE_PIXELS) {
+            throw new JSONException("Canvas offscreen pattern tiles exceed the aggregate Android bitmap limit");
+        }
+        DisplayList commands = nested == null ? null : parseArray(nested, depth + 1, budget);
+        return new Pattern(imageId, width, height, repetition, transform, commands);
+    }
+
     private static Command parseCommand(JSONObject source, int depth, ParseBudget budget) throws JSONException {
         String op = source.getString("op").toLowerCase(Locale.ROOT);
         if ("save".equals(op)) return command(Operation.SAVE, 0, 0, 0, 0, 0, 0, 1,
@@ -356,7 +498,7 @@ public final class DisplayList {
         if ("restore".equals(op)) return command(Operation.RESTORE, 0, 0, 0, 0, 0, 0, 1,
                 Color.BLACK, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
         if ("clip".equals(op)) return parseClip(source);
-        if ("image".equals(op)) return parseImage(source, depth, budget);
+        if ("image".equals(op)) return withCanvasEffects(source, parseImage(source, depth, budget));
         int color = parseColor(source.getString("color"));
         float alpha = optionalAlpha(source);
         Gradient gradient = parseGradient(source.optJSONObject("gradient"),
@@ -370,8 +512,8 @@ public final class DisplayList {
                 float y = coordinate(source, "y");
                 float width = dimension(source, "width");
                 float height = dimension(source, "height");
-                return command(Operation.RECT, x, y, width, height, 0, 0, alpha,
-                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient);
+                return withCanvasEffects(source, command(Operation.RECT, x, y, width, height, 0, 0, alpha,
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient));
             }
             case "text": {
                 float x = coordinate(source, "x");
@@ -405,9 +547,9 @@ public final class DisplayList {
                     throw new JSONException("letterSpacing is out of range for the text size");
                 }
                 float fontStretch = parseFontStretch(source.optString("fontStretch", "normal"));
-                return command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
+                return withCanvasEffects(source, command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
                         text, fontSize, family, weight, "italic".equals(style), align, baseline,
-                        gradient, new float[0], 0f, letterSpacing, fontStretch);
+                        gradient, new float[0], 0f, letterSpacing, fontStretch));
             }
             case "line": {
                 float x1 = coordinate(source, "x1");
@@ -417,15 +559,192 @@ public final class DisplayList {
                 float width = dimension(source, "width");
                 if (width == 0) throw new JSONException("Line width must be positive");
                 DashPattern dash = parseLineDash(source);
-                return command(Operation.LINE, x1, y1, width, 0, x2, y2, alpha,
+                return withCanvasEffects(source, command(Operation.LINE, x1, y1, width, 0, x2, y2, alpha,
                         color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
-                        gradient, dash.intervals, dash.offset);
+                        gradient, dash.intervals, dash.offset));
             }
             case "path":
-                return parsePath(source, color, alpha, gradient);
+                return withCanvasEffects(source, parsePath(source, color, alpha, gradient));
             default:
                 throw new JSONException("Unsupported display operation: " + op);
         }
+    }
+
+    private static Command withCanvasEffects(JSONObject source, Command command) throws JSONException {
+        Object rawFilter = source.opt("canvasFilter");
+        if (rawFilter != null && !(rawFilter instanceof String)) {
+            throw new JSONException("canvasFilter must be a string");
+        }
+        command.canvasFilter = parseCanvasFilter(rawFilter == null ? "none" : (String) rawFilter);
+        command.shadowBlur = source.has("shadowBlur") ? finiteFloat(source, "shadowBlur") : 0f;
+        command.shadowOffsetX = source.has("shadowOffsetX") ? finiteFloat(source, "shadowOffsetX") : 0f;
+        command.shadowOffsetY = source.has("shadowOffsetY") ? finiteFloat(source, "shadowOffsetY") : 0f;
+        if (command.shadowBlur < 0 || command.shadowBlur > 128
+                || Math.abs(command.shadowOffsetX) > 16_384
+                || Math.abs(command.shadowOffsetY) > 16_384) {
+            throw new JSONException("Canvas shadow exceeds the Android rendering limit");
+        }
+        String shadowColor = source.optString("shadowColor", "rgba(0,0,0,0)");
+        if (shadowColor.length() > 128) throw new JSONException("Canvas shadow color is too long");
+        command.shadowColor = parseColor(shadowColor);
+        return command;
+    }
+
+    private static CanvasFilter parseCanvasFilter(String raw) throws JSONException {
+        if (raw.length() > 512) throw new JSONException("Canvas filter is too long");
+        if ("none".equalsIgnoreCase(raw.trim())) return new CanvasFilter(null, 0f);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("([a-z-]+)\\(([^()]*)\\)",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw);
+        float[] matrix = identityColorMatrix();
+        float blurSquared = 0f;
+        int count = 0;
+        int cursor = 0;
+        while (matcher.find()) {
+            if (!raw.substring(cursor, matcher.start()).trim().isEmpty()) {
+                throw new JSONException("Invalid Canvas filter syntax");
+            }
+            if (++count > 16) throw new JSONException("Canvas filter has too many operations");
+            String name = matcher.group(1).toLowerCase(Locale.ROOT);
+            String argument = matcher.group(2).trim().toLowerCase(Locale.ROOT);
+            if ("blur".equals(name)) {
+                float blur;
+                try {
+                    String number = argument.endsWith("px")
+                            ? argument.substring(0, argument.length() - 2).trim() : argument;
+                    blur = Float.parseFloat(number);
+                    if (!argument.endsWith("px") && blur != 0f) throw new NumberFormatException();
+                } catch (NumberFormatException error) {
+                    throw new JSONException("Canvas blur filter requires a bounded pixel radius");
+                }
+                if (Float.isNaN(blur) || Float.isInfinite(blur) || blur < 0 || blur > 128) {
+                    throw new JSONException("Canvas blur filter exceeds the Android rendering limit");
+                }
+                blurSquared += blur * blur;
+                cursor = matcher.end();
+                continue;
+            }
+            float amount;
+            switch (name) {
+                case "grayscale": case "sepia": case "invert": case "opacity":
+                    amount = parseFilterAmount(argument, 1f, true);
+                    break;
+                case "brightness": case "contrast": case "saturate":
+                    amount = parseFilterAmount(argument, 80f, true);
+                    break;
+                case "hue-rotate":
+                    amount = parseFilterAngle(argument);
+                    break;
+                default:
+                    throw new JSONException("Unsupported Android Canvas filter: " + name);
+            }
+            matrix = multiplyColorMatrices(filterMatrix(name, amount), matrix);
+            cursor = matcher.end();
+        }
+        if (count == 0 || !raw.substring(cursor).trim().isEmpty()) {
+            throw new JSONException("Invalid Canvas filter syntax");
+        }
+        ColorFilter colorFilter = isIdentityColorMatrix(matrix) ? null
+                : new ColorMatrixColorFilter(new ColorMatrix(matrix));
+        return new CanvasFilter(colorFilter, (float) Math.min(128, Math.sqrt(blurSquared)));
+    }
+
+    private static float parseFilterAmount(String raw, float maximum, boolean allowPercent) throws JSONException {
+        boolean percent = raw.endsWith("%");
+        String number = percent ? raw.substring(0, raw.length() - 1).trim() : raw;
+        if (percent && !allowPercent) throw new JSONException("Canvas filter percentage is unsupported");
+        try {
+            float value = Float.parseFloat(number);
+            if (percent) value /= 100f;
+            if (Float.isNaN(value) || Float.isInfinite(value) || value < 0 || value > maximum) {
+                throw new NumberFormatException();
+            }
+            return value;
+        } catch (NumberFormatException error) {
+            throw new JSONException("Canvas filter amount is out of range");
+        }
+    }
+
+    private static float parseFilterAngle(String raw) throws JSONException {
+        try {
+            String value = raw.trim();
+            float amount;
+            if (value.endsWith("deg")) amount = Float.parseFloat(value.substring(0, value.length() - 3));
+            else if (value.endsWith("rad")) amount = (float) Math.toDegrees(Float.parseFloat(value.substring(0, value.length() - 3)));
+            else if (value.endsWith("turn")) amount = Float.parseFloat(value.substring(0, value.length() - 4)) * 360f;
+            else if (value.endsWith("grad")) amount = Float.parseFloat(value.substring(0, value.length() - 4)) * 0.9f;
+            else throw new NumberFormatException();
+            if (Float.isNaN(amount) || Float.isInfinite(amount)) throw new NumberFormatException();
+            return amount;
+        } catch (NumberFormatException error) {
+            throw new JSONException("Canvas hue-rotate requires a valid CSS angle");
+        }
+    }
+
+    private static float[] filterMatrix(String name, float amount) {
+        float[] result = identityColorMatrix();
+        if ("brightness".equals(name)) {
+            result[0] = result[6] = result[12] = amount;
+        } else if ("contrast".equals(name)) {
+            float offset = 128f * (1f - amount);
+            result[0] = result[6] = result[12] = amount;
+            result[4] = result[9] = result[14] = offset;
+        } else if ("opacity".equals(name)) {
+            result[18] = amount;
+        } else if ("invert".equals(name)) {
+            float scale = 1f - 2f * amount;
+            result[0] = result[6] = result[12] = scale;
+            result[4] = result[9] = result[14] = amount * 255f;
+        } else if ("grayscale".equals(name)) {
+            result[0] = 1f - amount * 0.787f; result[1] = amount * 0.715f; result[2] = amount * 0.072f;
+            result[5] = amount * 0.213f; result[6] = 1f - amount * 0.285f; result[7] = amount * 0.072f;
+            result[10] = amount * 0.213f; result[11] = amount * 0.715f; result[12] = 1f - amount * 0.928f;
+        } else if ("sepia".equals(name)) {
+            float[] target = {0.393f,0.769f,0.189f,0,0, 0.349f,0.686f,0.168f,0,0,
+                    0.272f,0.534f,0.131f,0,0, 0,0,0,1,0};
+            result = blendColorMatrices(identityColorMatrix(), target, amount);
+        } else if ("saturate".equals(name)) {
+            float[] target = {0.213f + 0.787f*amount,0.715f - 0.715f*amount,0.072f - 0.072f*amount,0,0,
+                    0.213f - 0.213f*amount,0.715f + 0.285f*amount,0.072f - 0.072f*amount,0,0,
+                    0.213f - 0.213f*amount,0.715f - 0.715f*amount,0.072f + 0.928f*amount,0,0,
+                    0,0,0,1,0};
+            result = target;
+        } else if ("hue-rotate".equals(name)) {
+            double radians = Math.toRadians(amount);
+            float cos = (float) Math.cos(radians), sin = (float) Math.sin(radians);
+            result = new float[]{0.213f+cos*0.787f-sin*0.213f,0.715f-cos*0.715f-sin*0.715f,0.072f-cos*0.072f+sin*0.928f,0,0,
+                    0.213f-cos*0.213f+sin*0.143f,0.715f+cos*0.285f+sin*0.140f,0.072f-cos*0.072f-sin*0.283f,0,0,
+                    0.213f-cos*0.213f-sin*0.787f,0.715f-cos*0.715f+sin*0.715f,0.072f+cos*0.928f+sin*0.072f,0,0,
+                    0,0,0,1,0};
+        }
+        return result;
+    }
+
+    private static float[] identityColorMatrix() {
+        return new float[]{1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0};
+    }
+
+    private static float[] multiplyColorMatrices(float[] after, float[] before) {
+        float[] result = new float[20];
+        for (int row = 0; row < 4; row++) {
+            for (int column = 0; column < 4; column++) {
+                for (int index = 0; index < 4; index++) result[row * 5 + column] += after[row * 5 + index] * before[index * 5 + column];
+            }
+            result[row * 5 + 4] = after[row * 5 + 4];
+            for (int index = 0; index < 4; index++) result[row * 5 + 4] += after[row * 5 + index] * before[index * 5 + 4];
+        }
+        return result;
+    }
+
+    private static float[] blendColorMatrices(float[] from, float[] to, float amount) {
+        float[] result = new float[20];
+        for (int index = 0; index < result.length; index++) result[index] = from[index] + (to[index] - from[index]) * amount;
+        return result;
+    }
+
+    private static boolean isIdentityColorMatrix(float[] matrix) {
+        float[] identity = identityColorMatrix();
+        for (int index = 0; index < matrix.length; index++) if (Math.abs(matrix[index] - identity[index]) > 0.00001f) return false;
+        return true;
     }
 
     private static Command parseClip(JSONObject source) throws JSONException {

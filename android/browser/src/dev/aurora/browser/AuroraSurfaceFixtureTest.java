@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.PorterDuff;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.json.JSONException;
 
@@ -29,9 +30,12 @@ final class AuroraSurfaceFixtureTest {
             verifyLinearGradient();
             verifyCompositeOperation();
             verifyImageSmoothingState();
+            verifyCanvasPattern();
+            verifyCanvasPatternBounds();
+            verifyCanvasFiltersAndShadows();
             verifyLineDash();
             verifyTextSpacingAndStretch();
-            return "Canvas fixture, path, clip, offscreen, gradient, composite, image smoothing, line dash, and text metrics tests passed";
+            return "Canvas fixture, path, clip, offscreen, gradient, pattern, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed";
         } catch (JSONException | IllegalStateException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -137,6 +141,76 @@ final class AuroraSurfaceFixtureTest {
         require(!command.imageSmoothingEnabled, "Canvas imageSmoothingEnabled state reaches native display list");
         require(command.gradient.compositeMode == PorterDuff.Mode.SRC_OVER,
                 "raster image defaults to source-over compositing");
+    }
+
+    private static void verifyCanvasPattern() throws JSONException {
+        String tile = "\"width\":2,\"height\":2,\"repetition\":\"repeat\",\"transform\":[1,0,0,1,0,0],\"commands\":["
+                + "{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":1,\"height\":2,\"color\":\"#ff0000\"},"
+                + "{\"op\":\"rect\",\"x\":1,\"y\":0,\"width\":1,\"height\":2,\"color\":\"#0000ff\"}]";
+        String repeated = "[{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":12,\"height\":4,"
+                + "\"color\":\"#00000000\",\"pattern\":{" + tile + "}}]";
+        Bitmap repeatedBitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(repeated), 12, 4);
+        try {
+            require(repeatedBitmap.getPixel(0, 1) == Color.RED, "CanvasPattern first tile color");
+            require(repeatedBitmap.getPixel(1, 1) == Color.BLUE, "CanvasPattern second tile color");
+            require(repeatedBitmap.getPixel(2, 1) == Color.RED, "CanvasPattern repeats its bitmap across the fill");
+        } finally {
+            repeatedBitmap.recycle();
+        }
+
+        String noRepeat = repeated.replace("\"repetition\":\"repeat\"", "\"repetition\":\"no-repeat\"");
+        Bitmap boundedBitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(noRepeat), 12, 4);
+        try {
+            require(boundedBitmap.getPixel(0, 1) == Color.RED, "CanvasPattern no-repeat draws its source tile");
+            require(boundedBitmap.getPixel(4, 1) == Color.TRANSPARENT, "CanvasPattern no-repeat does not smear outside its tile");
+        } finally {
+            boundedBitmap.recycle();
+        }
+    }
+
+    private static void verifyCanvasPatternBounds() throws JSONException {
+        String command = "{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":1,\"height\":1,"
+                + "\"color\":\"#00000000\",\"pattern\":{";
+        String tile = "\"width\":1024,\"height\":1024,\"repetition\":\"repeat\",\"transform\":[1,0,0,1,"
+                + "%d,0],\"commands\":[{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":1,\"height\":1,\"color\":\"#ff0000\"}]}";
+        String json = "[" + command + String.format(Locale.ROOT, tile, 0) + "},"
+                + command + String.format(Locale.ROOT, tile, 1) + "}]";
+        boolean rejected = false;
+        try {
+            DisplayList.parse(json);
+        } catch (JSONException expected) {
+            rejected = expected.getMessage().contains("aggregate Android bitmap limit");
+        }
+        require(rejected, "aggregate CanvasPattern tile memory limit");
+    }
+
+    private static void verifyCanvasFiltersAndShadows() throws JSONException {
+        String json = "["
+                + "{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":8,\"height\":8,\"color\":\"#ff0000\",\"canvasFilter\":\"grayscale(100%)\"},"
+                + "{\"op\":\"rect\",\"x\":12,\"y\":0,\"width\":8,\"height\":8,\"color\":\"#ffffff\",\"canvasFilter\":\"opacity(50%)\"},"
+                + "{\"op\":\"rect\",\"x\":24,\"y\":4,\"width\":8,\"height\":8,\"color\":\"#ffffff\",\"shadowColor\":\"#0000ff\",\"shadowOffsetX\":6,\"shadowOffsetY\":2}"
+                + "]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 40, 20);
+        try {
+            int gray = bitmap.getPixel(4, 4);
+            require(Math.abs(Color.red(gray) - Color.green(gray)) <= 1
+                    && Math.abs(Color.green(gray) - Color.blue(gray)) <= 1
+                    && Color.red(gray) >= 50 && Color.red(gray) <= 58,
+                    "Canvas grayscale filter transforms draw pixels");
+            int translucent = bitmap.getPixel(16, 4);
+            require(Color.alpha(translucent) >= 127 && Color.alpha(translucent) <= 129,
+                    "Canvas opacity filter preserves filtered alpha");
+            int shadow = bitmap.getPixel(34, 8);
+            require(Color.blue(shadow) > 200 && Color.red(shadow) < 32,
+                    "Canvas shadow offsets render native pixels");
+        } finally {
+            bitmap.recycle();
+        }
+
+        DisplayList.Command blur = DisplayList.parse("[{\"op\":\"rect\",\"x\":0,\"y\":0,\"width\":4,\"height\":4,\"color\":\"#ffffff\",\"canvasFilter\":\"blur(4px)\"}]")
+                .commands().get(0);
+        require(blur.canvasFilter != null && blur.canvasFilter.blurRadius == 4f,
+                "bounded Canvas blur filter reaches the native renderer");
     }
 
     private static void verifyLineDash() throws JSONException {

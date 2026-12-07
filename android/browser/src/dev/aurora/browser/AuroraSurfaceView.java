@@ -2,6 +2,7 @@ package dev.aurora.browser;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
@@ -90,7 +91,9 @@ public final class AuroraSurfaceView extends View {
     /** Replacing the whole list is the bridge boundary. Individual commands stay on the UI side. */
     public void setDisplayList(DisplayList next) {
         if (next == null) throw new IllegalArgumentException("Display list cannot be null");
+        DisplayList previous = displayList;
         displayList = next;
+        if (previous != next) previous.recycleTransientResources();
         postInvalidateOnAnimation();
     }
 
@@ -396,19 +399,19 @@ public final class AuroraSurfaceView extends View {
                     }
                     break;
                 case RECT:
-                    configurePaint(paint, command.color, command.alpha, command.gradient);
+                    configureCommandPaint(paint, command);
                     paint.setStyle(Paint.Style.FILL);
                     canvas.drawRect(command.x, command.y, command.x + command.width,
                             command.y + command.height, paint);
                     break;
                 case TEXT:
-                    configurePaint(paint, command.color, command.alpha, command.gradient);
+                    configureCommandPaint(paint, command);
                     paint.setStyle(Paint.Style.FILL);
                     configureTextPaint(paint, command);
                     canvas.drawText(command.text, command.x, textBaseline(command, paint), paint);
                     break;
                 case LINE:
-                    configurePaint(paint, command.color, command.alpha, command.gradient);
+                    configureCommandPaint(paint, command);
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(command.width);
                     paint.setStrokeCap(Paint.Cap.BUTT);
@@ -417,7 +420,7 @@ public final class AuroraSurfaceView extends View {
                     canvas.drawLine(command.x, command.y, command.x2, command.y2, paint);
                     break;
                 case PATH:
-                    configurePaint(paint, command.color, command.alpha, command.gradient);
+                    configureCommandPaint(paint, command);
                     Path path = buildPath(command);
                     if (command.pathStroke) {
                         paint.setStyle(Paint.Style.STROKE);
@@ -472,7 +475,7 @@ public final class AuroraSurfaceView extends View {
                     + (sourceRight - command.sourceX) / command.sourceWidth * command.width;
             float destinationBottom = command.y
                     + (sourceBottom - command.sourceY) / command.sourceHeight * command.height;
-            configurePaint(paint, Color.WHITE, command.alpha, command.gradient);
+            configureCommandPaint(paint, Color.WHITE, command);
             paint.setFilterBitmap(command.imageSmoothingEnabled);
             canvas.drawBitmap(bitmap, new Rect(left, top, right, bottom),
                     new RectF(destinationLeft, destinationTop, destinationRight, destinationBottom), paint);
@@ -483,8 +486,9 @@ public final class AuroraSurfaceView extends View {
         RectF bounds = new RectF(command.x, command.y,
                 command.x + command.width, command.y + command.height);
         if (command.alpha < 1f || command.gradient.compositeMode != PorterDuff.Mode.SRC_OVER
+                || hasCanvasEffects(command)
                 || requiresIsolatedLayer(command.imageCommands)) {
-            configurePaint(paint, Color.WHITE, command.alpha, command.gradient);
+            configureCommandPaint(paint, Color.WHITE, command);
             canvas.saveLayer(bounds, paint);
         } else {
             canvas.save();
@@ -533,19 +537,61 @@ public final class AuroraSurfaceView extends View {
     }
 
     private static void configurePaint(Paint paint, int color, float opacity, DisplayList.Gradient gradient) {
+        configurePaint(paint, color, opacity, gradient, null);
+    }
+
+    private static void configurePaint(Paint paint, int color, float opacity, DisplayList.Gradient gradient,
+                                       DisplayList.Pattern pattern) {
         int alpha = Math.round((color >>> 24) * opacity);
         paint.reset();
         paint.setAntiAlias(true);
         paint.setSubpixelText(true);
         paint.setColor((color & 0x00ffffff) | (alpha << 24));
+        android.graphics.Shader patternShader = pattern == null ? null : pattern.createShader();
+        if (patternShader != null) {
+            paint.setAlpha(Math.round(opacity * 255f));
+            paint.setShader(patternShader);
+        }
         if (gradient != null) {
-            android.graphics.Shader shader = gradient.createShader();
+            android.graphics.Shader shader = patternShader == null ? gradient.createShader() : null;
             if (shader != null) {
                 paint.setAlpha(Math.round(opacity * 255f));
                 paint.setShader(shader);
             }
             paint.setXfermode(gradient.compositeMode == PorterDuff.Mode.SRC_OVER
                     ? null : new PorterDuffXfermode(gradient.compositeMode));
+        }
+    }
+
+    private static void configureCommandPaint(Paint paint, DisplayList.Command command) {
+        configurePaint(paint, command.color, command.alpha, command.gradient, command.pattern);
+        applyCanvasEffects(paint, command);
+    }
+
+    private static void configureCommandPaint(Paint paint, int color, DisplayList.Command command) {
+        configurePaint(paint, color, command.alpha, command.gradient);
+        applyCanvasEffects(paint, command);
+    }
+
+    private static boolean hasCanvasEffects(DisplayList.Command command) {
+        DisplayList.CanvasFilter filter = command.canvasFilter;
+        return (filter != null && (filter.colorFilter != null || filter.blurRadius > 0f))
+                || (Color.alpha(command.shadowColor) > 0 && (command.shadowBlur > 0f
+                || command.shadowOffsetX != 0f || command.shadowOffsetY != 0f));
+    }
+
+    private static void applyCanvasEffects(Paint paint, DisplayList.Command command) {
+        DisplayList.CanvasFilter filter = command.canvasFilter;
+        if (filter != null) {
+            if (filter.colorFilter != null) paint.setColorFilter(filter.colorFilter);
+            if (filter.blurRadius > 0f) {
+                paint.setMaskFilter(new BlurMaskFilter(filter.blurRadius, BlurMaskFilter.Blur.NORMAL));
+            }
+        }
+        if (Color.alpha(command.shadowColor) > 0 && (command.shadowBlur > 0f
+                || command.shadowOffsetX != 0f || command.shadowOffsetY != 0f)) {
+            paint.setShadowLayer(command.shadowBlur, command.shadowOffsetX,
+                    command.shadowOffsetY, command.shadowColor);
         }
     }
 
@@ -642,5 +688,23 @@ public final class AuroraSurfaceView extends View {
         Paint testPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         drawCommands(canvas, list, testPaint);
         return bitmap;
+    }
+
+    static Bitmap renderPatternTile(DisplayList list, int width, int height) {
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096
+                || (long) width * (long) height > 1_250_000L) {
+            throw new IllegalArgumentException("Canvas pattern bitmap exceeds the Android limit");
+        }
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        try {
+            Canvas tile = new Canvas(bitmap);
+            tile.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+            drawCommands(tile, list, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG));
+            list.recycleTransientResources();
+            return bitmap;
+        } catch (RuntimeException | Error failure) {
+            if (!bitmap.isRecycled()) bitmap.recycle();
+            throw failure;
+        }
     }
 }

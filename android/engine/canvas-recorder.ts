@@ -5,7 +5,18 @@ interface CanvasGradientLike {
   stops: Array<{ offset: number; color: string }>;
 }
 
-type ColorLike = string | CanvasGradientLike | { stops?: Array<{ color: string }> } | null | undefined;
+interface CanvasPatternLike {
+  kind: 'pattern';
+  imageId?: string;
+  width: number;
+  height: number;
+  repetition: 'repeat' | 'repeat-x' | 'repeat-y' | 'no-repeat';
+  transform: [number, number, number, number, number, number];
+  __sourceSnapshot?: CanvasSnapshot;
+  setTransform(value?: Record<string, number>): void;
+}
+
+type ColorLike = string | CanvasGradientLike | CanvasPatternLike | { stops?: Array<{ color: string }> } | null | undefined;
 
 interface CanvasState {
   fillStyle: ColorLike;
@@ -24,6 +35,11 @@ interface CanvasState {
   globalCompositeOperation: string;
   imageSmoothingEnabled: boolean;
   imageSmoothingQuality: 'low' | 'medium' | 'high';
+  filter: string;
+  shadowBlur: number;
+  shadowColor: string;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
   clipActive: boolean;
   matrix: [number, number, number, number, number, number];
 }
@@ -37,6 +53,36 @@ interface CanvasSnapshot {
 }
 
 type PathSegment = [string, ...number[]];
+
+function supportedCanvasFilter(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.toLowerCase() === 'none') return true;
+  const tokens = trimmed.match(/[a-z-]+\([^)]*\)/gi) ?? [];
+  if (tokens.length === 0 || tokens.length > 16 ||
+      tokens.join('').replace(/\s/g, '') !== trimmed.replace(/\s/g, '')) return false;
+  const amount = '(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:%)?';
+  return tokens.every(token => {
+    let match = /^blur\(\s*((?:\d+(?:\.\d*)?|\.\d+))(px)?\s*\)$/i.exec(token);
+    if (match) {
+      const size = Number(match[1]);
+      return Number.isFinite(size) && size >= 0 && size <= 128 && (size === 0 || !!match[2]);
+    }
+    match = new RegExp(`^(?:grayscale|sepia|invert|opacity)\\(\\s*(${amount})\\s*\\)$`, 'i').exec(token);
+    if (match) {
+      const raw = match[1];
+      const number = Number(raw.replace('%', '')) / (raw.endsWith('%') ? 100 : 1);
+      return Number.isFinite(number) && number >= 0 && number <= 1;
+    }
+    match = new RegExp(`^(?:brightness|contrast|saturate)\\(\\s*(${amount})\\s*\\)$`, 'i').exec(token);
+    if (match) {
+      const raw = match[1];
+      const number = Number(raw.replace('%', '')) / (raw.endsWith('%') ? 100 : 1);
+      return Number.isFinite(number) && number >= 0 && number <= 80;
+    }
+    match = /^hue-rotate\(\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|turn|grad)\s*\)$/i.exec(token);
+    return !!match && Number.isFinite(Number(match[1]));
+  });
+}
 
 type HostListener = ((event: any) => void) | { handleEvent(event: any): void };
 
@@ -69,6 +115,7 @@ export class CanvasRecorder {
     letterSpacing: 0, fontStretch: 'normal',
     lineDash: [], lineDashOffset: 0, globalAlpha: 1,
     globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
+    filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)', shadowOffsetX: 0, shadowOffsetY: 0,
     clipActive: false,
     matrix: [1, 0, 0, 1, 0, 0],
   };
@@ -113,17 +160,25 @@ export class CanvasRecorder {
 
   toJSON(): string {
     this.validateNestedLimits();
-    const project = (node: { commands: Array<Record<string, unknown>> }): Array<Record<string, unknown>> =>
-      node.commands.map((command) => {
+    const project = (commands: Array<Record<string, unknown>>): Array<Record<string, unknown>> =>
+      commands.map((command) => {
         const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
         const result: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(command)) {
-          if (key !== '__sourceRecorder' && key !== '__sourceSnapshot') result[key] = value;
+          if (key === '__sourceRecorder' || key === '__sourceSnapshot') continue;
+          if (key === 'pattern' && value && typeof value === 'object') {
+            const pattern = value as CanvasPatternLike;
+            const { __sourceSnapshot, setTransform: _setTransform, kind: _kind, ...serializedPattern } = pattern as any;
+            result.pattern = {
+              ...serializedPattern,
+              ...(__sourceSnapshot ? { commands: project(__sourceSnapshot.commands) } : {}),
+            };
+          } else result[key] = value;
         }
-        if (source) result.commands = project(source);
+        if (source) result.commands = project(source.commands);
         return result;
       });
-    const json = JSON.stringify(project(this));
+    const json = JSON.stringify(project(this.commands));
     if (CanvasRecorder.utf8ByteLength(json) > CanvasRecorder.MAX_SERIALIZED_BYTES) throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
     return json;
   }
@@ -145,10 +200,16 @@ export class CanvasRecorder {
       for (let index = 0; index < node.commands.length; index++) {
         const command = node.commands[index];
         const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
+        const pattern = command.pattern as CanvasPatternLike | undefined;
         const { __sourceRecorder: _recorder, __sourceSnapshot: _snapshot, ...serializableCommand } = command as any;
+        if (pattern?.__sourceSnapshot) {
+          const { __sourceSnapshot: _patternSnapshot, setTransform: _setTransform, kind: _kind, ...serializablePattern } = pattern as any;
+          serializableCommand.pattern = serializablePattern;
+        }
         const commandJson = JSON.stringify(serializableCommand);
         serializedBytes += (index === 0 ? 0 : 1) + CanvasRecorder.utf8ByteLength(commandJson);
         if (source) serializedBytes += CanvasRecorder.utf8ByteLength(',"commands":') + measure(source, depth + 1);
+        if (pattern?.__sourceSnapshot) serializedBytes += CanvasRecorder.utf8ByteLength(',"commands":') + measure(pattern.__sourceSnapshot, depth + 1);
         if (serializedBytes > CanvasRecorder.MAX_SERIALIZED_BYTES) {
           throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
         }
@@ -185,6 +246,7 @@ export class CanvasRecorder {
       letterSpacing: 0, fontStretch: 'normal',
       lineDash: [], lineDashOffset: 0, globalAlpha: 1,
       globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
+      filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)', shadowOffsetX: 0, shadowOffsetY: 0,
       clipActive: false,
       matrix: [1, 0, 0, 1, 0, 0],
     };
@@ -281,7 +343,7 @@ export class CanvasRecorder {
 
   private color(value: ColorLike): string {
     if (typeof value === 'string') return value;
-    return value?.stops?.[0]?.color ?? (value?.kind === 'gradient' ? 'transparent' : '#000000');
+    return value?.stops?.[0]?.color ?? (value?.kind === 'gradient' || value?.kind === 'pattern' ? 'transparent' : '#000000');
   }
 
   private gradient(value: ColorLike): Record<string, unknown> | undefined {
@@ -292,6 +354,19 @@ export class CanvasRecorder {
       args: [...gradient.args],
       stops: [...gradient.stops].sort((left, right) => left.offset - right.offset)
         .map(stop => ({ offset: stop.offset, color: stop.color })),
+    };
+  }
+
+  private pattern(value: ColorLike): Record<string, unknown> | undefined {
+    if (!value || typeof value !== 'object' || (value as any).kind !== 'pattern') return undefined;
+    const pattern = value as CanvasPatternLike;
+    const { setTransform: _setTransform, kind: _kind, ...serialized } = pattern as any;
+    const [a, b, c, d, e, f] = this.state.matrix;
+    const [pa, pb, pc, pd, pe, pf] = pattern.transform;
+    return {
+      ...serialized,
+      transform: [a * pa + c * pb, b * pa + d * pb, a * pc + c * pd,
+        b * pc + d * pd, a * pe + c * pf + e, b * pe + d * pf + f],
     };
   }
 
@@ -333,7 +408,15 @@ export class CanvasRecorder {
 
   private append(command: Record<string, unknown>) {
     if (['rect', 'text', 'line', 'path', 'image'].includes(String(command.op))) {
-      command = { ...command, compositeOperation: this.state.globalCompositeOperation };
+      command = {
+        ...command,
+        compositeOperation: this.state.globalCompositeOperation,
+        canvasFilter: this.state.filter,
+        shadowBlur: this.state.shadowBlur,
+        shadowColor: this.state.shadowColor,
+        shadowOffsetX: this.state.shadowOffsetX,
+        shadowOffsetY: this.state.shadowOffsetY,
+      };
     }
     const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
     const separatorCharacters = this.commands.length === 0 ? 0 : 1;
@@ -552,17 +635,20 @@ export class CanvasRecorder {
         if (!recorder.path.length) return;
         recorder.append({ op: 'path', mode: 'fill', segments: recorder.path.map(segment => [...segment]),
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero',
-          color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+          color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle),
+          pattern: recorder.pattern(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
       },
       stroke() {
         if (!recorder.path.length) return;
         recorder.append({ op: 'path', mode: 'stroke', segments: recorder.path.map(segment => [...segment]),
-          color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
+          color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle),
+          pattern: recorder.pattern(recorder.state.strokeStyle), alpha: recorder.state.globalAlpha,
           width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin,
           lineDash: [...recorder.state.lineDash], lineDashOffset: recorder.serializedLineDashOffset() });
       },
       fillRect(x: number, y: number, w: number, h: number) {
-        recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
+        recorder.append({ op: 'rect', ...recorder.rect(x, y, w, h), color: recorder.color(recorder.state.fillStyle),
+          gradient: recorder.gradient(recorder.state.fillStyle), pattern: recorder.pattern(recorder.state.fillStyle), alpha: recorder.state.globalAlpha });
       },
       clearRect(x: number, y: number, w: number, h: number) {
         const [a, b, c, d, e, f] = recorder.state.matrix;
@@ -588,7 +674,9 @@ export class CanvasRecorder {
         const weightMatch = recorder.state.font.match(/(?:^|\s)([1-9]00|bold|bolder)(?:\s|$)/i);
         const styleMatch = recorder.state.font.match(/(?:^|\s)(italic|oblique)(?:\s|$)/i);
         const fontWeight = weightMatch?.[1] ? (Number(weightMatch[1]) || 700) : 400;
-        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle), fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, letterSpacing: recorder.state.letterSpacing, fontStretch: recorder.state.fontStretch, alpha: recorder.state.globalAlpha });
+        recorder.append({ op: 'text', x: tx, y: ty, text: renderedText, color: recorder.color(recorder.state.fillStyle),
+          gradient: recorder.gradient(recorder.state.fillStyle), pattern: recorder.pattern(recorder.state.fillStyle),
+          fontSize: size, fontFamily: family, fontWeight, fontStyle: styleMatch?.[1] ?? 'normal', align: recorder.state.textAlign, baseline: recorder.state.textBaseline, letterSpacing: recorder.state.letterSpacing, fontStretch: recorder.state.fontStretch, alpha: recorder.state.globalAlpha });
       },
       strokeText(text: string, x: number, y: number) {
         const old = recorder.state.fillStyle;
@@ -645,7 +733,32 @@ export class CanvasRecorder {
         const [a, b] = recorder.state.matrix;
         return makeGradient('conic', [angle + Math.atan2(b, a), ...recorder.point(x, y)]);
       },
-      createPattern() { return null; },
+      createPattern(source: any, repetition: string = 'repeat') {
+        const sourceRecorder = source && typeof source === 'object'
+          ? CanvasRecorder.recorders.get(source) : undefined;
+        const imageId = source && typeof source.__auroraAndroidImageId === 'string'
+          ? source.__auroraAndroidImageId : undefined;
+        const width = Number(sourceRecorder ? sourceRecorder.canvas.width : source?.naturalWidth || source?.width);
+        const height = Number(sourceRecorder ? sourceRecorder.canvas.height : source?.naturalHeight || source?.height);
+        if ((!sourceRecorder && !imageId) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+        const repeat = repetition == null ? 'repeat' : String(repetition);
+        if (!['repeat', 'repeat-x', 'repeat-y', 'no-repeat'].includes(repeat)) {
+          throw new TypeError('Canvas pattern repetition must be repeat, repeat-x, repeat-y, or no-repeat');
+        }
+        const pattern: CanvasPatternLike = {
+          kind: 'pattern', imageId, width, height,
+          repetition: repeat as CanvasPatternLike['repetition'],
+          transform: [1, 0, 0, 1, 0, 0],
+          ...(sourceRecorder ? { __sourceSnapshot: sourceRecorder.snapshotForImage() } : {}),
+          setTransform(value: Record<string, number> = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) {
+            if (!value || typeof value !== 'object') throw new TypeError('CanvasPattern.setTransform expects a matrix');
+            const matrix = [value.a ?? 1, value.b ?? 0, value.c ?? 0, value.d ?? 1, value.e ?? 0, value.f ?? 0];
+            if (!matrix.every(Number.isFinite)) throw new TypeError('CanvasPattern transform values must be finite');
+            pattern.transform = matrix as CanvasPatternLike['transform'];
+          },
+        };
+        return pattern;
+      },
       drawImage(source: any, ...args: number[]) {
         const sourceRecorder = source && typeof source === 'object'
           ? CanvasRecorder.recorders.get(source) : undefined;
@@ -684,7 +797,7 @@ export class CanvasRecorder {
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
       getImageSmoothingQuality() { return recorder.state.imageSmoothingQuality; },
     };
-    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality'] as const) {
+    for (const property of ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality', 'filter', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY'] as const) {
       Object.defineProperty(context, property, {
         enumerable: true,
         get() {
@@ -734,6 +847,26 @@ export class CanvasRecorder {
             if (quality === 'low' || quality === 'medium' || quality === 'high') {
               recorder.state.imageSmoothingQuality = quality;
             }
+            return;
+          }
+          if (property === 'filter') {
+            const filter = String(value).trim();
+            if (filter.length <= 512 && supportedCanvasFilter(filter)) recorder.state.filter = filter;
+            return;
+          }
+          if (property === 'shadowColor') {
+            const color = String(value).trim();
+            if (color.length <= 128) recorder.state.shadowColor = color;
+            return;
+          }
+          if (property === 'shadowBlur') {
+            const blur = Number(value);
+            if (Number.isFinite(blur) && blur >= 0 && blur <= 128) recorder.state.shadowBlur = blur;
+            return;
+          }
+          if (property === 'shadowOffsetX' || property === 'shadowOffsetY') {
+            const offset = Number(value);
+            if (Number.isFinite(offset) && Math.abs(offset) <= 16_384) (recorder.state as any)[property] = offset;
             return;
           }
           (recorder.state as any)[property] = value;

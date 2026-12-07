@@ -49,17 +49,27 @@ ordinary opaque nested canvases draw directly to avoid an extra full-size bitmap
 Circular arcs are sampled into line segments by the recorder. Linear, radial,
 and conic Canvas gradients retain their color stops and render through Android
 shaders. Radial gradients with separate focal and outer circles are approximated
-with Android's centered radial shader. HTTP(S) raster `Image` sources are
-decoded by Android `BitmapFactory` and referenced by stable `imageId` values in
-the display list; recorder-owned offscreen canvases use nested bounded command
-lists. The bitmap cache is capped at 6 MiB and each decode at 1.25 million
-pixels. Pixel readback/writeback, filters, blend modes, shadows, and web fonts
-are still not connected. HTTP(S) document, stylesheet/import,
+with Android's centered radial shader. `CanvasPattern` tiles can use decoded
+HTTP(S) raster images or recorder-owned offscreen canvases, including the
+repetition mode and `setTransform()` matrix. Pattern tiles become bounded
+native `BitmapShader` inputs; Android 11 and older use clamped edges on
+non-repeating axes. Raster images are decoded by Android `BitmapFactory` and
+referenced by stable `imageId` values. The bitmap cache is capped at 6 MiB and
+each decoded or offscreen tile at 1.25 million pixels. Page Canvas `filter`
+accepts bounded blur, brightness, contrast, grayscale, hue rotation, invert,
+opacity, saturate, and sepia functions. Blur uses Android's bounded alpha-mask
+blur and approximates Canvas behavior; raster-image blur is not pixel-exact.
+Bounded `shadowBlur`, `shadowColor`, and offsets reach native `Paint` for shape
+and text commands. Pixel readback/writeback, `drop-shadow()`, advanced blend
+modes, and web fonts are still not connected.
+HTTP(S) document, stylesheet/import,
 SVG text, and raster image resources pass through the Android network bridge.
 The engine remains alive across touch input so it can scroll, activate fragment
-links, and return HTTP(S) links to the native Activity. Guest JavaScript stays
-disabled; the entry rejects executable page scripts instead of evaluating them
-in the privileged context.
+links, and return HTTP(S) links to the native Activity. Classic page JavaScript
+runs in a separate QuickJS guest runtime through an allowlisted RPC. The guest
+has its own memory, stack, source, message-size and CPU limits; modules, binary
+fetch bodies, persistent cookies and exact browser API parity are not yet
+available.
 
 Nested display lists are checked before JSON creation and again at the native
 parser boundary. The total frame is limited to 10,000 commands, 1 MiB, 12
