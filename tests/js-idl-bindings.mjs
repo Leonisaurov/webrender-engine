@@ -229,6 +229,23 @@ try {
       const expected = ${JSON.stringify(members)};
       const missing = [];
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
+      const liveClassListElement = document.createElement('div');
+      const liveClassList = liveClassListElement.classList;
+      liveClassList.add('first', 'second');
+      assertGuest(liveClassListElement.className === 'first second' && liveClassList.length === 2 &&
+        liveClassList === liveClassListElement.classList,
+        'generated DOMTokenList.add preserves variadic calls, live length, and classList identity');
+      liveClassListElement.className = 'from-className';
+      assertGuest(liveClassList.length === 1 && liveClassList.value === 'from-className' &&
+        liveClassList.item(0) === 'from-className',
+        'held DOMTokenList stays live when className changes');
+      assertGuest(liveClassList.toggle('forced-on', true) === true && liveClassList.contains('forced-on') &&
+        liveClassList.toggle('forced-on', false) === false && !liveClassList.contains('forced-on'),
+        'generated DOMTokenList.toggle honors its optional force argument');
+      liveClassList.value = 'from-value setter';
+      assertGuest(liveClassListElement.className === 'from-value setter' && liveClassList.length === 2,
+        'generated DOMTokenList.value setter updates className and length');
+      assertGuest(liveClassList.item(2) === null, 'DOMTokenList.item returns null outside the list');
       assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
       assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
         'detached Element and Text ownerDocument point to the creating Document');

@@ -31,6 +31,7 @@ import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
   observeMutations, MutationRecordSnapshot, takeMutationRecords,
 } from '../dom/mutation';
+import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
@@ -45,6 +46,14 @@ type MediaQueryListRecord = {
   listeners: Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>;
   onchange: QuickJSHandle | null;
 };
+
+type QuickJSIDLAttributeAdapter = {
+  get: () => QuickJSHandle;
+  set?: (value: QuickJSHandle) => void;
+};
+
+type QuickJSIDLOperationAdapter = (...args: QuickJSHandle[]) =>
+  QuickJSHandle | { error: QuickJSHandle } | void;
 
 interface FetchResponseByteBudget {
   maxBytes: number;
@@ -1090,6 +1099,69 @@ export class ScriptRuntime {
     value.dispose();
   }
 
+  private webIDLInterface(name: string): WebIDLInterface {
+    const iface = AURORA_WEB_IDL.find((candidate) => candidate.name === name);
+    if (!iface) throw new Error(`missing Aurora Web IDL interface ${name}`);
+    return iface;
+  }
+
+  /** Install one declared interface's members using language-specific adapters. */
+  private defineIDLInterfaceMembers(
+    target: QuickJSHandle,
+    interfaceName: string,
+    attributeAdapters: Record<string, QuickJSIDLAttributeAdapter>,
+    operationAdapters: Record<string, QuickJSIDLOperationAdapter>,
+  ) {
+    const ctx = this.ctx!;
+    const iface = this.webIDLInterface(interfaceName);
+    for (const attribute of iface.attributes) {
+      const getter = attributeAdapters[attribute.getter];
+      if (!getter) throw new Error(`missing QuickJS getter adapter ${attribute.getter}`);
+      const setter = attribute.setter ? attributeAdapters[attribute.setter]?.set : undefined;
+      if (attribute.setter && !setter) throw new Error(`missing QuickJS setter adapter ${attribute.setter}`);
+      ctx.defineProp(target, attribute.name, {
+        get: getter.get,
+        set: setter ? (value) => setter(value) : undefined,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    for (const operation of iface.operations) {
+      const adapter = operationAdapters[operation.implementation];
+      if (!adapter) throw new Error(`missing QuickJS operation adapter ${operation.implementation}`);
+      const handle = ctx.newFunction(operation.name, (...args) => {
+        try {
+          return adapter(...args);
+        } catch (error) {
+          return this.quickJsHostError(ctx, error);
+        }
+      });
+      ctx.setProp(target, operation.name, handle);
+      handle.dispose();
+    }
+  }
+
+  /** Keep the host-created object as a stable data property, as existing DOM wrappers do. */
+  private setIDLAttributeValue(
+    target: QuickJSHandle,
+    interfaceName: string,
+    implementation: string,
+    value: QuickJSHandle,
+  ) {
+    const attribute = this.webIDLInterface(interfaceName).attributes.find(
+      (candidate) => candidate.getter === implementation,
+    );
+    if (!attribute) {
+      value.dispose();
+      throw new Error(`missing Aurora Web IDL attribute ${interfaceName}.${implementation}`);
+    }
+    if (attribute.setter) {
+      value.dispose();
+      throw new Error(`QuickJS data binding cannot install writable attribute ${interfaceName}.${attribute.name}`);
+    }
+    this.setPropD(target, attribute.name, value);
+  }
+
   private defineNodeProperties(node: any, obj: QuickJSHandle) {
     const ctx = this.ctx!;
     const isElement = node.nodeType === 1;
@@ -1616,16 +1688,39 @@ export class ScriptRuntime {
       // DOMTokenList is live: class/id mutations made through another route
       // must be immediately visible through this already-held object.
       const classListTarget = ctx.newObject();
-      ctx.defineProp(classListTarget, 'value', {
-        get: () => ctx.newString(node.classList.value),
-        set: (v) => { node.classList.value = domString(v, 'DOMTokenList.value'); return undefined; },
-        enumerable: true, configurable: true,
+      this.defineIDLInterfaceMembers(classListTarget, 'DOMTokenList', {
+        'DOMTokenList.value': {
+          get: () => ctx.newString(node.classList.value),
+          set: (v) => { node.classList.value = domString(v, 'DOMTokenList.value'); return undefined; },
+        },
+        'DOMTokenList.length': { get: () => ctx.newNumber(node.classList.length) },
+      }, {
+        'DOMTokenList.add': (...args) => {
+          node.classList.add(...this.boundedDomStrings(args, 'DOMTokenList.add'));
+          return ctx.undefined;
+        },
+        'DOMTokenList.remove': (...args) => {
+          node.classList.remove(...this.boundedDomStrings(args, 'DOMTokenList.remove'));
+          return ctx.undefined;
+        },
+        'DOMTokenList.toggle': (...args) => {
+          const token = domString(args[0], 'DOMTokenList.toggle');
+          const force = args.length > 1 && args[1] !== undefined && ctx.typeof(args[1]) !== 'undefined'
+            ? this.toBoolean(args[1]) : undefined;
+          return node.classList.toggle(token, force as any) ? ctx.true : ctx.false;
+        },
+        'DOMTokenList.contains': (...args) =>
+          node.classList.contains(domString(args[0], 'DOMTokenList.contains')) ? ctx.true : ctx.false,
+        'DOMTokenList.replace': (...args) => {
+          const [oldToken, newToken] = this.boundedDomStrings(args, 'DOMTokenList.replace');
+          return node.classList.replace(oldToken, newToken) ? ctx.true : ctx.false;
+        },
+        'DOMTokenList.item': (...args) => {
+          const token = node.classList.item(ctx.getNumber(args[0]));
+          return token === null ? ctx.null : ctx.newString(token);
+        },
       });
-      ctx.defineProp(classListTarget, 'length', {
-        get: () => ctx.newNumber(node.classList.length),
-        set: undefined, enumerable: true, configurable: true,
-      });
-      const clMethod = (name: string, fn: (...args: QuickJSHandle[]) => any) => {
+      const clExtension = (name: string, fn: (...args: QuickJSHandle[]) => any) => {
         const h = ctx.newFunction(name, (...args) => {
           try {
             return fn(...args);
@@ -1636,30 +1731,7 @@ export class ScriptRuntime {
         ctx.setProp(classListTarget, name, h);
         h.dispose();
       };
-      clMethod('add', (...args) => {
-        node.classList.add(...this.boundedDomStrings(args, 'DOMTokenList.add'));
-        return ctx.undefined;
-      });
-      clMethod('remove', (...args) => {
-        node.classList.remove(...this.boundedDomStrings(args, 'DOMTokenList.remove'));
-        return ctx.undefined;
-      });
-      clMethod('toggle', (...args) => {
-        const token = domString(args[0], 'DOMTokenList.toggle');
-        const force = args.length > 1 && args[1] !== undefined && ctx.typeof(args[1]) !== 'undefined'
-          ? this.toBoolean(args[1]) : undefined;
-        return node.classList.toggle(token, force as any) ? ctx.true : ctx.false;
-      });
-      clMethod('contains', (...args) => node.classList.contains(domString(args[0], 'DOMTokenList.contains')) ? ctx.true : ctx.false);
-      clMethod('replace', (...args) => {
-        const [oldToken, newToken] = this.boundedDomStrings(args, 'DOMTokenList.replace');
-        return node.classList.replace(oldToken, newToken) ? ctx.true : ctx.false;
-      });
-      clMethod('item', (...args) => {
-        const t = node.classList.item(ctx.getNumber(args[0]));
-        return t === null ? ctx.null : ctx.newString(t);
-      });
-      clMethod('forEach', (...args) => {
+      clExtension('forEach', (...args) => {
         const callback = args[0];
         const thisArg = args[1] ?? ctx.undefined;
         if (ctx.typeof(callback) !== 'function') return ctx.undefined;
@@ -1676,15 +1748,15 @@ export class ScriptRuntime {
         target.dispose();
         return ctx.undefined;
       });
-      clMethod('toString', () => ctx.newString(node.classList.value));
+      clExtension('toString', () => ctx.newString(node.classList.value));
       if (this.domProxyFactories) {
         const factory = ctx.getProp(this.domProxyFactories, 'classList');
         const proxy = ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [classListTarget]));
         factory.dispose();
         classListTarget.dispose();
-        this.setPropD(obj, 'classList', proxy);
+        this.setIDLAttributeValue(obj, 'Element', 'Element.classList', proxy);
       } else {
-        this.setPropD(obj, 'classList', classListTarget);
+        this.setIDLAttributeValue(obj, 'Element', 'Element.classList', classListTarget);
       }
 
       // style
