@@ -115,9 +115,9 @@ final class AuroraSurfaceFixtureTest {
                 + "{\"op\":\"clear\",\"mode\":\"clear\",\"color\":\"transparent\"},"
                 + "{\"op\":\"path\",\"mode\":\"stroke\",\"width\":4,\"lineCap\":\"butt\","
                 + "\"lineDash\":[8,8],\"lineDashOffset\":0,"
-                + "\"segments\":[[\"M\",4,10],[\"L\",60,10]],\"color\":\"#ff000000\"},"
+                + "\"segments\":[[\"M\",4,10],[\"L\",60,10]],\"color\":\"#000000\"},"
                 + "{\"op\":\"line\",\"x1\":4,\"y1\":24,\"x2\":60,\"y2\":24,\"width\":4,"
-                + "\"lineDash\":[8,8],\"lineDashOffset\":8,\"color\":\"#ff000000\"}]";
+                + "\"lineDash\":[8,8],\"lineDashOffset\":8,\"color\":\"#000000\"}]";
         Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 64, 32);
         try {
             require(Color.alpha(bitmap.getPixel(6, 10)) > 0, "path dash starts with ink");
