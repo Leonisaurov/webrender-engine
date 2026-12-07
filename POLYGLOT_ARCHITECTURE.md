@@ -20,7 +20,7 @@ HTML/CSS ──> HTMLParser ──> Document/DOM ──> estilos/layout/pintura
 
 La página Lua y la página JavaScript operan sobre el mismo `Document`, nodos, CSSOM simplificado, eventos y áreas Storage por origen. Cada lenguaje conserva su representación interna. Lua corre en el C VM oficial y sus bindings usan userdata; no se traduce a JavaScript ni llama a QuickJS.
 
-`AURORA_WEB_IDL` en `src/engine/scripting/web-idl.ts` es un contrato declarativo inspirado en Web IDL, limitado a las interfaces implementadas aquí. `src/engine/lua/bindings.ts` resuelve herencia y despacha a implementaciones del DOM real. QuickJS genera desde el descriptor el registro de `DOMTokenList` y `Element.classList`, con adaptadores semánticos escritos a mano; los demás wrappers JavaScript aún son manuales. El descriptor no se presenta como corpus WHATWG ni como generador general.
+`AURORA_WEB_IDL` en `src/engine/scripting/web-idl.ts` es un contrato declarativo inspirado en Web IDL, limitado a las interfaces implementadas aquí. `src/engine/lua/bindings.ts` resuelve herencia y despacha a implementaciones del DOM real. QuickJS genera desde el descriptor los miembros estáticos de `DOMTokenList` y `CSSStyleDeclaration`, y deriva los nombres de `Element.classList`/`Element.style`; conserva adaptadores semánticos explícitos y propiedades CSS camelCase manuales. El resto de wrappers JavaScript aún es manual. El descriptor no se presenta como corpus WHATWG ni como generador general.
 
 ## Ciclo de vida
 

@@ -246,6 +246,21 @@ try {
       assertGuest(liveClassListElement.className === 'from-value setter' && liveClassList.length === 2,
         'generated DOMTokenList.value setter updates className and length');
       assertGuest(liveClassList.item(2) === null, 'DOMTokenList.item returns null outside the list');
+      const styleElement = document.createElement('div');
+      const styleDeclaration = styleElement.style;
+      styleDeclaration.setProperty('color', 'red', 'important');
+      styleDeclaration.setProperty('margin-left', '3px');
+      assertGuest(styleElement.style === styleDeclaration && styleDeclaration.length === 2 &&
+        styleDeclaration.item(0) === 'color' && styleDeclaration.getPropertyValue('color') === 'red' &&
+        styleDeclaration.getPropertyPriority('color') === 'important',
+        'generated CSSStyleDeclaration registry preserves style identity and declared operations');
+      assertGuest(styleDeclaration.removeProperty('color') === 'red' &&
+        styleDeclaration.getPropertyValue('color') === '' && styleDeclaration.length === 1,
+        'CSSStyleDeclaration.removeProperty returns the removed value');
+      styleDeclaration.cssText = 'width: 20px;';
+      assertGuest(styleDeclaration.length === 1 && styleDeclaration.item(0) === 'width' &&
+        styleDeclaration.getPropertyValue('width') === '20px',
+        'generated CSSStyleDeclaration.cssText setter updates live attributes');
       assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
       assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
         'detached Element and Text ownerDocument point to the creating Document');

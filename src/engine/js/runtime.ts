@@ -1762,14 +1762,34 @@ export class ScriptRuntime {
       // style
       const styleObj = ctx.newObject();
       const { CAMEL_PROPS } = cssPropsForBindings();
-      ctx.defineProp(styleObj, 'cssText', {
-        get: () => ctx.newString(node.style?.cssText ?? ''),
-        set: (v) => { if (node.style) node.style.cssText = domString(v, 'CSSStyleDeclaration.cssText'); this.engine.invalidate('style'); return undefined; },
-        enumerable: true, configurable: true,
-      });
-      ctx.defineProp(styleObj, 'length', {
-        get: () => ctx.newNumber(node.style?.length ?? 0),
-        set: undefined, enumerable: true, configurable: true,
+      this.defineIDLInterfaceMembers(styleObj, 'CSSStyleDeclaration', {
+        'CSSStyleDeclaration.cssText': {
+          get: () => ctx.newString(node.style?.cssText ?? ''),
+          set: (value) => {
+            if (node.style) node.style.cssText = domString(value, 'CSSStyleDeclaration.cssText');
+            this.engine.invalidate('style');
+            return undefined;
+          },
+        },
+        'CSSStyleDeclaration.length': { get: () => ctx.newNumber(node.style?.length ?? 0) },
+      }, {
+        'CSSStyleDeclaration.setProperty': (...args) => {
+          const hasPriority = args[2] !== undefined && ctx.typeof(args[2]) !== 'undefined';
+          const values = this.boundedDomStrings(hasPriority ? args : args.slice(0, 2), 'CSSStyleDeclaration.setProperty');
+          node.style.setProperty(values[0]!, values[1]!, values[2] ?? '');
+          this.engine.invalidate('style');
+          return ctx.undefined;
+        },
+        'CSSStyleDeclaration.item': (...args) => ctx.newString(node.style.item(ctx.getNumber(args[0]))),
+        'CSSStyleDeclaration.getPropertyValue': (...args) =>
+          ctx.newString(node.style.getPropertyValue(domString(args[0], 'CSSStyleDeclaration.getPropertyValue'))),
+        'CSSStyleDeclaration.removeProperty': (...args) => {
+          const value = node.style.removeProperty(domString(args[0], 'CSSStyleDeclaration.removeProperty'));
+          this.engine.invalidate('style');
+          return ctx.newString(value);
+        },
+        'CSSStyleDeclaration.getPropertyPriority': (...args) =>
+          ctx.newString(node.style.getPropertyPriority(domString(args[0], 'CSSStyleDeclaration.getPropertyPriority'))),
       });
       for (const camel of CAMEL_PROPS) {
         ctx.defineProp(styleObj, camel, {
@@ -1789,33 +1809,7 @@ export class ScriptRuntime {
           enumerable: true, configurable: true,
         });
       }
-      const styleMethod = (name: string, fn: (...args: QuickJSHandle[]) => QuickJSHandle | { error: QuickJSHandle }) => {
-        const h = ctx.newFunction(name, (...args) => {
-          try {
-            return fn(...args);
-          } catch (err: any) {
-            return this.quickJsHostError(ctx, err);
-          }
-        });
-        ctx.setProp(styleObj, name, h);
-        h.dispose();
-      };
-      styleMethod('setProperty', (...args) => {
-        const hasPriority = args[2] !== undefined && ctx.typeof(args[2]) !== 'undefined';
-        const values = this.boundedDomStrings(hasPriority ? args : args.slice(0, 2), 'CSSStyleDeclaration.setProperty');
-        node.style.setProperty(values[0]!, values[1]!, values[2] ?? '');
-        this.engine.invalidate('style');
-        return ctx.undefined;
-      });
-      styleMethod('item', (...args) => ctx.newString(node.style.item(ctx.getNumber(args[0]))));
-      styleMethod('getPropertyValue', (...args) => ctx.newString(node.style.getPropertyValue(domString(args[0], 'CSSStyleDeclaration.getPropertyValue'))));
-      styleMethod('removeProperty', (...args) => {
-        node.style.removeProperty(domString(args[0], 'CSSStyleDeclaration.removeProperty'));
-        this.engine.invalidate('style');
-        return ctx.undefined;
-      });
-      styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(domString(args[0], 'CSSStyleDeclaration.getPropertyPriority'))));
-      this.setPropD(obj, 'style', styleObj);
+      this.setIDLAttributeValue(obj, 'Element', 'Element.style', styleObj);
 
       // DOMStringMap is also live and writes through to data-* attributes.
       if (this.domProxyFactories) {
