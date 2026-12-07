@@ -966,7 +966,7 @@ export class ScriptRuntime {
     refProp('previousSibling', () => node.previousSibling);
     refProp('childNodes', () => node.childNodes);
     refProp('isConnected', () => (typeof node.isConnected === 'boolean' ? node.isConnected : undefined));
-    if (!isDocument) refProp('ownerDocument', () => node.ownerDocument);
+    refProp('ownerDocument', () => isDocument ? null : node.ownerDocument);
     if (isElement) {
       refProp('firstElementChild', () => node.firstElementChild);
       refProp('lastElementChild', () => node.lastElementChild);

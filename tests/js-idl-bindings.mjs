@@ -220,6 +220,9 @@ try {
       const expected = ${JSON.stringify(members)};
       const missing = [];
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
+      assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
+      assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
+        'detached Element and Text ownerDocument point to the creating Document');
 
       const root = document.createElement('div');
       const leadingEmpty = document.createTextNode('');
@@ -392,6 +395,9 @@ try {
       assertGuest(clonedComment !== __cloneCommentFixture && clonedComment.nodeType === 8 &&
         clonedComment.data === 'comment source' && clonedComment.ownerDocument === document,
         'Comment clone preserves data and ownerDocument');
+      assertGuest(__cloneFragmentFixture.ownerDocument === document && clonedFragment.ownerDocument === document &&
+        clonedFragment.firstChild.ownerDocument === document,
+        'detached and cloned DocumentFragment trees retain the owner Document');
       assertGuest(clonedFragment !== __cloneFragmentFixture && clonedFragment.firstChild !== __cloneFragmentFixture.firstChild &&
         clonedFragment.firstChild.data === 'fragment text', 'DocumentFragment deep clone is independent');
       clonedFragment.firstChild.data = 'changed fragment copy';
@@ -402,6 +408,9 @@ try {
 
       const shallowDocument = __cloneDocumentFixture.cloneNode();
       const deepDocument = __cloneDocumentFixture.cloneNode(true);
+      assertGuest(document.ownerDocument === null && __cloneDocumentFixture.ownerDocument === null &&
+        shallowDocument.ownerDocument === null && deepDocument.ownerDocument === null,
+        'source and cloned Documents expose null ownerDocument');
       assertGuest(shallowDocument.nodeType === 9 && !shallowDocument.hasChildNodes() &&
         shallowDocument.documentElement === null && shallowDocument.head === null && shallowDocument.body === null,
         'shallow Document clone has no copied child pointers');

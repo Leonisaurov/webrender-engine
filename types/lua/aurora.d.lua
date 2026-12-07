@@ -32,6 +32,7 @@ function EventTarget:removeEventListener(type, callback, options) end
 ---@field nodeType integer (read-only)
 ---@field nodeName string (read-only)
 ---@field isConnected boolean (read-only)
+---@field ownerDocument Document|nil (read-only)
 ---@field textContent string|nil
 ---@field parentNode Node|nil (read-only)
 ---@field parentElement Element|nil (read-only)

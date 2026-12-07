@@ -12,7 +12,7 @@ import { inheritedAttributes, inheritedOperations, LuaFormDataFacade, WEB_API_IM
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
-  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'DOMTokenList',
+  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'Document?', 'DOMTokenList',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>', 'sequence<DOMString>',
 ]);
@@ -731,7 +731,12 @@ const equalitySource = `
 assert.equal(await runtime.execute(equalitySource, 'lua-node-is-equal.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 const cloneSource = `
+  assert(document.ownerDocument == nil, "Document.ownerDocument is nil")
+  assert(cloneTextFixture.ownerDocument == document and cloneCommentFixture.ownerDocument == document,
+    "detached Text and Comment retain the creating Document")
+  assert(cloneFragmentFixture.ownerDocument == document, "detached DocumentFragment retains its owner Document")
   local source = document:createElement("div")
+  assert(source.ownerDocument == document, "detached Element retains its owner Document")
   source:setAttribute("data-root", "before")
   source.style:setProperty("color", "red")
   local sourceChild = document:createElement("span")
@@ -744,9 +749,13 @@ const cloneSource = `
   local shallow = source:cloneNode()
   assert(shallow ~= source and shallow:getAttribute("data-root") == "before")
   assert(not shallow:hasChildNodes(), "cloneNode() is shallow by default")
+  assert(shallow.ownerDocument == document, "shallow Element clone retains its owner Document")
   local deep = source:cloneNode(true)
   assert(deep ~= source and deep.firstChild ~= sourceChild and deep.firstChild.firstChild ~= sourceChild.firstChild)
   assert(deep.firstChild.firstChild.textContent == "nested text")
+  assert(deep.ownerDocument == document and deep.firstChild.ownerDocument == document and
+    deep.firstChild.firstChild.ownerDocument == document,
+    "deep Element clone and descendants retain their owner Document")
   deep:setAttribute("data-root", "copy")
   deep.firstChild:setAttribute("data-child", "copy")
   deep.firstChild.firstChild.textContent = "clone text"
@@ -762,11 +771,14 @@ const cloneSource = `
   clonedDoctypeFixture = cloneDoctypeFixture:cloneNode()
   assert(clonedTextFixture ~= cloneTextFixture and clonedTextFixture.textContent == "text source")
   assert(clonedCommentFixture ~= cloneCommentFixture and clonedCommentFixture.textContent == "comment source")
+  assert(clonedTextFixture.ownerDocument == document and clonedCommentFixture.ownerDocument == document)
   assert(clonedFragmentFixture ~= cloneFragmentFixture and clonedFragmentFixture.firstChild ~= cloneFragmentFixture.firstChild)
+  assert(clonedFragmentFixture.ownerDocument == document and clonedFragmentFixture.firstChild.ownerDocument == document)
   assert(clonedFragmentFixture.firstChild.textContent == "fragment text")
   clonedFragmentFixture.firstChild.textContent = "changed fragment copy"
   assert(cloneFragmentFixture.firstChild.textContent == "fragment text")
   assert(clonedDoctypeFixture ~= cloneDoctypeFixture and clonedDoctypeFixture.nodeType == 10)
+  assert(clonedDoctypeFixture.ownerDocument == document)
 
   clonedCacheFixture = cloneCacheFixture:cloneNode()
   assert(clonedCacheFixture.value == "live value" and not clonedCacheFixture.checked and clonedCacheFixture.disabled,
@@ -779,12 +791,16 @@ const cloneSource = `
 
   clonedDocumentShallow = cloneDocumentFixture:cloneNode()
   clonedDocumentDeep = cloneDocumentFixture:cloneNode(true)
+  assert(clonedDocumentShallow.ownerDocument == nil and clonedDocumentDeep.ownerDocument == nil,
+    "Document clones expose a nil ownerDocument")
   assert(not clonedDocumentShallow:hasChildNodes() and clonedDocumentShallow.documentElement == nil and
     clonedDocumentShallow.head == nil and clonedDocumentShallow.body == nil,
     "a shallow Document clone has no original document pointers")
   assert(clonedDocumentDeep ~= cloneDocumentFixture and clonedDocumentDeep.documentElement ~= cloneDocumentFixture.documentElement)
   assert(clonedDocumentDeep.head.parentNode == clonedDocumentDeep.documentElement and
     clonedDocumentDeep.body.parentNode == clonedDocumentDeep.documentElement)
+  assert(clonedDocumentDeep.documentElement.ownerDocument == clonedDocumentDeep and
+    clonedDocumentDeep.head.ownerDocument == clonedDocumentDeep and clonedDocumentDeep.body.ownerDocument == clonedDocumentDeep)
   assert(clonedDocumentDeep.title == "cloned document title" and clonedDocumentDeep.readyState == "complete")
 
   clonedNodeBoundary = equalityNodeBoundaryLeft:cloneNode(true)

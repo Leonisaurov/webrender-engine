@@ -229,6 +229,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.nodeType': (target) => target.nodeType,
   'Node.nodeName': (target) => target.nodeName ?? formatNodeName(target),
   'Node.isConnected': (target) => target.isConnected,
+  'Node.ownerDocument': (target) => target instanceof Document ? null : target.ownerDocument ?? null,
   'Node.textContent': (target, args) => {
     if (args.length) target.textContent = String(args[0] ?? '');
     else return target.textContentBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES);

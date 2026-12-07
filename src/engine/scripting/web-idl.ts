@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?'
-  | 'Document' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
+  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>' | 'sequence<DOMString>';
 
@@ -73,6 +73,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('nodeType', 'unsigned short', 'Node.nodeType'),
       attr('nodeName', 'DOMString', 'Node.nodeName'),
       attr('isConnected', 'boolean', 'Node.isConnected'),
+      attr('ownerDocument', 'Document?', 'Node.ownerDocument'),
       attr('textContent', 'DOMString?', 'Node.textContent', 'Node.textContent'),
       attr('parentNode', 'Node?', 'Node.parentNode'),
       attr('parentElement', 'Element?', 'Node.parentElement'),
