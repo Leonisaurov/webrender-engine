@@ -1,5 +1,8 @@
 import { ClassList, Comment, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES, Text } from '../dom/nodes';
-import { createSelectorMatchBudget } from '../css/matcher';
+import {
+  createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
+  MAX_DOM_SELECTOR_RESULTS,
+} from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
 import { StorageArea } from '../scripting/storage';
@@ -63,16 +66,13 @@ export class LuaURLSearchParamsFacade {
 
 export const MAX_LUA_FORM_DATA_ENTRIES = MAX_FORM_DATA_ENTRIES;
 export const MAX_LUA_FORM_DATA_BYTES = MAX_FORM_DATA_BYTES;
-export const MAX_LUA_HOST_SEQUENCE_LENGTH = 4096;
+export const MAX_LUA_HOST_SEQUENCE_LENGTH = MAX_DOM_SELECTOR_RESULTS;
 const MAX_LUA_DOM_TRAVERSAL_NODES = MAX_DOM_TRAVERSAL_NODES;
 const MAX_LUA_HOST_STRING_BYTES = 5 * 1024 * 1024;
-const MAX_LUA_SELECTOR_LENGTH = 4096;
-const MAX_LUA_SELECTOR_MATCH_WORK = 1_048_576;
-
 function boundedLuaSelector(value: unknown): string {
   const selector = String(value ?? '');
-  if (selector.length > MAX_LUA_SELECTOR_LENGTH) {
-    throw new Error(`Lua CSS selector exceeds the ${MAX_LUA_SELECTOR_LENGTH}-character limit`);
+  if (selector.length > MAX_DOM_SELECTOR_LENGTH) {
+    throw new Error(`Lua CSS selector exceeds the ${MAX_DOM_SELECTOR_LENGTH}-character limit`);
   }
   return selector;
 }
@@ -371,7 +371,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Document.compatMode': (target) => target.compatMode,
   'Document.forms': (target) => target.querySelectorAll(
     'form', MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
-    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Document.head': (target) => target.head,
   'Document.body': (target) => target.body,
@@ -392,11 +392,11 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   ),
   'Document.querySelector': (target, args) => target.querySelector(
     boundedLuaSelector(args[0]), MAX_LUA_DOM_TRAVERSAL_NODES,
-    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Document.querySelectorAll': (target, args) => target.querySelectorAll(
     boundedLuaSelector(args[0]), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
-    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
   'Document.createElementNS': (target, args) => target.createElementNS(args[0] as string | null, String(args[1] ?? '')),
@@ -466,18 +466,18 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   ),
   'Element.reset': (target) => target.reset(),
   'Element.matches': (target, args) => target.matches(
-    boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Element.closest': (target, args) => target.closest(
-    boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Element.querySelector': (target, args) => target.querySelector(
     boundedLuaSelector(args[0]), MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_DOM_TRAVERSAL_NODES,
-    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Element.querySelectorAll': (target, args) => target.querySelectorAll(
     boundedLuaSelector(args[0]), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
-    MAX_LUA_DOM_TRAVERSAL_NODES, createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+    MAX_LUA_DOM_TRAVERSAL_NODES, createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
   'Element.append': (target, args) => {
     const nodes = prepareElementChildNodes(target, args);

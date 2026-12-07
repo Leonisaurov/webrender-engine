@@ -10,6 +10,10 @@ import { strongBidiDirection } from './unicode-bidi';
 import { canonicalizeLanguageTag, languageRangeMatches, parseCssLanguageRanges } from './language';
 export { parseSelectorList };
 
+export const MAX_DOM_SELECTOR_LENGTH = 4_096;
+export const MAX_DOM_SELECTOR_RESULTS = 4_096;
+export const MAX_DOM_SELECTOR_MATCH_WORK = 1_048_576;
+
 export interface ElementState {
   hover?: boolean;
   active?: boolean;

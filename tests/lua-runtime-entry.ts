@@ -926,6 +926,7 @@ assert.equal(await runtime.execute(`
   local root = document:getElementById("lua-selector-budget-root")
   local longOk, longReason = pcall(function() return root:querySelector(string.rep("a", 4097)) end)
   assert(not longOk and tostring(longReason):find("4096-character", 1, true))
+  assert(not root:matches("#" .. string.rep("x", 4095)), "a 4096-character selector is accepted")
   local hasOk, hasReason = pcall(function() return root:querySelectorAll(":has(.lua-selector-never)") end)
   assert(not hasOk and tostring(hasReason):find("1048576-work", 1, true))
   local nthOk, nthReason = pcall(function()

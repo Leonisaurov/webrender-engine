@@ -17,6 +17,10 @@ import { EngineEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import { MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost } from '../dom/nodes';
+import {
+  createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
+  MAX_DOM_SELECTOR_RESULTS,
+} from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { applyTextTransform, fontMetrics } from '../text/metrics';
@@ -998,6 +1002,14 @@ export class ScriptRuntime {
     const boundedStringGetter = (read: () => string) => () => ctx.newString(read());
     const domString = (value: QuickJSHandle | undefined, operation: string) =>
       this.boundedDomStrings([value], operation)[0]!;
+    const boundedSelector = (value: QuickJSHandle | undefined, operation: string) => {
+      const selector = domString(value, operation);
+      if (selector.length > MAX_DOM_SELECTOR_LENGTH) {
+        throw new RangeError(`DOM ${operation} exceeds the ${MAX_DOM_SELECTOR_LENGTH}-character selector limit`);
+      }
+      return selector;
+    };
+    const selectorBudget = () => createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
 
     // Métodos de estructura
     const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle) => {
@@ -1076,9 +1088,15 @@ export class ScriptRuntime {
       refProp('body', () => node.body);
       refProp('doctype', () => node.doctype);
       refProp('activeElement', () => node.activeElement ?? null);
-      refProp('forms', () => node.querySelectorAll('form'));
-      refProp('images', () => node.querySelectorAll('img'));
-      refProp('scripts', () => node.querySelectorAll('script'));
+      refProp('forms', () => node.querySelectorAll(
+        'form', MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES, selectorBudget(),
+      ));
+      refProp('images', () => node.querySelectorAll(
+        'img', MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES, selectorBudget(),
+      ));
+      refProp('scripts', () => node.querySelectorAll(
+        'script', MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES, selectorBudget(),
+      ));
       ctx.defineProp(obj, 'compatMode', {
         get: () => ctx.newString(node.compatMode),
         set: undefined, enumerable: true, configurable: true,
@@ -1095,7 +1113,7 @@ export class ScriptRuntime {
       });
       // Métodos de Document
       method('getElementById', (...args) => {
-        const found = node.getElementById(domString(args[0], 'Document.getElementById'));
+        const found = node.getElementById(domString(args[0], 'Document.getElementById'), MAX_DOM_TRAVERSAL_NODES);
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('elementFromPoint', (...args) => {
@@ -1110,15 +1128,22 @@ export class ScriptRuntime {
         return this.wrapNodeList(node.elementsFromPoint(x, y));
       });
       method('querySelector', (...args) => {
-        const found = node.querySelector(domString(args[0], 'Document.querySelector'));
+        const found = node.querySelector(
+          boundedSelector(args[0], 'Document.querySelector'), MAX_DOM_TRAVERSAL_NODES, selectorBudget(),
+        );
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('querySelectorAll', (...args) => {
-        const list = node.querySelectorAll(domString(args[0], 'Document.querySelectorAll'));
+        const list = node.querySelectorAll(
+          boundedSelector(args[0], 'Document.querySelectorAll'),
+          MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES, selectorBudget(),
+        );
         return this.wrapNodeList(list);
       });
       method('getElementsByTagName', (...args) => {
-        return this.wrapNodeList(node.getElementsByTagName(domString(args[0], 'Document.getElementsByTagName')));
+        return this.wrapNodeList(node.getElementsByTagName(
+          domString(args[0], 'Document.getElementsByTagName'), MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES,
+        ));
       });
       method('createElement', (...args) => {
         const tag = domString(args[0], 'Document.createElement');
@@ -1145,7 +1170,9 @@ export class ScriptRuntime {
         return this.wrapNode(node.createDocumentFragment());
       });
       method('getElementsByClassName', (...args) => {
-        return this.wrapNodeList(node.getElementsByClassName(domString(args[0], 'Document.getElementsByClassName')));
+        return this.wrapNodeList(node.getElementsByClassName(
+          domString(args[0], 'Document.getElementsByClassName'), MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES,
+        ));
       });
       // document.write / writeln — usados por scripts antiguos para inyectar
       // marcado durante la carga; se inserta dentro de <body>.
@@ -1290,19 +1317,21 @@ export class ScriptRuntime {
 
       // Selección
       method('querySelector', (...args) => {
-        const sel = domString(args[0], 'Element.querySelector');
-        const found = node.querySelector(sel);
+        const sel = boundedSelector(args[0], 'Element.querySelector');
+        const found = node.querySelector(sel, MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES, selectorBudget());
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('querySelectorAll', (...args) => {
-        const sel = domString(args[0], 'Element.querySelectorAll');
-        return this.wrapNodeList(node.querySelectorAll(sel));
+        const sel = boundedSelector(args[0], 'Element.querySelectorAll');
+        return this.wrapNodeList(node.querySelectorAll(
+          sel, MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES, selectorBudget(),
+        ));
       });
       method('matches', (...args) => {
-        return node.matches(domString(args[0], 'Element.matches')) ? ctx.true : ctx.false;
+        return node.matches(boundedSelector(args[0], 'Element.matches'), selectorBudget()) ? ctx.true : ctx.false;
       });
       method('closest', (...args) => {
-        const found = node.closest(domString(args[0], 'Element.closest'));
+        const found = node.closest(boundedSelector(args[0], 'Element.closest'), selectorBudget());
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('getBoundingClientRect', () => {

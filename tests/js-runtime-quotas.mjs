@@ -18,7 +18,13 @@ try {
     const listenerCount = () => runtime.activeEventListenerCount;
     const countGuest = (source) => {
       const result = evalGuest(source);
-      if (typeof result !== 'string') throw new Error(`Expected JSON from guest source: ${String(result)}; ${source.slice(0, 100)}`);
+      if (typeof result !== 'string') {
+        const errors = engine.consoleEntries
+          .filter(entry => entry.level === 'error')
+          .slice(-5)
+          .map(entry => entry.parts.map(String).join(' '));
+        throw new Error(`Expected JSON from guest source: ${String(result)}; ${errors.join('\n')}; ${source.slice(0, 100)}`);
+      }
       return JSON.parse(result);
     };
 
@@ -84,6 +90,121 @@ try {
       domStringPreflight.childCount === 1 && domStringPreflight.unicodeRejected && domStringPreflight.textUnchanged);
     check('DOM variadic operations cap argument counts before mutation',
       domStringPreflight.argumentCountRejected && domStringPreflight.rejectedArgumentsDidNotMutate);
+
+    const selectorDocument = engine.document;
+    const selectorBody = selectorDocument.body;
+    const selectorResultRoot = selectorDocument.createElement('div');
+    selectorResultRoot.id = 'quota-selector-result-root';
+    const selectorResultChildren = Array.from({ length: 4096 }, () => {
+      const child = selectorDocument.createElement('i');
+      child.className = 'quota-selector-result';
+      child.parentNode = selectorResultRoot;
+      return child;
+    });
+    selectorResultRoot.childNodes = selectorResultChildren;
+    selectorBody.appendChild(selectorResultRoot);
+
+    const exactResultBoundaryElementCount = selectorResultRoot.querySelectorAll(
+      '.quota-selector-result', 4096, 65_536,
+    ).length;
+    const exactResultBoundaryDocumentCount = selectorDocument.querySelectorAll(
+      '.quota-selector-result', 4096, 65_536,
+    ).length;
+
+    const originalWrapNodeList = runtime.wrapNodeList;
+    let selectorListWrapCalls = 0;
+    runtime.wrapNodeList = function(nodes) {
+      selectorListWrapCalls++;
+      return originalWrapNodeList.call(runtime, nodes);
+    };
+    const exactBoundaryWrapCalls = selectorListWrapCalls;
+    const overflowResult = selectorDocument.createElement('i');
+    overflowResult.className = 'quota-selector-result';
+    overflowResult.parentNode = selectorResultRoot;
+    selectorResultRoot.childNodes.push(overflowResult);
+    const resultLimitRejected = countGuest(`(() => {
+      const rejected = operation => {
+        try { operation(); return false; }
+        catch (error) { return /4096-item sequence limit/.test(error.message); }
+      };
+      return JSON.stringify({
+        element: rejected(() => document.getElementById('quota-selector-result-root')
+          .querySelectorAll('.quota-selector-result')),
+        document: rejected(() => document.querySelectorAll('.quota-selector-result')),
+        tagName: rejected(() => document.getElementsByTagName('i')),
+        className: rejected(() => document.getElementsByClassName('quota-selector-result'))
+      });
+    })()`);
+    check('DOM result capacity accepts 4096 and QuickJS rejects 4097 before wrapping a partial list',
+      exactResultBoundaryElementCount === 4096 && exactResultBoundaryDocumentCount === 4096 &&
+      Object.values(resultLimitRejected).every(Boolean) && selectorListWrapCalls === exactBoundaryWrapCalls);
+    runtime.wrapNodeList = originalWrapNodeList;
+
+    const exactSelectorLength = countGuest(`(() => {
+      const selector = '#' + 'x'.repeat(4095);
+      try { return JSON.stringify(document.getElementById('quota-selector-result-root').matches(selector) === false); }
+      catch { return JSON.stringify(false); }
+    })()`);
+    const overlongSelectorResults = countGuest(`(() => {
+      const selector = '#' + 'x'.repeat(4096);
+      const root = document.getElementById('quota-selector-result-root');
+      const operations = [
+        () => document.querySelector(selector),
+        () => document.querySelectorAll(selector),
+        () => root.querySelector(selector),
+        () => root.querySelectorAll(selector),
+        () => root.matches(selector),
+        () => root.closest(selector)
+      ];
+      return JSON.stringify(operations.map(operation => {
+        try { operation(); return false; }
+        catch (error) { return /4096-character selector limit/.test(error.message); }
+      }));
+    })()`);
+    check('QuickJS selector inputs accept 4096 characters and reject longer input on all selector APIs',
+      exactSelectorLength === true && overlongSelectorResults.length === 6 && overlongSelectorResults.every(Boolean));
+
+    const siblingBudgetRoot = selectorDocument.createElement('div');
+    siblingBudgetRoot.id = 'quota-selector-sibling-root';
+    const budgetSiblings = Array.from({ length: 1500 }, () => {
+      const child = selectorDocument.createElement('span');
+      child.className = 'quota-selector-sibling';
+      child.parentNode = siblingBudgetRoot;
+      return child;
+    });
+    siblingBudgetRoot.childNodes = budgetSiblings;
+    selectorBody.appendChild(siblingBudgetRoot);
+    const deepBudgetRoot = selectorDocument.createElement('div');
+    deepBudgetRoot.className = 'quota-selector-deep';
+    deepBudgetRoot.id = 'quota-selector-deep-root';
+    let deepBudgetLeaf = deepBudgetRoot;
+    for (let index = 0; index < 1500; index++) {
+      const child = selectorDocument.createElement('i');
+      child.className = 'quota-selector-deep';
+      child.parentNode = deepBudgetLeaf;
+      deepBudgetLeaf.childNodes = [child];
+      deepBudgetLeaf = child;
+    }
+    deepBudgetLeaf.id = 'quota-selector-deep-leaf';
+    selectorBody.appendChild(deepBudgetRoot);
+    const ordinaryDeepQueryCount = deepBudgetRoot.querySelectorAll('.quota-selector-deep', 4096, 65_536).length;
+    const matcherBudgetResults = countGuest(`(() => {
+      const rejected = operation => {
+        try { operation(); return false; }
+        catch (error) { return /1048576-work limit/.test(error.message); }
+      };
+      return JSON.stringify({
+        siblingQuery: rejected(() => document.getElementById('quota-selector-sibling-root').querySelectorAll(
+          ':nth-child(odd of .quota-selector-sibling)')),
+        matches: rejected(() => document.getElementById('quota-selector-deep-root')
+          .matches(':has(:has(.quota-selector-never))')),
+        closest: rejected(() => document.getElementById('quota-selector-deep-leaf')
+          .closest(':has(.quota-selector-never)'))
+      });
+    })()`);
+    check('QuickJS selector matching shares a per-call work budget across nth, :has, matches and closest',
+      matcherBudgetResults.siblingQuery && matcherBudgetResults.matches && matcherBudgetResults.closest &&
+      ordinaryDeepQueryCount === 1500);
 
     // Start from a known per-runtime timer count even if the fixture page used timers.
     for (const id of [...runtime.timerEngineIds.keys()]) runtime.releaseTimer(id, true);
@@ -558,6 +679,25 @@ try {
     }, { once: true });
     pendingHostFetches[0].resolve(new Response(disposeBody, { status: 200 }));
     const reservedBodyBeforeDispose = await waitForHostCondition(() => runtime.fetchResponseBudget.reservedBytes === 4);
+
+    const traversalRoot = selectorDocument.createElement('div');
+    traversalRoot.id = 'quota-selector-traversal-root';
+    traversalRoot.childNodes = Array(65_537).fill(selectorDocument.createTextNode('x'));
+    selectorBody.appendChild(traversalRoot);
+    const traversalLimitResults = countGuest(`(() => {
+      const rejected = operation => {
+        try { operation(); return false; }
+        catch (error) { return /65536-node limit/.test(error.message); }
+      };
+      return JSON.stringify({
+        element: rejected(() => document.getElementById('quota-selector-traversal-root')
+          .querySelectorAll('.quota-selector-never')),
+        document: rejected(() => document.querySelectorAll('.quota-selector-never')),
+        idSearch: rejected(() => document.getElementById('quota-selector-no-id'))
+      });
+    })()`);
+    check('QuickJS DOM selector and ID searches stop after 65536 visited nodes',
+      Object.values(traversalLimitResults).every(Boolean));
 
     const originalCallFunction = runtime.callFunction;
     let postDisposeMicrotaskDispatches = 0;
