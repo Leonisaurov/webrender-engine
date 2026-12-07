@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { Document, elementWithStyle } from '../src/engine/dom/nodes';
+import {
+  Document, elementWithStyle, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES,
+} from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
@@ -144,7 +146,8 @@ const engine: any = {
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
-  invalidate() {},
+  layoutInvalidations: 0,
+  invalidate(kind: string) { if (kind === 'layout') this.layoutInvalidations++; },
   invalidateScopedDom() {},
   requestPaint() {},
   reportError(error: unknown) { errors.push(error); },
@@ -185,6 +188,44 @@ document._engine = engine;
 engine.document = document;
 
 const runtime = await LuaScriptRuntime.create(engine);
+const appendFixtureChild = (parent: any, child: any): void => {
+  child.parentNode = parent;
+  child.ownerDocument = document;
+  parent.childNodes.push(child);
+};
+const normalizeNodeBoundary = document.createElement('div');
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
+  appendFixtureChild(normalizeNodeBoundary, document.createTextNode(''));
+}
+const normalizeNodeOverflow = document.createElement('div');
+appendFixtureChild(normalizeNodeOverflow, document.createTextNode(''));
+for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
+  appendFixtureChild(normalizeNodeOverflow, document.createComment(''));
+}
+const normalizeByteBoundary = document.createElement('div');
+appendFixtureChild(normalizeByteBoundary, document.createTextNode('x'.repeat(MAX_DOM_NORMALIZE_TEXT_BYTES)));
+const normalizeByteOverflow = document.createElement('div');
+appendFixtureChild(normalizeByteOverflow, document.createTextNode('left'));
+appendFixtureChild(normalizeByteOverflow, document.createTextNode('right'));
+appendFixtureChild(normalizeByteOverflow, document.createTextNode('x'.repeat(MAX_DOM_NORMALIZE_TEXT_BYTES + 1)));
+const runtimeWithTestGlobals = runtime as any;
+runtimeWithTestGlobals.setGlobal('normalizeNodeBoundary', normalizeNodeBoundary);
+runtimeWithTestGlobals.setGlobal('normalizeNodeOverflow', normalizeNodeOverflow);
+runtimeWithTestGlobals.setGlobal('normalizeByteBoundary', normalizeByteBoundary);
+runtimeWithTestGlobals.setGlobal('normalizeByteOverflow', normalizeByteOverflow);
+const variadicTostringFailure = `
+  local target = document:createElement("div")
+  target.className = "keep"
+  local throwingString = setmetatable({}, {
+    __tostring = function() error(string.rep("e", 5 * 1024 * 1024 + 1), 0) end,
+  })
+  local ok, message = pcall(function() target.classList:add(throwingString) end)
+  assert(not ok and string.find(message, "aggregate limit", 1, true),
+    "an oversized __tostring error is rejected by the variadic string quota: " .. tostring(message))
+  assert(target.className == "keep", "a __tostring conversion failure does not mutate the host object")
+`;
+assert.equal(await runtime.execute(variadicTostringFailure, 'lua-variadic-tostring-quota.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
 const source = `
   local section = document:createElement("section")
   assert(not section:hasChildNodes())
@@ -435,6 +476,98 @@ assert.deepEqual(engine.navigations, [
   'https://aurora.test/next.html?from=lua',
 ]);
 assert.equal(engine.reloads, 1);
+const normalizeSource = `
+  local root = document:createElement("div")
+  local leadingEmpty = document:createTextNode("")
+  local first = document:createTextNode("a")
+  local middleEmpty = document:createTextNode("")
+  local second = document:createTextNode("b")
+  local marker = document:createComment("break")
+  local third = document:createTextNode("c")
+  local fourth = document:createTextNode("d")
+  local nested = document:createElement("span")
+  local nestedEmpty = document:createTextNode("")
+  local nestedFirst = document:createTextNode("n")
+  local nestedSecond = document:createTextNode("m")
+  nested:appendChild(nestedEmpty)
+  nested:appendChild(nestedFirst)
+  nested:appendChild(nestedSecond)
+  root:appendChild(leadingEmpty)
+  root:appendChild(first)
+  root:appendChild(middleEmpty)
+  root:appendChild(second)
+  root:appendChild(marker)
+  root:appendChild(third)
+  root:appendChild(fourth)
+  root:appendChild(nested)
+  local observer = MutationObserver(function() end)
+  observer:observe(root, {
+    childList = true, characterData = true, characterDataOldValue = true, subtree = true,
+  })
+  document.body:appendChild(root)
+  root:normalize()
+  local records = observer:takeRecords()
+  assert(root.firstChild == first and first.textContent == "ab")
+  assert(leadingEmpty.parentNode == nil and middleEmpty.parentNode == nil and second.parentNode == nil)
+  assert(first.nextSibling == marker and marker.nextSibling == third)
+  assert(third.textContent == "cd" and third.nextSibling == nested)
+  assert(fourth.parentNode == nil and nestedEmpty.parentNode == nil and nestedSecond.parentNode == nil)
+  assert(nested.firstChild == nestedFirst and nestedFirst.textContent == "nm" and nestedFirst.nextSibling == nil)
+  assert(#records == 9, "normalize queues each text removal and data merge")
+  assert(records[1].type == "childList" and records[1].removedNodes[1] == leadingEmpty)
+  assert(records[1].previousSibling == nil and records[1].nextSibling == first)
+  assert(records[2].removedNodes[1] == middleEmpty and records[2].previousSibling == first and records[2].nextSibling == second)
+  assert(records[3].type == "characterData" and records[3].target == first and records[3].oldValue == "a")
+  assert(records[4].removedNodes[1] == second and records[4].previousSibling == first and records[4].nextSibling == marker)
+  assert(records[5].type == "characterData" and records[5].target == third and records[5].oldValue == "c")
+  assert(records[6].removedNodes[1] == fourth and records[6].previousSibling == third and records[6].nextSibling == nested)
+  assert(records[7].removedNodes[1] == nestedEmpty and records[7].nextSibling == nestedFirst)
+  assert(records[8].type == "characterData" and records[8].target == nestedFirst and records[8].oldValue == "n")
+  assert(records[9].removedNodes[1] == nestedSecond and records[9].previousSibling == nestedFirst)
+  observer:disconnect()
+
+  local loneText = document:createTextNode("unchanged")
+  loneText:normalize()
+  local loneComment = document:createComment("unchanged")
+  loneComment:normalize()
+  assert(loneText.parentNode == nil and loneText.textContent == "unchanged")
+  assert(loneComment.parentNode == nil and loneComment.textContent == "unchanged")
+
+  assert(normalizeNodeBoundary:hasChildNodes())
+  normalizeNodeBoundary:normalize()
+  assert(not normalizeNodeBoundary:hasChildNodes(), "65,536 descendant nodes are accepted")
+  local byteBoundaryText = normalizeByteBoundary.firstChild
+  normalizeByteBoundary:normalize()
+  assert(normalizeByteBoundary.firstChild == byteBoundaryText, "exactly 5 MiB of Text data is accepted")
+
+  local firstOverflowNode = normalizeNodeOverflow.firstChild
+  local lastOverflowNode = normalizeNodeOverflow.lastChild
+  assert(not pcall(function() normalizeNodeOverflow:normalize() end), "65,537 descendant nodes overflow")
+  assert(normalizeNodeOverflow.firstChild == firstOverflowNode and normalizeNodeOverflow.lastChild == lastOverflowNode)
+  assert(firstOverflowNode.textContent == "", "node-count overflow is atomic")
+
+  local firstOverflowText = normalizeByteOverflow.firstChild
+  local secondOverflowText = firstOverflowText.nextSibling
+  local lastOverflowText = normalizeByteOverflow.lastChild
+  assert(not pcall(function() normalizeByteOverflow:normalize() end), "more than 5 MiB of Text data overflows")
+  assert(normalizeByteOverflow.firstChild == firstOverflowText)
+  assert(firstOverflowText.nextSibling == secondOverflowText and secondOverflowText.nextSibling == lastOverflowText)
+  assert(firstOverflowText.textContent == "left" and secondOverflowText.textContent == "right",
+    "Text-byte overflow leaves earlier merge candidates untouched")
+`;
+const beforeNormalizeInvalidations = engine.layoutInvalidations;
+assert.equal(await runtime.execute(normalizeSource, 'lua-normalize.lua'), true, errors.map(String).join('\n'));
+assert.equal(errors.length, 0, errors.map(String).join('\n'));
+assert.equal(engine.layoutInvalidations - beforeNormalizeInvalidations, 2,
+  'normalize invalidates layout once for each changed parent');
+const ownerDocumentRoot = document.createElement('div');
+const ownerDocumentFirst = document.createTextNode('left');
+const ownerDocumentSecond = document.createTextNode('right');
+ownerDocumentRoot.appendChild(ownerDocumentFirst);
+ownerDocumentRoot.appendChild(ownerDocumentSecond);
+ownerDocumentRoot.normalize();
+assert.equal(ownerDocumentFirst.ownerDocument, document);
+assert.equal(ownerDocumentSecond.ownerDocument, document, 'removed Text nodes retain their ownerDocument');
 const mutationSource = `
   mutationDeliveryCount = 0
   mutationObserverMatches = false

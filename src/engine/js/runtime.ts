@@ -1111,6 +1111,16 @@ export class ScriptRuntime {
       while (root.parentNode) root = root.parentNode;
       return this.wrapNode(root);
     });
+    const normalizeMethod = ctx.newFunction('normalize', () => {
+      try {
+        node.normalize();
+        return ctx.undefined;
+      } catch (error) {
+        return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
+      }
+    });
+    ctx.setProp(obj, 'normalize', normalizeMethod);
+    normalizeMethod.dispose();
 
     if (isElement) {
       // Atributos

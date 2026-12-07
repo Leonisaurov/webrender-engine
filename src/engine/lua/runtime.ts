@@ -135,6 +135,7 @@ const MAX_LUA_MODULE_SOURCE_BYTES = 1 * 1024 * 1024;
 const MAX_LUA_HOST_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_LUA_HOST_TRANSFER_BYTES = 5 * 1024 * 1024;
 const MAX_LUA_HOST_VARIADIC_ARGUMENTS = MAX_LUA_HOST_SEQUENCE_LENGTH;
+const MAX_LUA_HOST_VARIADIC_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_LUA_URL_INPUT_CHARS = 1_000_000;
 const MAX_LUA_URL_INPUT_BYTES = MAX_LUA_URL_INPUT_CHARS * 3;
 const MAX_LUA_MUTATION_OBSERVERS = 128;
@@ -1651,20 +1652,20 @@ export class LuaScriptRuntime implements LuaBindingContext {
         const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?';
         let stringBytes = 0;
         for (let item = index; item < firstIndex + providedCount; item++) {
-          const remainingBytes = MAX_LUA_HOST_TRANSFER_BYTES - stringBytes;
+          const remainingBytes = MAX_LUA_HOST_VARIADIC_STRING_BYTES - stringBytes;
           let value: unknown;
           try {
             value = this.readLuaArgument(state, item, definition.type, stringArgument ? remainingBytes : undefined);
           } catch (error) {
             if (stringArgument && error instanceof Error && error.message.includes('conversion limit')) {
-              throw new Error(`Lua variadic host strings exceed the ${MAX_LUA_HOST_TRANSFER_BYTES}-byte aggregate limit`);
+              throw new Error(`Lua variadic host strings exceed the ${MAX_LUA_HOST_VARIADIC_STRING_BYTES}-byte aggregate limit`);
             }
             throw error;
           }
           if (stringArgument && typeof value === 'string') {
             const bytes = measureUtf8BytesAtMost(value, remainingBytes);
             if (bytes === null) {
-              throw new Error(`Lua variadic host strings exceed the ${MAX_LUA_HOST_TRANSFER_BYTES}-byte aggregate limit`);
+              throw new Error(`Lua variadic host strings exceed the ${MAX_LUA_HOST_VARIADIC_STRING_BYTES}-byte aggregate limit`);
             }
             stringBytes += bytes;
           }
@@ -2005,7 +2006,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const status = module._aurora_lua_tostring(state, index);
     try {
       if (status !== LUA_OK) {
-        throw new Error(this.readLuaString(state, -1) ?? 'Lua tostring metamethod failed');
+        throw new Error(this.readLuaString(state, -1, maxStringBytes) ?? 'Lua tostring metamethod failed');
       }
       return this.readLuaString(state, -1, maxStringBytes) ?? '';
     } finally {

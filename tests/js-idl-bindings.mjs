@@ -46,6 +46,37 @@ try {
   const actual = await page.evaluate((members) => {
     const engine = window.__ENGINE__;
     if (!engine.scriptRuntime?.ctx) throw new Error('QuickJS runtime is not initialized');
+    const appendFixtureChild = (parent, child) => {
+      child.parentNode = parent;
+      child.ownerDocument = engine.document;
+      parent.childNodes.push(child);
+    };
+    const setQuickGlobal = (name, node) => {
+      const context = engine.scriptRuntime.ctx;
+      const global = context.global;
+      const handle = engine.scriptRuntime.wrapNode(node);
+      try { context.setProp(global, name, handle); }
+      finally { global.dispose(); handle.dispose(); }
+    };
+    const nodeBoundary = engine.document.createElement('div');
+    for (let index = 0; index < 65_536; index++) {
+      appendFixtureChild(nodeBoundary, engine.document.createTextNode(''));
+    }
+    const nodeOverflow = engine.document.createElement('div');
+    appendFixtureChild(nodeOverflow, engine.document.createTextNode(''));
+    for (let index = 0; index < 65_536; index++) {
+      appendFixtureChild(nodeOverflow, engine.document.createComment(''));
+    }
+    const byteBoundary = engine.document.createElement('div');
+    appendFixtureChild(byteBoundary, engine.document.createTextNode('x'.repeat(5 * 1024 * 1024)));
+    const byteOverflow = engine.document.createElement('div');
+    appendFixtureChild(byteOverflow, engine.document.createTextNode('left'));
+    appendFixtureChild(byteOverflow, engine.document.createTextNode('right'));
+    appendFixtureChild(byteOverflow, engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1)));
+    setQuickGlobal('__normalizeNodeBoundary', nodeBoundary);
+    setQuickGlobal('__normalizeNodeOverflow', nodeOverflow);
+    setQuickGlobal('__normalizeByteBoundary', byteBoundary);
+    setQuickGlobal('__normalizeByteOverflow', byteOverflow);
     const source = `(() => {
       const element = document.createElement('div');
       const input = document.createElement('input');
@@ -81,6 +112,73 @@ try {
       const expected = ${JSON.stringify(members)};
       const missing = [];
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
+
+      const root = document.createElement('div');
+      const leadingEmpty = document.createTextNode('');
+      const firstText = document.createTextNode('a');
+      const middleEmpty = document.createTextNode('');
+      const secondText = document.createTextNode('b');
+      const marker = document.createComment('break');
+      const thirdText = document.createTextNode('c');
+      const fourthText = document.createTextNode('d');
+      const nested = document.createElement('span');
+      const nestedEmpty = document.createTextNode('');
+      const nestedFirst = document.createTextNode('n');
+      const nestedSecond = document.createTextNode('m');
+      nested.appendChild(nestedEmpty);
+      nested.appendChild(nestedFirst);
+      nested.appendChild(nestedSecond);
+      for (const child of [leadingEmpty, firstText, middleEmpty, secondText, marker, thirdText, fourthText, nested]) {
+        root.appendChild(child);
+      }
+      const normalizerObserver = new MutationObserver(() => {});
+      normalizerObserver.observe(root, { childList: true, characterData: true, characterDataOldValue: true, subtree: true });
+      root.normalize();
+      const normalizeRecords = normalizerObserver.takeRecords();
+      assertGuest(root.firstChild === firstText && firstText.data === 'ab', 'normalize preserves and merges the first Text node');
+      assertGuest(leadingEmpty.parentNode === null && middleEmpty.parentNode === null && secondText.parentNode === null,
+        'normalize removes empty and merged Text nodes');
+      assertGuest(firstText.nextSibling === marker && marker.nextSibling === thirdText && thirdText.data === 'cd',
+        'normalize keeps Comment boundaries between Text runs');
+      assertGuest(fourthText.parentNode === null && nestedEmpty.parentNode === null && nestedSecond.parentNode === null,
+        'normalize handles nested and empty Text nodes');
+      assertGuest(nested.firstChild === nestedFirst && nestedFirst.data === 'nm' && nestedFirst.nextSibling === null,
+        'normalize merges nested Text siblings while preserving identity');
+      assertGuest(normalizeRecords.length === 9 && normalizeRecords[0].type === 'childList' &&
+        normalizeRecords[0].nextSibling === firstText && normalizeRecords[2].type === 'characterData' &&
+        normalizeRecords[2].target === firstText && normalizeRecords[2].oldValue === 'a' &&
+        normalizeRecords[3].type === 'childList' && normalizeRecords[3].removedNodes[0] === secondText,
+        'normalize queues ordered childList and characterData records');
+      normalizerObserver.disconnect();
+      const loneText = document.createTextNode('unchanged');
+      const loneComment = document.createComment('unchanged');
+      loneText.normalize();
+      loneComment.normalize();
+      assertGuest(loneText.parentNode === null && loneText.data === 'unchanged' &&
+        loneComment.parentNode === null && loneComment.data === 'unchanged', 'normalize is a no-op on Text and Comment');
+
+      __normalizeNodeBoundary.normalize();
+      assertGuest(!__normalizeNodeBoundary.hasChildNodes(), 'normalize accepts exactly 65,536 descendant nodes');
+      const byteBoundaryText = __normalizeByteBoundary.firstChild;
+      __normalizeByteBoundary.normalize();
+      assertGuest(__normalizeByteBoundary.firstChild === byteBoundaryText, 'normalize accepts exactly 5 MiB of Text data');
+      const nodeOverflowFirst = __normalizeNodeOverflow.firstChild;
+      const nodeOverflowLast = __normalizeNodeOverflow.lastChild;
+      let nodeOverflowRejected = false;
+      try { __normalizeNodeOverflow.normalize(); } catch (error) { nodeOverflowRejected = String(error.message).includes('65536-node traversal limit'); }
+      assertGuest(nodeOverflowRejected && __normalizeNodeOverflow.firstChild === nodeOverflowFirst &&
+        __normalizeNodeOverflow.lastChild === nodeOverflowLast && nodeOverflowFirst.data === '',
+        'node-count overflow is rejected atomically');
+      const byteOverflowFirst = __normalizeByteOverflow.firstChild;
+      const byteOverflowSecond = byteOverflowFirst.nextSibling;
+      const byteOverflowLast = __normalizeByteOverflow.lastChild;
+      let byteOverflowRejected = false;
+      try { __normalizeByteOverflow.normalize(); } catch (error) { byteOverflowRejected = String(error.message).includes('byte text limit'); }
+      assertGuest(byteOverflowRejected && __normalizeByteOverflow.firstChild === byteOverflowFirst &&
+        byteOverflowFirst.nextSibling === byteOverflowSecond && byteOverflowSecond.nextSibling === byteOverflowLast &&
+        byteOverflowFirst.data === 'left' && byteOverflowSecond.data === 'right',
+        'Text-byte overflow is rejected before merging earlier siblings');
+
       assertGuest('children' in document, 'Document.children is present');
       assertGuest('children' in element, 'Element.children is present');
       assertGuest(!('children' in textNode), 'TextNode.children is absent');

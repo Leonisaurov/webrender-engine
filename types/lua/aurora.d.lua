@@ -70,6 +70,9 @@ function Node:contains(other) end
 ---@return Node
 function Node:getRootNode() end
 
+---@return nil
+function Node:normalize() end
+
 ---@class Document: Node
 ---@field children Element[] (read-only)
 ---@field documentElement Element|nil (read-only)

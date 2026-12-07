@@ -21,6 +21,7 @@ export const DOCUMENT_NODE = 9;
 export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
 export const MAX_DOM_TRAVERSAL_NODES = 65_536;
+export const MAX_DOM_NORMALIZE_TEXT_BYTES = 5 * 1024 * 1024;
 
 /** UTF-8 length without allocating an encoded copy; null means the cap was exceeded. */
 export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
@@ -342,6 +343,174 @@ export class DomNode {
     return root;
   }
 
+  /**
+   * Remove empty Text descendants and merge adjacent Text siblings. Preflight
+   * the whole subtree first so the traversal and combined text stay bounded
+   * and an overflow cannot leave a partially normalized tree.
+   */
+  normalize(): void {
+    let visitedNodes = 0;
+    let textBytes = 0;
+    const preflight: Array<{ parent: DomNode; index: number }> = [{ parent: this, index: 0 }];
+    while (preflight.length > 0) {
+      const frame = preflight[preflight.length - 1];
+      if (frame.index >= frame.parent.childNodes.length) {
+        preflight.pop();
+        continue;
+      }
+      const child = frame.parent.childNodes[frame.index++];
+      if (++visitedNodes > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM normalize exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node traversal limit`);
+      }
+      if (child.nodeType === TEXT_NODE) {
+        const bytes = measureUtf8BytesAtMost(
+          (child as Text).data,
+          MAX_DOM_NORMALIZE_TEXT_BYTES - textBytes,
+        );
+        if (bytes === null) {
+          throw new Error(`DOM normalize exceeds the ${MAX_DOM_NORMALIZE_TEXT_BYTES}-byte text limit`);
+        }
+        textBytes += bytes;
+      }
+      if (child.childNodes.length > 0) preflight.push({ parent: child, index: 0 });
+    }
+
+    type NormalizeOperation =
+      | { kind: 'remove'; parent: DomNode; node: DomNode; previousSibling: DomNode | null; nextSibling: DomNode | null }
+      | { kind: 'data'; node: Text; oldValue: string; newValue: string };
+    interface NormalizeParentPlan {
+      parent: DomNode;
+      nextChildren: DomNode[];
+      removedChildren: DomNode[];
+    }
+    interface NormalizeFrame extends NormalizeParentPlan {
+      index: number;
+      changed: boolean;
+    }
+
+    const operations: NormalizeOperation[] = [];
+    const plans: NormalizeParentPlan[] = [];
+    const makeFrame = (parent: DomNode): NormalizeFrame => ({
+      parent,
+      nextChildren: [],
+      removedChildren: [],
+      index: 0,
+      changed: false,
+    });
+    const frames: NormalizeFrame[] = [makeFrame(this)];
+
+    // Build all edits iteratively, in descendant order, without changing the
+    // live child arrays. This keeps observer order deterministic and atomic.
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1];
+      const snapshot = frame.parent.childNodes;
+      if (frame.index >= snapshot.length) {
+        frames.pop();
+        if (frame.changed) plans.push(frame);
+        continue;
+      }
+
+      const child = snapshot[frame.index];
+      if (child.nodeType === TEXT_NODE) {
+        const text = child as Text;
+        if (text.data.length === 0) {
+          const nextSibling = snapshot[frame.index + 1] ?? null;
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: text,
+            previousSibling: frame.nextChildren[frame.nextChildren.length - 1] ?? null,
+            nextSibling,
+          });
+          frame.removedChildren.push(text);
+          frame.changed = true;
+          frame.index++;
+          continue;
+        }
+
+        frame.nextChildren.push(text);
+        const oldValue = text.data;
+        const textParts = [oldValue];
+        const emptyTextRemovals: Array<{ node: Text; index: number; previousSibling: DomNode }> = [];
+        const nonEmptyTextRemovals: Array<{ node: Text; index: number }> = [];
+        let previousLiveSibling: DomNode = text;
+        let endIndex = frame.index + 1;
+        while (endIndex < snapshot.length && snapshot[endIndex].nodeType === TEXT_NODE) {
+          const sibling = snapshot[endIndex] as Text;
+          if (sibling.data.length === 0) {
+            emptyTextRemovals.push({ node: sibling, index: endIndex, previousSibling: previousLiveSibling });
+          } else {
+            textParts.push(sibling.data);
+            nonEmptyTextRemovals.push({ node: sibling, index: endIndex });
+            previousLiveSibling = sibling;
+          }
+          endIndex++;
+        }
+
+        // Empty Text nodes disappear as encountered. Merge the remaining
+        // non-empty run once, then remove its siblings from left to right.
+        for (const removal of emptyTextRemovals) {
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: removal.node,
+            previousSibling: removal.previousSibling,
+            nextSibling: snapshot[removal.index + 1] ?? null,
+          });
+          frame.removedChildren.push(removal.node);
+        }
+        const newValue = textParts.length === 1 ? oldValue : textParts.join('');
+        if (newValue !== oldValue) operations.push({ kind: 'data', node: text, oldValue, newValue });
+        for (let index = 0; index < nonEmptyTextRemovals.length; index++) {
+          const removal = nonEmptyTextRemovals[index];
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: removal.node,
+            previousSibling: text,
+            nextSibling: nonEmptyTextRemovals[index + 1]?.node ?? snapshot[endIndex] ?? null,
+          });
+          frame.removedChildren.push(removal.node);
+        }
+        if (emptyTextRemovals.length > 0 || nonEmptyTextRemovals.length > 0) frame.changed = true;
+        frame.index = endIndex;
+        continue;
+      }
+
+      frame.nextChildren.push(child);
+      frame.index++;
+      if (child.childNodes.length > 0) frames.push(makeFrame(child));
+    }
+
+    if (operations.length === 0) return;
+
+    // Queue records against the original tree so subtree observers still see
+    // characterData changes on Text nodes that are removed by normalization.
+    for (const operation of operations) {
+      if (operation.kind === 'remove') {
+        queueMutationRecord({
+          type: 'childList', target: operation.parent, removedNodes: [operation.node],
+          previousSibling: operation.previousSibling, nextSibling: operation.nextSibling,
+        });
+      } else {
+        queueMutationRecord({ type: 'characterData', target: operation.node, oldValue: operation.oldValue });
+      }
+    }
+
+    for (const operation of operations) {
+      if (operation.kind === 'data') operation.node._setDataForNormalize(operation.newValue);
+    }
+
+    let engine = this._engine;
+    for (let ancestor = this.parentNode; !engine && ancestor; ancestor = ancestor.parentNode) {
+      engine = ancestor._engine;
+    }
+    for (const plan of plans) {
+      for (const removed of plan.removedChildren) removed.parentNode = null;
+      const childNodes = plan.parent.childNodes;
+      childNodes.length = plan.nextChildren.length;
+      for (let index = 0; index < plan.nextChildren.length; index++) {
+        childNodes[index] = plan.nextChildren[index];
+      }
+      plan.parent._elChildren = null;
+      engine?.invalidate?.('layout');
+    }
+  }
+
   // --- Listeners ---
   addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
     if (!this._listeners) this._listeners = new Map();
@@ -379,6 +548,8 @@ export class Text extends DomNode {
       this._invalidateTextOnly(previous, next);
     }
   }
+  /** @internal Update data after normalize queued its records and before one parent-level layout invalidation. */
+  _setDataForNormalize(value: string): void { this._data = value; }
   get textContent(): string { return this.data; }
   set textContent(v: string) {
     this.data = v;
