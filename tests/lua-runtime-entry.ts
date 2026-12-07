@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { StyleEngine } from '../src/engine/css/cascade';
 import {
   createSelectorMatchBudget, matchForStyle, matchesSelector, parseSelectorList,
 } from '../src/engine/css/matcher';
+import { parseStylesheet } from '../src/engine/css/parser';
 import { Document, DomNode, Element, domHooks, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import '../src/engine/html/parser';
@@ -977,6 +979,51 @@ assert.throws(
   () => matchForStyle(styleBudgetElement, styleBudgetSelector),
   /1048576-work limit/,
 );
+const scopeBudgetRoot = document.createElement('div');
+scopeBudgetRoot.className = 'scope-budget-root';
+body.appendChild(scopeBudgetRoot);
+let scopeBudgetParent = scopeBudgetRoot;
+for (let index = 0; index < 24; index++) {
+  const child = document.createElement('div');
+  child.parentNode = scopeBudgetParent;
+  scopeBudgetParent.childNodes.push(child);
+  scopeBudgetParent = child;
+}
+const scopeBudgetTarget = document.createElement('div');
+scopeBudgetTarget.className = 'scope-budget-target scope-budget-start scope-budget-limit';
+scopeBudgetTarget.parentNode = scopeBudgetParent;
+scopeBudgetParent.childNodes.push(scopeBudgetTarget);
+const scopeBudgetSheet = parseStylesheet(`
+  @scope (*) { .scope-budget-target.scope-budget-start { background-color: green; } }
+  @scope (.scope-budget-root) to (*) { .scope-budget-target.scope-budget-limit { border-top-width: 5px; } }
+  .scope-budget-target { color: red; }
+`);
+const scopedRules = scopeBudgetSheet.rules.filter((rule) => 'scopes' in rule && rule.scopes.length) as any[];
+const makeExpensiveNeverMatch = () => {
+  const complex = parseSelectorList('*')?.[0];
+  const universal = complex?.compounds[0]?.simples[0];
+  const impossible = parseSelectorList('#scope-budget-never')?.[0]?.compounds[0]?.simples[0];
+  assert.ok(complex && universal && impossible);
+  complex.compounds[0]!.simples = [...Array(60_000).fill(universal), impossible];
+  return [complex];
+};
+scopedRules[0]!.scopes[0]!.start = makeExpensiveNeverMatch();
+scopedRules[1]!.scopes[0]!.limit = makeExpensiveNeverMatch();
+const scopeBudgetStyleEngine = new StyleEngine({
+  viewport: { width: 800, height: 600 },
+  rootFontSize: 16,
+  sheets: [scopeBudgetSheet],
+  uaSheet: parseStylesheet(''),
+  mediaActive: () => true,
+  containerActive: () => false,
+});
+const scopeBudgetComputed = scopeBudgetStyleEngine.computeStyle(scopeBudgetTarget, null);
+assert.match(scopeBudgetComputed.get('color'), /255,\s*0,\s*0/,
+  'a scoped selector work-limit failure does not prevent unrelated declarations from cascading');
+assert.doesNotMatch(scopeBudgetComputed.get('background-color'), /0,\s*128,\s*0/,
+  'a @scope start selector over budget fails closed');
+assert.notEqual(scopeBudgetComputed.get('border-top-width'), '5px',
+  'a @scope limit selector over budget fails closed');
 const siblingBudgetRoot = elementWithStyle('div');
 siblingBudgetRoot.id = 'lua-selector-sibling-budget-root';
 for (let index = 0; index < 1500; index++) {

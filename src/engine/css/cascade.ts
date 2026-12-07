@@ -6,7 +6,10 @@
 
 import { Element, Document } from '../dom/nodes';
 import { isInlineStyleAttributeAllowed } from '../scripting/content-security-policy';
-import { matchForStyle, matchesComplex } from './matcher';
+import {
+  createSelectorMatchBudget, chargeSelectorMatchBudget, MAX_DOM_SELECTOR_MATCH_WORK,
+  matchForStyle, matchesComplex, SelectorMatchBudgetExceededError,
+} from './matcher';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
@@ -2617,41 +2620,58 @@ function resolveRuleScope(
   scopes: ScopeCondition[],
 ): { root: Element; proximity: number } | null {
   const documentRoot = (el.ownerDocument as any)?.documentElement as Element | undefined;
+  const budget = createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
   let innermostRoot = documentRoot ?? el;
   let innermostDistance = 0;
   let enclosingRoot: Element | null = null;
-  for (const scope of scopes) {
-    let root: Element | null = null;
-    let distance = 0;
-    if (!scope.start) {
-      root = enclosingRoot ?? documentRoot ?? el;
-      let node: Element | null = el;
-      while (node && node !== root) { distance++; node = node.parentElement; }
-      if (node !== root) return null;
-    } else {
-      let node: Element | null = el;
-      while (node) {
-        if (scope.start.some(selector => matchesComplex(node!, selector, node!, false, scope.namespaces))) {
-          root = node;
-          break;
+  try {
+    for (const scope of scopes) {
+      let root: Element | null = null;
+      let distance = 0;
+      if (!scope.start) {
+        root = enclosingRoot ?? documentRoot ?? el;
+        let node: Element | null = el;
+        while (node && node !== root) {
+          chargeSelectorMatchBudget(budget);
+          distance++;
+          node = node.parentElement;
         }
-        if (node === enclosingRoot) break;
-        distance++;
-        node = node.parentElement;
+        if (node !== root) return null;
+      } else {
+        let node: Element | null = el;
+        while (node) {
+          chargeSelectorMatchBudget(budget);
+          for (const selector of scope.start) {
+            if (matchesComplex(node, selector, node, false, scope.namespaces, budget)) {
+              root = node;
+              break;
+            }
+          }
+          if (root || node === enclosingRoot) break;
+          distance++;
+          node = node.parentElement;
+        }
+        if (!root) return null;
       }
-      if (!root) return null;
-    }
 
-    if (scope.limit) {
-      let node: Element | null = el;
-      while (node && node !== root) {
-        if (scope.limit.some(selector => matchesComplex(node!, selector, root!, true, scope.namespaces))) return null;
-        node = node.parentElement;
+      if (scope.limit) {
+        let node: Element | null = el;
+        while (node && node !== root) {
+          chargeSelectorMatchBudget(budget);
+          for (const selector of scope.limit) {
+            if (matchesComplex(node, selector, root, true, scope.namespaces, budget)) return null;
+          }
+          node = node.parentElement;
+        }
       }
+
+      enclosingRoot = root;
+      innermostRoot = root;
+      innermostDistance = distance;
     }
-    enclosingRoot = root;
-    innermostRoot = root;
-    innermostDistance = distance;
+  } catch (error) {
+    if (error instanceof SelectorMatchBudgetExceededError) return null;
+    throw error;
   }
   return scopes.length ? { root: innermostRoot, proximity: innermostDistance } : null;
 }
