@@ -30,6 +30,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     @Override
@@ -45,11 +47,67 @@ public final class QuickJsInstrumentation extends Instrumentation {
         phase("start");
         Bundle result = new Bundle();
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
+            ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentHashMap<>();
+            ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentHashMap<>();
+            runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
+                @Override public void requestFrame(int id) { scheduledFrames.put(id, Boolean.FALSE); }
+                @Override public void cancelFrame(int id) { scheduledFrames.remove(id); }
+                @Override public void scheduleTimer(int id, long delayMs, boolean repeat) {
+                    scheduledTimers.put(id, repeat);
+                }
+                @Override public void cancelTimer(int id) { scheduledTimers.remove(id); }
+            });
             phase("quickjs-primitives");
             assertEquals("42", runtime.evaluate("6 * 7", "arithmetic.js", 250));
             assertEquals("Aurora 🌌", runtime.evaluate("'Aurora 🌌'", "unicode.js", 250));
             assertEquals("resolved", runtime.evaluateAwaitingPromise(
                     "Promise.resolve('resolved')", "promise.js", 250));
+
+            phase("guest-runtime-start");
+            String guestProgram = "if (typeof hostSecret !== 'undefined' || typeof AuroraAndroid !== 'undefined' "
+                    + "|| typeof __auroraNativeResourceRequest !== 'undefined') "
+                    + "throw new Error('privileged-global-leak'); "
+                    + "globalThis.guestOnly='guest-only'; "
+                    + "if (!JSON.parse(__auroraGuestRpc(JSON.stringify({kind:'probe'}))).accepted) "
+                    + "throw new Error('guest-rpc-failed');";
+            String guestHostBootstrap = "globalThis.hostSecret='host-only';globalThis.rpcCapture='';"
+                    + "globalThis.AuroraAndroid={dispatchGuestRpc:function(request){"
+                    + "globalThis.rpcCapture=request;return " + JSONObject.quote("{\"accepted\":true}") + ";}};";
+            String guestSuccess = runtime.evaluate(guestHostBootstrap
+                            + "__auroraNativeGuestEval(" + JSONObject.quote(guestProgram)
+                            + ",'guest-success.js');rpcCapture+'|'+typeof guestOnly",
+                    "guest-success-host.js", 2_000);
+            assertEquals("{\"kind\":\"probe\"}|undefined", guestSuccess);
+
+            String guestException = runtime.evaluate(
+                    "(()=>{try{__auroraNativeGuestEval("
+                            + JSONObject.quote("throw new Error('guest-private-marker')")
+                            + ",'guest-error.js');return 'missing-error'}"
+                            + "catch(error){return error.name+'|'+error.message}})()",
+                    "guest-error-host.js", 2_000);
+            if (!guestException.contains("Android guest script threw an exception")
+                    || guestException.contains("guest-private-marker")) {
+                throw new AssertionError("Guest exception was not masked at the host boundary: " + guestException);
+            }
+
+            runtime.evaluate("__auroraNativeGuestDispose()", "guest-dispose.js", 2_000);
+            String recreatedGuest = "if (typeof guestOnly !== 'undefined' || typeof AuroraAndroid !== 'undefined') "
+                    + "throw new Error('guest-context-was-not-reset'); "
+                    + "__auroraGuestRpc(JSON.stringify({kind:'recreated'}));";
+            String recreatedRequest = runtime.evaluate("globalThis.rpcCapture='';"
+                            + "__auroraNativeGuestEval(" + JSONObject.quote(recreatedGuest)
+                            + ",'guest-recreated.js');rpcCapture",
+                    "guest-recreate-host.js", 2_000);
+            assertEquals("{\"kind\":\"recreated\"}", recreatedRequest);
+
+            String guestTimeout = runtime.evaluate(
+                    "(()=>{try{__auroraNativeGuestEval('while(true){}','guest-loop.js');return 'not-interrupted'}"
+                            + "catch(error){return error.message}})()",
+                    "guest-loop-host.js", 2_000);
+            if (!guestTimeout.contains("Android guest script exceeded its execution budget")) {
+                throw new AssertionError("Guest deadline did not stop its infinite loop: " + guestTimeout);
+            }
+            phase("guest-runtime-complete");
 
             phase("text-measure-limit-start");
             int textCallsBeforeLimit = runtime.textMeasurementBridgeCallsForTesting();
@@ -159,6 +217,56 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("HTTP document or linked CSS did not reach Aurora's display list");
             }
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
+
+            phase("page-fetch-start");
+            String fetchHtml = "<!doctype html><html><body><p id=fetch-result>pending</p><script>"
+                    + "Promise.all([fetch('/fetch.json').then(response=>response.text()),"
+                    + "fetch('/echo',{method:'POST',headers:{'X-Aurora-Post':'guest'},body:'fetch-body'}).then(response=>response.text()),"
+                    + "fetch('/redirect.json',{redirect:'manual'}).then(response=>response.status+':'+response.type+':'+response.url)])"
+                    + ".then(values=>{document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
+                    + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fetchHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-fetch.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_MANUAL_REDIRECT_OK")) {
+                throw new AssertionError("Page fetch, same-origin POST or manual redirect did not resolve through the isolated Android guest API");
+            }
+            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, and AURORA_MANUAL_REDIRECT_OK");
+
+            phase("page-xhr-start");
+            String xhrHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const request=new XMLHttpRequest();request.open('POST','/echo');request.setRequestHeader('X-Aurora-Xhr','guest');"
+                    + "request.onload=()=>{document.getElementById('xhr-result').textContent=request.responseText.trim()};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_ERROR'};request.send('xhr-body')"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "POST_OK:xhr-body")) {
+                throw new AssertionError("XMLHttpRequest POST did not resolve through the isolated Android guest API");
+            }
+            result.putString("pageXhr", "AURORA_XHR_OK");
+
+            phase("page-cors-start");
+            String corsHtml = "<!doctype html><html><body><p id=cors-result>pending</p><script>"
+                    + "fetch('http://127.0.0.1:4174/cors.json').then(response=>response.json())"
+                    + ".then(value=>fetch('http://127.0.0.1:4174/cors-echo',{method:'POST',headers:{'X-Aurora-Cors':'guest'},body:'cors-body'})"
+                    + ".then(response=>Promise.all([response.text(),response.headers.get('x-aurora-server'),response.headers.get('server')]))"
+                    + ".then(post=>fetch('http://127.0.0.1:4174/fetch.json').then(()=>false,()=>true)"
+                    + ".then(denied=>{document.getElementById('cors-result').textContent=value.cors==='allowed'&&post[0]==='POST_OK:cors-body'&&post[1]==='fixture'&&post[2]===null&&denied?'AURORA_CORS_OK':'CORS_FAIL'})))"
+                    + ".catch(error=>{document.getElementById('cors-result').textContent='CORS_ERROR:'+error.message})"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(corsHtml)
+                            + ",320,600,'http://127.0.0.1:4175/network.html')",
+                    "load-page-cors.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_CORS_OK")) {
+                throw new AssertionError("Cross-origin CORS allow and deny cases were not enforced");
+            }
+            result.putString("pageCors", "AURORA_CORS_OK");
+            phase("page-network-complete");
             runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
 
             phase("activity-launch-start");
@@ -199,6 +307,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("Aurora rendered " + activityUrl, activityStatus);
             phase("activity-navigation-complete");
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
+
+            String scriptedTarget = "http://127.0.0.1:4174/script-navigation-destination.html";
+            phase("script-navigation-start");
+            runOnMainSync(() -> {
+                address.setText("http://127.0.0.1:4174/script-navigation.html");
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + scriptedTarget, 120);
+            assertEquals("Aurora rendered " + scriptedTarget, activityStatus);
+            phase("script-navigation-complete");
+            result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_OK");
 
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
@@ -361,6 +480,41 @@ public final class QuickJsInstrumentation extends Instrumentation {
         if (!expected.equals(actual)) {
             throw new AssertionError("expected <" + expected + "> but was <" + actual + ">");
         }
+    }
+
+    private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
+            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
+            String marker) throws Exception {
+        for (int attempt = 0; attempt < 1_200; attempt++) {
+            Integer timerId = timers.keySet().stream().findFirst().orElse(null);
+            if (timerId != null) {
+                Boolean repeat = timers.get(timerId);
+                if (Boolean.FALSE.equals(repeat)) timers.remove(timerId);
+                String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
+                        "page-fetch-timer.js", 2_000);
+                if (displayListContainsText(displayList, marker)) return true;
+            }
+            Integer frameId = frames.keySet().stream().findFirst().orElse(null);
+            if (frameId != null) {
+                frames.remove(frameId);
+                String displayList = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + frameId + ","
+                                + System.currentTimeMillis() + ")",
+                        "page-fetch-frame.js", 2_000);
+                if (displayListContainsText(displayList, marker)) return true;
+            }
+            SystemClock.sleep(25);
+        }
+        return false;
+    }
+
+    private static boolean displayListContainsText(String json, String marker) throws Exception {
+        if (json == null || !json.trim().startsWith("[")) return false;
+        JSONArray commands = new JSONArray(json);
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.getJSONObject(index);
+            if ("text".equals(command.optString("op")) && command.optString("text").contains(marker)) return true;
+        }
+        return false;
     }
 
     private static String readAsset(Context context, String name) throws IOException {

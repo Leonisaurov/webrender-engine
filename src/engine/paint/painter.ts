@@ -1331,6 +1331,8 @@ export class PaintEngine {
     // contenido reemplazado (img / svg)
     if (!hiddenContents && box.element.tagName === 'img') {
       this.paintImage(box, pctx);
+    } else if (!hiddenContents && box.element.tagName === 'canvas') {
+      this.paintCanvas(box, pctx);
     } else if (!hiddenContents && box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
     } else if (!hiddenContents && box.element.tagName === 'video') {
@@ -3991,6 +3993,27 @@ export class PaintEngine {
     ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH);
     ctx.clip();
     ctx.drawImage(img, target.x, target.y, target.width, target.height);
+    ctx.restore();
+  }
+
+  /** Paint an Android page canvas through the same nested display-list path used by offscreen canvases. */
+  private paintCanvas(box: Box, pctx: PaintCtx) {
+    const recorder = (box.element as any)._androidCanvasRecorder;
+    const canvas = recorder?.canvas;
+    const width = Number(canvas?.width), height = Number(canvas?.height);
+    if (!canvas || width <= 0 || height <= 0 || box.contentW <= 0 || box.contentH <= 0) return;
+    const ctx = pctx.ctx;
+    const target = objectFitRect(box, width, height, pctx.opts);
+    ctx.save();
+    if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+      ctx.beginPath();
+      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+      ctx.clip();
+    }
+    ctx.beginPath();
+    ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH);
+    ctx.clip();
+    ctx.drawImage(canvas, target.x, target.y, target.width, target.height);
     ctx.restore();
   }
 

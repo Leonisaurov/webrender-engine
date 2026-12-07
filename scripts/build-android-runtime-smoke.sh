@@ -198,7 +198,8 @@ verify_apk() {
       assets/fixtures/hello.html \
       assets/fixtures/image.html \
       assets/fixtures/animation.html \
-      assets/fixtures/pixel.png; do
+      assets/fixtures/pixel.png \
+      assets/fixtures/fetch.json; do
       grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
     done
     local bundle_bytes

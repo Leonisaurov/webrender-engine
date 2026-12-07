@@ -23,31 +23,42 @@ Path(sys.argv[1]).write_text(
 )
 PY
 
-python3 -m http.server 4174 --bind 0.0.0.0 \
-  --directory "$fixture_root" \
+python3 scripts/android-fixture-server.py --port 4174 --directory "$fixture_root" \
   > "$output_dir/local-fixture-server.log" 2>&1 &
 fixture_server_pid=$!
+python3 scripts/android-fixture-server.py --port 4175 --directory "$fixture_root" \
+  > "$output_dir/cors-fixture-server.log" 2>&1 &
+cors_server_pid=$!
 cleanup() {
   status=$?
   trap - EXIT
   timeout 30s adb logcat -d -t 5000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
   kill "$fixture_server_pid" 2>/dev/null || true
+  kill "$cors_server_pid" 2>/dev/null || true
   exit "$status"
 }
 trap cleanup EXIT
 for attempt in $(seq 1 40); do
-  if curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null; then break; fi
+  if curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null && \
+     curl --fail --silent http://127.0.0.1:4175/network.html >/dev/null; then break; fi
   sleep 1
 done
 curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
 curl --fail --silent http://127.0.0.1:4174/input.html | grep -Fq 'Aurora IME test field'
 curl --fail --silent http://127.0.0.1:4174/image.html | grep -Fq 'red pixel fixture'
 curl --fail --silent http://127.0.0.1:4174/animation.html | grep -Fq 'aurora-fade'
+curl --fail --silent http://127.0.0.1:4174/script-navigation.html | grep -Fq 'location.assign'
+curl --fail --silent http://127.0.0.1:4174/script-navigation-destination.html | grep -Fq 'SCRIPT_NAVIGATION_OK'
 curl --fail --silent http://127.0.0.1:4174/pixel.png | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a"))'
+curl --fail --silent http://127.0.0.1:4174/fetch.json | grep -Fq AURORA_PAGE_FETCH_OK
+curl --fail --silent -X POST --data 'smoke-body' http://127.0.0.1:4174/echo | grep -Fq 'POST_OK:smoke-body'
+curl --fail --silent -D - http://127.0.0.1:4174/cors.json -o /dev/null | grep -Fiq 'Access-Control-Allow-Origin: *'
 curl --fail --silent http://127.0.0.1:4174/touch-stress.html | grep -Fq STRESS_ROW_0899
 timeout 30s adb reverse tcp:4174 tcp:4174
+timeout 30s adb reverse tcp:4175 tcp:4175
 adb reverse --list > "$output_dir/adb-reverse.txt"
 grep -Fq 'tcp:4174 tcp:4174' "$output_dir/adb-reverse.txt"
+grep -Fq 'tcp:4175 tcp:4175' "$output_dir/adb-reverse.txt"
 
 timeout 90s adb install -r "$output_dir/aurora-browser-smoke.apk"
 timeout 90s adb install -r "$output_dir/aurora-runtime-smoke-test.apk"
@@ -90,6 +101,10 @@ grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
   > "$output_dir/browser-memory-after-touch-stress.txt"
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"

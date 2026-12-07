@@ -13,6 +13,8 @@
     "test:network-backend": "node tests/network-backend.mjs",
     "test:android-scripting-disabled": "node tests/android-scripting-disabled.mjs",
     "test:android-scheduler": "node tests/android-scheduler.mjs",
+    "test:android-guest-runtime": "node tests/android-guest-runtime.mjs",
+    "test:android-canvas-element": "node tests/android-canvas-element.mjs",
     "test:android-canvas-input": "node tests/android-canvas-input.mjs",
     "test:android-canvas-path": "node tests/android-canvas-path.mjs",
     "test:android-engine-input": "node tests/android-engine-input.mjs",

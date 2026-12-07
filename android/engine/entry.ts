@@ -3,6 +3,7 @@ import { NetworkBackend, NetworkResponse } from '../../src/engine/network';
 import { CanvasRecorder } from './canvas-recorder';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
+import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-runtime';
 
 declare const globalThis: any;
 
@@ -11,9 +12,23 @@ const nativeResourceRequest = host.__auroraNativeResourceRequest;
 if (typeof nativeResourceRequest !== 'function') {
   throw new Error('Android native resource bridge was not installed');
 }
+const nativeResourceStart = host.__auroraNativeResourceStart;
+const nativeResourcePoll = host.__auroraNativeResourcePoll;
+const nativeResourceCancel = host.__auroraNativeResourceCancel;
+if (typeof nativeResourceStart !== 'function' || typeof nativeResourcePoll !== 'function' ||
+    typeof nativeResourceCancel !== 'function') {
+  throw new Error('Android asynchronous page-fetch bridge was not installed');
+}
 delete host.__auroraNativeResourceRequest;
+delete host.__auroraNativeResourceStart;
+delete host.__auroraNativeResourcePoll;
+delete host.__auroraNativeResourceCancel;
 const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
+const nativeGuestEval = host.__auroraNativeGuestEval;
+const nativeGuestDispose = host.__auroraNativeGuestDispose;
+if (typeof nativeGuestEval === 'function') delete host.__auroraNativeGuestEval;
+if (typeof nativeGuestDispose === 'function') delete host.__auroraNativeGuestDispose;
 const nativeScheduler: AndroidNativeScheduler = {
   requestFrame: typeof host.__auroraNativeRequestFrame === 'function'
     ? host.__auroraNativeRequestFrame.bind(host) : () => {},
@@ -48,8 +63,25 @@ host.document = host.document ?? {
 const androidScheduler = createAndroidScheduler(nativeScheduler);
 const scheduler = androidScheduler.backend;
 
-const unavailablePageRuntime = async (): Promise<EngineScriptRuntime> => {
-  throw new Error('Guest JavaScript is not connected to the Android engine runtime yet');
+let activeGuestRuntime: AndroidGuestScriptRuntime | null = null;
+
+const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRuntime> => {
+  if (typeof nativeGuestEval !== 'function' || typeof nativeGuestDispose !== 'function') {
+    throw new Error('Isolated Android page JavaScript runtime is unavailable');
+  }
+  const runtime = createAndroidGuestRuntime(
+    engine,
+    nativeGuestEval.bind(host),
+    nativeGuestDispose.bind(host),
+    scheduler,
+    {
+      start: nativeResourceStart.bind(host),
+      poll: nativeResourcePoll.bind(host),
+      cancel: nativeResourceCancel.bind(host),
+    },
+  );
+  activeGuestRuntime = runtime;
+  return runtime;
 };
 
 const networkBackend: NetworkBackend = {
@@ -182,6 +214,7 @@ let pendingNavigation: string | null = null;
 
 function clearActivePage() {
   if (activeEngine) activeEngine.destroy();
+  activeGuestRuntime = null;
   androidScheduler.dispose();
   activeEngine = null;
   activeRecorder = null;
@@ -237,9 +270,9 @@ host.AuroraAndroid = Object.freeze({
       textBackend,
       scheduler,
       networkBackend,
-      scriptRuntimeFactory: unavailablePageRuntime,
+      scriptRuntimeFactory: androidPageRuntime,
       showScrollbars: false,
-      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: 'none', displayMode: 'standalone' },
+      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function' ? 'enabled' : 'none', displayMode: 'standalone' },
     });
     activeRecorder = recorder;
     activeEngine = engine;
@@ -314,6 +347,11 @@ host.AuroraAndroid = Object.freeze({
     if (navigation) return `${JSON.stringify(navigation)}\n`;
     return `null\n${repaintActivePage('tap')}`;
   },
+  consumeNavigation(): string {
+    const address = pendingNavigation;
+    pendingNavigation = null;
+    return address ?? '';
+  },
   textInputState(): string {
     return getTextInputState();
   },
@@ -375,6 +413,10 @@ host.AuroraAndroid = Object.freeze({
     if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
     const displayList = activeRecorder.toJSON();
     return displayList === '[]' ? 'null' : displayList;
+  },
+  dispatchGuestRpc(requestJson: string): string {
+    if (!activeGuestRuntime) return JSON.stringify({ __auroraError: 'Android page runtime is not ready' });
+    return activeGuestRuntime.dispatchGuestRpc(requestJson);
   },
   close(): void {
     clearActivePage();

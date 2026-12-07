@@ -148,6 +148,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
                         + JSONObject.quote(url) + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
+                if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {
                     throw new IllegalStateException("Aurora returned no JSON display-list array");
                 }
@@ -281,6 +282,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                         + finiteJsCoordinate(input.y) + "," + finiteJsCoordinate(input.deltaX) + ","
                         + finiteJsCoordinate(input.deltaY) + ")";
                 String result = runtime.evaluate(expression, "android-scroll.js", EVALUATION_BUDGET_MS);
+                if (dispatchPendingNavigation(input.callback)) return;
                 input.callback.onDisplayList(DisplayList.parse(result));
                 scrollFrameCount.incrementAndGet();
             } catch (Exception | LinkageError error) {
@@ -312,6 +314,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String expression = "AuroraAndroid.setViewport(" + finiteJsNumber(width) + ","
                         + finiteJsNumber(height) + ")";
                 String result = runtime.evaluate(expression, "android-resize.js", EVALUATION_BUDGET_MS);
+                if (dispatchPendingNavigation(callback)) return;
                 callback.onDisplayList(DisplayList.parse(result));
             } catch (Exception | LinkageError error) {
                 callback.onError(withMemoryDiagnostic(error));
@@ -417,6 +420,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             try {
                 if (runtime == null) throw new IllegalStateException("No Aurora page is loaded");
                 String result = runtime.evaluate(expression, filename, EVALUATION_BUDGET_MS);
+                if (!includesNavigation && dispatchPendingNavigation(callback)) return;
                 if (includesNavigation) {
                     int separator = result == null ? -1 : result.indexOf('\n');
                     if (separator < 0) throw new IllegalStateException("Aurora tap returned an invalid response");
@@ -455,6 +459,15 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Aurora is busy processing the current page; try again shortly.");
             return false;
         }
+    }
+
+    private boolean dispatchPendingNavigation(Callback callback) {
+        if (runtime == null || callback == null) return false;
+        String address = runtime.evaluate("AuroraAndroid.consumeNavigation()",
+                "android-consume-navigation.js", EVALUATION_BUDGET_MS);
+        if (address == null || address.isEmpty() || "null".equals(address)) return false;
+        callback.onNavigationRequested(address);
+        return true;
     }
 
     void setFrameSchedulingEnabled(boolean enabled) {
@@ -520,6 +533,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         try {
             String result = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + id + "," + timestamp + ")",
                     "android-animation-frame.js", EVALUATION_BUDGET_MS);
+            if (dispatchPendingNavigation(callback)) return;
             if (result != null && result.trim().startsWith("[")) {
                 callback.onDisplayList(DisplayList.parse(result));
             }
@@ -563,6 +577,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             String result = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timer.id + ")",
                     "android-page-timer.js", EVALUATION_BUDGET_MS);
             Callback callback = currentPageCallback;
+            if (callback != null && dispatchPendingNavigation(callback)) return;
             if (callback != null && result != null && result.trim().startsWith("[")) {
                 callback.onDisplayList(DisplayList.parse(result));
             }
@@ -619,8 +634,10 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 throw new IllegalStateException("AuroraAndroid browser bridge is incomplete");
             }
             String nativeBridgeVisibility = created.evaluate(
-                    "typeof __auroraNativeResourceRequest", "aurora-native-bridge-check.js", EVALUATION_BUDGET_MS);
-            if (!"undefined".equals(nativeBridgeVisibility)) {
+                    "[typeof __auroraNativeResourceRequest, typeof __auroraNativeResourceStart, "
+                            + "typeof __auroraNativeResourcePoll, typeof __auroraNativeResourceCancel].join(',')",
+                    "aurora-native-bridge-check.js", EVALUATION_BUDGET_MS);
+            if (!"undefined,undefined,undefined,undefined".equals(nativeBridgeVisibility)) {
                 throw new IllegalStateException("Android native resource bridge leaked into the engine global scope");
             }
             String schedulerBridgeVisibility = created.evaluate(

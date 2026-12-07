@@ -13,6 +13,7 @@ import org.json.JSONArray;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -28,12 +29,22 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** A minimal JNI owner for one isolated QuickJS-NG runtime/context. */
 public final class NativeQuickJsRuntime implements AutoCloseable {
     public static final long DEFAULT_MEMORY_LIMIT_BYTES = 32L * 1024L * 1024L;
     public static final long DEFAULT_STACK_LIMIT_BYTES = 512L * 1024L;
     public static final long DEFAULT_TIME_BUDGET_MS = 250L;
+    public static final long DEFAULT_GUEST_MEMORY_LIMIT_BYTES = 16L * 1024L * 1024L;
+    public static final long DEFAULT_GUEST_STACK_LIMIT_BYTES = 512L * 1024L;
+    public static final long DEFAULT_GUEST_TIME_BUDGET_MS = 250L;
     public interface HostScheduler {
         void requestFrame(int id);
         void cancelFrame(int id);
@@ -47,12 +58,24 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int NETWORK_TOTAL_TIMEOUT_MS = 30_000;
     private static final int MAX_NETWORK_REDIRECTS = 8;
     private static final int MAX_NETWORK_BODY_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_PAGE_FETCH_BODY_BYTES = 512 * 1024;
+    private static final int MAX_PAGE_FETCH_OPTIONS_CHARS = (MAX_PAGE_FETCH_BODY_BYTES * 6) + (16 * 1024);
     private static final long MAX_DECODED_IMAGE_PIXELS = 1_250_000L;
     private static final int MAX_IMAGE_CACHE_BYTES = 6 * 1024 * 1024;
     private static final int MAX_TEXT_REQUEST_CHARS = 16 * 1024;
     private static final int MAX_TEXT_RUN_CHARS = 4_096;
     private static final int MAX_TEXT_CACHE_ENTRIES = 512;
     private static final int MAX_TEXT_CACHE_CHARS = 128 * 1024;
+    private static final AtomicLong NEXT_PAGE_REQUEST_ID = new AtomicLong(1);
+    private static final ConcurrentMap<Long, PageResourceRequest> PAGE_RESOURCE_REQUESTS = new ConcurrentHashMap<>();
+    private static final ThreadPoolExecutor PAGE_RESOURCE_EXECUTOR = new ThreadPoolExecutor(
+            2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4), new ThreadFactory() {
+        @Override public Thread newThread(Runnable runnable) {
+            Thread thread = new Thread(runnable, "aurora-page-fetch");
+            thread.setDaemon(true);
+            return thread;
+        }
+    }, new ThreadPoolExecutor.AbortPolicy());
     private static final Map<String, StoredImage> IMAGES_BY_ID = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<String, String> IMAGE_IDS_BY_URL = new HashMap<>();
     private static final Map<String, String> TEXT_METRICS_CACHE = new LinkedHashMap<>(32, 0.75f, true);
@@ -79,6 +102,19 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
     }
 
+    private static final class PageResourceRequest {
+        final long runtimeHandle;
+        final String url;
+        volatile String resultJson;
+        volatile boolean complete;
+        volatile Future<?> future;
+
+        PageResourceRequest(long runtimeHandle, String url) {
+            this.runtimeHandle = runtimeHandle;
+            this.url = url;
+        }
+    }
+
     static {
         System.loadLibrary("aurora_qjs_jni");
     }
@@ -95,7 +131,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             throw new IllegalArgumentException("Memory and stack limits must be positive");
         }
         ownerThread = Thread.currentThread();
-        handle = nativeCreate(memoryLimitBytes, stackLimitBytes);
+        handle = nativeCreate(memoryLimitBytes, stackLimitBytes,
+                DEFAULT_GUEST_MEMORY_LIMIT_BYTES,
+                DEFAULT_GUEST_STACK_LIMIT_BYTES,
+                DEFAULT_GUEST_TIME_BUDGET_MS);
         if (handle == 0) throw new IllegalStateException("Native QuickJS runtime creation failed");
     }
 
@@ -293,8 +332,26 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
      * resources. It is called only through the native engine bridge.
      */
     private static String requestResource(String rawUrl, String destination, String method) throws Exception {
-        if (!"GET".equalsIgnoreCase(method)) {
+        return requestResource(rawUrl, destination, method, null, null, null, false);
+    }
+
+    private static String requestResource(String rawUrl, String destination, String method,
+                                          Map<String, String> requestHeaders, String requestBody,
+                                          String requestOrigin, boolean manualRedirect) throws Exception {
+        String initialMethod = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
+        if (!"fetch".equals(destination) && !"GET".equals(initialMethod)) {
             throw new IOException("Android resource bridge supports GET only");
+        }
+        if (!("GET".equals(initialMethod) || "HEAD".equals(initialMethod) || "POST".equals(initialMethod) ||
+                "PUT".equals(initialMethod) || "DELETE".equals(initialMethod) || "OPTIONS".equals(initialMethod))) {
+            throw new IOException("Unsupported Android page fetch method");
+        }
+        if (requestBody != null && ("GET".equals(initialMethod) || "HEAD".equals(initialMethod))) {
+            throw new IOException("GET and HEAD requests cannot have a body");
+        }
+        byte[] requestBodyBytes = requestBody == null ? null : requestBody.getBytes(StandardCharsets.UTF_8);
+        if (requestBodyBytes != null && requestBodyBytes.length > MAX_PAGE_FETCH_BODY_BYTES) {
+            throw new IOException("Android page fetch request body exceeds the 512 KiB limit");
         }
         if (!isSupportedDestination(destination)) {
             throw new IOException("Unsupported Android resource destination");
@@ -322,8 +379,16 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
         boolean secureChain = "https".equalsIgnoreCase(initialUri.getScheme());
         URI currentUri = initialUri;
+        String currentMethod = initialMethod;
+        byte[] currentBody = requestBodyBytes;
+        Map<String, String> currentHeaders = requestHeaders == null
+                ? new HashMap<String, String>() : new HashMap<>(requestHeaders);
         boolean redirected = false;
         long deadlineNanos = System.nanoTime() + NETWORK_TOTAL_TIMEOUT_MS * 1_000_000L;
+        if ("fetch".equals(destination) && requestOrigin != null &&
+                !requestOrigin.equals(originOf(initialUri)) && requiresCorsPreflight(currentMethod, currentHeaders)) {
+            performCorsPreflight(initialUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
+        }
 
         for (int redirectCount = 0; ; redirectCount++) {
             int remainingTimeout = remainingTimeoutMillis(deadlineNanos);
@@ -332,12 +397,26 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(Math.min(NETWORK_CONNECT_TIMEOUT_MS, remainingTimeout));
             connection.setReadTimeout(Math.min(NETWORK_READ_TIMEOUT_MS, remainingTimeout));
-            connection.setRequestMethod("GET");
+            connection.setRequestMethod(currentMethod);
             connection.setUseCaches(false);
             connection.setAllowUserInteraction(false);
             connection.setRequestProperty("Accept-Encoding", "identity");
             connection.setRequestProperty("Cookie", "");
             connection.setRequestProperty("Cookie2", "");
+            for (Map.Entry<String, String> header : currentHeaders.entrySet()) {
+                connection.setRequestProperty(header.getKey(), header.getValue());
+            }
+            if (requestOrigin != null && (!"GET".equals(currentMethod) && !"HEAD".equals(currentMethod)
+                    || !originOf(requestOrigin).equals(originOf(currentUri)))) {
+                connection.setRequestProperty("Origin", requestOrigin);
+            }
+            if (currentBody != null) {
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(currentBody.length);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(currentBody);
+                }
+            }
 
             final int status;
             try {
@@ -348,6 +427,18 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             }
 
             if (isRedirect(status)) {
+                if (manualRedirect && "fetch".equals(destination)) {
+                    JSONObject response = new JSONObject();
+                    response.put("status", 0);
+                    response.put("statusText", "");
+                    response.put("url", "");
+                    response.put("redirected", false);
+                    response.put("type", "opaqueredirect");
+                    response.put("headers", new JSONObject());
+                    response.put("body", "");
+                    connection.disconnect();
+                    return response.toString();
+                }
                 String location = connection.getHeaderField("Location");
                 if (location != null && !location.trim().isEmpty()) {
                     if (redirectCount >= MAX_NETWORK_REDIRECTS) {
@@ -366,6 +457,21 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                         throw new IOException("HTTPS to HTTP redirects are blocked");
                     }
                     if ("https".equalsIgnoreCase(nextUri.getScheme())) secureChain = true;
+                    boolean originChanged = !originOf(currentUri).equals(originOf(nextUri));
+                    if (originChanged) {
+                        currentHeaders.remove("authorization");
+                        currentHeaders.remove("proxy-authorization");
+                    }
+                    if (status == HttpURLConnection.HTTP_SEE_OTHER ||
+                            ((status == HttpURLConnection.HTTP_MOVED_PERM || status == HttpURLConnection.HTTP_MOVED_TEMP)
+                                    && "POST".equals(currentMethod))) {
+                        currentMethod = "GET";
+                        currentBody = null;
+                        currentHeaders.remove("content-type");
+                    }
+                    if (originChanged && requestOrigin != null && requiresCorsPreflight(currentMethod, currentHeaders)) {
+                        performCorsPreflight(nextUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
+                    }
                     currentUri = nextUri;
                     redirected = true;
                     connection.disconnect();
@@ -374,7 +480,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             }
 
             try {
-                byte[] body = readBoundedBody(connection, status, deadlineNanos);
+                int bodyLimit = "fetch".equals(destination) ? MAX_PAGE_FETCH_BODY_BYTES : MAX_NETWORK_BODY_BYTES;
+                byte[] body = readBoundedBody(connection, status, deadlineNanos, bodyLimit);
                 JSONObject headers = normalizedHeaders(connection.getHeaderFields());
                 String contentType = connection.getContentType();
                 String responseBody = "image".equals(destination)
@@ -393,6 +500,179 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             } finally {
                 connection.disconnect();
             }
+        }
+    }
+
+    private static String originOf(String rawUrl) throws Exception {
+        return originOf(normalizeHttpUri(rawUrl));
+    }
+
+    private static String originOf(URI uri) {
+        int port = uri.getPort();
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        boolean defaultPort = port < 0 || ("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443);
+        return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (defaultPort ? "" : ":" + port);
+    }
+
+    private static boolean requiresCorsPreflight(String method, Map<String, String> headers) {
+        if (!("GET".equals(method) || "HEAD".equals(method) || "POST".equals(method))) return true;
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            String name = header.getKey().toLowerCase(Locale.ROOT);
+            String value = header.getValue();
+            if (value == null || value.length() > 128) return true;
+            if ("accept".equals(name) || "accept-language".equals(name) || "content-language".equals(name)) continue;
+            if ("content-type".equals(name)) {
+                String mediaType = value.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+                if ("application/x-www-form-urlencoded".equals(mediaType) ||
+                        "multipart/form-data".equals(mediaType) || "text/plain".equals(mediaType)) continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static void performCorsPreflight(URI uri, String origin, String method,
+                                             Map<String, String> headers, long deadlineNanos) throws Exception {
+        int remainingTimeout = remainingTimeoutMillis(deadlineNanos);
+        HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(Math.min(NETWORK_CONNECT_TIMEOUT_MS, remainingTimeout));
+        connection.setReadTimeout(Math.min(NETWORK_READ_TIMEOUT_MS, remainingTimeout));
+        connection.setRequestMethod("OPTIONS");
+        connection.setUseCaches(false);
+        connection.setAllowUserInteraction(false);
+        connection.setRequestProperty("Origin", origin);
+        connection.setRequestProperty("Access-Control-Request-Method", method);
+        connection.setRequestProperty("Accept-Encoding", "identity");
+        connection.setRequestProperty("Cookie", "");
+        connection.setRequestProperty("Cookie2", "");
+        java.util.ArrayList<String> requestedHeaders = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            String name = header.getKey().toLowerCase(Locale.ROOT);
+            if (!("accept".equals(name) || "accept-language".equals(name) || "content-language".equals(name) ||
+                    ("content-type".equals(name) && !requiresCorsPreflight("POST", java.util.Collections.singletonMap(name, header.getValue()))))) {
+                requestedHeaders.add(name);
+            }
+        }
+        java.util.Collections.sort(requestedHeaders);
+        if (!requestedHeaders.isEmpty()) connection.setRequestProperty("Access-Control-Request-Headers", String.join(", ", requestedHeaders));
+        try {
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("CORS preflight was rejected by the server");
+            JSONObject responseHeaders = normalizedHeaders(connection.getHeaderFields());
+            String allowedOrigin = responseHeaders.optString("access-control-allow-origin", "");
+            if (!"*".equals(allowedOrigin) && !origin.equals(allowedOrigin)) {
+                throw new IOException("CORS preflight did not allow the page origin");
+            }
+            String allowedMethods = responseHeaders.optString("access-control-allow-methods", "");
+            if (!containsHeaderToken(allowedMethods, method) && !containsHeaderToken(allowedMethods, "*")) {
+                throw new IOException("CORS preflight did not allow the request method");
+            }
+            String allowedHeaders = responseHeaders.optString("access-control-allow-headers", "");
+            for (String requested : requestedHeaders) {
+                if (!containsHeaderToken(allowedHeaders, requested) && !containsHeaderToken(allowedHeaders, "*")) {
+                    throw new IOException("CORS preflight did not allow a request header");
+                }
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static boolean containsHeaderToken(String commaSeparated, String token) {
+        for (String value : commaSeparated.split(",")) {
+            if (token.equalsIgnoreCase(value.trim())) return true;
+        }
+        return false;
+    }
+
+    /** Starts a cookie-free page fetch off the QuickJS owner thread. */
+    private static synchronized long startPageResourceRequest(long runtimeHandle, String rawUrl,
+                                                 String destination, String method, String optionsJson) throws Exception {
+        if (runtimeHandle == 0 || !"fetch".equals(destination)) {
+            throw new IOException("Android asynchronous page fetch is unavailable");
+        }
+        if (optionsJson == null || optionsJson.length() > MAX_PAGE_FETCH_OPTIONS_CHARS) throw new IOException("Android page fetch request metadata exceeds its bounded limit");
+        JSONObject options = new JSONObject(optionsJson);
+        JSONObject jsonHeaders = options.optJSONObject("headers");
+        Map<String, String> headers = new HashMap<>();
+        if (jsonHeaders != null) {
+            if (jsonHeaders.length() > 32) throw new IOException("Android page fetch header limit reached");
+            java.util.Iterator<String> names = jsonHeaders.keys();
+            while (names.hasNext()) {
+                String name = names.next().toLowerCase(Locale.ROOT);
+                String value = jsonHeaders.optString(name, "").trim();
+                if (!name.matches("[!#$%&'*+.^_`|~0-9a-z-]{1,128}") || value.length() > 2048 ||
+                        value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\0') >= 0 ||
+                        "cookie".equals(name) || "cookie2".equals(name) || "host".equals(name) || "origin".equals(name) ||
+                        "content-length".equals(name) || "connection".equals(name) || "transfer-encoding".equals(name) ||
+                        "accept-encoding".equals(name) || name.startsWith("proxy-")) {
+                    throw new IOException("Android page fetch contains an invalid or privileged request header");
+                }
+                headers.put(name, value);
+            }
+        }
+        String body = options.isNull("body") ? null : options.optString("body", null);
+        final boolean manualRedirect = "manual".equals(options.optString("redirect", "follow"));
+        String providedOrigin = options.optString("origin", "");
+        final String requestOrigin = !providedOrigin.isEmpty() && !"null".equals(providedOrigin)
+                ? originOf(providedOrigin) : null;
+        final String requestMethod = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
+        if (!("GET".equals(requestMethod) || "HEAD".equals(requestMethod) || "POST".equals(requestMethod) ||
+                "PUT".equals(requestMethod) || "DELETE".equals(requestMethod) || "OPTIONS".equals(requestMethod))) {
+            throw new IOException("Unsupported Android page fetch method");
+        }
+        URI url = normalizeHttpUri(rawUrl);
+        if (PAGE_RESOURCE_REQUESTS.size() >= 8) throw new IOException("Android global page fetch limit reached");
+        int active = 0;
+        for (PageResourceRequest request : PAGE_RESOURCE_REQUESTS.values()) {
+            if (request.runtimeHandle == runtimeHandle) active++;
+        }
+        if (active >= 4) throw new IOException("Android page fetch limit reached");
+        long id = NEXT_PAGE_REQUEST_ID.getAndIncrement();
+        if (id <= 0) throw new IOException("Android page fetch identifiers are exhausted");
+        PageResourceRequest request = new PageResourceRequest(runtimeHandle, url.toASCIIString());
+        PAGE_RESOURCE_REQUESTS.put(id, request);
+        try {
+            request.future = PAGE_RESOURCE_EXECUTOR.submit(() -> {
+                try {
+                    request.resultJson = requestResource(request.url, "fetch", requestMethod, headers, body, requestOrigin, manualRedirect);
+                } catch (Exception error) {
+                    JSONObject failure = new JSONObject();
+                    try {
+                        failure.put("__auroraError", error.getMessage() == null
+                                ? "Android page fetch failed" : error.getMessage());
+                    } catch (Exception ignored) { /* Keep the request in a terminal state. */ }
+                    request.resultJson = failure.toString();
+                } finally {
+                    request.complete = true;
+                }
+            });
+        } catch (RejectedExecutionException rejected) {
+            PAGE_RESOURCE_REQUESTS.remove(id, request);
+            throw new IOException("Android page fetch queue is full", rejected);
+        }
+        return id;
+    }
+
+    /** Returns null while pending and the bounded response JSON after completion. */
+    private static String pollPageResourceRequest(long id) {
+        PageResourceRequest request = PAGE_RESOURCE_REQUESTS.get(id);
+        if (request == null || !request.complete) return null;
+        if (!PAGE_RESOURCE_REQUESTS.remove(id, request)) return null;
+        return request.resultJson;
+    }
+
+    private static void cancelPageResourceRequest(long id) {
+        PageResourceRequest request = PAGE_RESOURCE_REQUESTS.remove(id);
+        if (request == null) return;
+        Future<?> future = request.future;
+        if (future != null) future.cancel(true);
+    }
+
+    private static void cancelPageResourceRequestsForRuntime(long runtimeHandle) {
+        for (Map.Entry<Long, PageResourceRequest> entry : PAGE_RESOURCE_REQUESTS.entrySet()) {
+            if (entry.getValue().runtimeHandle == runtimeHandle) cancelPageResourceRequest(entry.getKey());
         }
     }
 
@@ -479,6 +759,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 || "stylesheet".equals(destination)
                 || "svg".equals(destination)
                 || "image".equals(destination)
+                || "fetch".equals(destination)
                 || "font".equals(destination)
                 || "other".equals(destination);
     }
@@ -517,7 +798,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     }
 
     private static byte[] readBoundedBody(HttpURLConnection connection, int status,
-                                          long deadlineNanos) throws IOException {
+                                          long deadlineNanos, int maxBodyBytes) throws IOException {
         InputStream stream = status >= HttpURLConnection.HTTP_BAD_REQUEST
                 ? connection.getErrorStream() : connection.getInputStream();
         if (stream == null) return new byte[0];
@@ -530,9 +811,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 connection.setReadTimeout(Math.min(NETWORK_READ_TIMEOUT_MS, remainingTimeout));
                 count = input.read(buffer);
                 if (count == -1) break;
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Android page fetch was cancelled");
                 total += count;
-                if (total > MAX_NETWORK_BODY_BYTES) {
-                    throw new IOException("Android resource response exceeds 4 MiB");
+                if (total > maxBodyBytes) {
+                    throw new IOException("Android resource response exceeds its size limit");
                 }
                 output.write(buffer, 0, count);
             }
@@ -585,6 +867,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     public void close() {
         requireOwnerThread();
         if (handle == 0) return;
+        cancelPageResourceRequestsForRuntime(handle);
         HOST_SCHEDULERS.remove(handle);
         nativeDestroy(handle);
         handle = 0;
@@ -621,7 +904,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
     }
 
-    private static native long nativeCreate(long memoryLimitBytes, long stackLimitBytes);
+    private static native long nativeCreate(long memoryLimitBytes, long stackLimitBytes,
+                                           long guestMemoryLimitBytes, long guestStackLimitBytes,
+                                           long guestTimeBudgetMs);
     private static native String nativeEvaluate(long handle, String source, String filename, long timeBudgetMs, boolean awaitPromise);
     private static native String nativeMemoryUsage(long handle);
     private static native void nativeDestroy(long handle);

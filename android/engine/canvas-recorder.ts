@@ -57,6 +57,8 @@ export class CanvasRecorder {
   readonly commands: Array<Record<string, unknown>> = [];
   readonly canvas: any;
   readonly context: any;
+  /** Optional page-canvas invalidation callback; the main surface leaves this unset. */
+  onChange: (() => void) | null = null;
   private readonly eventListeners = new Map<string, HostListenerRecord[]>();
   private state: CanvasState = {
     fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
@@ -166,6 +168,7 @@ export class CanvasRecorder {
     this.mutationVersion++;
     this.cachedSnapshot = null;
     this.cachedSnapshotVersion = -1;
+    this.onChange?.();
   }
 
   private resetCanvasState(): void {
@@ -322,6 +325,7 @@ export class CanvasRecorder {
     this.mutationVersion++;
     this.cachedSnapshot = null;
     this.cachedSnapshotVersion = -1;
+    this.onChange?.();
   }
 
   private static utf8ByteLength(value: string): number {

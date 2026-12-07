@@ -94,6 +94,12 @@ export class DomNode {
   }
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
+    // A DocumentFragment is a temporary container: its children move into the
+    // receiving tree in order, and the fragment itself never becomes a child.
+    if (node.nodeType === DOCUMENT_FRAGMENT_NODE) {
+      for (const child of [...node.childNodes]) this.insertBefore(child, ref);
+      return node;
+    }
     if (node.parentNode) node.parentNode.removeChild(node);
     const requestedIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
     const previousSibling = requestedIndex > 0 ? this.childNodes[requestedIndex - 1] : null;

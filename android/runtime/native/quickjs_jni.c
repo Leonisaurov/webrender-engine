@@ -12,13 +12,39 @@
 #define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
 #define AURORA_MAX_TEXT_RESPONSE_BYTES 512
 #define AURORA_MAX_TEXT_MEASURE_CALLS_PER_EVALUATION 8192
+#define AURORA_MAX_GUEST_SOURCE_BYTES (256 * 1024)
+#define AURORA_MAX_GUEST_FILENAME_BYTES 2048
+#define AURORA_MAX_GUEST_RPC_BYTES (16 * 1024)
+#define AURORA_MAX_GUEST_RPC_RESPONSE_BYTES (64 * 1024)
+#define AURORA_MAX_GUEST_RUNTIME_MEMORY_BYTES (16 * 1024 * 1024)
+#define AURORA_MAX_GUEST_RUNTIME_STACK_BYTES (512 * 1024)
+#define AURORA_MAX_GUEST_EVALUATION_MS 250
+#define AURORA_MAX_GUEST_JOBS_PER_EVALUATION 10000
+
+typedef struct AuroraRuntime AuroraRuntime;
 
 typedef struct {
+    JSRuntime *runtime;
+    JSContext *context;
+    AuroraRuntime *host;
+    pthread_t owner_thread;
+    int64_t deadline_ns;
+    int interrupt_enabled;
+    int interrupted;
+    int host_interrupted;
+    int eval_active;
+    int dispose_requested;
+} AuroraGuestRuntime;
+
+struct AuroraRuntime {
     JSRuntime *runtime;
     JSContext *context;
     JNIEnv *current_env;
     jclass runtime_class;
     jmethodID resource_request_method;
+    jmethodID resource_start_method;
+    jmethodID resource_poll_method;
+    jmethodID resource_cancel_method;
     jmethodID text_measure_method;
     jmethodID request_frame_method;
     jmethodID cancel_frame_method;
@@ -28,7 +54,12 @@ typedef struct {
     pthread_t owner_thread;
     int64_t deadline_ns;
     int interrupt_enabled;
-} AuroraRuntime;
+    size_t guest_memory_limit_bytes;
+    size_t guest_stack_limit_bytes;
+    int64_t guest_time_budget_ms;
+    AuroraGuestRuntime *guest;
+    int guest_eval_active;
+};
 
 static int64_t monotonic_now_ns(void) {
     struct timespec now;
@@ -40,6 +71,17 @@ static int interrupt_at_deadline(JSContext *context, void *opaque) {
     (void)context;
     const AuroraRuntime *state = (const AuroraRuntime *)opaque;
     return state->interrupt_enabled && monotonic_now_ns() >= state->deadline_ns;
+}
+
+static int guest_interrupt_at_deadline(JSContext *context, void *opaque) {
+    (void)context;
+    AuroraGuestRuntime *guest = (AuroraGuestRuntime *)opaque;
+    if (!guest->interrupt_enabled) return 0;
+    const int64_t now_ns = monotonic_now_ns();
+    if (now_ns < guest->deadline_ns && now_ns < guest->host->deadline_ns) return 0;
+    if (now_ns >= guest->deadline_ns) guest->interrupted = 1;
+    if (now_ns >= guest->host->deadline_ns) guest->host_interrupted = 1;
+    return 1;
 }
 
 static size_t encode_utf8(uint32_t codepoint, char *out) {
@@ -226,6 +268,104 @@ static JSValue native_resource_request(JSContext *context, JSValueConst this_val
     return response;
 }
 
+static JSValue native_resource_start(JSContext *context, JSValueConst this_value,
+                                     int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->resource_start_method == NULL ||
+        !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Native asynchronous network bridge is unavailable");
+    }
+    if (argc != 3 || !JS_IsString(argv[0]) || !JS_IsString(argv[1]) || !JS_IsString(argv[2])) {
+        return JS_ThrowTypeError(context, "Native asynchronous network request expects URL, method and options strings");
+    }
+    size_t url_length = 0, method_length = 0, options_length = 0;
+    const char *url = JS_ToCStringLen2(context, &url_length, argv[0], 0);
+    const char *method = JS_ToCStringLen2(context, &method_length, argv[1], 0);
+    const char *options = JS_ToCStringLen2(context, &options_length, argv[2], 0);
+    if (url == NULL || method == NULL || options == NULL) {
+        if (url != NULL) JS_FreeCString(context, url);
+        if (method != NULL) JS_FreeCString(context, method);
+        if (options != NULL) JS_FreeCString(context, options);
+        return JS_EXCEPTION;
+    }
+    JNIEnv *env = state->current_env;
+    jstring java_url = utf8_to_java_string(env, url, url_length);
+    jstring java_destination = (*env)->NewStringUTF(env, "fetch");
+    jstring java_method = utf8_to_java_string(env, method, method_length);
+    jstring java_options = utf8_to_java_string(env, options, options_length);
+    JS_FreeCString(context, url);
+    JS_FreeCString(context, method);
+    JS_FreeCString(context, options);
+    if (java_url == NULL || java_destination == NULL || java_method == NULL || java_options == NULL) {
+        if (java_url != NULL) (*env)->DeleteLocalRef(env, java_url);
+        if (java_destination != NULL) (*env)->DeleteLocalRef(env, java_destination);
+        if (java_method != NULL) (*env)->DeleteLocalRef(env, java_method);
+        if (java_options != NULL) (*env)->DeleteLocalRef(env, java_options);
+        return JS_ThrowInternalError(context, "Unable to pass asynchronous request metadata to Android");
+    }
+    jlong id = (*env)->CallStaticLongMethod(env, state->runtime_class, state->resource_start_method,
+        (jlong)(intptr_t)state, java_url, java_destination, java_method, java_options);
+    (*env)->DeleteLocalRef(env, java_url);
+    (*env)->DeleteLocalRef(env, java_destination);
+    (*env)->DeleteLocalRef(env, java_method);
+    (*env)->DeleteLocalRef(env, java_options);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return JS_ThrowInternalError(context, "Android rejected the asynchronous page request");
+    }
+    return JS_NewInt64(context, (int64_t)id);
+}
+
+static JSValue native_resource_poll(JSContext *context, JSValueConst this_value,
+                                    int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->resource_poll_method == NULL ||
+        !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Native asynchronous network bridge is unavailable");
+    }
+    if (argc != 1 || !JS_IsNumber(argv[0])) return JS_ThrowTypeError(context, "Resource poll expects an identifier");
+    int64_t id = 0;
+    if (JS_ToInt64(context, &id, argv[0]) < 0 || id <= 0) return JS_ThrowRangeError(context, "Invalid resource identifier");
+    JNIEnv *env = state->current_env;
+    jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
+        env, state->runtime_class, state->resource_poll_method, (jlong)id);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
+        return JS_ThrowInternalError(context, "Android could not read the asynchronous page response");
+    }
+    if (java_response == NULL) return JS_NULL;
+    size_t length = 0;
+    char *response_json = java_string_to_utf8(env, java_response, &length);
+    (*env)->DeleteLocalRef(env, java_response);
+    if (response_json == NULL) return JS_ThrowInternalError(context, "Unable to decode the asynchronous page response");
+    JSValue response = JS_ParseJSON(context, response_json, length, "page-fetch-response.json");
+    free(response_json);
+    return response;
+}
+
+static JSValue native_resource_cancel(JSContext *context, JSValueConst this_value,
+                                     int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->resource_cancel_method == NULL ||
+        !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Native asynchronous network bridge is unavailable");
+    }
+    if (argc != 1 || !JS_IsNumber(argv[0])) return JS_ThrowTypeError(context, "Resource cancellation expects an identifier");
+    int64_t id = 0;
+    if (JS_ToInt64(context, &id, argv[0]) < 0 || id <= 0) return JS_ThrowRangeError(context, "Invalid resource identifier");
+    (*state->current_env)->CallStaticVoidMethod(state->current_env, state->runtime_class,
+        state->resource_cancel_method, (jlong)id);
+    if ((*state->current_env)->ExceptionCheck(state->current_env)) {
+        (*state->current_env)->ExceptionClear(state->current_env);
+        return JS_ThrowInternalError(context, "Android could not cancel the page request");
+    }
+    return JS_UNDEFINED;
+}
+
 /* One bounded, synchronous measurement from the QuickJS owner thread. */
 static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
                                    int argc, JSValueConst *argv) {
@@ -369,6 +509,288 @@ static JSValue native_cancel_timer(JSContext *context, JSValueConst this_value,
     return JS_UNDEFINED;
 }
 
+static void destroy_guest_runtime(AuroraRuntime *host) {
+    if (host == NULL || host->guest == NULL) return;
+    AuroraGuestRuntime *guest = host->guest;
+    if (guest->eval_active) {
+        guest->dispose_requested = 1;
+        return;
+    }
+    host->guest = NULL;
+    guest->interrupt_enabled = 0;
+    if (guest->runtime != NULL) JS_SetInterruptHandler(guest->runtime, NULL, NULL);
+    if (guest->context != NULL) JS_FreeContext(guest->context);
+    if (guest->runtime != NULL) JS_FreeRuntime(guest->runtime);
+    free(guest);
+}
+
+static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
+                                int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraGuestRuntime *guest = (AuroraGuestRuntime *)JS_GetContextOpaque(context);
+    if (guest == NULL || guest->host == NULL || guest->context != context ||
+        guest->host->guest != guest || !guest->eval_active || guest->dispose_requested ||
+        !pthread_equal(guest->owner_thread, pthread_self()) ||
+        guest->host->current_env == NULL || !guest->host->interrupt_enabled) {
+        return JS_ThrowInternalError(context, "Aurora guest RPC is unavailable");
+    }
+    const int64_t call_started_ns = monotonic_now_ns();
+    if (call_started_ns >= guest->deadline_ns) {
+        guest->interrupted = 1;
+        return JS_ThrowInternalError(context, "Aurora guest execution budget was exceeded");
+    }
+    if (call_started_ns >= guest->host->deadline_ns) {
+        guest->host_interrupted = 1;
+        return JS_ThrowInternalError(context, "Aurora host execution budget was exceeded");
+    }
+    if (argc != 1 || !JS_IsString(argv[0])) {
+        return JS_ThrowTypeError(context, "Aurora guest RPC expects one JSON string");
+    }
+
+    size_t request_length = 0;
+    const char *request = JS_ToCStringLen2(context, &request_length, argv[0], 0);
+    if (request == NULL) return JS_EXCEPTION;
+    if (request_length == 0 || request_length > AURORA_MAX_GUEST_RPC_BYTES) {
+        JS_FreeCString(context, request);
+        return JS_ThrowRangeError(context, "Aurora guest RPC request exceeds its size limit");
+    }
+
+    JSContext *host_context = guest->host->context;
+    JSValue host_global = JS_GetGlobalObject(host_context);
+    JSValue android = JS_IsException(host_global) ? JS_EXCEPTION
+        : JS_GetPropertyStr(host_context, host_global, "AuroraAndroid");
+    JSValue dispatch = JS_IsException(android) ? JS_EXCEPTION
+        : JS_GetPropertyStr(host_context, android, "dispatchGuestRpc");
+    if (JS_IsException(host_global) || JS_IsException(android) || JS_IsException(dispatch) ||
+        !JS_IsFunction(host_context, dispatch)) {
+        if (JS_IsException(host_global) || JS_IsException(android) || JS_IsException(dispatch)) {
+            JSValue host_exception = JS_GetException(host_context);
+            JS_FreeValue(host_context, host_exception);
+        }
+        if (!JS_IsException(dispatch)) JS_FreeValue(host_context, dispatch);
+        if (!JS_IsException(android)) JS_FreeValue(host_context, android);
+        if (!JS_IsException(host_global)) JS_FreeValue(host_context, host_global);
+        JS_FreeCString(context, request);
+        return JS_ThrowInternalError(context, "Aurora guest RPC dispatcher is unavailable");
+    }
+
+    JSValue host_request = JS_NewStringLen(host_context, request, request_length);
+    JS_FreeCString(context, request);
+    if (JS_IsException(host_request)) {
+        JSValue host_exception = JS_GetException(host_context);
+        JS_FreeValue(host_context, host_exception);
+        JS_FreeValue(host_context, dispatch);
+        JS_FreeValue(host_context, android);
+        JS_FreeValue(host_context, host_global);
+        return JS_ThrowInternalError(context, "Unable to pass an Aurora guest RPC request");
+    }
+
+    JSValue response = JS_Call(host_context, dispatch, android, 1, &host_request);
+    JS_FreeValue(host_context, host_request);
+    JS_FreeValue(host_context, dispatch);
+    JS_FreeValue(host_context, android);
+    JS_FreeValue(host_context, host_global);
+    if (JS_IsException(response)) {
+        JSValue host_exception = JS_GetException(host_context);
+        JS_FreeValue(host_context, host_exception);
+        return JS_ThrowInternalError(context, "Aurora guest RPC was rejected by the host");
+    }
+    const int64_t now_ns = monotonic_now_ns();
+    if (guest->dispose_requested || now_ns >= guest->deadline_ns ||
+        now_ns >= guest->host->deadline_ns) {
+        if (now_ns >= guest->deadline_ns) guest->interrupted = 1;
+        if (now_ns >= guest->host->deadline_ns) guest->host_interrupted = 1;
+        JS_FreeValue(host_context, response);
+        return JS_ThrowInternalError(context, "Aurora guest execution budget was exceeded");
+    }
+    if (!JS_IsString(response)) {
+        JS_FreeValue(host_context, response);
+        return JS_ThrowTypeError(context, "Aurora guest RPC dispatcher must return a JSON string");
+    }
+
+    size_t response_length = 0;
+    const char *response_utf8 = JS_ToCStringLen2(host_context, &response_length, response, 0);
+    JS_FreeValue(host_context, response);
+    if (response_utf8 == NULL) {
+        JSValue host_exception = JS_GetException(host_context);
+        JS_FreeValue(host_context, host_exception);
+        return JS_ThrowInternalError(context, "Unable to read an Aurora guest RPC response");
+    }
+    if (response_length > AURORA_MAX_GUEST_RPC_RESPONSE_BYTES) {
+        JS_FreeCString(host_context, response_utf8);
+        return JS_ThrowRangeError(context, "Aurora guest RPC response exceeds its size limit");
+    }
+    JSValue guest_response = JS_NewStringLen(context, response_utf8, response_length);
+    JS_FreeCString(host_context, response_utf8);
+    if (JS_IsException(guest_response)) return JS_EXCEPTION;
+    return guest_response;
+}
+
+static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
+    AuroraGuestRuntime *guest = (AuroraGuestRuntime *)calloc(1, sizeof(AuroraGuestRuntime));
+    if (guest == NULL) return NULL;
+    guest->host = host;
+    guest->owner_thread = host->owner_thread;
+    guest->runtime = JS_NewRuntime();
+    if (guest->runtime == NULL) {
+        free(guest);
+        return NULL;
+    }
+    JS_SetMemoryLimit(guest->runtime, host->guest_memory_limit_bytes);
+    JS_SetMaxStackSize(guest->runtime, host->guest_stack_limit_bytes);
+    JS_SetInterruptHandler(guest->runtime, guest_interrupt_at_deadline, guest);
+    guest->context = JS_NewContext(guest->runtime);
+    if (guest->context == NULL) {
+        JS_FreeRuntime(guest->runtime);
+        free(guest);
+        return NULL;
+    }
+    JS_SetContextOpaque(guest->context, guest);
+    JSValue global = JS_GetGlobalObject(guest->context);
+    JSValue rpc = JS_NewCFunction(guest->context, native_guest_rpc, "__auroraGuestRpc", 1);
+    int rpc_install_attempted = 0;
+    int install_failed = JS_IsException(global) || JS_IsException(rpc);
+    if (!install_failed) {
+        rpc_install_attempted = 1;
+        install_failed = JS_DefinePropertyValueStr(guest->context, global, "__auroraGuestRpc", rpc,
+                                                   JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0;
+    }
+    if (install_failed) {
+        if (JS_IsException(global) || JS_IsException(rpc)) {
+            JSValue exception = JS_GetException(guest->context);
+            JS_FreeValue(guest->context, exception);
+        }
+        if (!rpc_install_attempted && !JS_IsException(rpc)) JS_FreeValue(guest->context, rpc);
+        if (!JS_IsException(global)) JS_FreeValue(guest->context, global);
+        JS_FreeContext(guest->context);
+        JS_FreeRuntime(guest->runtime);
+        free(guest);
+        return NULL;
+    }
+    JS_FreeValue(guest->context, global);
+    host->guest = guest;
+    return guest;
+}
+
+/* This C global exists only in the privileged engine context. */
+static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
+                                 int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *host = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (host == NULL || host->context != context || host->current_env == NULL ||
+        !host->interrupt_enabled || !pthread_equal(host->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android guest evaluation is unavailable");
+    }
+    if (host->guest_eval_active) {
+        return JS_ThrowInternalError(context, "Nested Android guest evaluation is blocked");
+    }
+    if (argc != 2 || !JS_IsString(argv[0]) || !JS_IsString(argv[1])) {
+        return JS_ThrowTypeError(context, "Android guest evaluation expects source and filename strings");
+    }
+
+    size_t source_length = 0;
+    size_t filename_length = 0;
+    const char *source = JS_ToCStringLen2(context, &source_length, argv[0], 0);
+    const char *filename = JS_ToCStringLen2(context, &filename_length, argv[1], 0);
+    if (source == NULL || filename == NULL) {
+        if (source != NULL) JS_FreeCString(context, source);
+        if (filename != NULL) JS_FreeCString(context, filename);
+        return JS_EXCEPTION;
+    }
+    if (source_length > AURORA_MAX_GUEST_SOURCE_BYTES ||
+        filename_length == 0 || filename_length > AURORA_MAX_GUEST_FILENAME_BYTES ||
+        memchr(filename, '\0', filename_length) != NULL) {
+        JS_FreeCString(context, source);
+        JS_FreeCString(context, filename);
+        return JS_ThrowRangeError(context, "Android guest script exceeds its source or filename limit");
+    }
+
+    AuroraGuestRuntime *guest = host->guest;
+    if (guest != NULL && guest->dispose_requested) {
+        destroy_guest_runtime(host);
+        guest = NULL;
+    }
+    if (guest == NULL) guest = create_guest_runtime(host);
+    if (guest == NULL) {
+        JS_FreeCString(context, source);
+        JS_FreeCString(context, filename);
+        return JS_ThrowOutOfMemory(context);
+    }
+
+    host->guest_eval_active = 1;
+    guest->eval_active = 1;
+    guest->interrupted = 0;
+    guest->host_interrupted = 0;
+    guest->dispose_requested = 0;
+    guest->deadline_ns = monotonic_now_ns() + host->guest_time_budget_ms * 1000000LL;
+    guest->interrupt_enabled = 1;
+    JSValue result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
+    int failed = JS_IsException(result);
+    if (failed) {
+        JSValue guest_exception = JS_GetException(guest->context);
+        JS_FreeValue(guest->context, guest_exception);
+    }
+    int jobs = 0;
+    while (!failed && JS_IsJobPending(guest->runtime) && jobs++ < AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+        if (monotonic_now_ns() >= guest->deadline_ns) {
+            guest->interrupted = 1;
+            failed = 1;
+            break;
+        }
+        JSContext *job_context = NULL;
+        if (JS_ExecutePendingJob(guest->runtime, &job_context) < 0) {
+            if (job_context != NULL) {
+                JSValue exception = JS_GetException(job_context);
+                JS_FreeValue(job_context, exception);
+            }
+            failed = 1;
+        }
+    }
+    if (!failed && JS_IsJobPending(guest->runtime)) failed = 1;
+    guest->interrupt_enabled = 0;
+    guest->eval_active = 0;
+    host->guest_eval_active = 0;
+    JS_FreeValue(guest->context, result);
+    JS_FreeCString(context, source);
+    JS_FreeCString(context, filename);
+
+    const int interrupted = guest->interrupted;
+    const int host_interrupted = guest->host_interrupted;
+    const int disposed = guest->dispose_requested;
+    if (disposed || interrupted || host_interrupted ||
+        jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+        destroy_guest_runtime(host);
+    }
+    if (failed) {
+        if (host_interrupted) {
+            return JS_ThrowInternalError(context, "Android host execution budget expired during guest evaluation");
+        }
+        if (interrupted) {
+            return JS_ThrowInternalError(context, "Android guest script exceeded its execution budget");
+        }
+        if (disposed) return JS_ThrowInternalError(context, "Android guest runtime was disposed");
+        if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+            return JS_ThrowInternalError(context, "Android guest script exceeded its job limit");
+        }
+        return JS_ThrowInternalError(context, "Android guest script threw an exception");
+    }
+    return JS_UNDEFINED;
+}
+
+/* Disposal during guest-to-host RPC is deferred until the guest stack unwinds. */
+static JSValue native_guest_dispose(JSContext *context, JSValueConst this_value,
+                                    int argc, JSValueConst *argv) {
+    (void)this_value;
+    (void)argv;
+    AuroraRuntime *host = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (host == NULL || host->context != context || !pthread_equal(host->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android guest disposal is unavailable");
+    }
+    if (argc != 0) return JS_ThrowTypeError(context, "Android guest disposal takes no arguments");
+    destroy_guest_runtime(host);
+    return JS_UNDEFINED;
+}
+
 static AuroraRuntime *runtime_for_owner_thread(JNIEnv *env, jlong handle) {
     AuroraRuntime *state = (AuroraRuntime *)(intptr_t)handle;
     if (state == NULL) {
@@ -434,9 +856,18 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jcla
 
 JNIEXPORT jlong JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass type,
-                                                           jlong memory_limit, jlong stack_limit) {
+                                                           jlong memory_limit, jlong stack_limit,
+                                                           jlong guest_memory_limit,
+                                                           jlong guest_stack_limit,
+                                                           jlong guest_time_budget_ms) {
     jmethodID resource_request_method = (*env)->GetStaticMethodID(
         env, type, "requestResource", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID resource_start_method = (*env)->GetStaticMethodID(
+        env, type, "startPageResourceRequest", "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)J");
+    jmethodID resource_poll_method = (*env)->GetStaticMethodID(
+        env, type, "pollPageResourceRequest", "(J)Ljava/lang/String;");
+    jmethodID resource_cancel_method = (*env)->GetStaticMethodID(
+        env, type, "cancelPageResourceRequest", "(J)V");
     jmethodID text_measure_method = (*env)->GetStaticMethodID(
         env, type, "measureTextMetrics", "(Ljava/lang/String;)Ljava/lang/String;");
     jmethodID request_frame_method = (*env)->GetStaticMethodID(
@@ -447,7 +878,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "scheduleTimerFromNative", "(JIJZ)V");
     jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
         env, type, "cancelTimerFromNative", "(JI)V");
-    if (resource_request_method == NULL || text_measure_method == NULL || request_frame_method == NULL ||
+    if (resource_request_method == NULL || resource_start_method == NULL || resource_poll_method == NULL ||
+        resource_cancel_method == NULL || text_measure_method == NULL || request_frame_method == NULL ||
         cancel_frame_method == NULL || schedule_timer_method == NULL || cancel_timer_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
@@ -463,12 +895,24 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     }
     state->runtime_class = runtime_class;
     state->resource_request_method = resource_request_method;
+    state->resource_start_method = resource_start_method;
+    state->resource_poll_method = resource_poll_method;
+    state->resource_cancel_method = resource_cancel_method;
     state->text_measure_method = text_measure_method;
     state->request_frame_method = request_frame_method;
     state->cancel_frame_method = cancel_frame_method;
     state->schedule_timer_method = schedule_timer_method;
     state->cancel_timer_method = cancel_timer_method;
     state->owner_thread = pthread_self();
+    state->guest_memory_limit_bytes = guest_memory_limit > 0 &&
+            (uint64_t)guest_memory_limit < AURORA_MAX_GUEST_RUNTIME_MEMORY_BYTES
+        ? (size_t)guest_memory_limit : AURORA_MAX_GUEST_RUNTIME_MEMORY_BYTES;
+    state->guest_stack_limit_bytes = guest_stack_limit > 0 &&
+            (uint64_t)guest_stack_limit < AURORA_MAX_GUEST_RUNTIME_STACK_BYTES
+        ? (size_t)guest_stack_limit : AURORA_MAX_GUEST_RUNTIME_STACK_BYTES;
+    state->guest_time_budget_ms = guest_time_budget_ms > 0 &&
+            guest_time_budget_ms < AURORA_MAX_GUEST_EVALUATION_MS
+        ? guest_time_budget_ms : AURORA_MAX_GUEST_EVALUATION_MS;
     state->runtime = JS_NewRuntime();
     if (state->runtime == NULL) {
         (*env)->DeleteGlobalRef(env, state->runtime_class);
@@ -491,6 +935,12 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     JSValue global = JS_GetGlobalObject(state->context);
     JSValue request_function = JS_NewCFunction(state->context, native_resource_request,
                                                 "__auroraNativeResourceRequest", 3);
+    JSValue request_start_function = JS_NewCFunction(state->context, native_resource_start,
+                                                      "__auroraNativeResourceStart", 3);
+    JSValue request_poll_function = JS_NewCFunction(state->context, native_resource_poll,
+                                                     "__auroraNativeResourcePoll", 1);
+    JSValue request_cancel_function = JS_NewCFunction(state->context, native_resource_cancel,
+                                                       "__auroraNativeResourceCancel", 1);
     JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
                                                      "__auroraNativeTextMeasure", 1);
     JSValue request_frame_function = JS_NewCFunction(state->context, native_request_frame,
@@ -504,6 +954,15 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     if (JS_IsException(request_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeResourceRequest",
                                   request_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(request_start_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeResourceStart",
+                                  request_start_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(request_poll_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeResourcePoll",
+                                  request_poll_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(request_cancel_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeResourceCancel",
+                                  request_cancel_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(text_measure_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
                                   text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
@@ -525,6 +984,40 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         (*env)->DeleteGlobalRef(env, state->runtime_class);
         free(state);
         throw_java(env, "java/lang/IllegalStateException", "Unable to install Android host bridges");
+        return 0;
+    }
+    JSValue guest_eval_function = JS_NewCFunction(state->context, native_guest_eval,
+                                                   "__auroraNativeGuestEval", 2);
+    if (JS_IsException(guest_eval_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeGuestEval",
+                                  guest_eval_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
+        if (JS_IsException(guest_eval_function)) {
+            JSValue exception = JS_GetException(state->context);
+            JS_FreeValue(state->context, exception);
+        }
+        JS_FreeValue(state->context, global);
+        JS_FreeContext(state->context);
+        JS_FreeRuntime(state->runtime);
+        (*env)->DeleteGlobalRef(env, state->runtime_class);
+        free(state);
+        throw_java(env, "java/lang/IllegalStateException", "Unable to install Android guest evaluation bridge");
+        return 0;
+    }
+    JSValue guest_dispose_function = JS_NewCFunction(state->context, native_guest_dispose,
+                                                      "__auroraNativeGuestDispose", 0);
+    if (JS_IsException(guest_dispose_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeGuestDispose",
+                                  guest_dispose_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
+        if (JS_IsException(guest_dispose_function)) {
+            JSValue exception = JS_GetException(state->context);
+            JS_FreeValue(state->context, exception);
+        }
+        JS_FreeValue(state->context, global);
+        JS_FreeContext(state->context);
+        JS_FreeRuntime(state->runtime);
+        (*env)->DeleteGlobalRef(env, state->runtime_class);
+        free(state);
+        throw_java(env, "java/lang/IllegalStateException", "Unable to install Android guest disposal bridge");
         return 0;
     }
     JS_FreeValue(state->context, global);
@@ -643,6 +1136,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeDestroy(JNIEnv *env, jclass t
     (void)type;
     AuroraRuntime *state = runtime_for_owner_thread(env, handle);
     if (state == NULL) return;
+    destroy_guest_runtime(state);
     JS_SetInterruptHandler(state->runtime, NULL, NULL);
     (*env)->DeleteGlobalRef(env, state->runtime_class);
     JS_FreeContext(state->context);

@@ -34,6 +34,11 @@ globalThis.__auroraNativeRequestFrame = id => nativeFrames.set(id, true);
 globalThis.__auroraNativeCancelFrame = id => nativeFrames.delete(id);
 globalThis.__auroraNativeScheduleTimer = (id, delayMs, repeat) => nativeTimers.set(id, { delayMs, repeat });
 globalThis.__auroraNativeCancelTimer = id => nativeTimers.delete(id);
+// Android entry requires the asynchronous page-request bridge even when this
+// renderer-only suite replaces the guest JavaScript runtime.
+globalThis.__auroraNativeResourceStart = () => -1;
+globalThis.__auroraNativeResourcePoll = () => null;
+globalThis.__auroraNativeResourceCancel = () => {};
 globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
   nativeRequests.push({ url, destination, method });
   if (url === 'http://redirect.example/start') {

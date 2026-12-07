@@ -1,0 +1,506 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { build } from 'esbuild';
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export { AndroidGuestScriptRuntime } from './android/engine/guest-runtime.ts';
+      export { Document } from './src/engine/dom/nodes.ts';
+      export { domHooks } from './src/engine/dom/nodes.ts';
+      export { EngineEvent, dispatchEvent } from './src/engine/events/events.ts';
+      export { CanvasRecorder } from './android/engine/canvas-recorder.ts';
+      export { HTMLParser } from './src/engine/html/parser.ts';
+    `,
+    resolveDir: process.cwd(),
+    sourcefile: 'android-guest-runtime-test.ts',
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'es2020',
+  write: false,
+  logLevel: 'silent',
+});
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
+const { AndroidGuestScriptRuntime, Document, domHooks, EngineEvent, dispatchEvent, CanvasRecorder } = await import(moduleUrl);
+assert.equal(typeof domHooks.parseFragment, 'function', 'HTML parser fragment hook is installed for DOM API tests');
+
+const document = new Document();
+const html = document.createElement('html');
+const head = document.createElement('head');
+const body = document.createElement('body');
+document.documentElement = html;
+document.head = head;
+document.body = body;
+document.appendChild(html);
+html.appendChild(head);
+html.appendChild(body);
+
+const scheduledTimers = new Map();
+const scheduledFrames = new Map();
+let nextScheduledId = 1;
+const scheduler = {
+  setTimeout(callback) { const id = nextScheduledId++; scheduledTimers.set(id, callback); return id; },
+  clearTimeout(id) { scheduledTimers.delete(id); },
+  setInterval(callback) { const id = nextScheduledId++; scheduledTimers.set(id, callback); return id; },
+  clearInterval(id) { scheduledTimers.delete(id); },
+  requestFrame(callback) { const id = nextScheduledId++; scheduledFrames.set(id, callback); return id; },
+  cancelFrame(id) { scheduledFrames.delete(id); },
+  now() { return 100; },
+};
+
+const engine = {
+  document,
+  currentUrl: 'https://aurora.test/page',
+  styleSheets: [],
+  textBackend: {
+    measureText(text, style) { return Array.from(text).length * style.size * 0.5 + Math.max(0, Array.from(text).length - 1) * style.letterSpacing; },
+    fontMetrics() { return { ascent: 8, descent: 2, lineHeight: 12, xHeight: 6 }; },
+  },
+  layoutEngine: { fontStyleOf(style) { return style ?? {}; } },
+  viewportWidth: 320,
+  rootScroll: { x: 0, y: 0 },
+  resources: {
+    resolveUrl(url, base) { return new URL(url, base).href; },
+    loadImage(url) { this.lastImageUrl = url; return Promise.resolve({ src: url, naturalWidth: 16, naturalHeight: 8, __auroraAndroidImageId: 'image-fixture' }); },
+  },
+  navigate(url) { this.lastNavigation = url; },
+  evaluateMediaQuery(query) { return query.includes('min-width: 500px') && this.viewportWidth >= 500; },
+  getComputedStyleInfo(element) { return { computed: { color: element.style.getPropertyValue('color') || 'rgb(0, 0, 0)' } }; },
+  invalidate(kind) { this.lastInvalidation = kind; },
+  flushLayout() {},
+  setRootScroll(x, y) { this.rootScroll = { x, y }; },
+  setElementScroll(element, x, y) { element._primaryBox.scroll.x = x; element._primaryBox.scroll.y = y; },
+  scrollElementIntoView(element, options) { this.scrolledIntoView = { element, options }; },
+  documentTextOffset(target, targetOffset) {
+    let total = 0;
+    const visit = node => {
+      if (node === target) {
+        if (node.nodeType === 3 || node.nodeType === 8) total += Math.min(Math.max(0, targetOffset), node.data.length);
+        else for (const child of node.childNodes.slice(0, Math.max(0, targetOffset))) total += child.textContent.length;
+        return true;
+      }
+      if (node.nodeType === 3) { total += node.data.length; return false; }
+      for (const child of node.childNodes) if (visit(child)) return true;
+      return false;
+    };
+    visit(document);
+    return total;
+  },
+  setSelectionPaintRange(start, end) { this.selectionPaintRange = start == null || end == null ? null : { start, end }; },
+};
+const context = vm.createContext({});
+let disposedNativeRuntime = false;
+let runtime;
+let fetchPolls = 0;
+let nextFakeFetchId = 200;
+const cancelledFetches = [];
+const startedPageRequests = new Map();
+const fetchBridge = {
+  start(url, method, requestOptions) {
+    const id = nextFakeFetchId++;
+    startedPageRequests.set(id, { url, method, options: JSON.parse(requestOptions) });
+    return id;
+  },
+  poll(id) {
+    fetchPolls++;
+    if (fetchPolls % 2 === 1) return null;
+    const request = startedPageRequests.get(id);
+    if (request.url.includes('cross-origin')) return { status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: {}, body: 'private' };
+    const body = request.method === 'GET' ? '{"api":"ready"}' : `created:${request.options.body ?? ''}`;
+    return { status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: { 'content-type': request.method === 'GET' ? 'application/json' : 'text/plain' }, body };
+  },
+  cancel(id) { cancelledFetches.push(id); },
+};
+context.__auroraGuestRpc = request => runtime.dispatchGuestRpc(request);
+runtime = new AndroidGuestScriptRuntime(
+  engine,
+  (source, filename) => vm.runInContext(source, context, { filename, timeout: 1000 }),
+  () => { disposedNativeRuntime = true; },
+  scheduler,
+  fetchBridge,
+);
+const runtimeErrors = [];
+runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
+
+runtime.evalScript(`
+  const card = document.createElement('section');
+  card.id = 'card';
+  card.classList.add('active');
+  card.style.color = 'rgb(1, 2, 3)';
+  card.textContent = 'Aurora guest';
+  document.body.appendChild(card);
+  document.querySelector('#card').setAttribute('data-ready', 'yes');
+`);
+const card = document.getElementById('card');
+assert.ok(card, `guest DOM construction is reflected into Aurora (${JSON.stringify(runtimeErrors)})`);
+assert.equal(card.textContent, 'Aurora guest');
+assert.equal(card.getAttribute('data-ready'), 'yes');
+assert.equal(card.classList.contains('active'), true);
+assert.equal(card.style.getPropertyValue('color'), 'rgb(1, 2, 3)');
+card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
+engine.rootScroll = { x: 5, y: 7 };
+runtime.evalScript(`
+  card.append(' ', document.createTextNode('DOM'));
+  card.scrollBy(5, 4);
+  const rect = card.getBoundingClientRect();
+  const selectionField = document.createElement('input'); selectionField.value = 'abcd'; selectionField.setSelectionRange(1, 3);
+  globalThis.domNodeApiResult = [card.innerText, rect.left, rect.top, rect.width, card.getClientRects().length,
+    card.scrollTop, card.clientWidth, card.offsetHeight, 'append' in card, 'getClientRects' in card,
+    selectionField.selectionStart, selectionField.selectionEnd].join('|');
+`);
+assert.equal(vm.runInContext('domNodeApiResult', context), 'Aurora guest DOM|15|28|50|1|7|44|25|true|true|1|3',
+  'the Android DOM facade exposes Aurora text, geometry, scrolling and selection methods');
+runtime.evalScript(`
+  const inlineOwnerNode = document.createElement('div'); inlineOwnerNode.id = 'inline-owner';
+  const inlineProbe = document.createElement('span'); inlineProbe.id = 'inline-probe';
+  inlineProbe.textContent = 'wraps across lines'; inlineOwnerNode.appendChild(inlineProbe); document.body.appendChild(inlineOwnerNode);
+`);
+const inlineProbe = document.getElementById('inline-probe');
+const inlineOwnerNode = document.getElementById('inline-owner');
+const inlineOwner = {
+  fragments: [
+    { element: inlineProbe, lineIndex: 0, x: 30, y: 45, width: 36, style: {} },
+    { element: inlineProbe, lineIndex: 1, x: 12, y: 65, width: 24, style: {} },
+  ],
+  lineInfos: [{ y: 37 }, { y: 57 }],
+  children: [],
+};
+inlineProbe._primaryBox = { display: 'inline' };
+inlineOwnerNode._primaryBox = { x: 0, y: 0, width: 100, height: 100,
+  transformReferenceBox() { return { x: 0, y: 0, width: 100, height: 100 }; },
+  children: [inlineOwner] };
+runtime.evalScript(`
+  globalThis.inlineRectResult = JSON.stringify(inlineProbe.getClientRects());
+  const inlineUnion = inlineProbe.getBoundingClientRect();
+  globalThis.inlineUnionResult = [inlineUnion.left, inlineUnion.top, inlineUnion.width, inlineUnion.height].join('|');
+`);
+assert.equal(vm.runInContext('inlineRectResult', context), '[{"left":25,"top":30,"width":36,"height":10,"right":61,"bottom":40,"x":25,"y":30},{"left":7,"top":50,"width":24,"height":10,"right":31,"bottom":60,"x":7,"y":50}]',
+  'inline DOM client rects preserve the Aurora line fragments and viewport scroll offset');
+assert.equal(vm.runInContext('inlineUnionResult', context), '7|30|54|30',
+  'inline bounding rect unions the per-line client rects');
+inlineOwnerNode._primaryBox.transform = { a: 1, b: 0, c: 0, d: 1, e: 10, f: -4 };
+runtime.evalScript(`globalThis.transformedInlineRect = JSON.stringify(inlineProbe.getClientRects()[0]);`);
+assert.equal(vm.runInContext('transformedInlineRect', context),
+  '{"left":35,"top":26,"width":36,"height":10,"right":71,"bottom":36,"x":35,"y":26}',
+  'inline client rects apply the Aurora transform chain before viewport scrolling');
+runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.value += ' selected'; card.style.setProperty('--aurora-test', '7', 'important');`);
+assert.equal(card.classList.contains('ready'), true);
+assert.equal(card.classList.contains('selected'), true);
+assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
+assert.equal(vm.runInContext(`['document', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+  'the Aurora page runtime exposes the complete current core global API set');
+runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
+assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
+runtime.evalScript(`
+  const url = new URL('/search?q=one', location.href);
+  url.searchParams.append('q', 'two');
+  globalThis.urlResult = url.origin + url.pathname + '|' + url.searchParams.getAll('q').join(',');
+  const query = new URLSearchParams('a=1&a=2');
+  query.set('b', 'three');
+  globalThis.queryResult = query.toString();
+  const form = document.createElement('form');
+  const field = document.createElement('input');
+  field.name = 'q'; field.value = 'hello'; form.appendChild(field); document.body.appendChild(form);
+  globalThis.formDataResult = new FormData(form).get('q');
+  field.dataset.source = 'guest';
+  globalThis.domCollectionResult = document.forms.length + '|' + form.elements.length + '|' + field.form.tagName + '|' + field.dataset.source + '|' + document.styleSheets.length;
+`);
+assert.deepEqual(runtimeErrors, [], `guest page script setup reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('urlResult', context), 'https://aurora.test/search|one,two');
+assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
+assert.equal(vm.runInContext('formDataResult', context), 'hello');
+assert.equal(vm.runInContext('domCollectionResult', context), '1|1|form|guest|0');
+runtime.evalScript(`
+  document.write('<span id="written">write</span>');
+  document.writeln('<span id="written-line">line</span>');
+  globalThis.writeSnapshot = document.body.innerHTML + '|' + document.body.childNodes.length;
+  const dialog = document.createElement('dialog'); dialog.id = 'page-dialog'; document.body.appendChild(dialog);
+  globalThis.dialogCloseEvent = false;
+  dialog.addEventListener('close', () => { dialogCloseEvent = true; });
+  dialog.returnValue = 'initial'; dialog.showModal(); const opened = dialog.open;
+  dialog.close('confirmed');
+  globalThis.domApiCompletionResult = [document.doctype === null, document.querySelector('#written').textContent,
+    document.querySelector('#written-line').textContent, opened, dialog.open, dialog.returnValue].join('|');
+  globalThis.windowEventResult = false;
+  addEventListener('aurora-window-probe', event => { windowEventResult = event.target === globalThis; });
+  globalThis.windowDispatchAccepted = window.dispatchEvent(new Event('aurora-window-probe'));
+`);
+assert.deepEqual(runtimeErrors, [], `DOM and window API bridge reports no errors: ${JSON.stringify(runtimeErrors)}; body=${document.body.innerHTML}; snapshot=${vm.runInContext('writeSnapshot', context)}`);
+assert.equal(vm.runInContext('domApiCompletionResult', context), 'true|write|line|true|false|confirmed',
+  'doctype, document.write/writeln, and HTMLDialogElement methods are bridged');
+assert.equal(vm.runInContext('dialogCloseEvent', context), true, 'dialog.close dispatches its close event');
+assert.equal(vm.runInContext('windowDispatchAccepted', context), true);
+assert.equal(vm.runInContext('windowEventResult', context), true, 'window.dispatchEvent reaches window listeners');
+runtime.evalScript(`
+  const eventParent = document.createElement('div'); const eventChild = document.createElement('button');
+  eventParent.appendChild(eventChild); document.body.appendChild(eventParent);
+  const eventTrace = []; let onceCalls = 0;
+  eventParent.addEventListener('aurora-sync-probe', event => eventTrace.push('capture:' + event.eventPhase), true);
+  eventChild.addEventListener('aurora-sync-probe', event => { eventTrace.push('target:' + event.eventPhase); event.preventDefault(); });
+  eventParent.addEventListener('aurora-sync-probe', event => eventTrace.push('bubble:' + event.eventPhase + ':' + event.defaultPrevented));
+  eventChild.addEventListener('aurora-once-probe', () => onceCalls++, { once: true });
+  const syncEvent = new Event('aurora-sync-probe', { bubbles: true, cancelable: true });
+  const accepted = eventChild.dispatchEvent(syncEvent);
+  eventChild.dispatchEvent(new Event('aurora-once-probe'));
+  eventChild.dispatchEvent(new Event('aurora-once-probe'));
+  globalThis.synchronousEventResult = [accepted, eventTrace.join(','), syncEvent.target === eventChild,
+    syncEvent.currentTarget === null, syncEvent.eventPhase, onceCalls].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `synthetic event dispatch reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('synchronousEventResult', context), 'false|capture:1,target:2,bubble:3:true|true|true|0|1',
+  'synthetic dispatch synchronously applies capture, target, bubbling, cancellation, and once listeners');
+runtime.evalScript(`
+  globalThis.fetchResult = 'pending';
+  fetch('/api').then(async response => { globalThis.fetchResult = response.status + ':' + await response.json().then(value => value.api) });
+`);
+assert.equal(scheduledTimers.size, 1, 'fetch starts through the native asynchronous resource bridge');
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fetchResult', context), '200:ready', 'page fetch resolves a bounded response through the isolated guest API');
+runtime.evalScript(`
+  globalThis.fetchWriteResult = 'pending';
+  fetch('/api', { method: 'POST', headers: { 'X-Aurora-Probe': 'guest' }, body: 'post-body' })
+    .then(async response => { globalThis.fetchWriteResult = response.status + ':' + await response.text(); });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fetchWriteResult', context), '200:created:post-body', 'same-origin page fetch sends bounded method, header and body metadata');
+const postedRequest = [...startedPageRequests.values()].find(request => request.method === 'POST');
+assert.equal(postedRequest.options.headers['x-aurora-probe'], 'guest');
+assert.equal(postedRequest.options.body, 'post-body');
+runtime.evalScript(`
+  globalThis.largeFetchWriteResult = 'pending';
+  const largeBody = 'z'.repeat(20000);
+  fetch('/api', { method: 'POST', body: largeBody }).then(async response => {
+    globalThis.largeFetchWriteResult = (await response.text()).length;
+  });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('largeFetchWriteResult', context), 20008,
+  'request bodies larger than one RPC message are chunked before reaching the native fetch bridge');
+assert.equal([...startedPageRequests.values()].find(request => request.options.body?.length === 20000).options.body.length, 20000);
+runtime.evalScript(`
+  globalThis.fetchCorsResult = 'pending';
+  fetch('https://cross-origin.invalid/data').then(() => { globalThis.fetchCorsResult = 'unexpected'; }, error => { globalThis.fetchCorsResult = error.message; });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fetchCorsResult', context), 'Fetch failed its cross-origin response check', 'cross-origin page fetch requires an allow-origin response');
+runtime.evalScript(`
+  globalThis.xhrResult = 'pending';
+  const request = new XMLHttpRequest();
+  request.open('POST', '/api');
+  request.setRequestHeader('X-Aurora-Xhr', 'guest');
+  request.onload = () => { globalThis.xhrResult = request.status + ':' + request.responseText; };
+  request.send('xhr-body');
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('xhrResult', context), '200:created:xhr-body', 'XMLHttpRequest sends same-origin method, header and body through the async bridge');
+runtime.evalScript(`
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector('#card'));
+  const selection = getSelection();
+  selection.removeAllRanges(); selection.addRange(range);
+  const iterator = document.createNodeIterator(document.body, NodeFilter.SHOW_ELEMENT);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+  const matrix = new DOMMatrix([1, 0, 0, 1, 3, 4]).translate(2, 3);
+  globalThis.selectionApiResult = range.toString() + '|' + selection.toString() + '|' + selection.rangeCount;
+  globalThis.traversalApiResult = iterator.nextNode().tagName + '|' + walker.firstChild().tagName;
+  globalThis.geometryApiResult = matrix.e + ',' + matrix.f + '|' + new DOMPoint(2, 4).matrixTransform(matrix).x;
+`);
+assert.deepEqual(runtimeErrors, [], `guest API runtime reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('selectionApiResult', context), 'Aurora guest DOM|Aurora guest DOM|1');
+assert.equal(engine.selectionPaintRange.start, engine.selectionPaintRange.end - 'Aurora guest DOM'.length,
+  'the guest Range API maps selection offsets into Aurora paint state');
+assert.equal(vm.runInContext('traversalApiResult', context), 'body|section');
+assert.equal(vm.runInContext('geometryApiResult', context), '5,7|7');
+runtime.evalScript(`
+  const canvas = document.createElement('canvas');
+  canvas.width = 80; canvas.height = 40;
+  const canvasContext = canvas.getContext('2d');
+  globalThis.canvasApiResult = canvasContext.canvas === canvas && canvas.getContext('webgl') === null;
+  canvasContext.font = '20px sans-serif'; canvasContext.letterSpacing = '2px';
+  const canvasTextMetrics = canvasContext.measureText('Aurora');
+  globalThis.canvasTextMetricsResult = [canvasTextMetrics.width, canvasTextMetrics.actualBoundingBoxAscent,
+    canvasTextMetrics.actualBoundingBoxDescent, canvasTextMetrics.fontBoundingBoxAscent].join('|');
+  canvasContext.fillStyle = '#e6007e';
+  canvasContext.fillRect(2, 3, 11, 13);
+  const gradient = canvasContext.createLinearGradient(0, 0, 80, 0);
+  gradient.addColorStop(0, '#000000'); gradient.addColorStop(1, '#ffffff');
+  canvasContext.fillStyle = gradient;
+  canvasContext.fillRect(20, 3, 30, 13);
+  document.body.appendChild(canvas);
+`);
+const pageCanvas = document.querySelector('canvas');
+assert.equal(vm.runInContext('canvasApiResult', context), true, 'page canvas returns one stable 2D context and rejects unsupported context types');
+assert.equal(vm.runInContext('canvasTextMetricsResult', context), '70|8|2|8',
+  'page Canvas measureText uses Aurora platform font metrics and letter spacing');
+assert.equal(pageCanvas._androidCanvasRecorder.canvas.width, 80);
+assert.equal(pageCanvas._androidCanvasRecorder.canvas.height, 40);
+assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 2);
+assert.equal(engine.lastInvalidation, 'paint', 'page canvas drawing requests a repaint');
+const pageCanvasSurface = new CanvasRecorder(320, 240);
+pageCanvasSurface.context.drawImage(pageCanvas._androidCanvasRecorder.canvas, 10, 20, 80, 40);
+const pageCanvasDisplayList = JSON.parse(pageCanvasSurface.toJSON());
+assert.equal(pageCanvasDisplayList[0].commands[0].color, '#e6007e', 'Aurora display lists retain page canvas drawing commands');
+assert.equal(pageCanvasDisplayList[0].commands[1].gradient.stops.length, 2, 'CanvasGradient stops cross the bounded RPC bridge');
+runtime.evalScript(`
+  globalThis.dynamicImageResult = 'pending';
+  const dynamicImage = new Image(12, 6);
+  dynamicImage.onload = () => { globalThis.dynamicImageResult = [dynamicImage instanceof Image, dynamicImage.complete, dynamicImage.naturalWidth, dynamicImage.naturalHeight, dynamicImage.width, dynamicImage.currentSrc].join('|'); };
+  dynamicImage.src = '/pixel.png';
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('dynamicImageResult', context), 'true|true|16|8|12|https://aurora.test/pixel.png', 'the Aurora image loader accepts page-created images and delivers their load event');
+runtime.evalScript(`
+  const media = matchMedia('(min-width: 500px)');
+  globalThis.mediaInitial = media.matches;
+  globalThis.mediaResult = false;
+  media.addEventListener('change', event => {
+    globalThis.mediaResult = event instanceof MediaQueryListEvent && event.matches && event.target === media;
+  });
+`);
+assert.equal(vm.runInContext('mediaInitial', context), false);
+engine.viewportWidth = 600;
+runtime.fireMediaQueryChanges();
+assert.equal(vm.runInContext('mediaResult', context), true, 'matchMedia changes reach the guest context after a viewport update');
+runtime.evalScript(`history.pushState({ page: 2 }, '', '/next'); globalThis.historyResult = history.length + '|' + history.state.page + '|' + location.pathname;`);
+assert.equal(vm.runInContext('historyResult', context), '2|2|/next');
+runtime.evalScript(`location.assign('/script-navigation-target');`);
+assert.equal(engine.lastNavigation, 'https://aurora.test/script-navigation-target',
+  'location.assign hands script navigation to Aurora');
+runtime.evalScript(`history.back();`);
+assert.equal(engine.lastNavigation, 'https://aurora.test/page');
+
+runtime.evalScript(`
+  globalThis.mutationCount = 0;
+  const observer = new MutationObserver(records => {
+    globalThis.mutationCount += records.length;
+    globalThis.lastMutationTarget = records[0].target.nodeName;
+  });
+  observer.observe(document.body, { childList: true });
+  const observed = document.createElement('span');
+  document.body.appendChild(observed);
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.ok(vm.runInContext('mutationCount', context) > 0, 'Aurora mutation records are delivered to page observers');
+assert.equal(vm.runInContext('lastMutationTarget', context), 'BODY');
+
+runtime.evalScript(`
+  globalThis.eventResult = 'not-fired';
+  globalThis.documentIdentity = false;
+  document.addEventListener('click', event => { globalThis.documentIdentity = event.currentTarget === document; });
+  document.querySelector('#card').addEventListener('click', event => {
+    event.preventDefault();
+    globalThis.eventResult = event.type + ':' + event.target.id;
+    event.currentTarget.textContent = 'event handled';
+  });
+`);
+const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+assert.equal(dispatchEvent(card, click), false, 'guest preventDefault updates the engine event synchronously');
+assert.equal(card.textContent, 'event handled');
+assert.equal(vm.runInContext('eventResult', context), 'click:card');
+assert.equal(vm.runInContext('documentIdentity', context), true, 'document event currentTarget keeps document identity');
+runtime.evalScript(`
+  globalThis.customEventResult = '';
+  document.addEventListener('aurora-probe', event => {
+    globalThis.customEventResult = event instanceof Event ? event.detail.answer : 'wrong-event-class';
+  });
+  globalThis.syntheticEventAccepted = document.querySelector('#card').dispatchEvent(
+    new CustomEvent('aurora-probe', { bubbles: true, detail: { answer: 42 } })
+  );
+`);
+assert.equal(vm.runInContext('syntheticEventAccepted', context), true);
+assert.equal(vm.runInContext('customEventResult', context), 42, `guest CustomEvent details cross the bounded bridge (${JSON.stringify(runtimeErrors)})`);
+const secondEventTarget = document.createElement('aside');
+document.body.appendChild(secondEventTarget);
+runtime.evalScript(`
+  globalThis.onceCount = 0; globalThis.sharedCount = 0;
+  globalThis.onceHandler = () => { onceCount++; };
+  globalThis.sharedHandler = () => { sharedCount++; };
+  card.addEventListener('once-probe', onceHandler, { once: true });
+  card.addEventListener('once-probe', onceHandler, { once: true });
+  card.addEventListener('shared-probe', sharedHandler);
+  document.querySelector('aside').addEventListener('shared-probe', sharedHandler);
+  document.querySelector('aside').removeEventListener('shared-probe', sharedHandler);
+`);
+dispatchEvent(card, new EngineEvent('once-probe'));
+dispatchEvent(card, new EngineEvent('once-probe'));
+dispatchEvent(card, new EngineEvent('shared-probe'));
+dispatchEvent(secondEventTarget, new EngineEvent('shared-probe'));
+assert.equal(vm.runInContext('onceCount', context), 1, 'once listeners are deduplicated and removed from Aurora after firing');
+assert.equal(vm.runInContext('sharedCount', context), 1, 'removing a listener on one node leaves that callback registered on another node');
+runtime.evalScript(`
+  const pointer = new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: 12, clientY: 34, ctrlKey: true });
+  const keyboard = new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', location: 1, keyCode: 65, ctrlKey: true });
+  const input = new InputEvent('input', { data: 'x', inputType: 'insertText', isComposing: true });
+  const oldMouse = document.createEvent('MouseEvents');
+  oldMouse.initMouseEvent('click', true, true, window, 2, 1, 2, 3, 4, false, false, true, false, 1, null);
+  globalThis.eventClassResult = [pointer instanceof MouseEvent, pointer instanceof UIEvent, pointer instanceof Event,
+    pointer.pointerId, pointer.pointerType, pointer.isPrimary, keyboard.getModifierState('Control'), keyboard.location,
+    keyboard.keyCode, input.isComposing, oldMouse instanceof MouseEvent, oldMouse.clientX, oldMouse.button].join('|');
+  globalThis.pointerDispatchResult = '';
+  document.querySelector('#card').addEventListener('pointerdown', event => {
+    globalThis.pointerDispatchResult = [event instanceof PointerEvent, event.pointerId, event.pointerType, event.clientX, event.ctrlKey].join('|');
+  });
+  document.querySelector('#card').dispatchEvent(pointer);
+`);
+assert.equal(vm.runInContext('eventClassResult', context), 'true|true|true|9|touch|true|true|1|65|true|true|3|1',
+  'Aurora event constructors expose UI, pointer, keyboard and legacy mouse event properties');
+assert.equal(vm.runInContext('pointerDispatchResult', context), 'true|9|touch|12|true',
+  'pointer event properties and class survive guest to engine dispatch');
+
+runtime.evalScript(`setTimeout(() => { document.querySelector('#card').textContent = 'timer fired'; }, 10);`);
+assert.equal(scheduledTimers.size, 1);
+const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+timerCallback();
+scheduledTimers.delete(timerId);
+assert.equal(card.textContent, 'timer fired', 'guest timers call back into the isolated context');
+
+runtime.evalScript(`location.href = '/next?x=1';`);
+assert.equal(engine.lastNavigation, 'https://aurora.test/next?x=1');
+assert.equal(vm.runInContext('typeof AuroraAndroid', context), 'undefined', 'guest cannot see the privileged browser bridge');
+assert.equal(vm.runInContext('typeof __auroraNativeGuestEval', context), 'undefined', 'guest cannot see the host native evaluator');
+
+const rejectedPrivateRead = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'node.get', id: card.uid, key: '_engine' })));
+assert.match(rejectedPrivateRead.__auroraError, /Unsupported Aurora node property/);
+const rejectedNetwork = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'network.request', url: 'https://attacker.test' })));
+assert.equal(rejectedNetwork.__auroraError, 'Unsupported Android guest API operation');
+
+runtime.dispose();
+assert.equal(disposedNativeRuntime, true);
+assert.equal(scheduledTimers.size, 0);
+assert.equal(scheduledFrames.size, 0);
+const secondContext = vm.createContext({});
+let secondRuntime;
+secondContext.__auroraGuestRpc = request => secondRuntime.dispatchGuestRpc(request);
+secondRuntime = new AndroidGuestScriptRuntime(engine, (source, filename) => vm.runInContext(source, secondContext, { filename, timeout: 1000 }), () => {}, scheduler);
+secondRuntime.evalScript(`globalThis.localValue = localStorage.getItem('theme'); globalThis.sessionValue = sessionStorage.getItem('temp');`);
+assert.equal(vm.runInContext('localValue', secondContext), 'aurora', 'local storage is scoped to and retained for the same origin');
+assert.equal(vm.runInContext('sessionValue', secondContext), null, 'session storage is cleared when the page runtime closes');
+secondRuntime.dispose();
+console.log('Android isolated guest DOM, event, timer, navigation and RPC boundary checks passed');

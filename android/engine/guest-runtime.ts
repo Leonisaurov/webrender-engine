@@ -1,0 +1,2265 @@
+import type { EngineScriptRuntime, RenderEngine } from '../../src/engine/engine';
+import type { NetworkResponse } from '../../src/engine/network';
+import { EngineEvent, dispatchEvent } from '../../src/engine/events/events';
+import type { SchedulerBackend } from '../../src/engine/scheduler';
+import { CanvasRecorder } from './canvas-recorder';
+import {
+  IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue,
+  parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength,
+} from '../../src/engine/css/values';
+import { hasPreserved3DContext } from '../../src/engine/css/preserve-3d';
+import { establishesFixedContainingBlock } from '../../src/engine/css/containing-block';
+import { fontMetrics } from '../../src/engine/text/metrics';
+import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
+import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
+import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
+import { supportsCondition, supportsDeclaration } from '../../src/engine/css/supports';
+import { isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
+import {
+  createMutationObserver,
+  destroyMutationObserver,
+  disconnectMutationObserver,
+  observeMutations,
+  takeMutationRecords,
+} from '../../src/engine/dom/mutation';
+
+type GuestEval = (source: string, filename: string) => unknown;
+type GuestDispose = () => void;
+type EventListener = { id: number; type: string; callback: number; capture: boolean; once: boolean };
+type AndroidFetchBridge = {
+  start(url: string, method: string, requestOptions: string): number;
+  poll(id: number): NetworkResponse | { __auroraError: string } | null;
+  cancel(id: number): void;
+};
+type AndroidFetchRecord = {
+  url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
+  requestBody: string; expectedRequestLength: number; hasRequestBody: boolean; nativeId?: number;
+  response?: Record<string, any>; body?: string;
+};
+
+const MAX_RPC_REQUEST_CHARS = 12 * 1024;
+const MAX_RPC_RESPONSE_CHARS = 60 * 1024;
+const MAX_DOM_STRING_CHARS = 8 * 1024;
+const MAX_NODES = 8_192;
+const MAX_PAGE_CANVASES = 8;
+const MAX_QUERY_RESULTS = 2_048;
+const MAX_QUEUED_CALLBACKS = 256;
+const MAX_STORAGE_CHARS = 5 * 1024 * 1024;
+const MAX_FETCH_BODY_CHARS = 512 * 1024;
+const MAX_FETCHES = 4;
+const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
+const MAX_FETCH_REQUEST_CHUNK_CHARS = 1_500;
+const localStorageByOrigin = new Map<string, Map<string, string>>();
+const browserHistory: { entries: string[]; index: number; states: Array<string | null> } = { entries: [], index: -1, states: [] };
+
+const BOOTSTRAP = [
+  '(() => {',
+  '  const listeners = new Map();',
+  '  const propertyListeners = new Map();',
+  '  const timers = new Map();',
+  '  const mutationObservers = new Map();',
+  '  const mediaLists = new Map();',
+  '  const canvasContexts = new Map();',
+  '  const canvasGradients = new Map();',
+  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext"]);',
+  '  let nextListener = 1;',
+  '  const rpc = request => {',
+  '    const raw = __auroraGuestRpc(JSON.stringify(request));',
+  '    const result = JSON.parse(raw);',
+  '    if (result && result.__auroraError) throw new Error(result.__auroraError);',
+  '    return decode(result);',
+  '  };',
+  '  const decode = value => {',
+  '    if (Array.isArray(value)) { const result = value.map(decode); Object.defineProperty(result, "item", { value(index) { return result[Number(index)] ?? null; }, configurable: true }); return result; }',
+  '    if (!value || typeof value !== "object") return value;',
+  '    if (typeof value.__auroraNode === "number") return node(value.__auroraNode);',
+  '    if (typeof value.__auroraStyle === "number") return style(value.__auroraStyle);',
+  '    if (typeof value.__auroraClassList === "number") return classList(value.__auroraClassList);',
+  '    if (value.__auroraWindow === true) return globalThis;',
+  '    if (typeof value.__auroraMedia === "number") return mediaLists.get(value.__auroraMedia);',
+  '    if (typeof value.__auroraCanvasContext === "number") return canvasContext(value.__auroraCanvasContext);',
+  '    if (typeof value.__auroraGradient === "number") return canvasGradient(value.__auroraGradient);',
+  '    return value;',
+  '  };',
+  '  const encode = value => {',
+  '    if (value && Number.isSafeInteger(value.__auroraNodeId)) return { __auroraNode: value.__auroraNodeId };',
+  '    if (value && Number.isSafeInteger(value.__auroraGradientId)) return { __auroraGradient: value.__auroraGradientId };',
+  '    if (Array.isArray(value)) return value.map(encode);',
+  '    if (value === undefined) return null;',
+  '    if (value == null || ["string", "number", "boolean"].includes(typeof value)) return value;',
+  '    if (typeof value === "object") { const result = Object.create(null); for (const key of Object.keys(value).slice(0, 64)) { const item = value[key]; if (typeof item !== "function" && typeof item !== "symbol") result[key] = encode(item); } return result; }',
+  '    return String(value);',
+  '  };',
+  '  const nodeCache = new Map();',
+  '  let documentProxy = null;',
+  '  let documentId = 0;',
+  '  function documentNodeId() { if (!documentId) documentId = rpc({ op: "document.get", key: "__auroraNodeId" }); return documentId; }',
+  '  function node(id) {',
+  '    if (documentProxy && id === documentNodeId()) return documentProxy;',
+  '    if (nodeCache.has(id)) return nodeCache.get(id);',
+  '    const target = Object.create(null);',
+  '    Object.defineProperty(target, "__auroraNodeId", { value: id });',
+  '    const proxy = new Proxy(target, {',
+  '      get(_target, key) {',
+  '        if (key === "then") return undefined;',
+  '        if (key === "__auroraNodeId") return id;',
+  '        if (key === Symbol.toStringTag) return "AuroraNode";',
+  '        if (key === "style") return style(id);',
+  '        if (key === "classList") return classList(id);',
+  '        if (key === "dataset") return dataset(id);',
+  '        if (typeof key === "string" && nodeMethods.has(key)) return nodeCall(id, key);',
+  '        if (key === "addEventListener") return (type, callback, options) => addListener(id, type, callback, options);',
+  '        if (key === "removeEventListener") return (type, callback, options) => removeListener(id, type, callback, options);',
+  '        if (key === "dispatchEvent") return event => dispatchLocalEvent(proxy, event, false);',
+  '        if (key === "toString") return () => "[object AuroraNode]";',
+  '        return rpc({ op: "node.get", id, key: String(key) });',
+  '      },',
+  '      set(_target, key, value) {',
+  '        if (typeof key !== "string") return true;',
+  '        if (key.startsWith("on") && key.length > 2) { setPropertyListener(id, key.slice(2), value); return true; }',
+  '        rpc({ op: "node.set", id, key, value: encode(value) });',
+  '        return true;',
+  '      },',
+  '      has(_target, key) { return typeof key === "string" && (nodeMethods.has(key) || !!rpc({ op: "node.has", id, key })); },',
+  '    });',
+  '    nodeCache.set(id, proxy);',
+  '    return proxy;',
+  '  }',
+  '  function nodeCall(id, method) { return (...args) => rpc({ op: "node.call", id, method, args: args.map(encode) }); }',
+  '  const canvasMethods = new Set(["save", "restore", "beginPath", "closePath", "moveTo", "lineTo", "rect", "roundRect", "arc", "ellipse", "arcTo", "quadraticCurveTo", "bezierCurveTo", "clip", "fill", "stroke", "fillRect", "clearRect", "strokeRect", "fillText", "strokeText", "translate", "scale", "rotate", "transform", "setTransform", "resetTransform", "getTransform", "setLineDash", "getLineDash", "createLinearGradient", "createRadialGradient", "createConicGradient", "createPattern", "drawImage", "getImageData", "putImageData", "measureText", "getImageSmoothingQuality"]);',
+  '  const canvasProperties = new Set(["fillStyle", "strokeStyle", "font", "textAlign", "textBaseline", "letterSpacing", "fontStretch", "lineWidth", "lineCap", "lineJoin", "lineDashOffset", "globalAlpha", "globalCompositeOperation", "imageSmoothingEnabled", "filter", "shadowBlur", "shadowColor", "shadowOffsetX", "shadowOffsetY"]);',
+  '  function canvasContext(id) { if (canvasContexts.has(id)) return canvasContexts.get(id); const context = new Proxy(Object.create(null), { get(_target, key) { if (key === "canvas") return node(id); if (key === "__auroraCanvasContextId") return id; if (key === Symbol.toStringTag) return "CanvasRenderingContext2D"; if (typeof key === "string" && canvasMethods.has(key)) return (...args) => rpc({ op: "canvas.call", id, method: key, args: args.map(encode) }); if (typeof key === "string" && canvasProperties.has(key)) return rpc({ op: "canvas.get", id, key }); return undefined; }, set(_target, key, value) { if (typeof key === "string" && canvasProperties.has(key)) rpc({ op: "canvas.set", id, key, value: encode(value) }); return true; } }); canvasContexts.set(id, context); return context; }',
+  '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(null); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); Object.defineProperty(gradient, Symbol.toStringTag, { value: "CanvasGradient" }); canvasGradients.set(id, gradient); return gradient; }',
+  '  function addListener(id, type, callback, options) {',
+  '    if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return;',
+  '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
+  '    const once = !!(options && typeof options === "object" && options.once);',
+  '    if ([...listeners.values()].some(record => record.targetKind === "node" && record.targetId === id && record.type === String(type) && record.callback === callback && record.capture === capture)) return;',
+  '    if (listeners.size >= 1024) throw new Error("Android page event listener limit reached");',
+  '    const listenerId = nextListener++;',
+  '    const record = { id: listenerId, type: String(type), callback, capture, once, targetId: id, targetKind: "node" };',
+  '    listeners.set(listenerId, record);',
+  '    rpc({ op: "event.add", target: "node", id, listenerId, type: record.type, capture, once });',
+  '  }',
+  '  function removeListener(id, type, callback, options) {',
+  '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
+  '    for (const [listenerId, record] of listeners) {',
+  '      if (record.targetKind === "node" && record.targetId === id && record.type === String(type) && record.callback === callback && record.capture === capture) {',
+  '        listeners.delete(listenerId); rpc({ op: "event.remove", target: "node", id, listenerId }); break;',
+  '      }',
+  '    }',
+  '  }',
+  '  function setPropertyListener(id, type, callback) {',
+  '    const key = id + ":" + type;',
+  '    const prior = propertyListeners.get(key);',
+  '    if (prior) removeListener(id, type, prior, false);',
+  '    if (typeof callback === "function" || callback && typeof callback.handleEvent === "function") {',
+  '      propertyListeners.set(key, callback); addListener(id, type, callback, false);',
+  '    } else propertyListeners.delete(key);',
+  '  }',
+  '  function style(id) {',
+  '    return new Proxy(Object.create(null), {',
+  '      get(_target, key) {',
+  '        if (key === "setProperty") return (name, value, priority) => rpc({ op: "style.call", id, method: "setProperty", args: [String(name), String(value), String(priority || "")] });',
+  '        if (key === "getPropertyValue") return name => rpc({ op: "style.call", id, method: "getPropertyValue", args: [String(name)] });',
+  '        if (key === "getPropertyPriority") return name => rpc({ op: "style.call", id, method: "getPropertyPriority", args: [String(name)] });',
+  '        if (key === "removeProperty") return name => rpc({ op: "style.call", id, method: "removeProperty", args: [String(name)] });',
+  '        if (key === "item") return index => rpc({ op: "style.call", id, method: "item", args: [Number(index)] });',
+  '        if (key === "length") return rpc({ op: "style.get", id, key: "length" });',
+  '        if (key === "cssText") return rpc({ op: "style.get", id, key: "cssText" });',
+  '        if (key === "toString") return () => rpc({ op: "style.get", id, key: "cssText" });',
+  '        return rpc({ op: "style.call", id, method: "getPropertyValue", args: [camelToCss(String(key))] });',
+  '      },',
+  '      set(_target, key, value) {',
+  '        const name = key === "cssText" ? "cssText" : camelToCss(String(key));',
+  '        if (name === "cssText") rpc({ op: "style.set", id, key: name, value: String(value) });',
+  '        else rpc({ op: "style.call", id, method: "setProperty", args: [name, String(value), ""] });',
+  '        return true;',
+  '      }',
+  '    });',
+  '  }',
+  '  const camelToCss = value => value.replace(/[A-Z]/g, char => "-" + char.toLowerCase());',
+  '  function classList(id) {',
+  '    const proxy = new Proxy(Object.create(null), {',
+  '      get(_target, key) {',
+  '        if (key === Symbol.toStringTag) return "DOMTokenList";',
+  '        if (key === Symbol.iterator) return function* () { const length = rpc({ op: "classList.get", id, key: "length" }); for (let index = 0; index < length; index++) yield rpc({ op: "classList.call", id, method: "item", args: [index] }); };',
+  '        if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return rpc({ op: "classList.call", id, method: "item", args: [Number(key)] }) ?? undefined;',
+  '        if (["add", "remove", "contains", "toggle", "item", "replace"].includes(key)) return (...args) => rpc({ op: "classList.call", id, method: String(key), args: args.map(encode) });',
+  '        if (key === "forEach") return (callback, thisArg) => { const length = rpc({ op: "classList.get", id, key: "length" }); for (let index = 0; index < length; index++) { const token = rpc({ op: "classList.call", id, method: "item", args: [index] }); callback.call(thisArg, token, index, proxy); } };',
+  '        if (key === "length" || key === "value") return rpc({ op: "classList.get", id, key: String(key) });',
+  '        if (key === "toString") return () => rpc({ op: "classList.get", id, key: "value" });',
+  '        return undefined;',
+  '      },',
+  '      set(_target, key, value) { if (key === "value") { rpc({ op: "classList.set", id, value: String(value) }); return true; } return false; },',
+  '      has(_target, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < rpc({ op: "classList.get", id, key: "length" }); return ["length", "value", "item", "contains", "add", "remove", "replace", "toggle", "forEach"].includes(key); },',
+  '      ownKeys() { const length = rpc({ op: "classList.get", id, key: "length" }); return Array.from({ length }, (_value, index) => String(index)); },',
+  '      getOwnPropertyDescriptor(_target, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key), length = rpc({ op: "classList.get", id, key: "length" }); return index < length ? { configurable: true, enumerable: true, value: rpc({ op: "classList.call", id, method: "item", args: [index] }), writable: false } : undefined; } return undefined; },',
+  '    });',
+  '    return proxy;',
+  '  }',
+  '  function dataset(id) {',
+  '    const toAttr = key => "data-" + String(key).replace(/[A-Z]/g, char => "-" + char.toLowerCase());',
+  '    return new Proxy(Object.create(null), {',
+  '      get(_target, key) { if (typeof key !== "string") return undefined; return rpc({ op: "node.call", id, method: "getAttribute", args: [toAttr(key)] }) ?? undefined; },',
+  '      set(_target, key, value) { if (typeof key !== "string") return true; rpc({ op: "node.call", id, method: "setAttribute", args: [toAttr(key), String(value)] }); return true; },',
+  '      deleteProperty(_target, key) { if (typeof key === "string") rpc({ op: "node.call", id, method: "removeAttribute", args: [toAttr(key)] }); return true; },',
+  '      ownKeys() { return rpc({ op: "node.call", id, method: "getAttributeNames", args: [] }).filter(key => key.startsWith("data-")).map(key => key.slice(5).replace(/-([a-z])/g, (_m, c) => c.toUpperCase())); },',
+  '      getOwnPropertyDescriptor(_target, key) { return typeof key === "string" ? { enumerable: true, configurable: true } : undefined; }',
+  '    });',
+  '  }',
+  '  const document = new Proxy(Object.create(null), {',
+  '    get(_target, key) {',
+  '      if (key === "createElement") return tag => rpc({ op: "document.call", method: "createElement", args: [String(tag)] });',
+  '      if (key === "createElementNS") return (ns, name) => rpc({ op: "document.call", method: "createElementNS", args: [ns == null ? null : String(ns), String(name)] });',
+  '      if (key === "createTextNode") return text => rpc({ op: "document.call", method: "createTextNode", args: [String(text)] });',
+  '      if (key === "createComment") return text => rpc({ op: "document.call", method: "createComment", args: [String(text)] });',
+  '      if (key === "write" || key === "writeln") return (...parts) => rpc({ op: "document.call", method: String(key), args: parts.map(String) });',
+  '      if (key === "createDocumentFragment") return () => rpc({ op: "document.call", method: "createDocumentFragment", args: [] });',
+  '      if (key === "createRange") return () => new globalThis.Range();',
+  '      if (key === "getSelection") return () => globalThis.getSelection();',
+  '      if (key === "createEvent") return interfaceName => { const name = String(interfaceName).toLowerCase(); if (name.includes("mouse")) return new MouseEvent(""); if (name.includes("keyboard")) return new KeyboardEvent(""); if (name.includes("custom")) return new CustomEvent(""); if (name.includes("ui")) return new UIEvent(""); return new Event(""); };',
+  '      if (key === "getElementById") return id => rpc({ op: "document.call", method: "getElementById", args: [String(id)] });',
+  '      if (["querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "elementFromPoint", "elementsFromPoint"].includes(key)) return (...args) => rpc({ op: "document.call", method: String(key), args: args.map(encode) });',
+  '      if (key === "addEventListener") return (type, callback, options) => addWindowOrDocumentListener(0, type, callback, options);',
+  '      if (key === "removeEventListener") return (type, callback, options) => removeWindowOrDocumentListener(0, type, callback, options);',
+  '      if (key === "then") return undefined;',
+  '      if (Reflect.has(_target, key)) return Reflect.get(_target, key);',
+  '      if (key === "_selectionPaintState") return _target._selectionPaintState ?? null;',
+  '      if (key === "__auroraNodeId") return documentNodeId();',
+  '      return rpc({ op: "document.get", key: String(key) });',
+  '    },',
+  '    set(_target, key, value) { if (key === "_selectionPaintState") { _target._selectionPaintState = value; return true; } rpc({ op: "document.set", key: String(key), value: encode(value) }); return true; }',
+  '  });',
+  '  documentProxy = document;',
+  '  globalThis.__auroraGetDocumentTextOffset = (target, offset) => rpc({ op: "selection.textOffset", target: encode(target), offset: Number(offset) });',
+  '  globalThis.__auroraSetSelectionPaintRange = (start, end) => rpc({ op: "selection.paintRange", start, end });',
+  '  globalThis.__auroraParseDOMMatrixString = value => JSON.stringify(rpc({ op: "matrix.parse", input: String(value) }));',
+  '  function addWindowOrDocumentListener(target, type, callback, options) {',
+  '    if (target === 0) return addListener(0, type, callback, options);',
+  '  }',
+  '  function removeWindowOrDocumentListener(target, type, callback, options) {',
+  '    if (target === 0) return removeListener(0, type, callback, options);',
+  '  }',
+  '  const globalListeners = new Map();',
+  '  function dispatchLocalEvent(target, event, isWindow) {',
+  '    if (!(event instanceof Event)) throw new TypeError("dispatchEvent expects an Event");',
+  '    if (event.__auroraDispatching) throw new DOMException("The event is already being dispatched", "InvalidStateError");',
+  '    event.__auroraDispatching = true; event._stopped = false; event._immediateStopped = false; event.target = target; event.isTrusted = false;',
+  '    const path = []; if (isWindow) path.push(globalThis); else { let current = target; while (current) { path.push(current); current = current.parentNode; } }',
+  '    const idFor = current => current === documentProxy ? 0 : Number(current && current.__auroraNodeId);',
+  '    const invoke = (current, phase, capture, targetIsWindow = false) => {',
+  '      event.currentTarget = current; event.eventPhase = phase; event._immediateStopped = false;',
+  '      const wantedId = idFor(current); const source = targetIsWindow ? globalListeners : listeners;',
+  '      for (const [listenerId, record] of [...source]) {',
+  '        if (record.type !== event.type || record.capture !== capture) continue;',
+  '        if (targetIsWindow ? record.targetKind !== "window" : record.targetKind !== "node" || record.targetId !== wantedId) continue;',
+  '        try { if (typeof record.callback === "function") record.callback.call(current, event); else record.callback.handleEvent(event); }',
+  '        finally { if (record.once) { source.delete(listenerId); listeners.delete(listenerId); try { rpc({ op: "event.remove", target: targetIsWindow ? "window" : "node", id: wantedId, listenerId }); } catch {} } }',
+  '        if (event._immediateStopped) break;',
+  '      }',
+  '    };',
+  '    try {',
+  '      if (isWindow) { invoke(globalThis, 2, true, true); if (!event._immediateStopped) invoke(globalThis, 2, false, true); }',
+  '      else {',
+  '        const ancestors = path.slice(1); invoke(globalThis, 1, true, true);',
+  '        for (let index = ancestors.length - 1; index >= 0 && !event._stopped; index--) invoke(ancestors[index], 1, true);',
+  '        if (!event._stopped) { invoke(target, 2, true); if (!event._immediateStopped) invoke(target, 2, false); }',
+  '        if (event.bubbles && !event._stopped) { for (const current of ancestors) { invoke(current, 3, false); if (event._stopped) break; } if (!event._stopped) invoke(globalThis, 3, false, true); }',
+  '      }',
+  '      return !event.defaultPrevented;',
+  '    } finally { event.currentTarget = null; event.eventPhase = 0; event.__auroraDispatching = false; }',
+  '  }',
+  '  globalThis.window = globalThis;',
+  '  globalThis.self = globalThis;',
+  '  globalThis.top = globalThis.parent = globalThis.frames = globalThis;',
+  '  globalThis.document = document;',
+  '  class HTMLImageElement { constructor(width, height) { const image = document.createElement("img"); if (width !== undefined) image.width = Number(width); if (height !== undefined) image.height = Number(height); return image; } static [Symbol.hasInstance](value) { return !!value && String(value.tagName || "").toLowerCase() === "img"; } }',
+  '  globalThis.HTMLImageElement = HTMLImageElement; globalThis.Image = HTMLImageElement;',
+  '  class Event {',
+  '    constructor(type, init = {}) { this.type = String(type); this.bubbles = !!init.bubbles; this.cancelable = !!init.cancelable; this.composed = !!init.composed; this.defaultPrevented = false; this.target = null; this.currentTarget = null; this.eventPhase = 0; this.isTrusted = false; this.timeStamp = performance.now(); this._stopped = false; this._immediateStopped = false; }',
+  '    preventDefault() { if (this.cancelable) this.defaultPrevented = true; } stopPropagation() { this._stopped = true; } stopImmediatePropagation() { this._stopped = true; this._immediateStopped = true; }',
+  '    initEvent(type, bubbles = false, cancelable = false) { if (this.__auroraDispatching) return; this.type = String(type); this.bubbles = !!bubbles; this.cancelable = !!cancelable; this.defaultPrevented = false; }',
+  '    composedPath() { const path = []; let current = this.target; while (current) { path.push(current); current = current.parentNode; } return path; }',
+  '  }',
+  '  class UIEvent extends Event { constructor(type, init = {}) { super(type, init); this.detail = Number(init.detail ?? 0); this.view = init.view ?? null; } initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) { this.initEvent(type, bubbles, cancelable); this.view = view; this.detail = Number(detail) || 0; } }',
+  '  class CustomEvent extends Event { constructor(type, init = {}) { super(type, init); this.detail = init.detail == null ? null : init.detail; } initCustomEvent(type, bubbles = false, cancelable = false, detail = null) { this.initEvent(type, bubbles, cancelable); this.detail = detail == null ? null : detail; } }',
+  '  class MouseEvent extends UIEvent { constructor(type, init = {}) { super(type, init); for (const key of ["clientX", "clientY", "pageX", "pageY", "screenX", "screenY", "button", "buttons", "movementX", "movementY"]) this[key] = Number(init[key] ?? 0); for (const key of ["altKey", "ctrlKey", "shiftKey", "metaKey"]) this[key] = !!init[key]; this.relatedTarget = init.relatedTarget ?? null; } initMouseEvent(type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget) { this.initEvent(type, bubbles, cancelable); Object.assign(this, { view: view ?? null, detail: Number(detail) || 0, screenX: Number(screenX) || 0, screenY: Number(screenY) || 0, clientX: Number(clientX) || 0, clientY: Number(clientY) || 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: Number(button) || 0, relatedTarget: relatedTarget ?? null }); } }',
+  '  class PointerEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.pointerId = Number(init.pointerId ?? 0); this.pointerType = String(init.pointerType ?? ""); this.isPrimary = !!init.isPrimary; } }',
+  '  class KeyboardEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.key = String(init.key ?? ""); this.code = String(init.code ?? ""); this.location = Number(init.location ?? 0); this.repeat = !!init.repeat; for (const key of ["altKey", "ctrlKey", "shiftKey", "metaKey"]) this[key] = !!init[key]; this.keyCode = Number(init.keyCode ?? 0); this.which = Number(init.which ?? this.keyCode); } getModifierState(key) { const map = { Alt: this.altKey, Control: this.ctrlKey, Shift: this.shiftKey, Meta: this.metaKey }; return !!map[String(key)]; } }',
+  '  class WheelEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.deltaX = Number(init.deltaX ?? 0); this.deltaY = Number(init.deltaY ?? 0); this.deltaZ = Number(init.deltaZ ?? 0); this.deltaMode = Number(init.deltaMode ?? 0); } }',
+  '  class InputEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.inputType = String(init.inputType ?? ""); this.isComposing = !!init.isComposing; } }',
+  '  class FocusEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.relatedTarget = init.relatedTarget ?? null; } }',
+  '  class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }',
+  '  class ResizeEvent extends Event {}',
+  '  class MediaQueryListEvent extends Event { constructor(type, init = {}) { super(type, init); this.media = String(init.media ?? ""); this.matches = !!init.matches; } }',
+  '  Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });',
+  '  globalThis.addEventListener = (type, callback, options) => {',
+  '    if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return;',
+  '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
+  '    const once = !!(options && typeof options === "object" && options.once);',
+  '    if ([...globalListeners.values()].some(record => record.type === String(type) && record.callback === callback && record.capture === capture)) return;',
+  '    if (listeners.size >= 1024) throw new Error("Android page event listener limit reached");',
+  '    const listenerId = nextListener++; const record = { id: listenerId, type: String(type), callback, capture, once, targetKind: "window", targetId: 0 };',
+  '    listeners.set(listenerId, record); globalListeners.set(listenerId, record);',
+  '    rpc({ op: "event.add", target: "window", listenerId, type: record.type, capture, once });',
+  '  };',
+  '  globalThis.removeEventListener = (type, callback, options) => {',
+  '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
+  '    for (const [id, record] of globalListeners) if (record.type === String(type) && record.callback === callback && record.capture === capture) {',
+  '      globalListeners.delete(id); listeners.delete(id); rpc({ op: "event.remove", target: "window", listenerId: id }); break;',
+  '    }',
+  '  };',
+  '  globalThis.dispatchEvent = event => dispatchLocalEvent(globalThis, event, true);',
+  '  const location = Object.create(null);',
+  '  for (const key of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) {',
+  '    Object.defineProperty(location, key, { enumerable: true, get: () => rpc({ op: "location.get", key }), set: value => rpc({ op: "location.set", key, value: String(value) }) });',
+  '  }',
+  '  location.assign = value => rpc({ op: "navigate", url: String(value) });',
+  '  location.replace = location.assign;',
+  '  location.reload = () => rpc({ op: "navigate", url: rpc({ op: "location.get", key: "href" }) });',
+  '  globalThis.location = location;',
+  '  globalThis.navigator = Object.freeze({ userAgent: "Aurora Android", language: "es", languages: ["es"], platform: "Android", onLine: true, sendBeacon() { return false; } });',
+  '  const viewportProperties = ["innerWidth", "innerHeight", "outerWidth", "outerHeight", "scrollX", "scrollY", "pageXOffset", "pageYOffset", "devicePixelRatio"];',
+  '  for (const key of viewportProperties) Object.defineProperty(globalThis, key, { configurable: true, enumerable: true, get: () => rpc({ op: "window.get", key }) });',
+  '  function scrollRequest(args, relative) { let left = null, top = null, behavior = "auto"; const first = args[0]; if (first && typeof first === "object") { if (first.left != null) left = Number(first.left); if (first.top != null) top = Number(first.top); behavior = String(first.behavior || "auto"); } else { if (first != null) left = Number(first); if (args[1] != null) top = Number(args[1]); } rpc({ op: "window.scroll", left, top, relative, behavior }); }',
+  '  globalThis.scrollTo = globalThis.scroll = (...args) => scrollRequest(args, false);',
+  '  globalThis.scrollBy = (...args) => scrollRequest(args, true);',
+  '  globalThis.performance = Object.freeze({ now: () => rpc({ op: "performance.now" }) });',
+  '  globalThis.queueMicrotask = callback => { if (typeof callback !== "function") throw new TypeError("queueMicrotask requires a function"); Promise.resolve().then(callback); };',
+  '  function cssEscape(value) { const source = String(value); let result = ""; for (let index = 0; index < source.length; index++) { const code = source.charCodeAt(index), char = source[index]; if (code === 0) { result += "\\uFFFD"; continue; } if ((code >= 1 && code <= 31) || code === 127 || index === 0 && code >= 48 && code <= 57 || index === 1 && code >= 48 && code <= 57 && source[0] === "-") { result += "\\\\" + code.toString(16) + " "; continue; } if (index === 0 && char === "-" && source.length === 1) { result += "\\\\-"; continue; } if (code >= 128 || char === "-" || char === "_" || /[a-zA-Z0-9]/.test(char)) result += char; else result += "\\\\" + char; } return result; }',
+  '  globalThis.CSS = Object.freeze({ supports: (...args) => rpc({ op: "css.supports", args: args.map(value => String(value)) }), escape: cssEscape, registerProperty: options => { rpc({ op: "css.registerProperty", options: encode(options) }); } });',
+  '  globalThis.alert = value => rpc({ op: "dialog.alert", value: String(value ?? "") });',
+  '  globalThis.confirm = value => rpc({ op: "dialog.confirm", value: String(value ?? "") });',
+  '  globalThis.prompt = value => { rpc({ op: "dialog.prompt", value: String(value ?? "") }); return null; };',
+  '  class URLSearchParams {',
+  '    constructor(init = "") { this._entries = []; this._changed = null; if (typeof init === "string") { const source = init.replace(/^\\?/, ""); for (const part of source ? source.split("&") : []) { if (!part) continue; const at = part.indexOf("="); this._entries.push([decodeURIComponent((at < 0 ? part : part.slice(0, at)).replace(/\\+/g, " ")), decodeURIComponent((at < 0 ? "" : part.slice(at + 1)).replace(/\\+/g, " "))]); } } else if (init && typeof init[Symbol.iterator] === "function") for (const [key, value] of init) this._entries.push([String(key), String(value)]); else if (init && typeof init === "object") for (const key of Object.keys(init)) this._entries.push([key, String(init[key])]); }',
+  '    _notify() { if (this._changed) this._changed(); }',
+  '    append(key, value) { this._entries.push([String(key), String(value)]); this._notify(); }',
+  '    set(key, value) { key = String(key); const index = this._entries.findIndex(item => item[0] === key); this._entries = this._entries.filter(item => item[0] !== key); const pair = [key, String(value)]; if (index < 0) this._entries.push(pair); else this._entries.splice(index, 0, pair); this._notify(); }',
+  '    get(key) { const found = this._entries.find(item => item[0] === String(key)); return found ? found[1] : null; }',
+  '    getAll(key) { return this._entries.filter(item => item[0] === String(key)).map(item => item[1]); }',
+  '    has(key) { return this._entries.some(item => item[0] === String(key)); }',
+  '    delete(key) { this._entries = this._entries.filter(item => item[0] !== String(key)); this._notify(); }',
+  '    sort() { this._entries.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); this._notify(); }',
+  '    toString() { return this._entries.map(item => encodeURIComponent(item[0]).replace(/%20/g, "+") + "=" + encodeURIComponent(item[1]).replace(/%20/g, "+")).join("&"); }',
+  '    entries() { return this._entries[Symbol.iterator](); } keys() { return this._entries.map(item => item[0])[Symbol.iterator](); } values() { return this._entries.map(item => item[1])[Symbol.iterator](); }',
+  '    forEach(callback, thisArg) { for (const [key, value] of this._entries) callback.call(thisArg, value, key, this); } [Symbol.iterator]() { return this.entries(); }',
+  '  }',
+  '  class URL {',
+  '    constructor(input, base) { this._base = base == null ? location.href : String(base); this._read(String(input)); }',
+  '    _read(input) { const data = rpc({ op: "url.parse", input, base: this._base }); if (!data || data.error) throw new TypeError("Invalid URL"); for (const key of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) this["_" + key] = data[key]; this.searchParams = new URLSearchParams(this._search); this.searchParams._changed = () => { const next = this._href.split("#")[0].split("?")[0] + (this.searchParams.toString() ? "?" + this.searchParams.toString() : "") + this._hash; this._read(next); }; }',
+  '    _change(next) { this._read(String(next)); }',
+  '    get href() { return this._href; } set href(value) { this._change(value); }',
+  '    get origin() { return this._origin; } get protocol() { return this._protocol; } set protocol(value) { this._change(String(value).replace(/:?$/, ":") + this._href.slice(this._protocol.length)); }',
+  '    get host() { return this._host; } set host(value) { this._change(this._protocol + "//" + value + this._pathname + this._search + this._hash); }',
+  '    get hostname() { return this._hostname; } set hostname(value) { this.host = String(value) + (this._port ? ":" + this._port : ""); }',
+  '    get port() { return this._port; } set port(value) { this.host = this._hostname + (value ? ":" + value : ""); }',
+  '    get pathname() { return this._pathname; } set pathname(value) { this._change(this._protocol + "//" + this._host + (String(value).startsWith("/") ? value : "/" + value) + this._search + this._hash); }',
+  '    get search() { return this._search; } set search(value) { const search = String(value); this._change(this._href.split("#")[0].split("?")[0] + (search && search !== "?" ? (search.startsWith("?") ? search : "?" + search) : "") + this._hash); }',
+  '    get hash() { return this._hash; } set hash(value) { const hash = String(value); this._change(this._href.split("#")[0] + (hash && hash !== "#" ? (hash.startsWith("#") ? hash : "#" + hash) : "")); }',
+  '    toString() { return this._href; } toJSON() { return this._href; } static canParse(input, base) { try { new URL(input, base); return true; } catch { return false; } } static parse(input, base) { try { return new URL(input, base); } catch { return null; } }',
+  '  }',
+  '  globalThis.URLSearchParams = URLSearchParams; globalThis.URL = URL;',
+  '  class FormData {',
+  '    constructor(form) { this._entries = form && Number.isSafeInteger(form.__auroraNodeId) ? rpc({ op: "form.entries", id: form.__auroraNodeId }) : []; }',
+  '    append(name, value) { this._entries.push([String(name), String(value)]); }',
+  '    set(name, value) { name = String(name); const index = this._entries.findIndex(item => item[0] === name); this._entries = this._entries.filter(item => item[0] !== name); const pair = [name, String(value)]; if (index < 0) this._entries.push(pair); else this._entries.splice(index, 0, pair); }',
+  '    get(name) { const pair = this._entries.find(item => item[0] === String(name)); return pair ? pair[1] : null; } getAll(name) { return this._entries.filter(item => item[0] === String(name)).map(item => item[1]); }',
+  '    has(name) { return this._entries.some(item => item[0] === String(name)); } delete(name) { this._entries = this._entries.filter(item => item[0] !== String(name)); }',
+  '    entries() { return this._entries[Symbol.iterator](); } keys() { return this._entries.map(item => item[0])[Symbol.iterator](); } values() { return this._entries.map(item => item[1])[Symbol.iterator](); }',
+  '    forEach(callback, thisArg) { for (const [name, value] of this._entries) callback.call(thisArg, value, name, this); } [Symbol.iterator]() { return this.entries(); }',
+  '  }',
+  '  globalThis.FormData = FormData;',
+  '  class Headers {',
+  '    constructor(init) { this._map = new Map(); if (init instanceof Headers) init.forEach((value, name) => this.append(name, value)); else if (Array.isArray(init)) { for (const pair of init) if (pair && pair.length >= 2) this.append(pair[0], pair[1]); } else if (init && typeof init === "object") for (const name of Object.keys(init)) this.append(name, init[name]); }',
+  '    append(name, value) { const key = String(name).toLowerCase(); const text = String(value).trim(); this._map.set(key, this._map.has(key) ? this._map.get(key) + ", " + text : text); }',
+  '    set(name, value) { this._map.set(String(name).toLowerCase(), String(value).trim()); } get(name) { return this._map.get(String(name).toLowerCase()) ?? null; } has(name) { return this._map.has(String(name).toLowerCase()); } delete(name) { this._map.delete(String(name).toLowerCase()); }',
+  '    forEach(callback, thisArg) { for (const [name, value] of this._map) callback.call(thisArg, value, name, this); } entries() { return this._map.entries(); } keys() { return this._map.keys(); } values() { return this._map.values(); } [Symbol.iterator]() { return this.entries(); }',
+  '  }',
+  '  class Request {',
+  '    constructor(input, init = {}) { const source = input instanceof Request ? input : null; this.url = source ? source.url : new URL(String(input), location.href).href; this.method = String(init.method ?? source?.method ?? "GET").toUpperCase(); this.headers = new Headers(init.headers ?? source?.headers); this.body = init.body !== undefined ? init.body : source?.body ?? null; if (this.body != null && typeof this.body !== "string") { if (this.body instanceof URLSearchParams) this.body = this.body.toString(); else this.body = String(this.body); } this.mode = init.mode ?? source?.mode ?? "cors"; this.credentials = init.credentials ?? source?.credentials ?? "same-origin"; this.redirect = init.redirect ?? source?.redirect ?? "follow"; this.cache = init.cache ?? source?.cache ?? "default"; this.signal = init.signal ?? source?.signal ?? null; if (!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"].includes(this.method)) throw new TypeError("Unsupported Android Aurora fetch method"); if ((this.method === "GET" || this.method === "HEAD") && this.body != null) throw new TypeError("GET and HEAD requests cannot have a body"); if (this.body != null && !this.headers.has("content-type")) this.headers.set("content-type", "text/plain;charset=UTF-8"); if (!["cors", "no-cors", "same-origin"].includes(this.mode)) throw new TypeError("Unsupported fetch mode"); if (!["follow", "manual"].includes(this.redirect)) throw new TypeError("Unsupported Android Aurora fetch redirect mode"); if (this.credentials === "include") throw new TypeError("Credentialed fetch is disabled in Android Aurora"); }',
+  '    clone() { return new Request(this); }',
+  '  }',
+  '  class Response {',
+  '    constructor(body = "", init = {}) { this._body = body == null ? "" : String(body); this.bodyUsed = false; this.status = init.status ?? 200; this.statusText = init.statusText ?? ""; this.headers = new Headers(init.headers); this.url = init.url ?? ""; this.redirected = !!init.redirected; this.type = init.type ?? "basic"; this.ok = this.status >= 200 && this.status < 300; }',
+  '    text() { if (this.bodyUsed) return Promise.reject(new TypeError("Response body has already been consumed")); this.bodyUsed = true; return Promise.resolve(this._body); } json() { return this.text().then(text => JSON.parse(text)); }',
+  '    arrayBuffer() { return this.text().then(text => { const bytes = unescape(encodeURIComponent(text)); const output = new Uint8Array(bytes.length); for (let index = 0; index < bytes.length; index++) output[index] = bytes.charCodeAt(index); return output.buffer; }); }',
+  '    clone() { if (this.bodyUsed) throw new TypeError("Response body has already been consumed"); return new Response(this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, redirected: this.redirected, type: this.type }); }',
+  '    static error() { return new Response("", { status: 0, type: "error" }); } static redirect(url, status = 302) { return new Response("", { status, headers: { location: new URL(url, location.href).href }, type: "default" }); } static json(data, init = {}) { const headers = new Headers(init.headers); if (!headers.has("content-type")) headers.set("content-type", "application/json"); return new Response(JSON.stringify(data), { ...init, headers }); }',
+  '  }',
+  '  globalThis.Headers = Headers; globalThis.Request = Request; globalThis.Response = Response;',
+  '  class DOMException extends Error { constructor(message = "", name = "Error") { super(String(message)); this.name = String(name); } } globalThis.DOMException = DOMException;',
+  '  class AbortSignal { constructor() { this.aborted = false; this.reason = undefined; this._listeners = new Set(); } addEventListener(type, callback, options) { if (type === "abort" && typeof callback === "function") this._listeners.add({ callback, once: !!options?.once }); } removeEventListener(type, callback) { if (type === "abort") for (const record of this._listeners) if (record.callback === callback) this._listeners.delete(record); } throwIfAborted() { if (this.aborted) throw this.reason ?? new DOMException("The operation was aborted", "AbortError"); } _abort(reason) { if (this.aborted) return; this.aborted = true; this.reason = reason ?? new DOMException("The operation was aborted", "AbortError"); for (const record of [...this._listeners]) { record.callback.call(this, { type: "abort", target: this }); if (record.once) this._listeners.delete(record); } } }',
+  '  class AbortController { constructor() { this.signal = new AbortSignal(); } abort(reason) { this.signal._abort(reason); } } globalThis.AbortSignal = AbortSignal; globalThis.AbortController = AbortController;',
+  '  globalThis.fetch = (input, init = {}) => { let request; try { request = new Request(input, init); request.signal?.throwIfAborted(); } catch (error) { return Promise.reject(error); } return new Promise((resolve, reject) => { let id; let settled = false; let attempts = 0; const abort = () => { if (settled) return; settled = true; if (id !== undefined) { try { rpc({ op: "fetch.release", id }); } catch {} } reject(request.signal.reason ?? new DOMException("The operation was aborted", "AbortError")); }; try { id = rpc({ op: "fetch.start", url: request.url, method: request.method, mode: request.mode, redirect: request.redirect, headers: Object.fromEntries(request.headers), hasBody: request.body !== null, bodyLength: request.body === null ? 0 : request.body.length, origin: location.origin }); if (request.body !== null) { for (let offset = 0; offset < request.body.length; offset += 1500) rpc({ op: "fetch.write", id, offset, chunk: request.body.slice(offset, offset + 1500) }); rpc({ op: "fetch.commit", id }); } } catch (error) { if (id !== undefined) { try { rpc({ op: "fetch.release", id }); } catch {} } reject(error); return; } request.signal?.addEventListener("abort", abort, { once: true }); const poll = () => { if (settled) return; try { request.signal?.throwIfAborted(); const result = rpc({ op: "fetch.poll", id }); if (result === null) { if (++attempts > 1200) throw new Error("Android page fetch timed out"); setTimeout(poll, 25); return; } let body = ""; for (let offset = 0; offset < result.length; offset += 8192) body += rpc({ op: "fetch.read", id, offset, length: 8192 }); settled = true; request.signal?.removeEventListener("abort", abort); rpc({ op: "fetch.release", id }); resolve(new Response(body, { status: result.status, statusText: result.statusText, headers: result.headers, url: result.url, redirected: result.redirected, type: result.type })); } catch (error) { if (!settled) { settled = true; request.signal?.removeEventListener("abort", abort); try { rpc({ op: "fetch.release", id }); } catch {} reject(error); } } }; setTimeout(poll, 25); }); };',
+  '  class XMLHttpRequest {',
+  '    constructor() { this.readyState = 0; this.status = 0; this.statusText = ""; this.responseURL = ""; this.responseType = ""; this.response = null; this.responseText = ""; this.timeout = 0; this.withCredentials = false; this.onreadystatechange = null; this.onloadstart = null; this.onprogress = null; this.onload = null; this.onerror = null; this.onabort = null; this.ontimeout = null; this.onloadend = null; this._url = ""; this._method = "GET"; this._headers = new Map(); this._responseHeaders = new Headers(); this._listeners = new Map(); this._generation = 0; this._sendFlag = false; this._timeoutId = 0; this._controller = null; this.upload = { addEventListener() {}, removeEventListener() {} }; }',
+  '    addEventListener(type, callback) { if (typeof callback !== "function") return; const name = String(type).toLowerCase(); const list = this._listeners.get(name) || []; if (!list.includes(callback)) list.push(callback); this._listeners.set(name, list); } removeEventListener(type, callback) { const name = String(type).toLowerCase(); this._listeners.set(name, (this._listeners.get(name) || []).filter(item => item !== callback)); }',
+  '    _fire(type, extra = {}) { const event = Object.assign({ type, target: this, currentTarget: this, loaded: 0, total: 0, lengthComputable: false, preventDefault() {}, stopPropagation() {} }, extra); const handler = this["on" + type]; if (typeof handler === "function") handler.call(this, event); for (const callback of [...(this._listeners.get(type) || [])]) callback.call(this, event); } _state(value) { this.readyState = value; this._fire("readystatechange"); }',
+  '    open(method, url, async = true) { if (this._sendFlag) throw new Error("Cannot open while a request is active"); if (async === false) throw new Error("Synchronous XMLHttpRequest is not supported"); this._method = String(method || "GET").toUpperCase(); if (!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"].includes(this._method)) throw new TypeError("Unsupported Android Aurora XMLHttpRequest method"); this._url = new URL(String(url), location.href).href; this.status = 0; this.statusText = ""; this.responseURL = ""; this.response = null; this.responseText = ""; this._headers.clear(); this._responseHeaders = new Headers(); this._state(1); }',
+  '    setRequestHeader(name, value) { if (this.readyState !== 1 || this._sendFlag) throw new Error("setRequestHeader requires an opened request"); name = String(name).toLowerCase(); value = String(value).trim(); this._headers.set(name, this._headers.has(name) ? this._headers.get(name) + ", " + value : value); } overrideMimeType(_value) { if (this.readyState >= 3) throw new Error("Cannot change MIME type after response data arrives"); }',
+  '    getResponseHeader(name) { return this.readyState < 2 ? null : this._responseHeaders.get(name); } getAllResponseHeaders() { return this.readyState < 2 ? "" : [...this._responseHeaders].map(([name, value]) => name + ": " + value + "\\r\\n").join(""); }',
+  '    send(body = null) { if (this.readyState !== 1 || this._sendFlag) throw new Error("send requires an opened request"); if ((this._method === "GET" || this._method === "HEAD") && body != null) throw new TypeError("GET and HEAD requests cannot have a body"); this._sendFlag = true; const generation = ++this._generation; this._controller = new AbortController(); this._fire("loadstart"); if (this.timeout > 0) this._timeoutId = setTimeout(() => { if (!this._sendFlag || generation !== this._generation) return; this._generation++; this._controller?.abort(); this._sendFlag = false; this._state(4); this._fire("timeout"); this._fire("loadend"); }, Number(this.timeout)); fetch(this._url, { method: this._method, headers: Object.fromEntries(this._headers), body: body == null ? null : String(body), signal: this._controller.signal }).then(async response => { if (generation !== this._generation) return; const text = this._method === "HEAD" ? "" : await response.text(); if (generation !== this._generation) return; this.status = response.status; this.statusText = response.statusText; this.responseURL = response.url; this._responseHeaders = response.headers; this._state(2); this.responseText = text; if (this.responseType === "json") { try { this.response = text === "" ? null : JSON.parse(text); } catch { this.response = null; } } else this.response = text; this._state(3); this._fire("progress", { loaded: text.length, total: text.length, lengthComputable: true }); this._sendFlag = false; if (this._timeoutId) clearTimeout(this._timeoutId); this._state(4); this._fire("load", { loaded: text.length, total: text.length, lengthComputable: true }); this._fire("loadend"); }).catch(() => { if (generation !== this._generation) return; this._sendFlag = false; if (this._timeoutId) clearTimeout(this._timeoutId); this.status = 0; this.response = null; this.responseText = ""; this._state(4); this._fire("error"); this._fire("loadend"); }); }',
+  '    abort() { if (this._timeoutId) clearTimeout(this._timeoutId); const active = this._sendFlag; this._generation++; this._controller?.abort(); this._sendFlag = false; this.status = 0; this.response = null; this.responseText = ""; this.responseURL = ""; if (active) { this._state(4); this._fire("abort"); this._fire("loadend"); } this.readyState = 0; }',
+  '  }',
+  '  XMLHttpRequest.UNSENT = 0; XMLHttpRequest.OPENED = 1; XMLHttpRequest.HEADERS_RECEIVED = 2; XMLHttpRequest.LOADING = 3; XMLHttpRequest.DONE = 4; globalThis.XMLHttpRequest = XMLHttpRequest;',
+  '  globalThis.history = Object.freeze({',
+  '    get length() { return rpc({ op: "history.get", key: "length" }); },',
+  '    get state() { const value = rpc({ op: "history.get", key: "state" }); return value == null ? null : JSON.parse(value); },',
+  '    pushState(state, _title, url) { rpc({ op: "history.push", state: JSON.stringify(state === undefined ? null : state), url: url == null ? "" : String(url), replace: false }); },',
+  '    replaceState(state, _title, url) { rpc({ op: "history.push", state: JSON.stringify(state === undefined ? null : state), url: url == null ? "" : String(url), replace: true }); },',
+  '    back() { rpc({ op: "history.go", delta: -1 }); }, forward() { rpc({ op: "history.go", delta: 1 }); }, go(delta = 0) { rpc({ op: "history.go", delta: Number(delta) || 0 }); }',
+  '  });',
+  '  function storage(kind) { return Object.freeze({',
+  '    get length() { return rpc({ op: "storage.length", kind }); },',
+  '    key(index) { return rpc({ op: "storage.key", kind, index: Number(index) }); },',
+  '    getItem(key) { return rpc({ op: "storage.get", kind, key: String(key) }); },',
+  '    setItem(key, value) { rpc({ op: "storage.set", kind, key: String(key), value: String(value) }); },',
+  '    removeItem(key) { rpc({ op: "storage.remove", kind, key: String(key) }); },',
+  '    clear() { rpc({ op: "storage.clear", kind }); }',
+  '  }); }',
+  '  globalThis.localStorage = storage("local");',
+  '  globalThis.sessionStorage = storage("session");',
+  '  const pageConsole = Object.fromEntries(["log", "info", "warn", "error", "debug"].map(level => [level, (...args) => rpc({ op: "console", level, args: args.map(value => { try { return String(value); } catch { return "[unprintable]"; } }) })]));',
+  '  pageConsole.table = (...args) => rpc({ op: "console", level: "log", args: args.map(value => { try { return String(value); } catch { return "[unprintable]"; } }) });',
+  '  pageConsole.assert = (condition, ...args) => { if (!condition) rpc({ op: "console", level: "error", args: ["Assertion failed:", ...args.map(value => { try { return String(value); } catch { return "[unprintable]"; } })] }); };',
+  '  globalThis.console = Object.freeze(pageConsole);',
+  '  globalThis.getComputedStyle = element => {',
+  '    const id = element && element.__auroraNodeId;',
+  '    if (!Number.isSafeInteger(id)) throw new TypeError("getComputedStyle requires an Aurora element");',
+  '    return new Proxy(Object.create(null), {',
+  '      get(_target, key) {',
+  '        if (key === "getPropertyValue") return name => rpc({ op: "computedStyle.get", id, key: String(name) });',
+  '        if (key === "then") return undefined;',
+  '        return rpc({ op: "computedStyle.get", id, key: camelToCss(String(key)) });',
+  '      }',
+  '    });',
+  '  };',
+  '  globalThis.matchMedia = query => {',
+  '    query = String(query); const id = rpc({ op: "media.create", query });',
+  '    const callbacks = new Map(); let onchange = null;',
+  '    const list = {',
+  '      get media() { return query; }, get matches() { return !!rpc({ op: "media.matches", id }); }, get onchange() { return onchange; },',
+  '      set onchange(callback) { if (onchange) removeListener(onchange); onchange = typeof callback === "function" ? callback : null; if (onchange) addListener(onchange); },',
+  '      addEventListener(type, callback, options) { if (type === "change") addListener(callback, options); },',
+  '      removeEventListener(type, callback) { if (type === "change") removeListener(callback); },',
+  '      addListener(callback) { addListener(callback); }, removeListener(callback) { removeListener(callback); }, dispatchEvent() { return true; }',
+  '    };',
+  '    function addListener(callback, _options) { if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return; if ([...callbacks.values()].some(record => record.callback === callback)) return; const listenerId = nextListener++; const record = { id: listenerId, type: "change", callback, capture: false, once: false }; callbacks.set(listenerId, record); listeners.set(listenerId, record); rpc({ op: "media.add", id, listenerId }); }',
+  '    function removeListener(callback) { for (const [listenerId, record] of callbacks) if (record.callback === callback) { callbacks.delete(listenerId); listeners.delete(listenerId); rpc({ op: "media.remove", id, listenerId }); } }',
+  '    mediaLists.set(id, list); return list;',
+  '  };',
+  '  globalThis.setTimeout = (callback, delay, ...args) => scheduleTimer(callback, delay, false, args);',
+  '  globalThis.setInterval = (callback, delay, ...args) => scheduleTimer(callback, delay, true, args);',
+  '  function scheduleTimer(callback, delay, repeat, args) {',
+  '    if (typeof callback !== "function") throw new TypeError("Android timers require a function callback");',
+  '    const id = rpc({ op: "timer.set", delay: Number(delay) || 0, repeat });',
+  '    timers.set(id, { callback, args, repeat }); return id;',
+  '  }',
+  '  globalThis.clearTimeout = globalThis.clearInterval = id => { timers.delete(Number(id)); rpc({ op: "timer.clear", id: Number(id) }); };',
+  '  globalThis.requestAnimationFrame = callback => scheduleAnimationFrame(callback);',
+  '  function scheduleAnimationFrame(callback) {',
+  '    if (typeof callback !== "function") throw new TypeError("requestAnimationFrame requires a function callback");',
+  '    const id = rpc({ op: "frame.set" }); timers.set(id, { callback, args: [], repeat: false, frame: true }); return id;',
+  '  }',
+  '  globalThis.cancelAnimationFrame = id => { timers.delete(Number(id)); rpc({ op: "frame.clear", id: Number(id) }); };',
+  '  globalThis.__auroraDeliverListener = payload => {',
+  '    const record = listeners.get(payload.listenerId); if (!record) return;',
+  '    const type = String(payload.event.type || "").toLowerCase(); const EventType = payload.event.__auroraMediaQuery ? MediaQueryListEvent : type.startsWith("pointer") ? PointerEvent : type.startsWith("key") ? KeyboardEvent : type === "wheel" ? WheelEvent : type.startsWith("mouse") || type === "click" || type === "dblclick" || type === "contextmenu" ? MouseEvent : type === "input" ? InputEvent : type === "focus" || type === "blur" || type === "focusin" || type === "focusout" ? FocusEvent : type === "submit" ? SubmitEvent : Event;',
+  '    const event = Object.assign(Object.create(EventType.prototype), payload.event);',
+  '    event.target = decode(payload.event.target); event.currentTarget = decode(payload.event.currentTarget);',
+  '    event.preventDefault = () => rpc({ op: "event.control", eventId: payload.eventId, action: "preventDefault" });',
+  '    event.stopPropagation = () => rpc({ op: "event.control", eventId: payload.eventId, action: "stopPropagation" });',
+  '    event.stopImmediatePropagation = () => rpc({ op: "event.control", eventId: payload.eventId, action: "stopImmediatePropagation" });',
+  '    try { if (typeof record.callback === "function") record.callback.call(event.currentTarget, event); else record.callback.handleEvent(event); }',
+  '    finally { if (record.once) { listeners.delete(record.id); globalListeners.delete(record.id); try { rpc({ op: "event.remove", target: record.targetKind, id: record.targetId, listenerId: record.id }); } catch {} } }',
+  '  };',
+  '  globalThis.__auroraDeliverTimer = (id, timestamp, isFrame) => {',
+  '    const record = timers.get(id); if (!record) return;',
+  '    if (!record.repeat || isFrame || record.frame) timers.delete(id);',
+  '    if (isFrame || record.frame) record.callback(Number(timestamp) || 0); else record.callback(...record.args);',
+  '  };',
+  '  globalThis.MutationRecord = class MutationRecord { constructor() { throw new TypeError("Illegal constructor"); } };',
+  '  globalThis.MutationObserver = class MutationObserver {',
+  '    constructor(callback) { if (typeof callback !== "function") throw new TypeError("MutationObserver callback must be a function"); this._callback = callback; this._id = rpc({ op: "mutation.create" }); mutationObservers.set(this._id, this); }',
+  '    observe(target, options = {}) { if (!target || !Number.isSafeInteger(target.__auroraNodeId)) throw new TypeError("observe target must be a DOM node"); const hasFilter = options.attributeFilter !== undefined; const attributeOldValue = !!options.attributeOldValue; const characterDataOldValue = !!options.characterDataOldValue; const attributes = options.attributes === undefined ? attributeOldValue || hasFilter : !!options.attributes; const characterData = options.characterData === undefined ? characterDataOldValue : !!options.characterData; const normalized = { childList: !!options.childList, attributes, characterData, subtree: !!options.subtree, attributeOldValue, characterDataOldValue, attributeFilter: hasFilter ? Array.from(options.attributeFilter, String) : undefined }; if (!normalized.childList && !attributes && !characterData) throw new TypeError("At least one MutationObserver option must be true"); if ((attributeOldValue || hasFilter) && !attributes) throw new TypeError("attributeOldValue and attributeFilter require attributes"); if (characterDataOldValue && !characterData) throw new TypeError("characterDataOldValue requires characterData"); rpc({ op: "mutation.observe", id: this._id, target: encode(target), options: normalized }); }',
+  '    disconnect() { rpc({ op: "mutation.disconnect", id: this._id }); }',
+  '    takeRecords() { return rpc({ op: "mutation.take", id: this._id }); }',
+  '  };',
+  '  globalThis.__auroraDeliverMutation = payload => {',
+  '    const observer = mutationObservers.get(payload.id); if (!observer) return;',
+  '    const records = payload.records.map(record => { const result = Object.assign(Object.create(MutationRecord.prototype), record); for (const key of ["target", "previousSibling", "nextSibling"]) result[key] = decode(record[key]); for (const key of ["addedNodes", "removedNodes"]) result[key] = decode(record[key] || []); return result; });',
+  '    observer._callback(records, observer);',
+  '  };',
+  '})();',
+].join('\n');
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cssName(value: string): string {
+  return value.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+}
+
+function boundedString(value: unknown, limit = MAX_DOM_STRING_CHARS): string {
+  const result = String(value ?? '');
+  if (result.length > limit) throw new Error('Guest DOM string exceeds the Android limit');
+  return result;
+}
+
+function isDomNode(value: any): boolean {
+  return !!value && typeof value === 'object' && Number.isSafeInteger(value.uid) &&
+    Number.isInteger(value.nodeType) && Array.isArray(value.childNodes);
+}
+
+function serializableEvent(event: any, nodeRef: (node: any) => number): Record<string, unknown> {
+  const fields = [
+    'type', 'bubbles', 'cancelable', 'defaultPrevented', 'eventPhase', 'clientX', 'clientY',
+    'pageX', 'pageY', 'screenX', 'screenY', 'movementX', 'movementY', 'button', 'buttons',
+    'altKey', 'ctrlKey', 'shiftKey', 'metaKey', 'key', 'code', 'location', 'keyCode', 'which', 'repeat',
+    'pointerId', 'pointerType', 'isPrimary', 'deltaX', 'deltaY', 'deltaZ', 'deltaMode', 'data',
+    'inputType', 'isComposing', 'detail', 'composed', 'media', 'matches', 'timeStamp', 'isTrusted',
+  ];
+  const result: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = event?.[field];
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) result[field] = value;
+    else if (field === 'detail' && value !== undefined) {
+      try {
+        const detail = JSON.stringify(value);
+        if (detail && detail.length <= MAX_DOM_STRING_CHARS) result[field] = JSON.parse(detail);
+      } catch { /* Non-serializable detail stays unavailable in the Android bridge. */ }
+    }
+  }
+  result.target = isDomNode(event?.target) ? { __auroraNode: nodeRef(event.target) } : { __auroraWindow: true };
+  result.currentTarget = isDomNode(event?.currentTarget) ? { __auroraNode: nodeRef(event.currentTarget) } : { __auroraWindow: true };
+  return result;
+}
+
+export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
+  consoleSink: (level: string, args: any[]) => void = () => {};
+  onError: (err: any, source: string) => void = () => {};
+  private readonly nodeById = new Map<number, any>();
+  private readonly eventListeners = new Map<number, { target: any; listener: EventListener; handler: (event: EngineEvent) => void }>();
+  private readonly windowListeners = new Map<number, { listener: EventListener; handler: (event: EngineEvent) => void }>();
+  private readonly mediaQueries = new Map<number, { query: string; matches: boolean; listeners: Set<number> }>();
+  private readonly mediaListenerToQuery = new Map<number, number>();
+  private readonly guestTimers = new Map<number, { kind: 'timer' | 'frame'; schedulerId: number }>();
+  private readonly mutationObservers = new Map<number, number>();
+  private readonly canvasGradients = new Map<number, any>();
+  private readonly canvasGradientIds = new WeakMap<object, number>();
+  private readonly pageCanvases = new Set<CanvasRecorder>();
+  private readonly eventsById = new Map<number, EngineEvent>();
+  private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number }> = [];
+  private nextListenerId = 1;
+  private nextFetchId = 1;
+  private nextEventId = 1;
+  private nextMediaId = 1;
+  private nextGradientId = 1;
+  private nextDialogModalOrder = 1;
+  private evaluating = false;
+  private disposed = false;
+  private documentTitle = '';
+  private readonly sessionStorage = new Map<string, string>();
+  private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
+  private readonly imageLoadGenerations = new WeakMap<object, number>();
+  private readonly origin: string;
+
+  constructor(
+    private readonly engine: RenderEngine,
+    private readonly nativeEval: GuestEval,
+    private readonly nativeDispose: GuestDispose,
+    private readonly scheduler: SchedulerBackend,
+    private readonly fetchBridge?: AndroidFetchBridge,
+  ) {
+    this.origin = this.originFor(this.engine.currentUrl);
+    if (browserHistory.index < 0) {
+      browserHistory.entries.push(this.engine.currentUrl);
+      browserHistory.states.push(null);
+      browserHistory.index = 0;
+    } else if (browserHistory.entries[browserHistory.index] !== this.engine.currentUrl) {
+      browserHistory.entries.splice(browserHistory.index + 1);
+      browserHistory.states.splice(browserHistory.index + 1);
+      browserHistory.entries.push(this.engine.currentUrl);
+      browserHistory.states.push(null);
+      browserHistory.index = browserHistory.entries.length - 1;
+    }
+    this.remember(this.engine.document);
+    this.evaluateGuest([BOOTSTRAP, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), '<aurora-android-bootstrap>');
+  }
+
+  evalScript(code: string, filename = '<page>'): void {
+    if (!this.disposed) this.evaluateGuest(String(code), String(filename));
+  }
+
+  evalModule(code: string, filename = '<module>'): void {
+    // QuickJS-NG's bounded guest callback currently evaluates classic scripts.
+    // Module syntax stays disabled until a module loader can preserve imports.
+    if (/^\s*(?:import|export)\b/m.test(code)) {
+      this.onError(new Error('JavaScript modules are not yet available in Android pages'), filename);
+      return;
+    }
+    this.evalScript(code, filename);
+  }
+
+  fireWindowEvent(event: EngineEvent): void {
+    for (const [id, record] of [...this.windowListeners]) {
+      if (record.listener.type !== event.type) continue;
+      this.deliverEvent(id, event, record.listener, true);
+      if (record.listener.once) this.removeGuestListener(id);
+    }
+  }
+
+  fireMediaQueryChanges(): void {
+    for (const [id, record] of this.mediaQueries) {
+      const matches = this.engine.evaluateMediaQuery(record.query);
+      if (matches === record.matches) continue;
+      record.matches = matches;
+      for (const listenerId of [...record.listeners]) this.deliverMediaChange(id, listenerId, record.query, matches);
+    }
+  }
+
+  dispatchGuestRpc(requestJson: string): string {
+    try {
+      if (this.disposed) throw new Error('Android page is closed');
+      if (typeof requestJson !== 'string' || requestJson.length > MAX_RPC_REQUEST_CHARS) {
+        throw new Error('Guest API request exceeds the Android bridge limit');
+      }
+      const request = JSON.parse(requestJson);
+      if (!isRecord(request) || typeof request.op !== 'string') throw new Error('Invalid guest API request');
+      const result = this.dispatch(request);
+      const json = JSON.stringify(result === undefined ? null : result);
+      if (json.length > MAX_RPC_RESPONSE_CHARS) throw new Error('Guest API response exceeds the Android bridge limit');
+      return json;
+    } catch (error: any) {
+      const message = String(error?.message ?? error).slice(0, 512);
+      return JSON.stringify({ __auroraError: message });
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const [id, listener] of this.eventListeners) listener.target.removeEventListener(listener.listener.type, listener.handler, listener.listener.capture);
+    for (const [id, listener] of this.windowListeners) this.windowListeners.delete(id);
+    this.mediaQueries.clear();
+    this.mediaListenerToQuery.clear();
+    for (const timer of this.guestTimers.values()) {
+      if (timer.kind === 'frame') this.scheduler.cancelFrame(timer.schedulerId);
+      else this.scheduler.clearTimeout(timer.schedulerId);
+    }
+    this.eventListeners.clear();
+    this.windowListeners.clear();
+    this.guestTimers.clear();
+    this.eventsById.clear();
+    for (const observerId of this.mutationObservers.values()) destroyMutationObserver(observerId);
+    this.mutationObservers.clear();
+    for (const recorder of this.pageCanvases) recorder.onChange = null;
+    this.pageCanvases.clear();
+    this.canvasGradients.clear();
+    this.sessionStorage.clear();
+    for (const id of this.fetchRequests.keys()) {
+      try { this.fetchBridge?.cancel(id); } catch { /* Request cancellation is best effort during page teardown. */ }
+    }
+    this.fetchRequests.clear();
+    this.queuedGuestCalls.length = 0;
+    this.nodeById.clear();
+    try { this.nativeDispose(); } catch { /* Native teardown is best effort after owner-thread close. */ }
+  }
+
+  private evaluateGuest(source: string, filename: string, releaseEvent?: number): void {
+    if (this.disposed) return;
+    if (this.evaluating) {
+      if (this.queuedGuestCalls.length >= MAX_QUEUED_CALLBACKS) {
+        this.onError(new Error('Android guest callback queue is full'), filename);
+        if (releaseEvent !== undefined) this.eventsById.delete(releaseEvent);
+        return;
+      }
+      this.queuedGuestCalls.push({ source, filename, releaseEvent });
+      return;
+    }
+    this.evaluating = true;
+    try {
+      this.nativeEval(source, filename);
+    } catch (error) {
+      this.onError(error, filename);
+    } finally {
+      this.evaluating = false;
+      if (releaseEvent !== undefined) this.eventsById.delete(releaseEvent);
+    }
+    this.drainGuestCalls();
+  }
+
+  private drainGuestCalls(): void {
+    while (!this.disposed && !this.evaluating && this.queuedGuestCalls.length) {
+      const next = this.queuedGuestCalls.shift()!;
+      this.evaluateGuest(next.source, next.filename, next.releaseEvent);
+    }
+  }
+
+  private remember(node: any): number {
+    if (!isDomNode(node)) throw new Error('Guest API value is not an Aurora DOM node');
+    if (!this.nodeById.has(node.uid)) {
+      if (this.nodeById.size >= MAX_NODES) throw new Error('Android page exceeded its DOM bridge node limit');
+      this.nodeById.set(node.uid, node);
+    }
+    return node.uid;
+  }
+
+  private node(id: unknown): any {
+    if (!Number.isSafeInteger(id)) throw new Error('Invalid Aurora node reference');
+    const node = this.nodeById.get(Number(id));
+    if (!node) throw new Error('Aurora node reference is stale or unknown');
+    return node;
+  }
+
+  private value(value: any, depth = 0): any {
+    if (depth > 5) return null;
+    if (isDomNode(value)) return { __auroraNode: this.remember(value) };
+    if (value && typeof value === 'object' && typeof value.addColorStop === 'function' && value.kind === 'gradient') {
+      let id = this.canvasGradientIds.get(value);
+      if (!id) {
+        id = this.nextGradientId++;
+        this.canvasGradientIds.set(value, id);
+        this.canvasGradients.set(id, value);
+      }
+      return { __auroraGradient: id };
+    }
+    if (Array.isArray(value)) return value.slice(0, MAX_QUERY_RESULTS).map(item => this.value(item, depth + 1));
+    if (typeof value === 'string') return value.slice(0, MAX_DOM_STRING_CHARS);
+    if (value === null || ['number', 'boolean'].includes(typeof value)) return value;
+    if (isRecord(value)) {
+      const safe: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value).slice(0, 128)) {
+        if (typeof item === 'function' || typeof item === 'symbol' || key.startsWith('_')) continue;
+        safe[key] = this.value(item, depth + 1);
+      }
+      return safe;
+    }
+    return null;
+  }
+
+  private decode(value: any): any {
+    if (Array.isArray(value)) return value.map(item => this.decode(item));
+    if (isRecord(value) && Object.keys(value).length === 1 && Number.isSafeInteger(value.__auroraNode)) return this.node(value.__auroraNode);
+    if (isRecord(value) && Object.keys(value).length === 1 && Number.isSafeInteger(value.__auroraGradient)) {
+      const gradient = this.canvasGradients.get(Number(value.__auroraGradient));
+      if (!gradient) throw new Error('Unknown Android Canvas gradient');
+      return gradient;
+    }
+    if (isRecord(value)) {
+      const safe: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value).slice(0, 64)) safe[String(key).slice(0, 128)] = this.decode(item);
+      return safe;
+    }
+    if (typeof value === 'string' && value.length > MAX_DOM_STRING_CHARS) throw new Error('Guest value exceeds the Android limit');
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return value;
+    return null;
+  }
+
+  private dispatch(request: Record<string, any>): any {
+    switch (request.op) {
+      case 'document.get': return this.documentGet(request.key);
+      case 'document.set': return this.documentSet(request.key, request.value);
+      case 'document.call': return this.documentCall(request.method, request.args);
+      case 'node.get': return this.nodeGet(request.id, request.key);
+      case 'node.has': return this.nodeHas(request.id, request.key);
+      case 'node.set': return this.nodeSet(request.id, request.key, request.value);
+      case 'node.call': return this.nodeCall(request.id, request.method, request.args);
+      case 'canvas.get': return this.canvasGet(request.id, request.key);
+      case 'canvas.set': return this.canvasSet(request.id, request.key, request.value);
+      case 'canvas.call': return this.canvasCall(request.id, request.method, request.args);
+      case 'canvas.gradientStop': return this.canvasGradientStop(request);
+      case 'selection.textOffset': return this.selectionTextOffset(request);
+      case 'selection.paintRange': return this.selectionPaintRange(request);
+      case 'matrix.parse': return this.parseMatrix(request.input);
+      case 'css.supports': return this.cssSupports(request.args);
+      case 'css.registerProperty': return this.cssRegisterProperty(request.options);
+      case 'window.get': return this.windowGet(request.key);
+      case 'window.scroll': return this.windowScroll(request);
+      case 'dialog.alert': return this.pageDialog('alert', request.value);
+      case 'dialog.confirm': this.pageDialog('confirm', request.value); return true;
+      case 'dialog.prompt': this.pageDialog('prompt', request.value); return null;
+      case 'style.get': return this.styleGet(request.id, request.key);
+      case 'style.set': return this.styleSet(request.id, request.key, request.value);
+      case 'style.call': return this.styleCall(request.id, request.method, request.args);
+      case 'classList.get': return this.classListGet(request.id, request.key);
+      case 'classList.set': return this.classListSet(request.id, request.value);
+      case 'classList.call': return this.classListCall(request.id, request.method, request.args);
+      case 'event.add': return this.addGuestListener(request);
+      case 'event.remove': return this.removeGuestListener(Number(request.listenerId));
+      case 'event.control': return this.eventControl(request);
+      case 'event.dispatch': return this.dispatchSyntheticEvent(request);
+      case 'location.get': return this.locationGet(request.key);
+      case 'location.set': return this.locationSet(request.key, request.value);
+      case 'navigate': return this.navigate(request.url);
+      case 'url.parse': return this.parseUrl(request.input, request.base);
+      case 'form.entries': return this.formEntries(request.id);
+      case 'history.get': return this.historyGet(request.key);
+      case 'history.push': return this.historyPush(request);
+      case 'history.go': return this.historyGo(request.delta);
+      case 'fetch.start': return this.fetchStart(request);
+      case 'fetch.write': return this.fetchWrite(request);
+      case 'fetch.commit': return this.fetchCommit(request.id);
+      case 'fetch.poll': return this.fetchPoll(request.id);
+      case 'fetch.read': return this.fetchRead(request);
+      case 'fetch.release': return this.fetchRelease(request.id);
+      case 'performance.now': return this.scheduler.now();
+      case 'media.create': return this.createMediaQuery(request.query);
+      case 'media.matches': return this.mediaQuery(request.id).matches;
+      case 'media.add': return this.addMediaListener(request.id, request.listenerId);
+      case 'media.remove': return this.removeGuestListener(Number(request.listenerId));
+      case 'timer.set': return this.scheduleTimer(request.delay, !!request.repeat);
+      case 'timer.clear': return this.clearTimer(request.id, 'timer');
+      case 'frame.set': return this.scheduleFrame();
+      case 'frame.clear': return this.clearTimer(request.id, 'frame');
+      case 'computedStyle.get': return this.computedStyle(request.id, request.key);
+      case 'console': return this.console(request);
+      case 'mutation.create': return this.createObserver();
+      case 'mutation.observe': return this.observe(request);
+      case 'mutation.disconnect': return this.disconnectObserver(request.id);
+      case 'mutation.take': return this.takeObserverRecords(request.id);
+      case 'storage.length': return this.storage(request.kind).size;
+      case 'storage.key': return [...this.storage(request.kind).keys()][Math.max(0, Number(request.index) || 0)] ?? null;
+      case 'storage.get': return this.storage(request.kind).get(boundedString(request.key, 8192)) ?? null;
+      case 'storage.set': return this.setStorage(request);
+      case 'storage.remove': return this.storage(request.kind).delete(boundedString(request.key, 8192));
+      case 'storage.clear': this.storage(request.kind).clear(); return true;
+      default: throw new Error('Unsupported Android guest API operation');
+    }
+  }
+
+  private documentGet(key: unknown): any {
+    switch (key) {
+      case 'documentElement': return this.value(this.engine.document.documentElement);
+      case 'head': return this.value(this.engine.document.head);
+      case 'body': return this.value(this.engine.document.body);
+      case 'activeElement': return this.value(this.engine.document.activeElement);
+      case 'parentNode': case 'parentElement': case 'ownerDocument': return null;
+      case 'childNodes': return this.value(this.engine.document.childNodes);
+      case 'children': return this.value(this.engine.document.children ?? []);
+      case 'firstChild': return this.value(this.engine.document.firstChild);
+      case 'lastChild': return this.value(this.engine.document.lastChild);
+      case 'firstElementChild': return this.value(this.engine.document.documentElement);
+      case 'lastElementChild': return this.value(this.engine.document.documentElement);
+      case 'doctype': return this.value((this.engine.document as any).doctype ?? null);
+      case 'childElementCount': return this.engine.document.children?.length ?? 0;
+      case 'isConnected': return true;
+      case 'title': return this.engine.document.title;
+      case 'URL': case 'documentURI': return this.engine.currentUrl;
+      case 'readyState': return this.engine.document.readyState;
+      case 'compatMode': return this.engine.document.compatMode;
+      case 'forms': return this.value(this.engine.document.getElementsByTagName('form'));
+      case 'images': return this.value(this.engine.document.getElementsByTagName('img'));
+      case 'scripts': return this.value(this.engine.document.scripts);
+      case 'links': return this.value([...this.engine.document.getElementsByTagName('a'), ...this.engine.document.getElementsByTagName('area')].filter((element: any) => element.hasAttribute('href')));
+      case 'anchors': return this.value(this.engine.document.getElementsByTagName('a').filter((element: any) => element.hasAttribute('name')));
+      case 'styleSheets': return this.styleSheetSnapshot();
+      case 'visibilityState': return 'visible';
+      case 'hidden': return false;
+      case 'characterSet': case 'charset': return 'UTF-8';
+      case 'referrer': return '';
+      case 'nodeType': return this.engine.document.nodeType;
+      case 'nodeName': return '#document';
+      case 'defaultView': return { __auroraWindow: true };
+      case '__auroraNodeId': return this.remember(this.engine.document);
+      default: throw new Error(`Unsupported document property ${String(key)}`);
+    }
+  }
+
+  private documentSet(key: unknown, raw: unknown): any {
+    if (key === 'title') {
+      const title = boundedString(this.decode(raw), 4096);
+      this.engine.document.title = title;
+      this.documentTitle = title;
+      return true;
+    }
+    throw new Error('Unsupported document property write');
+  }
+
+  private styleSheetSnapshot(): any[] {
+    return this.engine.styleSheets.slice(0, 8).map((sheet: any) => ({
+      href: sheet.url,
+      cssRules: sheet.rules.slice(0, 32).map((rule: any) => {
+        if (typeof rule.selectorText === 'string') {
+          const cssText = rule.declarations.slice(0, 64)
+            .map((decl: any) => String(decl.prop) + ': ' + String(decl.value) + (decl.important ? ' !important' : '') + ';')
+            .join(' ').slice(0, 256);
+          return { type: 'style', selectorText: rule.selectorText.slice(0, 2048), cssText };
+        }
+        if (Array.isArray(rule.frames)) return { type: 'keyframes', name: String(rule.name).slice(0, 256), cssText: '@keyframes ' + String(rule.name).slice(0, 256) };
+        if (rule.type === 'import') return { type: 'import', href: String(rule.url).slice(0, 2048) };
+        if (rule.family) return { type: 'font-face', family: String(rule.family).slice(0, 256), cssText: '@font-face' };
+        if (rule.type) return { type: String(rule.type).slice(0, 128), name: String(rule.name ?? '').slice(0, 256) };
+        return { type: 'unknown' };
+      }),
+    }));
+  }
+
+  private documentCall(method: unknown, rawArgs: unknown): any {
+    if (!Array.isArray(rawArgs) || rawArgs.length > 4) throw new Error('Invalid document method arguments');
+    const args = rawArgs.map(value => this.decode(value));
+    const doc: any = this.engine.document;
+    const allowed = new Set(['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'getElementById', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'getElementsByName', 'elementFromPoint', 'elementsFromPoint', 'write', 'writeln']);
+    if (typeof method !== 'string' || !allowed.has(method)) throw new Error('Unsupported document method');
+    if (method === 'createElement' || method === 'createTextNode' || method === 'createComment') args[0] = boundedString(args[0]);
+    if (method === 'write' || method === 'writeln') {
+      const markup = boundedString(args.map(value => String(value ?? '')).join(''), MAX_DOM_STRING_CHARS);
+      this.engine.document.body?.insertAdjacentHTML('beforeend', markup + (method === 'writeln' ? '\n' : ''));
+      this.engine.invalidate('dom');
+      return undefined;
+    }
+    if (method === 'createElementNS') args[1] = boundedString(args[1], 1024);
+    if (['getElementById', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'getElementsByName'].includes(method)) args[0] = boundedString(args[0], 8192);
+    const result = method === 'getElementsByName'
+      ? [...doc.descendants()].filter((node: any) => node.nodeType === 1 && node.getAttribute('name') === args[0])
+      : doc[method](...args);
+    if (Array.isArray(result) && result.length > MAX_QUERY_RESULTS) throw new Error('Guest DOM query exceeded the Android result limit');
+    return this.value(result);
+  }
+
+  private nodeGet(id: unknown, key: unknown): any {
+    const node = this.node(id);
+    if (node.tagName === 'canvas' && (key === 'width' || key === 'height')) {
+      return this.canvasDimension(node, key);
+    }
+    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
+    if (typeof key !== 'string' || !props.has(key)) throw new Error('Unsupported Aurora node property');
+    if (key === 'innerText') return this.innerText(node);
+    if (key === 'ownerDocument') return { __auroraNode: this.remember(this.engine.document) };
+    if (node.tagName === 'dialog' && key === 'open') return node.hasAttribute('open');
+    if (node.tagName === 'dialog' && key === 'returnValue') return String(node._state.returnValue ?? '');
+    if (node.tagName === 'img') {
+      const rawSrc = node.getAttribute('src') ?? '';
+      if (key === 'src') return rawSrc ? this.engine.resources.resolveUrl(rawSrc, this.engine.currentUrl) : '';
+      if (key === 'currentSrc') return node._loadedImage?.src ?? '';
+      if (key === 'complete') return !!node._androidImageComplete || !rawSrc;
+      if (key === 'naturalWidth') return Number(node._loadedImage?.naturalWidth ?? node.naturalWidth ?? 0);
+      if (key === 'naturalHeight') return Number(node._loadedImage?.naturalHeight ?? node.naturalHeight ?? 0);
+      if (key === 'width') return Number(node.getAttribute('width') ?? node.naturalWidth ?? 0);
+      if (key === 'height') return Number(node.getAttribute('height') ?? node.naturalHeight ?? 0);
+    }
+    if (node.tagName === 'a' && key === 'href') {
+      const rawHref = node.getAttribute('href') ?? '';
+      return rawHref ? this.engine.resources.resolveUrl(rawHref, this.engine.currentUrl) : '';
+    }
+    if (key === 'childNodes') return this.value(node.childNodes);
+    if (key === 'children') return this.value(node.children ?? []);
+    if (key === 'elements' && node.tagName === 'form') return this.value(node.querySelectorAll('input,select,textarea,button,fieldset,object,output'));
+    if (key === 'options' && node.tagName === 'select') return this.value(node.querySelectorAll('option'));
+    if (key === 'selectedOptions' && node.tagName === 'select') return this.value(node.querySelectorAll('option').filter((option: any) => option.selected));
+    if (key === 'attributes') return [...(node.getAttributeNames?.() ?? [])].slice(0, MAX_QUERY_RESULTS).map((name: string) => ({ name, value: node.getAttribute(name) }));
+    const box = node._primaryBox;
+    if (key === 'scrollTop' || key === 'scrollLeft') {
+      if (node === this.engine.document.documentElement || node === this.engine.document.body) {
+        return key === 'scrollTop' ? this.engine.rootScroll.y : this.engine.rootScroll.x;
+      }
+      return Number(box?.scroll?.[key === 'scrollTop' ? 'y' : 'x'] ?? node[key === 'scrollTop' ? '_scrollY' : '_scrollX'] ?? 0);
+    }
+    if (key === 'clientWidth') return Number(box?.paddingBoxW ?? 0);
+    if (key === 'clientHeight') return Number(box?.paddingBoxH ?? 0);
+    if (key === 'offsetWidth') return Number(box?.width ?? 0);
+    if (key === 'offsetHeight') return Number(box?.height ?? 0);
+    if (key === 'scrollWidth') return Number(box?.scroll?.contentW ?? box?.width ?? 0);
+    if (key === 'scrollHeight') return Number(box?.scroll?.contentH ?? box?.height ?? 0);
+    if (key === 'selectionStart') return Math.max(0, Math.min(String(node.value ?? '').length, Number(node._selectionStart ?? node._caret ?? 0)));
+    if (key === 'selectionEnd') return Math.max(0, Math.min(String(node.value ?? '').length, Number(node._selectionEnd ?? node._caret ?? 0)));
+    if (key === 'valueAsNumber') {
+      const value = String(node.value ?? '');
+      return value.trim() === '' ? null : Number(value);
+    }
+    if (key === 'validity') return { valid: typeof node.checkValidity === 'function' ? node.checkValidity() : true };
+    if (key === 'offsetParent') {
+      this.engine.flushLayout?.();
+      if (!box || box.display === 'none' || node.tagName === 'body' || node.tagName === 'html' || box.positioned === 'fixed') return null;
+      let ancestor = node.parentElement;
+      while (ancestor && ancestor.tagName !== 'body' && ancestor.tagName !== 'html') {
+        const ancestorBox = ancestor._primaryBox;
+        const position = ancestor._computedStyle?.get('position') ?? ancestorBox?.positioned ?? 'static';
+        const display = ancestor._computedStyle?.get('display') ?? ancestorBox?.display ?? '';
+        if (position !== 'static' || ['table-cell', 'table-caption'].includes(display)) return { __auroraNode: this.remember(ancestor) };
+        ancestor = ancestor.parentElement;
+      }
+      return { __auroraNode: this.remember(this.engine.document.body) };
+    }
+    const value = node[key];
+    return this.value(value);
+  }
+
+  private nodeHas(id: unknown, key: unknown): boolean {
+    const node = this.node(id);
+    if (typeof key !== 'string' || key.length > 128) return false;
+    return new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'value', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'nodeType', 'nodeName', 'tagName', 'localName', 'style', 'classList', 'dataset', 'parentNode', 'parentElement', 'childNodes', 'children', 'ownerDocument', 'offsetParent', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']).has(key) || key.startsWith('on');
+  }
+
+  private nodeSet(id: unknown, key: unknown, rawValue: unknown): boolean {
+    const node = this.node(id);
+    if (typeof key !== 'string') throw new Error('Invalid Aurora node property');
+    const writable = new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'value', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'placeholder', 'maxLength', 'tabIndex', 'scrollTop', 'scrollLeft', 'selectionStart', 'selectionEnd']);
+    if (!writable.has(key)) throw new Error('Unsupported Aurora node property write');
+    let value = this.decode(rawValue);
+    if (key === 'textContent' || key === 'innerText' || key === 'innerHTML') value = boundedString(value);
+    if (key === 'id' || key === 'className' || key === 'type' || key === 'name' || key === 'href' || key === 'src' || key === 'alt' || key === 'title' || key === 'target' || key === 'rel' || key === 'placeholder') value = boundedString(value, 8192);
+    if (['disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open'].includes(key)) value = !!value;
+    if (node.tagName === 'dialog' && key === 'open') {
+      if (value) node.setAttribute('open', '');
+      else node.removeAttribute('open');
+      node._state.modal = false;
+      this.engine.invalidate('style');
+      return true;
+    }
+    if (node.tagName === 'dialog' && key === 'returnValue') {
+      node._state.returnValue = boundedString(value, 4096);
+      return true;
+    }
+    if (node.tagName === 'canvas' && (key === 'width' || key === 'height')) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric < 0 || numeric > 16_384) throw new RangeError('Android canvas dimensions must be between 0 and 16384 pixels');
+      node.setAttribute(key, String(Math.floor(numeric)));
+      if (node._androidCanvasRecorder instanceof CanvasRecorder) node._androidCanvasRecorder.canvas[key] = Math.floor(numeric);
+      return true;
+    }
+    if (key === 'src' || key === 'href' || key === 'alt' || key === 'title' || key === 'target' || key === 'rel') {
+      const attribute = key.toLowerCase();
+      node.setAttribute(attribute, String(value));
+      if (node.tagName === 'img' && key === 'src') this.loadDynamicImage(node, String(value));
+      return true;
+    }
+    if (node.tagName === 'img' && (key === 'width' || key === 'height')) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric < 0 || numeric > 16_384) throw new RangeError('Android image dimensions must be between 0 and 16384 pixels');
+      node.setAttribute(key, String(Math.floor(numeric)));
+      node[key] = Math.floor(numeric);
+      return true;
+    }
+    if (key === 'valueAsNumber') value = Number.isFinite(Number(value)) ? String(Number(value)) : '';
+    if (key === 'innerText') { node.textContent = String(value); return true; }
+    if (key === 'selectionStart' || key === 'selectionEnd') {
+      const selection = Math.max(0, Math.min(String(node.value ?? '').length, Math.trunc(Number(value) || 0)));
+      if (key === 'selectionStart') node._selectionStart = Math.min(selection, Number(node._selectionEnd ?? selection));
+      else node._selectionEnd = Math.max(selection, Number(node._selectionStart ?? 0));
+      node._caret = Number(node._selectionEnd ?? selection);
+      return true;
+    }
+    if (key === 'scrollTop' || key === 'scrollLeft') {
+      const box = node._primaryBox;
+      const numeric = Number.isFinite(Number(value)) ? Number(value) : 0;
+      if (node === this.engine.document.documentElement || node === this.engine.document.body) {
+        this.engine.setRootScroll(key === 'scrollLeft' ? numeric : this.engine.rootScroll.x,
+          key === 'scrollTop' ? numeric : this.engine.rootScroll.y);
+      } else if (box?.scroll) {
+        this.engine.setElementScroll(node, key === 'scrollLeft' ? numeric : box.scroll.x,
+          key === 'scrollTop' ? numeric : box.scroll.y);
+      } else {
+        node[key === 'scrollTop' ? '_scrollY' : '_scrollX'] = numeric;
+      }
+      return true;
+    }
+    node[key] = value;
+    return true;
+  }
+
+  private domRect(source: { left: number; top: number; width: number; height: number }): Record<string, number> {
+    return {
+      left: source.left, top: source.top, width: source.width, height: source.height,
+      right: source.left + source.width, bottom: source.top + source.height,
+      x: source.left, y: source.top,
+    };
+  }
+
+  /**
+   * Mirrors Aurora's inline-fragment geometry for the page-facing DOM API.
+   * Inline elements can occupy several lines, so their client rect list must
+   * preserve one rectangle per rendered line instead of exposing the first
+   * layout box only.
+   */
+  private clientRectsFor(node: any): Array<{ left: number; top: number; width: number; height: number }> {
+    this.engine.flushLayout?.();
+    const box = node?._primaryBox;
+    if (box?.display === 'none') return [];
+    if (!box || box.display === 'inline') {
+      let ancestor = node;
+      const fragments: Array<{ owner: any; fragment: any; ascent: number; descent: number }> = [];
+      while (ancestor) {
+        const candidate = ancestor._primaryBox;
+        if (candidate) {
+          const visit = (current: any) => {
+            for (const fragment of current.fragments ?? []) {
+              if (fragment.element !== node) continue;
+              const style = fragment.style;
+              const fontStyle = style ? this.engine.layoutEngine.fontStyleOf(style) : null;
+              const metrics = fontStyle ? fontMetrics(fontStyle, this.engine.textBackend) : null;
+              fragments.push({
+                owner: current,
+                fragment,
+                ascent: metrics?.ascent ?? 0,
+                descent: metrics?.descent ?? 0,
+              });
+            }
+            for (const child of current.children ?? []) visit(child);
+          };
+          visit(candidate);
+          if (fragments.length) break;
+        }
+        ancestor = ancestor.parentElement;
+      }
+      if (fragments.length) {
+        const byLine = new Map<any, Map<number, { left: number; top: number; right: number; bottom: number }>>();
+        for (const { owner, fragment, ascent, descent } of fragments) {
+          const lineIndex = Number(fragment.lineIndex);
+          if (!Number.isSafeInteger(lineIndex) || !owner.lineInfos?.[lineIndex]) continue;
+          let lines = byLine.get(owner);
+          if (!lines) { lines = new Map(); byLine.set(owner, lines); }
+          const current = lines.get(lineIndex);
+          const decoration = fragment.inlineDecoration;
+          const left = decoration?.x ?? fragment.x;
+          const top = decoration?.y ?? fragment.y - ascent;
+          const right = left + (decoration?.width ?? fragment.width);
+          const bottom = decoration ? decoration.y + decoration.height : fragment.y + descent;
+          if (!current) lines.set(lineIndex, { left, top, right, bottom });
+          else {
+            current.left = Math.min(current.left, left);
+            current.top = Math.min(current.top, top);
+            current.right = Math.max(current.right, right);
+            current.bottom = Math.max(current.bottom, bottom);
+          }
+        }
+        const documentRects: Array<{ left: number; top: number; width: number; height: number }> = [];
+        for (const lines of byLine.values()) {
+          for (const rect of lines.values()) {
+            documentRects.push({
+              left: rect.left,
+              top: rect.top,
+              width: rect.right - rect.left,
+              height: rect.bottom - rect.top,
+            });
+          }
+        }
+        documentRects.sort((a, b) => a.top - b.top || a.left - b.left);
+        if (documentRects.length) return this.toViewportRects(node, this.transformClientRects(node, documentRects));
+      }
+    }
+    if (!box) return [];
+    return this.toViewportRects(node, this.transformClientRects(node, [
+      { left: box.x, top: box.y, width: box.width, height: box.height },
+    ]));
+  }
+
+  private toViewportRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>): Array<{ left: number; top: number; width: number; height: number }> {
+    const rootScroll = this.engine.rootScroll ?? { x: 0, y: 0 };
+    const scrollX = this.isViewportFixedSubtree(node) ? 0 : rootScroll.x;
+    const scrollY = this.isViewportFixedSubtree(node) ? 0 : rootScroll.y;
+    return rects.map(rect => ({ ...rect, left: rect.left - scrollX, top: rect.top - scrollY }));
+  }
+
+  private transformClientRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>): Array<{ left: number; top: number; width: number; height: number }> {
+    const chain: any[] = [];
+    let current = node;
+    while (current) {
+      const box = current._primaryBox;
+      if (box) chain.push({ box, isTarget: current === node });
+      current = current.parentElement;
+    }
+    if (!chain.some(item => item.box.transform3D || item.box.transform ||
+        (item.box.style?.get('perspective') ?? 'none') !== 'none' || (!item.isTarget && item.box.scroll))) return rects;
+
+    const transformPoint = (startX: number, startY: number) => {
+      let point = { x: startX, y: startY, z: 0, w: 1 };
+      const apply = (matrix: Matrix4) => {
+        const { x, y, z, w } = point;
+        point = {
+          x: matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12] * w,
+          y: matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13] * w,
+          z: matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14] * w,
+          w: matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15] * w,
+        };
+      };
+      for (let index = 0; index < chain.length; index++) {
+        const { box, isTarget } = chain[index];
+        if (!isTarget && box.scroll) {
+          point.x -= box.scroll.x * point.w;
+          point.y -= box.scroll.y * point.w;
+        }
+        if (index > 0) {
+          const perspective = this.perspectiveMatrixForBox(box);
+          if (perspective) apply(perspective);
+          if (!hasPreserved3DContext(box)) point.z = 0;
+        }
+        const local = (box.transform3D as Matrix4 | null) ?? (box.transform ? [
+          box.transform.a, box.transform.b, 0, 0,
+          box.transform.c, box.transform.d, 0, 0,
+          0, 0, 1, 0,
+          box.transform.e, box.transform.f, 0, 1,
+        ] as Matrix4 : null);
+        if (!local) continue;
+        const origin = this.transformOrigin3D(box);
+        const around = matrix4Multiply(
+          matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
+          matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
+        );
+        apply(around);
+      }
+      if (!Number.isFinite(point.x + point.y + point.w) || Math.abs(point.w) < 1e-8) return null;
+      return { x: point.x / point.w, y: point.y / point.w };
+    };
+
+    return rects.map(rect => {
+      const corners = [
+        transformPoint(rect.left, rect.top),
+        transformPoint(rect.left + rect.width, rect.top),
+        transformPoint(rect.left, rect.top + rect.height),
+        transformPoint(rect.left + rect.width, rect.top + rect.height),
+      ].filter((point): point is { x: number; y: number } => point !== null);
+      if (!corners.length) return { left: rect.left, top: rect.top, width: 0, height: 0 };
+      const left = Math.min(...corners.map(point => point.x));
+      const top = Math.min(...corners.map(point => point.y));
+      const right = Math.max(...corners.map(point => point.x));
+      const bottom = Math.max(...corners.map(point => point.y));
+      return { left, top, width: right - left, height: bottom - top };
+    });
+  }
+
+  private transformOrigin3D(box: any): { x: number; y: number; z: number } {
+    const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
+    const origin = resolveCssTransformOrigin(box.style?.get('transform-origin') ?? '50% 50%',
+      reference.width, reference.height, {
+        fontSize: box.style?.fontSizePx ?? 16,
+        rootFontSize: box.style?.rootFontSizeRef ?? 16,
+        viewportW: box.style?.viewportRef?.width ?? this.engine.viewport?.width ?? 1280,
+        viewportH: box.style?.viewportRef?.height ?? this.engine.viewport?.height ?? 800,
+        queryContainerW: box.style?.queryContainerSizes?.width,
+        queryContainerH: box.style?.queryContainerSizes?.height,
+        queryContainerI: box.style?.queryContainerSizes?.inline,
+        queryContainerB: box.style?.queryContainerSizes?.block,
+        containerW: reference.width, containerH: reference.height,
+      }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
+    return { x: reference.x + origin.x, y: reference.y + origin.y, z: origin.z };
+  }
+
+  private perspectiveMatrixForBox(box: any): Matrix4 | null {
+    const raw = box.style?.get('perspective')?.trim();
+    if (!raw || raw === 'none') return null;
+    const value = parseLengthValue(raw);
+    if (!value || value.type === 'percent' || value.type === 'keyword') return null;
+    const context = {
+      fontSize: box.style?.fontSizePx ?? 16,
+      rootFontSize: box.style?.rootFontSizeRef ?? 16,
+      viewportW: box.style?.viewportRef?.width ?? this.engine.viewport?.width ?? 1280,
+      viewportH: box.style?.viewportRef?.height ?? this.engine.viewport?.height ?? 800,
+      queryContainerW: box.style?.queryContainerSizes?.width,
+      queryContainerH: box.style?.queryContainerSizes?.height,
+      queryContainerI: box.style?.queryContainerSizes?.inline,
+      queryContainerB: box.style?.queryContainerSizes?.block,
+      containerW: box.width, containerH: box.height,
+    };
+    const distance = resolveLength(value, context, 'x');
+    if (distance === null || distance <= 0) return null;
+    const origin = resolveCssPosition(box.style?.get('perspective-origin') ?? '50% 50%', box.width, box.height, context)
+      ?? { x: box.width / 2, y: box.height / 2 };
+    const projection: Matrix4 = [...IDENTITY4];
+    projection[11] = -1 / distance;
+    const ox = box.x + origin.x, oy = box.y + origin.y;
+    return matrix4Multiply(matrix4Translation(ox, oy, 0),
+      matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
+  }
+
+  private isViewportFixedSubtree(node: any): boolean {
+    let fixed = node;
+    while (fixed && fixed !== this.engine.document?.documentElement && fixed !== this.engine.document?.body) {
+      if (fixed._primaryBox?.positioned === 'fixed') break;
+      fixed = fixed.parentElement;
+    }
+    if (!fixed || fixed === this.engine.document?.documentElement || fixed === this.engine.document?.body) return false;
+    let ancestor = fixed.parentElement;
+    while (ancestor) {
+      if (establishesFixedContainingBlock(ancestor._primaryBox)) return this.isViewportFixedSubtree(ancestor);
+      if (ancestor === this.engine.document?.documentElement || ancestor === this.engine.document?.body) break;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
+  }
+
+  private nodeCall(id: unknown, method: unknown, rawArgs: unknown): any {
+    const node = this.node(id);
+    if (!Array.isArray(rawArgs) || rawArgs.length > 8) throw new Error('Invalid Aurora node method arguments');
+    const args = rawArgs.map(value => this.decode(value));
+    if (method === 'getContext' && node.tagName === 'canvas') {
+      const contextType = boundedString(args[0], 64).toLowerCase();
+      return contextType === '2d' ? { __auroraCanvasContext: this.remember(node) } : null;
+    }
+    if (method === 'getBoundingClientRect' || method === 'getClientRects') {
+      this.engine.flushLayout?.();
+      const rects = this.clientRectsFor(node);
+      if (method === 'getClientRects') return rects.map(rect => this.domRect(rect));
+      if (!rects.length) return this.zeroRect();
+      const left = Math.min(...rects.map(rect => rect.left));
+      const top = Math.min(...rects.map(rect => rect.top));
+      const right = Math.max(...rects.map(rect => rect.left + rect.width));
+      const bottom = Math.max(...rects.map(rect => rect.top + rect.height));
+      return this.domRect({ left, top, width: right - left, height: bottom - top });
+    }
+    if (method === 'scrollTo' || method === 'scroll' || method === 'scrollBy') {
+      const box = node._primaryBox;
+      const currentX = Number(box?.scroll?.x ?? node._scrollX ?? 0);
+      const currentY = Number(box?.scroll?.y ?? node._scrollY ?? 0);
+      const first = args[0];
+      const objectArgs = isRecord(first);
+      const fallback = method === 'scrollBy' ? 0 : null;
+      const x = objectArgs ? Number(first.left ?? fallback ?? currentX) : Number(first ?? fallback ?? currentX);
+      const y = objectArgs ? Number(first.top ?? fallback ?? currentY) : Number(args[1] ?? fallback ?? currentY);
+      const targetX = method === 'scrollBy' ? currentX + (Number.isFinite(x) ? x : 0) : x;
+      const targetY = method === 'scrollBy' ? currentY + (Number.isFinite(y) ? y : 0) : y;
+      const behavior = objectArgs && ['auto', 'smooth', 'instant'].includes(String(first.behavior)) ? String(first.behavior) : 'auto';
+      if (node === this.engine.document.documentElement || node === this.engine.document.body) this.engine.setRootScroll(targetX, targetY);
+      else if (box?.scroll) this.engine.setElementScroll(node, targetX, targetY, { behavior: behavior as any });
+      else { node._scrollX = targetX; node._scrollY = targetY; }
+      return null;
+    }
+    if (method === 'scrollIntoView') {
+      if (node._primaryBox) {
+        const first = args[0];
+        const options = isRecord(first) ? first : {};
+        const block = typeof first === 'boolean' ? (first ? 'start' : 'end') : String(options.block ?? 'start');
+        const inline = String(options.inline ?? 'nearest');
+        const behavior = ['auto', 'smooth', 'instant'].includes(String(options.behavior)) ? String(options.behavior) : 'auto';
+        this.engine.scrollElementIntoView(node, { block, inline, behavior: behavior as any });
+      }
+      return null;
+    }
+    if (method === 'setSelectionRange') {
+      const length = String(node.value ?? '').length;
+      node._selectionStart = Math.max(0, Math.min(length, Math.trunc(Number(args[0]) || 0)));
+      node._selectionEnd = Math.max(node._selectionStart, Math.min(length, Math.trunc(Number(args[1]) || 0)));
+      node._caret = node._selectionEnd;
+      return null;
+    }
+    if (method === 'select') {
+      node._selectionStart = 0; node._selectionEnd = String(node.value ?? '').length; node._caret = node._selectionEnd;
+      return null;
+    }
+    if (method === 'reportValidity') return typeof node.checkValidity === 'function' ? node.checkValidity() : true;
+    if (['show', 'showModal', 'close'].includes(String(method)) && node.tagName === 'dialog') {
+      if (method === 'show' && !node.hasAttribute('open')) {
+        node.setAttribute('open', '');
+        node._state.modal = false;
+        this.engine.invalidate('style');
+      } else if (method === 'showModal' && !node.hasAttribute('open')) {
+        node.setAttribute('open', '');
+        node._state.modal = true;
+        node._state.modalOrder = this.nextDialogModalOrder++;
+        this.engine.invalidate('style');
+      } else if (method === 'close' && node.hasAttribute('open')) {
+        if (args.length > 0 && args[0] !== undefined) node._state.returnValue = boundedString(args[0], 4096);
+        node.removeAttribute('open');
+        node._state.modal = false;
+        this.engine.invalidate('style');
+        dispatchEvent(node, new EngineEvent('close', { bubbles: false, cancelable: false }));
+      }
+      return null;
+    }
+    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset']);
+    if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
+    for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
+    const result = node[method](...args);
+    if (node.tagName === 'canvas' && ['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method))) {
+      const name = String(args[method === 'setAttributeNS' ? 1 : 0] ?? '').toLowerCase();
+      if (name === 'width' || name === 'height') {
+        if (node._androidCanvasRecorder instanceof CanvasRecorder) {
+          node._androidCanvasRecorder.canvas[name] = this.canvasDimension(node, name);
+        }
+      }
+    }
+    if (node.tagName === 'img' && ['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method))) {
+      const name = String(args[method === 'setAttributeNS' || method === 'removeAttributeNS' ? 1 : 0] ?? '').toLowerCase();
+      if (name === 'src') this.loadDynamicImage(node, node.getAttribute('src') ?? '');
+    }
+    return this.value(result);
+  }
+
+  private zeroRect(): Record<string, number> {
+    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+  }
+
+  private innerText(root: any): string {
+    this.engine.flushLayout?.();
+    if (!root || root.nodeType === 3) return root?.textContent ?? '';
+    let text = '';
+    const newline = () => { if (text && !text.endsWith('\n')) text += '\n'; };
+    const transform = (value: string, mode: string) => {
+      if (mode === 'uppercase') return value.toUpperCase();
+      if (mode === 'lowercase') return value.toLowerCase();
+      if (mode === 'capitalize') return value.replace(/(^|\s)([\p{L}])/gu, (_match, prefix, letter) => prefix + letter.toUpperCase());
+      return value;
+    };
+    const visit = (node: any, isRoot = false): void => {
+      if (node.nodeType === 3) {
+        let parent = node.parentNode;
+        while (parent && parent.nodeType !== 1) parent = parent.parentNode;
+        const style = parent?._computedStyle;
+        const whiteSpace = style?.get('white-space') ?? 'normal';
+        let value = transform(String(node.data ?? ''), style?.get('text-transform') ?? 'none');
+        if (whiteSpace === 'pre' || whiteSpace === 'pre-wrap') value = value.replace(/\r\n?/g, '\n');
+        else if (whiteSpace === 'pre-line') value = value.replace(/[\t\r\f ]+/g, ' ').replace(/\r\n?/g, '\n');
+        else value = value.replace(/[\t\n\r\f ]+/g, ' ');
+        text += value;
+        return;
+      }
+      if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
+      const style = node._computedStyle;
+      if (node.nodeType === 1 && (node.hidden || style?.get('display') === 'none' ||
+          style?.get('visibility') === 'hidden' || style?.get('visibility') === 'collapse')) return;
+      if (node.nodeType === 1 && node.tagName === 'br') { text += '\n'; return; }
+      const display = style?.get('display') ?? '';
+      const block = ['block', 'flow-root', 'list-item', 'flex', 'grid', 'table', 'table-row', 'table-caption'].includes(display);
+      if (!isRoot && block && text) newline();
+      for (const child of node.childNodes ?? []) visit(child);
+      if (!isRoot && block && text) newline();
+    };
+    visit(root, true);
+    return text.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n+$/g, '');
+  }
+
+  private loadDynamicImage(node: any, rawUrl: string): void {
+    const generation = (this.imageLoadGenerations.get(node) ?? 0) + 1;
+    this.imageLoadGenerations.set(node, generation);
+    node._androidImageComplete = !rawUrl;
+    node._loadedImage = null;
+    node._imageFailed = false;
+    node.naturalWidth = 0;
+    node.naturalHeight = 0;
+    if (!rawUrl) {
+      this.engine.invalidate('layout');
+      return;
+    }
+    let url = '';
+    try { url = this.engine.resources.resolveUrl(boundedString(rawUrl, 8192), this.engine.currentUrl); }
+    catch (error) {
+      node._androidImageComplete = true;
+      node._imageFailed = true;
+      dispatchEvent(node, new EngineEvent('error', { bubbles: false, cancelable: false }));
+      return;
+    }
+    Promise.resolve(this.engine.resources.loadImage(url)).then((image: any) => {
+      if (this.disposed || this.imageLoadGenerations.get(node) !== generation) return;
+      node._androidImageComplete = true;
+      node._loadedImage = image ?? null;
+      node._imageFailed = !image;
+      node.naturalWidth = Number(image?.naturalWidth ?? 0);
+      node.naturalHeight = Number(image?.naturalHeight ?? 0);
+      this.engine.invalidate('layout');
+      dispatchEvent(node, new EngineEvent(image ? 'load' : 'error', { bubbles: false, cancelable: false }));
+    }).catch(() => {
+      if (this.disposed || this.imageLoadGenerations.get(node) !== generation) return;
+      node._androidImageComplete = true;
+      node._imageFailed = true;
+      this.engine.invalidate('layout');
+      dispatchEvent(node, new EngineEvent('error', { bubbles: false, cancelable: false }));
+    });
+  }
+
+  private ensureCanvasRecorder(node: any): CanvasRecorder {
+    if (node.tagName !== 'canvas') throw new Error('Canvas context requires an HTML canvas element');
+    if (node._androidCanvasRecorder instanceof CanvasRecorder) return node._androidCanvasRecorder;
+    if (this.pageCanvases.size >= MAX_PAGE_CANVASES) throw new Error(`Android pages are limited to ${MAX_PAGE_CANVASES} canvas contexts`);
+    const recorder = new CanvasRecorder(this.canvasDimension(node, 'width'), this.canvasDimension(node, 'height'));
+    recorder.onChange = () => this.engine.invalidate('paint');
+    node._androidCanvasRecorder = recorder;
+    this.pageCanvases.add(recorder);
+    return recorder;
+  }
+
+  private canvasDimension(node: any, name: 'width' | 'height'): number {
+    if (node._androidCanvasRecorder instanceof CanvasRecorder) return Number(node._androidCanvasRecorder.canvas[name]);
+    const fallback = name === 'width' ? 300 : 150;
+    const raw = node.getAttribute(name);
+    const parsed = raw === null ? fallback : Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.min(16_384, parsed) : fallback;
+  }
+
+  private canvasContextFor(id: unknown): any {
+    const node = this.node(id);
+    if (node.tagName !== 'canvas') throw new Error('Canvas context requires an HTML canvas element');
+    return this.ensureCanvasRecorder(node).context;
+  }
+
+  private canvasGet(id: unknown, key: unknown): any {
+    const allowed = new Set(['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'filter', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY']);
+    if (typeof key !== 'string' || !allowed.has(key)) throw new Error('Unsupported Android Canvas property');
+    return this.value(this.canvasContextFor(id)[key]);
+  }
+
+  private canvasSet(id: unknown, key: unknown, rawValue: unknown): boolean {
+    const allowed = new Set(['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'fontStretch', 'lineWidth', 'lineCap', 'lineJoin', 'lineDashOffset', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'filter', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY']);
+    if (typeof key !== 'string' || !allowed.has(key)) throw new Error('Unsupported Android Canvas property write');
+    const value = this.decode(rawValue);
+    if (typeof value === 'string' && value.length > 2048) throw new Error('Canvas property value exceeds the Android limit');
+    this.canvasContextFor(id)[key] = value;
+    return true;
+  }
+
+  private canvasCall(id: unknown, method: unknown, rawArgs: unknown): any {
+    const allowed = new Set(['save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'roundRect', 'arc', 'ellipse', 'arcTo', 'quadraticCurveTo', 'bezierCurveTo', 'clip', 'fill', 'stroke', 'fillRect', 'clearRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'getTransform', 'setLineDash', 'getLineDash', 'createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern', 'drawImage', 'getImageData', 'putImageData', 'measureText', 'getImageSmoothingQuality']);
+    if (typeof method !== 'string' || !allowed.has(method) || !Array.isArray(rawArgs) || rawArgs.length > 9) throw new Error('Unsupported Android Canvas method');
+    const args = rawArgs.map((value: unknown) => this.decode(value));
+    if (method === 'drawImage' && isDomNode(args[0])) {
+      const source = args[0];
+      args[0] = source.tagName === 'canvas'
+        ? this.ensureCanvasRecorder(source).canvas
+        : source._loadedImage ?? source;
+    }
+    if (method === 'measureText') return this.measureCanvasText(this.canvasContextFor(id), args[0]);
+    const result = this.canvasContextFor(id)[method](...args);
+    if (method === 'getImageData') return { data: [], width: 0, height: 0 };
+    return this.value(result);
+  }
+
+  private measureCanvasText(context: any, rawText: unknown): Record<string, number> {
+    const text = boundedString(String(rawText ?? ''), 4096);
+    const font = String(context.font ?? '10px sans-serif');
+    const match = /(?:^|\s)(\d+(?:\.\d+)?)(px|pt|pc|in|cm|mm|q|em|rem|%)\s*(?:\/\s*[^\s]+\s*)?(.+)$/i.exec(font.trim());
+    const sizeValue = match ? Number(match[1]) : 10;
+    const unitScale: Record<string, number> = { px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, em: 16, rem: 16, '%': 0.16 };
+    const size = Math.max(1, Math.min(512, sizeValue * unitScale[(match?.[2] ?? 'px').toLowerCase()]));
+    const family = (match?.[3] ?? font).trim().replace(/^['"]|['"]$/g, '') || 'sans-serif';
+    const prefix = match ? font.slice(0, match.index! + match[0].length - match[3].length).trim() : '';
+    const weightToken = prefix.match(/(?:^|\s)([1-9]00|bold|bolder|lighter)(?:\s|$)/i)?.[1] ?? '400';
+    const weight = /^\d+$/.test(weightToken) ? Number(weightToken) : /bold/i.test(weightToken) ? 700 : 400;
+    const spacing = Number.parseFloat(String(context.letterSpacing ?? '0'));
+    const style = {
+      family, size, weight,
+      style: /(?:^|\s)(italic|oblique)(?:\s|$)/i.exec(prefix)?.[1]?.toLowerCase() ?? 'normal',
+      fontStretch: String(context.fontStretch ?? 'normal'),
+      letterSpacing: Number.isFinite(spacing) ? spacing : 0,
+    };
+    const width = this.engine.textBackend.measureText(text, style);
+    const metrics = this.engine.textBackend.fontMetrics(style);
+    const hasInk = /[^\s]/u.test(text);
+    const ascent = hasInk ? metrics.ascent : 0;
+    const descent = hasInk ? metrics.descent : 0;
+    return {
+      width,
+      actualBoundingBoxLeft: 0,
+      actualBoundingBoxRight: hasInk ? width : 0,
+      actualBoundingBoxAscent: ascent,
+      actualBoundingBoxDescent: descent,
+      fontBoundingBoxAscent: metrics.ascent,
+      fontBoundingBoxDescent: metrics.descent,
+      emHeightAscent: metrics.ascent,
+      emHeightDescent: metrics.descent,
+      hangingBaseline: metrics.ascent * 0.8,
+      alphabeticBaseline: 0,
+      ideographicBaseline: metrics.descent,
+    };
+  }
+
+  private canvasGradientStop(request: Record<string, any>): boolean {
+    const gradient = this.canvasGradients.get(Number(request.id));
+    if (!gradient || typeof gradient.addColorStop !== 'function') throw new Error('Unknown Android Canvas gradient');
+    const offset = Number(request.offset);
+    if (!Number.isFinite(offset) || typeof request.color !== 'string' || request.color.length > 2048) throw new Error('Invalid Android Canvas gradient stop');
+    gradient.addColorStop(offset, request.color);
+    return true;
+  }
+
+  private selectionTextOffset(request: Record<string, any>): number {
+    const target = this.decode(request.target);
+    const offset = Number(request.offset);
+    if (!isDomNode(target) || !Number.isFinite(offset)) throw new Error('Invalid Android selection text offset');
+    return this.engine.documentTextOffset(target, Math.trunc(offset));
+  }
+
+  private selectionPaintRange(request: Record<string, any>): boolean {
+    const textLength = String(this.engine.document?.textContent ?? '').length;
+    const validOffset = (value: unknown) => value == null ? null : Math.max(0, Math.min(textLength, Math.trunc(Number(value) || 0)));
+    const start = validOffset(request.start);
+    const end = validOffset(request.end);
+    this.engine.setSelectionPaintRange(start, end);
+    return true;
+  }
+
+  private parseMatrix(input: unknown): number[] | null {
+    const source = boundedString(input, 2048);
+    return parseTransformMatrix4(source);
+  }
+
+  private cssSupports(rawArgs: unknown): boolean {
+    if (!Array.isArray(rawArgs) || rawArgs.length < 1 || rawArgs.length > 2) return false;
+    const args = rawArgs.map(value => boundedString(value, 8192));
+    return args.length === 1 ? supportsCondition(args[0]) : supportsDeclaration(args[0], args[1]);
+  }
+
+  private cssRegisterProperty(rawOptions: unknown): boolean {
+    const options = this.decode(rawOptions);
+    if (!isRecord(options)) throw new TypeError('CSS.registerProperty requires an options object');
+    const name = boundedString(options.name, 256);
+    const syntax = boundedString(options.syntax, 256).trim();
+    if (!/^--[-\w]+$/.test(name)) throw new SyntaxError('Invalid custom property name');
+    if (!isSupportedPropertySyntax(syntax)) throw new SyntaxError('Unsupported custom property syntax');
+    if (typeof options.inherits !== 'boolean') throw new TypeError('CSS.registerProperty requires an inherits boolean');
+    const initialValue = options.initialValue == null ? null : boundedString(options.initialValue, 2048);
+    if (initialValue === null && syntax !== '*') throw new SyntaxError('An initialValue is required for this syntax');
+    if (initialValue !== null && (/^(inherit|initial|unset|revert|revert-layer)$/i.test(initialValue.trim()) ||
+        !propertySyntaxMatches(syntax, initialValue) || syntax !== '*' && !isComputationallyIndependentInitialValue(initialValue))) {
+      throw new SyntaxError('Invalid or dependent custom property initialValue');
+    }
+    if (!this.engine.registerCustomProperty({ type: 'property', name, syntax, inherits: options.inherits, initialValue, media: null })) {
+      throw new Error(`The property ${name} is already registered`);
+    }
+    return true;
+  }
+
+  private windowGet(key: unknown): number {
+    const allowed = new Set(['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'scrollX', 'scrollY', 'pageXOffset', 'pageYOffset', 'devicePixelRatio']);
+    if (typeof key !== 'string' || !allowed.has(key)) throw new Error('Unsupported Android window property');
+    if (key === 'innerWidth' || key === 'outerWidth') return this.engine.viewport.width;
+    if (key === 'innerHeight' || key === 'outerHeight') return this.engine.viewport.height;
+    if (key === 'devicePixelRatio') return this.engine.dpr ?? 1;
+    return key === 'scrollX' || key === 'pageXOffset' ? this.engine.rootScroll.x : this.engine.rootScroll.y;
+  }
+
+  private windowScroll(request: Record<string, any>): boolean {
+    const current = this.engine.rootScroll;
+    let left = Number(request.left), top = Number(request.top);
+    if (!Number.isFinite(left)) left = current.x;
+    if (!Number.isFinite(top)) top = current.y;
+    if (request.relative) { left += current.x; top += current.y; }
+    const behavior = ['auto', 'smooth', 'instant'].includes(request.behavior) ? request.behavior : 'auto';
+    this.engine.setRootScroll(left, top, { behavior });
+    return true;
+  }
+
+  private pageDialog(kind: 'alert' | 'confirm' | 'prompt', rawValue: unknown): boolean {
+    const value = boundedString(rawValue, 4096);
+    if (kind !== 'prompt') this.consoleSink('log', [`[${kind}]`, value]);
+    return true;
+  }
+
+  private styleGet(id: unknown, key: unknown): any {
+    const node = this.node(id);
+    if (!node.style || (key !== 'length' && key !== 'cssText')) throw new Error('Unsupported Aurora style property');
+    return this.value(node.style[key]);
+  }
+
+  private styleSet(id: unknown, key: unknown, rawValue: unknown): boolean {
+    const node = this.node(id);
+    if (!node.style || key !== 'cssText') throw new Error('Unsupported Aurora style property write');
+    node.style.cssText = boundedString(this.decode(rawValue));
+    return true;
+  }
+
+  private styleCall(id: unknown, method: unknown, rawArgs: unknown): any {
+    const node = this.node(id);
+    if (!node.style || !Array.isArray(rawArgs) || rawArgs.length > 3) throw new Error('Invalid Aurora style call');
+    const allowed = new Set(['setProperty', 'getPropertyValue', 'getPropertyPriority', 'removeProperty', 'item']);
+    if (typeof method !== 'string' || !allowed.has(method)) throw new Error('Unsupported Aurora style method');
+    const args = rawArgs.map((value: any) => typeof value === 'string' ? boundedString(value, 8192) : value);
+    return this.value(node.style[method](...args));
+  }
+
+  private classListGet(id: unknown, key: unknown): any {
+    const node = this.node(id);
+    if (!node.classList || !['length', 'value'].includes(String(key))) throw new Error('Unsupported Aurora classList property');
+    return key === 'value' ? node.className : node.classList.length;
+  }
+
+  private classListSet(id: unknown, rawValue: unknown): boolean {
+    const node = this.node(id);
+    if (!node.classList) throw new Error('Unsupported Aurora classList write');
+    node.className = boundedString(rawValue, 8192);
+    return true;
+  }
+
+  private classListCall(id: unknown, method: unknown, rawArgs: unknown): any {
+    const node = this.node(id);
+    if (!node.classList || !Array.isArray(rawArgs) || rawArgs.length > 32) throw new Error('Invalid Aurora classList call');
+    if (!['add', 'remove', 'contains', 'toggle', 'item', 'replace'].includes(String(method))) throw new Error('Unsupported Aurora classList method');
+    const args = rawArgs.map(value => this.decode(value));
+    return this.value(node.classList[method as string](...args));
+  }
+
+  private addGuestListener(request: Record<string, any>): boolean {
+    const id = Number(request.listenerId);
+    const type = boundedString(request.type, 128);
+    if (!Number.isSafeInteger(id) || id <= 0 || this.eventListeners.has(id) || this.windowListeners.has(id) || this.mediaListenerToQuery.has(id)) throw new Error('Invalid guest event listener identifier');
+    const listener: EventListener = { id, type, callback: id, capture: !!request.capture, once: !!request.once };
+    const handler = (event: EngineEvent) => this.deliverEvent(id, event, listener, request.target === 'window');
+    if (request.target === 'window') this.windowListeners.set(id, { listener, handler });
+    else if (request.target === 'node') {
+      const target = request.id === 0 ? this.engine.document : this.node(request.id);
+      target.addEventListener(type, handler, { capture: listener.capture, once: false });
+      this.eventListeners.set(id, { target, listener, handler });
+    } else throw new Error('Invalid guest event target');
+    return true;
+  }
+
+  private removeGuestListener(id: number): boolean {
+    const record = this.eventListeners.get(id);
+    if (record) {
+      record.target.removeEventListener(record.listener.type, record.handler, record.listener.capture);
+      this.eventListeners.delete(id);
+      return true;
+    }
+    if (this.windowListeners.delete(id)) return true;
+    const queryId = this.mediaListenerToQuery.get(id);
+    if (queryId === undefined) return false;
+    this.mediaQueries.get(queryId)?.listeners.delete(id);
+    this.mediaListenerToQuery.delete(id);
+    return true;
+  }
+
+  private deliverEvent(listenerId: number, event: EngineEvent, _listener: EventListener, isWindow = false): void {
+    const eventId = this.nextEventId++;
+    this.eventsById.set(eventId, event);
+    const payload = {
+      listenerId,
+      eventId,
+      event: serializableEvent(event, node => this.remember(node)),
+    };
+    this.evaluateGuest('globalThis.__auroraDeliverListener(' + JSON.stringify(payload) + ')', '<aurora-event>', eventId);
+  }
+
+  private mediaQuery(id: unknown): { query: string; matches: boolean; listeners: Set<number> } {
+    const record = this.mediaQueries.get(Number(id));
+    if (!record) throw new Error('Unknown media query list');
+    return record;
+  }
+
+  private createMediaQuery(rawQuery: unknown): number {
+    if (this.mediaQueries.size >= 128) throw new Error('Android media query list limit reached');
+    const query = boundedString(rawQuery, 2048);
+    const id = this.nextMediaId++;
+    this.mediaQueries.set(id, { query, matches: this.engine.evaluateMediaQuery(query), listeners: new Set() });
+    return id;
+  }
+
+  private addMediaListener(rawId: unknown, rawListenerId: unknown): boolean {
+    const record = this.mediaQuery(rawId);
+    const listenerId = Number(rawListenerId);
+    if (!Number.isSafeInteger(listenerId) || listenerId <= 0 || this.eventListeners.has(listenerId) || this.windowListeners.has(listenerId) || this.mediaListenerToQuery.has(listenerId)) {
+      throw new Error('Invalid media query listener identifier');
+    }
+    if (record.listeners.size >= 256) throw new Error('Android media query listener limit reached');
+    record.listeners.add(listenerId);
+    this.mediaListenerToQuery.set(listenerId, Number(rawId));
+    return true;
+  }
+
+  private deliverMediaChange(queryId: number, listenerId: number, query: string, matches: boolean): void {
+    const eventId = this.nextEventId++;
+    const event = new EngineEvent('change', { bubbles: false, cancelable: false });
+    Object.assign(event, { media: query, matches });
+    this.eventsById.set(eventId, event);
+    const payload = {
+      listenerId,
+      eventId,
+      event: {
+        ...serializableEvent(event, node => this.remember(node)),
+        __auroraMediaQuery: true,
+        target: { __auroraMedia: queryId },
+        currentTarget: { __auroraMedia: queryId },
+      },
+    };
+    this.evaluateGuest('globalThis.__auroraDeliverListener(' + JSON.stringify(payload) + ')', '<MediaQueryList>', eventId);
+  }
+
+  private eventControl(request: Record<string, any>): boolean {
+    const event = this.eventsById.get(Number(request.eventId));
+    if (!event) throw new Error('Guest event is no longer active');
+    switch (request.action) {
+      case 'preventDefault': event.preventDefault(); return true;
+      case 'stopPropagation': event.stopPropagation(); return true;
+      case 'stopImmediatePropagation': event.stopImmediatePropagation(); return true;
+      default: throw new Error('Unsupported guest event action');
+    }
+  }
+
+  private dispatchSyntheticEvent(request: Record<string, any>): boolean {
+    const windowTarget = request.target === 'window';
+    const target = windowTarget ? null : this.node(request.id);
+    if (typeof request.type !== 'string' || !/^[a-z][a-z0-9:_-]{0,63}$/i.test(request.type)) throw new Error('Invalid guest event type');
+    const event = new EngineEvent(request.type, {
+      bubbles: !!request.bubbles, cancelable: !!request.cancelable, composed: !!request.composed, detail: request.detail,
+      clientX: request.clientX, clientY: request.clientY, pageX: request.pageX, pageY: request.pageY,
+      screenX: request.screenX, screenY: request.screenY, button: request.button, buttons: request.buttons,
+      altKey: request.altKey, ctrlKey: request.ctrlKey, shiftKey: request.shiftKey, metaKey: request.metaKey,
+      key: request.key, code: request.code, location: request.location, repeat: request.repeat,
+      keyCode: request.keyCode, which: request.which, pointerId: request.pointerId,
+      pointerType: request.pointerType, isPrimary: request.isPrimary,
+      deltaX: request.deltaX, deltaY: request.deltaY, deltaZ: request.deltaZ, deltaMode: request.deltaMode,
+      data: request.data, inputType: request.inputType, isComposing: request.isComposing,
+      relatedTarget: request.relatedTarget && Number.isSafeInteger(request.relatedTarget.__auroraNode)
+        ? this.node(request.relatedTarget.__auroraNode)
+        : null,
+    });
+    Object.assign(event, {
+      composed: !!request.composed,
+      screenX: Number(request.screenX) || 0, screenY: Number(request.screenY) || 0,
+      movementX: Number(request.movementX) || 0, movementY: Number(request.movementY) || 0,
+      location: Number(request.location) || 0, keyCode: Number(request.keyCode) || 0,
+      which: Number(request.which) || Number(request.keyCode) || 0,
+      pointerId: Number(request.pointerId) || 0, pointerType: typeof request.pointerType === 'string' ? request.pointerType : '',
+      isPrimary: !!request.isPrimary, deltaZ: Number(request.deltaZ) || 0,
+      isComposing: !!request.isComposing,
+    });
+    event.defaultPrevented = !!request.defaultPrevented;
+    if (!windowTarget) return dispatchEvent(target, event);
+    for (const record of [...this.windowListeners.values()]) {
+      if (record.listener.type === request.type) record.handler(event);
+    }
+    return !event.defaultPrevented;
+  }
+
+  private scheduleTimer(rawDelay: unknown, repeat: boolean): number {
+    if (this.guestTimers.size >= 256) throw new Error('Android guest timer queue is full');
+    const delay = Math.max(repeat ? 4 : 1, Math.min(86_400_000, Number(rawDelay) || 0));
+    let id = 0;
+    const schedulerId = repeat
+      ? this.scheduler.setInterval(() => this.deliverTimer(id, 0, false), delay)
+      : this.scheduler.setTimeout(() => { this.deliverTimer(id, 0, false); this.guestTimers.delete(id); }, delay);
+    id = Number(schedulerId);
+    this.guestTimers.set(id, { kind: 'timer', schedulerId: id });
+    return id;
+  }
+
+  private scheduleFrame(): number {
+    if (this.guestTimers.size >= 128) throw new Error('Android guest frame queue is full');
+    let id = 0;
+    const schedulerId = this.scheduler.requestFrame(timestamp => {
+      this.deliverTimer(id, timestamp, true);
+      this.guestTimers.delete(id);
+    });
+    id = Number(schedulerId);
+    this.guestTimers.set(id, { kind: 'frame', schedulerId: id });
+    return id;
+  }
+
+  private clearTimer(rawId: unknown, kind: 'timer' | 'frame'): boolean {
+    const id = Number(rawId);
+    const timer = this.guestTimers.get(id);
+    if (!timer || timer.kind !== kind) return false;
+    if (kind === 'frame') this.scheduler.cancelFrame(timer.schedulerId);
+    else { this.scheduler.clearTimeout(timer.schedulerId); this.scheduler.clearInterval(timer.schedulerId); }
+    this.guestTimers.delete(id);
+    return true;
+  }
+
+  private deliverTimer(id: number, timestamp: number, frame: boolean): void {
+    this.evaluateGuest('globalThis.__auroraDeliverTimer(' + id + ',' + Number(timestamp || 0) + ',' + (frame ? 'true' : 'false') + ')', frame ? '<requestAnimationFrame>' : '<timer>');
+  }
+
+  private locationGet(key: unknown): string {
+    const allowed = new Set(['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']);
+    if (typeof key !== 'string' || !allowed.has(key)) throw new Error('Unsupported location property');
+    const parts = this.urlParts(this.engine.currentUrl || 'about:blank');
+    return key === 'href' ? parts.href : parts[key];
+  }
+
+  private locationSet(key: unknown, rawValue: unknown): boolean {
+    if (key === 'href') return this.navigate(rawValue);
+    const parts = this.urlParts(this.engine.currentUrl);
+    const value = boundedString(rawValue, 8192);
+    let target: string;
+    switch (key) {
+      case 'hash': target = parts.href.split('#')[0] + (value && value !== '#' ? (value.startsWith('#') ? value : '#' + value) : ''); break;
+      case 'search': target = parts.href.split('#')[0].split('?')[0] + (value && value !== '?' ? (value.startsWith('?') ? value : '?' + value) : '') + parts.hash; break;
+      case 'pathname': target = parts.origin + (value.startsWith('/') ? value : '/' + value) + parts.search + parts.hash; break;
+      case 'host': target = parts.protocol + '//' + value + parts.pathname + parts.search + parts.hash; break;
+      case 'hostname': target = parts.protocol + '//' + value + (parts.port ? ':' + parts.port : '') + parts.pathname + parts.search + parts.hash; break;
+      case 'port': target = parts.protocol + '//' + parts.hostname + (value ? ':' + value : '') + parts.pathname + parts.search + parts.hash; break;
+      case 'protocol': target = value.replace(/:?$/, ':') + parts.href.slice(parts.protocol.length); break;
+      default: throw new Error('Unsupported location property write');
+    }
+    return this.navigate(target);
+  }
+
+  private parseUrl(rawInput: unknown, rawBase: unknown): Record<string, string> {
+    const input = boundedString(rawInput, 8192);
+    const base = boundedString(rawBase || this.engine.currentUrl || 'https://aurora.invalid/', 8192);
+    const resolved = this.engine.resources.resolveUrl(input, base);
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(resolved)) throw new Error('Invalid URL');
+    return this.urlParts(resolved);
+  }
+
+  private formEntries(id: unknown): Array<[string, string]> {
+    const form = this.node(id);
+    if (form.tagName !== 'form') throw new Error('FormData constructor requires a form element');
+    const pairs: Array<[string, string]> = [];
+    const controls = form.querySelectorAll('input,select,textarea,button');
+    for (const control of controls.slice(0, 1024)) {
+      const name = control.getAttribute('name');
+      if (!name || control.disabled) continue;
+      const type = String(control.type ?? '').toLowerCase();
+      if (['submit', 'button', 'reset', 'image', 'file'].includes(type)) continue;
+      if ((type === 'checkbox' || type === 'radio') && !control.checked) continue;
+      pairs.push([boundedString(name, 8192), boundedString(control.value || (type === 'checkbox' ? 'on' : ''), MAX_DOM_STRING_CHARS)]);
+      if (pairs.length >= 1024) break;
+    }
+    return pairs;
+  }
+
+  private historyGet(key: unknown): any {
+    if (key === 'length') return browserHistory.entries.length;
+    if (key === 'state') return browserHistory.states[browserHistory.index] ?? null;
+    throw new Error('Unsupported history property');
+  }
+
+  private historyPush(request: Record<string, any>): boolean {
+    const state = boundedString(request.state ?? 'null', MAX_DOM_STRING_CHARS);
+    JSON.parse(state);
+    const input = boundedString(request.url ?? '', 8192);
+    const current = this.engine.currentUrl;
+    const resolved = input ? this.engine.resources.resolveUrl(input, current) : current;
+    if (this.originFor(resolved) !== this.originFor(current)) throw new Error('History state URL must stay on the current origin');
+    if (request.replace) {
+      browserHistory.entries[browserHistory.index] = resolved;
+      browserHistory.states[browserHistory.index] = state;
+    } else {
+      browserHistory.entries.splice(browserHistory.index + 1);
+      browserHistory.states.splice(browserHistory.index + 1);
+      browserHistory.entries.push(resolved);
+      browserHistory.states.push(state);
+      browserHistory.index = browserHistory.entries.length - 1;
+    }
+    this.engine.currentUrl = resolved;
+    return true;
+  }
+
+  private historyGo(rawDelta: unknown): boolean {
+    const delta = Math.max(-1000, Math.min(1000, Math.trunc(Number(rawDelta) || 0)));
+    if (delta === 0) return this.navigate(this.engine.currentUrl);
+    const index = browserHistory.index + delta;
+    if (index < 0 || index >= browserHistory.entries.length) return false;
+    browserHistory.index = index;
+    return this.navigate(browserHistory.entries[index]);
+  }
+
+  private fetchStart(request: Record<string, any>): number {
+    if (!this.fetchBridge) throw new Error('Android page fetch is unavailable');
+    if (this.fetchRequests.size >= MAX_FETCHES) throw new Error('Android page fetch limit reached');
+    const url = this.engine.resources.resolveUrl(boundedString(request.url, 8192), this.engine.currentUrl);
+    if (!/^https?:\/\//i.test(url)) throw new Error('Android page fetch only accepts HTTP(S) URLs');
+    const mode = ['cors', 'no-cors', 'same-origin'].includes(request.mode) ? request.mode : 'cors';
+    const redirect = request.redirect === 'manual' ? 'manual' : request.redirect === 'follow' || request.redirect == null ? 'follow' : '';
+    if (!redirect) throw new Error('Unsupported Android page fetch redirect mode');
+    const method = boundedString(request.method || 'GET', 16).toUpperCase();
+    if (!['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS'].includes(method)) throw new Error('Unsupported Android page fetch method');
+    const headers: Record<string, string> = {};
+    if (request.headers !== undefined && !isRecord(request.headers)) throw new Error('Invalid Android page fetch headers');
+    for (const [rawName, rawValue] of Object.entries(request.headers ?? {}).slice(0, 32)) {
+      const name = boundedString(rawName, 128).toLowerCase();
+      const value = boundedString(rawValue, 2048).trim();
+      if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name) || /[\r\n\0]/.test(value)) throw new Error('Invalid Android page fetch header');
+      if (['cookie', 'cookie2', 'host', 'origin', 'content-length', 'connection', 'transfer-encoding', 'accept-encoding'].includes(name) || name.startsWith('proxy-')) {
+        throw new Error('Android page fetch blocks a privileged request header');
+      }
+      headers[name] = value;
+    }
+    const hasBody = !!request.hasBody;
+    const expectedRequestLength = Number(request.bodyLength);
+    if (!Number.isSafeInteger(expectedRequestLength) || expectedRequestLength < 0 || expectedRequestLength > MAX_FETCH_BODY_CHARS) {
+      throw new Error('Android page fetch request body exceeds the 512 KiB guest limit');
+    }
+    if ((method === 'GET' || method === 'HEAD') && hasBody) throw new Error('GET and HEAD requests cannot have a body');
+    const origin = this.originFor(url);
+    if (mode === 'same-origin' && origin !== this.origin) throw new Error('Fetch mode same-origin blocked a cross-origin request');
+    if (origin !== this.origin && mode === 'no-cors') {
+      const contentType = (headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+      const simpleMethod = method === 'GET' || method === 'HEAD' || method === 'POST';
+      const simpleHeaders = Object.entries(headers).every(([name, value]) => {
+        if (['accept', 'accept-language', 'content-language'].includes(name)) return value.length <= 128;
+        return name === 'content-type' && ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'].includes(contentType) && value.length <= 128;
+      });
+      if (!simpleMethod || !simpleHeaders) throw new Error('no-cors fetch requires a CORS-safelisted method and headers');
+    }
+    const options = JSON.stringify({ origin: this.origin, headers, body: hasBody ? '' : null });
+    if (options.length > 16 * 1024) throw new Error('Android page fetch request metadata exceeds the 16 KiB limit');
+    const id = this.nextFetchId++;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android page fetch identifiers are exhausted');
+    const record: AndroidFetchRecord = {
+      url, mode, origin, method, redirect, headers, requestBody: '', expectedRequestLength, hasRequestBody: hasBody,
+    };
+    this.fetchRequests.set(id, record);
+    if (!hasBody) {
+      try { this.startNativeFetch(id, record); }
+      catch (error) { this.fetchRequests.delete(id); throw error; }
+    }
+    return id;
+  }
+
+  private fetchWrite(request: Record<string, any>): boolean {
+    const id = Number(request.id);
+    const record = this.fetchRequests.get(id);
+    if (!record || !record.hasRequestBody || record.nativeId !== undefined) throw new Error('Android page fetch request body is not open');
+    const offset = Number(request.offset);
+    const chunk = boundedString(request.chunk, MAX_FETCH_REQUEST_CHUNK_CHARS);
+    if (!Number.isSafeInteger(offset) || offset !== record.requestBody.length || record.requestBody.length + chunk.length > record.expectedRequestLength) {
+      throw new Error('Invalid Android page fetch request body range');
+    }
+    record.requestBody += chunk;
+    return true;
+  }
+
+  private fetchCommit(rawId: unknown): boolean {
+    const id = Number(rawId);
+    const record = this.fetchRequests.get(id);
+    if (!record || !record.hasRequestBody || record.nativeId !== undefined || record.requestBody.length !== record.expectedRequestLength) {
+      throw new Error('Android page fetch request body is incomplete');
+    }
+    this.startNativeFetch(id, record);
+    return true;
+  }
+
+  private startNativeFetch(id: number, record: AndroidFetchRecord): void {
+    if (!this.fetchBridge) throw new Error('Android page fetch is unavailable');
+    const options = JSON.stringify({ origin: this.origin, headers: record.headers, body: record.hasRequestBody ? record.requestBody : null, redirect: record.redirect });
+    const nativeId = this.fetchBridge.start(record.url, record.method, options);
+    if (!Number.isSafeInteger(nativeId) || nativeId <= 0 || [...this.fetchRequests.values()].some(item => item.nativeId === nativeId)) {
+      try { this.fetchBridge.cancel(nativeId); } catch { /* Ignore invalid host handles. */ }
+      this.fetchRequests.delete(id);
+      throw new Error('Android returned an invalid page fetch identifier');
+    }
+    record.nativeId = nativeId;
+  }
+
+  private fetchPoll(rawId: unknown): Record<string, any> | null {
+    const id = Number(rawId);
+    const pending = this.fetchRequests.get(id);
+    if (!pending || !this.fetchBridge) throw new Error('Android page fetch identifier is unknown or expired');
+    if (pending.nativeId === undefined) throw new Error('Android page fetch request body has not been committed');
+    const response = this.fetchBridge.poll(pending.nativeId);
+    if (response === null) return null;
+    if (isRecord(response) && typeof response.__auroraError === 'string') {
+      this.fetchRequests.delete(id);
+      throw new Error(boundedString(response.__auroraError, 512));
+    }
+    if (!isRecord(response) || !isRecord(response.headers) || !Number.isFinite(response.status)) {
+      this.fetchRequests.delete(id);
+      throw new Error('Android returned an invalid page fetch response');
+    }
+    if (response.type === 'opaqueredirect') {
+      pending.body = '';
+      pending.response = { id, status: 0, statusText: '', url: '', redirected: false, type: 'opaqueredirect', headers: {}, length: 0 };
+      return pending.response;
+    }
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(response.headers).slice(0, 128)) {
+      headers[String(name).toLowerCase().slice(0, 128)] = boundedString(value, 8192);
+    }
+    const responseUrl = boundedString(response.url || pending.url, 8192);
+    const crossOrigin = this.originFor(responseUrl) !== this.origin;
+    if (pending.mode === 'same-origin' && crossOrigin) {
+      this.fetchRequests.delete(id);
+      throw new Error('Fetch mode same-origin blocked a cross-origin redirect');
+    }
+    if (crossOrigin && pending.mode === 'cors') {
+      const allowedOrigin = headers['access-control-allow-origin'];
+      if (allowedOrigin !== '*' && allowedOrigin !== this.origin) {
+        this.fetchRequests.delete(id);
+        throw new Error('Fetch failed its cross-origin response check');
+      }
+      const exposed = new Set((headers['access-control-expose-headers'] ?? '').split(',').map(name => name.trim().toLowerCase()).filter(Boolean));
+      const safelisted = new Set(['cache-control', 'content-language', 'content-length', 'content-type', 'expires', 'last-modified', 'pragma']);
+      for (const name of Object.keys(headers)) {
+        if (!safelisted.has(name) && !exposed.has(name)) delete headers[name];
+      }
+    }
+    if (crossOrigin && pending.mode === 'no-cors') {
+      pending.body = '';
+      pending.response = { id, status: 0, statusText: '', url: '', redirected: false, type: 'opaque', headers: {}, length: 0 };
+      return pending.response;
+    }
+    const body = typeof response.body === 'string'
+      ? response.body
+      : response.body instanceof Uint8Array ? new TextDecoder().decode(response.body) : String(response.body ?? '');
+    if (body.length > MAX_FETCH_BODY_CHARS) {
+      this.fetchRequests.delete(id);
+      throw new Error('Android page fetch response exceeds the 512 KiB guest limit');
+    }
+    pending.body = body;
+    pending.response = {
+      id,
+      status: Math.trunc(Number(response.status)),
+      statusText: boundedString(response.statusText, 256),
+      url: responseUrl,
+      redirected: !!response.redirected,
+      type: crossOrigin ? 'cors' : 'basic',
+      headers,
+      length: body.length,
+    };
+    return pending.response;
+  }
+
+  private fetchRead(request: Record<string, any>): string {
+    const id = Number(request.id);
+    const record = this.fetchRequests.get(id);
+    if (!record?.response || typeof record.body !== 'string') throw new Error('Page fetch body is not ready');
+    const offset = Number(request.offset), length = Number(request.length);
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0 || length > MAX_FETCH_CHUNK_CHARS) {
+      throw new Error('Invalid page fetch body range');
+    }
+    return record.body.slice(offset, offset + length);
+  }
+
+  private fetchRelease(rawId: unknown): boolean {
+    const id = Number(rawId);
+    const record = this.fetchRequests.get(id);
+    const existed = this.fetchRequests.delete(id);
+    if (record?.nativeId !== undefined) {
+      try { this.fetchBridge?.cancel(record.nativeId); } catch { /* Cleanup should not mask page completion. */ }
+    }
+    return existed;
+  }
+
+  private navigate(rawUrl: unknown): boolean {
+    const target = boundedString(rawUrl, 8192);
+    const base = /^https?:\/\//i.test(this.engine.currentUrl) ? this.engine.currentUrl : 'https://aurora.invalid/';
+    const resolved = this.engine.resources.resolveUrl(target, base);
+    if (!/^https?:\/\//i.test(resolved)) throw new Error('Android page navigation only accepts HTTP and HTTPS URLs');
+    this.engine.navigate(resolved);
+    return true;
+  }
+
+  private urlParts(input: string): Record<string, string> {
+    const href = /^https?:\/\//i.test(input) ? input : 'about:blank';
+    const match = /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/i.exec(href);
+    if (!match) return { href, origin: 'null', protocol: '', host: '', hostname: '', port: '', pathname: '', search: '', hash: '' };
+    const protocol = match[1].toLowerCase();
+    const authority = match[2] ?? '';
+    const hostPart = authority.slice(authority.lastIndexOf('@') + 1);
+    let hostname = hostPart;
+    let port = '';
+    if (hostPart.startsWith('[')) {
+      const close = hostPart.indexOf(']');
+      if (close >= 0) { hostname = hostPart.slice(0, close + 1); port = hostPart.slice(close + 1).replace(/^:/, ''); }
+    } else {
+      const colon = hostPart.lastIndexOf(':');
+      if (colon > 0 && /^\d+$/.test(hostPart.slice(colon + 1))) { hostname = hostPart.slice(0, colon); port = hostPart.slice(colon + 1); }
+    }
+    if ((protocol === 'https:' && port === '443') || (protocol === 'http:' && port === '80')) port = '';
+    const host = hostname + (port ? ':' + port : '');
+    const path = match[3] || (authority ? '/' : '');
+    return {
+      href: protocol + (authority ? '//' + host : '') + path + (match[4] ? '?' + match[4] : '') + (match[5] ? '#' + match[5] : ''),
+      origin: authority ? protocol + '//' + host : 'null', protocol, host, hostname, port,
+      pathname: path, search: match[4] ? '?' + match[4] : '', hash: match[5] ? '#' + match[5] : '',
+    };
+  }
+
+  private originFor(input: string): string {
+    return this.urlParts(input).origin;
+  }
+
+  private storage(kind: unknown): Map<string, string> {
+    if (kind === 'session') return this.sessionStorage;
+    if (kind !== 'local') throw new Error('Unsupported Android storage area');
+    let area = localStorageByOrigin.get(this.origin);
+    if (!area) {
+      if (localStorageByOrigin.size >= 256) localStorageByOrigin.delete(localStorageByOrigin.keys().next().value!);
+      area = new Map();
+      localStorageByOrigin.set(this.origin, area);
+    }
+    return area;
+  }
+
+  private setStorage(request: Record<string, any>): boolean {
+    const key = boundedString(request.key, 8192);
+    const value = boundedString(request.value, MAX_DOM_STRING_CHARS);
+    const area = this.storage(request.kind);
+    let size = 0;
+    for (const [currentKey, currentValue] of area) size += currentKey.length + currentValue.length;
+    if (area.has(key)) size -= key.length + area.get(key)!.length;
+    size += key.length + value.length;
+    if (area.size + (area.has(key) ? 0 : 1) > 4096 || size > MAX_STORAGE_CHARS) throw new Error('Android origin storage quota exceeded');
+    area.set(key, value);
+    return true;
+  }
+
+  private createObserver(): number {
+    if (this.mutationObservers.size >= 128) throw new Error('Android mutation observer limit reached');
+    let guestId = 0;
+    const observerId = createMutationObserver(records => {
+      if (this.disposed || !this.mutationObservers.has(guestId)) return;
+      const payload = { id: guestId, records: records.slice(0, MAX_QUERY_RESULTS).map(record => ({
+        type: record.type,
+        target: { __auroraNode: this.remember(record.target) },
+        addedNodes: record.addedNodes.slice(0, MAX_QUERY_RESULTS).map(node => ({ __auroraNode: this.remember(node) })),
+        removedNodes: record.removedNodes.slice(0, MAX_QUERY_RESULTS).map(node => ({ __auroraNode: this.remember(node) })),
+        previousSibling: record.previousSibling ? { __auroraNode: this.remember(record.previousSibling) } : null,
+        nextSibling: record.nextSibling ? { __auroraNode: this.remember(record.nextSibling) } : null,
+        attributeName: record.attributeName,
+        attributeNamespace: record.attributeNamespace,
+        oldValue: record.oldValue,
+      })) };
+      this.evaluateGuest('globalThis.__auroraDeliverMutation(' + JSON.stringify(payload) + ')', '<MutationObserver>');
+    });
+    guestId = observerId;
+    this.mutationObservers.set(guestId, observerId);
+    return guestId;
+  }
+
+  private observe(request: Record<string, any>): boolean {
+    const observerId = this.mutationObservers.get(Number(request.id));
+    const target = this.decode(request.target);
+    if (!observerId || !isDomNode(target) || !isRecord(request.options)) throw new Error('Invalid MutationObserver target or options');
+    const options = request.options;
+    const filter = Array.isArray(options.attributeFilter) ? options.attributeFilter.slice(0, 128).map(value => boundedString(value, 128)) : undefined;
+    return observeMutations(observerId, target, {
+      childList: !!options.childList,
+      attributes: !!options.attributes,
+      characterData: !!options.characterData,
+      subtree: !!options.subtree,
+      attributeOldValue: !!options.attributeOldValue,
+      characterDataOldValue: !!options.characterDataOldValue,
+      attributeFilter: filter,
+    });
+  }
+
+  private disconnectObserver(id: unknown): boolean {
+    const observerId = this.mutationObservers.get(Number(id));
+    if (!observerId) return false;
+    disconnectMutationObserver(observerId);
+    return true;
+  }
+
+  private takeObserverRecords(id: unknown): any[] {
+    const observerId = this.mutationObservers.get(Number(id));
+    if (!observerId) return [];
+    return takeMutationRecords(observerId).slice(0, MAX_QUERY_RESULTS).map(record => ({
+      type: record.type,
+      target: { __auroraNode: this.remember(record.target) },
+      addedNodes: record.addedNodes.slice(0, MAX_QUERY_RESULTS).map(node => ({ __auroraNode: this.remember(node) })),
+      removedNodes: record.removedNodes.slice(0, MAX_QUERY_RESULTS).map(node => ({ __auroraNode: this.remember(node) })),
+      previousSibling: record.previousSibling ? { __auroraNode: this.remember(record.previousSibling) } : null,
+      nextSibling: record.nextSibling ? { __auroraNode: this.remember(record.nextSibling) } : null,
+      attributeName: record.attributeName,
+      attributeNamespace: record.attributeNamespace,
+      oldValue: record.oldValue,
+    }));
+  }
+
+  private computedStyle(id: unknown, key: unknown): string {
+    const node = this.node(id);
+    if (node.nodeType !== 1 || typeof key !== 'string' || key.length > 256) throw new Error('Invalid computed style request');
+    const info = this.engine.getComputedStyleInfo(node);
+    return String(info?.computed?.[cssName(key)] ?? info?.computed?.[key] ?? '');
+  }
+
+  private console(request: Record<string, any>): boolean {
+    const level = ['log', 'info', 'warn', 'error', 'debug'].includes(request.level) ? request.level : 'log';
+    const args = Array.isArray(request.args) ? request.args.slice(0, 32).map(value => String(value).slice(0, 4096)) : [];
+    this.consoleSink(level === 'debug' ? 'log' : level, args);
+    return true;
+  }
+}
+
+export function createAndroidGuestRuntime(
+  engine: RenderEngine,
+  nativeEval: GuestEval,
+  nativeDispose: GuestDispose,
+  scheduler: SchedulerBackend,
+  fetchBridge?: AndroidFetchBridge,
+): AndroidGuestScriptRuntime {
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge);
+}

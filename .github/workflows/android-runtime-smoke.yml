@@ -14,6 +14,8 @@ on:
       - "tests/android-canvas-path.mjs"
       - "tests/android-engine-input.mjs"
       - "tests/android-scheduler.mjs"
+      - "tests/android-guest-runtime.mjs"
+      - "tests/android-canvas-element.mjs"
       - "tests/form-submission.mjs"
       - "tests/android-text-backend.mjs"
       - "tests/css-svg-clip-mixed-3d.mjs"
@@ -49,6 +51,8 @@ on:
       - "tests/android-canvas-path.mjs"
       - "tests/android-engine-input.mjs"
       - "tests/android-scheduler.mjs"
+      - "tests/android-guest-runtime.mjs"
+      - "tests/android-canvas-element.mjs"
       - "tests/form-submission.mjs"
       - "tests/android-text-backend.mjs"
       - "tests/css-svg-clip-mixed-3d.mjs"
@@ -152,6 +156,8 @@ jobs:
           npm run test:css-writing-mode-blocks 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:scheduler-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-scheduler 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:android-guest-runtime 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:android-canvas-element 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:network-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:script-runtime-lazy 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
@@ -230,6 +236,7 @@ jobs:
           grep -Fxq "assets/fixtures/image.html" <<< "$entries"
           grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
           grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
+          grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
 
       - name: Enable KVM access
         shell: bash
