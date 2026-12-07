@@ -774,6 +774,16 @@ function colorFromMixSpace(channels: [number, number, number], space: string, al
   }
 }
 
+function parsePercentageWeight(raw: string): number | null {
+  const node = parseLengthValue(raw);
+  if (node?.type === 'percent') return node.num;
+  if (node?.type !== 'calc' || calcDimension(node.expr) !== 'percentage') return null;
+  const value = resolveLength(node, {
+    fontSize: 16, rootFontSize: 16, viewportW: 1280, viewportH: 800, containerW: 100,
+  }, 'x');
+  return value !== null && Number.isFinite(value) ? value : null;
+}
+
 /** Implements color-mix() with CSS Color 4 rectangular and polar spaces. */
 function parseColorMix(body: string): Color | null {
   const parts = splitTopLevel(body, ',');
@@ -785,10 +795,10 @@ function parseColorMix(body: string): Color | null {
   const hueMethod = method[2] ?? 'shorter';
 
   const parseWeighted = (raw: string): { color: Color; weight: number | null } | null => {
-    const m = raw.match(/^(.*\S)\s+([+-]?(?:\d*\.)?\d+)%\s*$/);
-    const color = parseColor(m ? m[1] : raw);
+    const tokens = splitWhitespaceTopLevel(raw.trim());
+    const weight = tokens.length > 1 ? parsePercentageWeight(tokens.at(-1)!) : null;
+    const color = parseColor(weight === null ? raw : tokens.slice(0, -1).join(' '));
     if (!color) return null;
-    const weight = m ? Number(m[2]) : null;
     if (weight !== null && (!Number.isFinite(weight) || weight < 0)) return null;
     return { color, weight };
   };
