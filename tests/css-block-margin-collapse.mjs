@@ -47,6 +47,15 @@ const cases = [
       { id: 'target', style: 'height:10px;margin-top:30px' },
     ] }],
   },
+  {
+    id: 'escaped-bottom-margin-set-through-nested-blocks', x: 300, y: 180,
+    hostStyle: 'height:auto;padding-bottom:10px',
+    children: [{ id: 'outer', style: 'margin-bottom:15px', children: [
+      { id: 'middle', style: 'margin-bottom:-5px', children: [
+        { id: 'target', style: 'height:10px;margin-bottom:20px' },
+      ] },
+    ] }],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -66,16 +75,20 @@ try {
     for (const test of cases) {
       const host = d.createElement('div');
       host.setAttribute('data-margin-host', test.id);
-      host.style.cssText = `position:fixed;left:${test.x}px;top:${test.y}px;width:150px;height:120px;margin:0;padding:0;border:0`;
+      host.style.cssText = `position:fixed;left:${test.x}px;top:${test.y}px;width:150px;${test.hostStyle ?? 'height:120px'};margin:0;padding:0;border:0`;
       for (const node of test.children) host.appendChild(makeNode(node));
       d.body.appendChild(host);
     }
     engine.flushLayout(); engine.paint();
-    return cases.map(test => [...d.body.querySelectorAll('[data-margin-host="' + test.id + '"] [data-margin-case]')]
-      .map(node => {
+    return cases.map(test => {
+      const host = [...d.body.children].find(node => node.getAttribute('data-margin-host') === test.id);
+      const hostBox = host._primaryBox;
+      const nodes = [...d.body.querySelectorAll('[data-margin-host="' + test.id + '"] [data-margin-case]')].map(node => {
         const box = node._primaryBox;
         return [node.getAttribute('data-margin-case'), box.x, box.y, box.width, box.height];
-      }));
+      });
+      return { host: [hostBox.width, hostBox.height], nodes };
+    });
   }, cases);
 
   const reference = await browser.newPage({ viewport: { width: 500, height: 360 } });
@@ -84,22 +97,34 @@ try {
     const html = node => `<div data-margin-case="${node.id}" style="margin:0;padding:0;border:0;${node.style ?? ''}">${(node.children ?? []).map(html).join('')}</div>`;
     document.open();
     document.write(`<!doctype html><style>html,body{margin:0}</style>${cases.map(test =>
-      `<div data-margin-host="${test.id}" style="position:fixed;left:${test.x}px;top:${test.y}px;width:150px;height:120px;margin:0;padding:0;border:0">${test.children.map(html).join('')}</div>`).join('')}`);
+      `<div data-margin-host="${test.id}" style="position:fixed;left:${test.x}px;top:${test.y}px;width:150px;${test.hostStyle ?? 'height:120px'};margin:0;padding:0;border:0">${test.children.map(html).join('')}</div>`).join('')}`);
     document.close();
-    return cases.map(test => [...document.querySelectorAll(`[data-margin-host="${test.id}"] [data-margin-case]`)]
-      .map(node => {
+    return cases.map(test => {
+      const host = document.querySelector(`[data-margin-host="${test.id}"]`);
+      const { width, height } = host.getBoundingClientRect();
+      const nodes = [...host.querySelectorAll('[data-margin-case]')].map(node => {
         const { x, y, width, height } = node.getBoundingClientRect();
         return [node.getAttribute('data-margin-case'), x, y, width, height];
-      }));
+      });
+      return { host: [width, height], nodes };
+    });
   }, cases);
 
-  const mismatches = actual.flatMap((nodes, caseIndex) => nodes.flatMap((box, nodeIndex) => {
-    const target = expected[caseIndex]?.[nodeIndex] ?? [];
-    return box.slice(1).some((value, axis) => Math.abs(value - target[axis + 1]) > 1)
-      ? [{ case: cases[caseIndex].id, engine: box, chromium: target }]
-      : [];
-  }));
-  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} block margin collapse matches Chromium across nested, empty, negative, and BFC cases`);
+  const mismatches = actual.flatMap((nodes, caseIndex) => {
+    const targets = expected[caseIndex];
+    const differences = [];
+    if (nodes.host.some((value, axis) => Math.abs(value - targets.host[axis]) > 1)) {
+      differences.push({ case: cases[caseIndex].id, engineHost: nodes.host, chromiumHost: targets.host });
+    }
+    for (const [nodeIndex, box] of nodes.nodes.entries()) {
+      const target = targets.nodes[nodeIndex] ?? [];
+      if (box.slice(1).some((value, axis) => Math.abs(value - target[axis + 1]) > 1)) {
+        differences.push({ case: cases[caseIndex].id, engine: box, chromium: target });
+      }
+    }
+    return differences;
+  });
+  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} block margin collapse matches Chromium across nested, empty, negative, BFC, and bottom-escape cases`);
   if (mismatches.length) { console.error(JSON.stringify({ mismatches, actual, expected }, null, 2)); process.exitCode = 1; }
 } finally {
   await browser.close();

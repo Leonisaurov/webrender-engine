@@ -151,7 +151,7 @@ para blur; las combinaciones complejas de efectos siguen parciales
 
 ## Layout
 🟡 Flujo de bloques: los márgenes de hermanos colapsan con positivos/negativos,
-los márgenes de hijos iniciales atraviesan cadenas de bloques anidados, y las
+los márgenes superior e inferior atraviesan cadenas de bloques anidados, y las
 cadenas de bloques vacíos mantienen un único grupo colapsado; `absolute`/
 `fixed`, bordes, padding, overflow y BFC separan el colapso donde corresponde.
 La interacción completa con clearance, floats y fragmentación aún requiere más
