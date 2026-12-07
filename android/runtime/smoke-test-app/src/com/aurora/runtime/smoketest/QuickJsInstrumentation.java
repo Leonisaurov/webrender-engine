@@ -449,6 +449,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields");
             }
             result.putString("pointerEvents", "AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script");
+            if (!waitForSurfaceText(surface, "AURORA_TOUCH_EVENTS_OK", 120)) {
+                throw new AssertionError("Android touch did not deliver validated single-contact TouchEvents and TouchLists");
+            }
+            result.putString("touchEvents", "AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script");
             long scrollFrames = scrollFrameCount(browserActivity) - scrollFramesBefore;
             if (scrollFrames > 4) {
                 throw new AssertionError("400 touch moves caused " + scrollFrames

@@ -89,13 +89,16 @@ blend modes are still not connected. HTTP(S) document, stylesheet/import, SVG
 text, raster image and TTF/OTF font resources pass through the Android network
 bridge.
 The engine remains alive across touch input so it can scroll, activate fragment
-links, and return HTTP(S) links to the native Activity. Classic page JavaScript
-runs in a separate QuickJS guest runtime through an allowlisted RPC. The guest
-has its own memory, stack, source, message-size and CPU limits. The guest bridge
-includes Canvas/Path2D, a bounded FontFace/FontFaceSet subset, and Fetch/XHR
-binary bodies and responses (`ArrayBuffer`, typed views, and `Blob`) up to 512
-KiB. Modules, streaming bodies, persistent cookies and exact browser API parity
-are not yet available.
+links, and return HTTP(S) links to the native Activity. Android touch down,
+move, up and cancel events reach page scripts as touch `PointerEvent`s and
+single-contact `TouchEvent`s with bounded `TouchList` and `Touch` objects.
+Classic page JavaScript runs in a separate QuickJS guest runtime through an
+allowlisted RPC. The guest has its own memory, stack, source, message-size and
+CPU limits. The guest bridge includes Canvas/Path2D, a bounded
+FontFace/FontFaceSet subset, and Fetch/XHR binary bodies and responses
+(`ArrayBuffer`, typed views, and `Blob`) up to 512 KiB. Multi-touch, pointer
+capture, modules, streaming bodies, persistent cookies and exact browser API
+parity are not yet available.
 
 Nested display lists are checked before JSON creation and again at the native
 parser boundary. The total frame is limited to 10,000 commands, 1 MiB, 12

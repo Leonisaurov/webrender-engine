@@ -6,6 +6,21 @@ import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box } from '../layout/box';
 
+type ActiveTouchPoint = {
+  identifier: number;
+  target: Element;
+  screenX: number;
+  screenY: number;
+  clientX: number;
+  clientY: number;
+  pageX: number;
+  pageY: number;
+  radiusX: number;
+  radiusY: number;
+  rotationAngle: number;
+  force: number;
+};
+
 export class InputController {
   private static readonly MAX_GET_FORM_ENTRIES = 1024;
   private static readonly MAX_GET_FORM_URL_LENGTH = 65_536;
@@ -16,6 +31,7 @@ export class InputController {
   downElement: Element | null = null;
   downPoint = { x: 0, y: 0 };
   lastPoint = { x: 0, y: 0 };
+  private readonly activeTouchPoints = new Map<number, ActiveTouchPoint>();
   private _detach: Array<() => void> = [];
 
   constructor(canvas: HTMLCanvasElement, engine: any) {
@@ -185,6 +201,41 @@ export class InputController {
         bubbles: true, cancelable: type === 'pointerdown' || type === 'pointerup',
       }));
       if (!accepted) e.preventDefault?.();
+
+      if (e.pointerType !== 'touch' || !Number.isSafeInteger(e.pointerId) || e.pointerId < 0) return;
+      const identifier = Number(e.pointerId);
+      const previous = this.activeTouchPoints.get(identifier);
+      if (type !== 'pointerdown' && !previous) return;
+      const touchTarget = previous?.target ?? target;
+      const touch: ActiveTouchPoint = {
+        identifier,
+        target: touchTarget,
+        screenX: Number(e.screenX) || 0,
+        screenY: Number(e.screenY) || 0,
+        clientX: p.clientX,
+        clientY: p.clientY,
+        pageX: p.docX,
+        pageY: p.docY,
+        radiusX: Math.max(0, Number(e.width) || 1) / 2,
+        radiusY: Math.max(0, Number(e.height) || 1) / 2,
+        rotationAngle: Number(e.twist) || 0,
+        force: Math.max(0, Math.min(1, Number(e.pressure) || 0)),
+      };
+      const touchType = type === 'pointerdown' ? 'touchstart'
+        : type === 'pointermove' ? 'touchmove'
+          : type === 'pointerup' ? 'touchend' : 'touchcancel';
+      if (type === 'pointerdown' || type === 'pointermove') this.activeTouchPoints.set(identifier, touch);
+      else this.activeTouchPoints.delete(identifier);
+      const touches = [...this.activeTouchPoints.values()];
+      const touchAccepted = dispatchEvent(touchTarget, new EngineEvent(touchType, {
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        touches,
+        targetTouches: touches.filter(item => item.target === touchTarget),
+        changedTouches: [touch],
+        bubbles: true,
+        cancelable: true,
+      }));
+      if (!touchAccepted) e.preventDefault?.();
     };
 
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {

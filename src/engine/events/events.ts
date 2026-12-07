@@ -36,6 +36,9 @@ export class EngineEvent {
   tiltX = 0;
   tiltY = 0;
   twist = 0;
+  touches: any[] = [];
+  targetTouches: any[] = [];
+  changedTouches: any[] = [];
   altKey = false;
   ctrlKey = false;
   shiftKey = false;
@@ -61,6 +64,7 @@ export class EngineEvent {
     'wheel', 'keydown', 'keyup',
     'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
     'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove', 'pointercancel',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel',
     'contextmenu',
   ]);
 
@@ -78,6 +82,7 @@ export class EngineEvent {
       isPrimary: init.isPrimary ?? true, width: init.width ?? 1, height: init.height ?? 1,
       pressure: init.pressure ?? 0, tangentialPressure: init.tangentialPressure ?? 0,
       tiltX: init.tiltX ?? 0, tiltY: init.tiltY ?? 0, twist: init.twist ?? 0,
+      touches: init.touches ?? [], targetTouches: init.targetTouches ?? [], changedTouches: init.changedTouches ?? [],
       altKey: init.altKey ?? false, ctrlKey: init.ctrlKey ?? false,
       shiftKey: init.shiftKey ?? false, metaKey: init.metaKey ?? false,
       key: init.key ?? '', code: init.code ?? '', repeat: init.repeat ?? false,

@@ -334,6 +334,10 @@ const BOOTSTRAP = [
   '  class CustomEvent extends Event { constructor(type, init = {}) { super(type, init); this.detail = init.detail == null ? null : init.detail; } initCustomEvent(type, bubbles = false, cancelable = false, detail = null) { this.initEvent(type, bubbles, cancelable); this.detail = detail == null ? null : detail; } }',
   '  class MouseEvent extends UIEvent { constructor(type, init = {}) { super(type, init); for (const key of ["clientX", "clientY", "pageX", "pageY", "screenX", "screenY", "button", "buttons", "movementX", "movementY"]) this[key] = Number(init[key] ?? 0); for (const key of ["altKey", "ctrlKey", "shiftKey", "metaKey"]) this[key] = !!init[key]; this.relatedTarget = init.relatedTarget ?? null; } initMouseEvent(type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget) { this.initEvent(type, bubbles, cancelable); Object.assign(this, { view: view ?? null, detail: Number(detail) || 0, screenX: Number(screenX) || 0, screenY: Number(screenY) || 0, clientX: Number(clientX) || 0, clientY: Number(clientY) || 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: Number(button) || 0, relatedTarget: relatedTarget ?? null }); } }',
   '  class PointerEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.pointerId = Number(init.pointerId ?? 0); this.pointerType = String(init.pointerType ?? ""); this.isPrimary = !!init.isPrimary; this.width = Number(init.width ?? 1); this.height = Number(init.height ?? 1); this.pressure = Number(init.pressure ?? 0); this.tangentialPressure = Number(init.tangentialPressure ?? 0); this.tiltX = Number(init.tiltX ?? 0); this.tiltY = Number(init.tiltY ?? 0); this.twist = Number(init.twist ?? 0); } }',
+  '  class Touch { constructor(init = {}) { if (!init || typeof init !== "object" || !init.target) throw new TypeError("Touch requires a target"); this.identifier = Number(init.identifier ?? 0); this.target = init.target; for (const key of ["screenX", "screenY", "clientX", "clientY", "pageX", "pageY", "radiusX", "radiusY", "rotationAngle", "force"]) this[key] = Number(init[key] ?? 0); } } Object.defineProperty(Touch.prototype, Symbol.toStringTag, { value: "Touch" });',
+  '  class TouchList extends Array { item(index) { return this[Number(index)] ?? null; } } Object.defineProperty(TouchList.prototype, Symbol.toStringTag, { value: "TouchList" });',
+  '  const makeTouchList = values => { const list = new TouchList(); for (const value of Array.isArray(values) ? values.slice(0, 10) : []) { if (value instanceof Touch) list.push(value); else { const touch = Object.create(Touch.prototype); Object.assign(touch, value); touch.target = decode(value.target); list.push(touch); } } return list; };',
+  '  class TouchEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.touches = makeTouchList(init.touches); this.targetTouches = makeTouchList(init.targetTouches); this.changedTouches = makeTouchList(init.changedTouches); for (const key of ["altKey", "ctrlKey", "shiftKey", "metaKey"]) this[key] = !!init[key]; } } Object.defineProperty(TouchEvent.prototype, Symbol.toStringTag, { value: "TouchEvent" });',
   '  class KeyboardEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.key = String(init.key ?? ""); this.code = String(init.code ?? ""); this.location = Number(init.location ?? 0); this.repeat = !!init.repeat; for (const key of ["altKey", "ctrlKey", "shiftKey", "metaKey"]) this[key] = !!init[key]; this.keyCode = Number(init.keyCode ?? 0); this.which = Number(init.which ?? this.keyCode); } getModifierState(key) { const map = { Alt: this.altKey, Control: this.ctrlKey, Shift: this.shiftKey, Meta: this.metaKey }; return !!map[String(key)]; } }',
   '  class WheelEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.deltaX = Number(init.deltaX ?? 0); this.deltaY = Number(init.deltaY ?? 0); this.deltaZ = Number(init.deltaZ ?? 0); this.deltaMode = Number(init.deltaMode ?? 0); } }',
   '  class InputEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.inputType = String(init.inputType ?? ""); this.isComposing = !!init.isComposing; } }',
@@ -341,7 +345,7 @@ const BOOTSTRAP = [
   '  class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }',
   '  class ResizeEvent extends Event {}',
   '  class MediaQueryListEvent extends Event { constructor(type, init = {}) { super(type, init); this.media = String(init.media ?? ""); this.matches = !!init.matches; } }',
-  '  Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });',
+  '  Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, Touch, TouchList, TouchEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });',
   '  globalThis.addEventListener = (type, callback, options) => {',
   '    if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return;',
   '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
@@ -557,8 +561,9 @@ const BOOTSTRAP = [
   '  globalThis.cancelAnimationFrame = id => { timers.delete(Number(id)); rpc({ op: "frame.clear", id: Number(id) }); };',
   '  globalThis.__auroraDeliverListener = payload => {',
   '    const record = listeners.get(payload.listenerId); if (!record) return;',
-  '    const type = String(payload.event.type || "").toLowerCase(); const EventType = payload.event.__auroraMediaQuery ? MediaQueryListEvent : type.startsWith("pointer") ? PointerEvent : type.startsWith("key") ? KeyboardEvent : type === "wheel" ? WheelEvent : type.startsWith("mouse") || type === "click" || type === "dblclick" || type === "contextmenu" ? MouseEvent : type === "input" ? InputEvent : type === "focus" || type === "blur" || type === "focusin" || type === "focusout" ? FocusEvent : type === "submit" ? SubmitEvent : Event;',
+  '    const type = String(payload.event.type || "").toLowerCase(); const EventType = payload.event.__auroraMediaQuery ? MediaQueryListEvent : type.startsWith("pointer") ? PointerEvent : type.startsWith("touch") ? TouchEvent : type.startsWith("key") ? KeyboardEvent : type === "wheel" ? WheelEvent : type.startsWith("mouse") || type === "click" || type === "dblclick" || type === "contextmenu" ? MouseEvent : type === "input" ? InputEvent : type === "focus" || type === "blur" || type === "focusin" || type === "focusout" ? FocusEvent : type === "submit" ? SubmitEvent : Event;',
   '    const event = Object.assign(Object.create(EventType.prototype), payload.event);',
+  '    if (EventType === TouchEvent) { event.touches = makeTouchList(payload.event.touches); event.targetTouches = makeTouchList(payload.event.targetTouches); event.changedTouches = makeTouchList(payload.event.changedTouches); }',
   '    event.target = decode(payload.event.target); event.currentTarget = decode(payload.event.currentTarget);',
   '    event.preventDefault = () => rpc({ op: "event.control", eventId: payload.eventId, action: "preventDefault" });',
   '    event.stopPropagation = () => rpc({ op: "event.control", eventId: payload.eventId, action: "stopPropagation" });',
@@ -623,6 +628,19 @@ function serializableEvent(event: any, nodeRef: (node: any) => number): Record<s
         if (detail && detail.length <= MAX_DOM_STRING_CHARS) result[field] = JSON.parse(detail);
       } catch { /* Non-serializable detail stays unavailable in the Android bridge. */ }
     }
+  }
+  for (const field of ['touches', 'targetTouches', 'changedTouches']) {
+    const touches = event?.[field];
+    if (!Array.isArray(touches)) continue;
+    result[field] = touches.slice(0, 10).map(touch => ({
+      identifier: Number(touch?.identifier) || 0,
+      screenX: Number(touch?.screenX) || 0, screenY: Number(touch?.screenY) || 0,
+      clientX: Number(touch?.clientX) || 0, clientY: Number(touch?.clientY) || 0,
+      pageX: Number(touch?.pageX) || 0, pageY: Number(touch?.pageY) || 0,
+      radiusX: Number(touch?.radiusX) || 0, radiusY: Number(touch?.radiusY) || 0,
+      rotationAngle: Number(touch?.rotationAngle) || 0, force: Number(touch?.force) || 0,
+      target: isDomNode(touch?.target) ? { __auroraNode: nodeRef(touch.target) } : null,
+    }));
   }
   result.target = isDomNode(event?.target) ? { __auroraNode: nodeRef(event.target) } : { __auroraWindow: true };
   result.currentTarget = isDomNode(event?.currentTarget) ? { __auroraNode: nodeRef(event.currentTarget) } : { __auroraWindow: true };

@@ -728,12 +728,36 @@ runtime.evalScript(`
   document.querySelector('#card').addEventListener('pointerdown', event => {
     globalThis.pointerDispatchResult = [event instanceof PointerEvent, event.pointerId, event.pointerType, event.clientX, event.ctrlKey].join('|');
   });
+  const touchTarget = document.querySelector('#card');
+  const madeTouch = new Touch({ identifier: 17, target: touchTarget, clientX: 3, force: 0.25 });
+  const madeTouchEvent = new TouchEvent('touchstart', { bubbles: true, touches: [madeTouch], targetTouches: [madeTouch], changedTouches: [madeTouch] });
+  globalThis.touchConstructorResult = [madeTouch instanceof Touch, Object.prototype.toString.call(madeTouch),
+    madeTouchEvent instanceof UIEvent, Object.prototype.toString.call(madeTouchEvent),
+    Object.prototype.toString.call(madeTouchEvent.touches), madeTouchEvent.touches.item(0) === madeTouch].join('|');
+  globalThis.touchDispatchResult = '';
+  touchTarget.addEventListener('touchstart', event => {
+    const changed = event.changedTouches.item(0);
+    globalThis.touchDispatchResult = [event instanceof TouchEvent, event.touches instanceof TouchList,
+      changed instanceof Touch, event.targetTouches.length, changed.identifier, changed.target === event.target,
+      changed.clientX, changed.pageY, changed.force].join('|');
+  });
   document.querySelector('#card').dispatchEvent(pointer);
 `);
 assert.equal(vm.runInContext('eventClassResult', context), 'true|true|true|9|touch|true|true|1|65|true|true|3|1',
   'Aurora event constructors expose UI, pointer, keyboard and legacy mouse event properties');
 assert.equal(vm.runInContext('pointerDispatchResult', context), 'true|9|touch|12|true',
   'pointer event properties and class survive guest to engine dispatch');
+assert.equal(vm.runInContext('touchConstructorResult', context), 'true|[object Touch]|true|[object TouchEvent]|[object TouchList]|true',
+  'Touch, TouchList, and TouchEvent constructors expose their expected brands and list access');
+const guestTouch = {
+  identifier: 42, target: card, screenX: 11, screenY: 12, clientX: 14, clientY: 15,
+  pageX: 51, pageY: 54, radiusX: 0.5, radiusY: 0.5, rotationAngle: 0, force: 0.75,
+};
+dispatchEvent(card, new EngineEvent('touchstart', {
+  bubbles: true, cancelable: true, touches: [guestTouch], targetTouches: [guestTouch], changedTouches: [guestTouch],
+}));
+assert.equal(vm.runInContext('touchDispatchResult', context), 'true|true|true|1|42|true|14|54|0.75',
+  'trusted Aurora touch events retain bounded Touch objects, lists, target identity and coordinates in the guest runtime');
 
 runtime.evalScript(`setTimeout(() => { document.querySelector('#card').textContent = 'timer fired'; }, 10);`);
 assert.equal(scheduledTimers.size, 1);
