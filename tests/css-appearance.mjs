@@ -22,14 +22,21 @@ try {
     checkbox.setAttribute('style', 'position:fixed;left:10px;top:10px;width:24px;height:24px;margin:0;appearance:none;background:red;border:3px solid blue;border-radius:0');
     const radio = doc.createElement('input'); radio.setAttribute('type', 'radio'); radio.setAttribute('checked', '');
     radio.setAttribute('style', 'position:fixed;left:50px;top:10px;width:24px;height:24px;margin:0;appearance:none;background:lime;border:2px solid purple;border-radius:50%');
-    doc.body.append(checkbox, radio);
+    const baseProbe = doc.createElement('div'); baseProbe.setAttribute('style', 'appearance:base');
+    const selectProbe = doc.createElement('select'); selectProbe.setAttribute('style', 'appearance:base-select');
+    const defaultControl = doc.createElement('button');
+    const hiddenControl = doc.createElement('input'); hiddenControl.setAttribute('type', 'hidden');
+    doc.body.append(checkbox, radio, baseProbe, selectProbe, defaultControl, hiddenControl);
     engine.invalidate('style'); engine.flushLayout(); engine.paint();
-    const supportCases = ['auto', 'none', 'button', 'checkbox', 'listbox', 'menulist', 'menulist-button', 'meter', 'progress-bar', 'radio', 'searchfield', 'slider-vertical', 'textarea', 'textfield', 'base', 'push-button', 'slider-horizontal', 'unknown'];
+    const supportCases = ['auto', 'none', 'button', 'checkbox', 'listbox', 'menulist', 'menulist-button', 'meter', 'progress-bar', 'radio', 'searchfield', 'textarea', 'textfield', 'push-button', 'slider-horizontal', 'unknown'];
     const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${JSON.stringify(supportCases)}.map(value => CSS.supports('appearance', value)))`));
+    const specOnlySupports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(['base', 'base-select', 'slider-vertical'].map(value => CSS.supports('appearance', value)))`));
     return {
       image: engine.canvas.toDataURL('image/png'),
-      computed: [checkbox._computedStyle.get('appearance'), radio._computedStyle.get('appearance'), inherited._computedStyle.get('appearance')],
-      supports,
+      computed: [checkbox._computedStyle.get('appearance'), radio._computedStyle.get('appearance'), inherited._computedStyle.get('appearance'),
+        baseProbe._computedStyle.get('appearance'), selectProbe._computedStyle.get('appearance'),
+        defaultControl._computedStyle.get('appearance'), hiddenControl._computedStyle.get('appearance')],
+      supports, specOnlySupports,
     };
   }, { width, height });
 
@@ -44,7 +51,7 @@ try {
     radio.style.cssText = 'position:fixed;left:50px;top:10px;width:24px;height:24px;margin:0;appearance:none;background:lime;border:2px solid purple;border-radius:50%';
     document.body.append(checkbox, radio);
   });
-  const nativeSupports = await nativePage.evaluate(() => ['auto', 'none', 'button', 'checkbox', 'listbox', 'menulist', 'menulist-button', 'meter', 'progress-bar', 'radio', 'searchfield', 'slider-vertical', 'textarea', 'textfield', 'base', 'push-button', 'slider-horizontal', 'unknown'].map(value => CSS.supports('appearance', value)));
+  const nativeSupports = await nativePage.evaluate(() => ['auto', 'none', 'button', 'checkbox', 'listbox', 'menulist', 'menulist-button', 'meter', 'progress-bar', 'radio', 'searchfield', 'textarea', 'textfield', 'push-button', 'slider-horizontal', 'unknown'].map(value => CSS.supports('appearance', value)));
   const engineImage = PNG.sync.read(Buffer.from(engineResult.image.split(',')[1], 'base64'));
   const nativeImage = PNG.sync.read(await nativePage.screenshot());
   const sample = (image, x, y) => Array.from(image.data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4));
@@ -55,7 +62,9 @@ try {
       .map(item => `appearance:none pixel ${item.point}: engine=${item.engine} Chromium=${item.chromium}`),
     ...(JSON.stringify(engineResult.supports) === JSON.stringify(nativeSupports) ? [] :
       [`CSS.supports native=${JSON.stringify(nativeSupports)} engine=${JSON.stringify(engineResult.supports)}`]),
-    ...(JSON.stringify(engineResult.computed) === '["none","none","auto"]' ? [] :
+    ...(JSON.stringify(engineResult.specOnlySupports) === '[true,true,false]' ? [] :
+      [`CSS.supports for standard CSS UI values=${JSON.stringify(engineResult.specOnlySupports)}`]),
+    ...(JSON.stringify(engineResult.computed) === '["none","none","auto","base","base-select","auto","none"]' ? [] :
       [`computed appearance=${JSON.stringify(engineResult.computed)}`]),
   ];
   console.log(`${failures.length ? 'FAIL' : 'PASS'} CSS appearance grammar, computed values, inheritance and appearance:none painting`);

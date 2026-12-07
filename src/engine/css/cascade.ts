@@ -136,7 +136,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'grid-column-start': 'auto', 'grid-column-end': 'auto',
   'justify-items': 'legacy', 'justify-self': 'auto',
   'object-fit': 'fill', 'object-position': '50% 50%',
-  'accent-color': 'auto', 'appearance': 'auto',
+  'accent-color': 'auto', 'appearance': 'none',
   'visibility': 'visible', 'pointer-events': 'auto', 'cursor': 'auto',
   'content': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside', 'list-style-image': 'none',
   'quotes': 'auto',

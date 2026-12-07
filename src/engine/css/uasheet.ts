@@ -60,6 +60,9 @@ nobr { white-space: nowrap; }
 
 form { display: block; margin-block-start: 0em; margin-block-end: 0em; }
 
+button, input, select, textarea, progress, meter { appearance: auto; }
+input[type=hidden i] { appearance: none; }
+
 input:not([type=file i]):not([type=checkbox i]):not([type=radio i]), textarea {
   border: 1px solid ButtonBorder;
   padding: 2px 1px;

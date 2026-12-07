@@ -348,7 +348,7 @@ de lista (viñetas, decimal con cero inicial, romano, armenio, alfabético latin
 20 estilos adicionales de contador arábigo-indio, índico, tibetano y cjk,
 cadenas personalizadas, `list-style-image` con tamaño intrínseco, `::marker` y
 `list-style-position` inside/outside); `<ol start>`,
-`reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados · ✅ `appearance:auto`/`none` y valores `compat-auto`; `none` quita la decoración de checkbox/radio y conserva fondo, borde y radio CSS ·
+`reversed` y `<li value>` actualizan sus contadores · ✅ Controles de formulario pintados · ✅ `appearance:none`/`auto`/`base`/`base-select` y valores `compat-auto`/`compat-special`; los widgets UA usan `auto`, mientras `none` quita la decoración de checkbox/radio y conserva fondo, borde y radio CSS ·
 🟡 box-shadow inset · 🟡 `mix-blend-mode` aplica los modos estándar al grupo rasterizado y `isolation:isolate` contiene las mezclas descendientes; reutiliza superficies del tamaño del canvas. Filtros dentro del grupo aún se aplican por dibujo y grupos de más de 32 MP caen a `normal` · 🟡 `mask-image` con listas de
 gradientes, `url()` a imágenes raster/SVG, `image-set()` de URL (`url()` o cadena) y gradientes por densidad, `cross-fade()` y capas `none`; `mask-mode:
 alpha/luminance/match-source`, repeat, size y position por capa;

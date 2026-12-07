@@ -422,8 +422,8 @@ const CSS_SYSTEM_COLOR_NAMES = new Set([
   'linktext', 'mark', 'marktext', 'selecteditem', 'selecteditemtext', 'visitedtext',
 ]);
 const CSS_APPEARANCE_COMPAT_VALUES = new Set([
-  'button', 'checkbox', 'listbox', 'menulist', 'menulist-button', 'meter',
-  'progress-bar', 'radio', 'searchfield', 'slider-vertical', 'textarea', 'textfield',
+  'button', 'checkbox', 'listbox', 'menulist', 'meter', 'progress-bar',
+  'radio', 'searchfield', 'textarea', 'textfield', 'menulist-button',
 ]);
 const CSS_SYSTEM_COLOR_PATTERN = /\b(?:accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext)\b/i;
 const CSS_SYSTEM_COLOR_FALLBACKS: Record<string, [string, string]> = {
@@ -490,7 +490,8 @@ export function normalizeAppearance(raw: string): string | null {
   const tokens = tokenizeCss(raw).filter(token => token.type !== 'whitespace' && token.type !== 'eof');
   if (tokens.length !== 1 || tokens[0].type !== 'ident') return null;
   const value = tokens[0].value.toLowerCase();
-  return value === 'auto' || value === 'none' || CSS_APPEARANCE_COMPAT_VALUES.has(value) ? value : null;
+  return value === 'auto' || value === 'none' || value === 'base' || value === 'base-select' ||
+    CSS_APPEARANCE_COMPAT_VALUES.has(value) ? value : null;
 }
 
 function serializeCssIdent(value: string): string {

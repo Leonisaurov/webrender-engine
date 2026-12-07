@@ -1081,6 +1081,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'text-transform' &&
       name !== 'translate' && name !== 'rotate' && name !== 'scale' &&
       name !== 'background-image' && name !== 'mask-image' &&
+      name !== 'appearance' &&
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
