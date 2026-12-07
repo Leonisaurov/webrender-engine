@@ -3,7 +3,12 @@
 // al motor (invalidación de render, estado de pseudo-clases, listeners).
 
 
-import { matchesSelector, parseSelectorList } from '../css/matcher';
+import {
+  chargeSelectorMatchBudget,
+  matchesSelector,
+  parseSelectorList,
+  type SelectorMatchBudget,
+} from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
 
@@ -143,9 +148,14 @@ export class DomNode {
     if (this.parentNode) this.parentNode.removeChild(this);
   }
 
-  contains(node: DomNode | null): boolean {
+  contains(node: DomNode | null, maxVisitedNodes?: number): boolean {
     let n: DomNode | null = node;
+    let visited = 0;
     while (n) {
+      if (maxVisitedNodes !== undefined && visited >= maxVisitedNodes) {
+        throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+      }
+      visited++;
       if (n === this) return true;
       n = n.parentNode;
     }
@@ -823,24 +833,32 @@ export class Element extends DomNode {
   }
 
   // --- Selección y coincidencia (delegado al matcher CSS) ---
-  matches(selector: string): boolean {
-    return matchesSelector(this, selector);
+  matches(selector: string, budget?: SelectorMatchBudget): boolean {
+    return matchesSelector(this, selector, undefined, this, undefined, budget);
   }
-  closest(selector: string): Element | null {
+  closest(selector: string, budget?: SelectorMatchBudget): Element | null {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     let el: Element | null = this;
     while (el) {
-      if (matchesSelector(el, selector)) return el;
+      chargeSelectorMatchBudget(budget);
+      if (matchesSelector(el, selector, undefined, this, undefined, budget)) return el;
       el = el.parentElement;
     }
     return null;
   }
-  querySelector(selector: string, maxVisitedNodes?: number, limitLabel = maxVisitedNodes): Element | null {
+  querySelector(
+    selector: string,
+    maxVisitedNodes?: number,
+    limitLabel = maxVisitedNodes,
+    budget?: SelectorMatchBudget,
+  ): Element | null {
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return null;
     const root = this as DomNode;
     for (const node of root.descendants(maxVisitedNodes, limitLabel)) {
-      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element)) {
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element, undefined, budget)) {
         return node as Element;
       }
     }
@@ -851,13 +869,16 @@ export class Element extends DomNode {
     maxResults?: number,
     maxVisitedNodes?: number,
     limitLabel = maxVisitedNodes,
+    budget?: SelectorMatchBudget,
   ): Element[] {
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return [];
     const out: Element[] = [];
     const root = this as DomNode;
     for (const node of root.descendants(maxVisitedNodes, limitLabel)) {
-      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element)) {
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element, undefined, budget)) {
         assertSequenceCapacity(out, maxResults);
         out.push(node as Element);
       }
@@ -1038,34 +1059,48 @@ export class Document extends DomNode {
     }
     return result;
   }
-  querySelector(selector: string, maxVisitedNodes?: number): Element | null {
+  querySelector(
+    selector: string,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element | null {
     const root = this.documentElement;
     if (!root) return null;
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return null;
     if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
       throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
     }
-    if (matchesSelector(root, selector, ast, root)) return root;
+    chargeSelectorMatchBudget(budget);
+    if (matchesSelector(root, selector, ast, root, undefined, budget)) return root;
     const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
-    return root.querySelector(selector, remainingNodes, maxVisitedNodes);
+    return root.querySelector(selector, remainingNodes, maxVisitedNodes, budget);
   }
-  querySelectorAll(selector: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
+  querySelectorAll(
+    selector: string,
+    maxResults?: number,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element[] {
     const root = this.documentElement;
     if (!root) return [];
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return [];
     if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
       throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
     }
     const results: Element[] = [];
-    if (matchesSelector(root, selector, ast, root)) {
+    chargeSelectorMatchBudget(budget);
+    if (matchesSelector(root, selector, ast, root, undefined, budget)) {
       assertSequenceCapacity(results, maxResults);
       results.push(root);
     }
     const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
     for (const node of root.descendants(remainingNodes, maxVisitedNodes)) {
-      if (node.nodeType !== ELEMENT_NODE || !matchesSelector(node as Element, selector, ast, root)) continue;
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType !== ELEMENT_NODE || !matchesSelector(node as Element, selector, ast, root, undefined, budget)) continue;
       assertSequenceCapacity(results, maxResults);
       results.push(node as Element);
     }

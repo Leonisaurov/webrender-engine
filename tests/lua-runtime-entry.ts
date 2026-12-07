@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createSelectorMatchBudget, matchesSelector } from '../src/engine/css/matcher';
 import { Document, Element, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
@@ -573,6 +574,67 @@ try {
 } finally {
   TextEncoder.prototype.encode = originalFormTextEncoderEncode;
 }
+
+const selectorBudgetRoot = elementWithStyle('div');
+selectorBudgetRoot.id = 'lua-selector-budget-root';
+let selectorBudgetLeaf = selectorBudgetRoot;
+for (let index = 0; index < 1500; index++) {
+  const child = elementWithStyle('i');
+  child.className = 'lua-selector-budget-node';
+  child.parentNode = selectorBudgetLeaf;
+  selectorBudgetLeaf.childNodes.push(child);
+  selectorBudgetLeaf = child;
+}
+selectorBudgetLeaf.id = 'lua-selector-budget-leaf';
+body.appendChild(selectorBudgetRoot);
+assert.throws(
+  () => selectorBudgetLeaf.closest('', createSelectorMatchBudget(0)),
+  /0-work limit/,
+);
+const attributeBudgetElement = elementWithStyle('div');
+attributeBudgetElement.setAttribute('data-budget-attribute', 'value');
+assert.throws(
+  () => matchesSelector(attributeBudgetElement, '[*|missing]', undefined, attributeBudgetElement, undefined,
+    createSelectorMatchBudget(15)),
+  /15-work limit/,
+);
+assert.throws(
+  () => matchesSelector(selectorBudgetLeaf, ':lang(en)', undefined, selectorBudgetLeaf, undefined,
+    createSelectorMatchBudget(14)),
+  /14-work limit/,
+);
+const siblingBudgetRoot = elementWithStyle('div');
+siblingBudgetRoot.id = 'lua-selector-sibling-budget-root';
+for (let index = 0; index < 1500; index++) {
+  const sibling = elementWithStyle('span');
+  sibling.className = 'lua-selector-budget-sibling';
+  sibling.parentNode = siblingBudgetRoot;
+  siblingBudgetRoot.childNodes.push(sibling);
+}
+body.appendChild(siblingBudgetRoot);
+assert.equal(await runtime.execute(`
+  local root = document:getElementById("lua-selector-budget-root")
+  local longOk, longReason = pcall(function() return root:querySelector(string.rep("a", 4097)) end)
+  assert(not longOk and tostring(longReason):find("4096-character", 1, true))
+  local hasOk, hasReason = pcall(function() return root:querySelectorAll(":has(.lua-selector-never)") end)
+  assert(not hasOk and tostring(hasReason):find("1048576-work", 1, true))
+  local nthOk, nthReason = pcall(function()
+    return document:getElementById("lua-selector-sibling-budget-root"):querySelectorAll(
+      ":nth-child(odd of .lua-selector-budget-sibling)")
+  end)
+  assert(not nthOk and tostring(nthReason):find("1048576-work", 1, true))
+  local siblingOk, siblingReason = pcall(function()
+    return document:getElementById("lua-selector-sibling-budget-root"):querySelectorAll(
+      ".lua-selector-never ~ .lua-selector-budget-sibling")
+  end)
+  assert(not siblingOk and tostring(siblingReason):find("1048576-work", 1, true))
+  local matchesOk, matchesReason = pcall(function() return root:matches(":has(:has(.lua-selector-never))") end)
+  assert(not matchesOk and tostring(matchesReason):find("1048576-work", 1, true))
+  local leaf = document:getElementById("lua-selector-budget-leaf")
+  local closestOk, closestReason = pcall(function() return leaf:closest(":has(.lua-selector-never)") end)
+  assert(not closestOk and tostring(closestReason):find("1048576-work", 1, true))
+  assert(#root:querySelectorAll(".lua-selector-budget-node") == 1500)
+`, 'host-selector-work-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
 
 const largeTraversalRoot = elementWithStyle('form');
 largeTraversalRoot.id = 'lua-large-traversal-root';

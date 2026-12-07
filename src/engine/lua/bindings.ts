@@ -1,4 +1,5 @@
 import { ClassList, Document, DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
+import { createSelectorMatchBudget } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
 import { StorageArea } from '../scripting/storage';
@@ -62,6 +63,16 @@ export const MAX_LUA_FORM_DATA_ENTRIES = MAX_FORM_DATA_ENTRIES;
 export const MAX_LUA_FORM_DATA_BYTES = MAX_FORM_DATA_BYTES;
 export const MAX_LUA_HOST_SEQUENCE_LENGTH = 4096;
 const MAX_LUA_DOM_TRAVERSAL_NODES = MAX_DOM_TRAVERSAL_NODES;
+const MAX_LUA_SELECTOR_LENGTH = 4096;
+const MAX_LUA_SELECTOR_MATCH_WORK = 1_048_576;
+
+function boundedLuaSelector(value: unknown): string {
+  const selector = String(value ?? '');
+  if (selector.length > MAX_LUA_SELECTOR_LENGTH) {
+    throw new Error(`Lua CSS selector exceeds the ${MAX_LUA_SELECTOR_LENGTH}-character limit`);
+  }
+  return selector;
+}
 
 function boundedElementChildren(node: DomNode): Element[] {
   const result: Element[] = [];
@@ -233,7 +244,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.replaceChild': (target, args) => target.replaceChild(args[0], args[1]),
   'Node.removeChild': (target, args) => target.removeChild(args[0]),
   'Node.hasChildNodes': (target) => target.hasChildNodes(),
-  'Node.contains': (target, args) => target.contains(args[0] ?? null),
+  'Node.contains': (target, args) => target.contains(args[0] ?? null, MAX_LUA_DOM_TRAVERSAL_NODES),
   'Node.remove': (target) => target.remove(),
 
   'Document.documentElement': (target) => target.documentElement,
@@ -254,9 +265,13 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Document.getElementsByClassName': (target, args) => target.getElementsByClassName(
     String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
   ),
-  'Document.querySelector': (target, args) => target.querySelector(String(args[0] ?? ''), MAX_LUA_DOM_TRAVERSAL_NODES),
+  'Document.querySelector': (target, args) => target.querySelector(
+    boundedLuaSelector(args[0]), MAX_LUA_DOM_TRAVERSAL_NODES,
+    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+  ),
   'Document.querySelectorAll': (target, args) => target.querySelectorAll(
-    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    boundedLuaSelector(args[0]), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
   ),
   'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
   'Document.createTextNode': (target, args) => target.createTextNode(String(args[0] ?? '')),
@@ -299,11 +314,19 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),
   'Element.toggleAttribute': (target, args) => args[1] !== undefined
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
-  'Element.matches': (target, args) => target.matches(String(args[0] ?? '')),
-  'Element.closest': (target, args) => target.closest(String(args[0] ?? '')),
-  'Element.querySelector': (target, args) => target.querySelector(String(args[0] ?? ''), MAX_LUA_DOM_TRAVERSAL_NODES),
+  'Element.matches': (target, args) => target.matches(
+    boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+  ),
+  'Element.closest': (target, args) => target.closest(
+    boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+  ),
+  'Element.querySelector': (target, args) => target.querySelector(
+    boundedLuaSelector(args[0]), MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_DOM_TRAVERSAL_NODES,
+    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+  ),
   'Element.querySelectorAll': (target, args) => target.querySelectorAll(
-    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    boundedLuaSelector(args[0]), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    MAX_LUA_DOM_TRAVERSAL_NODES, createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
   ),
 
   'DOMTokenList.value': (target, args) => {
