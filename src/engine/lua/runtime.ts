@@ -24,6 +24,7 @@ import {
 } from './bindings';
 import { AURORA_WEB_IDL, type WebIDLArgument, type WebIDLInterface } from '../scripting/web-idl';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
+import { enqueuePlatformMicrotask as enqueueHostPlatformMicrotask } from '../scheduler';
 import { collectFormDataEntries } from '../scripting/form-data';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 
@@ -597,6 +598,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.engine.cancelPlatformMicrotasks?.(this);
     let timerCleanupError: unknown;
     let timerCleanupFailed = false;
     for (const record of [...this.listenerRecords]) this.removeListenerRecord(record);
@@ -977,6 +979,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }, {
       maxQueuedRecords: MAX_LUA_MUTATION_RECORDS,
       queueBudget: this.mutationRecordBudget,
+      enqueueMicrotask: (callback, onDiscard) =>
+        this.engine.enqueuePlatformMicrotask?.(callback, this, onDiscard) ?? enqueueHostPlatformMicrotask(callback),
       onOverflow: () => this.reportLuaError(
         new Error(`Lua MutationObserver dropped records after its ${MAX_LUA_MUTATION_RECORDS}-record observer or ${MAX_LUA_TOTAL_MUTATION_RECORDS}-record runtime queue filled`),
         'lua:mutationobserver',
@@ -1299,10 +1303,28 @@ export class LuaScriptRuntime implements LuaBindingContext {
     request.consumerThread = null;
     this.fetchRequests.delete(request.id);
     try {
-      this.scheduleTask(task, 0);
+      const queued = this.enqueuePlatformMicrotask(() => {
+        if (this.disposed || this.tasks.get(task.thread) !== task) return;
+        this.runTask(task);
+      });
+      if (!queued) this.failTask(task, new Error('The Engine microtask queue is disposed'));
     } catch (error) {
       this.failTask(task, error);
     }
+  }
+
+  private enqueuePlatformMicrotask(callback: () => void): boolean {
+    if (typeof this.engine.enqueuePlatformMicrotask === 'function') {
+      return this.engine.enqueuePlatformMicrotask(callback, this);
+    }
+    // Legacy embedders without an Engine queue retain their former timer-based
+    // task wakeup. Production Aurora Engines always use the bounded queue.
+    if (typeof this.engine.scheduleTimeout === 'function') {
+      this.engine.scheduleTimeout(callback, 0);
+      return true;
+    }
+    enqueueHostPlatformMicrotask(callback);
+    return true;
   }
 
   private awaitFetch(task: LuaTaskRecord, requestId: number): void {

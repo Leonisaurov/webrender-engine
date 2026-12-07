@@ -178,11 +178,14 @@ InputController (ratón/teclado/rueda) ──► Event system compartido
   (rAF callbacks, animaciones, transiciones, scroll suave, sticky), scroll
   (root y contenedores, con eventos), foco, viewport con re-evaluación de media
   queries, consola, API de inspección (serializeDom, getComputedStyleInfo) y
-  eventos para la UI. JS y Lua tienen runtimes distintos; el pump de Promise
-  jobs de QuickJS y las microtareas de `MutationObserver` usan la cola de
-  microtareas anfitriona. La reanudación de `task.await(fetch(...))` aún pasa
-  por el scheduler de tareas Lua, por lo que no existe una cola formal de
-  microtareas compartida ni equivalencia completa con el event loop HTML.
+  eventos para la UI. JS y Lua tienen runtimes distintos. Cada Engine mantiene
+  una cola FIFO acotada de microtareas compartida por `queueMicrotask`, la
+  entrega de `MutationObserver` y la reanudación de `task.await(fetch(...))`;
+  los resumes de fetch y las reacciones async de QuickJS se procesan con
+  presupuestos por tanda y guardas de runtime/documento. Los jobs Promise
+  QuickJS que nacen durante una entrada síncrona siguen en la cola privada de
+  QuickJS y se drenan al volver de esa entrada; no hay un orden global idéntico
+  al event loop HTML entre esa cola y la cola anfitriona.
 
 ## La Página A (index.html + src/ui/app.ts)
 

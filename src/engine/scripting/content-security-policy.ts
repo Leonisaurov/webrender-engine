@@ -1,7 +1,7 @@
 import type { Document, Element } from '../dom/nodes';
 
 type Policy = Map<string, string[]>;
-export type CspDestination = 'script' | 'style' | 'style-attr' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
+export type CspDestination = 'script' | 'script-attr' | 'style' | 'style-attr' | 'image' | 'font' | 'connect' | 'frame' | 'media' | 'object';
 export type CspPolicyChecker = (destination: CspDestination, resourceUrl: string | null) => boolean;
 const MAX_META_POLICIES = 64;
 const MAX_HEADER_POLICIES = 64;
@@ -9,6 +9,9 @@ const MAX_HEADER_CONTENT_LENGTH = 1024 * 1024;
 const MAX_POLICY_CONTENT_LENGTH = 16 * 1024;
 const DIRECTIVE_FALLBACKS: Record<CspDestination, string[]> = {
   script: ['script-src-elem', 'script-src', 'default-src'],
+  // Inline event handlers follow script-src-attr → script-src → default-src;
+  // script-src-elem intentionally does not participate in this fallback.
+  'script-attr': ['script-src-attr', 'script-src', 'default-src'],
   style: ['style-src-elem', 'style-src', 'default-src'],
   'style-attr': ['style-src-attr', 'style-src', 'default-src'],
   image: ['img-src', 'default-src'],
@@ -84,8 +87,9 @@ function sourceMatches(source: string, documentUrl: URL, scriptUrl: URL): boolea
   }
 }
 
-function hasUnsupportedRestrictiveSource(sources: string[]): boolean {
+function hasUnsupportedRestrictiveSource(sources: string[], destination: CspDestination): boolean {
   return sources.some(source => source.toLowerCase() === "'strict-dynamic'"
+    || ((destination === 'script-attr' || destination === 'style-attr') && source.toLowerCase() === "'unsafe-hashes'")
     || /^'nonce-[^']+'$/i.test(source)
     || /^'(?:sha256|sha384|sha512)-[^']+'$/i.test(source));
 }
@@ -168,10 +172,10 @@ export function createCspPolicyChecker(
       // Nonces, hashes, and strict-dynamic change script/style source
       // semantics. Since those mechanisms are not implemented, reject rather
       // than silently widening their policy.
-      if ((destination === 'script' || destination === 'style' || destination === 'style-attr')
-        && hasUnsupportedRestrictiveSource(sources)) return false;
+      if ((destination === 'script' || destination === 'script-attr' || destination === 'style' || destination === 'style-attr')
+        && hasUnsupportedRestrictiveSource(sources, destination)) return false;
       if (resourceUrl === null) {
-        if ((destination !== 'script' && destination !== 'style' && destination !== 'style-attr')
+        if ((destination !== 'script' && destination !== 'script-attr' && destination !== 'style' && destination !== 'style-attr')
           || !sources.some(source => source.toLowerCase() === "'unsafe-inline'")) return false;
         continue;
       }

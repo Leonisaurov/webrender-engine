@@ -53,8 +53,9 @@ export class StorageArea {
   get length(): number { return this.values.size; }
 
   key(index: number): string | null {
-    if (!Number.isFinite(index) || index < 0) return null;
-    return [...this.values.keys()][Math.trunc(index)] ?? null;
+    // Web IDL's unrestricted `unsigned long` conversion maps non-finite
+    // numbers to zero, truncates finite numbers, then reduces modulo 2^32.
+    return [...this.values.keys()][index >>> 0] ?? null;
   }
 
   getItem(key: string): string | null {

@@ -74,7 +74,10 @@ try {
       JSON.stringify({ overflowCaught })`);
     check('queueMicrotask quota rejects overflow without retaining a callback',
       microtaskOverflow.overflowCaught && runtime.pendingMicrotaskHandles.size === 1024);
-    await Promise.resolve();
+    const microtaskDrainDeadline = performance.now() + 5000;
+    while (runtime.pendingMicrotaskHandles.size > 0 && performance.now() < microtaskDrainDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
     check('draining queued microtasks releases every slot and executes each callback',
       runtime.pendingMicrotaskHandles.size === 0 && evalGuest('__quotaMicrotaskCalls') === 1024);
 

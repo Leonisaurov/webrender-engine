@@ -27,6 +27,7 @@ import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+import { PlatformMicrotaskQueue } from './scheduler';
 import {
   createCspPolicyChecker,
   type CspDestination,
@@ -645,6 +646,7 @@ export class RenderEngine {
   scriptRuntime: ScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
   private documentLoadGeneration = 0;
+  private readonly platformMicrotaskQueue = new PlatformMicrotaskQueue();
   private dynamicScriptObserverId: number | null = null;
   private activePageScriptController: AbortController | null = null;
   input: InputController | null = null;
@@ -955,6 +957,10 @@ export class RenderEngine {
     cspHeader: string | null = null,
   ): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
+    // A navigation request is not a new document until its response is
+    // accepted here. Keep the active document's queued microtasks alive when
+    // a speculative load fails or loses a race.
+    this.platformMicrotaskQueue.advanceGeneration();
     this.preloadedLuaModuleSources.clear();
     this.preloadedLuaModuleBytes = 0;
     this.storageManager.beginDocument(url, this.currentUrl);
@@ -1306,7 +1312,10 @@ export class RenderEngine {
           }
         }));
       }
-    }, { internal: true });
+    }, {
+      internal: true,
+      enqueueMicrotask: (callback, onDiscard) => this.enqueuePlatformMicrotask(callback, this, onDiscard),
+    });
     this.dynamicScriptObserverId = observerId;
     observeMutations(observerId, loadedDocument, { childList: true, subtree: true });
     for (const script of scripts) {
@@ -3185,6 +3194,14 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Timers / rAF (API para el runtime JS)
   // -----------------------------------------------------------------------
+  enqueuePlatformMicrotask(callback: () => void, owner?: object, onDiscard?: () => void): boolean {
+    return this.platformMicrotaskQueue.enqueue(callback, { owner, onDiscard });
+  }
+
+  cancelPlatformMicrotasks(owner: object): void {
+    this.platformMicrotaskQueue.cancelOwner(owner);
+  }
+
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
     const handle = setTimeout(() => {
@@ -3378,6 +3395,7 @@ export class RenderEngine {
     this.cancelPageScriptLoads();
     this.resources.cancelFontLoads();
     this.documentLoadGeneration++;
+    this.platformMicrotaskQueue.dispose();
     this.clearDynamicScriptObserver();
     this.running = false;
     this.smoothScroll = null;

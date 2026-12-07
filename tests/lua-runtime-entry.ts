@@ -260,6 +260,7 @@ assert.equal(errors.at(-1)?.source, 'lua:task');
 errors.length = 0;
 
 const fetchBeforeFailedResume = globalThis.fetch;
+const enqueueBeforeFailedFetchResume = engine.enqueuePlatformMicrotask;
 const functionTokensBeforeFailedFetchResume = runtimeInternals.functionTokens.size;
 let resolveFetchBeforeFailedResume: ((response: Response) => void) | null = null;
 globalThis.fetch = (() => new Promise<Response>((resolve) => { resolveFetchBeforeFailedResume = resolve; })) as typeof fetch;
@@ -270,7 +271,7 @@ assert.equal(await runtime.execute(
 runNextTimer();
 assert.equal(runtimeInternals.tasks.size, 1, 'a task awaiting fetch remains active for quota accounting');
 try {
-  engine.scheduleTimeout = () => { throw new Error('simulated fetch resume timer failure'); };
+  engine.enqueuePlatformMicrotask = () => { throw new Error('simulated fetch resume microtask scheduling failure'); };
   resolveFetchBeforeFailedResume?.({
     status: 200, ok: true, url: 'https://aurora.test/resume-schedule-failure', body: null,
     text: async () => 'ok',
@@ -278,13 +279,15 @@ try {
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 } finally {
   engine.scheduleTimeout = originalScheduleTimeout;
+  if (enqueueBeforeFailedFetchResume === undefined) delete engine.enqueuePlatformMicrotask;
+  else engine.enqueuePlatformMicrotask = enqueueBeforeFailedFetchResume;
   globalThis.fetch = fetchBeforeFailedResume;
 }
-assert.equal(runtimeInternals.tasks.size, 0, 'a failed fetch reschedule releases its active-task slot');
-assert.equal(timers.size, 0, 'a failed fetch reschedule leaves no host timer');
+assert.equal(runtimeInternals.tasks.size, 0, 'a failed fetch microtask enqueue releases its active-task slot');
+assert.equal(timers.size, 0, 'a failed fetch microtask enqueue leaves no host timer');
 assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeFailedFetchResume,
-  'a failed fetch reschedule releases the callback reference');
-assert.match(String(errors.at(-1)?.error), /simulated fetch resume timer failure/);
+  'a failed fetch microtask enqueue releases the callback reference');
+assert.match(String(errors.at(-1)?.error), /simulated fetch resume microtask scheduling failure/);
 assert.equal(errors.at(-1)?.source, 'lua:task');
 errors.length = 0;
 

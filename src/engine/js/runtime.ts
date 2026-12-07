@@ -14,7 +14,6 @@ import {
   QuickJSHandle, Scope, shouldInterruptAfterDeadline, type ExecutePendingJobsResult,
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
-import { enqueuePlatformMicrotask } from '../scheduler';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import { MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost } from '../dom/nodes';
@@ -28,6 +27,7 @@ import {
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
+import { enqueuePlatformMicrotask as enqueueHostPlatformMicrotask } from '../scheduler';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -52,6 +52,16 @@ interface FetchResponseByteLease {
 interface QuickJSFetchRequest {
   controller: AbortController;
   responseBytes: FetchResponseByteLease;
+}
+
+interface InlineEventHandlerRecord {
+  attributeName: string;
+  source: string;
+  sourceBytes: number;
+  handle: QuickJSHandle;
+  wrapper: (event: any) => void;
+  activeCalls: number;
+  disposeWhenIdle: boolean;
 }
 
 function createFetchResponseByteLease(budget: FetchResponseByteBudget): FetchResponseByteLease {
@@ -92,6 +102,8 @@ const MAX_JS_FETCH_REQUESTS = 64;
 const MAX_JS_CALLBACK_TIMERS = 1024;
 const MAX_JS_PENDING_MICROTASKS = 1024;
 const MAX_JS_EVENT_LISTENERS = 4096;
+const MAX_JS_INLINE_EVENT_HANDLER_SOURCE_BYTES = 1024 * 1024;
+const MAX_JS_INLINE_EVENT_HANDLER_TOTAL_BYTES = 4 * 1024 * 1024;
 const MAX_JS_MUTATION_OBSERVERS = 128;
 const MAX_JS_MUTATION_RECORDS = 512;
 const MAX_JS_TOTAL_MUTATION_RECORDS = 4096;
@@ -130,6 +142,8 @@ export class ScriptRuntime {
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
   private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
+  private inlineEventHandlerHandles = new Map<any, Map<string, InlineEventHandlerRecord>>();
+  private inlineEventHandlerBytes = 0;
   private listenerEquals: QuickJSHandle | null = null;
   private legacyEventFactory: QuickJSHandle | null = null;
   private mediaQueryEventFactory: QuickJSHandle | null = null;
@@ -173,6 +187,7 @@ export class ScriptRuntime {
     try {
       rt.installGlobals();
       console.log('[aurora-js] globals instalados');
+      rt.scanInlineEventHandlers();
     } catch (err: any) {
       console.error('[aurora-js] fallo installGlobals:', err?.stack ?? err);
       throw err;
@@ -183,6 +198,7 @@ export class ScriptRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.engine.cancelPlatformMicrotasks?.(this);
     const pendingFetches = [...this.fetchRequests.values()];
     this.fetchRequests.clear();
     for (const request of pendingFetches) request.responseBytes.release();
@@ -202,6 +218,13 @@ export class ScriptRuntime {
     for (const id of [...this.listenerHandles.keys()]) {
       try { this.releaseListener(id); } catch { /* continue disposing other listeners */ }
     }
+    for (const [node, handlers] of [...this.inlineEventHandlerHandles]) {
+      for (const type of [...handlers.keys()]) {
+        try { this.releaseInlineEventHandler(node, type); } catch { /* continue disposing inline handlers */ }
+      }
+    }
+    this.inlineEventHandlerHandles.clear();
+    this.inlineEventHandlerBytes = 0;
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
       handles.callback.dispose();
@@ -270,14 +293,14 @@ export class ScriptRuntime {
     return this.evalScript(code, filename);
   }
 
-  pumpJobs() {
+  pumpJobs(maxJobs = 10000): boolean {
     const vm = this.vm;
     const ctx = this.ctx;
-    if (!vm || !ctx) return;
+    if (!vm || !ctx) return false;
     let guard = 0;
     const started = performance.now();
     this.taskStartTime = started;
-    while (guard++ < 10000 && performance.now() - started <= this.taskBudgetMs) {
+    while (guard < maxJobs && performance.now() - started <= this.taskBudgetMs) {
       const result: ExecutePendingJobsResult = vm.executePendingJobs(1);
       try {
         if (result.error) {
@@ -294,11 +317,28 @@ export class ScriptRuntime {
           throw jobError;
         }
         const executedJobs = ctx.unwrapResult(result);
-        if (executedJobs <= 0) break;
+        if (executedJobs <= 0) return false;
+        guard++;
       } finally {
         result.dispose();
       }
     }
+    // The caller can schedule another bounded checkpoint if the job limit or
+    // time budget was reached. A final no-op checkpoint is harmless when the
+    // queue happened to empty at the boundary.
+    return guard >= maxJobs || (guard > 0 && performance.now() - started > this.taskBudgetMs);
+  }
+
+  private enqueueAsyncPromiseJobPump(ctx: QuickJSContext): void {
+    if (this.disposed || this.ctx !== ctx) return;
+    this.enqueuePlatformMicrotask(() => {
+      if (this.disposed || this.ctx !== ctx) return;
+      try {
+        if (this.pumpJobs(1)) this.enqueueAsyncPromiseJobPump(ctx);
+      } catch (error) {
+        this.onError(error, 'promise');
+      }
+    });
   }
 
   /** Llama a una función QuickJS (por handle) con argumentos host. */
@@ -449,6 +489,180 @@ export class ScriptRuntime {
     }
   }
 
+  /** Compile the current on* content attribute and bind it as a bubbling listener. */
+  syncInlineEventAttribute(node: any, attributeName: string): void {
+    const ctx = this.ctx;
+    if (this.disposed || !ctx || !node || typeof attributeName !== 'string') return;
+    const name = attributeName.toLowerCase();
+    if (!name.startsWith('on') || name.length <= 2) return;
+    const type = name.slice(2);
+    const source = node.getAttribute?.(attributeName) ?? node.getAttribute?.(name) ?? null;
+    const handlers = this.inlineEventHandlerHandles.get(node);
+    const current = handlers?.get(type);
+    if (source === null) {
+      this.releaseInlineEventHandler(node, type);
+      return;
+    }
+    if (current?.source === source) return;
+    const sourceBytes = measureUtf8BytesAtMost(String(source), MAX_JS_INLINE_EVENT_HANDLER_SOURCE_BYTES);
+    if (sourceBytes === null) {
+      this.releaseInlineEventHandler(node, type);
+      this.onError(new Error(`Inline event handler exceeds the ${MAX_JS_INLINE_EVENT_HANDLER_SOURCE_BYTES}-byte source limit`), `inline-handler:${type}`);
+      return;
+    }
+    const projectedBytes = this.inlineEventHandlerBytes - (current?.sourceBytes ?? 0) + sourceBytes;
+    if (projectedBytes > MAX_JS_INLINE_EVENT_HANDLER_TOTAL_BYTES) {
+      this.releaseInlineEventHandler(node, type);
+      this.onError(new Error(`Inline event handlers exceed the ${MAX_JS_INLINE_EVENT_HANDLER_TOTAL_BYTES}-byte aggregate source limit`), `inline-handler:${type}`);
+      return;
+    }
+    if (!current && this.activeEventListenerCount >= MAX_JS_EVENT_LISTENERS) {
+      this.onError(new Error(`JavaScript event listener limit exceeded (${MAX_JS_EVENT_LISTENERS} active listeners per runtime)`), `inline-handler:${type}`);
+      return;
+    }
+    try {
+      if (this.engine?.allowsCspResource?.('script-attr', null) === false) {
+        this.releaseInlineEventHandler(node, type);
+        return;
+      }
+    } catch {
+      this.releaseInlineEventHandler(node, type);
+      return;
+    }
+    if (this.disposed || !this.ctx || this.engine?.pageScripting?.javascript === false) {
+      this.releaseInlineEventHandler(node, type);
+      return;
+    }
+
+    let functionConstructor: QuickJSHandle | null = null;
+    let parameterName: QuickJSHandle | null = null;
+    let body: QuickJSHandle | null = null;
+    let functionResult: ReturnType<QuickJSContext['callFunction']> | null = null;
+    let handler: QuickJSHandle | null = null;
+    let listenerInstalled = false;
+    let listenerWrapper: ((event: any) => void) | null = null;
+    try {
+      functionConstructor = ctx.getProp(ctx.global, 'Function');
+      parameterName = ctx.newString('event');
+      body = ctx.newString(String(source));
+      functionResult = ctx.callFunction(functionConstructor, ctx.undefined, [parameterName, body]);
+      handler = ctx.unwrapResult(functionResult);
+      if (ctx.typeof(handler) !== 'function') throw new Error('QuickJS did not compile the inline event handler');
+      const wrapper = (event: any) => {
+        const active = this.inlineEventHandlerHandles.get(node)?.get(type);
+        if (!active || node.getAttribute?.(active.attributeName) !== active.source) return;
+        this.invokeInlineEventHandler(node, type, active, event);
+      };
+      listenerWrapper = current?.wrapper ?? wrapper;
+      if (!current) {
+        node.addEventListener(type, listenerWrapper);
+        listenerInstalled = true;
+      }
+      const replacement: InlineEventHandlerRecord = {
+        attributeName,
+        source: String(source),
+        sourceBytes,
+        handle: handler,
+        wrapper: listenerWrapper,
+        activeCalls: 0,
+        disposeWhenIdle: false,
+      };
+      let nodeHandlers = handlers;
+      if (!nodeHandlers) {
+        nodeHandlers = new Map();
+        this.inlineEventHandlerHandles.set(node, nodeHandlers);
+      }
+      nodeHandlers.set(type, replacement);
+      handler = null;
+      this.inlineEventHandlerBytes = projectedBytes;
+      if (!current) this.activeListenerCount++;
+      else this.disposeInlineEventHandlerRecord(current);
+    } catch (error) {
+      if (listenerInstalled && listenerWrapper) {
+        try { node.removeEventListener(type, listenerWrapper); } catch { /* continue reporting the compile error */ }
+      }
+      if (current) this.releaseInlineEventHandler(node, type);
+      this.onError(error, `inline-handler-compile:${type}`);
+    } finally {
+      try { handler?.dispose(); } catch { /* preserve the compile error */ }
+      try { body?.dispose(); } catch { /* preserve the compile error */ }
+      try { parameterName?.dispose(); } catch { /* preserve the compile error */ }
+      try { functionConstructor?.dispose(); } catch { /* preserve the compile error */ }
+    }
+  }
+
+  private invokeInlineEventHandler(node: any, type: string, record: InlineEventHandlerRecord, event: any): void {
+    if (this.disposed || !this.ctx || this.engine?.pageScripting?.javascript === false) return;
+    if (this.inlineEventHandlerHandles.get(node)?.get(type) !== record) return;
+    // Policies are queried for every invocation. createCspPolicyChecker notices
+    // new meta elements, so a later policy can restrict already-compiled code.
+    let allowed = false;
+    try { allowed = this.engine?.allowsCspResource?.('script-attr', null) ?? true; }
+    catch { allowed = false; }
+    if (!allowed) return;
+    let eventHandle: QuickJSHandle | null = null;
+    let thisHandle: QuickJSHandle | null = null;
+    record.activeCalls++;
+    try {
+      eventHandle = this.engineEventToJs(event, node);
+      thisHandle = this.wrapNode(node);
+      const result = this.callFunction(record.handle, thisHandle, [eventHandle]);
+      if (result === false) event.preventDefault();
+    } catch (error) {
+      this.onError(error, `inline-handler:${type}`);
+    } finally {
+      record.activeCalls = Math.max(0, record.activeCalls - 1);
+      if (record.activeCalls === 0 && record.disposeWhenIdle) {
+        try { record.handle.dispose(); } catch { /* the owning runtime may already be disposed */ }
+        record.disposeWhenIdle = false;
+      }
+      try { thisHandle?.dispose(); } catch { /* continue releasing the event wrapper */ }
+      try { eventHandle?.dispose(); } catch { /* preserve the handler result */ }
+    }
+  }
+
+  private releaseInlineEventHandler(node: any, type: string): void {
+    const handlers = this.inlineEventHandlerHandles.get(node);
+    const record = handlers?.get(type);
+    if (!record || !handlers) return;
+    handlers.delete(type);
+    if (handlers.size === 0) this.inlineEventHandlerHandles.delete(node);
+    this.activeListenerCount = Math.max(0, this.activeListenerCount - 1);
+    this.inlineEventHandlerBytes = Math.max(0, this.inlineEventHandlerBytes - record.sourceBytes);
+    try { node.removeEventListener(type, record.wrapper); }
+    finally { this.disposeInlineEventHandlerRecord(record); }
+  }
+
+  private disposeInlineEventHandlerRecord(record: InlineEventHandlerRecord): void {
+    if (record.activeCalls > 0) {
+      record.disposeWhenIdle = true;
+      return;
+    }
+    record.handle.dispose();
+  }
+
+  private scanInlineEventHandlers(): void {
+    const document = this.engine?.document;
+    if (!document) return;
+    const stack = [...(document.childNodes ?? [])].reverse();
+    let visited = 0;
+    while (stack.length && visited < MAX_DOM_TRAVERSAL_NODES) {
+      const node = stack.pop();
+      if (!node) continue;
+      visited++;
+      if (node.nodeType === 1) {
+        for (const name of node.getAttributeNames?.() ?? []) {
+          if (typeof name === 'string' && name.toLowerCase().startsWith('on') && name.length > 2) {
+            this.syncInlineEventAttribute(node, name);
+          }
+        }
+      }
+      const children = node.childNodes ?? [];
+      for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]);
+    }
+    if (stack.length) this.onError(new Error(`Inline handler initialization stopped after ${MAX_DOM_TRAVERSAL_NODES} DOM nodes`), 'inline-handler-init');
+  }
+
   private get activeEventListenerCount(): number {
     return this.activeListenerCount;
   }
@@ -482,6 +696,14 @@ export class ScriptRuntime {
     if (!handle) return null;
     this.pendingMicrotaskHandles.delete(id);
     return handle;
+  }
+
+  private enqueuePlatformMicrotask(callback: () => void, onDiscard?: () => void): boolean {
+    if (typeof this.engine.enqueuePlatformMicrotask === 'function') {
+      return this.engine.enqueuePlatformMicrotask(callback, this, onDiscard);
+    }
+    enqueueHostPlatformMicrotask(callback);
+    return true;
   }
 
   private duplicateHandles(handles: QuickJSHandle[]): QuickJSHandle[] {
@@ -2302,6 +2524,8 @@ export class ScriptRuntime {
           id = createMutationObserver(records => this.deliverMutationRecords(id!, records), {
             maxQueuedRecords: MAX_JS_MUTATION_RECORDS,
             queueBudget: this.mutationRecordBudget,
+            enqueueMicrotask: (callback, onDiscard) =>
+              this.engine.enqueuePlatformMicrotask?.(callback, this, onDiscard) ?? enqueueHostPlatformMicrotask(callback),
             onOverflow: () => this.onError(
               new Error(`JavaScript MutationObserver dropped records after its ${MAX_JS_MUTATION_RECORDS}-record observer or ${MAX_JS_TOTAL_MUTATION_RECORDS}-record runtime queue filled`),
               'mutationobserver',
@@ -2494,14 +2718,17 @@ export class ScriptRuntime {
         stored = fn.dup();
         this.pendingMicrotaskHandles.set(id, stored);
         stored = null;
-        enqueuePlatformMicrotask(() => {
+        this.enqueuePlatformMicrotask(() => {
           const callback = this.releasePendingMicrotask(id);
           if (!callback) return;
           try {
-            this.callFunction(callback, ctx.undefined, []);
+            if (!this.disposed && this.ctx === ctx) this.callFunction(callback, ctx.undefined, []);
           } finally {
             callback.dispose();
           }
+        }, () => {
+          const callback = this.releasePendingMicrotask(id);
+          try { callback?.dispose(); } catch { /* discarded callbacks still release their handles */ }
         });
       } catch (error) {
         const callback = this.releasePendingMicrotask(id);
@@ -2956,6 +3183,7 @@ export class ScriptRuntime {
     }
     return bytes;
   }
+
   function entryBytes(entry) { return utf8Bytes(entry[0]) + utf8Bytes(entry[1]); }
   function entriesBytes(entries) {
     if (entries.length > MAX_FORM_DATA_ENTRIES) throw new TypeError('FormData exceeds the 4096-entry limit');
@@ -3160,7 +3388,7 @@ export class ScriptRuntime {
       const schedulePump = () => {
         if (this.disposed || this.ctx !== ctx) return;
         deferred.settled.then(() => {
-          if (!this.disposed && this.ctx === ctx) this.pumpJobs();
+          if (!this.disposed && this.ctx === ctx) this.enqueueAsyncPromiseJobPump(ctx);
         });
       };
       const rawUrl = ctx.getString(urlHandle);

@@ -326,6 +326,13 @@ export class DomNode {
     }
   }
 
+  /** True when this node's root is its owner Document. */
+  get isConnected(): boolean {
+    let root: DomNode = this;
+    while (root.parentNode) root = root.parentNode;
+    return root.nodeType === DOCUMENT_NODE;
+  }
+
   // --- Listeners ---
   addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
     if (!this._listeners) this._listeners = new Map();
@@ -685,6 +692,9 @@ export class Element extends DomNode {
       }
     }
     if (!engine) engine = (this.ownerDocument as any)?._engine;
+    if (name && localName && localName.toLowerCase().startsWith('on') && localName.length > 2) {
+      (engine as any)?.scriptRuntime?.syncInlineEventAttribute?.(this, name);
+    }
     // Muchos atributos no participan en la cascada (href, src, alt, data-*,
     // aria-*, title…). Con un selector de atributo [attr] sí pueden hacerlo, así
     // que solo se evita la recascada cuando NINGUNA regla usa ese atributo.
@@ -1007,11 +1017,6 @@ export class Element extends DomNode {
     while (root.parentNode) root = root.parentNode;
     return root;
   }
-  /** isConnected — el nodo pertenece al documento. */
-  get isConnected(): boolean {
-    return this.getRootNode().nodeType === DOCUMENT_NODE;
-  }
-
   focus(_options?: any): void { this._engine?.requestFocus(this); }
   blur(): void { this._engine?.requestFocus(null); }
   click(): void {

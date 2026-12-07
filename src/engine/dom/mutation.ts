@@ -46,6 +46,8 @@ interface ObserverState {
   maxQueuedRecords: number;
   queueBudget?: MutationRecordQueueBudget;
   onOverflow?: () => void;
+  enqueueMicrotask: (callback: () => void, onDiscard?: () => void) => void;
+  deliveryQueued: boolean;
   overflowed: boolean;
 }
 
@@ -56,16 +58,14 @@ export interface MutationRecordQueueBudget {
 
 const observers = new Map<number, ObserverState>();
 let nextObserverId = 1;
-let deliveryQueued = false;
 
 function scheduleDelivery(): void {
-  if (deliveryQueued) return;
-  deliveryQueued = true;
-  enqueuePlatformMicrotask(() => {
-    deliveryQueued = false;
-    const pending = [...observers.entries()];
-    for (const [id, observer] of pending) {
-      if (observers.get(id) !== observer || (observer.records.length === 0 && !observer.overflowed)) continue;
+  for (const [id, observer] of observers) {
+    if (observer.deliveryQueued || (observer.records.length === 0 && !observer.overflowed)) continue;
+    observer.deliveryQueued = true;
+    observer.enqueueMicrotask(() => {
+      observer.deliveryQueued = false;
+      if (observers.get(id) !== observer) return;
       const records = takeQueuedRecords(observer);
       const overflowed = observer.overflowed;
       observer.overflowed = false;
@@ -75,9 +75,9 @@ function scheduleDelivery(): void {
       if (overflowed) {
         try { observer.onOverflow?.(); } catch (error) { console.error('[aurora-dom] MutationObserver overflow callback:', error); }
       }
-    }
-    if ([...observers.values()].some(observer => observer.records.length > 0 || observer.overflowed)) scheduleDelivery();
-  });
+      if (observer.records.length > 0 || observer.overflowed) scheduleDelivery();
+    }, () => { observer.deliveryQueued = false; });
+  }
 }
 
 function takeQueuedRecords(observer: ObserverState): MutationRecordSnapshot[] {
@@ -101,6 +101,7 @@ export function createMutationObserver(
     maxQueuedRecords?: number;
     queueBudget?: MutationRecordQueueBudget;
     onOverflow?: () => void;
+    enqueueMicrotask?: (callback: () => void, onDiscard?: () => void) => void;
   } = {},
 ): number {
   const id = nextObserverId++;
@@ -114,6 +115,8 @@ export function createMutationObserver(
       : Math.max(0, Math.trunc(options.maxQueuedRecords)),
     queueBudget: options.queueBudget,
     onOverflow: options.onOverflow,
+    enqueueMicrotask: options.enqueueMicrotask ?? enqueuePlatformMicrotask,
+    deliveryQueued: false,
     overflowed: false,
   });
   return id;

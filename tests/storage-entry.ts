@@ -38,6 +38,17 @@ const createBackends = (): { backends: StorageBackends; local: TestStorageBacken
   return { backends: { local, session }, local, session };
 };
 
+const keyConversionArea = new StorageArea();
+keyConversionArea.setItem('first', '1');
+keyConversionArea.setItem('second', '2');
+assert.equal(keyConversionArea.key(Number.NaN), 'first', 'unsigned long conversion maps NaN to zero');
+assert.equal(keyConversionArea.key(Number.POSITIVE_INFINITY), 'first', 'unsigned long conversion maps infinity to zero');
+assert.equal(keyConversionArea.key(Number.NEGATIVE_INFINITY), 'first', 'unsigned long conversion maps negative infinity to zero');
+assert.equal(keyConversionArea.key(2 ** 32), 'first', 'unsigned long conversion wraps modulo 2^32');
+assert.equal(keyConversionArea.key(2 ** 32 + 1), 'second', 'unsigned long conversion wraps before key lookup');
+assert.equal(keyConversionArea.key(1.9), 'second', 'unsigned long conversion truncates fractional indices');
+assert.equal(keyConversionArea.key(-1), null, 'converted out-of-range indices return null');
+
 const originStorage = new EngineStorage('https://aurora.test/first');
 const firstLocalArea = originStorage.localStorageArea;
 firstLocalArea.setItem('a', 'x'.repeat(StorageArea.maxBytes - 1));

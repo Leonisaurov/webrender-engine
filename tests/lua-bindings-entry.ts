@@ -188,14 +188,17 @@ const runtime = await LuaScriptRuntime.create(engine);
 const source = `
   local section = document:createElement("section")
   assert(not section:hasChildNodes())
+  assert(document.isConnected, "the Document root is connected")
 
   local first = document:createTextNode("before")
   local marker = document:createComment("marker")
   section:appendChild(first)
   section:appendChild(marker)
+  assert(not section.isConnected, "a detached subtree is not connected to its document")
   document.body:appendChild(section)
 
   assert(section:hasChildNodes())
+  assert(section.isConnected and first.isConnected, "inserting a subtree connects its descendant nodes")
   assert(first.nodeType == 3 and first.nodeName == "#text")
   assert(marker.nodeType == 8)
   assert(section.firstChild == first)
@@ -222,6 +225,9 @@ const source = `
   replacement.className = "selected important"
   assert(#document:getElementsByClassName("selected") == 1)
   assert(#document:getElementsByClassName("selected important") == 1)
+  section:remove()
+  assert(not section.isConnected and not first.isConnected, "removing a subtree disconnects its descendants")
+  document.body:appendChild(section)
 
   local anchor = document:createElement("div")
   document.body:appendChild(anchor)

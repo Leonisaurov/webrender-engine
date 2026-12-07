@@ -19,6 +19,20 @@ try {
     ]);
     window.fetch = async input => {
       const url = new URL(String(input), location.href);
+      if (url.pathname === '/scheduler-fetch') {
+        setTimeout(() => {
+          const report = engine.document?.getElementById('scheduler-fetch-report');
+          if (!report) return;
+          const order = report.getAttribute('data-order') || '';
+          report.setAttribute('data-order', order ? `${order}|timer-0` : 'timer-0');
+        }, 0);
+        return {
+          url: url.href,
+          status: 200,
+          ok: true,
+          text: async () => 'fetch-complete',
+        };
+      }
       const source = sources.get(url.pathname);
       if (!source) return nativeFetch(input);
       await new Promise(resolve => setTimeout(resolve, source.delay));
@@ -62,6 +76,21 @@ try {
       }
       const schedulerOrderAfterLuaWait = schedulerReport.getAttribute('data-order');
 
+      await engine.loadDocument(`<!doctype html><p id="scheduler-fetch-report" data-order=""></p>
+        <script type="text/lua">
+          task.spawn(function()
+            task.await(fetch('/scheduler-fetch'))
+            local report = document:getElementById("scheduler-fetch-report")
+            local order = report:getAttribute("data-order") or ""
+            report:setAttribute("data-order", order == "" and "lua-fetch" or order .. "|lua-fetch")
+          end)
+        </script>`, 'https://aurora.test/scheduling/fetch-microtask.html');
+      const schedulerFetchReport = engine.document.getElementById('scheduler-fetch-report');
+      for (let attempt = 0; attempt < 80 && !schedulerFetchReport.getAttribute('data-order')?.includes('timer-0'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const schedulerFetchOrder = schedulerFetchReport.getAttribute('data-order');
+
       await engine.loadDocument(`<!doctype html><html><head>
         <script src="/blocking.js"></script>
         <script>document.getElementById('out').textContent += 'I';
@@ -101,6 +130,21 @@ try {
       navigationResponses.get('/nav-a')({ ok: true, text: async () => '<!doctype html><p id="winner">A</p>' });
       await staleNavigation;
       const navigationWinner = engine.document.getElementById('winner')?.textContent;
+
+      const fetchBeforeFailure = window.fetch;
+      window.fetch = input => {
+        if (new URL(String(input), location.href).pathname === '/nav-failure') {
+          return Promise.reject(new Error('simulated navigation fetch failure'));
+        }
+        return fetchBeforeFailure(input);
+      };
+      let queuedWorkRanAfterFailedNavigation = false;
+      engine.enqueuePlatformMicrotask(() => { queuedWorkRanAfterFailedNavigation = true; }, {});
+      const documentBeforeFailedNavigation = engine.document;
+      await engine.loadUrl('https://aurora.test/nav-failure');
+      const failedNavigationPreservedQueue = engine.document === documentBeforeFailedNavigation &&
+        queuedWorkRanAfterFailedNavigation;
+      window.fetch = fetchBeforeFailure;
 
       let finishOldCss;
       window.fetch = input => {
@@ -435,6 +479,15 @@ try {
               <script src="/csp-header.js"></script><script type="text/lua" src="/csp-header.lua"></script>`,
           };
         }
+        if (requestUrl.pathname === '/csp-inline-handler-header-page') {
+          return {
+            ok: true,
+            url: requestUrl.href,
+            headers: { get: name => name.toLowerCase() === 'content-security-policy'
+              ? "default-src 'none'; script-src 'none'; script-src-elem 'none'; script-src-attr 'unsafe-inline'" : null },
+            text: async () => `<!doctype html><button id="csp-header-handler" onclick="this.setAttribute('data-ran', event.currentTarget.id)"></button>`,
+          };
+        }
         if (requestUrl.pathname === '/csp-header-combined-page') {
           return {
             ok: true,
@@ -630,6 +683,109 @@ try {
       const cspDynamicMetaBlocked = engine.document.getElementById('csp-extra-marker')?.getAttribute('data-dynamic-policy') === null;
       const cspDynamicPolicyFetchCount = cspFetches.length - fetchCountBeforeDynamicPolicy;
 
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="script-src 'none'; script-src-elem 'none'; script-src-attr 'unsafe-inline'">
+        <button id="inline-handler-initial" onclick="this.setAttribute('data-this', this.id); event.currentTarget.setAttribute('data-event', event.type); return false"></button>
+      `, 'https://aurora.test/csp-inline-handler-meta-page');
+      const initialHandlerDispatch = engine.scriptRuntime?.evalScript(
+        `document.getElementById('inline-handler-initial').dispatchEvent(new Event('click', { cancelable: true }))`,
+      );
+      const initialHandler = engine.document.getElementById('inline-handler-initial');
+      const cspAttrDirectivePrecedence = initialHandlerDispatch === false
+        && initialHandler?.getAttribute('data-this') === 'inline-handler-initial'
+        && initialHandler?.getAttribute('data-event') === 'click';
+
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; script-src-elem 'unsafe-inline'">
+        <button id="inline-handler-script-src-fallback" onclick="this.setAttribute('data-ran', 'yes')"></button>
+      `, 'https://aurora.test/csp-inline-handler-fallback-page');
+      engine.scriptRuntime?.evalScript(`document.getElementById('inline-handler-script-src-fallback').dispatchEvent(new Event('click'))`);
+      const cspScriptSrcElemDoesNotAllowAttr = engine.document
+        .getElementById('inline-handler-script-src-fallback')?.getAttribute('data-ran') === null;
+
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="script-src-attr 'unsafe-inline' 'unsafe-hashes'">
+        <button id="inline-handler-unsafe-hashes" onclick="this.setAttribute('data-ran', 'yes')"></button>
+      `, 'https://aurora.test/csp-inline-handler-unsafe-hashes-page');
+      engine.scriptRuntime?.evalScript(`document.getElementById('inline-handler-unsafe-hashes').dispatchEvent(new Event('click'))`);
+      const cspUnsafeHashesFailClosed = engine.document
+        .getElementById('inline-handler-unsafe-hashes')?.getAttribute('data-ran') === null;
+
+      await engine.loadDocument('<!doctype html><button id="inline-handler-dynamic"></button>',
+        'https://aurora.test/csp-inline-handler-dynamic-page');
+      const inlineDynamicRuntime = engine.scriptRuntime;
+      inlineDynamicRuntime?.evalScript(`(() => {
+        const target = document.getElementById('inline-handler-dynamic');
+        globalThis.__inlineHandlerOrder = '';
+        target.addEventListener('click', () => { __inlineHandlerOrder += 'L'; });
+        target.setAttribute('onclick', "__inlineHandlerOrder += 'H'; this.setAttribute('data-ran', 'first')");
+        target.dispatchEvent(new Event('click'));
+        target.setAttribute('onclick', "__inlineHandlerOrder += 'R'; this.setAttribute('data-ran', 'second')");
+        target.dispatchEvent(new Event('click'));
+        target.removeAttribute('onclick');
+        target.dispatchEvent(new Event('click'));
+        target.setAttribute('onclick', "__inlineHandlerOrder += 'S'; this.setAttribute('data-self', 'first'); this.setAttribute('onclick', \\\"__inlineHandlerOrder += 'T'; this.setAttribute('data-self', 'second')\\\")");
+        target.dispatchEvent(new Event('click'));
+        target.dispatchEvent(new Event('click'));
+        target.setAttribute('onclick', "__inlineHandlerOrder += 'X'; this.setAttribute('data-self', 'removed'); this.removeAttribute('onclick')");
+        target.dispatchEvent(new Event('click'));
+        target.dispatchEvent(new Event('click'));
+      })()`);
+      const cspDynamicAttributeMutation = engine.document.getElementById('inline-handler-dynamic')?.getAttribute('data-ran') === 'second'
+        && engine.document.getElementById('inline-handler-dynamic')?.getAttribute('data-self') === 'removed'
+        && inlineDynamicRuntime?.evalScript('__inlineHandlerOrder') === 'LHLRLLSLTLXL'
+        && inlineDynamicRuntime?.inlineEventHandlerHandles.size === 0;
+      const oversizedInlineHandler = engine.document.createElement('button');
+      oversizedInlineHandler.id = 'inline-handler-oversized';
+      engine.document.body.appendChild(oversizedInlineHandler);
+      oversizedInlineHandler.setAttribute('onclick', `this.setAttribute('data-ran', 'yes');${' '.repeat(1024 * 1024)}`);
+      oversizedInlineHandler.click();
+      const cspInlineHandlerSourceLimit = engine.scriptRuntime?.inlineEventHandlerHandles.size === 0
+        && engine.scriptRuntime?.inlineEventHandlerBytes === 0
+        && oversizedInlineHandler.getAttribute('data-ran') === null;
+
+      await engine.loadDocument(`<!doctype html>
+        <button id="inline-handler-dispose" onclick="this.setAttribute('data-ran', 'yes')"></button>
+      `, 'https://aurora.test/csp-inline-handler-dispose-page');
+      const inlineDisposeRuntime = engine.scriptRuntime;
+      const disposeHandlerRetained = inlineDisposeRuntime?.inlineEventHandlerHandles.size === 1;
+      const disposeHandlerTarget = engine.document.getElementById('inline-handler-dispose');
+      inlineDisposeRuntime?.dispose();
+      disposeHandlerTarget?.click();
+      const cspInlineHandlerDisposeReleases = disposeHandlerRetained
+        && inlineDisposeRuntime?.inlineEventHandlerHandles.size === 0
+        && inlineDisposeRuntime?.activeEventListenerCount === 0
+        && disposeHandlerTarget?.getAttribute('data-ran') === null;
+
+      await engine.loadDocument(`<!doctype html>
+        <button id="inline-handler-late-policy" onclick="this.setAttribute('data-ran', String(Number(this.getAttribute('data-ran') || 0) + 1))"></button>
+      `, 'https://aurora.test/csp-inline-handler-late-policy-page');
+      const latePolicyRuntime = engine.scriptRuntime;
+      latePolicyRuntime?.evalScript(`document.getElementById('inline-handler-late-policy').dispatchEvent(new Event('click'))`);
+      const latePolicyTarget = engine.document.getElementById('inline-handler-late-policy');
+      const latePolicyMeta = engine.document.createElement('meta');
+      latePolicyMeta.setAttribute('http-equiv', 'Content-Security-Policy');
+      latePolicyMeta.setAttribute('content', "script-src 'unsafe-inline'; script-src-attr 'none'");
+      engine.document.body?.appendChild(latePolicyMeta);
+      const latePolicyAllowsHandler = engine.allowsCspResource('script-attr', null);
+      latePolicyRuntime?.evalScript(`document.getElementById('inline-handler-late-policy').dispatchEvent(new Event('click'))`);
+      const cspLateMetaRestrictsCompiledHandler = latePolicyTarget?.getAttribute('data-ran') === '1'
+        && !latePolicyAllowsHandler;
+
+      const pageScriptingBeforeInlineDisabled = engine.pageScripting;
+      engine.pageScripting = { javascript: false, lua: pageScriptingBeforeInlineDisabled.lua };
+      await engine.loadDocument(`<!doctype html>
+        <button id="inline-handler-disabled" onclick="this.setAttribute('data-ran', 'yes')"></button>
+      `, 'https://aurora.test/csp-inline-handler-disabled-page');
+      engine.document.getElementById('inline-handler-disabled')?.click();
+      const cspJavascriptDisabledHandlersBlocked = engine.scriptRuntime === null
+        && engine.document.getElementById('inline-handler-disabled')?.getAttribute('data-ran') === null;
+      engine.pageScripting = { javascript: true, lua: pageScriptingBeforeInlineDisabled.lua };
+
+      await engine.loadUrl('https://aurora.test/csp-inline-handler-header-page');
+      engine.scriptRuntime?.evalScript(`document.getElementById('csp-header-handler').dispatchEvent(new Event('click'))`);
+      const cspHeaderInlineHandlerAllowed = engine.document.getElementById('csp-header-handler')?.getAttribute('data-ran') === 'csp-header-handler';
+
       const resourceRequestsBeforeDefaultBlock = cspResourceRequests.length;
       await engine.loadDocument(`<!doctype html>
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'">
@@ -739,7 +895,9 @@ try {
         luaRuntime: bothRuntimes,
         schedulerOrderAtDcl,
         schedulerOrderAfterLuaWait,
+      schedulerFetchOrder,
         navigationWinner,
+      failedNavigationPreservedQueue,
         currentDocument: currentDocumentAfterCss,
         staleStylesheets: staleStylesheetsAfterCss,
         dynamicInlineRan,
@@ -788,6 +946,15 @@ try {
         cspWildcardApexFetchCount,
         cspDynamicMetaBlocked,
         cspDynamicPolicyFetchCount,
+        cspAttrDirectivePrecedence,
+        cspScriptSrcElemDoesNotAllowAttr,
+        cspUnsafeHashesFailClosed,
+        cspDynamicAttributeMutation,
+        cspInlineHandlerSourceLimit,
+        cspInlineHandlerDisposeReleases,
+        cspLateMetaRestrictsCompiledHandler,
+        cspJavascriptDisabledHandlersBlocked,
+        cspHeaderInlineHandlerAllowed,
         cspDefaultStylesBlocked,
         cspStyleAttrDirectiveWins,
         cspStyleAttrUnsafeInlineAllowed,
@@ -832,6 +999,8 @@ try {
     `${report.schedulerOrderAtDcl}|lua-wait`,
     'Lua task.wait resumes from a timer after DOMContentLoaded',
   );
+  assert.equal(report.schedulerFetchOrder, 'lua-fetch|timer-0',
+    'Lua task.await(fetch()) resumes on the Engine microtask queue before a timer scheduled during fetch');
   assert.equal(report.dclSnapshot, 'BIXLD1D2', 'DOMContentLoaded waits for deferred external scripts');
   assert.equal(report.loadBeforeAsync, null, 'the async script does not delay DOMContentLoaded');
   assert.equal(report.afterLoad, 'BIXLD1D2A', 'the async Lua script runs when its source becomes available');
@@ -839,6 +1008,8 @@ try {
   assert.equal(report.readyState, 'complete');
   assert.ok(report.jsRuntime && report.luaRuntime, 'both language runtimes execute their scripts');
   assert.equal(report.navigationWinner, 'B', 'a late response cannot replace a newer navigation');
+  assert.equal(report.failedNavigationPreservedQueue, true,
+    'a failed navigation request keeps pending work for the still-active document');
   assert.equal(report.currentDocument, 'new', 'a stylesheet from an older document cannot replace the current document');
   assert.equal(report.staleStylesheets, 0, 'stale stylesheet completion cannot mutate the current stylesheet list');
   assert.equal(report.dynamicInlineRan, true, 'dynamically inserted inline Lua executes on the shared DOM');
@@ -887,6 +1058,24 @@ try {
   assert.equal(report.cspWildcardApexFetchCount, 0, 'an apex host outside the wildcard source is rejected before fetch');
   assert.equal(report.cspDynamicMetaBlocked, true, 'a CSP meta tag added after document load constrains later scripts');
   assert.equal(report.cspDynamicPolicyFetchCount, 0, 'scripts blocked by a dynamically added CSP meta tag are rejected before fetch');
+  assert.equal(report.cspAttrDirectivePrecedence, true,
+    'script-src-attr allows an inline handler with this/event/return-false semantics even when script-src and script-src-elem deny');
+  assert.equal(report.cspScriptSrcElemDoesNotAllowAttr, true,
+    'script-src-elem does not authorize inline event handlers when script-src fallback denies them');
+  assert.equal(report.cspUnsafeHashesFailClosed, true,
+    'unsafe-hashes does not widen inline-handler execution until matching hashes are implemented');
+  assert.equal(report.cspDynamicAttributeMutation, true,
+    'setting, replacing and removing an on* attribute updates synchronously, preserves listener order, and defers disposal for self-mutation');
+  assert.equal(report.cspInlineHandlerSourceLimit, true,
+    'oversized event-handler source is rejected before QuickJS compilation or handle retention');
+  assert.equal(report.cspInlineHandlerDisposeReleases, true,
+    'disposing a runtime releases every active inline handler handle and removes its host listener');
+  assert.equal(report.cspLateMetaRestrictsCompiledHandler, true,
+    'a meta policy added after handler compilation blocks subsequent invocations');
+  assert.equal(report.cspJavascriptDisabledHandlersBlocked, true,
+    'pageScripting.javascript=false prevents inline handlers and avoids creating a JavaScript runtime');
+  assert.equal(report.cspHeaderInlineHandlerAllowed, true,
+    'a response CSP header with script-src-attr unsafe-inline permits a compiled handler');
   assert.equal(report.cspDefaultStylesBlocked, true, 'default-src none blocks inline and external stylesheets before fetch');
   assert.equal(report.cspStyleAttrDirectiveWins, true, 'style-src-attr overrides style-src for inline style attributes');
   assert.equal(report.cspStyleAttrUnsafeInlineAllowed, true, 'style-src-attr unsafe-inline permits inline declarations independently');
