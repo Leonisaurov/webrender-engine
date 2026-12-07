@@ -46,6 +46,9 @@ const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_JS_CALLBACK_TIMERS = 1024;
 const MAX_JS_PENDING_MICROTASKS = 1024;
 const MAX_JS_EVENT_LISTENERS = 4096;
+const MAX_JS_MUTATION_OBSERVERS = 128;
+const MAX_JS_MUTATION_RECORDS = 512;
+const MAX_JS_TOTAL_MUTATION_RECORDS = 4096;
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
 export function getQuickJSModule(): Promise<any> {
@@ -81,6 +84,7 @@ export class ScriptRuntime {
   private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
+  private readonly mutationRecordBudget = { maxQueuedRecords: MAX_JS_TOTAL_MUTATION_RECORDS, queuedRecords: 0 };
   private domProxyFactories: QuickJSHandle | null = null;
   private timerSeq = 1;
   private microtaskSeq = 1;
@@ -2225,11 +2229,39 @@ export class ScriptRuntime {
     step('mutation-observer', () => {
       const hostCreate = ctx.newFunction('__auroraCreateMutationObserver', (...args) => {
         if (!args[0] || !args[1] || ctx.typeof(args[1]) !== 'function') return ctx.newNumber(0);
-        const observerHandle = args[0].dup();
-        const callbackHandle = args[1].dup();
-        const id = createMutationObserver(records => this.deliverMutationRecords(id, records));
-        this.mutationObserverHandles.set(id, { callback: callbackHandle, observer: observerHandle });
-        return ctx.newNumber(id);
+        if (this.mutationObserverHandles.size >= MAX_JS_MUTATION_OBSERVERS) {
+          return { error: ctx.newError(`JavaScript MutationObserver limit exceeded (${MAX_JS_MUTATION_OBSERVERS} observers per runtime)`) };
+        }
+        let observerHandle: QuickJSHandle | null = null;
+        let callbackHandle: QuickJSHandle | null = null;
+        let id: number | null = null;
+        try {
+          observerHandle = args[0].dup();
+          callbackHandle = args[1].dup();
+          id = createMutationObserver(records => this.deliverMutationRecords(id!, records), {
+            maxQueuedRecords: MAX_JS_MUTATION_RECORDS,
+            queueBudget: this.mutationRecordBudget,
+            onOverflow: () => this.onError(
+              new Error(`JavaScript MutationObserver dropped records after its ${MAX_JS_MUTATION_RECORDS}-record observer or ${MAX_JS_TOTAL_MUTATION_RECORDS}-record runtime queue filled`),
+              'mutationobserver',
+            ),
+          });
+          this.mutationObserverHandles.set(id, { callback: callbackHandle, observer: observerHandle });
+          observerHandle = null;
+          callbackHandle = null;
+          return ctx.newNumber(id);
+        } catch (error) {
+          if (id !== null) {
+            const retained = this.mutationObserverHandles.get(id);
+            this.mutationObserverHandles.delete(id);
+            destroyMutationObserver(id);
+            try { retained?.callback.dispose(); } catch { /* preserve the construction error */ }
+            try { retained?.observer.dispose(); } catch { /* preserve the construction error */ }
+          }
+          try { observerHandle?.dispose(); } catch { /* preserve the construction error */ }
+          try { callbackHandle?.dispose(); } catch { /* preserve the construction error */ }
+          return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
+        }
       });
       setProp(global, '__auroraCreateMutationObserver', hostCreate);
 

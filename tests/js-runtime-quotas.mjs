@@ -78,6 +78,76 @@ try {
     check('draining queued microtasks releases every slot and executes each callback',
       runtime.pendingMicrotaskHandles.size === 0 && evalGuest('__quotaMicrotaskCalls') === 1024);
 
+    const originalMutationOnError = runtime.onError;
+    const mutationErrors = [];
+    runtime.onError = (error, source) => mutationErrors.push({ message: String(error?.message ?? error), source });
+    const perObserverMutationCount = countGuest(`(() => {
+      const target = document.createElement('div');
+      globalThis.__perObserver = new MutationObserver(() => {});
+      __perObserver.observe(target, { attributes: true });
+      for (let i = 0; i < 520; i++) target.setAttribute('data-per-observer', String(i));
+      return JSON.stringify({ count: __perObserver.takeRecords().length });
+    })()`);
+    check('MutationObserver limits each pending queue to 512 records and reports overflow',
+      perObserverMutationCount.count === 512 && mutationErrors.length === 1 &&
+      mutationErrors[0].source === 'mutationobserver' && /512-record observer/.test(mutationErrors[0].message));
+
+    const aggregateMutationCount = countGuest(`(() => {
+      const target = document.createElement('div');
+      globalThis.__aggregateObservers = Array.from({ length: 9 }, () => new MutationObserver(() => {}));
+      for (const observer of __aggregateObservers) observer.observe(target, { attributes: true });
+      for (let i = 0; i < 456; i++) target.setAttribute('data-aggregate', String(i));
+      const total = __aggregateObservers.reduce((sum, observer) => sum + observer.takeRecords().length, 0);
+      return JSON.stringify({ total });
+    })()`);
+    check('MutationObserver runtime budget caps queued records at 4096 and takeRecords releases capacity',
+      aggregateMutationCount.total === 4096 && runtime.mutationRecordBudget.queuedRecords === 0 &&
+      mutationErrors.length === 9 && mutationErrors.slice(1).every(error => error.source === 'mutationobserver' && /4096-record runtime queue/.test(error.message)));
+    evalGuest('__perObserver.disconnect(); __aggregateObservers.forEach(observer => observer.disconnect());');
+    runtime.onError = originalMutationOnError;
+
+    const originalNewNumber = runtime.ctx.newNumber;
+    let failMutationObserverId = true;
+    runtime.ctx.newNumber = function(value) {
+      if (failMutationObserverId) {
+        failMutationObserverId = false;
+        throw new Error('MutationObserver ID allocation failed');
+      }
+      return originalNewNumber.call(this, value);
+    };
+    const observerCountBeforeFailedCreate = runtime.mutationObserverHandles.size;
+    const failedObserverCreate = countGuest(`(() => {
+      let message = '';
+      try { new MutationObserver(() => {}); } catch (error) { message = error.message; }
+      return JSON.stringify({ message });
+    })()`);
+    runtime.ctx.newNumber = originalNewNumber;
+    check('MutationObserver create failure rolls back core state and retained handles',
+      failedObserverCreate.message === 'MutationObserver ID allocation failed' &&
+      runtime.mutationObserverHandles.size === observerCountBeforeFailedCreate);
+    evalGuest('globalThis.__rollbackObserver = new MutationObserver(() => {});');
+
+    const observersBeforeFillingQuota = runtime.mutationObserverHandles.size;
+    const remainingObserverSlots = 128 - observersBeforeFillingQuota;
+    const observerQuotaResult = countGuest(`(() => {
+      globalThis.__capObservers = Array.from({ length: ${remainingObserverSlots} }, () => new MutationObserver(() => {}));
+      let overflowCaught = false;
+      try { new MutationObserver(() => {}); } catch (error) { overflowCaught = /128 observers per runtime/.test(error.message); }
+      return JSON.stringify({ created: __capObservers.length, overflowCaught });
+    })()`);
+    check('MutationObserver quota accepts 128 objects and rejects the 129th before retaining handles',
+      observerQuotaResult.created === remainingObserverSlots && observerQuotaResult.overflowCaught &&
+      runtime.mutationObserverHandles.size === 128);
+    evalGuest('__capObservers.forEach(observer => observer.disconnect()); __rollbackObserver.disconnect();');
+    const observerCountBeforeRecheck = runtime.mutationObserverHandles.size;
+    const observerRecheck = countGuest(`(() => {
+      let overflowCaught = false;
+      try { new MutationObserver(() => {}); } catch (error) { overflowCaught = /128 observers per runtime/.test(error.message); }
+      return JSON.stringify({ overflowCaught });
+    })()`);
+    check('MutationObserver disconnect preserves the created-object quota until dispose',
+      observerRecheck.overflowCaught && observerCountBeforeRecheck === 128 && runtime.mutationObserverHandles.size === 128);
+
     evalGuest('clearInterval(__quotaTimerIds[0]); __quotaTimerIds[0] = setTimeout(() => {}, 60000)');
     check('clear frees a shared timer slot for a different timer API', timerCount() === 1024);
     evalGuest('for (const id of __quotaTimerIds) { clearInterval(id); clearTimeout(id); cancelAnimationFrame(id); }');
@@ -282,7 +352,8 @@ try {
     runtime.dispose();
     check('dispose releases every timer and DOM/window/MQL listener record',
       runtime.timerEngineIds.size === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
-      runtime.listenerHandles.size === 0 && runtime.windowListeners.size === 0 && runtime.mediaQueryLists.size === 0 && internalOnceCount > 0);
+      runtime.listenerHandles.size === 0 && runtime.windowListeners.size === 0 && runtime.mediaQueryLists.size === 0 &&
+      runtime.mutationObserverHandles.size === 0 && runtime.mutationRecordBudget.queuedRecords === 0 && internalOnceCount > 0);
     await Promise.resolve();
     runtime.callFunction = originalCallFunction;
     check('dispose releases queued microtask handles and host reactions skip them',
