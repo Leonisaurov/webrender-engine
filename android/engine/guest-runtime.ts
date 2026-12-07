@@ -2,7 +2,8 @@ import type { EngineScriptRuntime, RenderEngine } from '../../src/engine/engine'
 import type { NetworkResponse } from '../../src/engine/network';
 import { EngineEvent, dispatchEvent } from '../../src/engine/events/events';
 import type { SchedulerBackend } from '../../src/engine/scheduler';
-import { CanvasRecorder, encodeCanvasPixelBytes } from './canvas-recorder';
+import { CanvasPath2D, CanvasRecorder, encodeCanvasPixelBytes } from './canvas-recorder';
+import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import {
   IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue,
   parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength,
@@ -27,6 +28,16 @@ type GuestEval = (source: string, filename: string) => unknown;
 type GuestDispose = () => void;
 type CanvasPixelReadback = (commandsJson: string, x: number, y: number, width: number, height: number,
   canvasWidth: number, canvasHeight: number) => string;
+type AndroidFontBridge = {
+  create(family: string, source: string, descriptors: Record<string, unknown>): number;
+  load(id: number): string;
+  add(id: number): void;
+  delete(id: number): boolean;
+  size(): number;
+  check(font: string): boolean;
+  loadMatching(font: string): number;
+  dispose(): void;
+};
 type EventListener = { id: number; type: string; callback: number; capture: boolean; once: boolean };
 type AndroidFetchBridge = {
   start(url: string, method: string, requestOptions: string): number;
@@ -35,7 +46,8 @@ type AndroidFetchBridge = {
 };
 type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
-  requestBody: string; expectedRequestLength: number; hasRequestBody: boolean; nativeId?: number;
+  requestBodyBase64: string; expectedRequestLength: number; expectedRequestEncodedLength: number;
+  hasRequestBody: boolean; nativeId?: number;
   response?: Record<string, any>; bodyBase64?: string;
 };
 type CanvasPixelTransfer = {
@@ -48,10 +60,11 @@ const MAX_RPC_RESPONSE_CHARS = 60 * 1024;
 const MAX_DOM_STRING_CHARS = 8 * 1024;
 const MAX_NODES = 8_192;
 const MAX_PAGE_CANVASES = 8;
+const MAX_PAGE_PATH2D_OBJECTS = 128;
+const MAX_PAGE_PATH2D_SEGMENTS = 16_384;
 const MAX_QUERY_RESULTS = 2_048;
 const MAX_QUEUED_CALLBACKS = 256;
 const MAX_STORAGE_CHARS = 5 * 1024 * 1024;
-const MAX_FETCH_BODY_CHARS = 512 * 1024;
 const MAX_FETCH_BODY_BYTES = 512 * 1024;
 const MAX_FETCH_BODY_BASE64_CHARS = Math.ceil(MAX_FETCH_BODY_BYTES / 3) * 4;
 const MAX_FETCHES = 4;
@@ -97,6 +110,7 @@ const BOOTSTRAP = [
   '    if (value && Number.isSafeInteger(value.__auroraNodeId)) return { __auroraNode: value.__auroraNodeId };',
   '    if (value && Number.isSafeInteger(value.__auroraGradientId)) return { __auroraGradient: value.__auroraGradientId };',
   '    if (value && Number.isSafeInteger(value.__auroraPatternId)) return { __auroraPattern: value.__auroraPatternId };',
+  '    if (value && Number.isSafeInteger(value.__auroraPath2DId)) return { __auroraCanvasPath: value.__auroraPath2DId };',
   '    if (Array.isArray(value)) return value.map(encode);',
   '    if (value === undefined) return null;',
   '    if (value == null || ["string", "number", "boolean"].includes(typeof value)) return value;',
@@ -144,12 +158,21 @@ const BOOTSTRAP = [
   '  function decodePixelData(encoded, expectedLength) { if (typeof encoded !== "string" || !Number.isSafeInteger(expectedLength) || expectedLength < 0 || expectedLength > 32768 || encoded.length !== Math.ceil(expectedLength / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error("Android Canvas returned invalid pixel data"); const output = new Uint8ClampedArray(expectedLength); let offset = 0; for (let index = 0; index < encoded.length; index += 4) { const a = pixelAlphabet.indexOf(encoded[index]), b = pixelAlphabet.indexOf(encoded[index + 1]), c = encoded[index + 2] === "=" ? 0 : pixelAlphabet.indexOf(encoded[index + 2]), d = encoded[index + 3] === "=" ? 0 : pixelAlphabet.indexOf(encoded[index + 3]); if (a < 0 || b < 0 || c < 0 || d < 0) throw new Error("Android Canvas returned invalid base64 pixels"); if (offset < expectedLength) output[offset++] = (a << 2) | (b >> 4); if (offset < expectedLength) output[offset++] = ((b & 15) << 4) | (c >> 2); if (offset < expectedLength) output[offset++] = ((c & 3) << 6) | d; } return output; }',
   '  class ImageData { constructor(source, width, height, settings = {}) { let data; if (typeof source === "number") { height = width; width = source; if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width > 4096 || height > 4096 || width * height * 4 > 524288) throw new RangeError("Android ImageData is limited to 512 KiB"); data = new Uint8ClampedArray(width * height * 4); } else { data = source; } if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width > 4096 || height > 4096 || width * height * 4 > 524288) throw new RangeError("Android ImageData is limited to 512 KiB"); if (!data || data.length !== width * height * 4) throw new RangeError("ImageData bytes do not match its dimensions"); this.width = width; this.height = height; this.data = new Uint8ClampedArray(data); this.colorSpace = String(settings?.colorSpace || "srgb"); if (this.colorSpace !== "srgb") throw new TypeError("Android ImageData supports sRGB only"); Object.defineProperty(this, Symbol.toStringTag, { value: "ImageData" }); } }',
   '  globalThis.ImageData = ImageData;',
+  '  const fontFaces = new Set();',
+  '  function fontFamilyFromShorthand(value) { const source = String(value); const match = source.match(/(?:^|\\s)(?:\\d+(?:\\.\\d+)?(?:px|pt|pc|em|rem|%))(?:\\s*\\/\\s*[^\\s]+)?\\s+(.+)$/i); return (match?.[1] ?? source).split(",")[0].trim().replace(/^([\'"])(.*)\\1$/, "$2").toLowerCase(); }',
+  '  class FontFace { constructor(family, source, descriptors = {}) { this.family = String(family).trim().replace(/^([\'"])(.*)\\1$/, "$2"); this.source = String(source); this.weight = String(descriptors.weight ?? "normal"); this.style = String(descriptors.style ?? "normal"); this.stretch = String(descriptors.stretch ?? "normal"); this.status = "unloaded"; this._loadPromise = null; Object.defineProperty(this, "__auroraFontFaceId", { value: rpc({ op: "font.create", family: this.family, source: this.source, descriptors: encode(descriptors) }) }); if (!this.family || this.family.length > 128 || this.source.length > 8192) throw new TypeError("Invalid Android FontFace family or source"); } get loaded() { return this.load(); } load() { if (this.status === "loaded") return Promise.resolve(this); if (this._loadPromise) return this._loadPromise; this.status = "loading"; this._loadPromise = Promise.resolve().then(() => rpc({ op: "font.load", id: this.__auroraFontFaceId })).then(status => { this.status = String(status); if (this.status !== "loaded") throw new Error("Android FontFace did not load"); return this; }).catch(error => { this.status = "error"; this._loadPromise = null; throw error; }); return this._loadPromise; } }',
+  '  Object.defineProperty(FontFace.prototype, Symbol.toStringTag, { value: "FontFace" });',
+  '  class FontFaceSet { constructor() { this._faces = new Set(); this._listeners = new Map(); } get size() { return rpc({ op: "font.size" }); } get status() { return [...this._faces].some(face => face.status === "loading") ? "loading" : "loaded"; } get ready() { return Promise.all([...this._faces].map(face => face.loaded)).then(() => this); } add(face) { if (!(face instanceof FontFace)) throw new TypeError("FontFaceSet.add expects a FontFace"); if (face.status !== "loaded") throw new Error("FontFace must be loaded before it is added"); if (!this._faces.has(face)) { rpc({ op: "font.add", id: face.__auroraFontFaceId }); this._faces.add(face); } return this; } delete(face) { if (!this._faces.delete(face)) return false; rpc({ op: "font.delete", id: face.__auroraFontFaceId }); return true; } clear() { for (const face of [...this._faces]) this.delete(face); } has(face) { return this._faces.has(face); } forEach(callback, thisArg) { for (const face of this._faces) callback.call(thisArg, face, face, this); } [Symbol.iterator]() { return this._faces[Symbol.iterator](); } check(font) { const family = fontFamilyFromShorthand(font); return !!rpc({ op: "font.check", font: String(font) }) && ![...this._faces].some(face => face.family.toLowerCase() === family && face.status !== "loaded"); } load(font) { const family = fontFamilyFromShorthand(font); return Promise.resolve().then(() => rpc({ op: "font.loadMatching", font: String(font) })).then(() => Promise.all([...this._faces].filter(face => face.family.toLowerCase() === family).map(face => face.load()))); } addEventListener(type, listener) { if (typeof listener !== "function" && !(listener && typeof listener.handleEvent === "function")) return; const listeners = this._listeners.get(String(type)) || []; if (!listeners.includes(listener)) listeners.push(listener); this._listeners.set(String(type), listeners); } removeEventListener(type, listener) { const key = String(type), listeners = (this._listeners.get(key) || []).filter(item => item !== listener); if (listeners.length) this._listeners.set(key, listeners); else this._listeners.delete(key); } }',
+  '  Object.defineProperty(FontFaceSet.prototype, Symbol.toStringTag, { value: "FontFaceSet" });',
+  '  const documentFonts = new FontFaceSet();',
+  '  Object.assign(globalThis, { FontFace, FontFaceSet });',
   '  function putCanvasImageData(id, imageData, args) { if (!(imageData instanceof ImageData)) throw new TypeError("putImageData expects ImageData"); if (args.length !== 2 && args.length !== 6) throw new TypeError("putImageData expects a destination and optional dirty rectangle"); const base64 = encodePixelData(imageData.data), transferId = rpc({ op: "canvas.pixel.begin", id, width: imageData.width, height: imageData.height, dataLength: base64.length, args: args.map(Number) }); for (let offset = 0; offset < base64.length; offset += 1500) rpc({ op: "canvas.pixel.chunk", transferId, offset, chunk: base64.slice(offset, offset + 1500) }); rpc({ op: "canvas.pixel.commit", transferId }); }',
-  '  const canvasMethods = new Set(["save", "restore", "beginPath", "closePath", "moveTo", "lineTo", "rect", "roundRect", "arc", "ellipse", "arcTo", "quadraticCurveTo", "bezierCurveTo", "clip", "fill", "stroke", "fillRect", "clearRect", "strokeRect", "fillText", "strokeText", "translate", "scale", "rotate", "transform", "setTransform", "resetTransform", "getTransform", "setLineDash", "getLineDash", "createLinearGradient", "createRadialGradient", "createConicGradient", "createPattern", "createImageData", "drawImage", "getImageData", "putImageData", "measureText", "getImageSmoothingQuality"]);',
+  '  const canvasMethods = new Set(["save", "restore", "reset", "getContextAttributes", "beginPath", "closePath", "moveTo", "lineTo", "rect", "roundRect", "arc", "ellipse", "arcTo", "quadraticCurveTo", "bezierCurveTo", "clip", "fill", "stroke", "isPointInPath", "isPointInStroke", "fillRect", "clearRect", "strokeRect", "fillText", "strokeText", "translate", "scale", "rotate", "transform", "setTransform", "resetTransform", "getTransform", "setLineDash", "getLineDash", "createLinearGradient", "createRadialGradient", "createConicGradient", "createPattern", "createImageData", "drawImage", "getImageData", "putImageData", "measureText", "getImageSmoothingQuality"]);',
   '  const canvasProperties = new Set(["fillStyle", "strokeStyle", "font", "textAlign", "textBaseline", "letterSpacing", "fontStretch", "lineWidth", "lineCap", "lineJoin", "miterLimit", "lineDashOffset", "globalAlpha", "globalCompositeOperation", "imageSmoothingEnabled", "imageSmoothingQuality", "filter", "shadowBlur", "shadowColor", "shadowOffsetX", "shadowOffsetY"]);',
   '  function canvasContext(id) { if (canvasContexts.has(id)) return canvasContexts.get(id); const context = new Proxy(Object.create(CanvasRenderingContext2D.prototype), { get(_target, key) { if (key === "canvas") return node(id); if (key === "__auroraCanvasContextId") return id; if (key === Symbol.toStringTag) return "CanvasRenderingContext2D"; if (key === "createImageData") return (source, height) => source instanceof ImageData ? new ImageData(source.data, source.width, source.height, { colorSpace: source.colorSpace }) : new ImageData(source, height); if (key === "putImageData") return (imageData, ...args) => putCanvasImageData(id, imageData, args); if (typeof key === "string" && canvasMethods.has(key)) return (...args) => rpc({ op: "canvas.call", id, method: key, args: args.map(encode) }); if (typeof key === "string" && canvasProperties.has(key)) return rpc({ op: "canvas.get", id, key }); return undefined; }, set(_target, key, value) { if (typeof key === "string" && canvasProperties.has(key)) rpc({ op: "canvas.set", id, key, value: encode(value) }); return true; } }); canvasContexts.set(id, context); return context; }',
   '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(CanvasGradient.prototype); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => { rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); }; canvasGradients.set(id, gradient); return gradient; }',
   '  function canvasPattern(id) { if (canvasPatterns.has(id)) return canvasPatterns.get(id); const pattern = Object.create(CanvasPattern.prototype); Object.defineProperty(pattern, "__auroraPatternId", { value: id }); pattern.setTransform = transform => { const source = transform == null ? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 } : transform; const keys = ["a", "b", "c", "d", "e", "f"], aliases = ["m11", "m12", "m21", "m22", "m41", "m42"]; const matrix = Object.fromEntries(keys.map((key, index) => [key, Number(source[key] ?? source[aliases[index]] ?? [1, 0, 0, 1, 0, 0][index])])); rpc({ op: "canvas.patternTransform", id, transform: encode(matrix) }); }; canvasPatterns.set(id, pattern); return pattern; }',
+  '  class Path2D { constructor(source) { let sourceId = null, data = null; if (source instanceof Path2D) sourceId = source.__auroraPath2DId; else if (source !== undefined) data = String(source); const id = rpc({ op: "canvas.path.create", sourceId, data }); Object.defineProperty(this, "__auroraPath2DId", { value: id }); } addPath(path, transform) { if (!(path instanceof Path2D)) throw new TypeError("Path2D.addPath requires a Path2D"); const source = transform ?? {}, keys = ["a", "b", "c", "d", "e", "f"], aliases = ["m11", "m12", "m21", "m22", "m41", "m42"], defaults = [1, 0, 0, 1, 0, 0]; const matrix = Object.fromEntries(keys.map((key, index) => [key, Number(source[key] ?? source[aliases[index]] ?? defaults[index])])); rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "addPath", args: [encode(path), matrix] }); } closePath() { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "closePath", args: [] }); } moveTo(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "moveTo", args }); } lineTo(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "lineTo", args }); } rect(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "rect", args }); } roundRect(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "roundRect", args }); } arc(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "arc", args }); } ellipse(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "ellipse", args }); } arcTo(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "arcTo", args }); } quadraticCurveTo(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "quadraticCurveTo", args }); } bezierCurveTo(...args) { rpc({ op: "canvas.path.call", id: this.__auroraPath2DId, method: "bezierCurveTo", args }); } } Object.defineProperty(Path2D.prototype, Symbol.toStringTag, { value: "Path2D" }); globalThis.Path2D = Path2D;',
   '  function addListener(id, type, callback, options) {',
   '    if (typeof callback !== "function" && !(callback && typeof callback.handleEvent === "function")) return;',
   '    const capture = typeof options === "boolean" ? options : !!(options && options.capture);',
@@ -230,6 +253,7 @@ const BOOTSTRAP = [
   '  }',
   '  const document = new Proxy(Object.create(null), {',
   '    get(_target, key) {',
+  '      if (key === "fonts") return documentFonts;',
   '      if (key === "createElement") return tag => rpc({ op: "document.call", method: "createElement", args: [String(tag)] });',
   '      if (key === "createElementNS") return (ns, name) => rpc({ op: "document.call", method: "createElementNS", args: [ns == null ? null : String(ns), String(name)] });',
   '      if (key === "createTextNode") return text => rpc({ op: "document.call", method: "createTextNode", args: [String(text)] });',
@@ -424,6 +448,7 @@ const BOOTSTRAP = [
   '    flush(); return output;',
   '  };',
   '  const decodeBase64 = input => { const text = String(input); if (text.length % 4 !== 0) throw new TypeError("Invalid binary response encoding"); const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0; const bytes = new Uint8Array(text.length / 4 * 3 - padding); let output = 0; for (let index = 0; index < text.length; index += 4) { const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index]), b = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 1]), c = text[index + 2] === "=" ? 0 : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 2]), d = text[index + 3] === "=" ? 0 : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 3]); if (a < 0 || b < 0 || c < 0 || d < 0) throw new TypeError("Invalid binary response encoding"); const value = (a << 18) | (b << 12) | (c << 6) | d; if (output < bytes.length) bytes[output++] = value >> 16; if (output < bytes.length) bytes[output++] = value >> 8; if (output < bytes.length) bytes[output++] = value; } return bytes; };',
+  '  const encodeBase64 = bytes => { let encoded = ""; for (let start = 0; start < bytes.length; start += 3072) { const end = Math.min(bytes.length, start + 3072); let chunk = ""; for (let index = start; index < end; index += 3) { const first = bytes[index] & 255, hasSecond = index + 1 < end, hasThird = index + 2 < end, second = hasSecond ? bytes[index + 1] & 255 : 0, third = hasThird ? bytes[index + 2] & 255 : 0; chunk += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[first >> 2] + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((first & 3) << 4) | (second >> 4)] + (hasSecond ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[third & 63] : "="); } encoded += chunk; } return encoded; };',
   '  const bytesFromBodyPart = part => { if (part == null) return new Uint8Array(0); if (typeof part === "string") return encodeUtf8(part); if (part instanceof Blob) return blobBytes.get(part).slice(); if (part instanceof ArrayBuffer) return new Uint8Array(part.slice(0)); if (ArrayBuffer.isView(part)) return new Uint8Array(part.buffer, part.byteOffset, part.byteLength).slice(); return encodeUtf8(String(part)); };',
   '  class Blob {',
   '    constructor(parts = [], options = {}) { const chunks = Array.from(parts, bytesFromBodyPart); const length = chunks.reduce((total, part) => total + part.length, 0); const bytes = new Uint8Array(length); let offset = 0; for (const part of chunks) { bytes.set(part, offset); offset += part.length; } blobBytes.set(this, bytes); let type = String(options.type ?? "").toLowerCase(); if (/[^\\x20-\\x7E]/.test(type)) type = ""; this.size = length; this.type = type; }',
@@ -439,7 +464,7 @@ const BOOTSTRAP = [
   '    forEach(callback, thisArg) { for (const [name, value] of this._map) callback.call(thisArg, value, name, this); } entries() { return this._map.entries(); } keys() { return this._map.keys(); } values() { return this._map.values(); } [Symbol.iterator]() { return this.entries(); }',
   '  }',
   '  class Request {',
-  '    constructor(input, init = {}) { const source = input instanceof Request ? input : null; this.url = source ? source.url : new URL(String(input), location.href).href; this.method = String(init.method ?? source?.method ?? "GET").toUpperCase(); this.headers = new Headers(init.headers ?? source?.headers); this.body = init.body !== undefined ? init.body : source?.body ?? null; if (this.body != null && typeof this.body !== "string") { if (this.body instanceof URLSearchParams) this.body = this.body.toString(); else this.body = String(this.body); } this.mode = init.mode ?? source?.mode ?? "cors"; this.credentials = init.credentials ?? source?.credentials ?? "same-origin"; this.redirect = init.redirect ?? source?.redirect ?? "follow"; this.cache = init.cache ?? source?.cache ?? "default"; this.signal = init.signal ?? source?.signal ?? null; if (!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"].includes(this.method)) throw new TypeError("Unsupported Android Aurora fetch method"); if ((this.method === "GET" || this.method === "HEAD") && this.body != null) throw new TypeError("GET and HEAD requests cannot have a body"); if (this.body != null && !this.headers.has("content-type")) this.headers.set("content-type", "text/plain;charset=UTF-8"); if (!["cors", "no-cors", "same-origin"].includes(this.mode)) throw new TypeError("Unsupported fetch mode"); if (!["follow", "manual"].includes(this.redirect)) throw new TypeError("Unsupported Android Aurora fetch redirect mode"); if (this.credentials === "include") throw new TypeError("Credentialed fetch is disabled in Android Aurora"); }',
+  '    constructor(input, init = {}) { const source = input instanceof Request ? input : null; this.url = source ? source.url : new URL(String(input), location.href).href; this.method = String(init.method ?? source?.method ?? "GET").toUpperCase(); this.headers = new Headers(init.headers ?? source?.headers); this.body = init.body !== undefined ? init.body : source?.body ?? null; let bodyType = ""; if (this.body instanceof URLSearchParams) { this.body = this.body.toString(); bodyType = "application/x-www-form-urlencoded;charset=UTF-8"; } else if (typeof this.body === "string") bodyType = "text/plain;charset=UTF-8"; else if (this.body instanceof Blob) bodyType = this.body.type; this._bodyBytes = this.body == null ? null : bytesFromBodyPart(this.body); if (this._bodyBytes && this._bodyBytes.length > 524288) throw new TypeError("Android page fetch request body exceeds the 512 KiB limit"); this.mode = init.mode ?? source?.mode ?? "cors"; this.credentials = init.credentials ?? source?.credentials ?? "same-origin"; this.redirect = init.redirect ?? source?.redirect ?? "follow"; this.cache = init.cache ?? source?.cache ?? "default"; this.signal = init.signal ?? source?.signal ?? null; if (!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"].includes(this.method)) throw new TypeError("Unsupported Android Aurora fetch method"); if ((this.method === "GET" || this.method === "HEAD") && this.body != null) throw new TypeError("GET and HEAD requests cannot have a body"); if (this.body != null && bodyType && !this.headers.has("content-type")) this.headers.set("content-type", bodyType); if (!["cors", "no-cors", "same-origin"].includes(this.mode)) throw new TypeError("Unsupported fetch mode"); if (!["follow", "manual"].includes(this.redirect)) throw new TypeError("Unsupported Android Aurora fetch redirect mode"); if (this.credentials === "include") throw new TypeError("Credentialed fetch is disabled in Android Aurora"); }',
   '    clone() { return new Request(this); }',
   '  }',
   '  class Response {',
@@ -454,15 +479,17 @@ const BOOTSTRAP = [
   '  class DOMException extends Error { constructor(message = "", name = "Error") { super(String(message)); this.name = String(name); } } globalThis.DOMException = DOMException;',
   '  class AbortSignal { constructor() { this.aborted = false; this.reason = undefined; this._listeners = new Set(); } addEventListener(type, callback, options) { if (type === "abort" && typeof callback === "function") this._listeners.add({ callback, once: !!options?.once }); } removeEventListener(type, callback) { if (type === "abort") for (const record of this._listeners) if (record.callback === callback) this._listeners.delete(record); } throwIfAborted() { if (this.aborted) throw this.reason ?? new DOMException("The operation was aborted", "AbortError"); } _abort(reason) { if (this.aborted) return; this.aborted = true; this.reason = reason ?? new DOMException("The operation was aborted", "AbortError"); for (const record of [...this._listeners]) { record.callback.call(this, { type: "abort", target: this }); if (record.once) this._listeners.delete(record); } } }',
   '  class AbortController { constructor() { this.signal = new AbortSignal(); } abort(reason) { this.signal._abort(reason); } } globalThis.AbortSignal = AbortSignal; globalThis.AbortController = AbortController;',
-  '  globalThis.fetch = (input, init = {}) => { let request; try { request = new Request(input, init); request.signal?.throwIfAborted(); } catch (error) { return Promise.reject(error); } return new Promise((resolve, reject) => { let id; let settled = false; let attempts = 0; const abort = () => { if (settled) return; settled = true; if (id !== undefined) { try { rpc({ op: "fetch.release", id }); } catch {} } reject(request.signal.reason ?? new DOMException("The operation was aborted", "AbortError")); }; try { id = rpc({ op: "fetch.start", url: request.url, method: request.method, mode: request.mode, redirect: request.redirect, headers: Object.fromEntries(request.headers), hasBody: request.body !== null, bodyLength: request.body === null ? 0 : request.body.length, origin: location.origin }); if (request.body !== null) { for (let offset = 0; offset < request.body.length; offset += 1500) rpc({ op: "fetch.write", id, offset, chunk: request.body.slice(offset, offset + 1500) }); rpc({ op: "fetch.commit", id }); } } catch (error) { if (id !== undefined) { try { rpc({ op: "fetch.release", id }); } catch {} } reject(error); return; } request.signal?.addEventListener("abort", abort, { once: true }); const poll = () => { if (settled) return; try { request.signal?.throwIfAborted(); const result = rpc({ op: "fetch.poll", id }); if (result === null) { if (++attempts > 1200) throw new Error("Android page fetch timed out"); setTimeout(poll, 25); return; } let encoded = ""; for (let offset = 0; offset < result.encodedLength; offset += 8192) encoded += rpc({ op: "fetch.read", id, offset, length: 8192 }); const bytes = decodeBase64(encoded); if (bytes.length !== result.length) throw new Error("Android page fetch response length did not match its bytes"); settled = true; request.signal?.removeEventListener("abort", abort); rpc({ op: "fetch.release", id }); resolve(new Response(bytes, { status: result.status, statusText: result.statusText, headers: result.headers, url: result.url, redirected: result.redirected, type: result.type })); } catch (error) { if (!settled) { settled = true; request.signal?.removeEventListener("abort", abort); try { rpc({ op: "fetch.release", id }); } catch {} reject(error); } } }; setTimeout(poll, 25); }); };',
+  '  globalThis.fetch = (input, init = {}) => { let request; try { request = new Request(input, init); request.signal?.throwIfAborted(); } catch (error) { return Promise.reject(error); } return new Promise((resolve, reject) => { let id; let settled = false; let attempts = 0; const requestBody = request._bodyBytes; const abort = () => { if (settled) return; settled = true; if (id !== undefined) { try { rpc({ op: "fetch.release", id }); } catch {} } reject(request.signal.reason ?? new DOMException("The operation was aborted", "AbortError")); }; try { id = rpc({ op: "fetch.start", url: request.url, method: request.method, mode: request.mode, redirect: request.redirect, headers: Object.fromEntries(request.headers), hasBody: requestBody !== null, bodyLength: requestBody === null ? 0 : requestBody.length, origin: location.origin }); if (requestBody !== null) { const bodyBase64 = encodeBase64(requestBody); for (let offset = 0; offset < bodyBase64.length; offset += 1500) rpc({ op: "fetch.write", id, offset, chunk: bodyBase64.slice(offset, offset + 1500) }); rpc({ op: "fetch.commit", id }); } } catch (error) { if (id !== undefined) { try { rpc({ op: "fetch.release", id }); } catch {} } reject(error); return; } request.signal?.addEventListener("abort", abort, { once: true }); const poll = () => { if (settled) return; try { request.signal?.throwIfAborted(); const result = rpc({ op: "fetch.poll", id }); if (result === null) { if (++attempts > 1200) throw new Error("Android page fetch timed out"); setTimeout(poll, 25); return; } let encoded = ""; for (let offset = 0; offset < result.encodedLength; offset += 8192) encoded += rpc({ op: "fetch.read", id, offset, length: 8192 }); const bytes = decodeBase64(encoded); if (bytes.length !== result.length) throw new Error("Android page fetch response length did not match its bytes"); settled = true; request.signal?.removeEventListener("abort", abort); rpc({ op: "fetch.release", id }); resolve(new Response(bytes, { status: result.status, statusText: result.statusText, headers: result.headers, url: result.url, redirected: result.redirected, type: result.type })); } catch (error) { if (!settled) { settled = true; request.signal?.removeEventListener("abort", abort); try { rpc({ op: "fetch.release", id }); } catch {} reject(error); } } }; setTimeout(poll, 25); }); };',
   '  class XMLHttpRequest {',
-  '    constructor() { this.readyState = 0; this.status = 0; this.statusText = ""; this.responseURL = ""; this.responseType = ""; this.response = null; this.responseText = ""; this.timeout = 0; this.withCredentials = false; this.onreadystatechange = null; this.onloadstart = null; this.onprogress = null; this.onload = null; this.onerror = null; this.onabort = null; this.ontimeout = null; this.onloadend = null; this._url = ""; this._method = "GET"; this._headers = new Map(); this._responseHeaders = new Headers(); this._listeners = new Map(); this._generation = 0; this._sendFlag = false; this._timeoutId = 0; this._controller = null; this.upload = { addEventListener() {}, removeEventListener() {} }; }',
+  '    constructor() { this.readyState = 0; this.status = 0; this.statusText = ""; this.responseURL = ""; this._responseType = ""; this.response = null; this._responseText = ""; this.timeout = 0; this.withCredentials = false; this.onreadystatechange = null; this.onloadstart = null; this.onprogress = null; this.onload = null; this.onerror = null; this.onabort = null; this.ontimeout = null; this.onloadend = null; this._url = ""; this._method = "GET"; this._headers = new Map(); this._responseHeaders = new Headers(); this._listeners = new Map(); this._generation = 0; this._sendFlag = false; this._timeoutId = 0; this._controller = null; this.upload = { addEventListener() {}, removeEventListener() {} }; }',
+  '    get responseType() { return this._responseType; } set responseType(value) { const type = String(value); if (!["", "text", "json", "arraybuffer"].includes(type)) throw new DOMException("Unsupported Android XMLHttpRequest responseType", "NotSupportedError"); if (this.readyState <= 1) this._responseType = type; }',
+  '    get responseText() { if (this._responseType !== "" && this._responseType !== "text") throw new DOMException("responseText is unavailable for this responseType", "InvalidStateError"); return this._responseText; } set responseText(value) { this._responseText = String(value ?? ""); }',
   '    addEventListener(type, callback) { if (typeof callback !== "function") return; const name = String(type).toLowerCase(); const list = this._listeners.get(name) || []; if (!list.includes(callback)) list.push(callback); this._listeners.set(name, list); } removeEventListener(type, callback) { const name = String(type).toLowerCase(); this._listeners.set(name, (this._listeners.get(name) || []).filter(item => item !== callback)); }',
   '    _fire(type, extra = {}) { const event = Object.assign({ type, target: this, currentTarget: this, loaded: 0, total: 0, lengthComputable: false, preventDefault() {}, stopPropagation() {} }, extra); const handler = this["on" + type]; if (typeof handler === "function") handler.call(this, event); for (const callback of [...(this._listeners.get(type) || [])]) callback.call(this, event); } _state(value) { this.readyState = value; this._fire("readystatechange"); }',
   '    open(method, url, async = true) { if (this._sendFlag) throw new Error("Cannot open while a request is active"); if (async === false) throw new Error("Synchronous XMLHttpRequest is not supported"); this._method = String(method || "GET").toUpperCase(); if (!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"].includes(this._method)) throw new TypeError("Unsupported Android Aurora XMLHttpRequest method"); this._url = new URL(String(url), location.href).href; this.status = 0; this.statusText = ""; this.responseURL = ""; this.response = null; this.responseText = ""; this._headers.clear(); this._responseHeaders = new Headers(); this._state(1); }',
   '    setRequestHeader(name, value) { if (this.readyState !== 1 || this._sendFlag) throw new Error("setRequestHeader requires an opened request"); name = String(name).toLowerCase(); value = String(value).trim(); this._headers.set(name, this._headers.has(name) ? this._headers.get(name) + ", " + value : value); } overrideMimeType(_value) { if (this.readyState >= 3) throw new Error("Cannot change MIME type after response data arrives"); }',
   '    getResponseHeader(name) { return this.readyState < 2 ? null : this._responseHeaders.get(name); } getAllResponseHeaders() { return this.readyState < 2 ? "" : [...this._responseHeaders].map(([name, value]) => name + ": " + value + "\\r\\n").join(""); }',
-  '    send(body = null) { if (this.readyState !== 1 || this._sendFlag) throw new Error("send requires an opened request"); if ((this._method === "GET" || this._method === "HEAD") && body != null) throw new TypeError("GET and HEAD requests cannot have a body"); this._sendFlag = true; const generation = ++this._generation; this._controller = new AbortController(); this._fire("loadstart"); if (this.timeout > 0) this._timeoutId = setTimeout(() => { if (!this._sendFlag || generation !== this._generation) return; this._generation++; this._controller?.abort(); this._sendFlag = false; this._state(4); this._fire("timeout"); this._fire("loadend"); }, Number(this.timeout)); fetch(this._url, { method: this._method, headers: Object.fromEntries(this._headers), body: body == null ? null : String(body), signal: this._controller.signal }).then(async response => { if (generation !== this._generation) return; const text = this._method === "HEAD" ? "" : await response.text(); if (generation !== this._generation) return; this.status = response.status; this.statusText = response.statusText; this.responseURL = response.url; this._responseHeaders = response.headers; this._state(2); this.responseText = text; if (this.responseType === "json") { try { this.response = text === "" ? null : JSON.parse(text); } catch { this.response = null; } } else this.response = text; this._state(3); this._fire("progress", { loaded: text.length, total: text.length, lengthComputable: true }); this._sendFlag = false; if (this._timeoutId) clearTimeout(this._timeoutId); this._state(4); this._fire("load", { loaded: text.length, total: text.length, lengthComputable: true }); this._fire("loadend"); }).catch(() => { if (generation !== this._generation) return; this._sendFlag = false; if (this._timeoutId) clearTimeout(this._timeoutId); this.status = 0; this.response = null; this.responseText = ""; this._state(4); this._fire("error"); this._fire("loadend"); }); }',
+  '    send(body = null) { if (this.readyState !== 1 || this._sendFlag) throw new Error("send requires an opened request"); if ((this._method === "GET" || this._method === "HEAD") && body != null) throw new TypeError("GET and HEAD requests cannot have a body"); this._sendFlag = true; const generation = ++this._generation; this._controller = new AbortController(); this._fire("loadstart"); if (this.timeout > 0) this._timeoutId = setTimeout(() => { if (!this._sendFlag || generation !== this._generation) return; this._generation++; this._controller?.abort(); this._sendFlag = false; this._state(4); this._fire("timeout"); this._fire("loadend"); }, Number(this.timeout)); fetch(this._url, { method: this._method, headers: Object.fromEntries(this._headers), body, signal: this._controller.signal }).then(async response => { if (generation !== this._generation) return; const binary = this.responseType === "arraybuffer"; const arrayBuffer = binary ? await response.arrayBuffer() : null; const text = this._method === "HEAD" || binary ? "" : await response.text(); if (generation !== this._generation) return; this.status = response.status; this.statusText = response.statusText; this.responseURL = response.url; this._responseHeaders = response.headers; this._state(2); this.responseText = text; if (binary) this.response = arrayBuffer; else if (this.responseType === "json") { try { this.response = text === "" ? null : JSON.parse(text); } catch { this.response = null; } } else this.response = text; const loaded = binary ? arrayBuffer.byteLength : text.length; this._state(3); this._fire("progress", { loaded, total: loaded, lengthComputable: true }); this._sendFlag = false; if (this._timeoutId) clearTimeout(this._timeoutId); this._state(4); this._fire("load", { loaded, total: loaded, lengthComputable: true }); this._fire("loadend"); }).catch(() => { if (generation !== this._generation) return; this._sendFlag = false; if (this._timeoutId) clearTimeout(this._timeoutId); this.status = 0; this.response = null; this.responseText = ""; this._state(4); this._fire("error"); this._fire("loadend"); }); }',
   '    abort() { if (this._timeoutId) clearTimeout(this._timeoutId); const active = this._sendFlag; this._generation++; this._controller?.abort(); this._sendFlag = false; this.status = 0; this.response = null; this.responseText = ""; this.responseURL = ""; if (active) { this._state(4); this._fire("abort"); this._fire("loadend"); } this.readyState = 0; }',
   '  }',
   '  XMLHttpRequest.UNSENT = 0; XMLHttpRequest.OPENED = 1; XMLHttpRequest.HEADERS_RECEIVED = 2; XMLHttpRequest.LOADING = 3; XMLHttpRequest.DONE = 4; globalThis.XMLHttpRequest = XMLHttpRequest;',
@@ -614,6 +641,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly canvasGradientIds = new WeakMap<object, number>();
   private readonly canvasPatterns = new Map<number, any>();
   private readonly canvasPatternIds = new WeakMap<object, number>();
+  private readonly canvasPaths = new Map<number, CanvasPath2D>();
+  private readonly fontBridge?: AndroidFontBridge;
   private readonly pageCanvases = new Set<CanvasRecorder>();
   private readonly eventsById = new Map<number, EngineEvent>();
   private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number }> = [];
@@ -623,6 +652,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nextMediaId = 1;
   private nextGradientId = 1;
   private nextPatternId = 1;
+  private nextCanvasPathId = 1;
   private nextCanvasPixelTransferId = 1;
   private nextDialogModalOrder = 1;
   private evaluating = false;
@@ -641,7 +671,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     private readonly scheduler: SchedulerBackend,
     private readonly fetchBridge?: AndroidFetchBridge,
     private readonly nativePixelReadback?: CanvasPixelReadback,
+    fontBridge?: AndroidFontBridge,
   ) {
+    this.fontBridge = fontBridge;
     this.origin = this.originFor(this.engine.currentUrl);
     if (browserHistory.index < 0) {
       browserHistory.entries.push(this.engine.currentUrl);
@@ -728,6 +760,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.pageCanvases.clear();
     this.canvasGradients.clear();
     this.canvasPatterns.clear();
+    this.canvasPaths.clear();
+    try { this.fontBridge?.dispose(); } catch { /* Font cache cleanup is best effort during page teardown. */ }
     this.sessionStorage.clear();
     for (const id of this.fetchRequests.keys()) {
       try { this.fetchBridge?.cancel(id); } catch { /* Request cancellation is best effort during page teardown. */ }
@@ -837,6 +871,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       if (!pattern) throw new Error('Unknown Android Canvas pattern');
       return pattern;
     }
+    if (isRecord(value) && Object.keys(value).length === 1 && Number.isSafeInteger(value.__auroraCanvasPath)) {
+      const path = this.canvasPaths.get(Number(value.__auroraCanvasPath));
+      if (!path) throw new Error('Unknown Android Canvas Path2D');
+      return path;
+    }
     if (isRecord(value)) {
       const safe: Record<string, unknown> = {};
       for (const [key, item] of Object.entries(value).slice(0, 64)) safe[String(key).slice(0, 128)] = this.decode(item);
@@ -864,6 +903,43 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'canvas.pixel.commit': return this.canvasPixelCommit(request.transferId);
       case 'canvas.gradientStop': return this.canvasGradientStop(request);
       case 'canvas.patternTransform': return this.canvasPatternTransform(request);
+      case 'canvas.path.create': return this.canvasPathCreate(request);
+      case 'canvas.path.call': return this.canvasPathCall(request);
+      case 'font.create': {
+        if (!this.fontBridge || typeof request.family !== 'string' || typeof request.source !== 'string') {
+          throw new Error('Android web FontFace is unavailable');
+        }
+        const family = boundedString(request.family, 128);
+        const source = boundedString(request.source, 8192);
+        const descriptors = this.decode(request.descriptors);
+        if (!isRecord(descriptors)) throw new TypeError('Invalid Android FontFace descriptors');
+        return this.fontBridge.create(family, source, descriptors);
+      }
+      case 'font.load': {
+        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
+        return this.fontBridge.load(Number(request.id));
+      }
+      case 'font.add': {
+        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
+        this.fontBridge.add(Number(request.id));
+        return true;
+      }
+      case 'font.delete': {
+        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
+        return this.fontBridge.delete(Number(request.id));
+      }
+      case 'font.size': {
+        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
+        return this.fontBridge.size();
+      }
+      case 'font.check': {
+        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
+        return this.fontBridge.check(boundedString(request.font, 256));
+      }
+      case 'font.loadMatching': {
+        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
+        return this.fontBridge.loadMatching(boundedString(request.font, 256));
+      }
       case 'selection.textOffset': return this.selectionTextOffset(request);
       case 'selection.paintRange': return this.selectionPaintRange(request);
       case 'matrix.parse': return this.parseMatrix(request.input);
@@ -1647,7 +1723,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   }
 
   private canvasCall(id: unknown, method: unknown, rawArgs: unknown): any {
-    const allowed = new Set(['save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'roundRect', 'arc', 'ellipse', 'arcTo', 'quadraticCurveTo', 'bezierCurveTo', 'clip', 'fill', 'stroke', 'fillRect', 'clearRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'getTransform', 'setLineDash', 'getLineDash', 'createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern', 'drawImage', 'getImageData', 'putImageData', 'measureText', 'getImageSmoothingQuality']);
+    const allowed = new Set(['save', 'restore', 'reset', 'getContextAttributes', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'roundRect', 'arc', 'ellipse', 'arcTo', 'quadraticCurveTo', 'bezierCurveTo', 'clip', 'fill', 'stroke', 'isPointInPath', 'isPointInStroke', 'fillRect', 'clearRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'getTransform', 'setLineDash', 'getLineDash', 'createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern', 'drawImage', 'getImageData', 'putImageData', 'measureText', 'getImageSmoothingQuality']);
     if (typeof method !== 'string' || !allowed.has(method) || !Array.isArray(rawArgs) || rawArgs.length > 9) throw new Error('Unsupported Android Canvas method');
     const args = rawArgs.map((value: unknown) => this.decode(value));
     if ((method === 'drawImage' || method === 'createPattern') && isDomNode(args[0])) {
@@ -1702,6 +1778,62 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       alphabeticBaseline: 0,
       ideographicBaseline: metrics.descent,
     };
+  }
+
+  private canvasPathCreate(request: Record<string, any>): number {
+    if (this.canvasPaths.size >= MAX_PAGE_PATH2D_OBJECTS) {
+      throw new Error(`Android page Path2D limit reached (${MAX_PAGE_PATH2D_OBJECTS})`);
+    }
+    let path: CanvasPath2D;
+    if (request.sourceId !== null && request.sourceId !== undefined) {
+      const sourceId = Number(request.sourceId);
+      const source = this.canvasPaths.get(sourceId);
+      if (!Number.isSafeInteger(sourceId) || !source) throw new Error('Unknown Android Canvas Path2D source');
+      path = new CanvasPath2D(source);
+    } else if (request.data !== null && request.data !== undefined) {
+      if (typeof request.data !== 'string') throw new TypeError('Path2D data must be a string');
+      const data = boundedString(request.data, MAX_DOM_STRING_CHARS);
+      path = new CanvasPath2D(data, (context, source) => traceSvgPathData(context, source));
+    } else {
+      path = new CanvasPath2D();
+    }
+    if (this.totalCanvasPathSegments() + path.segmentCount > MAX_PAGE_PATH2D_SEGMENTS) {
+      throw new Error(`Android page Path2D segment limit reached (${MAX_PAGE_PATH2D_SEGMENTS})`);
+    }
+    const id = this.nextCanvasPathId++;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android Canvas Path2D identifiers are exhausted');
+    this.canvasPaths.set(id, path);
+    return id;
+  }
+
+  private canvasPathCall(request: Record<string, any>): boolean {
+    const id = Number(request.id);
+    const path = this.canvasPaths.get(id);
+    const method = request.method;
+    const allowed = new Set(['addPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'roundRect', 'arc',
+      'ellipse', 'arcTo', 'quadraticCurveTo', 'bezierCurveTo']);
+    if (!Number.isSafeInteger(id) || !path || typeof method !== 'string' || !allowed.has(method) ||
+        !Array.isArray(request.args) || request.args.length > 8) {
+      throw new Error('Unsupported Android Path2D operation');
+    }
+    const args = request.args.map((value: unknown) => this.decode(value));
+    const previous = path.getSegments();
+    try {
+      (path as any)[method](...args);
+      if (this.totalCanvasPathSegments() > MAX_PAGE_PATH2D_SEGMENTS) {
+        throw new Error(`Android page Path2D segment limit reached (${MAX_PAGE_PATH2D_SEGMENTS})`);
+      }
+    } catch (error) {
+      this.canvasPaths.set(id, CanvasPath2D.fromSegments(previous));
+      throw error;
+    }
+    return true;
+  }
+
+  private totalCanvasPathSegments(): number {
+    let total = 0;
+    for (const path of this.canvasPaths.values()) total += path.segmentCount;
+    return total;
   }
 
   private canvasGradientStop(request: Record<string, any>): boolean {
@@ -2117,9 +2249,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     const hasBody = !!request.hasBody;
     const expectedRequestLength = Number(request.bodyLength);
-    if (!Number.isSafeInteger(expectedRequestLength) || expectedRequestLength < 0 || expectedRequestLength > MAX_FETCH_BODY_CHARS) {
+    if (!Number.isSafeInteger(expectedRequestLength) || expectedRequestLength < 0 || expectedRequestLength > MAX_FETCH_BODY_BYTES ||
+        (!hasBody && expectedRequestLength !== 0)) {
       throw new Error('Android page fetch request body exceeds the 512 KiB guest limit');
     }
+    const expectedRequestEncodedLength = Math.ceil(expectedRequestLength / 3) * 4;
     if ((method === 'GET' || method === 'HEAD') && hasBody) throw new Error('GET and HEAD requests cannot have a body');
     const origin = this.originFor(url);
     if (mode === 'same-origin' && origin !== this.origin) throw new Error('Fetch mode same-origin blocked a cross-origin request');
@@ -2132,12 +2266,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       });
       if (!simpleMethod || !simpleHeaders) throw new Error('no-cors fetch requires a CORS-safelisted method and headers');
     }
-    const options = JSON.stringify({ origin: this.origin, headers, body: hasBody ? '' : null });
+    const options = JSON.stringify({ origin: this.origin, headers, hasBody, bodyLength: expectedRequestLength });
     if (options.length > 16 * 1024) throw new Error('Android page fetch request metadata exceeds the 16 KiB limit');
     const id = this.nextFetchId++;
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android page fetch identifiers are exhausted');
     const record: AndroidFetchRecord = {
-      url, mode, origin, method, redirect, headers, requestBody: '', expectedRequestLength, hasRequestBody: hasBody,
+      url, mode, origin, method, redirect, headers, requestBodyBase64: '', expectedRequestLength,
+      expectedRequestEncodedLength, hasRequestBody: hasBody,
     };
     this.fetchRequests.set(id, record);
     if (!hasBody) {
@@ -2153,26 +2288,40 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (!record || !record.hasRequestBody || record.nativeId !== undefined) throw new Error('Android page fetch request body is not open');
     const offset = Number(request.offset);
     const chunk = boundedString(request.chunk, MAX_FETCH_REQUEST_CHUNK_CHARS);
-    if (!Number.isSafeInteger(offset) || offset !== record.requestBody.length || record.requestBody.length + chunk.length > record.expectedRequestLength) {
+    if (!Number.isSafeInteger(offset) || offset !== record.requestBodyBase64.length || offset % 4 !== 0 ||
+        chunk.length === 0 || chunk.length % 4 !== 0 ||
+        record.requestBodyBase64.length + chunk.length > record.expectedRequestEncodedLength ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(chunk)) {
       throw new Error('Invalid Android page fetch request body range');
     }
-    record.requestBody += chunk;
+    record.requestBodyBase64 += chunk;
     return true;
   }
 
   private fetchCommit(rawId: unknown): boolean {
     const id = Number(rawId);
     const record = this.fetchRequests.get(id);
-    if (!record || !record.hasRequestBody || record.nativeId !== undefined || record.requestBody.length !== record.expectedRequestLength) {
+    if (!record || !record.hasRequestBody || record.nativeId !== undefined ||
+        record.requestBodyBase64.length !== record.expectedRequestEncodedLength) {
       throw new Error('Android page fetch request body is incomplete');
     }
-    this.startNativeFetch(id, record);
+    const bodyPaddingValid = record.requestBodyBase64.endsWith('==')
+      ? record.expectedRequestLength % 3 === 1
+      : record.requestBodyBase64.endsWith('=') ? record.expectedRequestLength % 3 === 2 : record.expectedRequestLength % 3 === 0;
+    if (!bodyPaddingValid || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(record.requestBodyBase64)) {
+      this.fetchRequests.delete(id);
+      throw new Error('Android page fetch request body has invalid binary encoding');
+    }
+    try { this.startNativeFetch(id, record); }
+    catch (error) { this.fetchRequests.delete(id); throw error; }
     return true;
   }
 
   private startNativeFetch(id: number, record: AndroidFetchRecord): void {
     if (!this.fetchBridge) throw new Error('Android page fetch is unavailable');
-    const options = JSON.stringify({ origin: this.origin, headers: record.headers, body: record.hasRequestBody ? record.requestBody : null, redirect: record.redirect });
+    const options = JSON.stringify({ origin: this.origin, headers: record.headers,
+      hasBody: record.hasRequestBody, bodyLength: record.expectedRequestLength,
+      bodyBase64: record.hasRequestBody ? record.requestBodyBase64 : null, redirect: record.redirect });
     const nativeId = this.fetchBridge.start(record.url, record.method, options);
     if (!Number.isSafeInteger(nativeId) || nativeId <= 0 || [...this.fetchRequests.values()].some(item => item.nativeId === nativeId)) {
       try { this.fetchBridge.cancel(nativeId); } catch { /* Ignore invalid host handles. */ }
@@ -2427,6 +2576,7 @@ export function createAndroidGuestRuntime(
   scheduler: SchedulerBackend,
   fetchBridge?: AndroidFetchBridge,
   nativePixelReadback?: CanvasPixelReadback,
+  fontBridge?: AndroidFontBridge,
 ): AndroidGuestScriptRuntime {
-  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback);
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge);
 }

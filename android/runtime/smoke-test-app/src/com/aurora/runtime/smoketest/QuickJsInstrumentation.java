@@ -26,6 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -160,6 +161,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
             phase("engine-bundle-start");
             Context browser = getTargetContext();
+            NativeQuickJsRuntime.setWebFontCacheDirectory(new File(browser.getCacheDir(), "aurora-web-fonts-smoke"));
             String bundle = readAsset(browser, "aurora-engine.js");
             String html = readAsset(browser, "fixtures/hello.html");
             runtime.evaluate(bundle, "aurora-engine.js", 20_000);
@@ -232,6 +234,39 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
+            phase("web-font-start");
+            String fontHtml = "<!doctype html><html><head><style>"
+                    + "@font-face{font-family:'Aurora CSS Font';src:url('/test-font.ttf');font-weight:400}"
+                    + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
+                    + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
+                    + "<p id=guest-font-status>pending</p><script>"
+                    + "const face=new FontFace('Aurora Guest Font','url(/test-font.ttf)',{weight:'400'});"
+                    + "const localFace=new FontFace('Aurora Local Alias','local(\\\"sans-serif\\\")',{weight:'400'});"
+                    + "Promise.all([face.load(),localFace.load()]).then(([loaded,local])=>{"
+                    + "document.fonts.add(loaded);document.fonts.add(local);"
+                    + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
+                    + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
+                    + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
+                    + "?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK':'GUEST_FONT_API_FAIL'}).catch(error=>{"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
+                    + "</script></body></html>";
+            String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
+                            + ",320,600,'http://127.0.0.1:4174/font.html')",
+                    "load-web-font-fixture.js", 20_000);
+            if (NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) == null) {
+                throw new AssertionError("CSS @font-face did not reach Android Typeface");
+            }
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_GUEST_FONT_OK")) {
+                throw new AssertionError("Guest FontFace and document.fonts did not complete through Android");
+            }
+            if (NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) == null
+                    || NativeQuickJsRuntime.typefaceFor("Aurora Local Alias", 400, false) == null
+                    || !fontPage.contains("AURORA_CSS_FONT_OK")) {
+                throw new AssertionError("Android CSS, guest FontFace or local() did not register the Typeface");
+            }
+            result.putString("webFont", "AURORA_CSS_FONT_OK, AURORA_GUEST_FONT_OK, and AURORA_LOCAL_FONT_OK");
+            phase("web-font-complete");
+
             phase("page-fetch-start");
             String fetchHtml = "<!doctype html><html><body><p id=fetch-result>pending</p><script>"
                     + "Promise.all([fetch('/fetch.json').then(response=>response.text()),"
@@ -243,7 +278,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const blob=await clone.blob();const blobBytes=[...new Uint8Array(await blob.arrayBuffer())].join(',');"
                     + "const text=[...await blob.text()].map(character=>character.codePointAt(0)).join(',');"
                     + "const responseText=[...await textClone.text()].map(character=>character.codePointAt(0)).join(',');"
-                    + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'})])"
+                    + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'}),"
+                    + "Promise.all([fetch('/binary-echo',{method:'POST',body:new Uint8Array([0,255,65,195,169]).buffer}),"
+                    + "fetch('/binary-echo',{method:'POST',body:new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6)}),"
+                    + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})})])"
+                    + ".then(async responses=>{const buffers=await Promise.all(responses.map(response=>response.arrayBuffer()));"
+                    + "return buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169')?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL'})])"
                     + ".then(values=>{document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
                     + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
                     + "</script></body></html>";
@@ -251,10 +291,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-fetch.js", 20_000);
             if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_BINARY_FETCH_OK")) {
-                throw new AssertionError("Page fetch, same-origin POST, manual redirect or binary response did not resolve through the isolated Android guest API");
+                    "AURORA_BINARY_REQUEST_OK")) {
+                throw new AssertionError("Page fetch, same-origin POST, manual redirect or binary Fetch request/response did not resolve through the isolated Android guest API");
             }
-            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, and AURORA_MANUAL_REDIRECT_OK");
+            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, and AURORA_MANUAL_REDIRECT_OK");
 
             phase("page-xhr-start");
             String xhrHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
@@ -270,6 +310,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("XMLHttpRequest POST did not resolve through the isolated Android guest API");
             }
             result.putString("pageXhr", "AURORA_XHR_OK");
+
+            phase("page-xhr-arraybuffer-start");
+            String xhrBinaryHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const request=new XMLHttpRequest();request.responseType='arraybuffer';request.open('POST','/binary-echo');"
+                    + "request.onload=()=>{document.getElementById('xhr-result').textContent=[...new Uint8Array(request.response)].join(',')==='0,255,65,195,169'?'AURORA_XHR_ARRAYBUFFER_OK':'XHR_BINARY_FAIL'};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_BINARY_ERROR'};"
+                    + "request.send(new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6))"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBinaryHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr-arraybuffer.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_ARRAYBUFFER_OK")) {
+                throw new AssertionError("XMLHttpRequest arraybuffer responseType did not preserve binary bytes");
+            }
+            result.putString("pageXhrArrayBuffer", "AURORA_XHR_ARRAYBUFFER_OK");
 
             phase("page-cors-start");
             String corsHtml = "<!doctype html><html><body><p id=cors-result>pending</p><script>"

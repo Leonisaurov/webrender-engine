@@ -12,6 +12,8 @@ import org.json.JSONObject;
 import org.json.JSONArray;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -63,6 +65,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_PAGE_FETCH_OPTIONS_CHARS = (MAX_PAGE_FETCH_BODY_BYTES * 6) + (16 * 1024);
     private static final long MAX_DECODED_IMAGE_PIXELS = 1_250_000L;
     private static final int MAX_IMAGE_CACHE_BYTES = 6 * 1024 * 1024;
+    private static final int MAX_WEB_FONT_BYTES = 512 * 1024;
+    private static final int MAX_WEB_FONT_CACHE_BYTES = 6 * 1024 * 1024;
+    private static final int MAX_WEB_FONT_CACHE_ENTRIES = 16;
     private static final int MAX_TEXT_REQUEST_CHARS = 16 * 1024;
     private static final int MAX_TEXT_RUN_CHARS = 4_096;
     private static final int MAX_TEXT_CACHE_ENTRIES = 512;
@@ -79,6 +84,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     }, new ThreadPoolExecutor.AbortPolicy());
     private static final Map<String, StoredImage> IMAGES_BY_ID = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<String, String> IMAGE_IDS_BY_URL = new HashMap<>();
+    private static final Map<String, StoredWebFont> WEB_FONTS = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<String, String> TEXT_METRICS_CACHE = new LinkedHashMap<>(32, 0.75f, true);
     private static final ThreadLocal<Integer> TEXT_MEASURE_CALLS = new ThreadLocal<Integer>() {
         @Override protected Integer initialValue() { return 0; }
@@ -87,7 +93,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         @Override protected Integer initialValue() { return 0; }
     };
     private static int imageCacheBytes;
+    private static int webFontCacheBytes;
     private static int textMetricsCacheChars;
+    private static File webFontCacheDirectory;
 
     /** Dispatches Canvas readback to the browser module without coupling the standalone JNI smoke app to it. */
     private static String readCanvasPixels(String displayListJson, double x, double y,
@@ -117,6 +125,191 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             this.naturalWidth = naturalWidth;
             this.naturalHeight = naturalHeight;
         }
+    }
+
+    private static final class StoredWebFont {
+        final String family;
+        final int weight;
+        final boolean italic;
+        final Typeface typeface;
+        final File file;
+        final int byteCount;
+
+        StoredWebFont(String family, int weight, boolean italic, Typeface typeface, File file, int byteCount) {
+            this.family = family;
+            this.weight = weight;
+            this.italic = italic;
+            this.typeface = typeface;
+            this.file = file;
+            this.byteCount = byteCount;
+        }
+    }
+
+    /** Sets the private app-cache location used by downloaded web-font files. */
+    public static synchronized void setWebFontCacheDirectory(File directory) {
+        if (directory == null || (!directory.exists() && !directory.mkdirs()) || !directory.isDirectory()) {
+            throw new IllegalArgumentException("Aurora web-font cache directory is unavailable");
+        }
+        webFontCacheDirectory = directory;
+    }
+
+    /** Typeface used by Android Canvas when Aurora selects a downloaded @font-face family. */
+    public static synchronized Typeface typefaceFor(String rawFamily, int rawWeight, boolean italic) {
+        String family = normalizeFontFamily(rawFamily);
+        int weight = Math.max(100, Math.min(900, rawWeight));
+        StoredWebFont best = null;
+        String bestKey = null;
+        int bestScore = Integer.MAX_VALUE;
+        for (Map.Entry<String, StoredWebFont> entry : WEB_FONTS.entrySet()) {
+            StoredWebFont font = entry.getValue();
+            if (!font.family.equals(family)) continue;
+            int score = Math.abs(font.weight - weight) + (font.italic == italic ? 0 : 1200);
+            if (score < bestScore) { best = font; bestKey = entry.getKey(); bestScore = score; }
+        }
+        if (best == null) return null;
+        WEB_FONTS.get(bestKey);
+        if (Build.VERSION.SDK_INT >= 28) return Typeface.create(best.typeface, weight, italic);
+        return Typeface.create(best.typeface, italic ? Typeface.ITALIC : Typeface.NORMAL);
+    }
+
+    private static String normalizeFontFamily(String rawFamily) {
+        return firstFontFamily(rawFamily).toLowerCase(Locale.ROOT);
+    }
+
+    private static final class FontRequest {
+        final String family;
+        final int weight;
+        final boolean italic;
+
+        FontRequest(String family, int weight, boolean italic) {
+            this.family = family;
+            this.weight = weight;
+            this.italic = italic;
+        }
+    }
+
+    private static FontRequest parseFontRequest(String destination) throws IOException {
+        if (destination == null || !destination.startsWith("font|")) return null;
+        String[] fields = destination.split("\\|", 4);
+        if (fields.length != 4 || fields[1].length() > 384 || fields[2].length() > 16 || fields[3].length() > 16) {
+            throw new IOException("Invalid Android web-font metadata");
+        }
+        String family = android.net.Uri.decode(fields[1]).trim();
+        if (family.isEmpty() || family.length() > 128 || family.indexOf('\0') >= 0) {
+            throw new IOException("Invalid Android web-font family");
+        }
+        int weight;
+        try { weight = Integer.parseInt(fields[2]); }
+        catch (NumberFormatException invalid) { throw new IOException("Invalid Android web-font weight", invalid); }
+        if (weight < 100 || weight > 900) throw new IOException("Unsupported Android web-font weight");
+        String style = fields[3].toLowerCase(Locale.ROOT);
+        if (!("normal".equals(style) || "italic".equals(style) || "oblique".equals(style))) {
+            throw new IOException("Unsupported Android web-font style");
+        }
+        return new FontRequest(family, weight, !"normal".equals(style));
+    }
+
+    private static String parseLocalFontFamily(String destination) throws IOException {
+        if (destination == null || !destination.startsWith("font-local|")) return null;
+        String[] fields = destination.split("\\|", 5);
+        if (fields.length != 5 || fields[4].length() > 384) throw new IOException("Invalid Android local-font metadata");
+        String family = android.net.Uri.decode(fields[4]).trim();
+        if (family.isEmpty() || family.length() > 128 || family.indexOf('\0') >= 0) {
+            throw new IOException("Invalid Android local-font family");
+        }
+        return family;
+    }
+
+    private static synchronized String storeWebFont(FontRequest request, byte[] data) throws Exception {
+        if (request == null || data == null || data.length == 0 || data.length > MAX_WEB_FONT_BYTES) {
+            throw new IOException("Downloaded Android web font is empty or exceeds 512 KiB");
+        }
+        if (webFontCacheDirectory == null || (!webFontCacheDirectory.exists() && !webFontCacheDirectory.mkdirs())
+                || !webFontCacheDirectory.isDirectory()) {
+            throw new IOException("Android web-font cache directory is unavailable");
+        }
+        String family = normalizeFontFamily(request.family);
+        String cacheKey = family + "|" + request.weight + "|" + request.italic;
+        String digest = sha256(cacheKey + "|" + sha256(data));
+        File file = new File(webFontCacheDirectory, digest + ".font");
+        File temporary = new File(webFontCacheDirectory, digest + ".tmp");
+        try (FileOutputStream output = new FileOutputStream(temporary)) { output.write(data); }
+        if (!temporary.renameTo(file)) {
+            if (file.exists()) temporary.delete();
+            else if (!temporary.renameTo(file)) throw new IOException("Unable to store the Android web-font file");
+        }
+        final Typeface loaded;
+        try {
+            Typeface source = Typeface.createFromFile(file);
+            loaded = Build.VERSION.SDK_INT >= 28
+                    ? Typeface.create(source, request.weight, request.italic)
+                    : Typeface.create(source, (request.weight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
+                            | (request.italic ? Typeface.ITALIC : Typeface.NORMAL));
+        } catch (RuntimeException invalidFont) {
+            file.delete();
+            throw new IOException("Android could not load this web-font format", invalidFont);
+        }
+        StoredWebFont previous = WEB_FONTS.remove(cacheKey);
+        if (previous != null) {
+            webFontCacheBytes -= previous.byteCount;
+            if (previous.file != null && !previous.file.equals(file)) previous.file.delete();
+        }
+        while (!WEB_FONTS.isEmpty() && (WEB_FONTS.size() >= MAX_WEB_FONT_CACHE_ENTRIES
+                || webFontCacheBytes + data.length > MAX_WEB_FONT_CACHE_BYTES)) {
+            Iterator<Map.Entry<String, StoredWebFont>> iterator = WEB_FONTS.entrySet().iterator();
+            Map.Entry<String, StoredWebFont> eldest = iterator.next();
+            StoredWebFont removed = eldest.getValue();
+            iterator.remove();
+            webFontCacheBytes -= removed.byteCount;
+            if (removed.file != null && !removed.file.equals(file)) removed.file.delete();
+        }
+        if (data.length > MAX_WEB_FONT_CACHE_BYTES) throw new IOException("Android web-font cache is full");
+        WEB_FONTS.put(cacheKey, new StoredWebFont(family, request.weight, request.italic, loaded, file, data.length));
+        webFontCacheBytes += data.length;
+        TEXT_METRICS_CACHE.clear();
+        textMetricsCacheChars = 0;
+        return "registered";
+    }
+
+    private static synchronized String removeWebFont(FontRequest request) {
+        if (request == null) return "not-found";
+        String key = normalizeFontFamily(request.family) + "|" + request.weight + "|" + request.italic;
+        StoredWebFont removed = WEB_FONTS.remove(key);
+        if (removed == null) return "not-found";
+        webFontCacheBytes = Math.max(0, webFontCacheBytes - removed.byteCount);
+        if (removed.file != null) removed.file.delete();
+        TEXT_METRICS_CACHE.clear();
+        textMetricsCacheChars = 0;
+        return "removed";
+    }
+
+    private static synchronized String registerLocalWebFont(FontRequest request, String localFamily) throws IOException {
+        if (request == null || localFamily == null || localFamily.trim().isEmpty() || localFamily.length() > 128) {
+            throw new IOException("Invalid Android local-font source");
+        }
+        String family = normalizeFontFamily(request.family);
+        String key = family + "|" + request.weight + "|" + request.italic;
+        Typeface source = Typeface.create(localFamily.trim(), Typeface.NORMAL);
+        Typeface typeface = Build.VERSION.SDK_INT >= 28
+                ? Typeface.create(source, request.weight, request.italic)
+                : Typeface.create(source, (request.weight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
+                        | (request.italic ? Typeface.ITALIC : Typeface.NORMAL));
+        StoredWebFont previous = WEB_FONTS.remove(key);
+        if (previous != null) {
+            webFontCacheBytes = Math.max(0, webFontCacheBytes - previous.byteCount);
+            if (previous.file != null) previous.file.delete();
+        }
+        while (!WEB_FONTS.isEmpty() && WEB_FONTS.size() >= MAX_WEB_FONT_CACHE_ENTRIES) {
+            Iterator<Map.Entry<String, StoredWebFont>> iterator = WEB_FONTS.entrySet().iterator();
+            StoredWebFont removed = iterator.next().getValue();
+            iterator.remove();
+            webFontCacheBytes = Math.max(0, webFontCacheBytes - removed.byteCount);
+            if (removed.file != null) removed.file.delete();
+        }
+        WEB_FONTS.put(key, new StoredWebFont(family, request.weight, request.italic, typeface, null, 0));
+        TEXT_METRICS_CACHE.clear();
+        textMetricsCacheChars = 0;
+        return "registered";
     }
 
     private static final class PageResourceRequest {
@@ -288,14 +481,15 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         else if ("ui-serif".equalsIgnoreCase(family)) family = "serif";
         else if ("ui-monospace".equalsIgnoreCase(family)) family = "monospace";
         boolean italic = "italic".equalsIgnoreCase(fontStyle) || "oblique".equalsIgnoreCase(fontStyle);
-        Typeface base = Typeface.create(family, Typeface.NORMAL);
-        Typeface typeface;
-        if (Build.VERSION.SDK_INT >= 28) {
-            typeface = Typeface.create(base, weight, italic);
-        } else {
-            int styleBits = (weight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
-                    | (italic ? Typeface.ITALIC : Typeface.NORMAL);
-            typeface = Typeface.create(base, styleBits);
+        Typeface typeface = typefaceFor(family, weight, italic);
+        if (typeface == null) {
+            Typeface base = Typeface.create(family, Typeface.NORMAL);
+            if (Build.VERSION.SDK_INT >= 28) typeface = Typeface.create(base, weight, italic);
+            else {
+                int styleBits = (weight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
+                        | (italic ? Typeface.ITALIC : Typeface.NORMAL);
+                typeface = Typeface.create(base, styleBits);
+            }
         }
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         paint.setTypeface(typeface);
@@ -355,22 +549,58 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static String requestResource(String rawUrl, String destination, String method,
                                           Map<String, String> requestHeaders, String requestBody,
                                           String requestOrigin, boolean manualRedirect) throws Exception {
+        byte[] requestBodyBytes = requestBody == null ? null : requestBody.getBytes(StandardCharsets.UTF_8);
+        return requestResourceWithBodyBytes(rawUrl, destination, method, requestHeaders,
+                requestBodyBytes, requestOrigin, manualRedirect);
+    }
+
+    private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
+                                          Map<String, String> requestHeaders, byte[] requestBodyBytes,
+                                          String requestOrigin, boolean manualRedirect) throws Exception {
+        if (destination == null || destination.length() > 1024) throw new IOException("Android resource destination exceeds its limit");
+        boolean removeFont = destination.startsWith("font-remove|");
+        boolean localFont = destination.startsWith("font-local|");
+        FontRequest fontRequest;
+        if (removeFont) {
+            fontRequest = parseFontRequest("font|" + destination.substring("font-remove|".length()));
+        } else if (localFont) {
+            String[] fields = destination.split("\\|", 5);
+            fontRequest = fields.length == 5
+                    ? parseFontRequest("font|" + fields[1] + "|" + fields[2] + "|" + fields[3]) : null;
+        } else {
+            fontRequest = parseFontRequest(destination);
+        }
+        if (removeFont || localFont) {
+            if (fontRequest == null || (method != null && !"GET".equalsIgnoreCase(method))) {
+                throw new IOException("Invalid Android local-font request");
+            }
+            JSONObject response = new JSONObject();
+            response.put("status", HttpURLConnection.HTTP_OK);
+            response.put("statusText", "OK");
+            response.put("url", "https://aurora.font-cache.invalid/");
+            response.put("redirected", false);
+            response.put("type", "basic");
+            response.put("headers", new JSONObject());
+            response.put("body", removeFont ? removeWebFont(fontRequest)
+                    : registerLocalWebFont(fontRequest, parseLocalFontFamily(destination)));
+            return response.toString();
+        }
+        String requestDestination = fontRequest == null ? destination : "font";
         String initialMethod = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
-        if (!"fetch".equals(destination) && !"GET".equals(initialMethod)) {
+        if (!"fetch".equals(requestDestination) && !"GET".equals(initialMethod)) {
             throw new IOException("Android resource bridge supports GET only");
         }
         if (!("GET".equals(initialMethod) || "HEAD".equals(initialMethod) || "POST".equals(initialMethod) ||
                 "PUT".equals(initialMethod) || "DELETE".equals(initialMethod) || "OPTIONS".equals(initialMethod))) {
             throw new IOException("Unsupported Android page fetch method");
         }
-        if (requestBody != null && ("GET".equals(initialMethod) || "HEAD".equals(initialMethod))) {
+        if (requestBodyBytes != null && ("GET".equals(initialMethod) || "HEAD".equals(initialMethod))) {
             throw new IOException("GET and HEAD requests cannot have a body");
         }
-        byte[] requestBodyBytes = requestBody == null ? null : requestBody.getBytes(StandardCharsets.UTF_8);
         if (requestBodyBytes != null && requestBodyBytes.length > MAX_PAGE_FETCH_BODY_BYTES) {
             throw new IOException("Android page fetch request body exceeds the 512 KiB limit");
         }
-        if (!isSupportedDestination(destination)) {
+        if (!isSupportedDestination(requestDestination)) {
             throw new IOException("Unsupported Android resource destination");
         }
         if (CookieHandler.getDefault() != null) {
@@ -378,7 +608,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
 
         URI initialUri = normalizeHttpUri(rawUrl);
-        if ("image".equals(destination)) {
+        if ("image".equals(requestDestination)) {
             String cached = cachedImageDescriptor(initialUri.toASCIIString());
             if (cached != null) {
                 JSONObject response = new JSONObject();
@@ -402,7 +632,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 ? new HashMap<String, String>() : new HashMap<>(requestHeaders);
         boolean redirected = false;
         long deadlineNanos = System.nanoTime() + NETWORK_TOTAL_TIMEOUT_MS * 1_000_000L;
-        if ("fetch".equals(destination) && requestOrigin != null &&
+        if ("fetch".equals(requestDestination) && requestOrigin != null &&
                 !requestOrigin.equals(originOf(initialUri)) && requiresCorsPreflight(currentMethod, currentHeaders)) {
             performCorsPreflight(initialUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
         }
@@ -444,7 +674,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             }
 
             if (isRedirect(status)) {
-                if (manualRedirect && "fetch".equals(destination)) {
+                if (manualRedirect && "fetch".equals(requestDestination)) {
                     JSONObject response = new JSONObject();
                     response.put("status", 0);
                     response.put("statusText", "");
@@ -497,7 +727,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             }
 
             try {
-                int bodyLimit = "fetch".equals(destination) ? MAX_PAGE_FETCH_BODY_BYTES : MAX_NETWORK_BODY_BYTES;
+                int bodyLimit = "fetch".equals(requestDestination) ? MAX_PAGE_FETCH_BODY_BYTES
+                        : "font".equals(requestDestination) ? MAX_WEB_FONT_BYTES : MAX_NETWORK_BODY_BYTES;
                 byte[] body = readBoundedBody(connection, status, deadlineNanos, bodyLimit);
                 JSONObject headers = normalizedHeaders(connection.getHeaderFields());
                 String contentType = connection.getContentType();
@@ -508,16 +739,21 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 response.put("redirected", redirected);
                 response.put("type", "basic");
                 response.put("headers", headers);
-                if ("fetch".equals(destination)) {
+                if ("fetch".equals(requestDestination)) {
                     // JSON strings cannot carry arbitrary response bytes. Base64 keeps the native
                     // transport lossless until the isolated guest runtime constructs a Response.
                     response.put("bodyBase64", Base64.encodeToString(body, Base64.NO_WRAP));
                     response.put("bodyLength", body.length);
+                } else if ("font".equals(requestDestination)) {
+                    if (fontRequest != null && status >= 200 && status < 300) {
+                        response.put("body", storeWebFont(fontRequest, body));
+                    } else {
+                        response.put("body", fontRequest == null ? Base64.encodeToString(body, Base64.NO_WRAP) : "");
+                    }
                 } else {
-                    String responseBody = "image".equals(destination)
-                            ? (status >= 200 && status < 300
-                                ? storeRasterImage(initialUri.toASCIIString(), body, contentType) : "")
-                            : decodeBody(body, contentType);
+                    String responseBody = "image".equals(requestDestination) && status >= 200 && status < 300
+                            ? storeRasterImage(initialUri.toASCIIString(), body, contentType)
+                            : "image".equals(requestDestination) ? "" : decodeBody(body, contentType);
                     response.put("body", responseBody);
                 }
                 return response.toString();
@@ -636,7 +872,32 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 headers.put(name, value);
             }
         }
-        String body = options.isNull("body") ? null : options.optString("body", null);
+        final boolean hasRequestBody = options.optBoolean("hasBody", false);
+        final long requestBodyLength = options.optLong("bodyLength", hasRequestBody ? -1L : 0L);
+        final String bodyBase64 = options.isNull("bodyBase64") ? null : options.optString("bodyBase64", null);
+        if (requestBodyLength < 0 || requestBodyLength > MAX_PAGE_FETCH_BODY_BYTES ||
+                (!hasRequestBody && requestBodyLength != 0)) {
+            throw new IOException("Android page fetch request body exceeds the 512 KiB limit");
+        }
+        final byte[] requestBodyBytes;
+        if (hasRequestBody) {
+            long expectedEncodedLength = ((requestBodyLength + 2L) / 3L) * 4L;
+            if (bodyBase64 == null || bodyBase64.length() != expectedEncodedLength ||
+                    !bodyBase64.matches("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")) {
+                throw new IOException("Android page fetch request body has invalid binary encoding");
+            }
+            try {
+                requestBodyBytes = Base64.decode(bodyBase64, Base64.NO_WRAP);
+            } catch (IllegalArgumentException invalidBase64) {
+                throw new IOException("Android page fetch request body has invalid binary encoding", invalidBase64);
+            }
+            if (requestBodyBytes.length != requestBodyLength) {
+                throw new IOException("Android page fetch request body length does not match its bytes");
+            }
+        } else {
+            if (bodyBase64 != null) throw new IOException("Android page fetch body metadata is inconsistent");
+            requestBodyBytes = null;
+        }
         final boolean manualRedirect = "manual".equals(options.optString("redirect", "follow"));
         String providedOrigin = options.optString("origin", "");
         final String requestOrigin = !providedOrigin.isEmpty() && !"null".equals(providedOrigin)
@@ -660,7 +921,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         try {
             request.future = PAGE_RESOURCE_EXECUTOR.submit(() -> {
                 try {
-                    request.resultJson = requestResource(request.url, "fetch", requestMethod, headers, body, requestOrigin, manualRedirect);
+                    request.resultJson = requestResourceWithBodyBytes(request.url, "fetch", requestMethod,
+                            headers, requestBodyBytes, requestOrigin, manualRedirect);
                 } catch (Exception error) {
                     JSONObject failure = new JSONObject();
                     try {
@@ -772,6 +1034,13 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
 
     private static String sha256(String value) throws Exception {
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(digest.length * 2);
+        for (byte item : digest) hex.append(String.format(Locale.ROOT, "%02x", item & 0xff));
+        return hex.toString();
+    }
+
+    private static String sha256(byte[] value) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(value);
         StringBuilder hex = new StringBuilder(digest.length * 2);
         for (byte item : digest) hex.append(String.format(Locale.ROOT, "%02x", item & 0xff));
         return hex.toString();

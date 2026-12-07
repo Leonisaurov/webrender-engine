@@ -70,7 +70,7 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         route = self.path.split("?", 1)[0]
-        if route not in ("/echo", "/cors-echo"):
+        if route not in ("/echo", "/cors-echo", "/binary-echo"):
             self.send_error(404)
             return
         length = int(self.headers.get("Content-Length", "0"))
@@ -78,9 +78,9 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
             self.send_error(413)
             return
         body = self.rfile.read(length)
-        payload = b"POST_OK:" + body
+        payload = body if route == "/binary-echo" else b"POST_OK:" + body
         self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", "application/octet-stream" if route == "/binary-echo" else "text/plain; charset=utf-8")
         if route == "/cors-echo":
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Expose-Headers", "X-Aurora-Server")

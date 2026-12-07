@@ -160,6 +160,16 @@ const externalResult = parseTapResult(globalThis.AuroraAndroid.tapAt(12, 20));
 assert.equal(externalResult.navigation, 'http://links.example/path',
   'external HTTP(S) navigation is returned to the Java callback instead of fetched in QuickJS');
 
+const pathClipHtml = `<!doctype html><html><body>
+  <a style="display:block;width:80px;height:80px;clip-path:path('M 0 0 L 24 0 L 24 80 L 0 80 Z')"
+    href="https://aurora.test/path-inside">Path clip target</a>
+</body></html>`;
+await globalThis.AuroraAndroid.load(pathClipHtml, 320, 480, 'https://aurora.test/path-clip');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(48, 24)).navigation, null,
+  'CSS path() hit-testing excludes points outside its SVG Path2D');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(12, 24)).navigation,
+  'https://aurora.test/path-inside', 'CSS path() hit-testing accepts points inside its SVG Path2D');
+
 const formHtml = `<!doctype html><html><head><style>
   html,body { margin:0; padding:0; }
   #send-form { position:absolute; left:12px; top:12px; width:140px; height:40px; display:block; }

@@ -199,6 +199,8 @@ verify_apk() {
       assets/fixtures/image.html \
       assets/fixtures/animation.html \
       assets/fixtures/pixel.png \
+      assets/fixtures/test-font.ttf \
+      assets/fixtures/test-font-LICENSE.txt \
       assets/fixtures/fetch.json; do
       grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
     done

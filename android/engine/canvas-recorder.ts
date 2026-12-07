@@ -54,7 +54,7 @@ interface CanvasSnapshot {
   totalCommands: number;
 }
 
-type PathSegment = [string, ...number[]];
+export type PathSegment = [string, ...number[]];
 
 function supportedCanvasFilter(value: string): boolean {
   const trimmed = value.trim();
@@ -88,6 +88,118 @@ function supportedCanvasFilter(value: string): boolean {
 
 const CANVAS_PIXEL_DATA_MAX_BYTES = 512 * 1024;
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const MAX_PATH_HIT_TEST_POINTS = 16_384;
+
+interface FlattenedPath { points: Array<[number, number]>; closed: boolean }
+
+function flattenPath(segments: PathSegment[]): FlattenedPath[] {
+  const curveCount = segments.reduce((count, segment) => count + (segment[0] === 'Q' || segment[0] === 'C' ? 1 : 0), 0);
+  const fixedPointCount = segments.length - curveCount;
+  const curveSteps = curveCount > 0
+    ? Math.max(2, Math.floor((MAX_PATH_HIT_TEST_POINTS - fixedPointCount) / curveCount)) : 0;
+  const paths: FlattenedPath[] = [];
+  let path: FlattenedPath | null = null;
+  let current: [number, number] | null = null;
+  let start: [number, number] | null = null;
+  const ensurePath = (point: [number, number]) => {
+    if (!path) {
+      path = { points: [point], closed: false };
+      paths.push(path);
+      start = point;
+    }
+  };
+  for (const segment of segments) {
+    switch (segment[0]) {
+      case 'M': {
+        const point: [number, number] = [segment[1], segment[2]];
+        path = { points: [point], closed: false };
+        paths.push(path);
+        current = start = point;
+        break;
+      }
+      case 'L': {
+        const point: [number, number] = [segment[1], segment[2]];
+        ensurePath(current ?? point);
+        path!.points.push(point);
+        current = point;
+        break;
+      }
+      case 'Q': {
+        const [cx, cy, x, y] = segment.slice(1) as number[];
+        const origin = current ?? [cx, cy];
+        ensurePath(origin);
+        const steps = Math.min(16, curveSteps);
+        for (let step = 1; step <= steps; step++) {
+          const t = step / steps, u = 1 - t;
+          path!.points.push([u * u * origin[0] + 2 * u * t * cx + t * t * x,
+            u * u * origin[1] + 2 * u * t * cy + t * t * y]);
+        }
+        current = [x, y];
+        break;
+      }
+      case 'C': {
+        const [x1, y1, x2, y2, x, y] = segment.slice(1) as number[];
+        const origin = current ?? [x1, y1];
+        ensurePath(origin);
+        const steps = Math.min(24, curveSteps);
+        for (let step = 1; step <= steps; step++) {
+          const t = step / steps, u = 1 - t;
+          path!.points.push([u ** 3 * origin[0] + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x,
+            u ** 3 * origin[1] + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y]);
+        }
+        current = [x, y];
+        break;
+      }
+      case 'Z':
+        if (path && path.points.length > 1) {
+          path.closed = true;
+          current = start;
+        }
+        break;
+    }
+  }
+  return paths;
+}
+
+function pointSegmentDistanceSquared(point: [number, number], start: [number, number], end: [number, number]): number {
+  const dx = end[0] - start[0], dy = end[1] - start[1];
+  const lengthSquared = dx * dx + dy * dy;
+  const ratio = lengthSquared > 0
+    ? Math.max(0, Math.min(1, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lengthSquared)) : 0;
+  const x = start[0] + ratio * dx, y = start[1] + ratio * dy;
+  return (point[0] - x) ** 2 + (point[1] - y) ** 2;
+}
+
+function pointInCanvasPath(point: [number, number], segments: PathSegment[], rule: string): boolean {
+  let winding = 0, crossings = 0;
+  for (const { points } of flattenPath(segments)) {
+    if (points.length < 2) continue;
+    for (let index = 0; index < points.length; index++) {
+      const first = points[index], second = points[(index + 1) % points.length];
+      if (pointSegmentDistanceSquared(point, first, second) < 1e-12) return true;
+      if ((first[1] <= point[1] && second[1] > point[1]) || (second[1] <= point[1] && first[1] > point[1])) {
+        const x = first[0] + (point[1] - first[1]) * (second[0] - first[0]) / (second[1] - first[1]);
+        if (x > point[0]) {
+          crossings++;
+          winding += second[1] > first[1] ? 1 : -1;
+        }
+      }
+    }
+  }
+  return rule === 'evenodd' ? crossings % 2 === 1 : winding !== 0;
+}
+
+function pointOnCanvasStroke(point: [number, number], segments: PathSegment[], radius: number): boolean {
+  if (!Number.isFinite(radius) || radius <= 0) return false;
+  const limit = radius * radius;
+  for (const { points, closed } of flattenPath(segments)) {
+    const edgeCount = Math.max(0, points.length - 1) + (closed && points.length > 1 ? 1 : 0);
+    for (let index = 0; index < edgeCount; index++) {
+      if (pointSegmentDistanceSquared(point, points[index], points[(index + 1) % points.length]) <= limit) return true;
+    }
+  }
+  return false;
+}
 
 export function encodeCanvasPixelBytes(bytes: ArrayLike<number>): string {
   let encoded = '';
@@ -417,6 +529,32 @@ export class CanvasRecorder {
     return [a * x + c * y + e, b * x + d * y + f];
   }
 
+  getPathSegments(): PathSegment[] {
+    return this.path.map(segment => [...segment] as PathSegment);
+  }
+
+  get pathSegmentCount(): number { return this.path.length; }
+
+  transformPathSegments(segments: PathSegment[]): PathSegment[] {
+    return this.mapPathSegments(segments, this.state.matrix);
+  }
+
+  appendPathSegments(segments: PathSegment[], transform: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0]): void {
+    for (const segment of this.mapPathSegments(segments, transform)) this.appendPathSegment(segment);
+  }
+
+  private mapPathSegments(segments: PathSegment[], transform: [number, number, number, number, number, number]): PathSegment[] {
+    const [a, b, c, d, e, f] = transform;
+    return segments.map(segment => {
+      const result: PathSegment = [segment[0]];
+      for (let index = 1; index < segment.length; index += 2) {
+        const x = segment[index], y = segment[index + 1];
+        result.push(a * x + c * y + e, b * x + d * y + f);
+      }
+      return result;
+    });
+  }
+
   private currentPathPoint(): [number, number] | null {
     let current: [number, number] | null = null;
     let subpathStart: [number, number] | null = null;
@@ -536,6 +674,14 @@ export class CanvasRecorder {
 
   private makeContext(): any {
     const recorder = this;
+    const pathFromArgument = (value: any): PathSegment[] | null => value?.__auroraCanvasPath === true
+      && typeof value.getSegments === 'function' ? value.getSegments() : null;
+    const visiblePath = (path: PathSegment[] | null): PathSegment[] => path
+      ? recorder.transformPathSegments(path) : recorder.getPathSegments();
+    const strokeTransformScale = () => {
+      const [a, b, c, d] = recorder.state.matrix;
+      return (Math.hypot(a, b) + Math.hypot(c, d)) / 2;
+    };
     const makeGradient = (type: CanvasGradientLike['type'], args: number[]) => {
       if (!args.every(Number.isFinite)) throw new TypeError('Canvas gradient coordinates must be finite');
       return {
@@ -581,6 +727,10 @@ export class CanvasRecorder {
     const context: any = {
       globalCompositeOperation: 'source-over', imageSmoothingEnabled: true,
       filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)', shadowOffsetX: 0, shadowOffsetY: 0,
+      getContextAttributes() {
+        return { alpha: true, desynchronized: false, colorSpace: 'srgb', willReadFrequently: false };
+      },
+      reset() { recorder.resetCanvasState(); },
       save() {
         if (recorder.stack.length >= CanvasRecorder.MAX_SAVE_DEPTH) {
           throw new Error(`Android Canvas save stack exceeds ${CanvasRecorder.MAX_SAVE_DEPTH} levels`);
@@ -703,26 +853,53 @@ export class CanvasRecorder {
       bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number) {
         recorder.appendPathSegment(['C', ...recorder.point(cp1x, cp1y), ...recorder.point(cp2x, cp2y), ...recorder.point(x, y)]);
       },
-      clip(rule: string = 'nonzero') {
-        recorder.append({ op: 'clip', segments: recorder.path.map(segment => [...segment]),
+      clip(pathOrRule: any = 'nonzero', rawRule?: string) {
+        const path = pathFromArgument(pathOrRule);
+        const rule = path ? rawRule : pathOrRule;
+        const segments = visiblePath(path);
+        recorder.append({ op: 'clip', segments,
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero' });
         recorder.state.clipActive = true;
       },
-      fill(rule: string = 'nonzero') {
-        if (!recorder.path.length) return;
-        recorder.append({ op: 'path', mode: 'fill', segments: recorder.path.map(segment => [...segment]),
+      fill(pathOrRule: any = 'nonzero', rawRule?: string) {
+        const path = pathFromArgument(pathOrRule);
+        const rule = path ? rawRule : pathOrRule;
+        const segments = visiblePath(path);
+        if (!segments.length) return;
+        recorder.append({ op: 'path', mode: 'fill', segments,
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero',
           color: recorder.color(recorder.state.fillStyle), gradient: recorder.gradient(recorder.state.fillStyle),
           pattern: recorder.pattern(recorder.state.fillStyle, true), alpha: recorder.state.globalAlpha });
       },
-      stroke() {
-        if (!recorder.path.length) return;
-        recorder.append({ op: 'path', mode: 'stroke', segments: recorder.path.map(segment => [...segment]),
+      stroke(pathArgument?: any) {
+        const segments = visiblePath(pathFromArgument(pathArgument));
+        if (!segments.length) return;
+        const scale = strokeTransformScale();
+        if (!Number.isFinite(scale) || scale <= 0) return;
+        recorder.append({ op: 'path', mode: 'stroke', segments,
           color: recorder.color(recorder.state.strokeStyle), gradient: recorder.gradient(recorder.state.strokeStyle),
           pattern: recorder.pattern(recorder.state.strokeStyle, true), alpha: recorder.state.globalAlpha,
-          width: recorder.state.lineWidth, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin,
-          lineDash: [...recorder.state.lineDash], lineDashOffset: recorder.serializedLineDashOffset(),
+          width: recorder.state.lineWidth * scale, lineCap: recorder.state.lineCap, lineJoin: recorder.state.lineJoin,
+          lineDash: recorder.state.lineDash.map(value => value * scale),
+          lineDashOffset: recorder.serializedLineDashOffset() * scale,
           miterLimit: recorder.state.miterLimit });
+      },
+      isPointInPath(pathOrX: any, xOrY?: number, yOrRule?: number | string, rawRule?: string) {
+        const path = pathFromArgument(pathOrX);
+        const x = path ? Number(xOrY) : Number(pathOrX);
+        const y = path ? Number(yOrRule) : Number(xOrY);
+        const rule = path ? rawRule : yOrRule;
+        if (![x, y].every(Number.isFinite)) return false;
+        // Canvas hit-test coordinates are already in canvas space and do not
+        // receive the current transform. The path itself is transformed above.
+        return pointInCanvasPath([x, y], visiblePath(path), rule === 'evenodd' ? 'evenodd' : 'nonzero');
+      },
+      isPointInStroke(pathOrX: any, xOrY?: number, rawY?: number) {
+        const path = pathFromArgument(pathOrX);
+        const x = path ? Number(xOrY) : Number(pathOrX);
+        const y = path ? Number(rawY) : Number(xOrY);
+        if (![x, y].every(Number.isFinite)) return false;
+        return pointOnCanvasStroke([x, y], visiblePath(path), recorder.state.lineWidth * strokeTransformScale() / 2);
       },
       fillRect(x: number, y: number, w: number, h: number) {
         recorder.append({ op: 'rect', ...recorder.rawRect(x, y, w, h), color: recorder.color(recorder.state.fillStyle),
@@ -1052,5 +1229,66 @@ export class CanvasRecorder {
         localEnd[1] - controlScale * endTangent[1]);
       this.appendPathSegment(['C', ...control1, ...control2, ...end]);
     }
+  }
+}
+
+export class CanvasPath2D {
+  readonly __auroraCanvasPath = true;
+  private readonly recorder = new CanvasRecorder(0, 0);
+
+  constructor(source?: string | CanvasPath2D,
+    parseSvgPath?: (context: any, data: string) => boolean) {
+    if (source instanceof CanvasPath2D) {
+      this.recorder.appendPathSegments(source.getSegments());
+    } else if (typeof source === 'string') {
+      if (!parseSvgPath || !parseSvgPath(this.recorder.context, source)) {
+        const error: any = new Error('Invalid SVG path data for Path2D');
+        error.name = 'SyntaxError';
+        throw error;
+      }
+    }
+  }
+
+  static fromSegments(segments: PathSegment[]): CanvasPath2D {
+    const path = new CanvasPath2D();
+    path.recorder.appendPathSegments(segments);
+    return path;
+  }
+
+  getSegments(): PathSegment[] { return this.recorder.getPathSegments(); }
+  get segmentCount(): number { return this.recorder.pathSegmentCount; }
+  addPath(path: CanvasPath2D, transform?: Record<string, number>): void {
+    if (!(path instanceof CanvasPath2D)) throw new TypeError('Path2D.addPath requires a Path2D');
+    const source: any = transform ?? {};
+    const matrix: [number, number, number, number, number, number] = [
+      Number(source.a ?? source.m11 ?? 1), Number(source.b ?? source.m12 ?? 0),
+      Number(source.c ?? source.m21 ?? 0), Number(source.d ?? source.m22 ?? 1),
+      Number(source.e ?? source.m41 ?? 0), Number(source.f ?? source.m42 ?? 0),
+    ];
+    if (matrix.some(value => !Number.isFinite(value))) throw new TypeError('Path2D transform must be finite');
+    this.recorder.appendPathSegments(path.getSegments(), matrix);
+  }
+  closePath(): void { this.recorder.context.closePath(); }
+  moveTo(x: number, y: number): void { this.recorder.context.moveTo(x, y); }
+  lineTo(x: number, y: number): void { this.recorder.context.lineTo(x, y); }
+  rect(x: number, y: number, width: number, height: number): void { this.recorder.context.rect(x, y, width, height); }
+  roundRect(x: number, y: number, width: number, height: number, radii?: any): void {
+    this.recorder.context.roundRect(x, y, width, height, radii);
+  }
+  arc(x: number, y: number, radius: number, startAngle?: number, endAngle?: number, anticlockwise?: boolean): void {
+    this.recorder.context.arc(x, y, radius, startAngle, endAngle, anticlockwise);
+  }
+  ellipse(x: number, y: number, radiusX: number, radiusY: number, rotation?: number,
+    startAngle?: number, endAngle?: number, anticlockwise?: boolean): void {
+    this.recorder.context.ellipse(x, y, radiusX, radiusY, rotation, startAngle, endAngle, anticlockwise);
+  }
+  arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void {
+    this.recorder.context.arcTo(x1, y1, x2, y2, radius);
+  }
+  quadraticCurveTo(controlX: number, controlY: number, x: number, y: number): void {
+    this.recorder.context.quadraticCurveTo(controlX, controlY, x, y);
+  }
+  bezierCurveTo(control1X: number, control1Y: number, control2X: number, control2Y: number, x: number, y: number): void {
+    this.recorder.context.bezierCurveTo(control1X, control1Y, control2X, control2Y, x, y);
   }
 }

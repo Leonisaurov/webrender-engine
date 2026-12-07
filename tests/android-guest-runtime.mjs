@@ -93,7 +93,6 @@ const engine = {
 const context = vm.createContext({});
 let disposedNativeRuntime = false;
 let runtime;
-let fetchPolls = 0;
 let nextFakeFetchId = 200;
 const cancelledFetches = [];
 const startedPageRequests = new Map();
@@ -101,13 +100,20 @@ const canvasReadbackCalls = [];
 const fetchBridge = {
   start(url, method, requestOptions) {
     const id = nextFakeFetchId++;
-    startedPageRequests.set(id, { url, method, options: JSON.parse(requestOptions) });
+    startedPageRequests.set(id, { url, method, options: JSON.parse(requestOptions), polls: 0 });
     return id;
   },
   poll(id) {
-    fetchPolls++;
-    if (fetchPolls % 2 === 1) return null;
     const request = startedPageRequests.get(id);
+    if (++request.polls === 1) return null;
+    if (request.url.includes('/binary-echo')) {
+      const bodyBase64 = request.options.bodyBase64 ?? '';
+      return {
+        status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
+        headers: { 'content-type': 'application/octet-stream' }, bodyBase64,
+        bodyLength: request.options.bodyLength,
+      };
+    }
     if (request.url.includes('/binary')) return {
       status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
       headers: { 'content-type': 'application/octet-stream' }, bodyBase64: 'AP9Bw6k=', bodyLength: 5,
@@ -116,7 +122,9 @@ const fetchBridge = {
       status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: {},
       bodyBase64: Buffer.from('private').toString('base64'), bodyLength: Buffer.byteLength('private'),
     };
-    const body = request.method === 'GET' ? '{"api":"ready"}' : `created:${request.options.body ?? ''}`;
+    const requestBody = request.options.hasBody
+      ? Buffer.from(request.options.bodyBase64 ?? '', 'base64').toString('utf8') : '';
+    const body = request.method === 'GET' ? '{"api":"ready"}' : `created:${requestBody}`;
     return {
       status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
       headers: { 'content-type': request.method === 'GET' ? 'application/json' : 'text/plain' },
@@ -124,6 +132,29 @@ const fetchBridge = {
     };
   },
   cancel(id) { cancelledFetches.push(id); },
+};
+const fakeFonts = new Map();
+let nextFakeFontId = 1;
+const fontBridge = {
+  create(family, source, descriptors) {
+    const id = nextFakeFontId++;
+    fakeFonts.set(id, { family, source, descriptors, status: 'unloaded', registered: false });
+    return id;
+  },
+  load(id) { const face = fakeFonts.get(id); face.status = 'loaded'; return face.status; },
+  add(id) { fakeFonts.get(id).registered = true; },
+  delete(id) { fakeFonts.get(id).registered = false; return true; },
+  size() { return [...fakeFonts.values()].filter(face => face.registered).length; },
+  check(font) {
+    const family = String(font).match(/\d+(?:\.\d+)?px\s+(.+)$/)?.[1]?.replace(/^['"]|['"]$/g, '').toLowerCase();
+    return ![...fakeFonts.values()].some(face => face.family.toLowerCase() === family && face.status !== 'loaded');
+  },
+  loadMatching(font) {
+    const family = String(font).match(/\d+(?:\.\d+)?px\s+(.+)$/)?.[1]?.replace(/^['"]|['"]$/g, '').toLowerCase();
+    for (const face of fakeFonts.values()) if (face.family.toLowerCase() === family) face.status = 'loaded';
+    return [...fakeFonts.values()].filter(face => face.family.toLowerCase() === family).length;
+  },
+  dispose() { fakeFonts.clear(); },
 };
 context.__auroraGuestRpc = request => runtime.dispatchGuestRpc(request);
 runtime = new AndroidGuestScriptRuntime(
@@ -133,6 +164,7 @@ runtime = new AndroidGuestScriptRuntime(
   scheduler,
   fetchBridge,
   (...args) => { canvasReadbackCalls.push(args); return '/wAA/w=='; },
+  fontBridge,
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
@@ -290,7 +322,9 @@ runtime.evalScript(`
     globalThis.binaryFetchResult = [bytes, bodyUsedRejected, responseText, blobBytes, blob.size, blob.type, decodedText].join('|');
   });
 `);
+await new Promise(resolve => setImmediate(resolve));
 for (let poll = 0; poll < 2; poll++) {
+  if (!scheduledTimers.size) break;
   const [timerId, timerCallback] = scheduledTimers.entries().next().value;
   scheduledTimers.delete(timerId);
   timerCallback();
@@ -313,7 +347,8 @@ await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('fetchWriteResult', context), '200:created:post-body', 'same-origin page fetch sends bounded method, header and body metadata');
 const postedRequest = [...startedPageRequests.values()].find(request => request.method === 'POST');
 assert.equal(postedRequest.options.headers['x-aurora-probe'], 'guest');
-assert.equal(postedRequest.options.body, 'post-body');
+assert.equal(postedRequest.options.bodyLength, Buffer.byteLength('post-body'));
+assert.equal(Buffer.from(postedRequest.options.bodyBase64, 'base64').toString('utf8'), 'post-body');
 runtime.evalScript(`
   globalThis.largeFetchWriteResult = 'pending';
   const largeBody = 'z'.repeat(20000);
@@ -329,7 +364,42 @@ for (let poll = 0; poll < 2; poll++) {
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('largeFetchWriteResult', context), 20008,
   'request bodies larger than one RPC message are chunked before reaching the native fetch bridge');
-assert.equal([...startedPageRequests.values()].find(request => request.options.body?.length === 20000).options.body.length, 20000);
+const postedLargeRequest = [...startedPageRequests.values()].find(request => request.options.bodyLength === 20000);
+assert.equal(Buffer.from(postedLargeRequest.options.bodyBase64, 'base64').toString('utf8').length, 20000);
+runtime.evalScript(`
+  globalThis.binaryRequestResult = 'pending';
+  const bytes = new Uint8Array([0, 255, 65, 195, 169]);
+  const backing = new Uint8Array([9, 0, 255, 65, 195, 169, 9]);
+  const view = backing.subarray(1, 6);
+  Promise.all([
+    fetch('/binary-echo', { method: 'POST', body: bytes.buffer }).then(response => response.arrayBuffer()),
+    fetch('/binary-echo', { method: 'POST', body: view }).then(response => response.arrayBuffer()),
+    fetch('/binary-echo', { method: 'POST', body: new Blob([bytes], { type: 'application/octet-stream' }) })
+      .then(response => response.blob()),
+  ]).then(async results => {
+    const values = results.slice(0, 2).map(buffer => [...new Uint8Array(buffer)].join(','));
+    const blob = results[2];
+    values.push([...new Uint8Array(await blob.arrayBuffer())].join(','), blob.size, blob.type);
+    globalThis.binaryRequestResult = values.join('|');
+  });
+`);
+for (let round = 0; round < 10 && scheduledTimers.size; round++) {
+  const pendingTimers = [...scheduledTimers.entries()];
+  for (const [timerId, timerCallback] of pendingTimers) {
+    scheduledTimers.delete(timerId);
+    timerCallback();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(vm.runInContext('binaryRequestResult', context),
+  '0,255,65,195,169|0,255,65,195,169|0,255,65,195,169|5|application/octet-stream',
+  'Fetch preserves bytes from ArrayBuffer, a bounded TypedArray view and Blob request bodies');
+const binaryRequests = [...startedPageRequests.values()].filter(request => request.url.includes('/binary-echo'));
+assert.equal(binaryRequests.length, 3);
+assert.deepEqual(binaryRequests.map(request => Buffer.from(request.options.bodyBase64, 'base64').toString('hex')),
+  ['00ff41c3a9', '00ff41c3a9', '00ff41c3a9']);
+assert.equal(binaryRequests[2].options.headers['content-type'], 'application/octet-stream',
+  'Blob request MIME type becomes the Fetch Content-Type header');
 runtime.evalScript(`
   globalThis.fetchCorsResult = 'pending';
   fetch('https://cross-origin.invalid/data').then(() => { globalThis.fetchCorsResult = 'unexpected'; }, error => { globalThis.fetchCorsResult = error.message; });
@@ -356,6 +426,30 @@ for (let poll = 0; poll < 2; poll++) {
 }
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('xhrResult', context), '200:created:xhr-body', 'XMLHttpRequest sends same-origin method, header and body through the async bridge');
+runtime.evalScript(`
+  globalThis.xhrBinaryResult = 'pending';
+  const binaryXhr = new XMLHttpRequest();
+  binaryXhr.responseType = 'arraybuffer';
+  binaryXhr.open('POST', '/binary-echo');
+  binaryXhr.onload = () => {
+    let responseTextThrows = false;
+    try { binaryXhr.responseText; } catch (error) { responseTextThrows = error.name === 'InvalidStateError'; }
+    globalThis.xhrBinaryResult = [binaryXhr.status, [...new Uint8Array(binaryXhr.response)].join(','), responseTextThrows].join('|');
+  };
+  binaryXhr.onerror = () => { globalThis.xhrBinaryResult = 'error'; };
+  binaryXhr.send(new Uint8Array([9, 0, 255, 65, 195, 169, 9]).subarray(1, 6));
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let poll = 0; poll < 2; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.notEqual(vm.runInContext('typeof xhrBinaryResult', context), 'undefined', JSON.stringify(runtimeErrors));
+assert.equal(vm.runInContext('xhrBinaryResult', context), '200|0,255,65,195,169|true',
+  'XMLHttpRequest arraybuffer responseType returns exact response bytes and hides responseText');
 runtime.evalScript(`
   const range = document.createRange();
   range.selectNodeContents(document.querySelector('#card'));
@@ -408,9 +502,30 @@ runtime.evalScript(`
   globalThis.canvasPutImageDataReturn = canvasContext.putImageData(imageData, 6, 20);
   canvasContext.strokeStyle = '#0080ff'; canvasContext.lineWidth = 3;
   canvasContext.strokeText('OUTLINE', 2, 35, 38);
+  const svgPath = new Path2D('M 2 22 H 14 V 34 H 2 Z');
+  globalThis.canvasPath2DResult = [svgPath instanceof Path2D, Object.prototype.toString.call(svgPath)].join('|');
+  canvasContext.translate(15, 0);
+  const pathInside = canvasContext.isPointInPath(svgPath, 18, 27, 'evenodd');
+  const pathOutside = canvasContext.isPointInPath(svgPath, 5, 27);
+  const pathStroke = canvasContext.isPointInStroke(svgPath, 17, 27);
+  canvasContext.fillStyle = '#00aa44';
+  canvasContext.fill(svgPath, 'evenodd');
+  const copiedPath = new Path2D(svgPath);
+  const combinedPath = new Path2D();
+  combinedPath.addPath(copiedPath, new DOMMatrix([1, 0, 0, 1, 20, 0]));
+  canvasContext.fill(combinedPath);
+  globalThis.canvasPathHits = [pathInside, pathOutside, pathStroke,
+    canvasContext.isPointInPath(combinedPath, 38, 27)].join('|');
+  const resetCanvas = document.createElement('canvas'); resetCanvas.width = 12; resetCanvas.height = 9;
+  const resetContext = resetCanvas.getContext('2d'); resetContext.fillStyle = '#00ff00';
+  resetContext.fillRect(0, 0, 2, 2); resetContext.reset();
+  globalThis.canvasResetResult = [resetContext.canvas.width, resetContext.canvas.height,
+    resetContext.fillStyle, resetContext.getContextAttributes().colorSpace].join('|');
   document.body.appendChild(canvas);
+  document.body.appendChild(resetCanvas);
 `);
 const pageCanvas = document.querySelector('canvas');
+const resetCanvasNode = document.querySelectorAll('canvas')[1];
 assert.equal(vm.runInContext('canvasApiResult', context), true, 'page canvas returns one stable 2D context and rejects unsupported context types');
 assert.equal(vm.runInContext('canvasTextMetricsResult', context), '70|8|2|8',
   'page Canvas measureText uses Aurora platform font metrics and letter spacing');
@@ -423,7 +538,7 @@ assert.equal(vm.runInContext('canvasGradientInstance', context), true, 'CanvasGr
 assert.equal(vm.runInContext('canvasGradientStopReturn', context), undefined, 'CanvasGradient.addColorStop preserves its undefined return');
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.width, 80);
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.height, 40);
-assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 5);
+assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 7);
 assert.equal(engine.lastInvalidation, 'paint', 'page canvas drawing requests a repaint');
 const pageCanvasSurface = new CanvasRecorder(320, 240);
 pageCanvasSurface.context.drawImage(pageCanvas._androidCanvasRecorder.canvas, 10, 20, 80, 40);
@@ -442,6 +557,31 @@ assert.equal(vm.runInContext('canvasImageDataTag', context), '[object ImageData]
 assert.equal(vm.runInContext('canvasPutImageDataReturn', context), undefined, 'Canvas putImageData preserves its undefined return');
 assert.equal(pageCanvasDisplayList[0].commands[3].op, 'pixelData', 'guest ImageData bytes are chunked through the bounded Android bridge');
 assert.equal(pageCanvasDisplayList[0].commands[3].pixels, '/wAA/wAA//8=', 'guest ImageData RGBA bytes survive the RPC bridge');
+assert.equal(vm.runInContext('canvasPath2DResult', context), 'true|[object Path2D]',
+  'page Path2D strings use Aurora SVG path parsing and the isolated-realm brand');
+assert.equal(vm.runInContext('canvasPathHits', context), 'true|false|true|true',
+  'page Path2D copy/addPath and current-transform hit-testing reach Aurora Canvas');
+assert.deepEqual(pageCanvasDisplayList[0].commands.slice(5).map(command => command.op), ['path', 'path']);
+assert.equal(vm.runInContext('canvasResetResult', context), '12|9|#000000|srgb',
+  'CanvasRenderingContext2D.reset clears content and restores its defaults');
+assert.equal(resetCanvasNode._androidCanvasRecorder.commands.length, 0,
+  'CanvasRenderingContext2D.reset clears the actual Android display list');
+runtime.evalScript(`
+  globalThis.fontApiResult = 'pending';
+  const guestFont = new FontFace('Aurora Guest', 'local("sans-serif")', { weight: '500', style: 'italic' });
+  guestFont.load().then(face => {
+    document.fonts.add(face);
+    const added = [face instanceof FontFace, Object.prototype.toString.call(face), face.status,
+      document.fonts.size, document.fonts.has(face), document.fonts.check('italic 500 16px "Aurora Guest"')].join('|');
+    document.fonts.delete(face);
+    globalThis.fontApiResult = added + '|' + document.fonts.size;
+  }).catch(error => { globalThis.fontApiResult = 'error:' + error.message; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fontApiResult', context), 'true|[object FontFace]|loaded|1|true|true|0',
+  'isolated guest FontFace and document.fonts are backed by the Android bridge');
+assert.equal([...fakeFonts.values()].some(face => face.registered), false,
+  'removing a guest FontFace releases the active registration');
 runtime.evalScript(`
   globalThis.dynamicImageResult = 'pending';
   const dynamicImage = new Image(12, 6);
@@ -583,6 +723,7 @@ assert.equal(rejectedNetwork.__auroraError, 'Unsupported Android guest API opera
 
 runtime.dispose();
 assert.equal(disposedNativeRuntime, true);
+assert.equal(fakeFonts.size, 0, 'disposing a guest page releases all its native FontFace records');
 assert.equal(scheduledTimers.size, 0);
 assert.equal(scheduledFrames.size, 0);
 const secondContext = vm.createContext({});

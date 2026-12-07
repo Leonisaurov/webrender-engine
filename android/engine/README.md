@@ -36,10 +36,12 @@ Android renderer applies both when drawing the measured text.
 QuickJS keeps a per-engine LRU; Java keeps a bounded process-wide LRU. Requests
 are limited to 16 KiB and 4,096 UTF-16 characters, and JNI permits at most
 8,192 calls in one evaluation. Missing, oversized, invalid or saturated native
-measurements fall back to the old deterministic width estimate. Only Android
-system fonts are available; `@font-face` files are not loaded. API 23 uses
-regular/bold and italic variants, while arbitrary font weights are enabled on
-API 28 and newer.
+measurements fall back to the old deterministic width estimate. HTTP(S)
+`@font-face` and page `FontFace` can register TTF/OTF downloads up to 512 KiB;
+`local()` sources resolve to Android `Typeface` families. The process cache is
+capped at 6 MiB and 16 entries. WOFF/WOFF2 and variable-font axes are not
+supported. API 23 uses regular/bold and italic variants, while arbitrary font
+weights are enabled on API 28 and newer.
 
 The display list covers clear, solid rectangles, text, dashed/solid lines,
 fill/stroke paths with optional line dashes, Canvas save/restore, path clipping,
@@ -66,8 +68,14 @@ and text commands; zero-blur offsets draw explicit hard shadows. Page text
 supports `strokeText()` and uses native `Paint` to honor `maxWidth`.
 Immediate Canvas commands (`fillRect()`, `clearRect()`, `strokeRect()`, text,
 and `drawImage()`) carry the current affine matrix to Android Canvas, including
-rotation and skew. Path vertices are transformed while recording; transformed
-stroke width and dash behavior for those paths remains a parity gap.
+rotation and skew. Path vertices are transformed while recording; Path2D
+stroke widths, dash lengths and offsets scale under uniform transforms, while
+skew and non-uniform scaling use an average approximation. Page
+Canvas exposes SVG-backed `Path2D`, path copy/addPath transforms,
+`isPointInPath()`, `isPointInStroke()`, `reset()`, and context attributes.
+Guest paths are capped at 128 objects and 16,384 combined segments; curve hit
+tests flatten to bounded line segments and stroke hit tests approximate joins
+and dashes.
 `miterLimit` and `imageSmoothingQuality` are accepted in guest Canvas state;
 Android currently uses one filtered sampling mode for all three smoothing
 quality values. `putImageData()` transfers bounded RGBA pixel buffers through
@@ -76,16 +84,17 @@ bounded region into a short-lived native bitmap and returns row-major sRGB
 RGBA bytes; reads are limited to 8,192 pixels and 64 calls per evaluation.
 Pixels outside the canvas are transparent. Until image origin/CORS provenance
 is wired into the bridge, any raster image conservatively taints its canvas and
-blocks readback, including same-origin images. `drop-shadow()`, advanced blend
-modes, and web fonts are still not connected.
-HTTP(S) document, stylesheet/import,
-SVG text, and raster image resources pass through the Android network bridge.
+blocks readback, including same-origin images. `drop-shadow()` and advanced
+blend modes are still not connected. HTTP(S) document, stylesheet/import, SVG
+text, raster image and TTF/OTF font resources pass through the Android network
+bridge.
 The engine remains alive across touch input so it can scroll, activate fragment
 links, and return HTTP(S) links to the native Activity. Classic page JavaScript
 runs in a separate QuickJS guest runtime through an allowlisted RPC. The guest
-has its own memory, stack, source, message-size and CPU limits. Fetch response
-bytes support `arrayBuffer()` and `blob()` with UTF-8 `text()`/`json()` decoding;
-binary request bodies, modules, persistent cookies and exact browser API parity
+has its own memory, stack, source, message-size and CPU limits. The guest bridge
+includes Canvas/Path2D, a bounded FontFace/FontFaceSet subset, and Fetch/XHR
+binary bodies and responses (`ArrayBuffer`, typed views, and `Blob`) up to 512
+KiB. Modules, streaming bodies, persistent cookies and exact browser API parity
 are not yet available.
 
 Nested display lists are checked before JSON creation and again at the native

@@ -776,6 +776,8 @@ public final class AuroraSurfaceView extends View {
     }
 
     private static Typeface createTypeface(DisplayList.Command command) {
+        Typeface webFont = NativeQuickJsRuntime.typefaceFor(command.fontFamily, command.fontWeight, command.italic);
+        if (webFont != null) return webFont;
         int legacyStyle = (command.fontWeight >= 600 ? Typeface.BOLD : Typeface.NORMAL)
                 | (command.italic ? Typeface.ITALIC : Typeface.NORMAL);
         Typeface family = Typeface.create(command.fontFamily, legacyStyle);

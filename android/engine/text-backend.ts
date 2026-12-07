@@ -94,7 +94,7 @@ function isMeasurement(value: unknown, kind: 'font' | 'measure'): value is Nativ
 export function createAndroidTextBackend(
   nativeMeasure?: NativeTextMeasure,
   limits: AndroidTextBackendLimits = {},
-): TextBackend {
+): TextBackend & { invalidateCache(): void } {
   const maxNativeCalls = Math.max(0, Math.min(MAX_NATIVE_CALLS, limits.maxNativeCalls ?? MAX_NATIVE_CALLS));
   const cache = new Map<string, NativeMeasurement | null>();
   let cacheKeyChars = 0;
@@ -189,6 +189,10 @@ export function createAndroidTextBackend(
     lineStrutMetrics() { return null; },
     alignedBaselineShift(parent, child, align) {
       return align === 'super' ? -parent.size * 0.35 : child.size * 0.2;
+    },
+    invalidateCache() {
+      cache.clear();
+      cacheKeyChars = 0;
     },
   };
   return Object.freeze(backend);

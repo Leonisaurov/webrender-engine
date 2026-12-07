@@ -11,6 +11,7 @@ import com.aurora.runtime.NativeQuickJsRuntime;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -104,6 +105,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     AuroraNativePageLoader(Context context) {
         appContext = context.getApplicationContext();
+        NativeQuickJsRuntime.setWebFontCacheDirectory(new File(appContext.getCacheDir(), "aurora-web-fonts"));
     }
 
     void loadBundledFixture(float widthCssPx, float heightCssPx, Callback callback) {

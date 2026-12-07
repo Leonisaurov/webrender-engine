@@ -5,7 +5,7 @@ import { transform } from 'esbuild';
 const source = await readFile('android/engine/canvas-recorder.ts', 'utf8');
 const { code } = await transform(source, { loader: 'ts', format: 'esm' });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
-const { CanvasRecorder } = await import(moduleUrl);
+const { CanvasPath2D, CanvasRecorder } = await import(moduleUrl);
 
 const recorder = new CanvasRecorder(64, 64);
 const context = recorder.context;
@@ -41,6 +41,67 @@ assert.equal(commands[1].width, 3);
 assert.equal(commands[1].lineCap, 'round');
 assert.equal(commands[1].lineJoin, 'bevel');
 assert.equal(commands[1].alpha, 0.75);
+
+const transformedStrokeRecorder = new CanvasRecorder(64, 64);
+const transformedStrokeContext = transformedStrokeRecorder.context;
+transformedStrokeContext.scale(2, 2);
+transformedStrokeContext.setLineDash([3, 2]);
+transformedStrokeContext.lineDashOffset = 1;
+transformedStrokeContext.lineWidth = 2;
+transformedStrokeContext.beginPath();
+transformedStrokeContext.moveTo(1, 1);
+transformedStrokeContext.lineTo(8, 1);
+transformedStrokeContext.stroke();
+const transformedStroke = JSON.parse(transformedStrokeRecorder.toJSON())[0];
+assert.equal(transformedStroke.width, 4, 'uniformly scaled Path2D strokes scale their width');
+assert.deepEqual(transformedStroke.lineDash, [6, 4], 'uniformly scaled Path2D strokes scale dash lengths');
+assert.equal(transformedStroke.lineDashOffset, 2, 'uniformly scaled Path2D strokes scale their dash offset');
+
+const independentPath = new CanvasPath2D();
+independentPath.rect(2, 3, 10, 8);
+const independentRecorder = new CanvasRecorder(48, 32);
+const independentContext = independentRecorder.context;
+independentContext.translate(10, 0);
+assert.equal(independentContext.isPointInPath(independentPath, 13, 5), true,
+  'Path2D hit-testing applies the context transform to the path, not the query point');
+assert.equal(independentContext.isPointInPath(independentPath, 3, 5), false);
+independentContext.lineWidth = 4;
+assert.equal(independentContext.isPointInStroke(independentPath, 12, 8), true,
+  'Path2D stroke hit-testing includes the active context transform');
+independentContext.fill(independentPath, 'evenodd');
+assert.deepEqual(JSON.parse(independentRecorder.toJSON())[0].segments, [
+  ['M', 12, 3], ['L', 22, 3], ['L', 22, 11], ['L', 12, 11], ['Z'],
+]);
+assert.equal(JSON.parse(independentRecorder.toJSON())[0].fillRule, 'evenodd');
+
+const currentHitTest = new CanvasRecorder(32, 32);
+currentHitTest.context.translate(8, 6);
+currentHitTest.context.beginPath();
+currentHitTest.context.rect(2, 2, 8, 8);
+assert.equal(currentHitTest.context.isPointInPath(12, 10), true,
+  'current-path hit-testing uses the path transformed when its points were recorded');
+assert.equal(currentHitTest.context.isPointInPath(20, 16), false,
+  'current-path hit-testing leaves canvas-space query points unchanged');
+
+const resetCanvas = new CanvasRecorder(12, 9);
+const resetContext = resetCanvas.context;
+resetContext.fillStyle = '#00ff00';
+resetContext.globalAlpha = 0.4;
+resetContext.translate(4, 5);
+resetContext.beginPath();
+resetContext.rect(0, 0, 4, 4);
+resetContext.fill();
+assert.deepEqual(resetContext.getContextAttributes(), {
+  alpha: true, desynchronized: false, colorSpace: 'srgb', willReadFrequently: false,
+});
+resetContext.reset();
+assert.equal(resetContext.canvas.width, 12, 'reset preserves the canvas width');
+assert.equal(resetContext.canvas.height, 9, 'reset preserves the canvas height');
+assert.equal(resetContext.fillStyle, '#000000', 'reset restores Canvas drawing defaults');
+assert.equal(resetContext.globalAlpha, 1, 'reset restores compositing state');
+assert.deepEqual(resetContext.getTransform(), { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
+  'reset returns the current transform to identity');
+assert.deepEqual(JSON.parse(resetCanvas.toJSON()), [], 'reset clears the recorded bitmap');
 
 const lineDashRecorder = new CanvasRecorder(64, 32);
 const lineDashContext = lineDashRecorder.context;

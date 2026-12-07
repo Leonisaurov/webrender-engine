@@ -49,6 +49,7 @@ curl --fail --silent http://127.0.0.1:4174/image.html | grep -Fq 'red pixel fixt
 curl --fail --silent http://127.0.0.1:4174/animation.html | grep -Fq 'aurora-fade'
 curl --fail --silent http://127.0.0.1:4174/script-navigation.html | grep -Fq 'location.assign'
 curl --fail --silent http://127.0.0.1:4174/script-navigation-destination.html | grep -Fq 'SCRIPT_NAVIGATION_OK'
+curl --fail --silent http://127.0.0.1:4174/test-font.ttf | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert data.startswith(bytes.fromhex("00010000")) and len(data) <= 512 * 1024'
 curl --fail --silent http://127.0.0.1:4174/pixel.png | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a"))'
 curl --fail --silent http://127.0.0.1:4174/fetch.json | grep -Fq AURORA_PAGE_FETCH_OK
 curl --fail --silent -X POST --data 'smoke-body' http://127.0.0.1:4174/echo | grep -Fq 'POST_OK:smoke-body'
@@ -96,13 +97,15 @@ timeout --foreground 240s adb shell am instrument -w -r \
   2>&1 | tee "$output_dir/instrumentation.log"
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_CSS_FONT_OK, AURORA_GUEST_FONT_OK, and AURORA_LOCAL_FONT_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageXhrArrayBuffer=AURORA_XHR_ARRAYBUFFER_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
