@@ -27,6 +27,10 @@ try {
       'color-mix(in hsl decreasing hue, red, blue)',
       'color-mix(in hwb increasing hue, orange 25%, blue 75%)',
       'color-mix(in oklab, transparent 25%, blue 75%)',
+      'color-mix(in srgb, rgb(none 0 0), red)',
+      'color-mix(in srgb, rgb(none none none), red)',
+      'color-mix(in srgb, rgb(0 0 0 / none), rgb(255 0 0 / 1))',
+      'color-mix(in oklch shorter hue, oklch(0.5 0.05 none), oklch(0.7 0.05 120))',
     ];
     const host = document.createElement('canvas').getContext('2d');
     if (!host) return { error: 'host canvas unavailable' };
@@ -52,7 +56,11 @@ try {
     const supports = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([
       CSS.supports('color', 'color-mix(in hwb shorter hue, red, blue)'),
       CSS.supports('color', 'color-mix(in lch longer hue, red, blue)'),
-      CSS.supports('color', 'color-mix(in xyz-d50 decreasing hue, red, blue)')
+      CSS.supports('color', 'color-mix(in xyz-d50 decreasing hue, red, blue)'),
+      CSS.supports('color', 'rgb(none 0 0)'),
+      CSS.supports('color', 'oklch(0.5 0.1 none)'),
+      CSS.supports('color', 'color(display-p3 none 0.5 0.2)'),
+      CSS.supports('color', 'color-mix(in srgb, rgb(none 0 0), red)')
     ])`));
     return { results, supports };
   });
@@ -60,7 +68,7 @@ try {
   const failed = report.error ? [report.error] : [
     ...report.results.filter(result => !result.accepted || result.expected.some((value, index) => Math.abs(value - result.actual[index]) > 3))
       .map(result => `${result.value}: browser=[${result.expected}] engine=[${result.actual}]`),
-    ...(JSON.stringify(report.supports) === '[true,true,false]' ? [] : [`CSS.supports=${JSON.stringify(report.supports)}`]),
+    ...(JSON.stringify(report.supports) === '[true,true,false,true,true,true,true]' ? [] : [`CSS.supports=${JSON.stringify(report.supports)}`]),
   ];
   console.log(`${failed.length ? 'FAIL' : 'PASS'} color-mix across CSS Color 4 interpolation spaces and hue paths (${report.results?.length ?? 0} values)`);
   for (const failure of failed) console.error(failure);

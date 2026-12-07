@@ -360,6 +360,10 @@ export interface Color {
   /** Unclipped CSS Color 4 coordinates retained until the final sRGB paint. */
   xyzD65?: [number, number, number];
   kind?: 'currentColor' | 'system';
+  /** Original CSS Color 4 space and components authored as `none`. */
+  sourceSpace?: string;
+  missingComponents?: [boolean, boolean, boolean];
+  missingAlpha?: boolean;
 }
 
 const srgbGamutMappingCache = new WeakMap<Color, [number, number, number]>();
@@ -449,26 +453,48 @@ function parseColorUncached(raw: string): Color | null {
     const argText = fnMatch[2];
     const parts = splitTopLevel(argText, ',');
     let nums: number[] = [];
+    let componentTokens: string[] = [];
+    let alphaToken: string | null = null;
     let alpha = 1;
     if (parts.length >= 3) {
       // sintaxis clásica
-      nums = parts.slice(0, 3).map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p.trim(), i === 0) : parseColorComponent(p.trim(), false));
-      if (parts.length >= 4) alpha = parseAlpha(parts[3].trim());
+      componentTokens = parts.slice(0, 3).map(p => p.trim());
+      alphaToken = parts[3]?.trim() ?? null;
+      if (componentTokens.includes('none') || alphaToken === 'none') return null;
+      nums = componentTokens.map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
+      if (alphaToken !== null) alpha = parseAlpha(alphaToken);
     } else {
       // sintaxis moderna "1 2 3 / 0.5"
       const slash = argText.indexOf('/');
       const main = slash >= 0 ? argText.slice(0, slash).trim() : argText.trim();
-      nums = main.split(/\s+/).slice(0, 3).map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
-      if (slash >= 0) alpha = parseAlpha(argText.slice(slash + 1).trim());
+      componentTokens = main.split(/\s+/).slice(0, 3);
+      alphaToken = slash >= 0 ? argText.slice(slash + 1).trim() : null;
+      nums = componentTokens.map((p, i) => fn.startsWith('hsl') ? parseHslComponent(p, i === 0) : parseColorComponent(p, false));
+      if (alphaToken !== null) alpha = parseAlpha(alphaToken);
     }
-    if (nums.some(n => n === null)) return null;
+    if (nums.length !== 3 || nums.some(n => !Number.isFinite(n))) return null;
+    if (alphaToken !== null && alphaToken !== 'none' && !Number.isFinite(alpha)) return null;
+    const missingComponents = componentTokens.map(component => component === 'none') as [boolean, boolean, boolean];
+    const missingAlpha = alphaToken === 'none';
     if (fn.startsWith('rgb')) {
-      return { r: clamp255(nums[0]), g: clamp255(nums[1]), b: clamp255(nums[2]), a: clamp01(alpha) };
+      const color: Color = { r: clamp255(nums[0]), g: clamp255(nums[1]), b: clamp255(nums[2]), a: clamp01(alpha) };
+      if (missingComponents.some(Boolean) || missingAlpha) {
+        color.sourceSpace = 'srgb';
+        color.missingComponents = missingComponents;
+        color.missingAlpha = missingAlpha;
+      }
+      return color;
     }
     // hsl
     const h = nums[0], sn = nums[1] / 100, ln = nums[2] / 100;
     const rgb = hslToRgb(h, sn, ln);
-    return { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
+    const color: Color = { r: rgb[0], g: rgb[1], b: rgb[2], a: clamp01(alpha) };
+    if (missingComponents.some(Boolean) || missingAlpha) {
+      color.sourceSpace = 'hsl';
+      color.missingComponents = missingComponents;
+      color.missingAlpha = missingAlpha;
+    }
+    return color;
   }
   const colorFunction = s.match(/^color\((.*)\)$/);
   if (colorFunction) return parseColorFunction(colorFunction[1]);
@@ -478,9 +504,12 @@ function parseColorUncached(raw: string): Color | null {
     const slash = modern[2].indexOf('/');
     const components = (slash < 0 ? modern[2] : modern[2].slice(0, slash)).trim().split(/\s+/);
     if (components.length !== 3) return null;
-    const alpha = slash < 0 ? 1 : parseAlpha(modern[2].slice(slash + 1).trim());
-    const number = (v: string, pctScale: number) => v.endsWith('%') ? parseFloat(v) * pctScale / 100 : parseFloat(v);
+    const alphaToken = slash < 0 ? null : modern[2].slice(slash + 1).trim();
+    const alpha = alphaToken === null ? 1 : parseAlpha(alphaToken);
+    const number = (v: string, pctScale: number) => v === 'none' ? 0
+      : v.endsWith('%') ? parseFloat(v) * pctScale / 100 : parseFloat(v);
     const hue = (v: string) => {
+      if (v === 'none') return 0;
       const n = parseFloat(v);
       if (!Number.isFinite(n)) return NaN;
       if (v.endsWith('turn')) return n * 360;
@@ -523,7 +552,15 @@ function parseColorUncached(raw: string): Color | null {
       if (![L, a, b].every(Number.isFinite)) return null;
       xyz = xyzD50ToD65(...labToXyzD50(L, a, b));
     }
-    return xyz ? xyzD65ToColor(...xyz, alpha) : null;
+    if (!xyz) return null;
+    const color = xyzD65ToColor(...xyz, alpha);
+    const missingComponents = components.map(component => component === 'none') as [boolean, boolean, boolean];
+    if (missingComponents.some(Boolean) || alphaToken === 'none') {
+      color.sourceSpace = kind;
+      color.missingComponents = missingComponents;
+      color.missingAlpha = alphaToken === 'none';
+    }
+    return color;
   }
   return null;
 }
@@ -560,7 +597,14 @@ function parseColorFunction(body: string): Color | null {
   if (space.startsWith('xyz')) {
     let xyz: [number, number, number] = [c1, c2, c3];
     if (space === 'xyz-d50') xyz = xyzD50ToD65(...xyz);
-    return xyzD65ToColor(...xyz, alpha);
+    const color = xyzD65ToColor(...xyz, alpha);
+    const missingComponents = channels.slice(1).map(channel => channel === 'none') as [boolean, boolean, boolean];
+    if (missingComponents.some(Boolean) || rawAlphaIsNone(body, slash)) {
+      color.sourceSpace = space;
+      color.missingComponents = missingComponents;
+      color.missingAlpha = rawAlphaIsNone(body, slash);
+    }
+    return color;
   }
 
   const decode = space === 'srgb-linear' ? (v: number) => v
@@ -608,7 +652,18 @@ function parseColorFunction(body: string): Color | null {
         0.0193308187 * r + 0.1191947798 * g + 0.9505321522 * b,
       ];
   }
-  return xyzD65ToColor(...xyz, alpha);
+  const color = xyzD65ToColor(...xyz, alpha);
+  const missingComponents = channels.slice(1).map(channel => channel === 'none') as [boolean, boolean, boolean];
+  if (missingComponents.some(Boolean) || rawAlphaIsNone(body, slash)) {
+    color.sourceSpace = space;
+    color.missingComponents = missingComponents;
+    color.missingAlpha = rawAlphaIsNone(body, slash);
+  }
+  return color;
+}
+
+function rawAlphaIsNone(body: string, slash: number): boolean {
+  return slash >= 0 && body.slice(slash + 1).trim() === 'none';
 }
 
 function decodeSrgb(v: number): number {
@@ -748,18 +803,40 @@ function parseColorMix(body: string): Color | null {
   const sum = w1! + w2!;
   if (sum <= 0) return null;
   const n1 = w1! / sum, n2 = w2! / sum;
-  const alphaMix = first.color.a * n1 + second.color.a * n2;
+  let alpha1 = first.color.a, alpha2 = second.color.a;
+  if (first.color.missingAlpha && !second.color.missingAlpha) alpha1 = alpha2;
+  else if (!first.color.missingAlpha && second.color.missingAlpha) alpha2 = alpha1;
+  const alphaMix = alpha1 * n1 + alpha2 * n2;
   const alpha = alphaMix * Math.min(1, sum / 100);
   if (alphaMix <= 0) return { r: 0, g: 0, b: 0, a: 0 };
 
   let channels1 = colorToMixSpace(first.color, space);
   let channels2 = colorToMixSpace(second.color, space);
+  const missing1 = missingComponentsInMixSpace(first.color, space);
+  const missing2 = missingComponentsInMixSpace(second.color, space);
+  for (let i = 0; i < 3; i++) {
+    if (missing1[i] && !missing2[i]) channels1[i] = channels2[i];
+    else if (!missing1[i] && missing2[i]) channels2[i] = channels1[i];
+    else if (missing1[i] && missing2[i]) channels1[i] = channels2[i] = 0;
+  }
+  const finish = (channels: [number, number, number]) => {
+    const color = colorFromMixSpace(channels, space, alpha);
+    const missing: [boolean, boolean, boolean] = [
+      missing1[0] && missing2[0], missing1[1] && missing2[1], missing1[2] && missing2[2],
+    ];
+    if (missing.some(Boolean) || (first.color.missingAlpha && second.color.missingAlpha)) {
+      color.sourceSpace = space;
+      color.missingComponents = missing;
+      color.missingAlpha = !!first.color.missingAlpha && !!second.color.missingAlpha;
+    }
+    return color;
+  };
   if (POLAR_COLOR_SPACES.has(space)) {
     const hueIndex = space === 'lch' || space === 'oklch' ? 2 : 0;
     const neutral1 = space === 'hwb' ? channels1[1] + channels1[2] >= 1 - 1e-6 : channels1[1] < 1e-6;
     const neutral2 = space === 'hwb' ? channels2[1] + channels2[2] >= 1 - 1e-6 : channels2[1] < 1e-6;
-    if (neutral1) channels1[hueIndex] = channels2[hueIndex];
-    if (neutral2) channels2[hueIndex] = channels1[hueIndex];
+    if (neutral1 && !missing1[hueIndex]) channels1[hueIndex] = channels2[hueIndex];
+    if (neutral2 && !missing2[hueIndex]) channels2[hueIndex] = channels1[hueIndex];
     let delta = ((channels2[hueIndex] - channels1[hueIndex]) % 360 + 360) % 360;
     if (hueMethod === 'shorter') {
       if (delta > 180) delta -= 360;
@@ -767,21 +844,59 @@ function parseColorMix(body: string): Color | null {
       if (delta === 0) delta = 360;
       else if (delta < 180) delta -= 360;
     } else if (hueMethod === 'decreasing' && delta > 0) delta -= 360;
-    const hueProgress = (second.color.a * n2) / alphaMix;
-    const mixedHue = normalizeHue(channels1[hueIndex] + delta * hueProgress);
+    const hueProgress = (alpha2 * n2) / alphaMix;
+    const mixedHue = missing1[hueIndex] && missing2[hueIndex]
+      ? 0 : normalizeHue(channels1[hueIndex] + delta * hueProgress);
     const mixed = channels1.map((value, index) => index === hueIndex ? mixedHue
-      : (value * first.color.a * n1 + channels2[index] * second.color.a * n2) / alphaMix) as [number, number, number];
-    return colorFromMixSpace(mixed, space, alpha);
+      : (value * alpha1 * n1 + channels2[index] * alpha2 * n2) / alphaMix) as [number, number, number];
+    return finish(mixed);
   }
 
   const mixed = channels1.map((value, index) =>
-    (value * first.color.a * n1 + channels2[index] * second.color.a * n2) / alphaMix,
+    (value * alpha1 * n1 + channels2[index] * alpha2 * n2) / alphaMix,
   ) as [number, number, number];
-  return colorFromMixSpace(mixed, space, alpha);
+  return finish(mixed);
 }
 
 function normalizeHue(value: number): number {
   return ((value % 360) + 360) % 360;
+}
+
+function colorSpaceComponents(space: string): [string | null, string | null, string | null] {
+  if (space === 'hsl') return ['hue', 'colorfulness', 'lightness'];
+  if (space === 'hwb') return ['hue', null, null];
+  if (space === 'lab' || space === 'oklab') return ['lightness', 'opponent-a', 'opponent-b'];
+  if (space === 'lch' || space === 'oklch') return ['lightness', 'colorfulness', 'hue'];
+  // CSS Color 4 treats XYZ coordinates as analogous to the RGB primaries.
+  if (space.startsWith('xyz') || ['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020'].includes(space)) {
+    return ['red', 'green', 'blue'];
+  }
+  return [null, null, null];
+}
+
+function missingComponentsInMixSpace(color: Color, targetSpace: string): [boolean, boolean, boolean] {
+  const sourceMissing = color.missingComponents;
+  if (!sourceMissing || !color.sourceSpace) return [false, false, false];
+  const sourceComponents = colorSpaceComponents(color.sourceSpace);
+  const targetComponents = colorSpaceComponents(targetSpace);
+  const targetMissing: [boolean, boolean, boolean] = [false, false, false];
+  const matchedSource = new Set<number>(), matchedTarget = new Set<number>();
+  for (let sourceIndex = 0; sourceIndex < 3; sourceIndex++) {
+    const component = sourceComponents[sourceIndex];
+    if (!component) continue;
+    const targetIndex = targetComponents.indexOf(component);
+    if (targetIndex < 0) continue;
+    matchedSource.add(sourceIndex);
+    matchedTarget.add(targetIndex);
+    targetMissing[targetIndex] = sourceMissing[sourceIndex];
+  }
+
+  const remainingSource = [0, 1, 2].filter(index => !matchedSource.has(index));
+  const remainingTarget = [0, 1, 2].filter(index => !matchedTarget.has(index));
+  if (remainingSource.length > 0 && remainingTarget.length > 0 && remainingSource.every(index => sourceMissing[index])) {
+    for (const index of remainingTarget) targetMissing[index] = true;
+  }
+  return targetMissing;
 }
 
 function srgbLinearToXyzD65(r: number, g: number, b: number): [number, number, number] {
@@ -952,6 +1067,7 @@ function srgbToHsl(color: Color): [number, number, number] {
 }
 
 function parseHslComponent(p: string, hue: boolean): number {
+  if (p === 'none') return 0;
   if (hue) {
     const n = parseFloat(p);
     if (!Number.isFinite(n)) return NaN;

@@ -19,6 +19,11 @@ try {
       'lab(60 120 80)',
       'oklch(0.7 0.4 30)',
       'color(display-p3 0.8 0.2 0.1 / 0.6)',
+      'color(display-p3 none 0.5 0.2)',
+      'lab(none 20 30)',
+      'oklch(0.5 0.05 none)',
+      'hsl(none 50% 50%)',
+      'rgb(none 20 30 / none)',
     ];
     const native = document.createElement('canvas').getContext('2d');
     if (!native) return { error: 'reference canvas unavailable' };
@@ -56,7 +61,7 @@ try {
   const failures = report.error ? [report.error] : report.results
     .filter(result => !result.accepted || result.expected.some((value, index) => Math.abs(value - result.actual[index]) > 2))
     .map(result => `${result.color}: browser=[${result.expected}] engine=[${result.actual}] computed=[${result.computed}]`);
-  console.log(`${failures.length ? 'FAIL' : 'PASS'} CSS Color 4 local-MINDE sRGB gamut mapping (${report.results?.length ?? 0} wide-gamut colors)`);
+  console.log(`${failures.length ? 'FAIL' : 'PASS'} CSS Color 4 local-MINDE and missing-component painting (${report.results?.length ?? 0} colors)`);
   for (const failure of failures) console.error(failure);
   if (failures.length) process.exitCode = 1;
 } finally {
