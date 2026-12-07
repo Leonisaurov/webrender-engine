@@ -1173,13 +1173,20 @@ export function createGridLayout(engine: LayoutEngine) {
       const jAlign = jSelf === 'auto' || jSelf === 'normal'
         ? itemAspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
         : jSelf;
-      if (jAlign === 'center') dx = (cell.w - itemOuterW) / 2;
-      else {
-        const physicalAlign = jAlign === 'start' ? (rtlColumns ? 'right' : 'left')
-          : jAlign === 'end' ? (rtlColumns ? 'left' : 'right')
-          : jAlign;
-        if (physicalAlign === 'right') dx = cell.w - itemOuterW;
-      }
+      const alignParts = jAlign.trim().toLowerCase().split(/\s+/);
+      const alignMode = alignParts[alignParts.length - 1] ?? 'stretch';
+      const safety = alignParts[0] === 'safe' || alignParts[0] === 'unsafe' ? alignParts[0] : null;
+      const itemWritingMode = item.style.get('writing-mode') || 'horizontal-tb';
+      const itemRtl = item.style.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(itemWritingMode);
+      let physicalAlign = alignMode === 'start' ? (rtlColumns ? 'right' : 'left')
+        : alignMode === 'end' ? (rtlColumns ? 'left' : 'right')
+        : alignMode === 'self-start' ? (itemRtl ? 'right' : 'left')
+        : alignMode === 'self-end' ? (itemRtl ? 'left' : 'right')
+        : alignMode;
+      const safeOverflow = safety === 'safe' && itemOuterW > cell.w + 0.01;
+      if (safeOverflow) physicalAlign = rtlColumns ? 'right' : 'left';
+      if (alignMode === 'center' && !safeOverflow) dx = (cell.w - itemOuterW) / 2;
+      else if (physicalAlign === 'right') dx = cell.w - itemOuterW;
       const aSelf = item.style.get('align-self');
       const aAlign = aSelf === 'auto' || aSelf === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems

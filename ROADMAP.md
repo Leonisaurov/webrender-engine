@@ -38,12 +38,14 @@ CSS Grid con escritura horizontal ahora ubica sus columnas desde el inicio
 lógico en `direction:rtl`, incluida la colocación automática y las áreas que
 abarcan varias columnas. `justify-content:start/end` conserva el sentido lógico;
 `left/right` conserva el físico; `justify-self:start/end` convierte el sentido y
-respeta ambos márgenes. También eliminé la segunda aplicación de `left/top` en
-layouts Grid `absolute`/`fixed`, que desplazaba dos veces los hijos. Extendí la
-misma corrección a Flexbox y tablas.
-`test:css-grid-rtl` compara diez distribuciones RTL (incluye líneas negativas,
-auto-placement por filas/columnas, spans y distribución de tracks) y un caso LTR
-con márgenes contra Chromium; `test:css-positioned-layout-containers` compara seis
+respeta ambos márgenes; `safe/unsafe` controlan el desbordamiento y
+`self-start/self-end` siguen la dirección horizontal del item. También eliminé
+la segunda aplicación de `left/top` en layouts Grid `absolute`/`fixed`, que
+desplazaba dos veces los hijos. Extendí la misma corrección a Flexbox y tablas.
+`test:css-grid-rtl` compara doce distribuciones RTL (incluye líneas negativas,
+auto-placement por filas/columnas, spans, distribución de tracks, márgenes,
+`safe/unsafe` y `self-start/end`) y dos casos LTR contra Chromium;
+`test:css-positioned-layout-containers` compara seis
 contenedores `absolute`/`fixed` de Grid, Flexbox y tablas con Chromium.
 `test:grid-complex`, `typecheck` y build pasan.
 

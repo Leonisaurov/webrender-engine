@@ -80,6 +80,34 @@ const cases = [
     parent: 'position:fixed;left:300px;top:100px;width:100px;height:40px;display:grid;direction:ltr;grid-template-columns:100px;grid-template-rows:30px;gap:0;justify-content:start;align-content:start',
     children: ['grid-column:1;grid-row:1;width:20px;height:10px;margin-left:5px;margin-right:10px;justify-self:end'],
   },
+  {
+    id: 'safe-and-unsafe-justify-self-overflow',
+    parent: 'position:fixed;left:20px;top:240px;width:80px;height:80px;display:grid;direction:ltr;grid-template-columns:40px;grid-template-rows:20px 20px 20px 20px;gap:0;justify-content:start;align-content:start',
+    children: [
+      'grid-column:1;grid-row:1;width:60px;height:10px;justify-self:safe center',
+      'grid-column:1;grid-row:2;width:60px;height:10px;justify-self:unsafe center',
+      'grid-column:1;grid-row:3;width:60px;height:10px;justify-self:safe end',
+      'grid-column:1;grid-row:4;width:60px;height:10px;justify-self:unsafe end',
+    ],
+  },
+  {
+    id: 'self-start-and-end-follow-item-direction',
+    parent: 'position:fixed;left:300px;top:180px;width:200px;height:40px;display:grid;direction:rtl;grid-template-columns:100px 100px;grid-template-rows:20px 20px;gap:0;justify-content:start;align-content:start',
+    children: [
+      'grid-column:1;grid-row:1;width:20px;height:10px;direction:ltr;justify-self:self-start',
+      'grid-column:1;grid-row:2;width:20px;height:10px;direction:rtl;justify-self:self-start',
+      'grid-column:2;grid-row:1;width:20px;height:10px;direction:ltr;justify-self:self-end',
+      'grid-column:2;grid-row:2;width:20px;height:10px;direction:rtl;justify-self:self-end',
+    ],
+  },
+  {
+    id: 'safe-overflow-uses-rtl-grid-start',
+    parent: 'position:fixed;left:130px;top:240px;width:80px;height:40px;display:grid;direction:rtl;grid-template-columns:40px;grid-template-rows:20px 20px;gap:0;justify-content:start;align-content:start',
+    children: [
+      'grid-column:1;grid-row:1;width:60px;height:10px;justify-self:safe center',
+      'grid-column:1;grid-row:2;width:60px;height:10px;justify-self:safe end',
+    ],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
