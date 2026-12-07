@@ -1270,6 +1270,7 @@ export class LayoutEngine {
     const bt = box.borders[0].width;
     const establishesBarrier = pt > 0 || bt > 0 || overflowEstablishesFormattingContext(parentCs) || parentCs.containerType !== 'normal' ||
       parentCs.hasContainment('layout') ||
+      parentCs.position === 'absolute' || parentCs.position === 'fixed' ||
       box.display.includes('flex') || box.display.includes('grid') || box.display === 'table-cell' ||
       box.display === 'inline-block' || box.isAtomicInline || !!geom.isFormattingContextRoot;
 
@@ -1471,9 +1472,14 @@ export class LayoutEngine {
         const childIsAtomicLike = cs.display === 'inline-block' || cs.display.includes('flex') ||
           cs.display.includes('grid') || cs.display === 'table' || this.hasBorderOrPaddingTop(cs);
 
+        const cursorBeforeChild = cursorY;
+        const storedMarginParts = (box as any)._pendingMarginCollapseParts as number[] | undefined;
+        const isFirstInFlowBlock = cursorBeforeChild === geom.y && !storedMarginParts;
+        const priorMarginParts = storedMarginParts ?? (isFirstInFlowBlock
+          ? [] : [(box as any)._pendingMarginBottom ?? 0]);
         let childY: number;
         let marginTopApplied = false;
-        if (cursorY === geom.y) {
+        if (isFirstInFlowBlock) {
           // primer hijo
           if (establishesBarrier || childIsAtomicLike) {
             childY = cursorY + marginTop;
@@ -1494,8 +1500,7 @@ export class LayoutEngine {
           }
         } else {
           // margen previo pendiente (colapso entre hermanos)
-          const prev = (box as any)._pendingMarginBottom ?? 0;
-          childY = cursorY + collapseMargins(prev, marginTop);
+          childY = cursorY + collapseMarginSet([...priorMarginParts, ...topMargin.parts]);
           marginTopApplied = true;
         }
 
@@ -1556,10 +1561,21 @@ export class LayoutEngine {
         // childY ya incluye el margen superior (colapsado con el anterior),
         // así que el cursor avanza solo el border-box; el margen inferior queda
         // pendiente para colapsar con el próximo hermano.
-        cursorY = childY + childBox.height;
-        (box as any)._pendingMarginBottom = collapseMargins(
-          marginBottom, (childBox as any)._escapedMarginBottom ?? 0,
-        );
+        const escapedMarginParts = (childBox as any)._escapedMarginParts as number[] | undefined;
+        const escapedMarginBottom = (childBox as any)._escapedMarginBottom ?? 0;
+        const escapedParts = escapedMarginParts ?? (escapedMarginBottom !== 0 ? [escapedMarginBottom] : []);
+        if ((storedMarginParts || cursorBeforeChild !== geom.y) &&
+            this.isEmptyCollapsibleBlock(childBox, cs, childWidth)) {
+          const collapsedParts = [...priorMarginParts, ...topMargin.parts, marginBottom, ...escapedParts];
+          (box as any)._pendingMarginCollapseParts = collapsedParts;
+          (box as any)._pendingMarginBottom = collapseMarginSet(collapsedParts);
+          cursorY = cursorBeforeChild;
+        } else {
+          cursorY = childY + childBox.height;
+          const pendingParts = [marginBottom, ...escapedParts];
+          (box as any)._pendingMarginCollapseParts = pendingParts;
+          (box as any)._pendingMarginBottom = collapseMarginSet(pendingParts);
+        }
       } else {
         // run inline como bloque anónimo
         const run = seqItem.run;
@@ -1595,12 +1611,14 @@ export class LayoutEngine {
         anonBox.height = runH;
         cursorY = runY + runH;
         (box as any)._pendingMarginBottom = 0;
+        (box as any)._pendingMarginCollapseParts = [];
         box.children.push(anonBox);
       }
     }
 
     // margen inferior escapado
-    const pendingBottom = (box as any)._pendingMarginBottom ?? 0;
+    const pendingMarginParts = (box as any)._pendingMarginCollapseParts as number[] | undefined;
+    const pendingBottom = pendingMarginParts ? collapseMarginSet(pendingMarginParts) : (box as any)._pendingMarginBottom ?? 0;
     const barrierBottom = (this.resolveLen(parentCs, parentCs.get('padding-bottom'), geom.width, undefined, 'x') ?? 0) > 0 ||
       box.borders[2].width > 0 || establishesBarrier;
     let contentEnd = cursorY;
@@ -1609,7 +1627,10 @@ export class LayoutEngine {
       // (ni de otro BFC). Debe formar parte de su altura automática, como en
       // CSS; antes se descartaba y acortaba tarjetas, formularios y secciones.
       contentEnd = Math.max(contentEnd, floatBottom) + pendingBottom;
-    } else (box as any)._escapedMarginBottom = pendingBottom;
+    } else {
+      (box as any)._escapedMarginBottom = pendingBottom;
+      (box as any)._escapedMarginParts = pendingMarginParts ?? [pendingBottom];
+    }
 
     const writingMode = parentCs.get('writing-mode');
     const verticalRightToLeft = writingMode === 'vertical-rl';
@@ -1959,29 +1980,39 @@ export class LayoutEngine {
     return pt > 0 || bt > 0;
   }
 
+  private isEmptyCollapsibleBlock(box: Box, cs: ComputedStyle, containingWidth: number): boolean {
+    if ((cs.display !== 'block' && cs.display !== 'list-item') || box.height > 0.01 ||
+        box.children.length > 0 || box.lines.length > 0 || box.fragments.length > 0 ||
+        cs.position === 'absolute' || cs.position === 'fixed' ||
+        physicalInlineSide(cs, cs.get('float')) !== 'none' || cs.get('clear') !== 'none' ||
+        overflowEstablishesFormattingContext(cs) || cs.containerType !== 'normal' || cs.hasContainment('layout')) return false;
+    const padding = this.resolveSideLengths(cs, 'padding', containingWidth);
+    return padding[0] === 0 && padding[2] === 0 && cs.borderWidthPx('top') === 0 && cs.borderWidthPx('bottom') === 0;
+  }
+
   /**
    * Margen superior efectivo de un bloque cuando su primer bloque descendiente
    * puede colapsar a través de él. El margen se aplica una sola vez desde el
    * padre que coloca el bloque y luego se suprime en esa primera cadena.
    */
-  private collapsedTopMargin(el: Element, containingWidth: number): { value: number; nested: boolean } {
+  private collapsedTopMargin(el: Element, containingWidth: number): { value: number; nested: boolean; parts: number[] } {
     const cs = el._computedStyle;
-    if (!cs) return { value: 0, nested: false };
+    if (!cs) return { value: 0, nested: false, parts: [0] };
     const raw = cs.get('margin-top');
     const own = raw === 'auto' ? 0 : (this.resolveLen(cs, raw, containingWidth, undefined, 'x') ?? 0);
     const display = cs.display;
-    if (display !== 'block' && display !== 'list-item') return { value: own, nested: false };
+    if (display !== 'block' && display !== 'list-item') return { value: own, nested: false, parts: [own] };
     if (cs.position === 'absolute' || cs.position === 'fixed' ||
         physicalInlineSide(cs, cs.get('float')) === 'left' || physicalInlineSide(cs, cs.get('float')) === 'right' ||
         this.hasBorderOrPaddingTop(cs) || overflowEstablishesFormattingContext(cs) ||
         display.includes('flex') || display.includes('grid') || display === 'flow-root' ||
         display === 'table' || display === 'inline-block') {
-      return { value: own, nested: false };
+      return { value: own, nested: false, parts: [own] };
     }
 
     for (const node of el.childNodes) {
       if (node.nodeType === 3) {
-        if (!isWhiteSpaceOnlyText((node as Text).data, cs.get('white-space-collapse'))) return { value: own, nested: false };
+        if (!isWhiteSpaceOnlyText((node as Text).data, cs.get('white-space-collapse'))) return { value: own, nested: false, parts: [own] };
         continue;
       }
       if (node.nodeType !== ELEMENT_NODE) continue;
@@ -1993,15 +2024,16 @@ export class LayoutEngine {
           physicalInlineSide(childStyle, childStyle.get('float')) === 'right') continue;
       if (childStyle.display === 'inline' && this.inlineIsEmptyForMarginCollapse(child, containingWidth)) continue;
       if (childStyle.display === 'inline' || this.isAtomic(childStyle.display) || this.isReplaced(child)) {
-        return { value: own, nested: false };
+        return { value: own, nested: false, parts: [own] };
       }
       if (childStyle.display !== 'block' && childStyle.display !== 'list-item') {
-        return { value: own, nested: false };
+        return { value: own, nested: false, parts: [own] };
       }
       const nested = this.collapsedTopMargin(child, containingWidth);
-      return { value: collapseMargins(own, nested.value), nested: true };
+      const parts = [own, ...nested.parts];
+      return { value: collapseMarginSet(parts), nested: true, parts };
     }
-    return { value: own, nested: false };
+    return { value: own, nested: false, parts: [own] };
   }
 
   private inlineIsEmptyForMarginCollapse(el: Element, containingWidth: number): boolean {
@@ -3638,10 +3670,18 @@ function shiftBoxBy(children: Box[], dx: number, dy: number) {
   }
 }
 
+function collapseMarginSet(margins: number[]): number {
+  let largestPositive = 0;
+  let mostNegative = 0;
+  for (const margin of margins) {
+    if (margin > largestPositive) largestPositive = margin;
+    else if (margin < mostNegative) mostNegative = margin;
+  }
+  return largestPositive + mostNegative;
+}
+
 export function collapseMargins(a: number, b: number): number {
-  if (a >= 0 && b >= 0) return Math.max(a, b);
-  if (a < 0 && b < 0) return Math.min(a, b);
-  return a + b;
+  return collapseMarginSet([a, b]);
 }
 
 /** Extrae el contenido de un ::before/::after. */

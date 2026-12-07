@@ -150,9 +150,12 @@ locales y externas probadas, con caché e intervalos de resolución adaptativa
 para blur; las combinaciones complejas de efectos siguen parciales
 
 ## Layout
-🟡 Flujo de bloques con colapso entre hermanos y márgenes inferiores que escapan;
-el colapso del margen superior del primer descendiente a través de varios
-contenedores no coincide en todos los casos ·
+🟡 Flujo de bloques: los márgenes de hermanos colapsan con positivos/negativos,
+los márgenes de hijos iniciales atraviesan cadenas de bloques anidados, y las
+cadenas de bloques vacíos mantienen un único grupo colapsado; `absolute`/
+`fixed`, bordes, padding, overflow y BFC separan el colapso donde corresponde.
+La interacción completa con clearance, floats y fragmentación aún requiere más
+cobertura ·
 ✅ Bloques anónimos para contenido mixto · ✅ Inline: composición de líneas,
 half-leading, alineación (left/center/right), text-indent, white-space
 (normal/pre/pre-wrap/nowrap/pre-line), decoraciones heredadas · ✅
