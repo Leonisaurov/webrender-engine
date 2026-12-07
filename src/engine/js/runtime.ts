@@ -34,6 +34,7 @@ import {
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
+import { resolveStaticModuleSpecifier } from './module-loader';
 import { enqueuePlatformMicrotask as enqueueHostPlatformMicrotask } from '../scheduler';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
@@ -171,6 +172,9 @@ export class ScriptRuntime {
   private taskBudgetMs = 2000;
   private interruptGeneration = 0;
   private disposed = false;
+  private missingModuleRequest: string | null = null;
+  private moduleResolutionError: Error | null = null;
+  private readonly moduleLoadRequests = new Set<string>();
   consoleSink: (level: string, args: any[]) => void = () => {};
   onError: (err: any, source: string) => void = () => {};
   hostFns: Map<string, any> = new Map();
@@ -193,6 +197,23 @@ export class ScriptRuntime {
     rt.taskStartTime = performance.now();
     const context = vm.newContext();
     rt.ctx = context;
+    vm.setModuleLoader((moduleName) => {
+      const source = rt.engine.getPreloadedJavascriptModule?.(moduleName);
+      if (source !== null && source !== undefined) {
+        rt.moduleLoadRequests.add(moduleName);
+        return source;
+      }
+      rt.missingModuleRequest = moduleName;
+      return { error: new Error(`ES module source was not preloaded: ${moduleName}`) };
+    }, (baseModuleName, requestedName) => {
+      try {
+        return resolveStaticModuleSpecifier(rt.engine.currentUrl, baseModuleName, requestedName);
+      } catch (error: any) {
+        const normalizedError = error instanceof Error ? error : new Error(String(error));
+        rt.moduleResolutionError = normalizedError;
+        return { error: normalizedError };
+      }
+    });
     rt.domStringPreflight = context.unwrapResult(context.evalCode(`(() => {
       const concat = String.prototype.concat;
       const apply = Reflect.apply;
@@ -339,18 +360,53 @@ export class ScriptRuntime {
 
   /** Ejecuta un módulo ES en su propio scope con el loader del runtime actual. */
   evalModule(code: string, filename = 'module.mjs'): any {
-    if (!this.ctx) return undefined;
+    const result = this.evaluateModuleAttempt(code, filename);
+    if (result.status === 'missing') {
+      this.onError(new Error(`ES module source was not preloaded: ${result.moduleUrl}`), filename);
+      return undefined;
+    }
+    return result.status === 'evaluated' ? result.value : undefined;
+  }
+
+  /** Ejecuta un módulo o devuelve la URL que falta para que Engine la precargue. */
+  evalModuleForEngine(code: string, filename: string):
+    | { status: 'evaluated'; value: any; moduleUrls: string[] }
+    | { status: 'missing'; moduleUrl: string; moduleUrls: string[] }
+    | { status: 'error'; moduleUrls: string[] } {
+    return this.evaluateModuleAttempt(code, filename);
+  }
+
+  private evaluateModuleAttempt(code: string, filename: string):
+    | { status: 'evaluated'; value: any; moduleUrls: string[] }
+    | { status: 'missing'; moduleUrl: string; moduleUrls: string[] }
+    | { status: 'error'; moduleUrls: string[] } {
+    if (!this.ctx) return { status: 'error', moduleUrls: [] };
     this.taskStartTime = performance.now();
+    this.missingModuleRequest = null;
+    this.moduleResolutionError = null;
+    this.moduleLoadRequests.clear();
     try {
       const result = this.ctx.evalCode(code, filename, { type: 'module' });
       this.schedulePromiseJobPump(this.ctx);
+      if (result.error) {
+        const error = this.ctx.dump(result.error);
+        result.error.dispose();
+        if (this.missingModuleRequest) {
+          return { status: 'missing', moduleUrl: this.missingModuleRequest, moduleUrls: [...this.moduleLoadRequests] };
+        }
+        this.onError(this.moduleResolutionError ?? error, filename);
+        return { status: 'error', moduleUrls: [...this.moduleLoadRequests] };
+      }
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
       unwrapped.dispose();
-      return value;
+      return { status: 'evaluated', value, moduleUrls: [...this.moduleLoadRequests] };
     } catch (err: any) {
+      if (this.missingModuleRequest) {
+        return { status: 'missing', moduleUrl: this.missingModuleRequest, moduleUrls: [...this.moduleLoadRequests] };
+      }
       this.onError(err, filename);
-      return undefined;
+      return { status: 'error', moduleUrls: [...this.moduleLoadRequests] };
     }
   }
 

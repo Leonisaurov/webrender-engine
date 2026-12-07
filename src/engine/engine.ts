@@ -21,6 +21,7 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
+import { resolveStaticModuleSpecifier } from './js/module-loader';
 import { LuaScriptRuntime } from './lua/runtime';
 import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
@@ -43,6 +44,8 @@ const MAX_CONCURRENT_EXTERNAL_SCRIPTS = 8;
 const MAX_QUEUED_EXTERNAL_SCRIPTS = 64;
 const MAX_PRELOADED_LUA_MODULES = 64;
 const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+const MAX_PRELOADED_JAVASCRIPT_MODULES = 64;
+const MAX_PRELOADED_JAVASCRIPT_MODULE_BYTES = 4 * 1024 * 1024;
 
 function canonicalLuaModuleUrl(value: string): string {
   const url = new URL(value);
@@ -632,6 +635,12 @@ export class RenderEngine {
   readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
   private readonly preloadedLuaModuleSources = new Map<string, string>();
   private preloadedLuaModuleBytes = 0;
+  private readonly preloadedJavascriptModuleSources = new Map<string, string>();
+  private preloadedJavascriptModuleBytes = 0;
+  private readonly evaluatedJavascriptModuleUrls = new Set<string>();
+  getPreloadedJavascriptModule(url: string): string | null {
+    return this.preloadedJavascriptModuleSources.get(url) ?? null;
+  }
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
   getPreloadedLuaModule(url: string): string | null {
@@ -963,6 +972,9 @@ export class RenderEngine {
     this.platformMicrotaskQueue.advanceGeneration();
     this.preloadedLuaModuleSources.clear();
     this.preloadedLuaModuleBytes = 0;
+    this.preloadedJavascriptModuleSources.clear();
+    this.preloadedJavascriptModuleBytes = 0;
+    this.evaluatedJavascriptModuleUrls.clear();
     this.storageManager.beginDocument(url, this.currentUrl);
     this.clearDynamicScriptObserver();
     // A new document gets fresh page-language contexts and cannot retain old
@@ -1094,6 +1106,7 @@ export class RenderEngine {
       language: 'javascript' | 'lua';
       isModule: boolean;
     } | null> = [];
+    let inlineModuleSequence = 0;
     let javascriptRuntimePromise: Promise<ScriptRuntime> | null = null;
     let luaRuntimePromise: Promise<LuaScriptRuntime> | null = null;
     const ensureJavascriptRuntime = async (): Promise<ScriptRuntime | null> => {
@@ -1174,6 +1187,112 @@ export class RenderEngine {
         }
         return null;
       });
+    };
+
+    const pendingJavascriptModuleLoads = new Map<string, Promise<{ code: string; filename: string } | null>>();
+    const loadJavascriptModuleSource = (
+      resolved: string,
+      requestedSrc: string,
+    ): Promise<{ code: string; filename: string } | null> => {
+      let key: string;
+      try { key = resolveVirtualFetchUrl(url, resolved); }
+      catch { return loadExternalScriptSource(resolved, requestedSrc); }
+      const pending = pendingJavascriptModuleLoads.get(key);
+      if (pending) return pending;
+      const loading = loadExternalScriptSource(key, requestedSrc);
+      pendingJavascriptModuleLoads.set(key, loading);
+      void loading.then(() => {
+        if (pendingJavascriptModuleLoads.get(key) === loading) pendingJavascriptModuleLoads.delete(key);
+      });
+      return loading;
+    };
+
+    const cacheJavascriptModuleSource = (moduleUrl: string, code: string): boolean => {
+      if (this.preloadedJavascriptModuleSources.has(moduleUrl)) return true;
+      const sizeError = pageScriptSizeError(code, moduleUrl);
+      if (sizeError) {
+        this.log(`[js] ${sizeError.message}`, 'error', 'engine');
+        return false;
+      }
+      const sourceBytes = new TextEncoder().encode(code).byteLength;
+      if (this.preloadedJavascriptModuleSources.size >= MAX_PRELOADED_JAVASCRIPT_MODULES
+        || this.preloadedJavascriptModuleBytes + sourceBytes > MAX_PRELOADED_JAVASCRIPT_MODULE_BYTES) {
+        this.log(`[js] se excedió el presupuesto de módulos ES precargados: ${moduleUrl}`, 'error', 'engine');
+        return false;
+      }
+      this.preloadedJavascriptModuleSources.set(moduleUrl, code);
+      this.preloadedJavascriptModuleBytes += sourceBytes;
+      return true;
+    };
+
+    // QuickJS asks for one source at a time while linking. Keep its synchronous
+    // loader network-free: Engine fetches the missing URL under the document's
+    // origin, CSP, response-size and aggregate graph budgets, then retries.
+    const evaluateStaticJavascriptModule = async (
+      runtime: ScriptRuntime,
+      source: { code: string; filename: string },
+    ): Promise<boolean> => {
+      let rootUrl: string;
+      try { rootUrl = new URL(source.filename).href; }
+      catch {
+        this.log(`[js] URL base inválida para módulo ES: ${source.filename}`, 'error', 'engine');
+        return false;
+      }
+      if (this.evaluatedJavascriptModuleUrls.has(rootUrl)) return true;
+      const existingRoot = this.preloadedJavascriptModuleSources.get(rootUrl);
+      if (!cacheJavascriptModuleSource(rootUrl, existingRoot ?? source.code)) return false;
+      const rootCode = this.preloadedJavascriptModuleSources.get(rootUrl)!;
+      const moduleUrlsInGraph = new Set<string>();
+
+      for (let attempt = 0; attempt <= MAX_PRELOADED_JAVASCRIPT_MODULES; attempt++) {
+        if (!isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+        const result = runtime.evalModuleForEngine(rootCode, rootUrl);
+        for (const moduleUrl of result.moduleUrls) moduleUrlsInGraph.add(moduleUrl);
+        if (result.status === 'evaluated') {
+          this.evaluatedJavascriptModuleUrls.add(rootUrl);
+          for (const moduleUrl of moduleUrlsInGraph) this.evaluatedJavascriptModuleUrls.add(moduleUrl);
+          return true;
+        }
+        if (result.status === 'error') {
+          this.evaluatedJavascriptModuleUrls.add(rootUrl);
+          return false;
+        }
+
+        let requestedUrl: string;
+        try {
+          requestedUrl = resolveStaticModuleSpecifier(url, rootUrl, result.moduleUrl);
+        } catch (error: any) {
+          this.log(`[js] no se pudo resolver un import del módulo ${rootUrl}: ${error?.message ?? error}`, 'error', 'engine');
+          return false;
+        }
+        if (!allowsScript(requestedUrl)) {
+          logCspScriptBlock(requestedUrl);
+          return false;
+        }
+        if (this.preloadedJavascriptModuleSources.has(requestedUrl)) {
+          this.log(`[js] el loader de módulos no encontró una fuente precargada: ${requestedUrl}`, 'error', 'engine');
+          return false;
+        }
+        if (attempt === MAX_PRELOADED_JAVASCRIPT_MODULES) {
+          this.log(`[js] el grafo de módulos ES excede ${MAX_PRELOADED_JAVASCRIPT_MODULES} fuentes`, 'error', 'engine');
+          return false;
+        }
+
+        const loaded = await loadJavascriptModuleSource(requestedUrl, requestedUrl);
+        if (!loaded || !isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+        let loadedUrl: string;
+        try { loadedUrl = new URL(loaded.filename).href; }
+        catch {
+          this.log(`[js] URL final inválida para módulo ES: ${requestedUrl}`, 'error', 'engine');
+          return false;
+        }
+        if (loadedUrl !== requestedUrl) {
+          this.log(`[js] la URL normalizada del módulo no coincide: ${requestedUrl}`, 'error', 'engine');
+          return false;
+        }
+        if (!cacheJavascriptModuleSource(loadedUrl, loaded.code)) return false;
+      }
+      return false;
     };
 
     // Explicit declarations authorize a bounded set of same-origin Lua source
@@ -1347,13 +1466,15 @@ export class RenderEngine {
         }
         const runtime = await ensureJavascriptRuntime();
         if (!runtime || !isCurrentDocument()) return;
-        if (isModule) runtime.evalModule(code, filename);
+        if (isModule) await evaluateStaticJavascriptModule(runtime, { code, filename });
         else runtime.evalScript(code, filename);
       };
       const isModule = language === 'javascript' && type === 'module';
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
-        const loadSource = () => loadExternalScriptSource(resolved, src);
+        const loadSource = () => isModule
+          ? loadJavascriptModuleSource(resolved, src)
+          : loadExternalScriptSource(resolved, src);
         if (script.hasAttribute('async')) {
           const job = (async () => {
             const source = await loadSource();
@@ -1377,8 +1498,15 @@ export class RenderEngine {
         }
       } else if (isModule) {
         // Static module scripts are deferred by default, like external modules.
+        const inlineModuleId = ++inlineModuleSequence;
+        let inlineModuleFilename = `about:blank#aurora-inline-module-${inlineModuleId}`;
+        try {
+          const inlineModuleUrl = new URL(url);
+          inlineModuleUrl.hash = `aurora-inline-module-${inlineModuleId}`;
+          inlineModuleFilename = inlineModuleUrl.href;
+        } catch { /* Opaque documents can run inline modules but cannot resolve imports. */ }
         deferredExternalScripts.push({
-          source: Promise.resolve({ code: script.textContent ?? '', filename: url }),
+          source: Promise.resolve({ code: script.textContent ?? '', filename: inlineModuleFilename }),
           language,
           isModule,
         });
@@ -1403,7 +1531,7 @@ export class RenderEngine {
         } else {
           const runtime = await ensureJavascriptRuntime();
           if (runtime && isCurrentDocument()) {
-            if (deferred.isModule) runtime.evalModule(source.code, source.filename);
+            if (deferred.isModule) await evaluateStaticJavascriptModule(runtime, source);
             else runtime.evalScript(source.code, source.filename);
           }
         }

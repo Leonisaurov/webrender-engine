@@ -18,9 +18,43 @@ try {
       ['/defer-module.js', { delay: 0, code: `const moduleScopedName = 'external'; export {}; globalThis.__externalModuleScope = typeof moduleScopedName; document.getElementById('out').textContent += 'E';` }],
       ['/module-scope-check.js', { delay: 0, code: `globalThis.__moduleScopeAfterModule = typeof moduleScopedName; document.getElementById('out').textContent += 'Q';` }],
       ['/async.lua', { delay: 160, code: `local out = document:getElementById("out"); out.textContent = out.textContent .. "A"` }],
+      ['/module-graph/root.mjs', { delay: 0, code: `/* import './module-graph/comment-decoy.mjs' */
+        const stringDecoy = "import './string-decoy.mjs'";
+        const regexDecoy = /import\\s+["']\\.\\/regex-decoy\\.mjs["']/;
+        const templateDecoy = \`import './template-decoy.mjs'\`;
+        globalThis.__staticModuleOrder.push('root');
+        import { nestedValue } from './nested/part.mjs';
+        import { forwardedValue } from './reexport.mjs';
+        import { readRootValue } from './cycle/child.mjs';
+        export const rootCycleValue = 'R';
+        document.getElementById('module-graph').setAttribute('data-value', nestedValue + '|' + forwardedValue);
+        document.getElementById('module-graph').setAttribute('data-cycle', readRootValue());` }],
+      ['/module-graph/nested/part.mjs', { delay: 0, code: `import { leafValue } from '../leaf.mjs';
+        globalThis.__staticModuleOrder.push('part');
+        export const nestedValue = 'P' + leafValue;` }],
+      ['/module-graph/leaf.mjs', { delay: 0, code: `globalThis.__staticModuleOrder.push('leaf'); export const leafValue = 'L';` }],
+      ['/module-graph/reexport.mjs', { delay: 0, code: `export { leafValue as forwardedValue } from './leaf.mjs';` }],
+      ['/module-graph/cycle/child.mjs', { delay: 0, code: `import { rootCycleValue } from '../root.mjs';
+        export function readRootValue() { return rootCycleValue; }` }],
+      ['/module-graph/second-root.mjs', { delay: 0, code: `import { leafValue } from './leaf.mjs';
+        globalThis.__staticModuleOrder.push('second');
+        document.getElementById('module-graph').setAttribute('data-second-root', leafValue);` }],
+      ['/module-graph/async-root.mjs', { delay: 35, code: `import { asyncValue } from './async-dependency.mjs';
+        globalThis.__asyncModuleGraphValue = asyncValue;` }],
+      ['/module-graph/async-dependency.mjs', { delay: 0, code: `export const asyncValue = 'async-ready';` }],
+      ['/module-graph/missing-root.mjs', { delay: 0, code: `globalThis.__missingRootEffects = (globalThis.__missingRootEffects || 0) + 1;
+        import './not-found.mjs';` }],
+      ['/module-graph/cross-origin-root.mjs', { delay: 0, code: `globalThis.__crossOriginRootEffects = (globalThis.__crossOriginRootEffects || 0) + 1;
+        import 'https://foreign.aurora.test/blocked.mjs';` }],
+      ['/module-graph/csp-root.mjs', { delay: 0, code: `globalThis.__moduleCspRootEffect = (globalThis.__moduleCspRootEffect || 0) + 1;
+        import './csp-dependency.mjs';` }],
+      ['/module-graph/csp-dependency.mjs', { delay: 0, code: `globalThis.__moduleCspDependencyEffect = true; export {};` }],
     ]);
+    const moduleGraphFetches = [];
     window.fetch = async input => {
       const url = new URL(String(input), location.href);
+      if (url.pathname.startsWith('/module-graph/')) moduleGraphFetches.push(url.pathname);
+      if (url.origin === 'https://foreign.aurora.test') moduleGraphFetches.push(url.href);
       if (url.pathname === '/scheduler-fetch') {
         setTimeout(() => {
           const report = engine.document?.getElementById('scheduler-fetch-report');
@@ -36,6 +70,9 @@ try {
         };
       }
       const source = sources.get(url.pathname);
+      if (!source && url.pathname.startsWith('/module-graph/')) {
+        return { url: url.href, status: 404, ok: false, text: async () => '' };
+      }
       if (!source) return nativeFetch(input);
       await new Promise(resolve => setTimeout(resolve, source.delay));
       return { ok: true, text: async () => source.code };
@@ -151,6 +188,68 @@ try {
       for (let attempt = 0; attempt < 80 && engine.document.readyState !== 'complete'; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 10));
       }
+
+      const graphFetchCountBefore = moduleGraphFetches.length;
+      await engine.loadDocument(`<!doctype html>
+        <script>globalThis.__staticModuleOrder = [];
+          window.addEventListener('DOMContentLoaded', () => document.getElementById('module-graph')
+            .setAttribute('data-dcl-order', globalThis.__staticModuleOrder.join('|')));</script>
+        <script type="module" src="/module-graph/root.mjs"></script>
+        <script type="module" src="/module-graph/root.mjs"></script>
+        <script type="module" src="/module-graph/second-root.mjs"></script>
+        <p id="module-graph"></p>`, 'https://aurora.test/module-graph/page.html');
+      const graphNode = engine.document.getElementById('module-graph');
+      const staticModuleGraph = {
+        value: graphNode.getAttribute('data-value'),
+        cycle: graphNode.getAttribute('data-cycle'),
+        secondRoot: graphNode.getAttribute('data-second-root'),
+        order: graphNode.getAttribute('data-dcl-order'),
+        fetched: moduleGraphFetches.slice(graphFetchCountBefore).sort(),
+      };
+
+      const graphFetchCountBeforeFailures = moduleGraphFetches.length;
+      await engine.loadDocument(`<!doctype html>
+        <script type="module" src="/module-graph/missing-root.mjs"></script>
+        <script type="module" src="/module-graph/cross-origin-root.mjs"></script>`,
+      'https://aurora.test/module-graph/failures.html');
+      const rejectedModuleEffects = JSON.parse(engine.scriptRuntime.evalScript(
+        'JSON.stringify([globalThis.__missingRootEffects ?? 0, globalThis.__crossOriginRootEffects ?? 0])',
+        'module-graph-failure-check.js',
+      ));
+      const failureGraphFetches = moduleGraphFetches.slice(graphFetchCountBeforeFailures);
+
+      const graphFetchCountBeforeCsp = moduleGraphFetches.length;
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="script-src https://aurora.test/module-graph/csp-root.mjs">
+        <script type="module" src="/module-graph/csp-root.mjs"></script>`,
+      'https://aurora.test/module-graph/csp.html');
+      const cspModuleEffects = JSON.parse(engine.scriptRuntime.evalScript(
+        'JSON.stringify([globalThis.__moduleCspRootEffect ?? 0, globalThis.__moduleCspDependencyEffect ?? false])',
+        'module-graph-csp-check.js',
+      ));
+      const cspModuleFetches = moduleGraphFetches.slice(graphFetchCountBeforeCsp);
+
+      const boundedInlineModules = Array.from({ length: 65 }, () =>
+        `<script type="module">globalThis.__inlineModuleLimitCount = (globalThis.__inlineModuleLimitCount || 0) + 1;</script>`
+      ).join('');
+      await engine.loadDocument(`<!doctype html>${boundedInlineModules}`, 'https://aurora.test/module-graph/limits.html');
+      const inlineModuleLimitCount = engine.scriptRuntime.evalScript(
+        'globalThis.__inlineModuleLimitCount ?? 0', 'module-graph-limit-check.js',
+      );
+
+      await engine.loadDocument(`<!doctype html><p id="async-module-marker" data-dcl=""></p>
+        <script>window.addEventListener('DOMContentLoaded', () => document.getElementById('async-module-marker')
+          .setAttribute('data-dcl', globalThis.__asyncModuleGraphValue ?? 'pending'));</script>
+        <script type="module" async src="/module-graph/async-root.mjs"></script>`,
+      'https://aurora.test/module-graph/async.html');
+      const asyncModuleDclSnapshot = engine.document.getElementById('async-module-marker').getAttribute('data-dcl');
+      for (let attempt = 0; attempt < 100
+        && engine.scriptRuntime.evalScript('globalThis.__asyncModuleGraphValue ?? ""', 'async-module-check.js') !== 'async-ready'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const asyncModuleGraphValue = engine.scriptRuntime.evalScript(
+        'globalThis.__asyncModuleGraphValue ?? null', 'async-module-result.js',
+      );
       engine.pageScripting = { javascript: false, lua: false };
       const navigationResponses = new Map();
       window.fetch = input => new Promise(resolve => {
@@ -1001,6 +1100,14 @@ try {
         jsRuntime: bothRuntimes,
         luaRuntime: bothRuntimes,
         moduleScopes,
+        staticModuleGraph,
+        rejectedModuleEffects,
+        failureGraphFetches,
+        cspModuleEffects,
+        cspModuleFetches,
+        inlineModuleLimitCount,
+        asyncModuleDclSnapshot,
+        asyncModuleGraphValue,
         schedulerOrderAtDcl,
         schedulerOrderAfterLuaWait,
         quickJsJobFifoOrder,
@@ -1128,6 +1235,28 @@ try {
   assert.ok(report.jsRuntime && report.luaRuntime, 'both language runtimes execute their scripts');
   assert.deepEqual(report.moduleScopes, { inline: 'string', external: 'string', afterModule: 'undefined' },
     'inline and external static modules support export syntax and keep lexical declarations out of classic scripts');
+  assert.equal(report.staticModuleGraph.value, 'PL|L', 'static module imports resolve relative to each importer, including re-exports');
+  assert.equal(report.staticModuleGraph.cycle, 'R', 'a dependency can import the active root module through a cycle');
+  assert.equal(report.staticModuleGraph.secondRoot, 'L', 'a later static module can import a previously loaded source');
+  assert.equal(report.staticModuleGraph.order, 'leaf|part|root|second', 'shared dependencies evaluate once before DOMContentLoaded');
+  assert.deepEqual(report.staticModuleGraph.fetched, [
+    '/module-graph/cycle/child.mjs',
+    '/module-graph/leaf.mjs',
+    '/module-graph/nested/part.mjs',
+    '/module-graph/reexport.mjs',
+    '/module-graph/root.mjs',
+    '/module-graph/second-root.mjs',
+  ], 'comments, strings, regular expressions, and templates do not create false module requests or duplicate shared source requests');
+  assert.deepEqual(report.rejectedModuleEffects, [0, 0], 'linking failures reject modules before running any module body');
+  assert.ok(report.failureGraphFetches.includes('/module-graph/not-found.mjs'), 'missing static module sources are fetched before rejection');
+  assert.ok(!report.failureGraphFetches.includes('https://foreign.aurora.test/blocked.mjs'),
+    'cross-origin module imports are rejected before fetch');
+  assert.deepEqual(report.cspModuleEffects, [0, false], 'CSP blocks a dependency before any module in that graph executes');
+  assert.ok(report.cspModuleFetches.includes('/module-graph/csp-root.mjs'), 'CSP permits the root module source');
+  assert.ok(!report.cspModuleFetches.includes('/module-graph/csp-dependency.mjs'), 'CSP blocks a module dependency before fetch');
+  assert.equal(report.inlineModuleLimitCount, 64, 'the per-document module source count is capped at 64');
+  assert.equal(report.asyncModuleDclSnapshot, 'pending', 'async module graphs do not delay DOMContentLoaded');
+  assert.equal(report.asyncModuleGraphValue, 'async-ready', 'async external modules resolve static imports after DCL');
   assert.equal(report.navigationWinner, 'B', 'a late response cannot replace a newer navigation');
   assert.equal(report.failedNavigationPreservedQueue, true,
     'a failed navigation request keeps pending work for the still-active document');
