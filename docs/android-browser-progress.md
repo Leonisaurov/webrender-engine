@@ -34,9 +34,9 @@ This checkpoint tracks the mission in [`android-browser-mission.md`](android-bro
 
 This branch can load static HTML and CSS through Aurora, paint its current display list through Android Canvas, scroll, activate fragment links, and request another HTTP(S) URL. It does **not** meet the full browser mission yet:
 
-- Page JavaScript is disabled; no guest QuickJS context is connected.
-- Raster images and web fonts are not decoded/rendered; Android text measurement is heuristic.
-- Canvas gradients, path clipping, opacity layers, and recorder-owned offscreen canvases are connected. Filters, blend modes, shadows, line dashes, bitmap images, pixel readback/writeback, and other Canvas features remain incomplete.
+- Page JavaScript is disabled; no isolated guest QuickJS context is connected.
+- Static HTTP(S) raster images decode through Android `BitmapFactory` with a 1.25 MP per-image cap and 6 MiB LRU cache. Web fonts are not connected, and Android text measurement is still heuristic.
+- Canvas gradients, path clipping, opacity layers, recorder-owned offscreen canvases, and bounded bitmap drawing are connected. Filters, blend modes, shadows, line dashes, pixel readback/writeback, and other Canvas features remain incomplete.
 - CORS, SOP, CSP, origin storage, cookies/sessions, form POST, downloads, cancellation, and comprehensive permissions are absent.
 - Android's soft keyboard is connected to focused text controls with composition, Unicode commits, selection, deletion, editor actions, and keyboard navigation. Broader browser editing features such as caret hit-testing, clipboard, and selection handles remain incomplete.
 - There are no tabs, history controls, bookmarks, downloads UI, private mode, accessibility tree, pinch zoom, or complete browser controls.
@@ -156,7 +156,14 @@ and memory results for 30 days.
 - Added an `AuroraAndroid` text-input bridge that reports the focused editable control and routes committed text, IME composition, selection, deletion, and keyboard keys through the engine's existing `InputController`. The native Canvas view now advertises `onCheckIsTextEditor`, creates an Android `InputConnection`, and selects suitable keyboard modes for text, email, URL, phone, number, search, password, and multiline controls.
 - Added JavaScript bridge coverage for composition replacement, Unicode, selection, deletion, and updated display-list text. The API 35 emulator test taps the rendered field, obtains an `InputConnection`, composes and commits Unicode, and waits for the resulting text state to return from QuickJS.
 - Local validation so far: `npm run typecheck`, `npm run test:android-engine-input`, `npm run build:android-engine -- /tmp/aurora-engine-ime-check.js`, the whitespace-collapse/trim and vertical-writing regressions, and `git diff --check` pass. Android Java compilation and emulator validation require the JDK-enabled Actions runner because this cloud machine does not have `javac`; run `47713636329` exposed a 68 px font-sensitive wrapping mismatch in the upstream whitespace regression and stopped before APKC. The fixture now uses a wider 96 px line box; a rerun is pending.
-- This completes native text entry for the current static Android slice. It does not enable guest page JavaScript, image decoding, web fonts, POST/form submission, or browser security policies; those still need separate integrations and tests.
+- This completes native text entry for the current static Android slice. It does not enable guest page JavaScript, web fonts, POST/form submission, or browser security policies; those still need separate integrations and tests.
+
+## Latest upstream sync and current verification
+
+- On 2026-12-07, merged `origin/main` through `5fa7c4d` in merge commit `2908cca`. This includes CSS text alignment values, text-decoration ink skipping, and CSS Color 4 sRGB gamut mapping; Android CI now runs their dedicated regression tests as well as the earlier text-indent case.
+- `npm run typecheck`, `npm test` (152/152), `npm run test:features` (187/187), `npm run test:interactions` (13/13), the three text regressions, and the Android scripting/input/Canvas bridge checks passed locally. Browser regressions require `BASE_URL=http://127.0.0.1:3005` because port 3000 belongs to another checkout in this workspace; individual text and Android scripting tests pass against the branch build.
+- Local APKC packaging is blocked because this Cloud machine has the Java runtime but no `javac`. The existing GitHub Actions workflow is the JDK 21/API 35 emulator path and will generate both APKs, run native instrumentation and touch-memory checks, then retain the APKs and evidence as an artifact.
+- The Android bridge remains a static renderer: guest page JavaScript/timers, web fonts, full origin security, cookies/storage, POST/form submission, browser tabs/history/bookmarks/download UI, animations, and several Canvas operations are still not integrated. Do not describe the APK as a general-purpose secure browser.
 
 ## Raster image integration
 

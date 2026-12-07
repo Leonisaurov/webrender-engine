@@ -26,16 +26,17 @@ ordinary opaque nested canvases draw directly to avoid an extra full-size bitmap
 Circular arcs are sampled into line segments by the recorder. Linear, radial,
 and conic Canvas gradients retain their color stops and render through Android
 shaders. Radial gradients with separate focal and outer circles are approximated
-with Android's centered radial shader. Bitmap-backed images, pixel readback and
-writeback, filters, blend modes, shadows, line dashes, and web fonts are still
-not connected.
-`drawImage` currently records only canvases created by this Android recorder;
-external `Image` and bitmap sources are ignored. HTTP(S)
-document, stylesheet/import, and SVG text resources pass through the Android
-network bridge. The engine remains alive across touch input so it can scroll,
-activate fragment links, and return HTTP(S) links to the native Activity. Guest
-JavaScript stays disabled; the entry rejects executable page scripts instead
-of evaluating them in the privileged context.
+with Android's centered radial shader. HTTP(S) raster `Image` sources are
+decoded by Android `BitmapFactory` and referenced by stable `imageId` values in
+the display list; recorder-owned offscreen canvases use nested bounded command
+lists. The bitmap cache is capped at 6 MiB and each decode at 1.25 million
+pixels. Pixel readback/writeback, filters, blend modes, shadows, line dashes,
+and web fonts are still not connected. HTTP(S) document, stylesheet/import,
+SVG text, and raster image resources pass through the Android network bridge.
+The engine remains alive across touch input so it can scroll, activate fragment
+links, and return HTTP(S) links to the native Activity. Guest JavaScript stays
+disabled; the entry rejects executable page scripts instead of evaluating them
+in the privileged context.
 
 Nested display lists are checked before JSON creation and again at the native
 parser boundary. The total frame is limited to 10,000 commands, 1 MiB, 12
