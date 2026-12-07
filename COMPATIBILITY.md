@@ -166,9 +166,13 @@ Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),
-align-content, gap, order; el mínimo automático conserva min-content si el
-overflow no crea un scroll container y permite encogimiento con `min-width:0`
-o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
+align-content, gap, order; `safe center/end` vuelve a `start` si el item se
+desborda, mientras `unsafe` conserva el centrado o extremo solicitado en los
+ejes principal y cruzado. Las líneas multilínea manejan
+`align-content:safe/unsafe center/end`; `self-start/end`
+respeta el borde de inicio propio en el eje cruzado, incluso en columna RTL. El
+mínimo automático conserva min-content si el overflow no crea un scroll
+container y permite encogimiento con `min-width:0` o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
 y límites mínimos)), minmax,
 `fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres

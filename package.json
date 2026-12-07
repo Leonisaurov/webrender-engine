@@ -74,6 +74,7 @@
     "test:grid-fit-content": "node tests/grid-fit-content.mjs",
     "test:grid-complex": "node tests/css-grid-complex.mjs",
     "test:css-grid-rtl": "node tests/css-grid-rtl.mjs",
+    "test:css-flex-safe-alignment": "node tests/css-flex-safe-alignment.mjs",
     "test:css-positioned-layout-containers": "node tests/css-positioned-layout-containers.mjs",
     "test:css-sticky-formatting-containers": "node tests/css-sticky-formatting-containers.mjs",
     "test:grid-intrinsic-spans": "node tests/css-grid-intrinsic-spans.mjs",

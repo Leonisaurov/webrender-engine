@@ -2,6 +2,13 @@
 
 ## Actualización de cobertura CSS (2026-12-07)
 
+Flexbox ya compara el overflow de `justify-content` y `align-items` en los ejes
+principal y cruzado para `safe`/`unsafe`, incluyendo `row-reverse`, columna RTL
+y los bordes `self-start/end`. `align-content` también conserva el offset
+negativo de `unsafe center/end` en contenedores multilínea y hace fallback a
+inicio para la alineación segura. La prueba focalizada compara once layouts con
+Chromium; `test:flex-auto-min-size` y `test:css-flex-aspect-ratio` también pasan.
+
 `overflow-clip-margin` ahora acepta offsets negativos según CSS Overflow 3.
 La geometría de recorte es compartida entre pintura y `elementFromPoint()`,
 incluye radios elípticos y la excepción de descendientes `fixed`; en
