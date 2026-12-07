@@ -175,6 +175,117 @@ assert.equal(await runtime.execute('task.await({})', 'await-outside-task.lua'), 
 assert.match(String(errors.at(-1)?.error), /task\.spawn/i, 'task.await is restricted to task.spawn coroutines');
 errors.length = 0;
 
+assert.equal(runtimeInternals.tasks.size, 0, 'a completed task releases its active-task slot');
+assert.equal(await runtime.execute('task.spawn(function() task_completed = true end)', 'task-completion-slot.lua'), true);
+assert.equal(runtimeInternals.tasks.size, 1);
+runNextTimer();
+assert.equal(runtimeInternals.tasks.size, 0, 'a task that completes on its first resume releases its slot');
+assert.equal(await runtime.execute('assert(task_completed)', 'task-completion-slot-check.lua'), true);
+
+const activeTaskLimit = 128;
+assert.equal(await runtime.execute(`
+  task_limit_handles = {}
+  for index = 1, ${activeTaskLimit} do
+    task_limit_handles[index] = task.spawn(function() task.wait(60000) end)
+  end
+`, 'task-active-limit.lua'), true);
+assert.equal(runtimeInternals.tasks.size, activeTaskLimit, 'task.spawn accepts up to 128 active tasks');
+for (let index = 0; index < activeTaskLimit; index++) runNextTimer();
+assert.equal(runtimeInternals.tasks.size, activeTaskLimit, 'suspended tasks remain active for quota accounting');
+assert.equal(timers.size, activeTaskLimit, 'each suspended task has one scheduled resume');
+const functionTokensAtLimit = runtimeInternals.functionTokens.size;
+assert.equal(await runtime.execute(`
+  local ok, reason = pcall(function() task.spawn(function() end) end)
+  task_limit_rejected = not ok and string.find(tostring(reason), "128 active tasks", 1, true) ~= nil
+`, 'task-active-limit-rejected.lua'), true);
+assert.equal(await runtime.execute('assert(task_limit_rejected)', 'task-active-limit-rejected-check.lua'), true);
+assert.equal(runtimeInternals.tasks.size, activeTaskLimit, 'a rejected spawn does not create a task record');
+assert.equal(timers.size, activeTaskLimit, 'a rejected spawn does not create a host timer');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensAtLimit,
+  'a rejected spawn does not retain a callback reference');
+
+assert.equal(await runtime.execute(`
+  assert(task.cancel(task_limit_handles[1]))
+  task_limit_handles[1] = nil
+  task_limit_replacement = task.spawn(function() task.wait(60000) end)
+`, 'task-active-limit-reuse.lua'), true);
+assert.equal(runtimeInternals.tasks.size, activeTaskLimit, 'cancellation frees a slot for another task');
+assert.equal(timers.size, activeTaskLimit, 'the replacement task has exactly one scheduled resume');
+assert.equal(await runtime.execute(`
+  for index = 2, ${activeTaskLimit} do
+    assert(task.cancel(task_limit_handles[index]))
+    task_limit_handles[index] = nil
+  end
+  assert(task.cancel(task_limit_replacement))
+  task_limit_replacement = nil
+`, 'task-active-limit-cleanup.lua'), true);
+assert.equal(runtimeInternals.tasks.size, 0, 'cancellation releases every active-task slot');
+assert.equal(timers.size, 0, 'cancellation clears every pending task timer');
+
+const functionTokensBeforeFailedSetup = runtimeInternals.functionTokens.size;
+const originalScheduleTimeout = engine.scheduleTimeout;
+try {
+  engine.scheduleTimeout = () => { throw new Error('simulated task timer setup failure'); };
+  assert.equal(await runtime.execute(`
+    local ok, reason = pcall(function() task.spawn(function() end) end)
+    task_setup_failed = not ok and string.find(tostring(reason), "simulated task timer setup failure", 1, true) ~= nil
+  `, 'task-setup-failure.lua'), true);
+} finally {
+  engine.scheduleTimeout = originalScheduleTimeout;
+}
+assert.equal(await runtime.execute('assert(task_setup_failed)', 'task-setup-failure-check.lua'), true);
+assert.equal(runtimeInternals.tasks.size, 0, 'failed task setup rolls back its task record');
+assert.equal(timers.size, 0, 'failed task setup leaves no host timer');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeFailedSetup,
+  'failed task setup releases its retained callback reference');
+assert.equal(await runtime.execute('assert(2 + 2 == 4)', 'task-setup-stack-check.lua'), true,
+  'failed task setup restores the Lua stack for later scripts');
+
+const functionTokensBeforeFailedResume = runtimeInternals.functionTokens.size;
+assert.equal(await runtime.execute('task.spawn(function() task.wait(10) end)', 'task-resume-setup.lua'), true);
+try {
+  engine.scheduleTimeout = () => { throw new Error('simulated task resume timer failure'); };
+  runNextTimer();
+} finally {
+  engine.scheduleTimeout = originalScheduleTimeout;
+}
+assert.equal(runtimeInternals.tasks.size, 0, 'a failed wait reschedule releases its active-task slot');
+assert.equal(timers.size, 0, 'a failed wait reschedule leaves no host timer');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeFailedResume,
+  'a failed wait reschedule releases the callback reference');
+assert.match(String(errors.at(-1)?.error), /simulated task resume timer failure/);
+assert.equal(errors.at(-1)?.source, 'lua:task');
+errors.length = 0;
+
+const fetchBeforeFailedResume = globalThis.fetch;
+const functionTokensBeforeFailedFetchResume = runtimeInternals.functionTokens.size;
+let resolveFetchBeforeFailedResume: ((response: Response) => void) | null = null;
+globalThis.fetch = (() => new Promise<Response>((resolve) => { resolveFetchBeforeFailedResume = resolve; })) as typeof fetch;
+assert.equal(await runtime.execute(
+  'task.spawn(function() task.await(fetch("/resume-schedule-failure")) end)',
+  'task-fetch-resume-setup.lua',
+), true);
+runNextTimer();
+assert.equal(runtimeInternals.tasks.size, 1, 'a task awaiting fetch remains active for quota accounting');
+try {
+  engine.scheduleTimeout = () => { throw new Error('simulated fetch resume timer failure'); };
+  resolveFetchBeforeFailedResume?.({
+    status: 200, ok: true, url: 'https://aurora.test/resume-schedule-failure', body: null,
+    text: async () => 'ok',
+  } as Response);
+  for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+} finally {
+  engine.scheduleTimeout = originalScheduleTimeout;
+  globalThis.fetch = fetchBeforeFailedResume;
+}
+assert.equal(runtimeInternals.tasks.size, 0, 'a failed fetch reschedule releases its active-task slot');
+assert.equal(timers.size, 0, 'a failed fetch reschedule leaves no host timer');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeFailedFetchResume,
+  'a failed fetch reschedule releases the callback reference');
+assert.match(String(errors.at(-1)?.error), /simulated fetch resume timer failure/);
+assert.equal(errors.at(-1)?.source, 'lua:task');
+errors.length = 0;
+
 const originalFetch = globalThis.fetch;
 const hostFetchCalls: Array<{ url: string; init: RequestInit }> = [];
 let resolveFetch: ((response: Response) => void) | null = null;
@@ -720,6 +831,8 @@ assert.equal(await runtime.execute(`
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 
 runtime.dispose();
+assert.equal(runtimeInternals.tasks.size, 0, 'runtime disposal releases all active task records');
+assert.equal(runtimeInternals.functionTokens.size, 0, 'runtime disposal releases task callback references');
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
 resolveDisposedFetch?.({
   status: 200, ok: true, url: 'https://aurora.test/dispose', body: null,

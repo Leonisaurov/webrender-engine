@@ -134,6 +134,7 @@ const MAX_LUA_URL_INPUT_BYTES = MAX_LUA_URL_INPUT_CHARS * 3;
 const MAX_LUA_MUTATION_OBSERVERS = 128;
 const MAX_LUA_MUTATION_RECORDS = 512;
 const MAX_LUA_TOTAL_MUTATION_RECORDS = 4096;
+const MAX_LUA_ACTIVE_TASKS = 128;
 
 interface LuaHostTransferBudget {
   sequenceItems: number;
@@ -1254,7 +1255,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
     task.resumeValue = { kind: 'fetch', ...request.settlement };
     request.consumerThread = null;
     this.fetchRequests.delete(request.id);
-    this.scheduleTask(task, 0);
+    try {
+      this.scheduleTask(task, 0);
+    } catch (error) {
+      this.failTask(task, error);
+    }
   }
 
   private awaitFetch(task: LuaTaskRecord, requestId: number): void {
@@ -1286,37 +1291,75 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private dispatchTaskSpawn(state: number): number {
     const module = this.module!;
+    if (this.tasks.size >= MAX_LUA_ACTIVE_TASKS) {
+      throw new Error(`Lua task limit exceeded (${MAX_LUA_ACTIVE_TASKS} active tasks per runtime)`);
+    }
+    const taskStarterReference = this.taskStarterReference;
+    if (taskStarterReference === null) throw new Error('Lua task scheduler is not initialized');
+
     const argumentCount = module._lua_gettop(state);
-    const callback = this.readLuaArgument(state, 1, 'Function') as LuaValue;
-    const fn = this.requireFunctionToken(callback);
-    this.retainFunction(fn);
+    const stackTop = module._lua_gettop(state);
+    let fn: LuaFunctionToken | null = null;
+    let functionRetained = false;
+    let thread: number | null = null;
+    let threadReference: number | null = null;
+    let task: LuaTaskRecord | null = null;
 
-    const thread = module._lua_newthread(state);
-    const threadReference = module._aurora_lua_reference(state, -1);
-    const initialArgumentCount = Math.max(0, argumentCount - 1);
-    module._lua_settop(state, argumentCount);
-    if (this.taskStarterReference === null) throw new Error('Lua task scheduler is not initialized');
-    module._aurora_lua_push_reference(state, this.taskStarterReference);
-    module._aurora_lua_push_reference(state, fn.reference);
-    for (let index = 2; index <= argumentCount; index++) module._lua_pushvalue(state, index);
-    module._lua_xmove(state, thread, initialArgumentCount + 2);
+    try {
+      const callback = this.readLuaArgument(state, 1, 'Function') as LuaValue;
+      const callbackToken = this.requireFunctionToken(callback);
+      fn = callbackToken;
+      this.retainFunction(callbackToken);
+      functionRetained = true;
 
-    const task: LuaTaskRecord = {
-      thread,
-      threadReference,
-      callback: fn,
-      timerId: null,
-      running: false,
-      cancelRequested: false,
-      // The Lua scheduler wrapper receives the page callback as its first argument.
-      initialArgumentCount: initialArgumentCount + 1,
-      resumeValue: null,
-      awaitingFetchId: null,
-    };
-    this.tasks.set(thread, task);
-    this.scheduleTask(task, 0, false);
-    module._lua_rawgeti(state, this.registryIndex(), BigInt(threadReference));
-    return 1;
+      const createdThread = module._lua_newthread(state);
+      if (!createdThread) throw new Error('could not create Lua task coroutine');
+      thread = createdThread;
+      const retainedThreadReference = module._aurora_lua_reference(state, -1);
+      if (retainedThreadReference < 0) throw new Error('could not retain Lua task coroutine');
+      threadReference = retainedThreadReference;
+
+      const initialArgumentCount = Math.max(0, argumentCount - 1);
+      module._lua_settop(state, stackTop);
+      module._aurora_lua_push_reference(state, taskStarterReference);
+      module._aurora_lua_push_reference(state, callbackToken.reference);
+      for (let index = 2; index <= argumentCount; index++) module._lua_pushvalue(state, index);
+      module._lua_xmove(state, createdThread, initialArgumentCount + 2);
+
+      const taskRecord: LuaTaskRecord = {
+        thread: createdThread,
+        threadReference: retainedThreadReference,
+        callback: callbackToken,
+        timerId: null,
+        running: false,
+        cancelRequested: false,
+        // The Lua scheduler wrapper receives the page callback as its first argument.
+        initialArgumentCount: initialArgumentCount + 1,
+        resumeValue: null,
+        awaitingFetchId: null,
+      };
+      task = taskRecord;
+      this.tasks.set(createdThread, taskRecord);
+      this.scheduleTask(taskRecord, 0, false);
+      module._lua_rawgeti(state, this.registryIndex(), BigInt(retainedThreadReference));
+      return 1;
+    } catch (error) {
+      if (task) {
+        try { this.closeTask(task); } catch { /* Preserve the setup failure. */ }
+      } else {
+        if (thread !== null) {
+          try { module._aurora_lua_close_thread(thread, this.state); } catch { /* Best-effort rollback. */ }
+        }
+        if (threadReference !== null && threadReference >= 0) {
+          try { module._aurora_lua_unref(this.state, threadReference); } catch { /* Best-effort rollback. */ }
+        }
+        if (functionRetained && fn) {
+          try { this.releaseFunction(fn); } catch { /* Best-effort rollback. */ }
+        }
+      }
+      try { module._lua_settop(state, stackTop); } catch { /* Preserve the setup failure. */ }
+      throw error;
+    }
   }
 
   private dispatchTaskCancel(state: number): number {
@@ -1407,9 +1450,15 @@ export class LuaScriptRuntime implements LuaBindingContext {
       if (status === LUA_YIELD) {
         const yielded = this.readTaskYield(task.thread, resultCount);
         module._lua_settop(task.thread, 0);
-        if (yielded.kind === 'wait') this.scheduleTask(task, yielded.delay, true);
+        if (yielded.kind === 'wait') {
+          try { this.scheduleTask(task, yielded.delay, true); }
+          catch (error) { this.failTask(task, error); }
+        }
         else if (yielded.kind === 'fetch') this.awaitFetch(task, yielded.requestId);
-        else this.scheduleTask(task, 0, false);
+        else {
+          try { this.scheduleTask(task, 0, false); }
+          catch (error) { this.failTask(task, error); }
+        }
       } else if (status === LUA_OK) {
         module._lua_settop(task.thread, 0);
         this.finishTask(task);
@@ -1465,33 +1514,54 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private finishTask(task: LuaTaskRecord): void {
     this.tasks.delete(task.thread);
-    this.cancelUnconsumedTaskFetches(task.thread);
-    this.module?._aurora_lua_unref(this.state, task.threadReference);
-    this.releaseFunction(task.callback);
+    try { this.cancelUnconsumedTaskFetches(task.thread); }
+    finally {
+      try { this.module?._aurora_lua_unref(this.state, task.threadReference); }
+      finally { this.releaseFunction(task.callback); }
+    }
   }
 
   private failTask(task: LuaTaskRecord, error: unknown): void {
-    this.engine.reportError?.(error, 'lua:task');
-    // A host failure can terminate a coroutine while it is still suspended,
-    // before lua_resume has a chance to unwind its stack. Close it explicitly
-    // so pending Lua 5.4 to-be-closed values run their __close handlers.
-    this.closeTask(task);
+    try {
+      this.engine.reportError?.(error, 'lua:task');
+    } finally {
+      // A host failure can terminate a coroutine while it is still suspended,
+      // before lua_resume has a chance to unwind its stack. Close it explicitly
+      // so pending Lua 5.4 to-be-closed values run their __close handlers.
+      this.closeTask(task);
+    }
   }
 
   private closeTask(task: LuaTaskRecord): void {
-    if (task.timerId !== null) this.engine.clearTimer(task.timerId);
+    let cleanupError: unknown;
+    let cleanupFailed = false;
+    const attemptCleanup = (cleanup: () => void): void => {
+      try { cleanup(); }
+      catch (error) {
+        if (!cleanupFailed) cleanupError = error;
+        cleanupFailed = true;
+      }
+    };
+    if (task.timerId !== null) {
+      const timerId = task.timerId;
+      attemptCleanup(() => this.engine.clearTimer(timerId));
+    }
     task.timerId = null;
     this.tasks.delete(task.thread);
     if (task.awaitingFetchId !== null) {
-      this.cancelFetchRequest(task.awaitingFetchId);
+      const requestId = task.awaitingFetchId;
       task.awaitingFetchId = null;
+      attemptCleanup(() => this.cancelFetchRequest(requestId));
     }
-    this.cancelUnconsumedTaskFetches(task.thread);
+    attemptCleanup(() => this.cancelUnconsumedTaskFetches(task.thread));
     if (this.module && this.state) {
-      this.module._aurora_lua_close_thread(task.thread, this.state);
-      this.module._aurora_lua_unref(this.state, task.threadReference);
+      attemptCleanup(() => this.module!._aurora_lua_close_thread(task.thread, this.state));
+      attemptCleanup(() => this.module!._aurora_lua_unref(this.state, task.threadReference));
     }
-    this.releaseFunction(task.callback);
+    attemptCleanup(() => this.releaseFunction(task.callback));
+    if (cleanupFailed) {
+      try { this.engine.reportError?.(cleanupError, 'lua:task-cleanup'); } catch { /* Cleanup must not retain the task. */ }
+    }
   }
 
   private cancelUnconsumedTaskFetches(thread: number): void {
