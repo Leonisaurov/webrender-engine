@@ -17,8 +17,18 @@ rows = "\n".join(
 )
 Path(sys.argv[1]).write_text(
     '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
-    '<style>body{margin:0;font:14px sans-serif}.row{height:28px;border-bottom:1px solid #bbb}</style>'
-    f'</head><body>{rows}</body></html>',
+    '<style>body{margin:0;font:14px sans-serif}.row{height:28px;border-bottom:1px solid #bbb}'
+    '#pointer-report{position:fixed;top:0;left:0;z-index:9999;background:#fff;color:#000}</style>'
+    '</head><body><div id="pointer-report">POINTER_PENDING</div>'
+    f'{rows}'
+    '<script>(function(){let down=false,moved=false;'
+    'const valid=e=>e instanceof PointerEvent&&e.pointerId===1&&e.pointerType==="touch"'
+    '&&e.isPrimary&&e.width===1&&e.height===1&&Number.isFinite(e.pressure);'
+    'document.addEventListener("pointerdown",e=>{down=valid(e)});'
+    'document.addEventListener("pointermove",e=>{if(down&&valid(e))moved=true});'
+    'document.addEventListener("pointerup",e=>{document.getElementById("pointer-report").textContent='
+    'valid(e)&&down&&moved?"AURORA_POINTER_EVENTS_OK":"AURORA_POINTER_EVENTS_FAIL"});})();</script>'
+    '</body></html>',
     encoding='utf-8',
 )
 PY
@@ -100,6 +110,7 @@ grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_CSS_FONT_OK, AURORA_GUEST_FONT_OK, and AURORA_LOCAL_FONT_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pointerEvents=AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"

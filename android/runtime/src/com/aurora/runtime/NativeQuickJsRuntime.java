@@ -846,11 +846,13 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         return false;
     }
 
-    /** Starts a cookie-free page fetch off the QuickJS owner thread. */
+    /** Starts a bounded page fetch or web-font load off the QuickJS owner thread. */
     private static synchronized long startPageResourceRequest(long runtimeHandle, String rawUrl,
                                                  String destination, String method, String optionsJson) throws Exception {
-        if (runtimeHandle == 0 || !"fetch".equals(destination)) {
-            throw new IOException("Android asynchronous page fetch is unavailable");
+        boolean fontRequest = destination != null &&
+                (destination.startsWith("font|") || destination.startsWith("font-local|"));
+        if (runtimeHandle == 0 || (!"fetch".equals(destination) && !fontRequest)) {
+            throw new IOException("Android asynchronous page resource is unavailable");
         }
         if (optionsJson == null || optionsJson.length() > MAX_PAGE_FETCH_OPTIONS_CHARS) throw new IOException("Android page fetch request metadata exceeds its bounded limit");
         JSONObject options = new JSONObject(optionsJson);
@@ -907,6 +909,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 "PUT".equals(requestMethod) || "DELETE".equals(requestMethod) || "OPTIONS".equals(requestMethod))) {
             throw new IOException("Unsupported Android page fetch method");
         }
+        if (fontRequest && (!"GET".equals(requestMethod) || hasRequestBody || !headers.isEmpty() || manualRedirect)) {
+            throw new IOException("Android web-font requests only support header-free GET");
+        }
         URI url = normalizeHttpUri(rawUrl);
         if (PAGE_RESOURCE_REQUESTS.size() >= 8) throw new IOException("Android global page fetch limit reached");
         int active = 0;
@@ -921,8 +926,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         try {
             request.future = PAGE_RESOURCE_EXECUTOR.submit(() -> {
                 try {
-                    request.resultJson = requestResourceWithBodyBytes(request.url, "fetch", requestMethod,
-                            headers, requestBodyBytes, requestOrigin, manualRedirect);
+                    request.resultJson = requestResourceWithBodyBytes(request.url, destination, requestMethod,
+                            headers, requestBodyBytes, fontRequest ? null : requestOrigin, manualRedirect);
                 } catch (Exception error) {
                     JSONObject failure = new JSONObject();
                     try {

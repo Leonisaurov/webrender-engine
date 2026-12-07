@@ -282,25 +282,29 @@ static JSValue native_resource_start(JSContext *context, JSValueConst this_value
         !pthread_equal(state->owner_thread, pthread_self())) {
         return JS_ThrowInternalError(context, "Native asynchronous network bridge is unavailable");
     }
-    if (argc != 3 || !JS_IsString(argv[0]) || !JS_IsString(argv[1]) || !JS_IsString(argv[2])) {
-        return JS_ThrowTypeError(context, "Native asynchronous network request expects URL, method and options strings");
+    if (argc != 4 || !JS_IsString(argv[0]) || !JS_IsString(argv[1]) ||
+        !JS_IsString(argv[2]) || !JS_IsString(argv[3])) {
+        return JS_ThrowTypeError(context, "Native asynchronous resource request expects URL, destination, method and options strings");
     }
-    size_t url_length = 0, method_length = 0, options_length = 0;
+    size_t url_length = 0, destination_length = 0, method_length = 0, options_length = 0;
     const char *url = JS_ToCStringLen2(context, &url_length, argv[0], 0);
-    const char *method = JS_ToCStringLen2(context, &method_length, argv[1], 0);
-    const char *options = JS_ToCStringLen2(context, &options_length, argv[2], 0);
-    if (url == NULL || method == NULL || options == NULL) {
+    const char *destination = JS_ToCStringLen2(context, &destination_length, argv[1], 0);
+    const char *method = JS_ToCStringLen2(context, &method_length, argv[2], 0);
+    const char *options = JS_ToCStringLen2(context, &options_length, argv[3], 0);
+    if (url == NULL || destination == NULL || method == NULL || options == NULL) {
         if (url != NULL) JS_FreeCString(context, url);
+        if (destination != NULL) JS_FreeCString(context, destination);
         if (method != NULL) JS_FreeCString(context, method);
         if (options != NULL) JS_FreeCString(context, options);
         return JS_EXCEPTION;
     }
     JNIEnv *env = state->current_env;
     jstring java_url = utf8_to_java_string(env, url, url_length);
-    jstring java_destination = (*env)->NewStringUTF(env, "fetch");
+    jstring java_destination = utf8_to_java_string(env, destination, destination_length);
     jstring java_method = utf8_to_java_string(env, method, method_length);
     jstring java_options = utf8_to_java_string(env, options, options_length);
     JS_FreeCString(context, url);
+    JS_FreeCString(context, destination);
     JS_FreeCString(context, method);
     JS_FreeCString(context, options);
     if (java_url == NULL || java_destination == NULL || java_method == NULL || java_options == NULL) {
@@ -1039,7 +1043,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     JSValue request_function = JS_NewCFunction(state->context, native_resource_request,
                                                 "__auroraNativeResourceRequest", 3);
     JSValue request_start_function = JS_NewCFunction(state->context, native_resource_start,
-                                                      "__auroraNativeResourceStart", 3);
+                                                      "__auroraNativeResourceStart", 4);
     JSValue request_poll_function = JS_NewCFunction(state->context, native_resource_poll,
                                                      "__auroraNativeResourcePoll", 1);
     JSValue request_cancel_function = JS_NewCFunction(state->context, native_resource_cancel,

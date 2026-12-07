@@ -134,6 +134,8 @@ const fetchBridge = {
   cancel(id) { cancelledFetches.push(id); },
 };
 const fakeFonts = new Map();
+const fakeFontPollCounts = new Map();
+let synchronousFontLoads = 0;
 let nextFakeFontId = 1;
 const fontBridge = {
   create(family, source, descriptors) {
@@ -141,7 +143,22 @@ const fontBridge = {
     fakeFonts.set(id, { family, source, descriptors, status: 'unloaded', registered: false });
     return id;
   },
-  load(id) { const face = fakeFonts.get(id); face.status = 'loaded'; return face.status; },
+  startLoad(id) {
+    const face = fakeFonts.get(id);
+    face.status = 'loading';
+    fakeFontPollCounts.set(id, 0);
+    return id;
+  },
+  pollLoad(id, requestId) {
+    assert.equal(requestId, id, 'guest font polling retains its bounded native request ID');
+    const face = fakeFonts.get(id);
+    const polls = (fakeFontPollCounts.get(id) ?? 0) + 1;
+    fakeFontPollCounts.set(id, polls);
+    if (polls === 1) return null;
+    face.status = 'loaded';
+    return face.status;
+  },
+  load(id) { synchronousFontLoads++; const face = fakeFonts.get(id); face.status = 'loaded'; return face.status; },
   add(id) { fakeFonts.get(id).registered = true; },
   delete(id) { fakeFonts.get(id).registered = false; return true; },
   size() { return [...fakeFonts.values()].filter(face => face.registered).length; },
@@ -569,17 +586,31 @@ assert.equal(resetCanvasNode._androidCanvasRecorder.commands.length, 0,
 runtime.evalScript(`
   globalThis.fontApiResult = 'pending';
   const guestFont = new FontFace('Aurora Guest', 'local("sans-serif")', { weight: '500', style: 'italic' });
-  guestFont.load().then(face => {
-    document.fonts.add(face);
-    const added = [face instanceof FontFace, Object.prototype.toString.call(face), face.status,
-      document.fonts.size, document.fonts.has(face), document.fonts.check('italic 500 16px "Aurora Guest"')].join('|');
+  document.fonts.add(guestFont);
+  const addedWhileUnloaded = document.fonts.has(guestFont) && guestFont.status === 'unloaded';
+  document.fonts.load('italic 500 16px "Aurora Guest"').then(faces => {
+    const face = faces[0];
+    const added = [addedWhileUnloaded, face === guestFont, face instanceof FontFace,
+      Object.prototype.toString.call(face), face.status, document.fonts.size, document.fonts.has(face),
+      document.fonts.check('italic 500 16px "Aurora Guest"')].join('|');
     document.fonts.delete(face);
     globalThis.fontApiResult = added + '|' + document.fonts.size;
   }).catch(error => { globalThis.fontApiResult = 'error:' + error.message; });
 `);
+for (let attempt = 0; attempt < 4 && vm.runInContext('fontApiResult', context) === 'pending'; attempt++) {
+  await new Promise(resolve => setImmediate(resolve));
+  const scheduled = [...scheduledTimers.entries()].at(-1);
+  if (!scheduled) break;
+  scheduledTimers.delete(scheduled[0]);
+  scheduled[1]();
+}
 await new Promise(resolve => setImmediate(resolve));
-assert.equal(vm.runInContext('fontApiResult', context), 'true|[object FontFace]|loaded|1|true|true|0',
+assert.equal(vm.runInContext('fontApiResult', context), 'true|true|true|[object FontFace]|loaded|1|true|true|0',
   'isolated guest FontFace and document.fonts are backed by the Android bridge');
+assert.equal([...fakeFontPollCounts.values()][0], 2,
+  'guest FontFace.load keeps polling asynchronously while the native font request is pending');
+assert.equal(synchronousFontLoads, 0,
+  'document.fonts.add/load do not block on synchronous font networking');
 assert.equal([...fakeFonts.values()].some(face => face.registered), false,
   'removing a guest FontFace releases the active registration');
 runtime.evalScript(`

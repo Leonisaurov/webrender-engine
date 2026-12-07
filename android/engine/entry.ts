@@ -157,6 +157,11 @@ class AndroidFontFace {
     }
   }
 
+  markLoaded(): void {
+    (this as any).status = 'loaded';
+    invalidateAndroidTextMeasurements(false);
+  }
+
   unload(): void {
     (this as any).status = 'unloaded';
     this.loadPromise = null;
@@ -170,7 +175,6 @@ class AndroidFontFaceSet implements Iterable<AndroidFontFace> {
   get ready(): Promise<this> { return Promise.all([...androidFontFaces].map(face => face.loaded)).then(() => this); }
   add(face: AndroidFontFace): this {
     if (!(face instanceof AndroidFontFace)) throw new TypeError('FontFaceSet.add expects a FontFace');
-    if (face.status !== 'loaded') throw new Error('FontFace must be loaded before it is added');
     androidFontFaces.add(face);
     invalidateAndroidTextMeasurements(true);
     return this;
@@ -222,6 +226,7 @@ class AndroidFontFaceSet implements Iterable<AndroidFontFace> {
 
 const androidFontFaceSet = new AndroidFontFaceSet();
 const guestFontFaces = new Map<number, AndroidFontFace>();
+const pendingGuestFontRequests = new Map<number, number>();
 let nextGuestFontFaceId = 1;
 const androidGuestFontBridge = {
   create(family: string, source: string, descriptors: Record<string, unknown>): number {
@@ -236,10 +241,55 @@ const androidGuestFontBridge = {
     if (!Number.isSafeInteger(id) || !face) throw new Error('Unknown Android FontFace');
     return face;
   },
+  startLoad(id: number): number {
+    const face = this.face(id);
+    const existing = pendingGuestFontRequests.get(id);
+    if (existing !== undefined) return existing;
+    const page = activeEngine;
+    if (!page) throw new Error('No Aurora document is active for FontFace.load()');
+    const sourceMatch = /url\(\s*(?:['"]([^'"]+)['"]|([^)]*?))\s*\)/i.exec(face.source);
+    const rawUrl = (sourceMatch?.[1] ?? sourceMatch?.[2] ?? '').trim();
+    const weightMatch = face.weight.match(/\d{1,4}/);
+    const numericWeight = Math.max(100, Math.min(900, Number(weightMatch?.[0] ?? (/bold/i.test(face.weight) ? 700 : 400))));
+    let url: string;
+    let destination: string;
+    if (!rawUrl) {
+      const localMatch = /local\(\s*(?:['"]([^'"]+)['"]|([^)]*?))\s*\)/i.exec(face.source);
+      const localFamily = (localMatch?.[1] ?? localMatch?.[2] ?? '').trim();
+      if (!localFamily) throw new Error('Android FontFace requires an HTTP(S) url() or local() source');
+      url = 'https://aurora.font-cache.invalid/';
+      destination = `font-local|${encodeURIComponent(face.family)}|${numericWeight}|${encodeURIComponent(face.style)}|${encodeURIComponent(localFamily)}`;
+    } else {
+      url = page.resources.resolveUrl(rawUrl, page.currentUrl);
+      if (!/^https?:\/\//i.test(url)) throw new Error('Android FontFace only loads HTTP(S) URLs');
+      if (/^https:\/\//i.test(page.currentUrl) && /^http:\/\//i.test(url)) {
+        throw new Error('HTTPS pages cannot load cleartext HTTP fonts');
+      }
+      destination = `font|${encodeURIComponent(face.family)}|${numericWeight}|${encodeURIComponent(face.style)}`;
+    }
+    const requestId = nativeResourceStart(url, destination, 'GET', JSON.stringify({ headers: {}, hasBody: false, bodyLength: 0 }));
+    if (!Number.isSafeInteger(requestId) || requestId <= 0) throw new Error('Android returned an invalid FontFace request identifier');
+    pendingGuestFontRequests.set(id, requestId);
+    return requestId;
+  },
+  pollLoad(id: number, requestId: number): string | null {
+    const face = this.face(id);
+    if (pendingGuestFontRequests.get(id) !== requestId) throw new Error('Android FontFace request is unknown or expired');
+    const response = nativeResourcePoll(requestId) as NetworkResponse | { __auroraError: string } | null;
+    if (response === null) return null;
+    pendingGuestFontRequests.delete(id);
+    if (typeof response === 'object' && '__auroraError' in response) {
+      throw new Error(String(response.__auroraError).slice(0, 512));
+    }
+    if (!response || response.status < 200 || response.status >= 300 || response.body !== 'registered') {
+      throw new Error('Android could not load this web-font resource');
+    }
+    face.markLoaded();
+    return face.status;
+  },
   load(id: number): string { return this.face(id).loadSynchronously().status; },
   add(id: number): void {
     const face = this.face(id);
-    if (face.status !== 'loaded') face.loadSynchronously();
     androidFontFaceSet.add(face);
   },
   delete(id: number): boolean {
@@ -249,7 +299,13 @@ const androidGuestFontBridge = {
   size(): number { return androidFontFaceSet.size; },
   check(font: string): boolean { return androidFontFaceSet.check(font); },
   loadMatching(font: string): number { return androidFontFaceSet.loadSynchronously(font).length; },
-  dispose(): void { guestFontFaces.clear(); },
+  dispose(): void {
+    for (const requestId of pendingGuestFontRequests.values()) {
+      try { nativeResourceCancel(requestId); } catch { /* Best-effort cancellation during navigation. */ }
+    }
+    pendingGuestFontRequests.clear();
+    guestFontFaces.clear();
+  },
 };
 host.FontFace = AndroidFontFace;
 host.FontFaceSet = AndroidFontFaceSet;
@@ -273,7 +329,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
     nativeGuestDispose.bind(host),
     scheduler,
     {
-      start: nativeResourceStart.bind(host),
+      start: (url: string, method: string, options: string) => nativeResourceStart(url, 'fetch', method, options),
       poll: nativeResourcePoll.bind(host),
       cancel: nativeResourceCancel.bind(host),
     },

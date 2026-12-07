@@ -445,6 +445,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             activityStatus = waitForStatus(status, "Aurora page updated from touch input", 120);
             assertEquals("Aurora page updated from touch input", activityStatus);
             phase("touch-stress-input-complete");
+            if (!waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 120)) {
+                throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields");
+            }
+            result.putString("pointerEvents", "AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script");
             long scrollFrames = scrollFrameCount(browserActivity) - scrollFramesBefore;
             if (scrollFrames > 4) {
                 throw new AssertionError("400 touch moves caused " + scrollFrames
@@ -590,6 +594,32 @@ public final class QuickJsInstrumentation extends Instrumentation {
         for (int index = 0; index < commands.length(); index++) {
             JSONObject command = commands.getJSONObject(index);
             if ("text".equals(command.optString("op")) && command.optString("text").contains(marker)) return true;
+        }
+        return false;
+    }
+
+    private boolean waitForSurfaceText(View surface, String marker, int timeoutSeconds) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + timeoutSeconds * 1000L;
+        while (SystemClock.uptimeMillis() < deadline) {
+            final boolean[] found = { false };
+            runOnMainSync(() -> {
+                try {
+                    Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                    Object rawCommands = displayList.getClass().getMethod("commands").invoke(displayList);
+                    if (!(rawCommands instanceof Iterable)) return;
+                    for (Object command : (Iterable<?>) rawCommands) {
+                        String text = (String) command.getClass().getField("text").get(command);
+                        if (text != null && text.contains(marker)) {
+                            found[0] = true;
+                            return;
+                        }
+                    }
+                } catch (Exception error) {
+                    throw new RuntimeException(error);
+                }
+            });
+            if (found[0]) return true;
+            SystemClock.sleep(50);
         }
         return false;
     }
