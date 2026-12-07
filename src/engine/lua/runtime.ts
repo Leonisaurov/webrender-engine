@@ -1650,7 +1650,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (variadicCount > MAX_LUA_HOST_VARIADIC_ARGUMENTS) {
           throw new Error(`Lua variadic host call exceeds the ${MAX_LUA_HOST_VARIADIC_ARGUMENTS}-argument limit`);
         }
-        const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?';
+        const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?'
+          || definition.type === 'NodeOrDOMString';
         for (let item = index; item < firstIndex + providedCount; item++) {
           const remainingBytes = MAX_LUA_HOST_STRING_BYTES - stringBytes;
           let value: unknown;
@@ -1678,7 +1679,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
         output.push(undefined);
         continue;
       }
-      const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?';
+      const stringArgument = definition.type === 'DOMString' || definition.type === 'DOMString?'
+        || definition.type === 'NodeOrDOMString';
       const remainingBytes = MAX_LUA_HOST_STRING_BYTES - stringBytes;
       let value: unknown;
       try {
@@ -1706,7 +1708,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     state: number,
     index: number,
     rawType: string,
-    maxStringBytes = rawType === 'DOMString' || rawType === 'DOMString?'
+    maxStringBytes = rawType === 'DOMString' || rawType === 'DOMString?' || rawType === 'NodeOrDOMString'
       ? MAX_LUA_HOST_STRING_BYTES
       : undefined,
   ): unknown {
@@ -1748,6 +1750,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'Element':
       case 'Event':
         return this.readHostObject(state, index, type);
+      case 'NodeOrDOMString':
+        if (luaType === LUA_TUSERDATA) return this.readHostObject(state, index, 'Node');
+        if (luaType === LUA_TSTRING) return this.formatLuaValue(state, index, maxStringBytes);
+        throw new Error('expected Node userdata or string');
       case 'EventListener':
       case 'Function':
         if (luaType !== LUA_TFUNCTION) throw new Error('expected a Lua function');

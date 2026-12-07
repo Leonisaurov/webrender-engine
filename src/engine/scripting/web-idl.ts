@@ -6,7 +6,7 @@
  */
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
-  | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'Element' | 'Element?' | 'DocumentFragment'
+  | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
   | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>' | 'sequence<DOMString>';
@@ -149,6 +149,9 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('closest', 'Element.closest', 'Element?', arg('selectors', 'DOMString')),
       op('querySelector', 'Element.querySelector', 'Element?', arg('selectors', 'DOMString')),
       op('querySelectorAll', 'Element.querySelectorAll', 'sequence<Element>', arg('selectors', 'DOMString')),
+      op('append', 'Element.append', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
+      op('prepend', 'Element.prepend', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
+      op('replaceChildren', 'Element.replaceChildren', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
       op('remove', 'Element.remove', 'void'),
       op('click', 'Element.click', 'void'),
       op('checkValidity', 'Element.checkValidity', 'boolean'),

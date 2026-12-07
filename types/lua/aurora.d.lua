@@ -188,6 +188,18 @@ function Element:querySelector(selectors) end
 ---@return Element[]
 function Element:querySelectorAll(selectors) end
 
+---@param ... Node|string
+---@return nil
+function Element:append(...) end
+
+---@param ... Node|string
+---@return nil
+function Element:prepend(...) end
+
+---@param ... Node|string
+---@return nil
+function Element:replaceChildren(...) end
+
 ---@return nil
 function Element:remove() end
 

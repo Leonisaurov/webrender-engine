@@ -96,6 +96,7 @@ let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
 const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
 const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
+const MAX_JS_DOM_VARIADIC_ARGUMENTS = 4_096;
 const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_JS_INFLIGHT_FETCH_RESPONSE_BYTES = 32 * 1024 * 1024;
 const MAX_JS_FETCH_REQUESTS = 64;
@@ -149,6 +150,7 @@ export class ScriptRuntime {
   private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
+  private domStringPreflight: QuickJSHandle | null = null;
   private readonly mutationRecordBudget = { maxQueuedRecords: MAX_JS_TOTAL_MUTATION_RECORDS, queuedRecords: 0 };
   private domProxyFactories: QuickJSHandle | null = null;
   private timerSeq = 1;
@@ -181,7 +183,41 @@ export class ScriptRuntime {
       if (interrupted) rt.interruptGeneration++;
       return interrupted;
     });
-    rt.ctx = vm.newContext();
+    rt.taskStartTime = performance.now();
+    const context = vm.newContext();
+    rt.ctx = context;
+    rt.domStringPreflight = context.unwrapResult(context.evalCode(`(() => {
+      const concat = String.prototype.concat;
+      const apply = Reflect.apply;
+      const encode = encodeURIComponent;
+      const replace = RegExp.prototype[Symbol.replace];
+      const loneHigh = /[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/g;
+      const orphanLow = /(^|[^\\uD800-\\uDBFF])([\\uDC00-\\uDFFF])/g;
+      const percentByte = /%[0-9A-F]{2}/gi;
+      loneHigh.exec = undefined;
+      orphanLow.exec = undefined;
+      percentByte.exec = undefined;
+      const maximumBytes = ${MAX_JS_DOM_STRING_BYTES};
+      return (inputs) => {
+        let bytes = 0;
+        const output = [0];
+        for (let i = 0; i < inputs.length; i++) {
+          const input = inputs[i];
+          let value = typeof input === 'string' ? input : apply(concat, '', [input]);
+          if (value.length > maximumBytes - bytes) return null;
+          value = apply(replace, loneHigh, [value, '\\uFFFD']);
+          value = apply(replace, orphanLow, [value, '$1\\uFFFD']);
+          const encoded = apply(encode, undefined, [value]);
+          const unescaped = apply(replace, percentByte, [encoded, '']);
+          const escapeCount = (encoded.length - unescaped.length) / 3;
+          bytes += encoded.length - 2 * escapeCount;
+          if (bytes > maximumBytes) return null;
+          output[output.length] = value;
+        }
+        output[0] = bytes;
+        return output;
+      };
+    })()`, '<dom-string-preflight>'));
     console.log('[aurora-js] contexto creado');
     // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
     // el reloj sigue en cero, una página lenta interrumpe el primer eval.
@@ -235,6 +271,8 @@ export class ScriptRuntime {
       handles.observer.dispose();
     }
     this.mutationObserverHandles.clear();
+    this.domStringPreflight?.dispose();
+    this.domStringPreflight = null;
     for (const list of this.windowListeners.values()) {
       for (const listener of list) {
         try { listener.handle.dispose(); } catch { /* continue disposing other listeners */ }
@@ -836,6 +874,48 @@ export class ScriptRuntime {
     return { error: ctx.newError({ name: hostError.name, message: hostError.message }) };
   }
 
+  /** Converts DOMString inputs inside QuickJS, then copies them to the host only if their
+   * aggregate UTF-8 size is within the DOM bridge budget. */
+  private boundedDomStrings(
+    values: Array<QuickJSHandle | undefined>,
+    operation: string,
+    argumentCount = values.length,
+  ): string[] {
+    const ctx = this.ctx;
+    const helper = this.domStringPreflight;
+    if (!ctx || !helper) throw new Error('QuickJS DOM string preflight is unavailable');
+    if (argumentCount > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
+      throw new RangeError(`DOM ${operation} exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);
+    }
+    const input = ctx.newArray();
+    try {
+      for (const value of values) this.arrayPush(input, (value ?? ctx.undefined).dup());
+      const converted = ctx.unwrapResult(ctx.callFunction(helper, ctx.undefined, [input]));
+      try {
+        if (ctx.eq(converted, ctx.null)) {
+          throw new RangeError(`DOM ${operation} exceeds the ${MAX_JS_DOM_STRING_BYTES}-byte host string limit`);
+        }
+        const total = ctx.getProp(converted, '0');
+        const totalBytes = ctx.getNumber(total);
+        total.dispose();
+        if (!Number.isSafeInteger(totalBytes) || totalBytes < 0 || totalBytes > MAX_JS_DOM_STRING_BYTES) {
+          throw new RangeError(`DOM ${operation} exceeds the ${MAX_JS_DOM_STRING_BYTES}-byte host string limit`);
+        }
+        const strings: string[] = [];
+        for (let index = 0; index < values.length; index++) {
+          const value = ctx.getProp(converted, String(index + 1));
+          try { strings.push(ctx.getString(value)); }
+          finally { value.dispose(); }
+        }
+        return strings;
+      } finally {
+        converted.dispose();
+      }
+    } finally {
+      input.dispose();
+    }
+  }
+
   private invokeTimerCallback(id: number, releaseAfterFire: boolean, baseArgs: QuickJSHandle[] = [], requestPaint = false): void {
     const ctx = this.ctx;
     const stored = this.timerHandles.get(id);
@@ -904,6 +984,8 @@ export class ScriptRuntime {
     const isElement = node.nodeType === 1;
     const isDocument = node.nodeType === 9;
     const boundedStringGetter = (read: () => string) => () => ctx.newString(read());
+    const domString = (value: QuickJSHandle | undefined, operation: string) =>
+      this.boundedDomStrings([value], operation)[0]!;
 
     // Métodos de estructura
     const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle) => {
@@ -911,9 +993,7 @@ export class ScriptRuntime {
         try {
           return fn(thisPtr, ...args);
         } catch (err: any) {
-          console.error('[aurora-js] método ' + name + ' args=' + args.length + ' args0=' + (args[0] === undefined ? 'undef' : ctx.typeof(args[0])), err?.message ?? err);
-          this.onError(err, name);
-          return ctx.undefined;
+          return this.quickJsHostError(ctx, err);
         }
       });
       ctx.setProp(obj, name, handle);
@@ -937,12 +1017,12 @@ export class ScriptRuntime {
       // Text y Comment comparten CharacterData y tienen textContent propio.
       ctx.defineProp(obj, 'data', {
         get: boundedStringGetter(() => node.textContentBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)),
-        set: (v) => { node.data = ctx.getString(v); return undefined; },
+        set: (v) => { node.data = domString(v, 'CharacterData.data'); return undefined; },
         enumerable: true, configurable: true,
       });
       ctx.defineProp(obj, 'textContent', {
         get: boundedStringGetter(() => node.textContentBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)),
-        set: (v) => { node.data = ctx.getString(v); return undefined; },
+        set: (v) => { node.data = domString(v, 'CharacterData.textContent'); return undefined; },
         enumerable: true, configurable: true,
       });
     }
@@ -994,7 +1074,7 @@ export class ScriptRuntime {
       this.setPropD(obj, 'documentURI', ctx.newString((node as any)._location?.href ?? ''));
       ctx.defineProp(obj, 'title', {
         get: () => ctx.newString(node.title ?? ''),
-        set: (v) => { node.title = ctx.getString(v); return undefined; },
+        set: (v) => { node.title = domString(v, 'Document.title'); return undefined; },
         enumerable: true, configurable: true,
       });
       ctx.defineProp(obj, 'readyState', {
@@ -1003,7 +1083,7 @@ export class ScriptRuntime {
       });
       // Métodos de Document
       method('getElementById', (...args) => {
-        const found = node.getElementById(ctx.getString(args[0]));
+        const found = node.getElementById(domString(args[0], 'Document.getElementById'));
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('elementFromPoint', (...args) => {
@@ -1018,50 +1098,56 @@ export class ScriptRuntime {
         return this.wrapNodeList(node.elementsFromPoint(x, y));
       });
       method('querySelector', (...args) => {
-        const found = node.querySelector(ctx.getString(args[0]));
+        const found = node.querySelector(domString(args[0], 'Document.querySelector'));
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('querySelectorAll', (...args) => {
-        const list = node.querySelectorAll(ctx.getString(args[0]));
+        const list = node.querySelectorAll(domString(args[0], 'Document.querySelectorAll'));
         return this.wrapNodeList(list);
       });
       method('getElementsByTagName', (...args) => {
-        return this.wrapNodeList(node.getElementsByTagName(ctx.getString(args[0])));
+        return this.wrapNodeList(node.getElementsByTagName(domString(args[0], 'Document.getElementsByTagName')));
       });
       method('createElement', (...args) => {
-        const tag = ctx.getString(args[0]);
+        const tag = domString(args[0], 'Document.createElement');
         const el = node.createElement(tag);
         if (!el.style) el.style = new InlineStyleDeclaration(el);
         return this.wrapNode(el);
       });
       method('createElementNS', (...args) => {
         if (args[0] === undefined) throw new TypeError('createElementNS requires a namespace argument');
-        const namespace = ctx.eq(args[0], ctx.null) ? null : ctx.getString(args[0]);
-        const el = node.createElementNS(namespace, ctx.getString(args[1]));
+        const namespaceIsNull = ctx.eq(args[0], ctx.null);
+        const values = this.boundedDomStrings(namespaceIsNull ? [args[1]] : [args[0], args[1]], 'Document.createElementNS');
+        const namespace = namespaceIsNull ? null : values[0]!;
+        const qualifiedName = values[namespaceIsNull ? 0 : 1]!;
+        const el = node.createElementNS(namespace, qualifiedName);
         return this.wrapNode(el);
       });
       method('createTextNode', (...args) => {
-        return this.wrapNode(node.createTextNode(ctx.getString(args[0])));
+        return this.wrapNode(node.createTextNode(domString(args[0], 'Document.createTextNode')));
       });
       method('createComment', (...args) => {
-        return this.wrapNode(node.createComment(ctx.getString(args[0])));
+        return this.wrapNode(node.createComment(domString(args[0], 'Document.createComment')));
       });
       method('createDocumentFragment', () => {
         return this.wrapNode(node.createDocumentFragment());
       });
       method('getElementsByClassName', (...args) => {
-        return this.wrapNodeList(node.getElementsByClassName(ctx.getString(args[0])));
+        return this.wrapNodeList(node.getElementsByClassName(domString(args[0], 'Document.getElementsByClassName')));
       });
       // document.write / writeln — usados por scripts antiguos para inyectar
       // marcado durante la carga; se inserta dentro de <body>.
       method('write', (...args) => {
-        const html = args.map((a) => ctx.getString(a)).join('');
+        const html = this.boundedDomStrings(args, 'Document.write', args.length).join('');
         node.body?.insertAdjacentHTML?.('beforeend', html);
         this.engine.invalidate('dom');
         return ctx.undefined;
       });
       method('writeln', (...args) => {
-        const html = args.map((a) => ctx.getString(a)).join('') + '\n';
+        const lineBreak = ctx.newString('\n');
+        let html: string;
+        try { html = this.boundedDomStrings([...args, lineBreak], 'Document.writeln', args.length).join(''); }
+        finally { lineBreak.dispose(); }
         node.body?.insertAdjacentHTML?.('beforeend', html);
         this.engine.invalidate('dom');
         return ctx.undefined;
@@ -1150,22 +1236,23 @@ export class ScriptRuntime {
     if (isElement) {
       // Atributos
       method('getAttribute', (...args) => {
-        const name = ctx.getString(args[0]);
+        const name = domString(args[0], 'Element.getAttribute');
         const v = node.getAttribute(name);
         return v === null ? ctx.null : ctx.newString(v);
       });
       method('setAttribute', (...args) => {
-        node.setAttribute(ctx.getString(args[0]), ctx.getString(args[1]));
+        const [name, value] = this.boundedDomStrings(args, 'Element.setAttribute');
+        node.setAttribute(name!, value!);
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('removeAttribute', (...args) => {
-        node.removeAttribute(ctx.getString(args[0]));
+        node.removeAttribute(domString(args[0], 'Element.removeAttribute'));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('hasAttribute', (...args) => {
-        return node.hasAttribute(ctx.getString(args[0])) ? ctx.true : ctx.false;
+        return node.hasAttribute(domString(args[0], 'Element.hasAttribute')) ? ctx.true : ctx.false;
       });
       method('getAttributeNames', () => {
         const arr = ctx.newArray();
@@ -1174,7 +1261,7 @@ export class ScriptRuntime {
       });
       // toggleAttribute(name, force?) — devuelve true si el atributo queda presente.
       method('toggleAttribute', (...args) => {
-        const name = ctx.getString(args[0]);
+        const name = domString(args[0], 'Element.toggleAttribute');
         const hasForce = args.length > 1 && ctx.typeof(args[1]) !== 'undefined';
         const force = hasForce ? this.toBoolean(args[1]) : undefined;
         const present = typeof node.toggleAttribute === 'function'
@@ -1191,19 +1278,19 @@ export class ScriptRuntime {
 
       // Selección
       method('querySelector', (...args) => {
-        const sel = ctx.getString(args[0]);
+        const sel = domString(args[0], 'Element.querySelector');
         const found = node.querySelector(sel);
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('querySelectorAll', (...args) => {
-        const sel = ctx.getString(args[0]);
+        const sel = domString(args[0], 'Element.querySelectorAll');
         return this.wrapNodeList(node.querySelectorAll(sel));
       });
       method('matches', (...args) => {
-        return node.matches(ctx.getString(args[0])) ? ctx.true : ctx.false;
+        return node.matches(domString(args[0], 'Element.matches')) ? ctx.true : ctx.false;
       });
       method('closest', (...args) => {
-        const found = node.closest(ctx.getString(args[0]));
+        const found = node.closest(domString(args[0], 'Element.closest'));
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('getBoundingClientRect', () => {
@@ -1231,7 +1318,7 @@ export class ScriptRuntime {
           const behaviorHandle = ctx.getProp(first, 'behavior');
           if (ctx.typeof(leftHandle) === 'number') left = ctx.getNumber(leftHandle);
           if (ctx.typeof(topHandle) === 'number') top = ctx.getNumber(topHandle);
-          if (ctx.typeof(behaviorHandle) === 'string') behavior = ctx.getString(behaviorHandle);
+          if (ctx.typeof(behaviorHandle) === 'string') behavior = domString(behaviorHandle, 'Element.scrollIntoView.behavior');
           leftHandle.dispose(); topHandle.dispose(); behaviorHandle.dispose();
         } else {
           if (first && ctx.typeof(first) === 'number') left = ctx.getNumber(first);
@@ -1260,9 +1347,9 @@ export class ScriptRuntime {
           else if (first && ctx.typeof(first) === 'object') {
             const blockHandle = ctx.getProp(first, 'block'), inlineHandle = ctx.getProp(first, 'inline');
             const behaviorHandle = ctx.getProp(first, 'behavior');
-            if (ctx.typeof(blockHandle) === 'string') block = ctx.getString(blockHandle);
-            if (ctx.typeof(inlineHandle) === 'string') inline = ctx.getString(inlineHandle);
-            if (ctx.typeof(behaviorHandle) === 'string') behavior = ctx.getString(behaviorHandle);
+            if (ctx.typeof(blockHandle) === 'string') block = domString(blockHandle, 'Element.scrollTo.block');
+            if (ctx.typeof(inlineHandle) === 'string') inline = domString(inlineHandle, 'Element.scrollTo.inline');
+            if (ctx.typeof(behaviorHandle) === 'string') behavior = domString(behaviorHandle, 'Element.scrollTo.behavior');
             blockHandle.dispose(); inlineHandle.dispose(); behaviorHandle.dispose();
           }
           this.engine.scrollElementIntoView(node, { block, inline,
@@ -1273,16 +1360,24 @@ export class ScriptRuntime {
 
       // Manipulación de contenido
       method('append', (...args) => {
-        for (const a of args) {
-          const n = this.argToNode(a);
-          if (n) node.append(n);
-          else node.append(ctx.getString(a));
+        if (args.length > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
+          throw new RangeError(`DOM Element.append exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);
         }
+        const parsedNodes = args.map((arg) => this.argToNode(arg));
+        const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.append', args.length);
+        let nextString = 0;
+        node.append(...parsedNodes.map((parsed) => parsed ?? strings[nextString++]!));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('prepend', (...args) => {
-        const nodes = args.map(a => this.argToNode(a) ?? ctx.getString(a));
+        if (args.length > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
+          throw new RangeError(`DOM Element.prepend exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);
+        }
+        const parsedNodes = args.map((arg) => this.argToNode(arg));
+        const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.prepend', args.length);
+        let nextString = 0;
+        const nodes = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
         node.prepend(...nodes);
         this.engine.invalidate('layout');
         return ctx.undefined;
@@ -1293,18 +1388,25 @@ export class ScriptRuntime {
         return ctx.undefined;
       });
       method('replaceWith', (...args) => {
-        const nodes = args.map(a => this.argToNode(a) ?? ctx.getString(a));
+        if (args.length > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
+          throw new RangeError(`DOM Element.replaceWith exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);
+        }
+        const parsedNodes = args.map((arg) => this.argToNode(arg));
+        const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.replaceWith', args.length);
+        let nextString = 0;
+        const nodes = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
         node.replaceWith(...nodes);
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('insertAdjacentHTML', (...args) => {
-        node.insertAdjacentHTML(ctx.getString(args[0]), ctx.getString(args[1]));
+        const [position, html] = this.boundedDomStrings(args, 'Element.insertAdjacentHTML');
+        node.insertAdjacentHTML(position as any, html);
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('insertAdjacentElement', (...args) => {
-        const pos = ctx.getString(args[0]) as any;
+        const pos = domString(args[0], 'Element.insertAdjacentElement') as any;
         const el = this.nodeFromWrapper(args[1]);
         if (el && typeof node.insertAdjacentElement === 'function') {
           node.insertAdjacentElement(pos, el);
@@ -1314,7 +1416,13 @@ export class ScriptRuntime {
       });
       // replaceChildren(...nodes) — vacía y vuelve a llenar el nodo.
       method('replaceChildren', (...args) => {
-        const nodes = args.map((a) => this.argToNode(a) ?? ctx.getString(a));
+        if (args.length > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
+          throw new RangeError(`DOM Element.replaceChildren exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);
+        }
+        const parsedNodes = args.map((arg) => this.argToNode(arg));
+        const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.replaceChildren', args.length);
+        let nextString = 0;
+        const nodes = parsedNodes.map((parsed) => parsed ?? strings[nextString++]);
         if (typeof node.replaceChildren === 'function') node.replaceChildren(...nodes);
         this.engine.invalidate('dom');
         return ctx.undefined;
@@ -1347,7 +1455,7 @@ export class ScriptRuntime {
       });
       method('close', (...args) => {
         if (node.tagName === 'dialog' && node.hasAttribute('open')) {
-          if (args[0] !== undefined) node._state.returnValue = ctx.getString(args[0]);
+          if (args[0] !== undefined) node._state.returnValue = domString(args[0], 'HTMLDialogElement.close');
           node.removeAttribute('open');
           node._state.modal = false;
           this.engine.invalidate('style');
@@ -1374,7 +1482,7 @@ export class ScriptRuntime {
       const classListTarget = ctx.newObject();
       ctx.defineProp(classListTarget, 'value', {
         get: () => ctx.newString(node.classList.value),
-        set: (v) => { node.classList.value = ctx.getString(v); return undefined; },
+        set: (v) => { node.classList.value = domString(v, 'DOMTokenList.value'); return undefined; },
         enumerable: true, configurable: true,
       });
       ctx.defineProp(classListTarget, 'length', {
@@ -1386,29 +1494,31 @@ export class ScriptRuntime {
           try {
             return fn(...args);
           } catch (err: any) {
-            this.onError(err, name);
-            return ctx.undefined;
+            return this.quickJsHostError(ctx, err);
           }
         });
         ctx.setProp(classListTarget, name, h);
         h.dispose();
       };
       clMethod('add', (...args) => {
-        node.classList.add(...args.map(a => ctx.getString(a)));
+        node.classList.add(...this.boundedDomStrings(args, 'DOMTokenList.add'));
         return ctx.undefined;
       });
       clMethod('remove', (...args) => {
-        node.classList.remove(...args.map(a => ctx.getString(a)));
+        node.classList.remove(...this.boundedDomStrings(args, 'DOMTokenList.remove'));
         return ctx.undefined;
       });
       clMethod('toggle', (...args) => {
-        const token = ctx.getString(args[0]);
+        const token = domString(args[0], 'DOMTokenList.toggle');
         const force = args.length > 1 && args[1] !== undefined && ctx.typeof(args[1]) !== 'undefined'
           ? this.toBoolean(args[1]) : undefined;
         return node.classList.toggle(token, force as any) ? ctx.true : ctx.false;
       });
-      clMethod('contains', (...args) => node.classList.contains(ctx.getString(args[0])) ? ctx.true : ctx.false);
-      clMethod('replace', (...args) => node.classList.replace(ctx.getString(args[0]), ctx.getString(args[1])) ? ctx.true : ctx.false);
+      clMethod('contains', (...args) => node.classList.contains(domString(args[0], 'DOMTokenList.contains')) ? ctx.true : ctx.false);
+      clMethod('replace', (...args) => {
+        const [oldToken, newToken] = this.boundedDomStrings(args, 'DOMTokenList.replace');
+        return node.classList.replace(oldToken, newToken) ? ctx.true : ctx.false;
+      });
       clMethod('item', (...args) => {
         const t = node.classList.item(ctx.getNumber(args[0]));
         return t === null ? ctx.null : ctx.newString(t);
@@ -1446,7 +1556,7 @@ export class ScriptRuntime {
       const { CAMEL_PROPS } = cssPropsForBindings();
       ctx.defineProp(styleObj, 'cssText', {
         get: () => ctx.newString(node.style?.cssText ?? ''),
-        set: (v) => { if (node.style) node.style.cssText = ctx.getString(v); this.engine.invalidate('style'); return undefined; },
+        set: (v) => { if (node.style) node.style.cssText = domString(v, 'CSSStyleDeclaration.cssText'); this.engine.invalidate('style'); return undefined; },
         enumerable: true, configurable: true,
       });
       ctx.defineProp(styleObj, 'length', {
@@ -1463,7 +1573,7 @@ export class ScriptRuntime {
             return ctx.newString(cs ? cs.get(kebab) : '');
           },
           set: (v) => {
-            const val = ctx.getString(v);
+            const val = domString(v, `CSSStyleDeclaration.${camel}`);
             node.style?.setProp?.(camel, val);
             this.engine.invalidate('style');
             return undefined;
@@ -1471,32 +1581,32 @@ export class ScriptRuntime {
           enumerable: true, configurable: true,
         });
       }
-      const styleMethod = (name: string, fn: (...args: QuickJSHandle[]) => QuickJSHandle) => {
+      const styleMethod = (name: string, fn: (...args: QuickJSHandle[]) => QuickJSHandle | { error: QuickJSHandle }) => {
         const h = ctx.newFunction(name, (...args) => {
           try {
             return fn(...args);
           } catch (err: any) {
-            this.onError(err, name);
-            return ctx.undefined;
+            return this.quickJsHostError(ctx, err);
           }
         });
         ctx.setProp(styleObj, name, h);
         h.dispose();
       };
       styleMethod('setProperty', (...args) => {
-        const priority = args[2] && ctx.typeof(args[2]) !== 'undefined' ? ctx.getString(args[2]) : '';
-        node.style.setProperty(ctx.getString(args[0]), ctx.getString(args[1]), priority);
+        const hasPriority = args[2] !== undefined && ctx.typeof(args[2]) !== 'undefined';
+        const values = this.boundedDomStrings(hasPriority ? args : args.slice(0, 2), 'CSSStyleDeclaration.setProperty');
+        node.style.setProperty(values[0]!, values[1]!, values[2] ?? '');
         this.engine.invalidate('style');
         return ctx.undefined;
       });
       styleMethod('item', (...args) => ctx.newString(node.style.item(ctx.getNumber(args[0]))));
-      styleMethod('getPropertyValue', (...args) => ctx.newString(node.style.getPropertyValue(ctx.getString(args[0]))));
+      styleMethod('getPropertyValue', (...args) => ctx.newString(node.style.getPropertyValue(domString(args[0], 'CSSStyleDeclaration.getPropertyValue'))));
       styleMethod('removeProperty', (...args) => {
-        node.style.removeProperty(ctx.getString(args[0]));
+        node.style.removeProperty(domString(args[0], 'CSSStyleDeclaration.removeProperty'));
         this.engine.invalidate('style');
         return ctx.undefined;
       });
-      styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(ctx.getString(args[0]))));
+      styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(domString(args[0], 'CSSStyleDeclaration.getPropertyPriority'))));
       this.setPropD(obj, 'style', styleObj);
 
       // DOMStringMap is also live and writes through to data-* attributes.
@@ -1518,26 +1628,26 @@ export class ScriptRuntime {
     };
     if (node.nodeType === 1) {
       def('innerHTML', boundedStringGetter(() => node.innerHTMLBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)), (v) => {
-        node.innerHTML = ctx.getString(v);
+        node.innerHTML = domString(v, 'Element.innerHTML');
       });
       def('outerHTML', boundedStringGetter(() => node.outerHTMLBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)));
     }
     if (node.nodeType === 1 || node.nodeType === 9 || node.nodeType === 11) {
       def('textContent', boundedStringGetter(() => node.textContentBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)), (v) => {
-        node.textContent = ctx.getString(v);
+        node.textContent = domString(v, 'Node.textContent');
       });
       def('innerText', () => ctx.newString(this.innerTextOf(node)), (v) => {
-        node.textContent = ctx.getString(v);
+        node.textContent = domString(v, 'HTMLElement.innerText');
       });
     }
     if (node.nodeType === 1 && ['input', 'textarea', 'select', 'option', 'button'].includes(node.tagName)) {
       def('value', () => ctx.newString(node.value ?? ''), (v) => {
-        node.value = ctx.getString(v);
+        node.value = domString(v, 'HTMLInputElement.value');
         this.engine.invalidate('layout');
       });
-      def('type', () => ctx.newString(node.type), (v) => { node.type = ctx.getString(v); });
-      def('name', () => ctx.newString(node.name ?? ''), (v) => { node.name = ctx.getString(v); });
-      def('placeholder', () => ctx.newString(node.placeholder ?? ''), (v) => { node.placeholder = ctx.getString(v); });
+      def('type', () => ctx.newString(node.type), (v) => { node.type = domString(v, 'HTMLInputElement.type'); });
+      def('name', () => ctx.newString(node.name ?? ''), (v) => { node.name = domString(v, 'HTMLInputElement.name'); });
+      def('placeholder', () => ctx.newString(node.placeholder ?? ''), (v) => { node.placeholder = domString(v, 'HTMLInputElement.placeholder'); });
       def('disabled', () => node.disabled ? ctx.true : ctx.false, (v) => {
         node.disabled = this.toBoolean(v);
         this.engine.invalidate('style');
@@ -1561,9 +1671,9 @@ export class ScriptRuntime {
     }
     if (node.nodeType === 1) {
       // id / className
-      def('id', () => ctx.newString(node.id ?? ''), (v) => { node.id = ctx.getString(v); });
+      def('id', () => ctx.newString(node.id ?? ''), (v) => { node.id = domString(v, 'Element.id'); });
       def('className', () => ctx.newString(node.className ?? ''), (v) => {
-        node.className = ctx.getString(v);
+        node.className = domString(v, 'Element.className');
         this.engine.invalidate('style');
       });
       if (node.tagName === 'script') {
@@ -1576,7 +1686,7 @@ export class ScriptRuntime {
           this.engine.invalidate('style');
         });
         def('returnValue', () => ctx.newString(node._state.returnValue ?? ''), (v) => {
-          node._state.returnValue = ctx.getString(v);
+          node._state.returnValue = domString(v, 'HTMLDialogElement.returnValue');
         });
       }
       // Geometría

@@ -12,13 +12,13 @@ import { inheritedAttributes, inheritedOperations, LuaFormDataFacade, WEB_API_IM
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
-  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
+  'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>', 'sequence<DOMString>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
-  'DOMString', 'DOMString?', 'Node', 'Node?', 'Element', 'Element?', 'Event', 'Event?',
+  'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Event', 'Event?',
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
 ]);
 const expectedParents: Record<string, string | undefined> = {
@@ -388,6 +388,44 @@ const source = `
     "DocumentFragment insertion queues one removal and one ordered insertion record")
   fragmentObserver:disconnect()
 
+  local convenienceTarget = document:createElement("div")
+  local appendedElement = document:createElement("i")
+  convenienceTarget:append("before ", appendedElement, " after")
+  assert(#convenienceTarget.childNodes == 3 and convenienceTarget.childNodes[1].textContent == "before " and
+    convenienceTarget.childNodes[2] == appendedElement and convenienceTarget.childNodes[3].textContent == " after",
+    "Element.append accepts ordered Node and string arguments")
+  local prependedElement = document:createElement("b")
+  convenienceTarget:prepend("start", prependedElement, "end")
+  assert(#convenienceTarget.childNodes == 6 and convenienceTarget.childNodes[1].textContent == "start" and
+    convenienceTarget.childNodes[2] == prependedElement and convenienceTarget.childNodes[3].textContent == "end" and
+    convenienceTarget.childNodes[4].textContent == "before " and convenienceTarget.childNodes[5] == appendedElement,
+    "Element.prepend keeps Node and string arguments in order ahead of existing children")
+  local replacementElement = document:createElement("strong")
+  convenienceTarget:replaceChildren(replacementElement, "replacement")
+  assert(#convenienceTarget.childNodes == 2 and convenienceTarget.childNodes[1] == replacementElement and
+    convenienceTarget.childNodes[2].textContent == "replacement",
+    "Element.replaceChildren replaces children with ordered Nodes and Text")
+  convenienceTarget:replaceChildren()
+  assert(not convenienceTarget:hasChildNodes(), "Element.replaceChildren with no arguments clears children")
+
+  local atomicTarget = document:createElement("div")
+  local retainedChild = document:createElement("u")
+  atomicTarget:appendChild(retainedChild)
+  local appendOk = pcall(function() atomicTarget:append("must not stick", {}) end)
+  assert(not appendOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "an invalid later append argument is rejected before any child moves")
+  local replaceOk = pcall(function()
+    atomicTarget:replaceChildren(document:createTextNode("must not replace"), document)
+  end)
+  assert(not replaceOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "an invalid later replacement child is rejected before existing children are removed")
+  local atArgumentLimit = {}
+  for index = 1, 4096 do atArgumentLimit[index] = "" end
+  atArgumentLimit[4097] = "overflow"
+  local tooManyOk = pcall(function() atomicTarget:append(table.unpack(atArgumentLimit)) end)
+  assert(not tooManyOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "Element.append rejects a 4097th child before mutation")
+
   assert(section:hasChildNodes())
   assert(section.isConnected and first.isConnected, "inserting a subtree connects its descendant nodes")
   assert(section:getRootNode() == document and first:getRootNode() == document,
@@ -434,6 +472,11 @@ const source = `
   assert(not pcall(function() variadicTarget.classList:add(table.unpack(overByteLimit)) end),
     "a variadic host call rejects more than 5 MiB of UTF-8 strings")
   assert(variadicTarget.className == "keep", "a string-byte overflow fails before mutating the host object")
+  local stringQuotaOk = pcall(function()
+    atomicTarget:append(oneMiB, oneMiB, oneMiB, oneMiB, oneMiB, oneMiB)
+  end)
+  assert(not stringQuotaOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "NodeOrDOMString arguments share the variadic UTF-8 quota before mutation")
 
   do
     local oversized = string.rep("x", 5 * 1024 * 1024 + 1)

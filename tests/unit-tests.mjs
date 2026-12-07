@@ -127,21 +127,33 @@ const results = await page.evaluate(async () => {
     return result[0] === 'visible' && result[1] === 'oculto' && result[2] === 'oculto';
   });
   test('dom: QuickJS limita textContent, data, innerHTML y outerHTML antes de exportar', () => {
+    const root = E.document.createElement('div');
+    const text = E.document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1));
+    root.appendChild(text);
+    const escaped = E.document.createElement('div');
+    escaped.appendChild(E.document.createTextNode('&'.repeat(1_048_577)));
+    const ctx = E.scriptRuntime.ctx;
+    E.scriptRuntime.setPropD(ctx.global, '__oversizedDomRoot', E.scriptRuntime.wrapNode(root));
+    E.scriptRuntime.setPropD(ctx.global, '__oversizedDomText', E.scriptRuntime.wrapNode(text));
+    E.scriptRuntime.setPropD(ctx.global, '__escapedDomRoot', E.scriptRuntime.wrapNode(escaped));
     const raw = E.scriptRuntime.evalScript(`JSON.stringify((() => {
-      const root = document.createElement('div');
-      const text = document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1));
-      root.appendChild(text);
       const errors = [];
-      for (const read of [() => root.textContent, () => text.data, () => root.innerHTML, () => root.outerHTML]) {
+      for (const read of [
+        () => __oversizedDomRoot.textContent,
+        () => __oversizedDomText.data,
+        () => __oversizedDomRoot.innerHTML,
+        () => __oversizedDomRoot.outerHTML
+      ]) {
         try { read(); errors.push('getter succeeded'); }
         catch (error) { errors.push(String(error.message)); }
       }
-      const escaped = document.createElement('div');
-      escaped.appendChild(document.createTextNode('&'.repeat(1_048_577)));
-      try { escaped.innerHTML; errors.push('escaping succeeded'); }
+      try { __escapedDomRoot.innerHTML; errors.push('escaping succeeded'); }
       catch (error) { errors.push(String(error.message)); }
       return errors;
     })())`);
+    ctx.setProp(ctx.global, '__oversizedDomRoot', ctx.undefined);
+    ctx.setProp(ctx.global, '__oversizedDomText', ctx.undefined);
+    ctx.setProp(ctx.global, '__escapedDomRoot', ctx.undefined);
     if (typeof raw !== 'string') {
       return { ok: false, info: JSON.stringify(E.consoleEntries.filter((entry) => entry.level === 'error').slice(-4).map((entry) => entry.parts)) };
     }

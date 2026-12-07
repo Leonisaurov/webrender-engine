@@ -22,6 +22,69 @@ try {
       return JSON.parse(result);
     };
 
+    const domStringPreflight = countGuest(`(() => {
+      const maximum = 5 * 1024 * 1024;
+      const exact = document.createElement('div');
+      let exactAccepted = true;
+      try { exact.textContent = 'x'.repeat(maximum); } catch { exactAccepted = false; }
+      const exactLength = exact.firstChild?.data.length ?? 0;
+
+      const target = document.createElement('div');
+      const retained = document.createElement('i');
+      target.appendChild(retained);
+      const oversized = 'x'.repeat(maximum + 1);
+      let creationRejected = false;
+      try { document.createTextNode(oversized); }
+      catch (error) { creationRejected = /5242880-byte host string limit/.test(error.message); }
+      let innerHtmlRejected = false;
+      try { target.innerHTML = oversized; }
+      catch (error) { innerHtmlRejected = /5242880-byte host string limit/.test(error.message); }
+      let attributeRejected = false;
+      try { target.setAttribute('data-overflow', oversized); }
+      catch (error) { attributeRejected = /5242880-byte host string limit/.test(error.message); }
+      let styleRejected = false;
+      try { target.style.cssText = oversized; }
+      catch (error) { styleRejected = /5242880-byte host string limit/.test(error.message); }
+
+      let coercions = 0;
+      let aggregateRejected = false;
+      try {
+        target.append(
+          { toString() { coercions++; return 'a'.repeat(3 * 1024 * 1024); } },
+          { toString() { coercions++; return 'b'.repeat(3 * 1024 * 1024); } }
+        );
+      } catch (error) { aggregateRejected = /5242880-byte host string limit/.test(error.message); }
+
+      const unicode = '🙂'.repeat(Math.floor(maximum / 4) + 1);
+      let unicodeRejected = false;
+      try { target.textContent = unicode; }
+      catch (error) { unicodeRejected = /5242880-byte host string limit/.test(error.message); }
+      const argumentTarget = document.createElement('div');
+      let argumentCountRejected = false;
+      try { argumentTarget.append(...Array(4097).fill('')); }
+      catch (error) { argumentCountRejected = /4096-argument limit/.test(error.message); }
+      return JSON.stringify({
+        exactAccepted, exactLength, creationRejected, innerHtmlRejected,
+        retainedChild: target.firstChild === retained,
+        attributeRejected, attributeUnchanged: !target.hasAttribute('data-overflow'),
+        styleRejected, styleUnchanged: target.style.cssText === '',
+        aggregateRejected, coercions, childCount: target.childNodes.length,
+        unicodeRejected, textUnchanged: target.firstChild === retained,
+        argumentCountRejected, rejectedArgumentsDidNotMutate: argumentTarget.childNodes.length === 0
+      });
+    })()`);
+    check('DOM input strings accept the exact UTF-8 cap and reject an oversized single value',
+      domStringPreflight.exactAccepted && domStringPreflight.exactLength === 5 * 1024 * 1024 &&
+      domStringPreflight.creationRejected && domStringPreflight.innerHtmlRejected && domStringPreflight.retainedChild);
+    check('DOM input string rejection leaves attributes and styles unchanged',
+      domStringPreflight.attributeRejected && domStringPreflight.attributeUnchanged &&
+      domStringPreflight.styleRejected && domStringPreflight.styleUnchanged);
+    check('variadic DOM strings share the byte quota and preserve node state',
+      domStringPreflight.aggregateRejected && domStringPreflight.coercions === 2 &&
+      domStringPreflight.childCount === 1 && domStringPreflight.unicodeRejected && domStringPreflight.textUnchanged);
+    check('DOM variadic operations cap argument counts before mutation',
+      domStringPreflight.argumentCountRejected && domStringPreflight.rejectedArgumentsDidNotMutate);
+
     // Start from a known per-runtime timer count even if the fixture page used timers.
     for (const id of [...runtime.timerEngineIds.keys()]) runtime.releaseTimer(id, true);
     const originalScheduleTimeout = engine.scheduleTimeout;
