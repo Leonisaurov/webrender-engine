@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -368,6 +369,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     long scrollFrameCount() {
         return scrollFrameCount.get();
+    }
+
+    String memoryUsageForTesting() throws Exception {
+        FutureTask<String> snapshot = new FutureTask<>(() ->
+                runtime == null ? "QuickJS runtime unavailable" : runtime.memoryUsage());
+        runtimeThread.execute(snapshot);
+        return snapshot.get(10, TimeUnit.SECONDS);
     }
 
     private void evaluateInput(String expression, String filename, boolean includesNavigation,

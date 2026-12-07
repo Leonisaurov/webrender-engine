@@ -223,12 +223,19 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("400 touch moves caused " + scrollFrames
                         + " full-page Aurora repaints; expected at most 4 coalesced frames");
             }
-            int pssKb = browserProcessPssKb();
+            String processMeminfo = browserProcessMeminfo();
+            int pssKb = browserProcessPssKb(processMeminfo);
+            String quickJsMemory = quickJsMemoryUsage(browserActivity);
+            result.putString("memory", "AURORA_MEMORY_STRESS PSS=" + pssKb
+                    + " KiB QuickJS=" + quickJsMemory + "\n" + memorySummary(processMeminfo));
             if (pssKb > 96 * 1024) {
-                throw new AssertionError("Android browser exceeded the 96 MiB touch-stress PSS ceiling: " + pssKb + " KiB");
+                throw new AssertionError("Android browser exceeded the 96 MiB touch-stress PSS ceiling: "
+                        + pssKb + " KiB; QuickJS=" + quickJsMemory + "; " + memorySummary(processMeminfo));
             }
-            phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb);
-            result.putString("touch", "AURORA_TOUCH_STRESS_OK frames=" + scrollFrames + " pss-kb=" + pssKb);
+            phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb
+                    + " quickjs=" + quickJsMemory);
+            result.putString("touch", "AURORA_TOUCH_STRESS_OK frames=" + scrollFrames
+                    + " pss-kb=" + pssKb + " quickjs=" + quickJsMemory);
 
             phase("ime-input-navigation-start");
             String inputUrl = "http://127.0.0.1:4174/input.html";
@@ -407,7 +414,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
         return "AURORA_ANDROID_IMAGE_OK id=" + imageId + " pixel=#ff0000";
     }
 
-    private int browserProcessPssKb() throws Exception {
+    private String browserProcessMeminfo() throws Exception {
         StringBuilder output = new StringBuilder();
         try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(
                 getUiAutomation().executeShellCommand("dumpsys meminfo dev.aurora.browser"))) {
@@ -417,6 +424,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 output.append(new String(buffer, 0, count, StandardCharsets.UTF_8));
             }
         }
+        return output.toString();
+    }
+
+    private int browserProcessPssKb(String output) {
         java.util.regex.Matcher matcher = java.util.regex.Pattern
                 .compile("(?m)^\\s*TOTAL PSS:\\s*(\\d+)\\b")
                 .matcher(output);
@@ -424,6 +435,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
             throw new AssertionError("Could not read the Aurora browser process PSS from dumpsys meminfo");
         }
         return Integer.parseInt(matcher.group(1));
+    }
+
+    private static String memorySummary(String meminfo) {
+        StringBuilder summary = new StringBuilder();
+        for (String line : meminfo.split("\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("Native Heap") || trimmed.startsWith("Dalvik Heap")
+                    || trimmed.startsWith("Dalvik Other") || trimmed.startsWith("Graphics")
+                    || trimmed.startsWith("TOTAL PSS:") || trimmed.startsWith("TOTAL RSS:")) {
+                if (summary.length() > 0) summary.append("; ");
+                summary.append(trimmed);
+            }
+        }
+        return summary.toString();
     }
 
     private void dispatchScrollBurst(View surface, int moveCount) {
@@ -465,5 +490,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
         java.lang.reflect.Method countMethod = loader.getClass().getDeclaredMethod("scrollFrameCount");
         countMethod.setAccessible(true);
         return (Long) countMethod.invoke(loader);
+    }
+
+    private static String quickJsMemoryUsage(Activity activity) throws Exception {
+        java.lang.reflect.Field loaderField = activity.getClass().getDeclaredField("pageLoader");
+        loaderField.setAccessible(true);
+        Object loader = loaderField.get(activity);
+        java.lang.reflect.Method usageMethod = loader.getClass().getDeclaredMethod("memoryUsageForTesting");
+        usageMethod.setAccessible(true);
+        return (String) usageMethod.invoke(loader);
     }
 }
