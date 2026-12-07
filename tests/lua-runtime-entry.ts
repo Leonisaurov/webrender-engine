@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createSelectorMatchBudget, matchesSelector } from '../src/engine/css/matcher';
-import { Document, Element, elementWithStyle } from '../src/engine/dom/nodes';
+import { Document, DomNode, Element, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
+import '../src/engine/html/parser';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
@@ -65,6 +66,12 @@ const source = `
   local button = document:getElementById("go")
   assert(button == document:querySelector("#go"))
   assert(button.nodeType == 1)
+  local commentParent = document:createElement("div")
+  local comment = document:createComment("oculto")
+  commentParent:appendChild(comment)
+  commentParent:appendChild(document:createTextNode("visible"))
+  assert(comment.textContent == "oculto")
+  assert(commentParent.textContent == "visible")
   assert(document.children[1] == document.documentElement)
   button.textContent = "Listo"
   button.classList:add("active", "ready")
@@ -487,8 +494,8 @@ try {
     local ok, reason = pcall(function()
       return document:getElementById("lua-large-host-text").textContent
     end)
-    assert(not ok and tostring(reason):find("host string exceeds", 1, true))
-  `, 'host-string-limit.lua'), true);
+    assert(not ok and tostring(reason):find("textContent exceeds", 1, true))
+  `, 'host-string-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
   assert.equal(encodedOversizedHostText, false, 'oversized host strings are rejected before TextEncoder allocates bytes');
 } finally {
   TextEncoder.prototype.encode = originalTextEncoderEncode;
@@ -636,6 +643,54 @@ assert.equal(await runtime.execute(`
   assert(#root:querySelectorAll(".lua-selector-budget-node") == 1500)
 `, 'host-selector-work-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
 
+const boundedHtmlRoot = elementWithStyle('div');
+boundedHtmlRoot.id = 'lua-bounded-html-root';
+const boundedHtmlChild = elementWithStyle('span');
+boundedHtmlChild.setAttribute('data-note', 'a&b');
+boundedHtmlChild.appendChild(document.createTextNode('x&y'));
+boundedHtmlRoot.appendChild(boundedHtmlChild);
+body.appendChild(boundedHtmlRoot);
+const oversizedTextRoot = elementWithStyle('div');
+oversizedTextRoot.id = 'lua-oversized-text-root';
+oversizedTextRoot.appendChild(document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1)));
+body.appendChild(oversizedTextRoot);
+const oversizedHtmlRoot = elementWithStyle('div');
+oversizedHtmlRoot.id = 'lua-oversized-html-root';
+oversizedHtmlRoot.appendChild(document.createTextNode('&'.repeat(1_048_577)));
+body.appendChild(oversizedHtmlRoot);
+const textContentDescriptor = Object.getOwnPropertyDescriptor(DomNode.prototype, 'textContent')!;
+const innerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+Object.defineProperty(DomNode.prototype, 'textContent', {
+  configurable: true,
+  get() { throw new Error('unbounded textContent getter was called'); },
+  set: textContentDescriptor.set,
+});
+Object.defineProperty(Element.prototype, 'innerHTML', {
+  configurable: true,
+  get() { throw new Error('unbounded innerHTML getter was called'); },
+  set: innerHtmlDescriptor.set,
+});
+try {
+  const boundedStringResult = await runtime.execute(`
+    local root = document:getElementById("lua-bounded-html-root")
+    assert(root.textContent == "x&y")
+    assert(root.innerHTML == '<span data-note="a&amp;b">x&amp;y</span>')
+    local textOk, textReason = pcall(function()
+      return document:getElementById("lua-oversized-text-root").textContent
+    end)
+    assert(not textOk and tostring(textReason):find("DOM textContent exceeds", 1, true))
+    local htmlOk, htmlReason = pcall(function()
+      return document:getElementById("lua-oversized-html-root").innerHTML
+    end)
+    assert(not htmlOk and tostring(htmlReason):find("DOM innerHTML exceeds", 1, true))
+  `, 'host-bounded-dom-strings.lua');
+  assert.equal(boundedStringResult, true,
+    JSON.stringify({ errors: errors.slice(-5).map((entry) => String(entry.error)), logs: logs.slice(-5) }));
+} finally {
+  Object.defineProperty(DomNode.prototype, 'textContent', textContentDescriptor);
+  Object.defineProperty(Element.prototype, 'innerHTML', innerHtmlDescriptor);
+}
+
 const largeTraversalRoot = elementWithStyle('form');
 largeTraversalRoot.id = 'lua-large-traversal-root';
 const repeatedTextNode = document.createTextNode('x');
@@ -654,6 +709,10 @@ assert.equal(await runtime.execute(`
   assert(not childrenOk and tostring(childrenReason):find("65536-node", 1, true))
   local missingOk, missingReason = pcall(function() return document:getElementById("lua-no-such-node") end)
   assert(not missingOk and tostring(missingReason):find("65536-node", 1, true))
+  local textOk, textReason = pcall(function() return root.textContent end)
+  assert(not textOk and tostring(textReason):find("65536-node", 1, true))
+  local htmlOk, htmlReason = pcall(function() return root.innerHTML end)
+  assert(not htmlOk and tostring(htmlReason):find("65536-node", 1, true))
 `, 'host-dom-traversal-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 

@@ -21,7 +21,7 @@ Las llamadas con dos puntos (`:`) siguen la convención Lua para pasar el receiv
 
 Las operaciones están declaradas en `AURORA_WEB_IDL` y sus implementaciones en `WEB_API_IMPLEMENTATIONS`. Esta tabla aún no cubre todas las APIs existentes en Aurora.
 
-El puente host→Lua rechaza strings de salida superiores a 5 MiB UTF-8 antes de crear un buffer de codificación. Las secuencias de resultados admiten hasta 4.096 valores y cada transferencia limita la suma de sus strings a 5 MiB. Los selectores/listados DOM limitan la producción a 4.096 resultados y 65.536 nodos visitados. Los excesos producen error Lua; los datos nunca se truncan.
+El puente host→Lua rechaza strings de salida superiores a 5 MiB UTF-8 antes de crear un buffer de codificación. Los getters Lua de `textContent` e `innerHTML` verifican 65.536 nodos y 5 MiB UTF-8 antes de acumular texto o serializar HTML. Las secuencias de resultados admiten hasta 4.096 valores y cada transferencia limita la suma de sus strings a 5 MiB. Los selectores/listados DOM limitan la producción a 4.096 resultados y 65.536 nodos visitados. Los excesos producen error Lua; los datos nunca se truncan.
 
 ## Globals y extensiones
 

@@ -20,6 +20,25 @@ export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
 export const MAX_DOM_TRAVERSAL_NODES = 65_536;
 
+/** UTF-8 length without allocating an encoded copy; null means the cap was exceeded. */
+export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index++;
+      } else bytes += 3;
+    } else bytes += 3;
+    if (bytes > maximumBytes) return null;
+  }
+  return bytes;
+}
+
 let uidCounter = 1;
 export function nextUid(): number { return uidCounter++; }
 
@@ -35,6 +54,7 @@ function assertSequenceCapacity<T>(values: T[], maxResults?: number): void {
 export interface DomHooks {
   parseHtmlIntoElement(el: Element, html: string): void;
   serializeElementChildren(el: Element): string;
+  serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string;
   serializeElement(el: Element): string;
   parseFragment(html: string, ownerDoc: Document): DocumentFragment;
 }
@@ -227,13 +247,36 @@ export class DomNode {
 
   // --- textContent ---
   get textContent(): string {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      return String((this as any).data ?? '');
+    }
     let out = '';
     for (const d of this.descendants()) {
       if (d.nodeType === TEXT_NODE) out += (d as Text).data;
-      else if (d.nodeType === COMMENT_NODE) out += (d as Comment).data;
     }
-    if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
     return out;
+  }
+  textContentBounded(maxVisitedNodes: number, maxBytes: number): string {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      const value = String((this as any).data ?? '');
+      if (measureUtf8BytesAtMost(value, maxBytes) === null) {
+        throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
+      }
+      return value;
+    }
+    const parts: string[] = [];
+    let totalBytes = 0;
+    for (const node of this.descendants(maxVisitedNodes, maxVisitedNodes)) {
+      if (node.nodeType !== TEXT_NODE) continue;
+      const value = String((node as any).data ?? '');
+      const bytes = measureUtf8BytesAtMost(value, maxBytes - totalBytes);
+      if (bytes === null) {
+        throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
+      }
+      totalBytes += bytes;
+      parts.push(value);
+    }
+    return parts.join('');
   }
   set textContent(value: string) {
     if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
@@ -732,6 +775,11 @@ export class Element extends DomNode {
   }
   get innerHTML(): string {
     return domHooks.serializeElementChildren?.(this) ?? '';
+  }
+  innerHTMLBounded(maxVisitedNodes: number, maxBytes: number): string {
+    const serialize = domHooks.serializeElementChildrenBounded;
+    if (!serialize) throw new Error('Bounded HTML serialization is unavailable');
+    return serialize(this, maxVisitedNodes, maxBytes);
   }
   get outerHTML(): string {
     return domHooks.serializeElement?.(this) ?? '';

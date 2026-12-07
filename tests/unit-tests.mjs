@@ -116,6 +116,16 @@ const results = await page.evaluate(async () => {
     el.appendChild(E.document.createTextNode('ABC'));
     return el.textContent === 'ABC';
   });
+  test('dom: textContent excluye comentarios descendientes y los expone en Comment', () => {
+    const result = JSON.parse(E.scriptRuntime.evalScript(`JSON.stringify((() => {
+      const parent = document.createElement('div');
+      const comment = document.createComment('oculto');
+      parent.appendChild(comment);
+      parent.appendChild(document.createTextNode('visible'));
+      return [parent.textContent, comment.textContent, comment.data];
+    })())`));
+    return result[0] === 'visible' && result[1] === 'oculto' && result[2] === 'oculto';
+  });
   test('dom: parentElement funciona en nodos de texto y comentario', () => {
     const el = E.document.createElement('div');
     const text = E.document.createTextNode('x');

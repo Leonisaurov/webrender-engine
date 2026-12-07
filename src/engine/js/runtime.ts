@@ -391,8 +391,8 @@ export class ScriptRuntime {
     if (isDocument) {
       this.setPropD(obj, 'nodeName', ctx.newString('#document'));
     }
-    if (node.nodeType === 3) {
-      // Text
+    if (node.nodeType === 3 || node.nodeType === 8) {
+      // Text y Comment comparten CharacterData y tienen textContent propio.
       ctx.defineProp(obj, 'data', {
         get: () => ctx.newString(node.data),
         set: (v) => { node.data = ctx.getString(v); return undefined; },

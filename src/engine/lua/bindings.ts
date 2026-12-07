@@ -63,6 +63,7 @@ export const MAX_LUA_FORM_DATA_ENTRIES = MAX_FORM_DATA_ENTRIES;
 export const MAX_LUA_FORM_DATA_BYTES = MAX_FORM_DATA_BYTES;
 export const MAX_LUA_HOST_SEQUENCE_LENGTH = 4096;
 const MAX_LUA_DOM_TRAVERSAL_NODES = MAX_DOM_TRAVERSAL_NODES;
+const MAX_LUA_HOST_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_LUA_SELECTOR_LENGTH = 4096;
 const MAX_LUA_SELECTOR_MATCH_WORK = 1_048_576;
 
@@ -229,7 +230,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.nodeName': (target) => target.nodeName ?? formatNodeName(target),
   'Node.textContent': (target, args) => {
     if (args.length) target.textContent = String(args[0] ?? '');
-    else return target.textContent;
+    else return target.textContentBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES);
   },
   'Node.parentNode': (target) => target.parentNode,
   'Node.parentElement': (target) => target.parentElement,
@@ -288,7 +289,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'Element.innerHTML': (target, args) => {
     if (args.length) target.innerHTML = String(args[0] ?? '');
-    else return target.innerHTML;
+    else return target.innerHTMLBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES);
   },
   'Element.classList': (target) => target.classList,
   'Element.style': (target) => target.style,
