@@ -110,6 +110,19 @@ try {
     const exactResultBoundaryDocumentCount = selectorDocument.querySelectorAll(
       '.quota-selector-result', 4096, 65_536,
     ).length;
+    const originalExactBoundaryWrapNodeList = runtime.wrapNodeList;
+    runtime.wrapNodeList = function(nodes) {
+      const array = this.ctx.newArray();
+      this.setPropD(array, 'length', this.ctx.newNumber(nodes.length));
+      return array;
+    };
+    const exactNodeSequenceBoundary = countGuest(`(() => {
+      const root = document.getElementById('quota-selector-result-root');
+      return JSON.stringify({ childNodes: root.childNodes.length, children: root.children.length });
+    })()`);
+    runtime.wrapNodeList = originalExactBoundaryWrapNodeList;
+    check('QuickJS childNodes and children snapshots accept exactly 4096 entries',
+      exactNodeSequenceBoundary.childNodes === 4096 && exactNodeSequenceBoundary.children === 4096);
 
     const originalWrapNodeList = runtime.wrapNodeList;
     let selectorListWrapCalls = 0;
@@ -139,6 +152,27 @@ try {
       exactResultBoundaryElementCount === 4096 && exactResultBoundaryDocumentCount === 4096 &&
       Object.values(resultLimitRejected).every(Boolean) && selectorListWrapCalls === exactBoundaryWrapCalls);
     runtime.wrapNodeList = originalWrapNodeList;
+
+    const originalSequenceWrapNodeList = runtime.wrapNodeList;
+    let nodeSequenceWrapCalls = 0;
+    runtime.wrapNodeList = function(nodes) {
+      nodeSequenceWrapCalls++;
+      return originalSequenceWrapNodeList.call(runtime, nodes);
+    };
+    const nodeSequenceLimitResults = countGuest(`(() => {
+      const root = document.getElementById('quota-selector-result-root');
+      const rejected = operation => {
+        try { operation(); return false; }
+        catch (error) { return /4096-item sequence limit/.test(error.message); }
+      };
+      return JSON.stringify({
+        childNodes: rejected(() => root.childNodes),
+        children: rejected(() => root.children)
+      });
+    })()`);
+    check('QuickJS rejects oversized childNodes and children snapshots before wrapping a partial list',
+      Object.values(nodeSequenceLimitResults).every(Boolean) && nodeSequenceWrapCalls === 1);
+    runtime.wrapNodeList = originalSequenceWrapNodeList;
 
     const exactSelectorLength = countGuest(`(() => {
       const selector = '#' + 'x'.repeat(4095);
@@ -693,10 +727,28 @@ try {
         element: rejected(() => document.getElementById('quota-selector-traversal-root')
           .querySelectorAll('.quota-selector-never')),
         document: rejected(() => document.querySelectorAll('.quota-selector-never')),
-        idSearch: rejected(() => document.getElementById('quota-selector-no-id'))
+        idSearch: rejected(() => document.getElementById('quota-selector-no-id')),
+        children: (() => {
+          try {
+            document.getElementById('quota-selector-traversal-root').children;
+            return false;
+          } catch (error) { return /65536-node traversal limit/.test(error.message); }
+        })(),
+        firstElementChild: (() => {
+          try {
+            document.getElementById('quota-selector-traversal-root').firstElementChild;
+            return false;
+          } catch (error) { return /65536-node traversal limit/.test(error.message); }
+        })(),
+        lastElementChild: (() => {
+          try {
+            document.getElementById('quota-selector-traversal-root').lastElementChild;
+            return false;
+          } catch (error) { return /65536-node traversal limit/.test(error.message); }
+        })()
       });
     })()`);
-    check('QuickJS DOM selector and ID searches stop after 65536 visited nodes',
+    check('QuickJS DOM searches and children snapshots stop after 65536 visited nodes',
       Object.values(traversalLimitResults).every(Boolean));
 
     const originalCallFunction = runtime.callFunction;

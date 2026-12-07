@@ -2,6 +2,7 @@
 // con soporte de pseudoclases de estado, estructurales y de negación.
 
 import { ELEMENT_NODE, Element } from '../dom/nodes';
+import { MAX_DOM_NODE_SEQUENCE_LENGTH } from '../dom/limits';
 import {
   parseSelectorList, parseNth, parseNthSelectorArgument,
   SelectorList, Complex, SimpleSelector, NamespaceBindings,
@@ -11,7 +12,7 @@ import { canonicalizeLanguageTag, languageRangeMatches, parseCssLanguageRanges }
 export { parseSelectorList };
 
 export const MAX_DOM_SELECTOR_LENGTH = 4_096;
-export const MAX_DOM_SELECTOR_RESULTS = 4_096;
+export const MAX_DOM_SELECTOR_RESULTS = MAX_DOM_NODE_SEQUENCE_LENGTH;
 export const MAX_DOM_SELECTOR_MATCH_WORK = 1_048_576;
 
 export interface ElementState {

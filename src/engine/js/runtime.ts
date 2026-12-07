@@ -16,7 +16,10 @@ import {
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
-import { MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost } from '../dom/nodes';
+import {
+  MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost,
+} from '../dom/nodes';
+import { MAX_DOM_NODE_SEQUENCE_LENGTH } from '../dom/limits';
 import {
   createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
   MAX_DOM_SELECTOR_RESULTS,
@@ -452,6 +455,9 @@ export class ScriptRuntime {
   /** Static NodeList/HTMLCollection snapshots retain Array behavior and item(). */
   private wrapNodeList(nodes: any[]): QuickJSHandle {
     const ctx = this.ctx!;
+    if (nodes.length > MAX_DOM_NODE_SEQUENCE_LENGTH) {
+      throw new Error(`DOM NodeList exceeds the ${MAX_DOM_NODE_SEQUENCE_LENGTH}-item sequence limit`);
+    }
     const arr = ctx.newArray();
     for (const node of nodes) this.arrayPush(arr, this.wrapNode(node));
     const item = ctx.newFunction('item', (...args) => {
@@ -469,6 +475,39 @@ export class ScriptRuntime {
     ctx.setProp(arr, 'item', item);
     item.dispose();
     return arr;
+  }
+
+  /** Build a bounded children snapshot without first allocating node.children. */
+  private boundedElementChildren(node: any): any[] {
+    const childNodes = node?.childNodes ?? [];
+    if (childNodes.length > MAX_DOM_TRAVERSAL_NODES) {
+      throw new Error(`DOM children exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node traversal limit`);
+    }
+    const children: any[] = [];
+    for (let index = 0; index < childNodes.length; index++) {
+      const child = childNodes[index];
+      if (child?.nodeType !== 1) continue;
+      if (children.length >= MAX_DOM_NODE_SEQUENCE_LENGTH) {
+        throw new Error(`DOM children exceeds the ${MAX_DOM_NODE_SEQUENCE_LENGTH}-item sequence limit`);
+      }
+      children.push(child);
+    }
+    return children;
+  }
+
+  /** Read first/last element children without forcing the core's filtered array. */
+  private boundedElementChild(node: any, fromEnd = false): any | null {
+    const childNodes = node?.childNodes ?? [];
+    const inspected = Math.min(childNodes.length, MAX_DOM_TRAVERSAL_NODES);
+    for (let step = 0; step < inspected; step++) {
+      const index = fromEnd ? childNodes.length - 1 - step : step;
+      const child = childNodes[index];
+      if (child?.nodeType === 1) return child;
+    }
+    if (childNodes.length > inspected) {
+      throw new Error(`DOM element-child lookup exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node traversal limit`);
+    }
+    return null;
   }
 
   private mutationRecordToJs(record: MutationRecordSnapshot): QuickJSHandle {
@@ -1077,12 +1116,12 @@ export class ScriptRuntime {
     refProp('isConnected', () => (typeof node.isConnected === 'boolean' ? node.isConnected : undefined));
     refProp('ownerDocument', () => isDocument ? null : node.ownerDocument);
     if (isElement) {
-      refProp('firstElementChild', () => node.firstElementChild);
-      refProp('lastElementChild', () => node.lastElementChild);
-      refProp('children', () => node.children);
+      refProp('firstElementChild', () => this.boundedElementChild(node));
+      refProp('lastElementChild', () => this.boundedElementChild(node, true));
+      refProp('children', () => this.boundedElementChildren(node));
     }
     if (isDocument) {
-      refProp('children', () => node.children);
+      refProp('children', () => this.boundedElementChildren(node));
       refProp('documentElement', () => node.documentElement);
       refProp('head', () => node.head);
       refProp('body', () => node.body);

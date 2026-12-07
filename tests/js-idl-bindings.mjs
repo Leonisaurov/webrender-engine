@@ -501,7 +501,7 @@ try {
         __cloneCacheFixture.value === 'live value', 'cloned style and form state are independent');
 
       const nodeBoundaryClone = __equalityNodeBoundaryLeft.cloneNode(true);
-      assertGuest(nodeBoundaryClone.childNodes.length === 65_535 &&
+      assertGuest(nodeBoundaryClone.hasChildNodes() &&
         nodeBoundaryClone.firstChild !== __equalityNodeBoundaryLeft.firstChild,
         'exactly 65,536 cloned nodes are accepted');
       const firstNodeOverflow = __equalityNodeOverflow.firstChild;

@@ -13,6 +13,8 @@ import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { notifyCspMetaAttributeChanged, notifyCspMetaSubtreeInserted } from '../scripting/content-security-policy';
+import { MAX_DOM_TRAVERSAL_NODES } from './limits';
+export { MAX_DOM_NODE_SEQUENCE_LENGTH, MAX_DOM_TRAVERSAL_NODES } from './limits';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -20,7 +22,6 @@ export const COMMENT_NODE = 8;
 export const DOCUMENT_NODE = 9;
 export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
-export const MAX_DOM_TRAVERSAL_NODES = 65_536;
 export const MAX_DOM_NORMALIZE_TEXT_BYTES = 5 * 1024 * 1024;
 export const MAX_DOM_EQUALITY_STRING_BYTES = 5 * 1024 * 1024;
 export const MAX_DOM_CLONE_STRING_BYTES = 5 * 1024 * 1024;
