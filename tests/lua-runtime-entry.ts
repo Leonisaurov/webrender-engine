@@ -92,6 +92,19 @@ const source = `
   assert(siblings.firstElementChild == leftSibling and siblings.lastElementChild == rightSibling)
   local emptyChildren = document:createElement("div")
   assert(emptyChildren.firstElementChild == nil and emptyChildren.lastElementChild == nil)
+  local formsHost = document:createElement("div")
+  local firstForm = document:createElement("form")
+  local secondForm = document:createElement("form")
+  formsHost:append(firstForm, document:createElement("span"), secondForm)
+  document.body:appendChild(formsHost)
+  local formsSnapshot = document.forms
+  assert(#formsSnapshot == 2 and formsSnapshot[1] == firstForm and formsSnapshot[2] == secondForm,
+    "Document.forms returns matching forms in tree order")
+  formsHost:removeChild(firstForm)
+  local currentForms = document.forms
+  assert(#formsSnapshot == 2 and formsSnapshot[1] == firstForm
+    and #currentForms == 1 and currentForms[1] == secondForm,
+    "Document.forms returns a stable snapshot after later DOM changes")
   local commentParent = document:createElement("div")
   local comment = document:createComment("oculto")
   commentParent:appendChild(comment)

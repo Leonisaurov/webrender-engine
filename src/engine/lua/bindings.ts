@@ -369,6 +369,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Document.documentElement': (target) => target.documentElement,
   'Document.doctype': (target) => target.doctype,
   'Document.compatMode': (target) => target.compatMode,
+  'Document.forms': (target) => target.querySelectorAll(
+    'form', MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
+  ),
   'Document.head': (target) => target.head,
   'Document.body': (target) => target.body,
   'Document.activeElement': (target) => target.activeElement,
