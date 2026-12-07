@@ -467,7 +467,77 @@ assert.equal(errors.length, 1, 'pcall cannot swallow the instruction budget');
 errors.length = 0;
 assert.equal(await runtime.execute('assert(io == nil); while true do end', 'loop.lua'), false);
 assert.equal(errors.length, 1, 'instruction/time budget must stop a non-terminating Lua script');
+errors.length = 0;
 assert.throws(() => runtime.hostToLua({ secret: true }), /unregistered host object/);
+
+const oversizedHostText = 'h'.repeat(5 * 1024 * 1024 + 1);
+const largeHostText = elementWithStyle('div');
+largeHostText.id = 'lua-large-host-text';
+largeHostText.textContent = oversizedHostText;
+body.appendChild(largeHostText);
+const originalTextEncoderEncode = TextEncoder.prototype.encode;
+let encodedOversizedHostText = false;
+TextEncoder.prototype.encode = function (input?: string) {
+  if (input === oversizedHostText) encodedOversizedHostText = true;
+  return originalTextEncoderEncode.call(this, input);
+};
+try {
+  assert.equal(await runtime.execute(`
+    local ok, reason = pcall(function()
+      return document:getElementById("lua-large-host-text").textContent
+    end)
+    assert(not ok and tostring(reason):find("host string exceeds", 1, true))
+  `, 'host-string-limit.lua'), true);
+  assert.equal(encodedOversizedHostText, false, 'oversized host strings are rejected before TextEncoder allocates bytes');
+} finally {
+  TextEncoder.prototype.encode = originalTextEncoderEncode;
+}
+
+const largeSequenceRoot = elementWithStyle('div');
+largeSequenceRoot.id = 'lua-large-sequence-root';
+for (let index = 0; index < 4097; index++) {
+  const child = elementWithStyle('span');
+  child.className = 'lua-large-sequence-match';
+  child.parentNode = largeSequenceRoot;
+  largeSequenceRoot.childNodes.push(child);
+}
+body.appendChild(largeSequenceRoot);
+assert.equal(await runtime.execute(`
+  local root = document:getElementById("lua-large-sequence-root")
+  local queries = {
+    function() return root:querySelectorAll(".lua-large-sequence-match") end,
+    function() return document:querySelectorAll(".lua-large-sequence-match") end,
+    function() return root.childNodes end,
+    function() return root.children end,
+    function() return document:getElementsByTagName("span") end,
+    function() return document:getElementsByClassName("lua-large-sequence-match") end,
+  }
+  for _, query in ipairs(queries) do
+    local ok, reason = pcall(query)
+    assert(not ok and tostring(reason):find("4096-item", 1, true))
+  end
+  local repeatedParams = URLSearchParams(string.rep("x=1&", 4096) .. "x=1")
+  local allOk, allReason = pcall(function() return repeatedParams:getAll("x") end)
+  assert(not allOk and tostring(allReason):find("4096-item", 1, true))
+`, 'host-sequence-limit.lua'), true);
+
+const largeTraversalRoot = elementWithStyle('div');
+largeTraversalRoot.id = 'lua-large-traversal-root';
+const repeatedTextNode = document.createTextNode('x');
+largeTraversalRoot.childNodes = Array(65_537).fill(repeatedTextNode);
+body.appendChild(largeTraversalRoot);
+assert.equal(await runtime.execute(`
+  local root = document:getElementById("lua-large-traversal-root")
+  local ok, reason = pcall(function() return root:querySelectorAll(".no-such-match") end)
+  assert(not ok and tostring(reason):find("65536-node", 1, true))
+  local documentOk, documentReason = pcall(function() return document:querySelectorAll(".no-such-match") end)
+  assert(not documentOk and tostring(documentReason):find("65536-node", 1, true))
+  local childrenOk, childrenReason = pcall(function() return root.children end)
+  assert(not childrenOk and tostring(childrenReason):find("65536-node", 1, true))
+  local missingOk, missingReason = pcall(function() return document:getElementById("lua-no-such-node") end)
+  assert(not missingOk and tostring(missingReason):find("65536-node", 1, true))
+`, 'host-dom-traversal-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 
 runtime.dispose();
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');

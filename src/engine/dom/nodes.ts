@@ -17,6 +17,12 @@ export const DOCUMENT_FRAGMENT_NODE = 11;
 let uidCounter = 1;
 export function nextUid(): number { return uidCounter++; }
 
+function assertSequenceCapacity<T>(values: T[], maxResults?: number): void {
+  if (maxResults !== undefined && values.length >= maxResults) {
+    throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Hooks para romper dependencias circulares (parser CSS/HTML ↔ DOM)
 // ---------------------------------------------------------------------------
@@ -145,11 +151,23 @@ export class DomNode {
     return false;
   }
 
-  /** Recorre en profundidad (preorden) todos los descendientes. */
-  *descendants(): Generator<DomNode> {
-    for (const child of this.childNodes) {
+  /** Recorre en profundidad (preorden) los descendientes, opcionalmente acotados. */
+  *descendants(maxNodes?: number, limitLabel = maxNodes): Generator<DomNode> {
+    const stack: Array<{ parent: DomNode; index: number }> = [{ parent: this, index: 0 }];
+    let visited = 0;
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.index >= frame.parent.childNodes.length) {
+        stack.pop();
+        continue;
+      }
+      const child = frame.parent.childNodes[frame.index++];
+      if (maxNodes !== undefined && visited >= maxNodes) {
+        throw new Error(`DOM traversal exceeds the ${limitLabel}-node limit`);
+      }
+      visited++;
       yield child;
-      yield* child.descendants();
+      stack.push({ parent: child, index: 0 });
     }
   }
 
@@ -816,25 +834,33 @@ export class Element extends DomNode {
     }
     return null;
   }
-  querySelector(selector: string): Element | null {
-    return this.querySelectorAll(selector)[0] ?? null;
+  querySelector(selector: string, maxVisitedNodes?: number, limitLabel = maxVisitedNodes): Element | null {
+    const ast = parseSelectorList(selector);
+    if (!ast) return null;
+    const root = this as DomNode;
+    for (const node of root.descendants(maxVisitedNodes, limitLabel)) {
+      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element)) {
+        return node as Element;
+      }
+    }
+    return null;
   }
-  querySelectorAll(selector: string): Element[] {
+  querySelectorAll(
+    selector: string,
+    maxResults?: number,
+    maxVisitedNodes?: number,
+    limitLabel = maxVisitedNodes,
+  ): Element[] {
     const ast = parseSelectorList(selector);
     if (!ast) return [];
     const out: Element[] = [];
     const root = this as DomNode;
-    const visit = (node: DomNode) => {
-      for (const child of node.childNodes) {
-        if (child.nodeType === ELEMENT_NODE) {
-          const c = child as Element;
-          // el propio root no se incluye; los descendientes sí
-          if (c !== root && matchesSelector(c, selector, ast, root as Element)) out.push(c);
-          visit(c);
-        }
+    for (const node of root.descendants(maxVisitedNodes, limitLabel)) {
+      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element)) {
+        assertSequenceCapacity(out, maxResults);
+        out.push(node as Element);
       }
-    };
-    visit(root);
+    }
     return out;
   }
 
@@ -956,8 +982,8 @@ export class Document extends DomNode {
   createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
   createEvent(): any { return {}; }
 
-  getElementById(id: string): Element | null {
-    for (const d of this.descendants()) {
+  getElementById(id: string, maxVisitedNodes?: number): Element | null {
+    for (const d of this.descendants(maxVisitedNodes)) {
       if (d.nodeType === ELEMENT_NODE && (d as Element).getAttribute('id') === id) return d as Element;
     }
     return null;
@@ -991,24 +1017,58 @@ export class Document extends DomNode {
       docY: clientY + scroll.y,
     }) ?? []).map((hit: { element: Element }) => hit.element);
   }
-  getElementsByTagName(tag: string): Element[] {
+  getElementsByTagName(tag: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
     const lower = tag.toLowerCase();
-    return [...this.descendants()].filter(n =>
-      n.nodeType === ELEMENT_NODE && (lower === '*' || (n as Element).tagName === lower)) as Element[];
+    const result: Element[] = [];
+    for (const node of this.descendants(maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || (lower !== '*' && (node as Element).tagName !== lower)) continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(node as Element);
+    }
+    return result;
   }
-  getElementsByClassName(cls: string): Element[] {
+  getElementsByClassName(cls: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
     const tokens = cls.split(/\s+/).filter(Boolean);
-    return [...this.descendants()].filter(n =>
-      n.nodeType === ELEMENT_NODE && tokens.every(t => (n as Element).classList.contains(t))) as Element[];
+    const result: Element[] = [];
+    for (const node of this.descendants(maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || !tokens.every(token => (node as Element).classList.contains(token))) continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(node as Element);
+    }
+    return result;
   }
-  querySelector(selector: string): Element | null { return this.querySelectorAll(selector)[0] ?? null; }
-  querySelectorAll(selector: string): Element[] {
+  querySelector(selector: string, maxVisitedNodes?: number): Element | null {
+    const root = this.documentElement;
+    if (!root) return null;
+    const ast = parseSelectorList(selector);
+    if (!ast) return null;
+    if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    if (matchesSelector(root, selector, ast, root)) return root;
+    const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
+    return root.querySelector(selector, remainingNodes, maxVisitedNodes);
+  }
+  querySelectorAll(selector: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
     const root = this.documentElement;
     if (!root) return [];
     const ast = parseSelectorList(selector);
     if (!ast) return [];
-    const matches = matchesSelector(root, selector, ast, root) ? [root] : [];
-    return matches.concat(root.querySelectorAll(selector));
+    if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    const results: Element[] = [];
+    if (matchesSelector(root, selector, ast, root)) {
+      assertSequenceCapacity(results, maxResults);
+      results.push(root);
+    }
+    const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
+    for (const node of root.descendants(remainingNodes, maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || !matchesSelector(node as Element, selector, ast, root)) continue;
+      assertSequenceCapacity(results, maxResults);
+      results.push(node as Element);
+    }
+    return results;
   }
 
   get scripts(): Element[] { return this.getElementsByTagName('script'); }

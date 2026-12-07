@@ -56,6 +56,35 @@ export class LuaURLSearchParamsFacade {
 const MAX_LUA_FORM_DATA_ENTRIES = 4096;
 const MAX_LUA_FORM_DATA_BYTES = 4 * 1024 * 1024;
 const formDataEncoder = new TextEncoder();
+export const MAX_LUA_HOST_SEQUENCE_LENGTH = 4096;
+const MAX_LUA_DOM_TRAVERSAL_NODES = 65_536;
+
+function boundedElementChildren(node: DomNode): Element[] {
+  const result: Element[] = [];
+  const children = node.childNodes;
+  for (let index = 0; index < children.length; index++) {
+    if (index >= MAX_LUA_DOM_TRAVERSAL_NODES) {
+      throw new Error(`DOM traversal exceeds the ${MAX_LUA_DOM_TRAVERSAL_NODES}-node limit`);
+    }
+    const child = children[index];
+    if (child.nodeType !== 1) continue;
+    if (result.length >= MAX_LUA_HOST_SEQUENCE_LENGTH) {
+      throw new Error(`Lua host sequence exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit`);
+    }
+    result.push(child as Element);
+  }
+  return result;
+}
+
+function boundedSearchParamsGetAll(params: URLSearchParams, name: string): string[] {
+  let count = 0;
+  params.forEach((_value, key) => {
+    if (key === name && ++count > MAX_LUA_HOST_SEQUENCE_LENGTH) {
+      throw new Error(`Lua host sequence exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit`);
+    }
+  });
+  return params.getAll(name);
+}
 
 function formDataEntryBytes([name, value]: FormDataEntry): number {
   return formDataEncoder.encode(name).byteLength + formDataEncoder.encode(value).byteLength;
@@ -196,8 +225,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.previousSibling': (target) => target.previousSibling,
   'Node.nextSibling': (target) => target.nextSibling,
   'Node.childNodes': (target) => target.childNodes,
-  'Node.children': (target) => target instanceof Element
-    ? target.children : target.childNodes.filter((child: DomNode) => child.nodeType === 1),
+  'Node.children': (target) => boundedElementChildren(target),
   'Node.appendChild': (target, args) => target.appendChild(args[0]),
   'Node.insertBefore': (target, args) => target.insertBefore(args[0], args[1] ?? null),
   'Node.replaceChild': (target, args) => target.replaceChild(args[0], args[1]),
@@ -215,11 +243,19 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.title = String(args[0] ?? '');
     else return target.title;
   },
-  'Document.getElementById': (target, args) => target.getElementById(String(args[0] ?? '')),
-  'Document.getElementsByTagName': (target, args) => target.getElementsByTagName(String(args[0] ?? '')),
-  'Document.getElementsByClassName': (target, args) => target.getElementsByClassName(String(args[0] ?? '')),
-  'Document.querySelector': (target, args) => target.querySelector(String(args[0] ?? '')),
-  'Document.querySelectorAll': (target, args) => target.querySelectorAll(String(args[0] ?? '')),
+  'Document.getElementById': (target, args) => target.getElementById(
+    String(args[0] ?? ''), MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
+  'Document.getElementsByTagName': (target, args) => target.getElementsByTagName(
+    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
+  'Document.getElementsByClassName': (target, args) => target.getElementsByClassName(
+    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
+  'Document.querySelector': (target, args) => target.querySelector(String(args[0] ?? ''), MAX_LUA_DOM_TRAVERSAL_NODES),
+  'Document.querySelectorAll': (target, args) => target.querySelectorAll(
+    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
   'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
   'Document.createTextNode': (target, args) => target.createTextNode(String(args[0] ?? '')),
   'Document.createComment': (target, args) => target.createComment(String(args[0] ?? '')),
@@ -263,8 +299,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.matches': (target, args) => target.matches(String(args[0] ?? '')),
   'Element.closest': (target, args) => target.closest(String(args[0] ?? '')),
-  'Element.querySelector': (target, args) => target.querySelector(String(args[0] ?? '')),
-  'Element.querySelectorAll': (target, args) => target.querySelectorAll(String(args[0] ?? '')),
+  'Element.querySelector': (target, args) => target.querySelector(String(args[0] ?? ''), MAX_LUA_DOM_TRAVERSAL_NODES),
+  'Element.querySelectorAll': (target, args) => target.querySelectorAll(
+    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
 
   'DOMTokenList.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
@@ -329,7 +367,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'URLSearchParams.append': (target, args) => (target as LuaURLSearchParamsFacade).params.append(String(args[0] ?? ''), String(args[1] ?? '')),
   'URLSearchParams.delete': (target, args) => (target as LuaURLSearchParamsFacade).params.delete(String(args[0] ?? '')),
   'URLSearchParams.get': (target, args) => (target as LuaURLSearchParamsFacade).params.get(String(args[0] ?? '')),
-  'URLSearchParams.getAll': (target, args) => (target as LuaURLSearchParamsFacade).params.getAll(String(args[0] ?? '')),
+  'URLSearchParams.getAll': (target, args) => boundedSearchParamsGetAll(
+    (target as LuaURLSearchParamsFacade).params,
+    String(args[0] ?? ''),
+  ),
   'URLSearchParams.has': (target, args) => (target as LuaURLSearchParamsFacade).params.has(String(args[0] ?? '')),
   'URLSearchParams.set': (target, args) => (target as LuaURLSearchParamsFacade).params.set(String(args[0] ?? ''), String(args[1] ?? '')),
   'URLSearchParams.sort': (target) => (target as LuaURLSearchParamsFacade).params.sort(),

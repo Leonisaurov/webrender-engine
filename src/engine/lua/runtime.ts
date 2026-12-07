@@ -11,6 +11,7 @@ import {
   LuaURLFacade,
   LuaURLSearchParamsFacade,
   LuaFormDataFacade,
+  MAX_LUA_HOST_SEQUENCE_LENGTH,
   WEB_API_IMPLEMENTATIONS,
   inheritedAttributes,
   inheritedOperations,
@@ -124,11 +125,36 @@ const MAX_FETCH_JSON_NODES = 32_768;
 const MAX_FETCH_JSON_DEPTH = 64;
 const FETCH_JSON_VALUE_OVERHEAD_BYTES = 192;
 const MAX_LUA_MODULE_SOURCE_BYTES = 1 * 1024 * 1024;
+const MAX_LUA_HOST_STRING_BYTES = 5 * 1024 * 1024;
+const MAX_LUA_HOST_TRANSFER_BYTES = 5 * 1024 * 1024;
 const MAX_LUA_URL_INPUT_CHARS = 1_000_000;
 const MAX_LUA_URL_INPUT_BYTES = MAX_LUA_URL_INPUT_CHARS * 3;
 const MAX_LUA_MUTATION_OBSERVERS = 128;
 const MAX_LUA_MUTATION_RECORDS = 512;
 const MAX_LUA_TOTAL_MUTATION_RECORDS = 4096;
+
+interface LuaHostTransferBudget {
+  sequenceItems: number;
+  stringBytes: number;
+}
+
+function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index++;
+      } else bytes += 3;
+    } else bytes += 3;
+    if (bytes > maximumBytes) return null;
+  }
+  return bytes;
+}
 
 const OP_PRINT = -1001;
 const OP_TASK_SPAWN = -1002;
@@ -1715,6 +1741,42 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   private pushHostValue(state: number, value: unknown): void {
+    this.checkHostTransferLimits(value, { sequenceItems: 0, stringBytes: 0 });
+    this.pushHostValueUnchecked(state, value);
+  }
+
+  private checkHostTransferLimits(value: unknown, budget: LuaHostTransferBudget, depth = 0): void {
+    if (depth > 16) throw new Error('Lua host value exceeds the nested sequence depth limit');
+    if (typeof value === 'string') {
+      const bytes = measureUtf8BytesAtMost(value, MAX_LUA_HOST_STRING_BYTES);
+      if (bytes === null) throw new Error(`Lua host string exceeds the ${MAX_LUA_HOST_STRING_BYTES}-byte limit`);
+      if (budget.stringBytes + bytes > MAX_LUA_HOST_TRANSFER_BYTES) {
+        throw new Error(`Lua host transfer exceeds the ${MAX_LUA_HOST_TRANSFER_BYTES}-byte string limit`);
+      }
+      budget.stringBytes += bytes;
+      return;
+    }
+    if (Array.isArray(value)) {
+      if (value.length > MAX_LUA_HOST_SEQUENCE_LENGTH
+        || budget.sequenceItems + value.length > MAX_LUA_HOST_SEQUENCE_LENGTH) {
+        throw new Error(`Lua host sequence exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit`);
+      }
+      budget.sequenceItems += value.length;
+      for (const item of value) this.checkHostTransferLimits(item, budget, depth + 1);
+      return;
+    }
+    if (typeof value === 'object' && value !== null && !interfaceForHost(value)) {
+      throw new Error('Aurora refused to expose an unregistered host object to Lua');
+    }
+    if (typeof value === 'bigint' && (value > 9223372036854775807n || value < -9223372036854775808n)) {
+      throw new Error('host integer is outside the Lua 5.4 signed 64-bit range');
+    }
+    if (value !== null && value !== undefined && !['boolean', 'bigint', 'number', 'string', 'object'].includes(typeof value)) {
+      throw new Error(`cannot expose ${typeof value} to Lua`);
+    }
+  }
+
+  private pushHostValueUnchecked(state: number, value: unknown): void {
     const module = this.module!;
     if (value === null || value === undefined) {
       module._lua_pushnil(state);
@@ -1733,7 +1795,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     } else if (Array.isArray(value)) {
       module._lua_createtable(state, value.length, 0);
       for (let index = 0; index < value.length; index++) {
-        this.pushHostValue(state, value[index]);
+        this.pushHostValueUnchecked(state, value[index]);
         module._lua_rawseti(state, -2, BigInt(index + 1));
       }
     } else if (typeof value === 'object') {
@@ -1806,7 +1868,12 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private pushLuaString(state: number, value: string): void {
     const module = this.module!;
+    const expectedBytes = measureUtf8BytesAtMost(value, MAX_LUA_HOST_STRING_BYTES);
+    if (expectedBytes === null) {
+      throw new Error(`Lua host string exceeds the ${MAX_LUA_HOST_STRING_BYTES}-byte limit`);
+    }
     const bytes = new TextEncoder().encode(value);
+    if (bytes.byteLength !== expectedBytes) throw new Error('host string UTF-8 length changed during conversion');
     const pointer = module._malloc(bytes.length || 1);
     if (!pointer) throw new Error('Lua string allocation failed');
     try {
