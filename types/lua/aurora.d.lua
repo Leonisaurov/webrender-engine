@@ -355,6 +355,7 @@ function FormDataObject:set(name, value) end
 ---@field cancelable boolean (read-only)
 ---@field defaultPrevented boolean (read-only)
 ---@field key string (read-only)
+---@field code string (read-only)
 ---@field clientX number (read-only)
 ---@field clientY number (read-only)
 local Event = {}

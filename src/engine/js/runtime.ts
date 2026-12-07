@@ -11,7 +11,7 @@ import {
 
 import {
   newQuickJSWASMModuleFromVariant, newVariant, QuickJSContext, QuickJSRuntime as QJSRuntime,
-  QuickJSHandle, Scope, shouldInterruptAfterDeadline,
+  QuickJSHandle, Scope, shouldInterruptAfterDeadline, type ExecutePendingJobsResult,
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { enqueuePlatformMicrotask } from '../scheduler';
@@ -44,6 +44,7 @@ const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
 const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_JS_CALLBACK_TIMERS = 1024;
+const MAX_JS_PENDING_MICROTASKS = 1024;
 const MAX_JS_EVENT_LISTENERS = 4096;
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
@@ -71,6 +72,7 @@ export class ScriptRuntime {
   private timerHandles = new Map<number, QuickJSHandle>();
   private timerArgs = new Map<number, QuickJSHandle[]>();
   private timerEngineIds = new Map<number, { engineId: number; kind: 'timeout' | 'interval' | 'raf' }>();
+  private pendingMicrotaskHandles = new Map<number, QuickJSHandle>();
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
   private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
@@ -81,6 +83,7 @@ export class ScriptRuntime {
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
   private domProxyFactories: QuickJSHandle | null = null;
   private timerSeq = 1;
+  private microtaskSeq = 1;
   private listenerSeq = 1;
   private activeListenerCount = 0;
   private taskStartTime = 0;
@@ -126,6 +129,10 @@ export class ScriptRuntime {
     }
     for (const id of new Set([...this.timerHandles.keys(), ...this.timerArgs.keys()])) {
       try { this.releaseTimer(id); } catch { /* keep disposing the runtime */ }
+    }
+    for (const id of [...this.pendingMicrotaskHandles.keys()]) {
+      const handle = this.releasePendingMicrotask(id);
+      try { handle?.dispose(); } catch { /* continue disposing pending microtasks */ }
     }
     for (const id of [...this.listenerHandles.keys()]) {
       try { this.releaseListener(id); } catch { /* continue disposing other listeners */ }
@@ -199,13 +206,33 @@ export class ScriptRuntime {
   }
 
   pumpJobs() {
-    if (!this.vm) return;
+    const vm = this.vm;
+    const ctx = this.ctx;
+    if (!vm || !ctx) return;
     let guard = 0;
-    this.taskStartTime = performance.now();
-    while (guard++ < 10000) {
-      const result = this.vm.executePendingJobs();
-      if (typeof result !== 'number' || result <= 0) break;
-      if (performance.now() - this.taskStartTime > this.taskBudgetMs) break;
+    const started = performance.now();
+    this.taskStartTime = started;
+    while (guard++ < 10000 && performance.now() - started <= this.taskBudgetMs) {
+      const result: ExecutePendingJobsResult = vm.executePendingJobs(1);
+      try {
+        if (result.error) {
+          const errorValue = result.error.context.dump(result.error);
+          const jobError = new Error(
+            errorValue && typeof errorValue === 'object' && typeof errorValue.message === 'string'
+              ? errorValue.message
+              : String(errorValue),
+          );
+          if (errorValue && typeof errorValue === 'object') {
+            if (typeof errorValue.name === 'string') jobError.name = errorValue.name;
+            if (typeof errorValue.stack === 'string') jobError.stack = errorValue.stack;
+          }
+          throw jobError;
+        }
+        const executedJobs = ctx.unwrapResult(result);
+        if (executedJobs <= 0) break;
+      } finally {
+        result.dispose();
+      }
     }
   }
 
@@ -382,6 +409,14 @@ export class ScriptRuntime {
         try { handle.dispose(); } catch { /* continue releasing this timer */ }
       }
     }
+  }
+
+  /** Remove a queued host microtask before releasing its QuickJS callback handle. */
+  private releasePendingMicrotask(id: number): QuickJSHandle | null {
+    const handle = this.pendingMicrotaskHandles.get(id);
+    if (!handle) return null;
+    this.pendingMicrotaskHandles.delete(id);
+    return handle;
   }
 
   private duplicateHandles(handles: QuickJSHandle[]): QuickJSHandle[] {
@@ -2353,11 +2388,34 @@ export class ScriptRuntime {
     }));
     setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
       const fn = args[0];
-      const stored = fn.dup();
-      enqueuePlatformMicrotask(() => {
-        this.callFunction(stored, ctx.undefined, []);
-        stored.dispose();
-      });
+      if (this.pendingMicrotaskHandles.size >= MAX_JS_PENDING_MICROTASKS) {
+        return { error: ctx.newError(`JavaScript queueMicrotask limit exceeded (${MAX_JS_PENDING_MICROTASKS} pending callbacks per runtime)`) };
+      }
+      if (!fn || ctx.typeof(fn) !== 'function') {
+        return { error: ctx.newError('queueMicrotask callback must be a function') };
+      }
+
+      const id = this.microtaskSeq++;
+      let stored: QuickJSHandle | null = null;
+      try {
+        stored = fn.dup();
+        this.pendingMicrotaskHandles.set(id, stored);
+        stored = null;
+        enqueuePlatformMicrotask(() => {
+          const callback = this.releasePendingMicrotask(id);
+          if (!callback) return;
+          try {
+            this.callFunction(callback, ctx.undefined, []);
+          } finally {
+            callback.dispose();
+          }
+        });
+      } catch (error) {
+        const callback = this.releasePendingMicrotask(id);
+        try { callback?.dispose(); } catch { /* scheduling failure still releases the callback */ }
+        try { stored?.dispose(); } catch { /* release an unregistered duplicate */ }
+        return { error: ctx.newError(error instanceof Error ? error.message : String(error)) };
+      }
       return ctx.undefined;
     }));
     setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {

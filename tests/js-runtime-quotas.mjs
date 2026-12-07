@@ -58,6 +58,26 @@ try {
       timerCount() === 1024 && runtime.timerHandles.size === 1024 && runtime.timerArgs.size === 1024 &&
       JSON.stringify(scheduleCalls) === JSON.stringify(scheduledAtLimit));
 
+    evalGuest('globalThis.__singleMicrotaskRan = false; queueMicrotask(() => { __singleMicrotaskRan = true; })');
+    const singleMicrotaskHandle = [...runtime.pendingMicrotaskHandles.values()][0];
+    check('queueMicrotask retains its callback while pending',
+      runtime.pendingMicrotaskHandles.size === 1 && singleMicrotaskHandle?.alive === true);
+    await Promise.resolve();
+    check('queueMicrotask execution releases its callback handle',
+      runtime.pendingMicrotaskHandles.size === 0 && singleMicrotaskHandle?.alive === false &&
+      evalGuest('__singleMicrotaskRan') === true);
+
+    const microtaskOverflow = countGuest(`globalThis.__quotaMicrotaskCalls = 0;
+      for (let i = 0; i < 1024; i++) queueMicrotask(() => { __quotaMicrotaskCalls++; });
+      let overflowCaught = false;
+      try { queueMicrotask(() => {}); } catch (error) { overflowCaught = /1024 pending callbacks/.test(error.message); }
+      JSON.stringify({ overflowCaught })`);
+    check('queueMicrotask quota rejects overflow without retaining a callback',
+      microtaskOverflow.overflowCaught && runtime.pendingMicrotaskHandles.size === 1024);
+    await Promise.resolve();
+    check('draining queued microtasks releases every slot and executes each callback',
+      runtime.pendingMicrotaskHandles.size === 0 && evalGuest('__quotaMicrotaskCalls') === 1024);
+
     evalGuest('clearInterval(__quotaTimerIds[0]); __quotaTimerIds[0] = setTimeout(() => {}, 60000)');
     check('clear frees a shared timer slot for a different timer API', timerCount() === 1024);
     evalGuest('for (const id of __quotaTimerIds) { clearInterval(id); clearTimeout(id); cancelAnimationFrame(id); }');
@@ -250,11 +270,23 @@ try {
     rollbackWrapper.dispose();
     check('failed DOM attachment rolls back its listener handle', listenerCount() === beforeFailedDomAdd);
 
+    const originalCallFunction = runtime.callFunction;
+    let postDisposeMicrotaskDispatches = 0;
+    runtime.callFunction = function(...args) {
+      postDisposeMicrotaskDispatches++;
+      return originalCallFunction.apply(this, args);
+    };
+    evalGuest('queueMicrotask(() => { globalThis.__disposedMicrotaskRan = true; })');
+    const pendingOnDispose = [...runtime.pendingMicrotaskHandles.values()][0];
     const internalOnceCount = listenerCount();
     runtime.dispose();
     check('dispose releases every timer and DOM/window/MQL listener record',
       runtime.timerEngineIds.size === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
       runtime.listenerHandles.size === 0 && runtime.windowListeners.size === 0 && runtime.mediaQueryLists.size === 0 && internalOnceCount > 0);
+    await Promise.resolve();
+    runtime.callFunction = originalCallFunction;
+    check('dispose releases queued microtask handles and host reactions skip them',
+      runtime.pendingMicrotaskHandles.size === 0 && pendingOnDispose?.alive === false && postDisposeMicrotaskDispatches === 0);
 
     engine.scheduleTimeout = originalScheduleTimeout;
     engine.scheduleInterval = originalScheduleInterval;

@@ -117,8 +117,10 @@ const source = `
     resizeCount = resizeCount + 1
     assert(event.currentTarget == window)
   end)
+  lastReleasedCode = ""
   window:addEventListener("keyup", function(event)
     lastReleasedKey = event.key
+    lastReleasedCode = event.code
     event:preventDefault()
   end)
   task.spawn(function()
@@ -154,10 +156,10 @@ dispatchEvent(button, click2);
 assert.equal(button.textContent, 'clicked');
 
 runtime.dispatchWindowEvent(new EngineEvent('resize'));
-const keyup = new EngineEvent('keyup', { key: '5', cancelable: true });
+const keyup = new EngineEvent('keyup', { key: '5', code: 'Digit5', cancelable: true });
 runtime.dispatchWindowEvent(keyup);
 assert.equal(keyup.defaultPrevented, true, 'Lua window keyup listeners can cancel keyboard defaults');
-assert.equal(await runtime.execute('assert(lastReleasedKey == "5")', 'keyup-window-listener.lua'), true);
+assert.equal(await runtime.execute('assert(lastReleasedKey == "5" and lastReleasedCode == "Digit5")', 'keyup-window-listener.lua'), true);
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 
 const runNextTimer = () => {

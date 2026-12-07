@@ -424,6 +424,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Event.cancelable': (target) => target.cancelable,
   'Event.defaultPrevented': (target) => target.defaultPrevented,
   'Event.key': (target) => target.key,
+  'Event.code': (target) => target.code,
   'Event.clientX': (target) => target.clientX,
   'Event.clientY': (target) => target.clientY,
   'Event.preventDefault': (target) => target.preventDefault(),

@@ -16,6 +16,7 @@
     "test:lua-polyglot-demo": "node tests/lua-polyglot-demo.mjs",
     "test:lua-bindings": "node tests/lua-bindings.mjs",
     "test:js-runtime-quotas": "node tests/js-runtime-quotas.mjs",
+    "test:js-runtime-jobs": "node tests/js-runtime-jobs.mjs",
     "test:lua-element-actions": "node tests/lua-element-actions.mjs",
     "test:js-bindings": "node tests/js-idl-bindings.mjs",
     "test:lua-native": "bash scripts/build-lua-native-harness.sh",
