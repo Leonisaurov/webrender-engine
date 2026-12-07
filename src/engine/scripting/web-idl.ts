@@ -89,6 +89,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('removeChild', 'Node.removeChild', 'Node', arg('child', 'Node')),
       op('hasChildNodes', 'Node.hasChildNodes', 'boolean'),
       op('contains', 'Node.contains', 'boolean', arg('other', 'Node?')),
+      op('getRootNode', 'Node.getRootNode', 'Node'),
     ],
   },
   {

@@ -1104,6 +1104,13 @@ export class ScriptRuntime {
       return node.contains(other) ? ctx.true : ctx.false;
     });
     method('hasChildNodes', () => node.hasChildNodes() ? ctx.true : ctx.false);
+    // getRootNode() — shared by Document, Element, Text and Comment wrappers.
+    method('getRootNode', () => {
+      if (typeof node.getRootNode === 'function') return this.wrapNode(node.getRootNode());
+      let root: any = node;
+      while (root.parentNode) root = root.parentNode;
+      return this.wrapNode(root);
+    });
 
     if (isElement) {
       // Atributos
@@ -1280,13 +1287,6 @@ export class ScriptRuntime {
         if (typeof node.replaceChildren === 'function') node.replaceChildren(...nodes);
         this.engine.invalidate('dom');
         return ctx.undefined;
-      });
-      // getRootNode() — raíz del árbol (documento o fragmento).
-      method('getRootNode', () => {
-        if (typeof node.getRootNode === 'function') return this.wrapNode(node.getRootNode());
-        let root: any = node;
-        while (root.parentNode) root = root.parentNode;
-        return this.wrapNode(root);
       });
       // reset() — devuelve el formulario (o sus campos) a valores iniciales.
       method('reset', () => {

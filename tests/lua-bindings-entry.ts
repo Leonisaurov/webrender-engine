@@ -189,16 +189,22 @@ const source = `
   local section = document:createElement("section")
   assert(not section:hasChildNodes())
   assert(document.isConnected, "the Document root is connected")
+  assert(document:getRootNode() == document, "the Document is its own root")
+  assert(section:getRootNode() == section, "a detached Element is its own root")
 
   local first = document:createTextNode("before")
   local marker = document:createComment("marker")
   section:appendChild(first)
   section:appendChild(marker)
   assert(not section.isConnected, "a detached subtree is not connected to its document")
+  assert(first:getRootNode() == section and marker:getRootNode() == section,
+    "Text and Comment nodes in a detached subtree share the Element root")
   document.body:appendChild(section)
 
   assert(section:hasChildNodes())
   assert(section.isConnected and first.isConnected, "inserting a subtree connects its descendant nodes")
+  assert(section:getRootNode() == document and first:getRootNode() == document,
+    "inserting the subtree changes its descendants' root to the Document")
   assert(first.nodeType == 3 and first.nodeName == "#text")
   assert(marker.nodeType == 8)
   assert(section.firstChild == first)

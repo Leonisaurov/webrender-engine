@@ -246,6 +246,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.removeChild': (target, args) => target.removeChild(args[0]),
   'Node.hasChildNodes': (target) => target.hasChildNodes(),
   'Node.contains': (target, args) => target.contains(args[0] ?? null, MAX_LUA_DOM_TRAVERSAL_NODES),
+  'Node.getRootNode': (target) => target.getRootNode(),
 
   'Document.children': (target) => boundedElementChildren(target),
   'Document.documentElement': (target) => target.documentElement,

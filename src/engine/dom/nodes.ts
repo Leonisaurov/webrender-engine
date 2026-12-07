@@ -335,6 +335,13 @@ export class DomNode {
     return root.nodeType === DOCUMENT_NODE;
   }
 
+  /** Returns the topmost ancestor in this node's tree. */
+  getRootNode(): DomNode {
+    let root: DomNode = this;
+    while (root.parentNode) root = root.parentNode;
+    return root;
+  }
+
   // --- Listeners ---
   addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
     if (!this._listeners) this._listeners = new Map();
@@ -1013,12 +1020,6 @@ export class Element extends DomNode {
       default: return null;
     }
     return element;
-  }
-  /** getRootNode() — raíz del árbol (documento o fragmento). */
-  getRootNode(): DomNode {
-    let root: DomNode = this;
-    while (root.parentNode) root = root.parentNode;
-    return root;
   }
   focus(_options?: any): void { this._engine?.requestFocus(this); }
   blur(): void { this._engine?.requestFocus(null); }

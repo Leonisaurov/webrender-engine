@@ -67,6 +67,9 @@ function Node:hasChildNodes() end
 ---@return boolean
 function Node:contains(other) end
 
+---@return Node
+function Node:getRootNode() end
+
 ---@class Document: Node
 ---@field children Element[] (read-only)
 ---@field documentElement Element|nil (read-only)
