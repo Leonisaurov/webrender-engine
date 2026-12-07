@@ -381,6 +381,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Document.createComment': (target, args) => target.createComment(String(args[0] ?? '')),
 
   'Element.tagName': (target) => target.tagName,
+  'Element.localName': (target) => target.localName,
   'Element.namespaceURI': (target) => target.namespaceURI,
   'Element.id': (target, args) => {
     if (args.length) target.id = String(args[0] ?? '');

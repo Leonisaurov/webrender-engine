@@ -350,6 +350,10 @@ assert.equal(errors.length, 0, errors.map(String).join('\n'));
 const source = `
   local section = document:createElement("section")
   assert(not section:hasChildNodes())
+  assert(section.localName == "section", "HTML Element.localName is lowercase and read-only")
+  local localNameWriteOk = pcall(function() section.localName = "changed" end)
+  assert(not localNameWriteOk and section.localName == "section",
+    "Element.localName cannot be overwritten from Lua")
   assert(document.isConnected, "the Document root is connected")
   assert(document:getRootNode() == document, "the Document is its own root")
   assert(section:getRootNode() == section, "a detached Element is its own root")
@@ -390,6 +394,9 @@ const source = `
     "createDocumentFragment returns an owned DocumentFragment userdata")
   assert(svgRoot.namespaceURI == svgNamespace and svgCircle.namespaceURI == svgNamespace,
     "createElementNS preserves the requested namespace")
+  assert(svgRoot.localName == "svg" and svgCircle.localName == "circle"
+    and noNamespaceElement.localName == "custom-widget",
+    "Element.localName preserves SVG and namespace-less element names")
   assert(svgRoot.nodeName == "svg" and svgCircle.nodeName == "circle",
     "createElementNS preserves case-sensitive SVG node names")
   assert(noNamespaceElement.namespaceURI == nil and noNamespaceElement.nodeName == "custom-widget",

@@ -225,6 +225,7 @@ try {
       assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
       assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
         'detached Element and Text ownerDocument point to the creating Document');
+      assertGuest(element.localName === 'div', 'Element.localName is available on HTML elements');
       const svgNamespace = 'http://www.w3.org/2000/svg';
       const svgRoot = document.createElementNS(svgNamespace, 'svg');
       const svgCircle = document.createElementNS(svgNamespace, 'circle');
@@ -232,8 +233,12 @@ try {
       assertGuest(svgRoot.namespaceURI === svgNamespace && svgCircle.namespaceURI === svgNamespace &&
         svgRoot.nodeName === 'svg' && svgCircle.nodeName === 'circle',
         'createElementNS preserves SVG namespace and case-sensitive node names');
+      assertGuest(svgRoot.localName === 'svg' && svgCircle.localName === 'circle',
+        'Element.localName is available on SVG elements');
       assertGuest(noNamespaceElement.namespaceURI === null && noNamespaceElement.nodeName === 'custom-widget',
         'createElementNS accepts a null namespace');
+      assertGuest(noNamespaceElement.localName === 'custom-widget',
+        'Element.localName is available when namespace is null');
       svgRoot.appendChild(svgCircle);
       const fragment = document.createDocumentFragment();
       const fragmentWidget = document.createElementNS(null, 'custom-widget');
