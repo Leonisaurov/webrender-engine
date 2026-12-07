@@ -94,6 +94,7 @@
     "test:css-grid-rtl": "node tests/css-grid-rtl.mjs",
     "test:css-flex-safe-alignment": "node tests/css-flex-safe-alignment.mjs",
     "test:css-block-justify-self": "node tests/css-block-justify-self.mjs",
+    "test:css-block-margin-collapse": "node tests/css-block-margin-collapse.mjs",
     "test:css-positioned-layout-containers": "node tests/css-positioned-layout-containers.mjs",
     "test:css-sticky-formatting-containers": "node tests/css-sticky-formatting-containers.mjs",
     "test:grid-intrinsic-spans": "node tests/css-grid-intrinsic-spans.mjs",

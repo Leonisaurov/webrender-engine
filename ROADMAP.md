@@ -16,6 +16,13 @@ se ajusta al contenido antes de alinear; `safe/unsafe`, `left/right`, RTL,
 con Chromium en siete layouts. `test:css-float-layout` y
 `test:css-writing-mode-blocks` pasan sin diferencias.
 
+El colapso de márgenes conserva los componentes positivos y negativos al
+atravesar bloques vacíos, alinea cadenas anidadas de márgenes superiores con su
+primer descendiente y propaga márgenes inferiores hasta el contenedor que los
+consume. El layout ahora trata `absolute` y `fixed` como barreras de colapso y
+respeta las barreras de BFC existentes. `test:css-block-margin-collapse`
+compara siete grupos de casos con Chromium; la prueba de floats también pasa.
+
 `overflow-clip-margin` ahora acepta offsets negativos según CSS Overflow 3.
 La geometría de recorte es compartida entre pintura y `elementFromPoint()`,
 incluye radios elípticos y la excepción de descendientes `fixed`; en
