@@ -2404,7 +2404,12 @@ export class RenderEngine {
       }
       requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    try {
+      requestAnimationFrame(loop);
+    } catch (error) {
+      this.running = false;
+      throw error;
+    }
   }
 
   private tick(t: number) {
@@ -3193,7 +3198,12 @@ export class RenderEngine {
   scheduleRaf(fn: (t: number) => void): number {
     const id = this.rafSeq++;
     this.rafCallbacks.set(id, fn);
-    this.ensureLoop();
+    try {
+      this.ensureLoop();
+    } catch (error) {
+      this.rafCallbacks.delete(id);
+      throw error;
+    }
     return id;
   }
   cancelRaf(id: number) {

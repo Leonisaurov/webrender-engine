@@ -53,6 +53,8 @@ interface ListenerRecord {
 interface TimerRecord {
   kind: 'timeout' | 'interval' | 'raf';
   callback: LuaFunctionToken;
+  hostId: number | null;
+  retained: boolean;
 }
 
 interface LuaFunctionToken {
@@ -135,6 +137,7 @@ const MAX_LUA_MUTATION_OBSERVERS = 128;
 const MAX_LUA_MUTATION_RECORDS = 512;
 const MAX_LUA_TOTAL_MUTATION_RECORDS = 4096;
 const MAX_LUA_ACTIVE_TASKS = 128;
+const MAX_LUA_CALLBACK_TIMERS = 1024;
 
 interface LuaHostTransferBudget {
   sequenceItems: number;
@@ -411,6 +414,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly functionFrames: Array<Set<LuaFunctionToken>> = [];
   private readonly deferredCallbacks: DeferredLuaCallback[] = [];
   private nextObjectHandle = 1;
+  private nextTimerId = 1;
   private nextFetchRequestId = 1;
   private taskStarterReference: number | null = null;
   private running = false;
@@ -524,34 +528,43 @@ export class LuaScriptRuntime implements LuaBindingContext {
   clearTimer(id: number): void {
     const record = this.timers.get(id);
     if (!record) return;
-    if (record.kind === 'raf') this.engine.cancelRaf(id);
-    else this.engine.clearTimer(id);
-    this.timers.delete(id);
-    this.releaseFunction(record.callback);
+    this.cancelTimerRecord(id, record);
   }
 
   scheduleRaf(callback: LuaValue): number {
     const fn = this.requireFunctionToken(callback);
-    this.retainFunction(fn);
-    let id = 0;
-    id = this.engine.scheduleRaf((time: number) => {
-      this.timers.delete(id);
+    this.assertCallbackTimerCapacity();
+    const id = this.nextTimerId++;
+    const record: TimerRecord = { kind: 'raf', callback: fn, hostId: null, retained: false };
+    try {
+      this.retainFunction(fn);
+      record.retained = true;
+      this.timers.set(id, record);
+      record.hostId = this.engine.scheduleRaf((time: number) => {
+        if (this.disposed || this.timers.get(id) !== record) return;
+        this.timers.delete(id);
+        try {
+          this.invokeCallback(fn, [time], 'requestAnimationFrame');
+        } finally {
+          this.releaseTimerFunction(record);
+        }
+      });
+      return id;
+    } catch (error) {
+      if (this.timers.get(id) === record) this.timers.delete(id);
       try {
-        this.invokeCallback(fn, [time], 'requestAnimationFrame');
+        if (record.hostId !== null) this.engine.cancelRaf(record.hostId);
       } finally {
-        this.releaseFunction(fn);
+        this.releaseTimerFunction(record);
       }
-    });
-    this.timers.set(id, { kind: 'raf', callback: fn });
-    return id;
+      throw error;
+    }
   }
 
   cancelRaf(id: number): void {
     const record = this.timers.get(id);
     if (!record || record.kind !== 'raf') return;
-    this.engine.cancelRaf(id);
-    this.timers.delete(id);
-    this.releaseFunction(record.callback);
+    this.cancelTimerRecord(id, record);
   }
 
   writeConsole(level: 'log' | 'info' | 'warn' | 'error', values: LuaValue[]): void {
@@ -561,16 +574,20 @@ export class LuaScriptRuntime implements LuaBindingContext {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    let timerCleanupError: unknown;
+    let timerCleanupFailed = false;
     for (const record of [...this.listenerRecords]) this.removeListenerRecord(record);
     for (const [id, record] of this.mutationObservers) {
       destroyMutationObserver(id);
       this.releaseFunction(record.callback);
     }
     this.mutationObservers.clear();
-    for (const [id, record] of this.timers) {
-      if (record.kind === 'raf') this.engine.cancelRaf(id);
-      else this.engine.clearTimer(id);
-      this.releaseFunction(record.callback);
+    for (const [id, record] of [...this.timers]) {
+      try { this.cancelTimerRecord(id, record); }
+      catch (error) {
+        if (!timerCleanupFailed) timerCleanupError = error;
+        timerCleanupFailed = true;
+      }
     }
     this.timers.clear();
     for (const task of [...this.tasks.values()]) this.closeTask(task);
@@ -587,6 +604,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.objectsByHandle.clear();
     this.objectHandleReferences.clear();
     this.functionTokens.clear();
+    if (timerCleanupFailed) {
+      try { this.engine.reportError?.(timerCleanupError, 'lua:timer-cleanup'); } catch { /* Disposal must finish. */ }
+    }
   }
 
   private async initialize(): Promise<void> {
@@ -2032,24 +2052,62 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private scheduleTimer(kind: 'timeout' | 'interval', callback: LuaValue, delay: number): number {
     const fn = this.requireFunctionToken(callback);
-    this.retainFunction(fn);
-    let id = 0;
+    this.assertCallbackTimerCapacity();
+    const id = this.nextTimerId++;
+    const record: TimerRecord = { kind, callback: fn, hostId: null, retained: false };
     const invoke = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.timers.get(id) !== record) return;
       if (kind === 'timeout') {
         this.timers.delete(id);
       }
       try {
         this.invokeCallback(fn, [], kind);
       } finally {
-        if (kind === 'timeout') this.releaseFunction(fn);
+        if (kind === 'timeout') this.releaseTimerFunction(record);
       }
     };
-    id = kind === 'timeout'
-      ? this.engine.scheduleTimeout(invoke, Math.max(0, Math.min(60_000, delay || 0)))
-      : this.engine.scheduleInterval(invoke, Math.max(1, Math.min(60_000, delay || 1)));
-    this.timers.set(id, { kind, callback: fn });
-    return id;
+    try {
+      this.retainFunction(fn);
+      record.retained = true;
+      this.timers.set(id, record);
+      record.hostId = kind === 'timeout'
+        ? this.engine.scheduleTimeout(invoke, Math.max(0, Math.min(60_000, delay || 0)))
+        : this.engine.scheduleInterval(invoke, Math.max(1, Math.min(60_000, delay || 1)));
+      return id;
+    } catch (error) {
+      if (this.timers.get(id) === record) this.timers.delete(id);
+      try {
+        if (record.hostId !== null) this.engine.clearTimer(record.hostId);
+      } finally {
+        this.releaseTimerFunction(record);
+      }
+      throw error;
+    }
+  }
+
+  private assertCallbackTimerCapacity(): void {
+    if (this.timers.size >= MAX_LUA_CALLBACK_TIMERS) {
+      throw new Error(`Lua callback timer limit exceeded (${MAX_LUA_CALLBACK_TIMERS} active timers per runtime)`);
+    }
+  }
+
+  private releaseTimerFunction(record: TimerRecord): void {
+    if (!record.retained) return;
+    record.retained = false;
+    this.releaseFunction(record.callback);
+  }
+
+  private cancelTimerRecord(id: number, record: TimerRecord): void {
+    if (this.timers.get(id) !== record) return;
+    this.timers.delete(id);
+    try {
+      if (record.hostId !== null) {
+        if (record.kind === 'raf') this.engine.cancelRaf(record.hostId);
+        else this.engine.clearTimer(record.hostId);
+      }
+    } finally {
+      this.releaseTimerFunction(record);
+    }
   }
 
   private removeListenerRecord(record: ListenerRecord): void {

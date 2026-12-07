@@ -830,9 +830,122 @@ assert.equal(await runtime.execute(`
 `, 'host-dom-traversal-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 
+const functionTokensBeforeCallbackScheduleFailures = runtimeInternals.functionTokens.size;
+const originalCallbackScheduleTimeout = engine.scheduleTimeout;
+const originalCallbackScheduleInterval = engine.scheduleInterval;
+const originalCallbackScheduleRaf = engine.scheduleRaf;
+try {
+  engine.scheduleTimeout = () => { throw new Error('simulated callback timeout scheduling failure'); };
+  engine.scheduleInterval = () => { throw new Error('simulated callback interval scheduling failure'); };
+  engine.scheduleRaf = () => { throw new Error('simulated callback raf scheduling failure'); };
+  assert.equal(await runtime.execute(`
+    local timeoutOk, timeoutReason = pcall(function() setTimeout(function() end, 0) end)
+    local intervalOk, intervalReason = pcall(function() setInterval(function() end, 1) end)
+    local rafOk, rafReason = pcall(function() requestAnimationFrame(function() end) end)
+    assert(not timeoutOk and tostring(timeoutReason):find("simulated callback timeout scheduling failure", 1, true))
+    assert(not intervalOk and tostring(intervalReason):find("simulated callback interval scheduling failure", 1, true))
+    assert(not rafOk and tostring(rafReason):find("simulated callback raf scheduling failure", 1, true))
+  `, 'callback-timer-scheduler-failure.lua'), true);
+} finally {
+  engine.scheduleTimeout = originalCallbackScheduleTimeout;
+  engine.scheduleInterval = originalCallbackScheduleInterval;
+  engine.scheduleRaf = originalCallbackScheduleRaf;
+}
+assert.equal(runtimeInternals.timers.size, 0, 'scheduler failures roll back Lua callback timer records');
+assert.equal(timers.size, 0, 'scheduler failures leave no host timer');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeCallbackScheduleFailures,
+  'scheduler failures release callback function references');
+
+const originalCollisionScheduleTimeout = engine.scheduleTimeout;
+const originalCollisionScheduleRaf = engine.scheduleRaf;
+const originalCollisionClearTimer = engine.clearTimer;
+const originalCollisionCancelRaf = engine.cancelRaf;
+let collisionTimeoutCallback: (() => void) | null = null;
+let collisionRafCallback: ((time: number) => void) | null = null;
+try {
+  engine.scheduleTimeout = (callback: () => void) => { collisionTimeoutCallback = callback; return 77; };
+  engine.scheduleRaf = (callback: (time: number) => void) => { collisionRafCallback = callback; return 77; };
+  engine.clearTimer = (hostId: number) => {
+    assert.equal(hostId, 77);
+    collisionTimeoutCallback = null;
+  };
+  engine.cancelRaf = (hostId: number) => {
+    assert.equal(hostId, 77);
+    collisionRafCallback = null;
+  };
+  assert.equal(await runtime.execute(`
+    collision_timeout_id = setTimeout(function() end, 1000)
+    collision_raf_id = requestAnimationFrame(function() end)
+    assert(collision_timeout_id ~= collision_raf_id)
+  `, 'callback-timer-host-id-collision.lua'), true);
+  assert.equal(runtimeInternals.timers.size, 2, 'timer and rAF records stay distinct when host IDs collide');
+  assert.deepEqual([...runtimeInternals.timers.values()].map((record: any) => [record.kind, record.hostId]), [
+    ['timeout', 77], ['raf', 77],
+  ]);
+  assert.notEqual(collisionTimeoutCallback, null);
+  assert.notEqual(collisionRafCallback, null);
+  assert.equal(await runtime.execute('clearTimeout(collision_timeout_id)', 'callback-timer-host-id-clear.lua'), true);
+  assert.equal(runtimeInternals.timers.size, 1, 'clearing a timeout leaves the rAF record active');
+  assert.equal([...runtimeInternals.timers.values()][0].kind, 'raf');
+  assert.equal(collisionTimeoutCallback, null);
+  assert.notEqual(collisionRafCallback, null, 'clearing the timeout does not cancel the rAF sharing its host ID');
+  assert.equal(await runtime.execute('cancelAnimationFrame(collision_raf_id)', 'callback-timer-host-id-cancel.lua'), true);
+  assert.equal(runtimeInternals.timers.size, 0);
+  assert.equal(collisionRafCallback, null);
+} finally {
+  engine.scheduleTimeout = originalCollisionScheduleTimeout;
+  engine.scheduleRaf = originalCollisionScheduleRaf;
+  engine.clearTimer = originalCollisionClearTimer;
+  engine.cancelRaf = originalCollisionCancelRaf;
+}
+
+assert.equal(runtimeInternals.timers.size, 0, 'the runtime starts the quota check with no callback timers');
+assert.equal(timers.size, 0, 'the host starts the quota check with no callback timers');
+const callbackFunctionTokensBeforeQuota = runtimeInternals.functionTokens.size;
+assert.equal(await runtime.execute(`
+  callback_timer_handles = {}
+  callback_timer_functions = {}
+  for index = 1, 1022 do
+    callback_timer_functions[index] = function() end
+    callback_timer_handles[index] = setTimeout(callback_timer_functions[index], 60000)
+  end
+  callback_timer_functions[1023] = function() end
+  callback_timer_handles[1023] = setInterval(callback_timer_functions[1023], 60000)
+  callback_timer_functions[1024] = function() end
+  callback_timer_handles[1024] = requestAnimationFrame(callback_timer_functions[1024])
+  local timeoutOk, timeoutReason = pcall(function() setTimeout(function() end, 0) end)
+  local intervalOk, intervalReason = pcall(function() setInterval(function() end, 1) end)
+  local rafOk, rafReason = pcall(function() requestAnimationFrame(function() end) end)
+  assert(not timeoutOk and tostring(timeoutReason):find("1024 active timers", 1, true))
+  assert(not intervalOk and tostring(intervalReason):find("1024 active timers", 1, true))
+  assert(not rafOk and tostring(rafReason):find("1024 active timers", 1, true))
+`, 'callback-timer-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
+assert.equal(runtimeInternals.timers.size, 1024, 'the timer quota counts timeout, interval, and rAF together');
+assert.equal(timers.size, 1024, 'rejected callback timers are not scheduled in the host');
+assert.equal(runtimeInternals.functionTokens.size, callbackFunctionTokensBeforeQuota + 1024,
+  'rejected callback timers do not retain additional function references');
+runNextTimer();
+assert.equal(runtimeInternals.timers.size, 1023, 'a fired timeout releases its callback timer slot');
+assert.equal(await runtime.execute('callback_timer_handles[1025] = setTimeout(function() end, 60000)', 'callback-timer-after-fire.lua'), true);
+assert.equal(runtimeInternals.timers.size, 1024, 'a fired timeout slot can be reused');
+assert.equal(await runtime.execute(`
+  clearTimeout(callback_timer_handles[2])
+  clearInterval(callback_timer_handles[1023])
+  cancelAnimationFrame(callback_timer_handles[1024])
+`, 'callback-timer-clear-cancel.lua'), true);
+assert.equal(runtimeInternals.timers.size, 1021, 'clear and cancel release callback timer slots');
+assert.equal(await runtime.execute(`
+  callback_timer_handles[1026] = setInterval(function() end, 60000)
+  callback_timer_handles[1027] = requestAnimationFrame(function() end)
+  callback_timer_handles[1028] = setTimeout(function() end, 60000)
+`, 'callback-timer-after-clear-cancel.lua'), true);
+assert.equal(runtimeInternals.timers.size, 1024, 'released slots can be reused across timer kinds');
+assert.equal(timers.size, 1024);
+
 runtime.dispose();
 assert.equal(runtimeInternals.tasks.size, 0, 'runtime disposal releases all active task records');
-assert.equal(runtimeInternals.functionTokens.size, 0, 'runtime disposal releases task callback references');
+assert.equal(runtimeInternals.timers.size, 0, 'runtime disposal releases all callback timer slots');
+assert.equal(runtimeInternals.functionTokens.size, 0, 'runtime disposal releases retained Lua callback references');
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
 resolveDisposedFetch?.({
   status: 200, ok: true, url: 'https://aurora.test/dispose', body: null,
@@ -844,5 +957,13 @@ globalThis.fetch = originalFetch;
 assert.equal(timers.size, 0, 'dispose cancels runtime-owned timers');
 assert.equal(await runtime.execute('error("disposed")', 'after-dispose.lua'), false);
 assert.equal(logs.length, 0);
+
+const replacementRuntime = await LuaScriptRuntime.create(engine);
+activeRuntime = replacementRuntime;
+assert.equal(await replacementRuntime.execute('replacement_timer = setTimeout(function() end, 60000)', 'replacement-timer.lua'), true);
+assert.equal((replacementRuntime as any).timers.size, 1, 'a new runtime receives its own timer quota');
+replacementRuntime.dispose();
+assert.equal((replacementRuntime as any).timers.size, 0);
+assert.equal(timers.size, 0, 'disposing the replacement runtime clears its host timer');
 
 console.log('Lua runtime: official Wasm VM, bindings and resource guards passed');
