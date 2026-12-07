@@ -231,6 +231,23 @@ const source = `
   replacement.className = "selected important"
   assert(#document:getElementsByClassName("selected") == 1)
   assert(#document:getElementsByClassName("selected important") == 1)
+
+  local variadicTarget = document:createElement("div")
+  variadicTarget.className = "keep"
+  local atArgumentLimit = {}
+  for index = 1, 4096 do atArgumentLimit[index] = "keep" end
+  assert(pcall(function() variadicTarget.classList:add(table.unpack(atArgumentLimit)) end),
+    "a variadic host call accepts 4096 arguments")
+  atArgumentLimit[4097] = "overflow"
+  assert(not pcall(function() variadicTarget.classList:add(table.unpack(atArgumentLimit)) end),
+    "a variadic host call rejects its 4097th argument")
+  assert(variadicTarget.className == "keep", "an argument-count overflow fails before mutating the host object")
+  local oneMiB = string.rep("x", 1024 * 1024)
+  local overByteLimit = { oneMiB, oneMiB, oneMiB, oneMiB, oneMiB, "y" }
+  assert(not pcall(function() variadicTarget.classList:add(table.unpack(overByteLimit)) end),
+    "a variadic host call rejects more than 5 MiB of UTF-8 strings")
+  assert(variadicTarget.className == "keep", "a string-byte overflow fails before mutating the host object")
+
   section:remove()
   assert(not section.isConnected and not first.isConnected, "removing a subtree disconnects its descendants")
   document.body:appendChild(section)
