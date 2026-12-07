@@ -81,10 +81,10 @@ const cases = [
     children: ['grid-column:1;grid-row:1;width:20px;height:10px;margin-left:5px;margin-right:10px;justify-self:end'],
   },
   {
-    id: 'safe-and-unsafe-justify-self-overflow',
-    parent: 'position:fixed;left:20px;top:240px;width:80px;height:80px;display:grid;direction:ltr;grid-template-columns:40px;grid-template-rows:20px 20px 20px 20px;gap:0;justify-content:start;align-content:start',
+    id: 'safe-and-unsafe-justify-alignment-overflow',
+    parent: 'position:fixed;left:20px;top:240px;width:80px;height:80px;display:grid;direction:ltr;grid-template-columns:40px;grid-template-rows:20px 20px 20px 20px;gap:0;justify-content:start;justify-items:safe center;align-content:start',
     children: [
-      'grid-column:1;grid-row:1;width:60px;height:10px;justify-self:safe center',
+      'grid-column:1;grid-row:1;width:60px;height:10px',
       'grid-column:1;grid-row:2;width:60px;height:10px;justify-self:unsafe center',
       'grid-column:1;grid-row:3;width:60px;height:10px;justify-self:safe end',
       'grid-column:1;grid-row:4;width:60px;height:10px;justify-self:unsafe end',
@@ -106,6 +106,18 @@ const cases = [
     children: [
       'grid-column:1;grid-row:1;width:60px;height:10px;justify-self:safe center',
       'grid-column:1;grid-row:2;width:60px;height:10px;justify-self:safe end',
+    ],
+  },
+  {
+    id: 'safe-and-unsafe-align-items-self-overflow',
+    parent: 'position:fixed;left:220px;top:280px;width:40px;height:120px;display:grid;direction:ltr;grid-template-columns:40px;grid-template-rows:20px 20px 20px 20px 20px 20px;gap:0;justify-content:start;align-content:start;align-items:safe center',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:40px',
+      'grid-column:1;grid-row:2;width:10px;height:40px;align-self:unsafe center',
+      'grid-column:1;grid-row:3;width:10px;height:40px;align-self:safe end',
+      'grid-column:1;grid-row:4;width:10px;height:40px;align-self:unsafe end',
+      'grid-column:1;grid-row:5;width:10px;height:10px;align-self:self-start',
+      'grid-column:1;grid-row:6;width:10px;height:10px;align-self:self-end',
     ],
   },
 ];

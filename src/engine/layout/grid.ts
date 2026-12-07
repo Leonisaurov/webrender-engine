@@ -1191,13 +1191,20 @@ export function createGridLayout(engine: LayoutEngine) {
       const aAlign = aSelf === 'auto' || aSelf === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
         : aSelf;
+      const blockAlignParts = aAlign.trim().toLowerCase().split(/\s+/);
+      const blockAlignMode = blockAlignParts[blockAlignParts.length - 1] ?? 'stretch';
+      const alignSafety = blockAlignParts[0] === 'safe' || blockAlignParts[0] === 'unsafe' ? blockAlignParts[0] : null;
+      const safeVerticalOverflow = alignSafety === 'safe' && itemOuterH > cellH + 0.01;
+      const physicalBlockAlign = blockAlignMode === 'self-start' ? 'start'
+        : blockAlignMode === 'self-end' ? 'end'
+        : blockAlignMode;
       const baselineAlignment = baselineItems.get(item);
       if (baselineAlignment?.position === 'last') {
         dy = cellH - baselineAlignment.groupDescent - baselineAlignment.baseline - item.margins.top;
       } else if (baselineAlignment) {
         dy = baselineAlignment.groupAscent - baselineAlignment.baseline - item.margins.top;
-      } else if (aAlign === 'center') dy = (cellH - itemOuterH) / 2;
-      else if (aAlign === 'end') dy = cellH - itemOuterH - item.margins.bottom;
+      } else if (physicalBlockAlign === 'center' && !safeVerticalOverflow) dy = (cellH - itemOuterH) / 2;
+      else if (physicalBlockAlign === 'end' && !safeVerticalOverflow) dy = cellH - itemOuterH - item.margins.bottom;
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
       (item.element as any)._primaryBox = item.box;
       box.children.push(item.box!);

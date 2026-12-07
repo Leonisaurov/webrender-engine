@@ -186,9 +186,9 @@ y writing-modes verticales siguen parciales; con escritura horizontal,
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes
 normativos, conserva las pistas implícitas creadas por líneas negativas y
 mantiene el auto-placement por filas y columnas. `justify-self:start/end`
-considera ambos márgenes; `safe` evita el desbordamiento al volver al inicio
-lógico cuando el item no cabe, `unsafe` mantiene el desbordamiento, y
-`self-start/self-end` sigue la dirección horizontal propia del item;
+considera ambos márgenes; en ambos ejes, `safe` evita el desbordamiento al
+volver al inicio cuando el item no cabe, `unsafe` mantiene el desbordamiento,
+`self-start/self-end` resuelve los bordes propios del item;
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 los items de texto anónimos conservan su orden entre elementos hermanos;
