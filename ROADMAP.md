@@ -2,6 +2,20 @@
 
 ## Actualización de cobertura CSS (2026-12-07)
 
+Flexbox ya compara el overflow de `justify-content` y `align-items` en los ejes
+principal y cruzado para `safe`/`unsafe`, incluyendo `row-reverse`, columna RTL
+y los bordes `self-start/end`. `align-content` también conserva el offset
+negativo de `unsafe center/end` en contenedores multilínea y hace fallback a
+inicio para la alineación segura. La prueba focalizada compara once layouts con
+Chromium; `test:flex-auto-min-size` y `test:css-flex-aspect-ratio` también pasan.
+
+Los bloques normales ya aplican `justify-self` a sus hijos y resuelven
+`justify-items` cuando el hijo conserva `justify-self:auto`. El ancho automático
+se ajusta al contenido antes de alinear; `safe/unsafe`, `left/right`, RTL,
+`self-start/end`, anchos porcentuales y la prioridad de márgenes auto se comparan
+con Chromium en siete layouts. `test:css-float-layout` y
+`test:css-writing-mode-blocks` pasan sin diferencias.
+
 `overflow-clip-margin` ahora acepta offsets negativos según CSS Overflow 3.
 La geometría de recorte es compartida entre pintura y `elementFromPoint()`,
 incluye radios elípticos y la excepción de descendientes `fixed`; en
@@ -20,11 +34,46 @@ comparación con Chromium verifica composición alfa de fondo/máscara y wrappin
 de floats con fuente opaca y transparente. `test:css-image-color` pasa junto
 con `typecheck` y build.
 
-En `writing-mode` vertical, los bloques directos de texto ya calculan el ancho
-automático desde sus columnas inline y aplican `min-width`/`max-width` con ambos
-modelos de caja. La comparación nueva cubre progresión `vertical-rl` y
-`vertical-lr`; sus rectángulos coinciden con Chromium. `test:css-writing-mode-blocks`,
+En `writing-mode` vertical, los bloques automáticos calculan el ancho desde sus
+columnas inline o desde los bloques hijos, respetan `min-width`/`max-width` y
+propagan el alto inline disponible por contenedores anidados simples. La
+comparación cubre `vertical-rl`, `vertical-lr`, `direction:rtl` y límites de
+caja; 20 rectángulos coinciden con Chromium. `test:css-writing-mode-blocks`,
 `typecheck` y build pasan.
+
+`text-wrap:balance` ahora planifica líneas con `inline-block` y otros elementos
+inline atómicos. Ajusté el límite subpíxel de salto para no dejar que contenido
+rebasara el ancho de su línea al colocar elementos atómicos; los cortes
+automáticos y balanceados de la prueba focalizada coinciden con Chromium, con
+diferencias menores a 0.1 px en anchos. Floats y cortes de emergencia aún usan
+el ajuste greedy.
+
+CSS Grid con escritura horizontal ahora ubica sus columnas desde el inicio
+lógico en `direction:rtl`, incluida la colocación automática y las áreas que
+abarcan varias columnas. `justify-content:start/end` conserva el sentido lógico;
+`left/right` conserva el físico; `justify-self:start/end` convierte el sentido y
+respeta ambos márgenes; `safe/unsafe` controlan el desbordamiento en los dos
+ejes, también cuando los valores llegan por `justify-items`/`align-items`, y
+`self-start/self-end` resuelven los dos ejes para items horizontales. Extendí
+las comparaciones de overflow con Chromium para combinaciones LTR y RTL.
+También eliminé
+la segunda aplicación de `left/top` en layouts Grid `absolute`/`fixed`, que
+desplazaba dos veces los hijos. Extendí la misma corrección a Flexbox y tablas.
+`test:css-grid-rtl` compara doce distribuciones RTL (incluye líneas negativas,
+auto-placement por filas/columnas, spans, distribución de tracks, márgenes,
+`safe/unsafe` y `self-start/end`) y dos casos LTR contra Chromium;
+`test:css-positioned-layout-containers` compara seis
+contenedores `absolute`/`fixed` de Grid, Flexbox y tablas con Chromium.
+`test:grid-complex`, `typecheck` y build pasan.
+
+`position:sticky` ahora también instala el estado de scroll en contenedores
+Grid, Flexbox y tablas. Al desplazarse, se sincroniza `_primaryBox` y las cajas
+de sus descendientes con el árbol pintado, para que la geometría de DOM siga la
+posición visible. `test:css-sticky-formatting-containers` compara el sticky de
+los tres formatos y un hijo en cada uno con Chromium tras scroll raíz y en
+scrollports anidados. Cada pasada de layout vuelve a calcular sticky después de
+reconstruir el árbol, incluso cuando `@container scroll-state()` provoca una
+recascada.
 
 ## Actualización de cobertura CSS (2026-12-06)
 

@@ -23,6 +23,8 @@ export interface ViewportInfo { width: number; height: number }
 export interface ContainingBlock {
   width: number;              // ancho del content-box del CB
   height: number | null;      // alto definido o null
+  /** Available physical height for auto inline-size in vertical writing modes. */
+  availableHeight?: number;
   x: number;                  // origen absoluto del content-box
   y: number;
   box: Box | null;            // caja del CB (para buscar contenedores de scroll)
@@ -816,6 +818,10 @@ export class LayoutEngine {
         default: box = this.layoutBlock(el, cs, cb, absX, absY, opts); break;
       }
     }
+    // Flex, grid, and table layout create their own boxes instead of passing
+    // through layoutBlock's sticky setup. Attach the same scroll metadata here
+    // when the specialized layout did not already provide it.
+    if (cs.position === 'sticky' && !box.sticky) this.initializeStickyBox(box, cs, cb);
     if (this.containsAutoHeight(cs) && cs.get('height') === 'auto') {
       return this.applyContainerSizeContainment(box, cs, cb);
     }
@@ -867,6 +873,14 @@ export class LayoutEngine {
     const padH = box.paddingTop + box.paddingBottom;
     const containerType = cs.containerType;
     const inlineSizeContained = this.isSizeContainedOnAxis(cs, 'x');
+    const parentJustifyItems = cb.box?.style.get('justify-items') ?? 'normal';
+    const parentWritingMode = cb.box?.style.get('writing-mode') ?? 'horizontal-tb';
+    const declaredJustifySelf = cs.get('justify-self');
+    const blockJustifyValue = declaredJustifySelf === 'auto' ? parentJustifyItems : declaredJustifySelf;
+    const blockJustifyParts = blockJustifyValue.trim().toLowerCase().split(/\s+/);
+    const blockJustifyMode = blockJustifyParts[blockJustifyParts.length - 1] ?? 'normal';
+    const blockJustifyShrinksAuto = cs.display === 'block' && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
+      ['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end'].includes(blockJustifyMode);
 
     // Ancho
     let width: number;
@@ -880,7 +894,7 @@ export class LayoutEngine {
       if (explicitWidth !== null) {
         width = cs.boxSizing === 'border-box' ? Math.max(0, explicitWidth - borderW - padW) : explicitWidth;
       } else {
-        if (this.isShrinkToFit(el, cs)) {
+        if (this.isShrinkToFit(el, cs) || blockJustifyShrinksAuto) {
           const avail = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
           let intrinsic = inlineSizeContained ? this.intrinsicContainmentSize(cs, 'x', containerW) : this.measureIntrinsicWidth(el);
           // La medida intrínseca de controles reemplazados es border-box; el
@@ -947,7 +961,7 @@ export class LayoutEngine {
     const hasVerticalWriting = /^(?:vertical|sideways)-(?:rl|lr)$/.test(writingMode);
     const verticalInlineFlow = hasVerticalWriting && !flow.seq.some(item => item.kind === 'block');
     const verticalInlineExtent = height0 ?? Math.max(0,
-      (cb.height ?? this.viewport.height) - padH - borderH);
+      (cb.availableHeight ?? cb.height ?? this.viewport.height) - padH - borderH);
     const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW);
     const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
     const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' ||
@@ -968,7 +982,8 @@ export class LayoutEngine {
     void height0;
     if (flow.seq.some(s => s.kind === 'block')) {
       contentH = this.layoutBlockChildrenFull(box, el, flow, {
-        x: contentX, y: contentY, width: flowWidth, columnContentWidth: innerW, cbHeight: ownDefiniteHeight, cb,
+        x: contentX, y: contentY, width: flowWidth, columnContentWidth: innerW, cbHeight: ownDefiniteHeight,
+        cb: { ...cb, availableHeight: hasVerticalWriting ? verticalInlineExtent : undefined },
         isFormattingContextRoot: formattingContextRoot,
         collapsedTopMarginHandled: opts?.collapsedTopMarginHandled,
       });
@@ -1099,6 +1114,22 @@ export class LayoutEngine {
     if (top !== null) dy = top;
     else if (bottom !== null) dy = -bottom;
     if (dx !== 0 || dy !== 0) this.shiftBox(box, dx, dy);
+  }
+
+  private initializeStickyBox(box: Box, cs: ComputedStyle, cb: ContainingBlock) {
+    const left = this.resolveLen(cs, cs.get('left'), this.viewport.width, undefined, 'x');
+    const right = this.resolveLen(cs, cs.get('right'), this.viewport.width, undefined, 'x');
+    const rtlBothSides = left !== null && right !== null && cs.get('direction') === 'rtl';
+    const top = this.resolveLen(cs, cs.get('top'), undefined, this.viewport.height, 'y');
+    const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, this.viewport.height, 'y');
+    box.sticky = {
+      flowX: box.x, flowY: box.y,
+      left: rtlBothSides ? undefined : left ?? undefined,
+      right: left !== null && right !== null && !rtlBothSides ? undefined : right ?? undefined,
+      top: top ?? undefined, bottom: bottom ?? undefined,
+      appliedY: 0, appliedX: 0,
+      parentBox: cb.box ?? undefined,
+    };
   }
 
   shiftBox(box: Box, dx: number, dy: number) {
@@ -1483,13 +1514,38 @@ export class LayoutEngine {
         }
 
         const childBox = this.layoutElement(child.element, cs, {
-          width: childWidth, height: geom.cbHeight,
+          width: childWidth, height: geom.cbHeight, availableHeight: geom.cb.availableHeight,
           x: geom.x, y: childY, box: box, isInitial: false,
           floats: [...(geom.cb.floats ?? []), ...floatRects],
         }, geom.x, childY, {
           marginTopApplied,
           collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
         });
+        const childJustifySelf = cs.get('justify-self');
+        const childJustifyItems = childJustifySelf === 'auto' ? parentCs.get('justify-items') : childJustifySelf;
+        const justifyParts = childJustifyItems.trim().toLowerCase().split(/\s+/);
+        const justifyMode = justifyParts[justifyParts.length - 1] ?? 'normal';
+        const justifySafety = justifyParts[0] === 'safe' || justifyParts[0] === 'unsafe' ? justifyParts[0] : null;
+        const hasAutoInlineMargin = cs.get('margin-left') === 'auto' || cs.get('margin-right') === 'auto';
+        const parentWritingMode = parentCs.get('writing-mode') || 'horizontal-tb';
+        if (cs.display === 'block' && !hasAutoInlineMargin && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
+            ['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end'].includes(justifyMode)) {
+          const freeInline = geom.width - childBox.marginBoxW;
+          const safeOverflow = justifySafety === 'safe' && freeInline < -0.01;
+          const parentRtl = parentCs.get('direction') === 'rtl';
+          const childWritingMode = cs.get('writing-mode') || 'horizontal-tb';
+          const childRtl = cs.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(childWritingMode);
+          const physicalAlign = safeOverflow ? (parentRtl ? 'right' : 'left')
+            : justifyMode === 'start' ? (parentRtl ? 'right' : 'left')
+            : justifyMode === 'end' ? (parentRtl ? 'left' : 'right')
+            : justifyMode === 'self-start' ? (childRtl ? 'right' : 'left')
+            : justifyMode === 'self-end' ? (childRtl ? 'left' : 'right')
+            : justifyMode;
+          const inlineOffset = justifyMode === 'center' && !safeOverflow
+            ? freeInline / 2
+            : physicalAlign === 'right' ? freeInline : 0;
+          if (inlineOffset !== 0) this.shiftBox(childBox, inlineOffset, 0);
+        }
         // <center>: -webkit-center también centra las CAJAS bloque hijas
         if (parentCs.get('text-align') === '-aurora-center' && childBox.marginBoxW < geom.width - 1) {
           const dx = (geom.width - childBox.marginBoxW) / 2;
@@ -1575,26 +1631,36 @@ export class LayoutEngine {
         if (!childBox) continue;
         const originalX = childBox.x;
         const originalRight = childBox.x + childBox.width;
-        if (childBox.style.get('width') === 'auto' && childBox.lines.length > 0 &&
-            !this.isReplaced(item.element) && preferredAspectRatio(item.element, childBox.style) === null) {
+        if (childBox.style.get('width') === 'auto' && !this.isReplaced(item.element) &&
+            preferredAspectRatio(item.element, childBox.style) === null) {
           // In vertical writing, an auto physical width is the block size.
-          // Its used value comes from the laid out columns, while the physical
-          // height already fills the available inline size above.
-          const extraWidth = childBox.paddingLeft + childBox.paddingRight +
-            childBox.borders[1].width + childBox.borders[3].width;
-          let contentWidth = childBox.lines.reduce((sum, line) => sum + line.height, 0);
-          const minWidth = this.resolveInlineSize(item.element, childBox.style,
-            childBox.style.get('min-width'), geom.width);
-          const maxWidth = this.resolveInlineSize(item.element, childBox.style,
-            childBox.style.get('max-width'), geom.width);
-          const toContentWidth = (value: number) => childBox.style.boxSizing === 'border-box'
-            ? Math.max(0, value - extraWidth) : value;
-          if (minWidth !== null) contentWidth = Math.max(contentWidth, toContentWidth(minWidth));
-          if (maxWidth !== null) contentWidth = Math.min(contentWidth, toContentWidth(maxWidth));
-          childBox.contentW = Math.max(0, contentWidth);
-          childBox.width = childBox.contentW + extraWidth;
-          childBox.resolveTransform();
-          this.applyRadiiTo(childBox);
+          // Derive it from inline columns or the already laid out block
+          // children; the physical height fills the available inline size.
+          let intrinsicContentWidth: number | null = childBox.lines.length > 0
+            ? childBox.lines.reduce((sum, line) => sum + line.height, 0)
+            : null;
+          if (intrinsicContentWidth === null && childBox.children.length > 0) {
+            const left = Math.min(...childBox.children.map(child => child.x - child.marginLeft));
+            const right = Math.max(...childBox.children.map(child => child.x + child.width + child.marginRight));
+            intrinsicContentWidth = Math.max(0, right - left);
+          }
+          if (intrinsicContentWidth !== null) {
+            const extraWidth = childBox.paddingLeft + childBox.paddingRight +
+              childBox.borders[1].width + childBox.borders[3].width;
+            let contentWidth = intrinsicContentWidth;
+            const minWidth = this.resolveInlineSize(item.element, childBox.style,
+              childBox.style.get('min-width'), geom.width);
+            const maxWidth = this.resolveInlineSize(item.element, childBox.style,
+              childBox.style.get('max-width'), geom.width);
+            const toContentWidth = (value: number) => childBox.style.boxSizing === 'border-box'
+              ? Math.max(0, value - extraWidth) : value;
+            if (minWidth !== null) contentWidth = Math.max(contentWidth, toContentWidth(minWidth));
+            if (maxWidth !== null) contentWidth = Math.min(contentWidth, toContentWidth(maxWidth));
+            childBox.contentW = Math.max(0, contentWidth);
+            childBox.width = childBox.contentW + extraWidth;
+            childBox.resolveTransform();
+            this.applyRadiiTo(childBox);
+          }
         }
         const childX = verticalRightToLeft
           ? blockCursor - childBox.marginRight - childBox.width

@@ -87,8 +87,15 @@ export function createFlexLayout(engine: LayoutEngine) {
     };
     const wrapMode = cs.get('flex-wrap');
     const justify = cs.get('justify-content');
+    const justifyParts = justify.trim().toLowerCase().split(/\s+/);
+    const justifyMode = justifyParts[justifyParts.length - 1] ?? 'flex-start';
+    const justifySafety = justifyParts[0] === 'safe' || justifyParts[0] === 'unsafe' ? justifyParts[0] : null;
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
     const alignContentRaw = cs.get('align-content');
+    const alignContentParts = alignContentRaw.trim().toLowerCase().split(/\s+/);
+    const alignContentMode = alignContentParts[alignContentParts.length - 1] ?? 'normal';
+    const alignContentSafety = alignContentParts[0] === 'safe' || alignContentParts[0] === 'unsafe'
+      ? alignContentParts[0] : null;
     const rowGap = engine.resolveLen(cs, cs.get('row-gap'), containerW, undefined, 'x') ?? 0;
     const colGap = engine.resolveLen(cs, cs.get('column-gap'), containerW, undefined, 'x') ?? 0;
     const mainGap = isRow ? colGap : rowGap;
@@ -517,7 +524,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         }
       }
       const isMultiLine = wrapMode === 'wrap' || wrapMode === 'wrap-reverse';
-      if (explicitCross !== null && alignContentRaw === 'normal' && !isMultiLine) {
+      if (explicitCross !== null && alignContentMode === 'normal' && !isMultiLine) {
         lineCross = cs.boxSizing === 'border-box'
           ? Math.max(0, explicitCross - (isRow ? padH + borderH : padW + borderW))
           : explicitCross;
@@ -546,7 +553,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         }
         void offset;
       }
-    } else if (alignContentRaw !== 'normal' && wrapMode !== 'nowrap') {
+    } else if (alignContentMode !== 'normal' && wrapMode !== 'nowrap') {
       const availCross = explicitCross !== null
         ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padH - borderH : explicitCross)
         : Math.max(totalCross, cb.height ?? 0);
@@ -554,18 +561,21 @@ export function createFlexLayout(engine: LayoutEngine) {
       let offset = 0;
       let perLine = 0;
       if (crossExtra > 0) {
-        if (alignContentRaw === 'center') offset = crossExtra / 2;
-        else if (alignContentRaw === 'flex-end' || alignContentRaw === 'end') offset = crossExtra;
-        else if (alignContentRaw === 'space-between' && placedLines.length > 1) perLine = crossExtra / (placedLines.length - 1);
-        else if (alignContentRaw === 'space-around') perLine = crossExtra / placedLines.length;
-        else if (alignContentRaw === 'stretch') perLine = crossExtra / placedLines.length;
+        if (alignContentMode === 'center') offset = crossExtra / 2;
+        else if (alignContentMode === 'flex-end' || alignContentMode === 'end') offset = crossExtra;
+        else if (alignContentMode === 'space-between' && placedLines.length > 1) perLine = crossExtra / (placedLines.length - 1);
+        else if (alignContentMode === 'space-around') perLine = crossExtra / placedLines.length;
+        else if (alignContentMode === 'stretch') perLine = crossExtra / placedLines.length;
+      } else if (crossExtra < -0.01 && alignContentSafety !== 'safe') {
+        if (alignContentMode === 'center') offset = crossExtra / 2;
+        else if (alignContentMode === 'flex-end' || alignContentMode === 'end') offset = crossExtra;
       }
       let acc = 0;
       for (const line of placedLines) {
         line.offset = acc + offset;
         acc += line.crossSize + crossGap + perLine;
         // stretch: agrandar líneas
-        if (alignContentRaw === 'stretch' && crossExtra > 0) {
+        if (alignContentMode === 'stretch' && crossExtra > 0) {
           line.crossSize += perLine;
         }
       }
@@ -647,6 +657,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       const gapTotal = mainGap * Math.max(0, line.items.length - 1);
       const totalOuter = line.items.reduce((s, it) => s + outerOf(it) + mainMarginStart(it) + mainMarginEnd(it), 0) + gapTotal;
       const justifySpace = mainSize - totalOuter;
+      const safeMainOverflow = justifySafety === 'safe' && justifySpace < -0.01;
       let startOffset = 0;
       let between = 0;
       // márgenes auto absorben el espacio libre ANTES de justify-content
@@ -658,27 +669,29 @@ export function createFlexLayout(engine: LayoutEngine) {
           if (mainMarginStartAuto(it)) setMainMarginStart(it, per);
           if (mainMarginEndAuto(it)) setMainMarginEnd(it, per);
         }
-      } else if (justify === 'flex-end' || justify === 'end') startOffset = justifySpace;
-      else if (justify === 'center') startOffset = justifySpace / 2;
-      else if (justify === 'space-between' && line.items.length > 1) between = justifySpace / (line.items.length - 1);
-      else if (justify === 'space-around') { startOffset = justifySpace / (line.items.length * 2); between = justifySpace / line.items.length; }
-      else if (justify === 'space-evenly') { startOffset = justifySpace / (line.items.length + 1); between = justifySpace / (line.items.length + 1); }
+      } else if (!safeMainOverflow && (justifyMode === 'flex-end' || justifyMode === 'end')) startOffset = justifySpace;
+      else if (!safeMainOverflow && justifyMode === 'center') startOffset = justifySpace / 2;
+      else if (!safeMainOverflow && justifyMode === 'space-between' && line.items.length > 1) between = justifySpace / (line.items.length - 1);
+      else if (!safeMainOverflow && justifyMode === 'space-around') { startOffset = justifySpace / (line.items.length * 2); between = justifySpace / line.items.length; }
+      else if (!safeMainOverflow && justifyMode === 'space-evenly') { startOffset = justifySpace / (line.items.length + 1); between = justifySpace / (line.items.length + 1); }
 
       if (isReverse) {
         // Los flex items conservan su orden de fuente; row/column-reverse
         // cambia el lado desde el que se colocan, no vuelve a invertir el
         // orden de iteración (hacer ambas cosas cancela la inversión).
-        let revCursor = mainSize - startOffset;
+        // Safe alignment falls back to the container's logical start. That
+        // side is opposite to the flex main-start in a reverse direction.
+        let revCursor = safeMainOverflow ? totalOuter : mainSize - startOffset;
         for (const item of line.items) {
           revCursor -= outerOf(item) + mainMarginEnd(item);
-          placeItem(engine, item, box, isRow, revCursor, line.offset + crossGap * 0, line.crossSize, line.baseline, false);
+          placeItem(engine, item, box, isRow, revCursor, line.offset + crossGap * 0, line.crossSize, line.baseline, false, cs.get('direction'));
           revCursor -= mainMarginStart(item) + mainGap + between;
         }
       } else {
         let cursor = startOffset;
         for (const item of line.items) {
           cursor += mainMarginStart(item);
-          placeItem(engine, item, box, isRow, cursor, line.offset, line.crossSize, line.baseline, true);
+          placeItem(engine, item, box, isRow, cursor, line.offset, line.crossSize, line.baseline, true, cs.get('direction'));
           cursor += outerOf(item) + mainMarginEnd(item) + mainGap + between;
         }
       }
@@ -774,8 +787,9 @@ export function createFlexLayout(engine: LayoutEngine) {
     // centrado con márgenes auto
     applyAutoMargins(box, containerW);
 
-    // relative offset
-    {
+    // Absolute/fixed insets are resolved before entering the flex layout.
+    // Only relative positioning adds an offset at this stage.
+    if (cs.position === 'relative') {
       const top = engine.resolveLen(cs, cs.get('top'), undefined, cb.height ?? undefined, 'y');
       const left = engine.resolveLen(cs, cs.get('left'), containerW, undefined, 'x');
       const right = engine.resolveLen(cs, cs.get('right'), containerW, undefined, 'x');
@@ -790,7 +804,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     return box;
   };
 
-  function placeItem(engine: LayoutEngine, item: FlexItem, parentBox: Box, isRow: boolean, mainOffset: number, lineOffset: number, lineCross: number, lineBaseline: number, forward: boolean) {
+  function placeItem(engine: LayoutEngine, item: FlexItem, parentBox: Box, isRow: boolean, mainOffset: number, lineOffset: number, lineCross: number, lineBaseline: number, forward: boolean, containerDirection: string) {
     void forward;
     const st = item.style;
     const contentX = parentBox.contentX;
@@ -801,7 +815,15 @@ export function createFlexLayout(engine: LayoutEngine) {
       // cross
       const itemOuter = item.box!.marginBoxH;
       let crossOffset = lineOffset;
-      switch (item.align) {
+      const alignParts = item.align.trim().toLowerCase().split(/\s+/);
+      const alignMode = alignParts[alignParts.length - 1] ?? 'stretch';
+      const alignSafety = alignParts[0] === 'safe' || alignParts[0] === 'unsafe' ? alignParts[0] : null;
+      const safeCrossOverflow = alignSafety === 'safe' && itemOuter > lineCross + 0.01;
+      const crossAlign = safeCrossOverflow ? 'flex-start'
+        : alignMode === 'self-start' ? 'flex-start'
+        : alignMode === 'self-end' ? 'flex-end'
+        : alignMode;
+      switch (crossAlign) {
         case 'stretch': case 'normal': case 'auto':
           crossOffset = lineOffset;
           break;
@@ -824,12 +846,29 @@ export function createFlexLayout(engine: LayoutEngine) {
       y = contentY + mainOffset;
       const itemOuter = item.box!.marginBoxW;
       let crossOffset = lineOffset;
-      switch (item.align) {
+      const alignParts = item.align.trim().toLowerCase().split(/\s+/);
+      const alignMode = alignParts[alignParts.length - 1] ?? 'stretch';
+      const alignSafety = alignParts[0] === 'safe' || alignParts[0] === 'unsafe' ? alignParts[0] : null;
+      const safeCrossOverflow = alignSafety === 'safe' && itemOuter > lineCross + 0.01;
+      const crossAlign = safeCrossOverflow ? 'start'
+        : alignMode;
+      switch (crossAlign) {
         case 'center':
           crossOffset = lineOffset + (lineCross - itemOuter) / 2;
           break;
         case 'flex-end': case 'end':
-          crossOffset = lineOffset + lineCross - itemOuter;
+          crossOffset = lineOffset + (containerDirection === 'rtl' ? 0 : lineCross - itemOuter);
+          break;
+        case 'self-start': case 'self-end':
+          crossOffset = lineOffset + (item.style.get('direction') === 'rtl'
+            ? (crossAlign === 'self-start' ? lineCross - itemOuter : 0)
+            : (crossAlign === 'self-start' ? 0 : lineCross - itemOuter));
+          break;
+        case 'start':
+          crossOffset = lineOffset + (containerDirection === 'rtl' ? lineCross - itemOuter : 0);
+          break;
+        case 'flex-start':
+          crossOffset = lineOffset + (containerDirection === 'rtl' ? lineCross - itemOuter : 0);
           break;
         default:
           crossOffset = lineOffset;

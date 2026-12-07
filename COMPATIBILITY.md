@@ -162,13 +162,21 @@ fill, shrink-to-fit, min/max; `min-content`, `max-content` y `fit-content` en
 `width`/`min-width`/`max-width` para bloques, flex y posicionamiento absoluto;
 el mismo dimensionado intrínseco de `width` se aplica a contenedores grid,
 tablas y SVG · ✅
+`justify-self` posiciona hijos de bloque con start/end/center y bordes físicos;
+`justify-items` llega a `justify-self:auto`; anchos auto alineados se ajustan al
+contenido, `safe/unsafe` conserva la regla de overflow, RTL cambia el inicio
+lógico y los márgenes auto mantienen su prioridad en escritura horizontal · ✅
 Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),
-align-content, gap, order; el mínimo automático conserva min-content si el
-overflow no crea un scroll container y permite encogimiento con `min-width:0`
-o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
+align-content, gap, order; `safe center/end` vuelve a `start` si el item se
+desborda, mientras `unsafe` conserva el centrado o extremo solicitado en los
+ejes principal y cruzado. Las líneas multilínea manejan
+`align-content:safe/unsafe center/end`; `self-start/end`
+respeta el borde de inicio propio en el eje cruzado, incluso en columna RTL. El
+mínimo automático conserva min-content si el overflow no crea un scroll
+container y permite encogimiento con `min-width:0` o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
 y límites mínimos)), minmax,
 `fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres
@@ -181,7 +189,14 @@ factores `fr` fraccionarios y congelamiento de filas flexibles por mínimos; ali
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 `align-items`/`align-self` con primera o última baseline agrupa elementos de una
 misma fila horizontal y usa su aporte para dimensionar la pista; los ejes inline
-y writing-modes verticales siguen parciales;
+y writing-modes verticales siguen parciales; con escritura horizontal,
+`direction:rtl` ordena las columnas y el auto-placement desde el borde inline
+derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes
+normativos, conserva las pistas implícitas creadas por líneas negativas y
+mantiene el auto-placement por filas y columnas. `justify-self:start/end`
+considera ambos márgenes; en ambos ejes, `safe` evita el desbordamiento al
+volver al inicio cuando el item no cabe, `unsafe` mantiene el desbordamiento,
+`self-start/self-end` resuelve los bordes propios del item;
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 los items de texto anónimos conservan su orden entre elementos hermanos;
@@ -217,8 +232,11 @@ elimina filas/secciones y pistas de columnas; las celdas que abarcan a la vez
 pistas colapsadas y visibles aún reenvuelven su contenido · ✅ Position:
 static/relative/absolute/fixed/sticky; sticky usa los cuatro inset físicos,
 márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
-scrollports anidados con `auto`/`scroll`/`hidden`; los casos con transformaciones
-y fragmentación siguen parciales · ✅ Overflow:
+scrollports anidados con `auto`/`scroll`/`hidden`; Grid, Flexbox y tablas
+resuelven una sola vez los insets de cajas `absolute`/`fixed`, y sus
+contenedores sticky siguen el scroll raíz y los scrollports anidados, con la
+caja DOM sincronizada; los
+casos con transformaciones y fragmentación siguen parciales · ✅ Overflow:
 visible/hidden/clip/auto/scroll; `clip` recorta sin crear
 un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`
 acepta longitudes con signo y `border-box`/`padding-box`/`content-box`; para
@@ -268,10 +286,11 @@ simples de bloques directos avanzan en el eje de bloque (`vertical-rl` de
 derecha a izquierda, `vertical-lr` de izquierda a derecha). Los hijos de bloque
 de texto con `width:auto` calculan el tamaño de bloque desde sus columnas
 inline, respetando `min-width`/`max-width` y `box-sizing`; `direction:rtl`
-alinea el eje inline al borde inferior. Dimensiones explícitas, tamaños
-automáticos de texto y límites `min-width`/`max-width` se comparan con Chromium. Los flujos mixtos,
-contenedores anidados, elementos reemplazados, flex/grid, floats y decoraciones
-verticales aún no comparten por completo ese algoritmo
+alinea el eje inline al borde inferior. Los contenedores verticales automáticos
+propagan el alto inline disponible a los hijos; bloques anidados simples se
+comparan con Chromium en `vertical-rl` y `vertical-lr`. Los flujos mixtos,
+elementos reemplazados, flex/grid, floats y decoraciones verticales aún no
+comparten por completo ese algoritmo
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras
@@ -304,12 +323,13 @@ La conversión de mayúsculas todavía no usa reglas locales como la turca y
 `capitalize` no implementa por completo los límites de palabra de cada idioma · ✅
 `text-overflow: clip/ellipsis/<string>` con una o dos marcas, recorte en ambos
 bordes, scroll horizontal y dirección LTR/RTL · ✅
-🟡 `text-wrap: balance` redistribuye cortes; `pretty` y `avoid-short-last-line`
-evitan líneas finales de una sola palabra cuando pueden reubicarla sin crear
-otra línea huérfana. `stable` acepta el valor oficial y usa los mismos cortes
-estáticos que `auto`; la estabilidad durante edición dinámica no se modela.
-Estos estilos operan en párrafos de texto plano y caen al algoritmo normal con
-floats, contenido inline reemplazado o cortes de emergencia. `text-wrap-mode:
+🟡 `text-wrap:balance` redistribuye cortes en texto y elementos inline atómicos
+cuando el ancho de línea es estático; los cortes y anchos de `inline-block`
+coinciden con Chromium en la prueba focalizada. `pretty` y
+`avoid-short-last-line` evitan líneas finales de una sola palabra en párrafos
+simples. `stable` acepta el valor oficial y usa los mismos cortes estáticos que
+`auto`; la estabilidad durante edición dinámica no se modela. El balanceo cae
+al algoritmo normal con floats o cortes de emergencia. `text-wrap-mode:
 wrap/nowrap` y el shorthand `text-wrap` admiten `auto`, `balance`, `stable`,
 `pretty` y `avoid-short-last-line` ·
 ✅ `text-decoration-line`: underline/overline/line-through y combinaciones; las decoraciones del bloque y de ancestros atraviesan inlines y mantienen el color de su origen · ✅ `text-decoration-color`, `text-decoration-style` (solid/double/dotted/dashed/wavy), `text-decoration-thickness` (auto/from-font/longitud/porcentaje), `text-decoration-skip-ink` (none/auto/all) y `text-underline-offset` (auto/longitud/porcentaje). `auto` omite el trazo bajo tinta que intersecta el subrayado; `all` aplica la misma separación a las otras líneas. La geometría por grafema aproxima grupos de glifos complejos · 🟡 `from-font` usa un grosor de reserva y la forma ondulada/rasterización se aproxima con Canvas · ✅
