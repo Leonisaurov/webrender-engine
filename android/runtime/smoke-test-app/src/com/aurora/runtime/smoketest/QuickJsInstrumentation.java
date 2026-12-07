@@ -279,11 +279,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const text=[...await blob.text()].map(character=>character.codePointAt(0)).join(',');"
                     + "const responseText=[...await textClone.text()].map(character=>character.codePointAt(0)).join(',');"
                     + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'})])"
-                    + ".then(async values=>{const responses=await Promise.all([fetch('/binary-echo',{method:'POST',body:new Uint8Array([0,255,65,195,169]).buffer}),"
+                    + ".then(async values=>{const formData=new FormData();formData.append('aurora','multipart-ok');"
+                    + "formData.append('file',new Blob([new Uint8Array([0,255,65])],{type:'application/octet-stream'}),'pixel.bin');"
+                    + "const responses=await Promise.all([fetch('/binary-echo',{method:'POST',body:new Uint8Array([0,255,65,195,169]).buffer}),"
                     + "fetch('/binary-echo',{method:'POST',body:new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6)}),"
-                    + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})})]);"
-                    + "const buffers=await Promise.all(responses.map(response=>response.arrayBuffer()));"
+                    + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})}),"
+                    + "fetch('/echo',{method:'POST',body:formData})]);"
+                    + "const buffers=await Promise.all(responses.slice(0,3).map(response=>response.arrayBuffer()));const formText=await responses[3].text();"
                     + "values.push(buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169')?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL');"
+                    + "values.push(formText.includes('Content-Disposition: form-data; name=\"aurora\"')&&formText.includes('multipart-ok')"
+                    + "&&formText.includes('filename=\"pixel.bin\"')&&formText.includes('Content-Type: application/octet-stream')?'AURORA_FORMDATA_OK':'FORMDATA_FAIL');"
                     + "document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
                     + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
                     + "</script></body></html>";
@@ -291,11 +296,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-fetch.js", 20_000);
             if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_BINARY_REQUEST_OK")) {
-                throw new AssertionError("Page fetch, same-origin POST, manual redirect or binary Fetch request/response did not resolve through the isolated Android guest API; last page text: "
+                    "AURORA_FORMDATA_OK")) {
+                throw new AssertionError("Page Fetch, multipart FormData, same-origin POST, manual redirect or binary request/response did not resolve through the isolated Android guest API; last page text: "
                         + lastScheduledPageText);
             }
-            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, and AURORA_MANUAL_REDIRECT_OK");
+            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK");
 
             phase("page-xhr-start");
             String xhrHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
@@ -345,6 +350,25 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("XMLHttpRequest blob responseType did not preserve bytes, MIME type or responseText restrictions");
             }
             result.putString("pageXhrBlob", "AURORA_XHR_BLOB_OK");
+
+            phase("page-xhr-formdata-start");
+            String xhrFormDataHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const fields=new FormData();fields.append('aurora','xhr-multipart');"
+                    + "fields.append('file',new Blob([new Uint8Array([0,255,65])],{type:'application/octet-stream'}),'pixel.bin');"
+                    + "const request=new XMLHttpRequest();request.open('POST','/echo');"
+                    + "request.onload=()=>{const body=request.responseText;document.getElementById('xhr-result').textContent=body.includes('name=\\\"aurora\\\"')"
+                    + "&&body.includes('xhr-multipart')&&body.includes('filename=\\\"pixel.bin\\\"')?'AURORA_XHR_FORMDATA_OK':'XHR_FORMDATA_FAIL'};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_FORMDATA_ERROR'};request.send(fields)"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrFormDataHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr-formdata.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_FORMDATA_OK")) {
+                throw new AssertionError("XMLHttpRequest FormData did not reach the multipart fixture endpoint; last page text: "
+                        + lastScheduledPageText);
+            }
+            result.putString("pageXhrFormData", "AURORA_XHR_FORMDATA_OK");
 
             phase("page-cors-start");
             String corsHtml = "<!doctype html><html><body><p id=cors-result>pending</p><script>"

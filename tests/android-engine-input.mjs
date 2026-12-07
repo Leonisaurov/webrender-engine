@@ -273,7 +273,7 @@ assert.deepEqual(nativeRequests.map(request => request.url), ['http://resources.
 const stressHtml = `<!doctype html><html><head><style>
   body { margin: 0; font: 14px sans-serif; }
   .row { height: 28px; border-bottom: 1px solid #bbb; }
-</style></head><body>${Array.from({ length: 900 }, (_, index) =>
+</style></head><body><script>document.addEventListener('pointerdown', () => {});</script>${Array.from({ length: 900 }, (_, index) =>
   `<div class="row">STRESS_ROW_${String(index).padStart(4, '0')}</div>`).join('')}</body></html>`;
 const stressBefore = JSON.parse(await globalThis.AuroraAndroid.load(
   stressHtml, 320, 480, 'https://aurora.test/touch-stress'));

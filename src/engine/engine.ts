@@ -946,15 +946,10 @@ export class RenderEngine {
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
     this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
-    // DOMContentLoaded/load handlers can mutate document styles or structure
-    // only when a page ScriptRuntime was created for an executable script.
-    // Merely exposing script APIs is not enough: script-free Android pages
-    // still use a scripting-enabled media feature, but have no page callback
-    // that can dirty the initial cascade. Avoid repeating a full document
-    // recascade when the Android bridge collects resources after this paint.
-    if (this.scriptRuntime !== null) {
-      this.invalidate('style');
-    }
+    // Script event handlers run above and their DOM/style APIs invalidate the
+    // affected rendering work themselves. Do not force a full recascade here:
+    // it repeats the entire document pass even when scripts only register
+    // listeners, which can exhaust the Android guest heap on long pages.
     this.emit('ready', null);
     this.emit('status-changed', this.status);
     this.emit('dom-changed', null);

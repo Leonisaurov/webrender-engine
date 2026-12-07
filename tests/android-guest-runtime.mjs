@@ -418,6 +418,61 @@ assert.deepEqual(binaryRequests.map(request => Buffer.from(request.options.bodyB
 assert.equal(binaryRequests[2].options.headers['content-type'], 'application/octet-stream',
   'Blob request MIME type becomes the Fetch Content-Type header');
 runtime.evalScript(`
+  globalThis.formDataFetchResult = 'pending';
+  const fields = new FormData();
+  fields.append('q', 'hello world');
+  fields.append('upload', new Blob([new Uint8Array([0, 255, 65])], { type: 'application/octet-stream' }), 'pixel.bin');
+  fetch('/api', { method: 'POST', body: fields }).then(response => response.text()).then(text => {
+    globalThis.formDataFetchResult = text.includes('Content-Disposition: form-data; name="q"')
+      && text.includes('hello world') && text.includes('filename="pixel.bin"') ? 'multipart-ok' : 'multipart-fail';
+  });
+`);
+for (let poll = 0; poll < 3; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(vm.runInContext('formDataFetchResult', context), 'multipart-ok',
+  'Fetch encodes bounded FormData text and Blob fields as multipart/form-data');
+const formDataRequest = [...startedPageRequests.values()].find(request =>
+  request.url.endsWith('/api') && request.options.headers['content-type']?.startsWith('multipart/form-data; boundary='));
+assert.ok(formDataRequest, 'FormData request supplies its generated multipart boundary');
+const multipartBytes = Buffer.from(formDataRequest.options.bodyBase64, 'base64');
+assert.ok(multipartBytes.includes(Buffer.from('hello world')) && multipartBytes.includes(Buffer.from('filename="pixel.bin"')));
+assert.ok(multipartBytes.includes(Buffer.from([0, 255, 65])), 'multipart Blob field keeps its raw bytes');
+runtime.evalScript(`
+  const formDataSetterFields = new FormData();
+  formDataSetterFields.append('token', 'kept');
+  try { formDataSetterFields.set('token', new Blob(['x']), 'f'.repeat(4097)); } catch {}
+  globalThis.formDataSetValidationResult = formDataSetterFields.get('token');
+`);
+assert.equal(vm.runInContext('formDataSetValidationResult', context), 'kept',
+  'a rejected FormData.set() leaves the prior entry intact');
+assert.throws(() => vm.runInContext("new Blob(['x'.repeat(524289)])", context), /512 KiB/,
+  'Blob allocations stop before a body exceeds the Android page limit');
+runtime.evalScript(`
+  globalThis.fetchBodyLimitResult = 'pending';
+  fetch('/api', { method: 'POST', body: 'x'.repeat(524289) }).then(
+    () => { globalThis.fetchBodyLimitResult = 'unexpected'; },
+    error => { globalThis.fetchBodyLimitResult = error.message; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.match(vm.runInContext('fetchBodyLimitResult', context), /512 KiB/,
+  'oversized string request bodies fail before UTF-8 encoding allocates the byte buffer');
+runtime.evalScript(`
+  globalThis.formDataBodyLimitResult = 'pending';
+  const tooLarge = new FormData();
+  tooLarge.append('payload', 'x'.repeat(524200));
+  fetch('/api', { method: 'POST', body: tooLarge }).then(
+    () => { globalThis.formDataBodyLimitResult = 'unexpected'; },
+    error => { globalThis.formDataBodyLimitResult = error.message; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.match(vm.runInContext('formDataBodyLimitResult', context), /512 KiB/,
+  'multipart body size is bounded before the combined byte buffer is allocated');
+runtime.evalScript(`
   globalThis.fetchCorsResult = 'pending';
   fetch('https://cross-origin.invalid/data').then(() => { globalThis.fetchCorsResult = 'unexpected'; }, error => { globalThis.fetchCorsResult = error.message; });
 `);
@@ -443,6 +498,30 @@ for (let poll = 0; poll < 2; poll++) {
 }
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('xhrResult', context), '200:created:xhr-body', 'XMLHttpRequest sends same-origin method, header and body through the async bridge');
+runtime.evalScript(`
+  globalThis.xhrFormDataResult = 'pending';
+  const xhrFormDataFields = new FormData();
+  xhrFormDataFields.append('aurora', 'xhr-multipart');
+  xhrFormDataFields.append('file', new Blob([new Uint8Array([0, 255, 65])], { type: 'application/octet-stream' }), 'pixel.bin');
+  const xhrFormDataRequest = new XMLHttpRequest();
+  xhrFormDataRequest.open('POST', '/api');
+  xhrFormDataRequest.onload = () => {
+    const body = xhrFormDataRequest.responseText;
+    globalThis.xhrFormDataResult = body.includes('name="aurora"') && body.includes('xhr-multipart')
+      && body.includes('filename="pixel.bin"') ? 'multipart-ok' : 'multipart-fail';
+  };
+  xhrFormDataRequest.onerror = () => { globalThis.xhrFormDataResult = 'error'; };
+  xhrFormDataRequest.send(xhrFormDataFields);
+`);
+for (let poll = 0; poll < 3; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(vm.runInContext('xhrFormDataResult', context), 'multipart-ok',
+  'XMLHttpRequest sends bounded FormData as a multipart request through Fetch');
 runtime.evalScript(`
   globalThis.xhrBinaryResult = 'pending';
   const binaryXhr = new XMLHttpRequest();

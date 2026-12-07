@@ -95,8 +95,8 @@ single-contact `TouchEvent`s with bounded `TouchList` and `Touch` objects.
 Classic page JavaScript runs in a separate QuickJS guest runtime through an
 allowlisted RPC. The guest has its own memory, stack, source, message-size and
 CPU limits. The guest bridge includes Canvas/Path2D, a bounded
-FontFace/FontFaceSet subset, and Fetch/XHR binary bodies and responses
-(`ArrayBuffer`, typed views, and `Blob`) up to 512 KiB. Multi-touch, pointer
+FontFace/FontFaceSet subset, and Fetch/XHR binary bodies (`ArrayBuffer`, typed
+views, and `Blob`) plus multipart `FormData` up to 512 KiB. Multi-touch, pointer
 capture, modules, streaming bodies, persistent cookies and exact browser API
 parity are not yet available.
 
