@@ -682,7 +682,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     this.evaluating = true;
     try {
-      this.nativeEval(source, filename);
+      const outcome = this.nativeEval(source, filename);
+      const errorResult = outcome && typeof outcome === 'object'
+        ? Object.getOwnPropertyDescriptor(outcome, '__auroraGuestError')?.value
+        : undefined;
+      if (typeof errorResult === 'string') throw new Error(errorResult);
     } catch (error) {
       this.onError(error, filename);
     } finally {
@@ -926,7 +930,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return this.canvasDimension(node, key);
     }
     const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'length', 'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'selected', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
-    if (typeof key !== 'string' || !props.has(key)) throw new Error('Unsupported Aurora node property');
+    if (typeof key !== 'string' || !props.has(key)) throw new Error(`Unsupported Aurora node property: ${String(key)}`);
     if (key === 'innerText') return this.innerText(node);
     if (key === 'ownerDocument') return { __auroraNode: this.remember(this.engine.document) };
     if (node.tagName === 'dialog' && key === 'open') return node.hasAttribute('open');

@@ -89,14 +89,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("guest-rpc-complete");
             phase("guest-exception-mask-start");
             String guestException = runtime.evaluate(
-                    "(()=>{try{__auroraNativeGuestEval("
+                    "(()=>{const outcome=__auroraNativeGuestEval("
                             + JSONObject.quote("throw new Error('guest-private-marker')")
-                            + ",'guest-error.js');return 'missing-error'}"
-                            + "catch(error){return error.name+'|'+error.message}})()",
+                            + ",'guest-error.js');return outcome&&outcome.__auroraGuestError"
+                            + "||'missing-error'})()",
                     "guest-error-host.js", 2_000);
             if (!guestException.contains("Android guest script threw an exception")
                     || guestException.contains("guest-private-marker")) {
-                throw new AssertionError("Guest exception was not masked at the host boundary: " + guestException);
+                throw new AssertionError("Guest exception result was not masked at the host boundary: " + guestException);
             }
 
             phase("guest-exception-mask-complete");
@@ -114,8 +114,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("guest-context-reset-complete");
             phase("guest-interrupt-start");
             String guestTimeout = runtime.evaluate(
-                    "(()=>{try{__auroraNativeGuestEval('while(true){}','guest-loop.js');return 'not-interrupted'}"
-                            + "catch(error){return error.message}})()",
+                    "(()=>{const outcome=__auroraNativeGuestEval('while(true){}','guest-loop.js');"
+                            + "return outcome&&outcome.__auroraGuestError||'not-interrupted'})()",
                     "guest-loop-host.js", 2_000);
             if (!guestTimeout.contains("Android guest script exceeded its execution budget")) {
                 throw new AssertionError("Guest deadline did not stop its infinite loop: " + guestTimeout);

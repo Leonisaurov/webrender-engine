@@ -672,6 +672,28 @@ static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
     return guest;
 }
 
+/*
+ * Guest errors cross two independent QuickJS runtimes. Returning a bounded,
+ * tagged result keeps exceptions allocated in one runtime from crossing the
+ * JNI/native callback boundary; the privileged JS wrapper turns this into a
+ * normal host-side Error after the native call has unwound.
+ */
+static JSValue guest_eval_error_result(JSContext *context, const char *message) {
+    JSValue result = JS_NewObject(context);
+    if (JS_IsException(result)) return result;
+    JSValue error = JS_NewString(context, message);
+    if (JS_IsException(error)) {
+        JS_FreeValue(context, result);
+        return error;
+    }
+    if (JS_DefinePropertyValueStr(context, result, "__auroraGuestError", error,
+                                  JS_PROP_CONFIGURABLE) < 0) {
+        JS_FreeValue(context, result);
+        return JS_EXCEPTION;
+    }
+    return result;
+}
+
 /* This C global exists only in the privileged engine context. */
 static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
                                  int argc, JSValueConst *argv) {
@@ -763,16 +785,16 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     }
     if (failed) {
         if (host_interrupted) {
-            return JS_ThrowInternalError(context, "Android host execution budget expired during guest evaluation");
+            return guest_eval_error_result(context, "Android host execution budget expired during guest evaluation");
         }
         if (interrupted) {
-            return JS_ThrowInternalError(context, "Android guest script exceeded its execution budget");
+            return guest_eval_error_result(context, "Android guest script exceeded its execution budget");
         }
-        if (disposed) return JS_ThrowInternalError(context, "Android guest runtime was disposed");
+        if (disposed) return guest_eval_error_result(context, "Android guest runtime was disposed");
         if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
-            return JS_ThrowInternalError(context, "Android guest script exceeded its job limit");
+            return guest_eval_error_result(context, "Android guest script exceeded its job limit");
         }
-        return JS_ThrowInternalError(context, "Android guest script threw an exception");
+        return guest_eval_error_result(context, "Android guest script threw an exception");
     }
     return JS_UNDEFINED;
 }

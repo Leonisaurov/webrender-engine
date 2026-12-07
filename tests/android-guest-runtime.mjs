@@ -503,4 +503,19 @@ secondRuntime.evalScript(`globalThis.localValue = localStorage.getItem('theme');
 assert.equal(vm.runInContext('localValue', secondContext), 'aurora', 'local storage is scoped to and retained for the same origin');
 assert.equal(vm.runInContext('sessionValue', secondContext), null, 'session storage is cleared when the page runtime closes');
 secondRuntime.dispose();
+const errorContext = vm.createContext({});
+let errorResultRuntime;
+const guestOutcomeErrors = [];
+errorContext.__auroraGuestRpc = request => errorResultRuntime.dispatchGuestRpc(request);
+errorResultRuntime = new AndroidGuestScriptRuntime(engine, (source, filename) => {
+  const result = vm.runInContext(source, errorContext, { filename, timeout: 1000 });
+  return filename === 'native-error.js'
+    ? { __auroraGuestError: 'Android guest script threw an exception' }
+    : result;
+}, () => {}, scheduler);
+errorResultRuntime.onError = (error, filename) => guestOutcomeErrors.push(`${filename}:${error.message}`);
+errorResultRuntime.evalScript('void 0', 'native-error.js');
+assert.deepEqual(guestOutcomeErrors, ['native-error.js:Android guest script threw an exception'],
+  'native guest failures become host errors only after crossing the native runtime boundary');
+errorResultRuntime.dispose();
 console.log('Android isolated guest DOM, event, timer, navigation and RPC boundary checks passed');
