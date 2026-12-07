@@ -1,4 +1,5 @@
 import type { DomNode } from './nodes';
+import { enqueuePlatformMicrotask } from '../scheduler';
 
 export interface MutationOptions {
   childList?: boolean;
@@ -60,7 +61,7 @@ let deliveryQueued = false;
 function scheduleDelivery(): void {
   if (deliveryQueued) return;
   deliveryQueued = true;
-  Promise.resolve().then(() => {
+  enqueuePlatformMicrotask(() => {
     deliveryQueued = false;
     const pending = [...observers.entries()];
     for (const [id, observer] of pending) {

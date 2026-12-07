@@ -169,6 +169,14 @@ function Element:click() end
 ---@return boolean
 function Element:checkValidity() end
 
+---@param position string
+---@param element Element
+---@return Element|nil
+function Element:insertAdjacentElement(position, element) end
+
+---@return nil
+function Element:reset() end
+
 ---@class DOMTokenList
 ---@field value string
 ---@field length integer (read-only)

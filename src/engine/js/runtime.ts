@@ -14,6 +14,7 @@ import {
   QuickJSHandle, Scope, shouldInterruptAfterDeadline,
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
+import { enqueuePlatformMicrotask } from '../scheduler';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import { MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost } from '../dom/nodes';
@@ -84,6 +85,7 @@ export class ScriptRuntime {
   private activeListenerCount = 0;
   private taskStartTime = 0;
   private taskBudgetMs = 2000;
+  private interruptGeneration = 0;
   consoleSink: (level: string, args: any[]) => void = () => {};
   onError: (err: any, source: string) => void = () => {};
   hostFns: Map<string, any> = new Map();
@@ -99,7 +101,9 @@ export class ScriptRuntime {
     vm.setMemoryLimit?.(256 * 1024 * 1024);
     vm.setMaxStackSize?.(1024 * 1024);
     vm.setInterruptHandler(() => {
-      return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
+      const interrupted = performance.now() - rt.taskStartTime > rt.taskBudgetMs;
+      if (interrupted) rt.interruptGeneration++;
+      return interrupted;
     });
     rt.ctx = vm.newContext();
     console.log('[aurora-js] contexto creado');
@@ -424,8 +428,12 @@ export class ScriptRuntime {
     }
 
     if (releaseAfterFire) this.releaseTimer(id);
+    const interruptGeneration = this.interruptGeneration;
     try {
       this.callFunction(callback, ctx.undefined, args);
+      if (!releaseAfterFire && this.interruptGeneration !== interruptGeneration && this.timerEngineIds.get(id)?.kind === 'interval') {
+        this.releaseTimer(id, true);
+      }
       if (requestPaint) this.engine.requestPaint();
     } finally {
       for (const arg of args) arg.dispose();
@@ -2346,7 +2354,7 @@ export class ScriptRuntime {
     setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
       const fn = args[0];
       const stored = fn.dup();
-      Promise.resolve().then(() => {
+      enqueuePlatformMicrotask(() => {
         this.callFunction(stored, ctx.undefined, []);
         stored.dispose();
       });

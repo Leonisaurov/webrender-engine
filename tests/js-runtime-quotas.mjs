@@ -129,6 +129,39 @@ try {
     engine.clearTimer = originalClearTimer;
     engine.cancelRaf = originalCancelRaf;
 
+    // A timer callback that exhausts the VM budget must not remain an active
+    // interval and block the host again on its next tick.
+    const originalTaskBudget = runtime.taskBudgetMs;
+    const originalOnError = runtime.onError;
+    let overBudgetCallback = null;
+    const interruptedHostCancels = [];
+    let overBudgetErrors = 0;
+    engine.scheduleInterval = callback => { overBudgetCallback = callback; return 99005; };
+    engine.clearTimer = id => { interruptedHostCancels.push(id); originalClearTimer.call(engine, id); };
+    runtime.onError = () => { overBudgetErrors++; };
+    runtime.taskBudgetMs = 30;
+    evalGuest('globalThis.__overBudgetInterval = setInterval(() => { while (true) {} }, 1)');
+    const capturedOverBudgetCallback = overBudgetCallback;
+    capturedOverBudgetCallback?.();
+    const overBudgetReleased = timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
+      interruptedHostCancels.includes(99005);
+    capturedOverBudgetCallback?.();
+    check('VM execution-budget interruption cancels the interval and releases retained handles',
+      overBudgetReleased && overBudgetErrors === 1 && timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0);
+
+    let ordinaryErrorCallback = null;
+    engine.scheduleInterval = callback => { ordinaryErrorCallback = callback; return 99006; };
+    runtime.taskBudgetMs = originalTaskBudget;
+    evalGuest('setInterval(() => { throw new Error("ordinary interval failure") }, 1)');
+    const ordinaryErrorIntervalId = [...runtime.timerHandles.keys()][0];
+    ordinaryErrorCallback?.();
+    check('ordinary callback errors leave setInterval active', timerCount() === 1 && runtime.timerHandles.has(ordinaryErrorIntervalId) && overBudgetErrors === 2);
+    runtime.releaseTimer(ordinaryErrorIntervalId, true);
+    runtime.taskBudgetMs = originalTaskBudget;
+    runtime.onError = originalOnError;
+    engine.scheduleInterval = originalScheduleInterval;
+    engine.clearTimer = originalClearTimer;
+
     // The shared listener limit includes DOM, window, MediaQueryList listeners and onchange.
     const baselineListeners = listenerCount();
     evalGuest(`globalThis.__quotaTarget = document.createElement('div');

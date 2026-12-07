@@ -140,6 +140,9 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('remove', 'Element.remove', 'void'),
       op('click', 'Element.click', 'void'),
       op('checkValidity', 'Element.checkValidity', 'boolean'),
+      op('insertAdjacentElement', 'Element.insertAdjacentElement', 'Element?',
+        arg('position', 'DOMString'), arg('element', 'Element')),
+      op('reset', 'Element.reset', 'void'),
     ],
   },
   {

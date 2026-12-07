@@ -223,6 +223,20 @@ const source = `
   assert(#document:getElementsByClassName("selected") == 1)
   assert(#document:getElementsByClassName("selected important") == 1)
 
+  local anchor = document:createElement("div")
+  document.body:appendChild(anchor)
+  local before = document:createElement("b")
+  local first = document:createElement("i")
+  local last = document:createElement("u")
+  local after = document:createElement("small")
+  assert(anchor:insertAdjacentElement("beforebegin", before) == before)
+  assert(anchor:insertAdjacentElement("afterbegin", first) == first)
+  assert(anchor:insertAdjacentElement("beforeend", last) == last)
+  assert(anchor:insertAdjacentElement("afterend", after) == after)
+  assert(before.nextSibling == anchor and anchor.firstChild == first)
+  assert(anchor.lastChild == last and anchor.nextSibling == after)
+  assert(anchor:insertAdjacentElement("invalid", document:createElement("hr")) == nil)
+
   local area = window.localStorage
   assert(area == localStorage and area ~= sessionStorage and sessionStorage == window.sessionStorage)
   assert(area.length == 0 and area:key(0) == nil and sessionStorage.length == 0)
@@ -316,6 +330,23 @@ const source = `
   local collected = FormData(form)
   assert(collected:get("username") == "Ada" and collected:get("accepted") == "yes")
   assert(not collected:has("submit"))
+
+  local resetForm = document:createElement("form")
+  local resetInput = document:createElement("input")
+  resetInput:setAttribute("value", "initial")
+  local resetCheckbox = document:createElement("input")
+  resetCheckbox:setAttribute("type", "checkbox")
+  resetCheckbox:setAttribute("checked", "")
+  resetForm:appendChild(resetInput)
+  resetForm:appendChild(resetCheckbox)
+  local resetEvents = 0
+  resetForm:addEventListener("reset", function() resetEvents = resetEvents + 1 end)
+  resetInput.value = "changed"
+  resetCheckbox.checked = false
+  resetForm:reset()
+  assert(resetInput.value == "initial" and resetCheckbox.checked,
+    "form reset restores the initial value and checked state")
+  assert(resetEvents == 0, "Element.reset does not dispatch a reset event")
 
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))

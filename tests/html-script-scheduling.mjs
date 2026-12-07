@@ -25,6 +25,43 @@ try {
       return { ok: true, text: async () => source.code };
     };
     try {
+      await engine.loadDocument(`<!doctype html>
+        <p id="scheduler-target"></p><p id="scheduler-report" data-order=""></p>
+        <script>
+          (() => {
+            const target = document.getElementById('scheduler-target');
+            const report = document.getElementById('scheduler-report');
+            const record = value => {
+              const order = report.getAttribute('data-order') || '';
+              report.setAttribute('data-order', order ? order + '|' + value : value);
+            };
+            const observer = new MutationObserver(records => {
+              for (const mutation of records) record('mutation:' + mutation.attributeName);
+            });
+            observer.observe(target, { attributes: true, attributeFilter: ['data-js-sync', 'data-lua-sync'] });
+            document.addEventListener('DOMContentLoaded', () => record('DOMContentLoaded'));
+            target.setAttribute('data-js-sync', '1');
+            queueMicrotask(() => record('queueMicrotask'));
+            record('js-sync');
+          })();
+        </script>
+        <script type="text/lua">
+          local target = document:getElementById("scheduler-target")
+          target:setAttribute("data-lua-sync", "1")
+          task.spawn(function()
+            task.wait(0)
+            local report = document:getElementById("scheduler-report")
+            local order = report:getAttribute("data-order") or ""
+            report:setAttribute("data-order", order .. "|lua-wait")
+          end)
+        </script>`, 'https://aurora.test/scheduling/microtasks');
+      const schedulerReport = engine.document.getElementById('scheduler-report');
+      const schedulerOrderAtDcl = schedulerReport.getAttribute('data-order');
+      for (let attempt = 0; attempt < 80 && !schedulerReport.getAttribute('data-order')?.endsWith('|lua-wait'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const schedulerOrderAfterLuaWait = schedulerReport.getAttribute('data-order');
+
       await engine.loadDocument(`<!doctype html><html><head>
         <script src="/blocking.js"></script>
         <script>document.getElementById('out').textContent += 'I';
@@ -700,6 +737,8 @@ try {
         readyState: readyStateAfterScheduling,
         jsRuntime: bothRuntimes,
         luaRuntime: bothRuntimes,
+        schedulerOrderAtDcl,
+        schedulerOrderAfterLuaWait,
         navigationWinner,
         currentDocument: currentDocumentAfterCss,
         staleStylesheets: staleStylesheetsAfterCss,
@@ -783,6 +822,16 @@ try {
   });
 
   assert.equal(report.afterDcl, 'BIXLD1D2', 'blocking and inline scripts stay ordered; defer runs in document order');
+  assert.equal(
+    report.schedulerOrderAtDcl,
+    'js-sync|mutation:data-js-sync|queueMicrotask|mutation:data-lua-sync|DOMContentLoaded',
+    'host microtasks and MutationObserver delivery remain ordered before DOMContentLoaded',
+  );
+  assert.equal(
+    report.schedulerOrderAfterLuaWait,
+    `${report.schedulerOrderAtDcl}|lua-wait`,
+    'Lua task.wait resumes from a timer after DOMContentLoaded',
+  );
   assert.equal(report.dclSnapshot, 'BIXLD1D2', 'DOMContentLoaded waits for deferred external scripts');
   assert.equal(report.loadBeforeAsync, null, 'the async script does not delay DOMContentLoaded');
   assert.equal(report.afterLoad, 'BIXLD1D2A', 'the async Lua script runs when its source becomes available');
