@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import pw from './cdp.mjs';
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  await page.goto(`${BASE}/?vw=800&vh=600`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+
+  const checks = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const runtime = engine.scriptRuntime;
+    const checks = [];
+    const check = (name, ok, details = '') => checks.push({ name, ok: !!ok, details });
+    const evalGuest = (source) => runtime.evalScript(source, 'js-runtime-quotas.js');
+    const timerCount = () => runtime.timerEngineIds.size;
+    const listenerCount = () => runtime.activeEventListenerCount;
+    const countGuest = (source) => {
+      const result = evalGuest(source);
+      if (typeof result !== 'string') throw new Error(`Expected JSON from guest source: ${String(result)}; ${source.slice(0, 100)}`);
+      return JSON.parse(result);
+    };
+
+    // Start from a known per-runtime timer count even if the fixture page used timers.
+    for (const id of [...runtime.timerEngineIds.keys()]) runtime.releaseTimer(id, true);
+    const originalScheduleTimeout = engine.scheduleTimeout;
+    const originalScheduleInterval = engine.scheduleInterval;
+    const originalScheduleRaf = engine.scheduleRaf;
+    const originalClearTimer = engine.clearTimer;
+    const originalCancelRaf = engine.cancelRaf;
+    const scheduleCalls = { timeout: 0, interval: 0, raf: 0 };
+    engine.scheduleTimeout = function(...args) {
+      scheduleCalls.timeout++;
+      return originalScheduleTimeout.apply(engine, args);
+    };
+    engine.scheduleInterval = function(...args) {
+      scheduleCalls.interval++;
+      return originalScheduleInterval.apply(engine, args);
+    };
+    engine.scheduleRaf = function(...args) {
+      scheduleCalls.raf++;
+      return originalScheduleRaf.apply(engine, args);
+    };
+
+    evalGuest(`globalThis.__quotaTimerIds = [];
+      for (let i = 0; i < 1024; i++) __quotaTimerIds.push(setInterval(() => {}, 60000));`);
+    check('timer quota accepts 1024 combined timers', timerCount() === 1024 && runtime.timerHandles.size === 1024);
+    const scheduledAtLimit = { ...scheduleCalls };
+    const overflow = countGuest(`globalThis.__timerOverflow = [];
+      for (const make of [() => setTimeout(() => {}, 0), () => setInterval(() => {}, 10), () => requestAnimationFrame(() => {})]) {
+        try { make(); __timerOverflow.push(false); }
+        catch (error) { __timerOverflow.push(/1024 active timers/.test(error.message)); }
+      }
+      JSON.stringify(__timerOverflow)`);
+    check('all three timer APIs reject overflow with catchable errors', overflow.length === 3 && overflow.every(Boolean));
+    check('timer overflow neither retains handles nor calls the host scheduler',
+      timerCount() === 1024 && runtime.timerHandles.size === 1024 && runtime.timerArgs.size === 1024 &&
+      JSON.stringify(scheduleCalls) === JSON.stringify(scheduledAtLimit));
+
+    evalGuest('clearInterval(__quotaTimerIds[0]); __quotaTimerIds[0] = setTimeout(() => {}, 60000)');
+    check('clear frees a shared timer slot for a different timer API', timerCount() === 1024);
+    evalGuest('for (const id of __quotaTimerIds) { clearInterval(id); clearTimeout(id); cancelAnimationFrame(id); }');
+    check('clear and cancel release timer slots and references', timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0);
+
+    engine.scheduleTimeout = (...args) => originalScheduleTimeout.apply(engine, args);
+    evalGuest('globalThis.__timeoutCalled = false; setTimeout((a, b) => { __timeoutCalled = a === 4 && b === 9; }, 0, 4, 9)');
+    const hostTimeoutId = [...runtime.timerEngineIds.values()][0]?.engineId;
+    const timeoutWasInHostRegistry = engine.timers.has(hostTimeoutId);
+    const timeoutRetainedWhilePending = timerCount() === 1 && runtime.timerArgs.size === 1;
+    await new Promise(resolve => window.setTimeout(resolve, 30));
+    check('timeout is retained while scheduled', timeoutRetainedWhilePending);
+    check('timeout firing releases its slot, args, callback, and host record',
+      timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
+      evalGuest('__timeoutCalled') === true && timeoutWasInHostRegistry && !engine.timers.has(hostTimeoutId));
+
+    engine.scheduleTimeout = () => { throw new Error('timeout setup failure'); };
+    const timeoutSetupError = countGuest(`JSON.stringify((() => { let message = ''; try { setTimeout(() => {}, 0, { a: 1 }, { b: 2 }); }
+      catch (error) { message = error.message; } return { message }; })())`);
+    check('timeout scheduler failure is catchable and rolls back callback and args',
+      timeoutSetupError.message === 'timeout setup failure' && timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0);
+    engine.scheduleInterval = () => { throw new Error('interval setup failure'); };
+    const intervalSetupError = countGuest(`JSON.stringify((() => { let message = ''; try { setInterval(() => {}, 10, { a: 1 }); }
+      catch (error) { message = error.message; } return { message }; })())`);
+    check('interval scheduler failure rolls back callback and args',
+      intervalSetupError.message === 'interval setup failure' && timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0);
+
+    let firedRaf = null;
+    let cancelledRafIds = [];
+    engine.scheduleRaf = (callback) => {
+      engine.rafCallbacks.set(89002, callback);
+      firedRaf = callback;
+      return 89002;
+    };
+    engine.cancelRaf = (id) => { cancelledRafIds.push(id); };
+    evalGuest('globalThis.__rafTimestamp = -1; requestAnimationFrame(ts => { __rafTimestamp = ts; })');
+    check('rAF shares the timer count while pending', timerCount() === 1);
+    engine.rafCallbacks.clear();
+    firedRaf?.(37);
+    check('rAF firing releases its slot, callback, and host record',
+      timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
+      evalGuest('__rafTimestamp') === 37 && !cancelledRafIds.includes(89002));
+
+    engine.scheduleRaf = () => { throw new Error('raf setup failure'); };
+    const rafSetupError = countGuest(`JSON.stringify((() => { let message = ''; try { requestAnimationFrame(() => {}); }
+      catch (error) { message = error.message; } return { message }; })())`);
+    check('rAF scheduler failure rolls back its callback',
+      rafSetupError.message === 'raf setup failure' && timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0);
+
+    // A one-shot scheduler may call the callback before returning its host id.
+    const syncCancelledIds = [];
+    engine.scheduleTimeout = (callback) => { callback(); return 78003; };
+    engine.clearTimer = (id) => { syncCancelledIds.push(id); };
+    evalGuest('globalThis.__syncTimeoutCalled = false; setTimeout(() => { __syncTimeoutCalled = true; }, 0)');
+    check('synchronous timer firing does not leave a runtime or host record',
+      timerCount() === 0 && runtime.timerHandles.size === 0 && evalGuest('__syncTimeoutCalled') === true && syncCancelledIds.includes(78003));
+
+    engine.scheduleInterval = () => 78004;
+    evalGuest('globalThis.__cancelThrowId = setInterval(() => {}, 10)');
+    engine.clearTimer = () => { throw new Error('cancel failure'); };
+    const cancelError = countGuest(`JSON.stringify((() => { let message = ''; try { clearInterval(__cancelThrowId); }
+      catch (error) { message = error.message; } return { message }; })())`);
+    check('host cancellation failure still releases timer slot and references',
+      cancelError.message === 'cancel failure' && timerCount() === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0);
+
+    engine.scheduleTimeout = originalScheduleTimeout;
+    engine.scheduleInterval = originalScheduleInterval;
+    engine.scheduleRaf = originalScheduleRaf;
+    engine.clearTimer = originalClearTimer;
+    engine.cancelRaf = originalCancelRaf;
+
+    // The shared listener limit includes DOM, window, MediaQueryList listeners and onchange.
+    const baselineListeners = listenerCount();
+    evalGuest(`globalThis.__quotaTarget = document.createElement('div');
+      globalThis.__quotaMql = matchMedia('all');
+      globalThis.__quotaMqlListener = () => {};
+      __quotaMql.addEventListener('change', __quotaMqlListener);
+      __quotaMql.onchange = () => {};
+      globalThis.__quotaCallbacks = [];
+      for (let i = 0; i < ${Math.max(0, 4096 - baselineListeners - 2)}; i++) {
+        const callback = () => {};
+        __quotaCallbacks.push(callback);
+        if (i % 2 === 0) __quotaTarget.addEventListener('quota-dom-' + i, callback);
+        else window.addEventListener('quota-window-' + i, callback);
+      }`);
+    check('combined DOM, window, and MQL registries reach 4096', listenerCount() === 4096);
+    const dedupeAtLimit = countGuest(`__quotaTarget.addEventListener('quota-dom-0', __quotaCallbacks[0]);
+      window.addEventListener('quota-window-1', __quotaCallbacks[1]);
+      __quotaMql.addEventListener('change', __quotaMqlListener);
+      JSON.stringify({ ok: true })`);
+    check('duplicate DOM, window, and MQL listeners do not consume capacity', dedupeAtLimit.ok && listenerCount() === 4096);
+    const listenerOverflow = countGuest(`JSON.stringify((() => { const rejected = [];
+      for (const add of [
+        () => __quotaTarget.addEventListener('quota-overflow-dom', () => {}),
+        () => window.addEventListener('quota-overflow-window', () => {}),
+        () => __quotaMql.addEventListener('change', () => {})
+      ]) { try { add(); rejected.push(false); } catch (error) { rejected.push(/4096 active listeners/.test(error.message)); } }
+      let onchangeRejected = false;
+      const overflowMql = matchMedia('all');
+      try { overflowMql.onchange = () => {}; } catch (error) { onchangeRejected = /4096 active listeners/.test(error.message); }
+      return { rejected, onchangeRejected }; })())`);
+    check('DOM, window, MQL and onchange all reject overflow',
+      listenerOverflow.rejected.length === 3 && listenerOverflow.rejected.every(Boolean) && listenerOverflow.onchangeRejected,
+      JSON.stringify(listenerOverflow));
+    check('listener overflow does not retain registrations', listenerCount() === 4096);
+
+    const replacementOnchange = countGuest(`JSON.stringify((() => { let replaced = false;
+      try { __quotaMql.onchange = () => { __quotaReplacedOnchange = true; }; replaced = true; }
+      catch (error) {}
+      return { replaced }; })())`);
+    check('replacing an already counted MQL onchange is allowed at capacity', replacementOnchange.replaced && listenerCount() === 4096);
+
+    evalGuest(`const firstCallback = __quotaCallbacks[0];
+      __quotaTarget.removeEventListener('quota-dom-0', firstCallback);
+      __quotaTarget.addEventListener('quota-dom-reuse', () => {});`);
+    check('removeEventListener frees a shared slot for DOM reuse', listenerCount() === 4096);
+
+    evalGuest(`globalThis.__domOnceReused = false;
+      __quotaTarget.removeEventListener('quota-dom-2', __quotaCallbacks[2]);
+      __quotaTarget.addEventListener('quota-dom-once', () => {
+        try { __quotaTarget.addEventListener('quota-dom-once-reuse', () => {}); __domOnceReused = true; } catch (error) {}
+      }, { once: true });
+      __quotaTarget.dispatchEvent(new Event('quota-dom-once'));`);
+    check('DOM once frees a shared slot before invoking its callback', evalGuest('__domOnceReused') === true && listenerCount() === 4096);
+
+    evalGuest(`window.__quotaOnceReused = false;
+      window.removeEventListener('quota-window-1', __quotaCallbacks[1]);
+      window.addEventListener('quota-once', () => {
+        try { window.addEventListener('quota-once-reuse', () => {}); __quotaOnceReused = true; } catch (error) {}
+      }, { once: true });
+      window.dispatchEvent(new Event('quota-once'));`);
+    check('once frees a shared slot before invoking its callback', evalGuest('__quotaOnceReused') === true && listenerCount() === 4096);
+
+    evalGuest(`globalThis.__mqlOnceReused = false;
+      window.removeEventListener('quota-window-3', __quotaCallbacks[3]);
+      globalThis.__quotaOnceMql = matchMedia('(min-width: 900px)');
+      __quotaOnceMql.addEventListener('change', () => {
+        try { window.addEventListener('quota-mql-once-reuse', () => {}); __mqlOnceReused = true; } catch (error) {}
+      }, { once: true });`);
+    engine.setViewport(1000, 600);
+    check('MQL once frees a shared slot before invoking its callback', evalGuest('__mqlOnceReused') === true && listenerCount() === 4096);
+
+    evalGuest(`__quotaMql.removeEventListener('change', __quotaMqlListener);
+      __quotaMql.onchange = null;
+      __quotaMql.addEventListener('change', () => {});`);
+    check('MQL remove and onchange clear release listener slots', listenerCount() === 4095);
+
+    // A failed host DOM add must undo the internal registration and QuickJS handle.
+    evalGuest('globalThis.__rollbackTarget = document.createElement("div")');
+    const rollbackWrapper = runtime.ctx.getProp(runtime.ctx.global, '__rollbackTarget');
+    const rollbackNode = runtime.nodeFromWrapper(rollbackWrapper);
+    const originalNodeAdd = rollbackNode.addEventListener;
+    const beforeFailedDomAdd = listenerCount();
+    rollbackNode.addEventListener = () => { throw new Error('DOM add failure'); };
+    evalGuest('__rollbackTarget.addEventListener("rollback-failure", () => {})');
+    rollbackNode.addEventListener = originalNodeAdd;
+    rollbackWrapper.dispose();
+    check('failed DOM attachment rolls back its listener handle', listenerCount() === beforeFailedDomAdd);
+
+    const internalOnceCount = listenerCount();
+    runtime.dispose();
+    check('dispose releases every timer and DOM/window/MQL listener record',
+      runtime.timerEngineIds.size === 0 && runtime.timerHandles.size === 0 && runtime.timerArgs.size === 0 &&
+      runtime.listenerHandles.size === 0 && runtime.windowListeners.size === 0 && runtime.mediaQueryLists.size === 0 && internalOnceCount > 0);
+
+    engine.scheduleTimeout = originalScheduleTimeout;
+    engine.scheduleInterval = originalScheduleInterval;
+    engine.scheduleRaf = originalScheduleRaf;
+    engine.clearTimer = originalClearTimer;
+    engine.cancelRaf = originalCancelRaf;
+    return checks;
+  });
+
+  for (const item of checks) {
+    console.log(`${item.ok ? 'PASS' : 'FAIL'} ${item.name}${item.details ? ` — ${item.details}` : ''}`);
+  }
+  assert.equal(checks.every(item => item.ok), true, `${checks.filter(item => !item.ok).map(item => item.name).join('\n')}`);
+} finally {
+  await browser.close();
+}

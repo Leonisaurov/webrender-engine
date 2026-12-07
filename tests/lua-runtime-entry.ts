@@ -901,6 +901,51 @@ try {
 
 assert.equal(runtimeInternals.timers.size, 0, 'the runtime starts the quota check with no callback timers');
 assert.equal(timers.size, 0, 'the host starts the quota check with no callback timers');
+
+const intervalErrorCount = errors.length;
+assert.equal(await runtime.execute(`
+  budget_exhausted_interval = setInterval(function() while true do end end, 1)
+`, 'budget-exhausted-interval.lua'), true);
+const exhaustedIntervalEntry = [...runtimeInternals.timers.entries()]
+  .find(([, record]: [number, any]) => record.kind === 'interval');
+assert.ok(exhaustedIntervalEntry, 'the quota test registered an interval');
+const [exhaustedIntervalId, exhaustedIntervalRecord] = exhaustedIntervalEntry as [number, any];
+const exhaustedHostTimerId = exhaustedIntervalRecord.hostId as number;
+const exhaustedHostCallback = timers.get(exhaustedHostTimerId)!.callback;
+const exhaustedCallbackPointer = exhaustedIntervalRecord.callback.pointer as number;
+assert.equal(runtimeInternals.functionTokens.has(exhaustedCallbackPointer), true,
+  'the interval retains its Lua callback before firing');
+exhaustedHostCallback();
+assert.equal(errors.length, intervalErrorCount + 1, 'quota exhaustion reports exactly one callback error');
+assert.match(String(errors.at(-1)?.error), /Lua instruction budget exceeded/);
+assert.equal(runtimeInternals.timers.has(exhaustedIntervalId), false,
+  'an over-budget interval is removed from runtime timer bookkeeping');
+assert.equal(timers.has(exhaustedHostTimerId), false, 'an over-budget interval is cancelled in the host');
+assert.equal(runtimeInternals.functionTokens.has(exhaustedCallbackPointer), false,
+  'cancelling the interval releases its retained Lua callback reference');
+exhaustedHostCallback();
+assert.equal(errors.length, intervalErrorCount + 1, 'a captured host callback is inert after cancellation');
+
+assert.equal(await runtime.execute(`
+  ordinary_error_interval = setInterval(function() error("ordinary interval failure") end, 1)
+`, 'ordinary-error-interval.lua'), true);
+const ordinaryIntervalEntry = [...runtimeInternals.timers.entries()]
+  .find(([, record]: [number, any]) => record.kind === 'interval');
+assert.ok(ordinaryIntervalEntry, 'the ordinary-error test registered an interval');
+const [ordinaryIntervalId, ordinaryIntervalRecord] = ordinaryIntervalEntry as [number, any];
+const ordinaryHostTimerId = ordinaryIntervalRecord.hostId as number;
+const ordinaryHostCallback = timers.get(ordinaryHostTimerId)!.callback;
+const ordinaryErrorCount = errors.length;
+ordinaryHostCallback();
+assert.equal(errors.length, ordinaryErrorCount + 1, 'an ordinary callback error is reported');
+assert.match(String(errors.at(-1)?.error), /ordinary interval failure/);
+assert.equal(runtimeInternals.timers.has(ordinaryIntervalId), true,
+  'ordinary Lua errors do not cancel a repeating interval');
+assert.equal(timers.has(ordinaryHostTimerId), true, 'ordinary errors leave the host interval scheduled');
+assert.equal(await runtime.execute('clearInterval(ordinary_error_interval)', 'ordinary-error-interval-clear.lua'), true);
+assert.equal(runtimeInternals.timers.has(ordinaryIntervalId), false);
+assert.equal(timers.has(ordinaryHostTimerId), false);
+
 const callbackFunctionTokensBeforeQuota = runtimeInternals.functionTokens.size;
 assert.equal(await runtime.execute(`
   callback_timer_handles = {}

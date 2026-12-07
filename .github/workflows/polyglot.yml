@@ -79,6 +79,8 @@ jobs:
           done
           export BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH
           bun run test
+          bun run test:js-runtime-quotas
+          bun run test:lua-element-actions
           bun run test:js-bindings
           bun run test:html-script-scheduling
           bun run test:lua-modules

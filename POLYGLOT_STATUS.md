@@ -74,6 +74,24 @@
 - Las regresiones comprueban deduplicación al límite, rechazo sin callback retenido, reutilización tras `removeEventListener` y `once`, rollback de un alta DOM fallida y liberación de listeners DOM/`window` al disponer el runtime.
 - Validación local: `npm run typecheck`, `npm run test:lua-runtime` y `git diff --check` pasan. Sin dependencias nuevas ni cambios Android.
 
+## Acciones de Element en Lua — 2026-12-07
+
+- El contrato declarativo y el binding Lua exponen `Element:click()` y `Element:checkValidity()` delegando en las operaciones compartidas del DOM. Las anotaciones LuaLS también se regeneraron.
+- `tests/lua-element-actions.mjs` verifica que `checkValidity()` detecta y resuelve `required`, y que `click()` emite el evento y activa un checkbox con scripting JavaScript de página deshabilitado.
+- Validación local: `npm run typecheck`, `npm run test:lua-bindings`, `npm run test:js-bindings`, `node scripts/generate-lua-ls.mjs --check`, el test browser focal y `git diff --check` pasan. El runner se añade a CI; no hay dependencias nuevas ni cambios Android.
+
+## Presupuesto de instrucciones para intervalos Lua — 2026-12-07
+
+- Si una callback de `setInterval` agota el presupuesto Lua, el intervalo se cancela y se libera el handle antes de reportar el agotamiento; errores Lua ordinarios conservan el intervalo.
+- La regresión simula una callback host ya capturada y confirma un solo error, retiro del timer/handle y que llamadas posteriores a esa callback no vuelven a entrar a Lua; un error ordinario deja activo el intervalo. `npm run test:lua-runtime`, `npm run test:lua-native`, typecheck y `git diff --check` pasan.
+
+## Cuotas de callbacks JavaScript — 2026-12-07
+
+- QuickJS limita a 1.024 callbacks activos por runtime entre `setTimeout`, `setInterval` y `requestAnimationFrame`; además limita a 4.096 listeners entre DOM, `window` y `MediaQueryList`, contando `onchange`. El exceso produce un error capturable antes de duplicar el callback/retener argumentos o llamar al host. Deduplicar no consume cupo; reemplazar un `MediaQueryList.onchange` ya contado conserva un solo slot.
+- Timeout/rAF al disparar, clear/cancel y dispose liberan slots y referencias. Los callbacks one-shot se remueven antes de invocar el handler para admitir alta reentrante sin volver a invocarlos. Fallos de setup en timer/scheduler o de alta DOM revierten registros y handles. `Engine.scheduleTimeout` retira su ID anfitrión cuando vence; los IDs internos y del host siguen separados.
+- El runner focal `npm run test:js-runtime-quotas` cubre overflow mixto, rechazo sin llamadas al scheduler, clear/firing/reuso, fallos de setup/cancel, scheduling síncrono, dedupe, reuso tras remove/once, MQL/onchange, rollback DOM y dispose. Pasan `npm run typecheck`, `npm run build`, las 26 comprobaciones del runner focal, `npm test` (165/165), `npm run test:features` (194/194), `npm run test:interactions` (13/13), `npm run test:html-script-scheduling` y `git diff --check`.
+- No se añaden dependencias ni cambios Android.
+
 ## Criterios del plan que siguen abiertos
 
 La misión **no está completa** según los criterios de aceptación del plan.

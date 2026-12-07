@@ -316,6 +316,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.toggleAttribute': (target, args) => args[1] !== undefined
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.remove': (target) => target.remove(),
+  'Element.click': (target) => target.click(),
+  'Element.checkValidity': (target) => target.checkValidity(),
   'Element.matches': (target, args) => target.matches(
     boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
   ),

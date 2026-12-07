@@ -42,6 +42,8 @@ let dialogModalSequence = 0;
 const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
 const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_FETCH_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_JS_CALLBACK_TIMERS = 1024;
+const MAX_JS_EVENT_LISTENERS = 4096;
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
 export function getQuickJSModule(): Promise<any> {
@@ -79,6 +81,7 @@ export class ScriptRuntime {
   private domProxyFactories: QuickJSHandle | null = null;
   private timerSeq = 1;
   private listenerSeq = 1;
+  private activeListenerCount = 0;
   private taskStartTime = 0;
   private taskBudgetMs = 2000;
   consoleSink: (level: string, args: any[]) => void = () => {};
@@ -114,30 +117,36 @@ export class ScriptRuntime {
   }
 
   dispose() {
-    for (const [id, timer] of this.timerEngineIds) {
-      if (timer.kind === 'raf') this.engine?.cancelRaf(timer.engineId);
-      else this.engine?.clearTimer(timer.engineId);
-      this.timerHandles.get(id)?.dispose();
+    for (const id of [...this.timerEngineIds.keys()]) {
+      try { this.releaseTimer(id, true); } catch { /* keep disposing the runtime */ }
     }
-    this.timerEngineIds.clear();
-    this.timerHandles.clear();
-    for (const args of this.timerArgs.values()) for (const handle of args) handle.dispose();
-    this.timerArgs.clear();
-    for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
+    for (const id of new Set([...this.timerHandles.keys(), ...this.timerArgs.keys()])) {
+      try { this.releaseTimer(id); } catch { /* keep disposing the runtime */ }
+    }
+    for (const id of [...this.listenerHandles.keys()]) {
+      try { this.releaseListener(id); } catch { /* continue disposing other listeners */ }
+    }
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
       handles.callback.dispose();
       handles.observer.dispose();
     }
     this.mutationObserverHandles.clear();
-    for (const list of this.windowListeners.values()) for (const listener of list) listener.handle.dispose();
+    for (const list of this.windowListeners.values()) {
+      for (const listener of list) {
+        try { listener.handle.dispose(); } catch { /* continue disposing other listeners */ }
+      }
+    }
     this.windowListeners.clear();
     for (const record of this.mediaQueryLists) {
-      for (const listener of record.listeners) listener.handle.dispose();
-      record.onchange?.dispose();
-      record.object.dispose();
+      for (const listener of record.listeners) {
+        try { listener.handle.dispose(); } catch { /* continue disposing this media query list */ }
+      }
+      try { record.onchange?.dispose(); } catch { /* continue disposing this media query list */ }
+      try { record.object.dispose(); } catch { /* continue disposing other media query lists */ }
     }
     this.mediaQueryLists.clear();
+    this.activeListenerCount = 0;
     this.listenerEquals?.dispose();
     this.listenerEquals = null;
     this.legacyEventFactory?.dispose();
@@ -336,8 +345,92 @@ export class ScriptRuntime {
     const registration = this.listenerHandles.get(id);
     if (!registration) return;
     this.listenerHandles.delete(id);
-    registration.node.removeEventListener(registration.type, registration.wrapper, registration.capture);
-    registration.handle.dispose();
+    this.activeListenerCount--;
+    try {
+      registration.node.removeEventListener(registration.type, registration.wrapper, registration.capture);
+    } finally {
+      registration.handle.dispose();
+    }
+  }
+
+  private get activeEventListenerCount(): number {
+    return this.activeListenerCount;
+  }
+
+  /** Release the runtime record and retained handles, even if host cancellation fails. */
+  private releaseTimer(id: number, cancelHost = false): void {
+    const timer = this.timerEngineIds.get(id);
+    this.timerEngineIds.delete(id);
+    try {
+      if (cancelHost && timer) {
+        if (timer.engineId >= 0) {
+          if (timer.kind === 'raf') this.engine?.cancelRaf(timer.engineId);
+          else this.engine?.clearTimer(timer.engineId);
+        }
+      }
+    } finally {
+      const stored = this.timerHandles.get(id);
+      this.timerHandles.delete(id);
+      try { stored?.dispose(); } catch { /* release remaining retained arguments */ }
+      const args = this.timerArgs.get(id) ?? [];
+      this.timerArgs.delete(id);
+      for (const handle of args) {
+        try { handle.dispose(); } catch { /* continue releasing this timer */ }
+      }
+    }
+  }
+
+  private duplicateHandles(handles: QuickJSHandle[]): QuickJSHandle[] {
+    const duplicates: QuickJSHandle[] = [];
+    try {
+      for (const handle of handles) duplicates.push(handle.dup());
+      return duplicates;
+    } catch (error) {
+      for (const duplicate of duplicates) duplicate.dispose();
+      throw error;
+    }
+  }
+
+  private quickJsHostError(ctx: QuickJSContext, error: unknown): { error: QuickJSHandle } {
+    const hostError = error instanceof Error ? error : new Error(String(error));
+    return { error: ctx.newError({ name: hostError.name, message: hostError.message }) };
+  }
+
+  private invokeTimerCallback(id: number, releaseAfterFire: boolean, baseArgs: QuickJSHandle[] = [], requestPaint = false): void {
+    const ctx = this.ctx;
+    const stored = this.timerHandles.get(id);
+    if (!ctx || !stored) return;
+
+    let callback: QuickJSHandle | null = null;
+    let args: QuickJSHandle[] = [];
+    try {
+      callback = stored.dup();
+      args = this.duplicateHandles(baseArgs);
+      const extraArgs = this.duplicateHandles(this.timerArgs.get(id) ?? []);
+      try {
+        for (const arg of extraArgs) args.push(arg);
+      } catch (error) {
+        for (const arg of extraArgs) {
+          if (!args.includes(arg)) arg.dispose();
+        }
+        throw error;
+      }
+    } catch (error) {
+      callback?.dispose();
+      for (const arg of args) arg.dispose();
+      if (releaseAfterFire) this.releaseTimer(id);
+      this.onError(error, 'timer');
+      return;
+    }
+
+    if (releaseAfterFire) this.releaseTimer(id);
+    try {
+      this.callFunction(callback, ctx.undefined, args);
+      if (requestPaint) this.engine.requestPaint();
+    } finally {
+      for (const arg of args) arg.dispose();
+      callback.dispose();
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -1546,16 +1639,48 @@ export class ScriptRuntime {
           if (registration.node === node && registration.type === type && registration.capture === capture &&
               this.sameListener(registration.handle, fnHandle)) return ctx.undefined;
         }
+        if (this.activeEventListenerCount >= MAX_JS_EVENT_LISTENERS) {
+          return { error: ctx.newError(`JavaScript event listener limit exceeded (${MAX_JS_EVENT_LISTENERS} active listeners per runtime)`) };
+        }
         const id = this.listenerSeq++;
-        const stored = fnHandle.dup();
-        const wrapper = (ev: any) => {
-          const active = this.listenerHandles.get(id);
-          if (!active) return;
-          this.dispatchToListener(active.handle, node, ev);
-          if (once) this.releaseListener(id);
-        };
-        this.listenerHandles.set(id, { handle: stored, node, type, capture, wrapper });
-        node.addEventListener(type, wrapper, { capture, once });
+        let stored: QuickJSHandle | null = null;
+        try {
+          stored = fnHandle.dup();
+          const wrapper = (ev: any) => {
+            const active = this.listenerHandles.get(id);
+            if (!active) return;
+            if (once) {
+              let callback: QuickJSHandle;
+              try {
+                callback = active.handle.dup();
+              } catch (err: any) {
+                try { this.releaseListener(id); }
+                catch (cleanupError: any) { this.onError(cleanupError, 'listener-remove:' + type); }
+                this.onError(err, 'listener-once:' + type);
+                return;
+              }
+              try { this.releaseListener(id); }
+              catch (err: any) { this.onError(err, 'listener-remove:' + type); }
+              try { this.dispatchToListener(callback, node, ev); }
+              finally { callback.dispose(); }
+            } else {
+              this.dispatchToListener(active.handle, node, ev);
+            }
+          };
+          this.listenerHandles.set(id, { handle: stored, node, type, capture, wrapper });
+          this.activeListenerCount++;
+          stored = null;
+          node.addEventListener(type, wrapper, { capture, once });
+        } catch (err: any) {
+          if (this.listenerHandles.has(id)) {
+            try { this.releaseListener(id); }
+            catch (cleanupError: any) {
+              console.error('[aurora-js] addEventListener rollback:', cleanupError?.message ?? cleanupError);
+            }
+          } else stored?.dispose();
+          console.error('[aurora-js] addEventListener:', err?.message ?? err);
+          return ctx.undefined;
+        }
         return ctx.undefined;
       } catch (err: any) {
         console.error('[aurora-js] addEventListener:', err?.message ?? err);
@@ -2139,64 +2264,83 @@ export class ScriptRuntime {
     setProp(global, 'setTimeout', ctx.newFunction('setTimeout', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
+      if (this.timerEngineIds.size >= MAX_JS_CALLBACK_TIMERS) {
+        return { error: ctx.newError(`JavaScript callback timer limit exceeded (${MAX_JS_CALLBACK_TIMERS} active timers per runtime)`) };
+      }
       const id = this.timerSeq++;
-      const stored = fn.dup();
-      this.timerHandles.set(id, stored);
-      const extraArgs = args.slice(2).map(a => a.dup());
-      this.timerArgs.set(id, extraArgs);
-      const engineId = this.engine.scheduleTimeout(() => {
-        this.timerHandles.delete(id);
-        this.timerEngineIds.delete(id);
-        this.timerArgs.delete(id);
-        const evArgs = extraArgs.map(a => a.dup());
-        this.callFunction(stored, ctx.undefined, evArgs);
-        for (const a of evArgs) a.dispose();
-        for (const a of extraArgs) a.dispose();
-        stored.dispose();
-        this.engine.requestPaint();
-      }, Math.max(0, ms));
-      this.timerEngineIds.set(id, { engineId, kind: 'timeout' });
-      return ctx.newNumber(id);
+      this.timerEngineIds.set(id, { engineId: -1, kind: 'timeout' });
+      let stored: QuickJSHandle | null = null;
+      let extraArgs: QuickJSHandle[] = [];
+      let idHandle: QuickJSHandle | null = null;
+      try {
+        idHandle = ctx.newNumber(id);
+        stored = fn.dup();
+        this.timerHandles.set(id, stored);
+        stored = null;
+        extraArgs = this.duplicateHandles(args.slice(2));
+        this.timerArgs.set(id, extraArgs);
+        extraArgs = [];
+        const engineId = this.engine.scheduleTimeout(() => this.invokeTimerCallback(id, true, [], true), Math.max(0, ms));
+        const timer = this.timerEngineIds.get(id);
+        if (timer) timer.engineId = engineId;
+        else this.engine.clearTimer(engineId); // A synchronous scheduler may have fired it during setup.
+        if (!idHandle) throw new Error('QuickJS timer ID handle was not created');
+        return idHandle;
+      } catch (err) {
+        idHandle?.dispose();
+        stored?.dispose();
+        for (const handle of extraArgs) handle.dispose();
+        try { this.releaseTimer(id, true); } catch { /* retain the original setup error */ }
+        return this.quickJsHostError(ctx, err);
+      }
     }));
     setProp(global, 'setInterval', ctx.newFunction('setInterval', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
+      if (this.timerEngineIds.size >= MAX_JS_CALLBACK_TIMERS) {
+        return { error: ctx.newError(`JavaScript callback timer limit exceeded (${MAX_JS_CALLBACK_TIMERS} active timers per runtime)`) };
+      }
       const id = this.timerSeq++;
-      const stored = fn.dup();
-      const extraArgs = args.slice(2).map(a => a.dup());
-      this.timerArgs.set(id, extraArgs);
-      const engineId = this.engine.scheduleInterval(() => {
-        const evArgs = extraArgs.map(a => a.dup());
-        this.callFunction(stored, ctx.undefined, evArgs);
-        for (const a of evArgs) a.dispose();
-        this.engine.requestPaint();
-      }, Math.max(10, ms));
-      this.timerHandles.set(id, stored);
-      this.timerEngineIds.set(id, { engineId, kind: 'interval' });
-      return ctx.newNumber(id);
+      this.timerEngineIds.set(id, { engineId: -1, kind: 'interval' });
+      let stored: QuickJSHandle | null = null;
+      let extraArgs: QuickJSHandle[] = [];
+      let idHandle: QuickJSHandle | null = null;
+      try {
+        idHandle = ctx.newNumber(id);
+        stored = fn.dup();
+        this.timerHandles.set(id, stored);
+        stored = null;
+        extraArgs = this.duplicateHandles(args.slice(2));
+        this.timerArgs.set(id, extraArgs);
+        extraArgs = [];
+        const engineId = this.engine.scheduleInterval(() => this.invokeTimerCallback(id, false, [], true), Math.max(10, ms));
+        const timer = this.timerEngineIds.get(id);
+        if (timer) timer.engineId = engineId;
+        else this.engine.clearTimer(engineId);
+        if (!idHandle) throw new Error('QuickJS timer ID handle was not created');
+        return idHandle;
+      } catch (err) {
+        idHandle?.dispose();
+        stored?.dispose();
+        for (const handle of extraArgs) handle.dispose();
+        try { this.releaseTimer(id, true); } catch { /* retain the original setup error */ }
+        return this.quickJsHostError(ctx, err);
+      }
     }));
     setProp(global, 'clearTimeout', ctx.newFunction('clearTimeout', (...args) => {
       const id = ctx.getNumber(args[0]);
       const timerId = Number(id);
       const timer = this.timerEngineIds.get(timerId);
-      if (timer && timer.kind !== 'raf') this.engine.clearTimer(timer.engineId);
-      const h = this.timerHandles.get(timerId);
-      if (h) { h.dispose(); this.timerHandles.delete(timerId); }
-      for (const arg of this.timerArgs.get(timerId) ?? []) arg.dispose();
-      this.timerArgs.delete(timerId);
-      this.timerEngineIds.delete(timerId);
+      if (timer && timer.kind === 'raf') return ctx.undefined;
+      this.releaseTimer(timerId, true);
       return ctx.undefined;
     }));
     setProp(global, 'clearInterval', ctx.newFunction('clearInterval', (...args) => {
       const id = ctx.getNumber(args[0]);
       const timerId = Number(id);
       const timer = this.timerEngineIds.get(timerId);
-      if (timer && timer.kind !== 'raf') this.engine.clearTimer(timer.engineId);
-      const h = this.timerHandles.get(timerId);
-      if (h) { h.dispose(); this.timerHandles.delete(timerId); }
-      for (const arg of this.timerArgs.get(timerId) ?? []) arg.dispose();
-      this.timerArgs.delete(timerId);
-      this.timerEngineIds.delete(timerId);
+      if (timer?.kind === 'raf') return ctx.undefined;
+      this.releaseTimer(timerId, true);
       return ctx.undefined;
     }));
     setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
@@ -2210,27 +2354,45 @@ export class ScriptRuntime {
     }));
     setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
+      if (this.timerEngineIds.size >= MAX_JS_CALLBACK_TIMERS) {
+        return { error: ctx.newError(`JavaScript callback timer limit exceeded (${MAX_JS_CALLBACK_TIMERS} active timers per runtime)`) };
+      }
       const id = this.timerSeq++;
-      const stored = fn.dup();
-      this.timerHandles.set(id, stored);
-      const engineId = this.engine.scheduleRaf((timestamp: number) => {
-        this.timerHandles.delete(id);
-        this.timerEngineIds.delete(id);
-        const tsH = ctx.newNumber(timestamp);
-        this.callFunction(stored, ctx.undefined, [tsH]);
-        tsH.dispose();
-        stored.dispose();
-      });
-      this.timerEngineIds.set(id, { engineId, kind: 'raf' });
-      return ctx.newNumber(id);
+      this.timerEngineIds.set(id, { engineId: -1, kind: 'raf' });
+      let stored: QuickJSHandle | null = null;
+      let idHandle: QuickJSHandle | null = null;
+      try {
+        idHandle = ctx.newNumber(id);
+        stored = fn.dup();
+        this.timerHandles.set(id, stored);
+        stored = null;
+        this.timerArgs.set(id, []);
+        const engineId = this.engine.scheduleRaf((timestamp: number) => {
+          try {
+            const timestampHandle = ctx.newNumber(timestamp);
+            try { this.invokeTimerCallback(id, true, [timestampHandle]); }
+            finally { timestampHandle.dispose(); }
+          } catch (err) {
+            this.releaseTimer(id);
+            this.onError(err, 'requestAnimationFrame');
+          }
+        });
+        const timer = this.timerEngineIds.get(id);
+        if (timer) timer.engineId = engineId;
+        else this.engine.cancelRaf(engineId);
+        if (!idHandle) throw new Error('QuickJS animation frame ID handle was not created');
+        return idHandle;
+      } catch (err) {
+        idHandle?.dispose();
+        stored?.dispose();
+        try { this.releaseTimer(id, true); } catch { /* retain the original setup error */ }
+        return this.quickJsHostError(ctx, err);
+      }
     }));
     setProp(global, 'cancelAnimationFrame', ctx.newFunction('cancelAnimationFrame', (...args) => {
       const id = Number(ctx.getNumber(args[0]));
       const timer = this.timerEngineIds.get(id);
-      if (timer?.kind === 'raf') this.engine.cancelRaf(timer.engineId);
-      const h = this.timerHandles.get(id);
-      if (h) { h.dispose(); this.timerHandles.delete(id); }
-      this.timerEngineIds.delete(id);
+      if (timer?.kind === 'raf') this.releaseTimer(id, true);
       return ctx.undefined;
     }));
     setProp(global, 'getComputedStyle', ctx.newFunction('getComputedStyle', (...args) => {
@@ -2284,18 +2446,41 @@ export class ScriptRuntime {
         method.dispose();
         return valid;
       };
-      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
-        if (!acceptsListener(listener)) return;
+      const runtime = this;
+      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false): QuickJSHandle | null => {
+        if (!acceptsListener(listener)) return null;
         const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);
-        const active = ensureRecord(target);
-        if (active.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return;
-        active.listeners.push({ handle: listener!.dup(), capture, once });
+        if (record?.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return null;
+        if (this.activeEventListenerCount >= MAX_JS_EVENT_LISTENERS) {
+          return ctx.newError(`JavaScript event listener limit exceeded (${MAX_JS_EVENT_LISTENERS} active listeners per runtime)`);
+        }
+        const stored = listener!.dup();
+        let entry: { handle: QuickJSHandle; capture: boolean; once: boolean } | null = null;
+        try {
+          const active = ensureRecord(target);
+          entry = { handle: stored, capture, once };
+          active.listeners.push(entry);
+          runtime.activeListenerCount++;
+          return null;
+        } catch (err) {
+          if (entry && record) {
+            const index = record.listeners.indexOf(entry);
+            if (index >= 0) record.listeners.splice(index, 1);
+          }
+          stored.dispose();
+          releaseRecordIfUnused();
+          throw err;
+        }
       };
       const removeListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
         if (!listener || !record) return;
         const capture = legacy ? false : listenerOptions(options).capture;
         const index = record.listeners.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, listener));
-        if (index >= 0) record.listeners.splice(index, 1)[0].handle.dispose();
+        if (index >= 0) {
+          const removed = record.listeners.splice(index, 1)[0];
+          runtime.activeListenerCount--;
+          try { removed.handle.dispose(); } catch { /* the registration is removed regardless */ }
+        }
         releaseRecordIfUnused();
       };
       ctx.defineProp(mq, 'matches', {
@@ -2309,17 +2494,37 @@ export class ScriptRuntime {
       ctx.defineProp(mq, 'onchange', {
         get: () => record?.onchange?.dup() ?? ctx.null,
         set: function(this: QuickJSHandle, handler) {
-          if (record?.onchange) {
-            record.onchange.dispose();
-            record.onchange = null;
+          const isFunction = !!handler && ctx.typeof(handler) === 'function';
+          if (isFunction && !record?.onchange && runtime.activeEventListenerCount >= MAX_JS_EVENT_LISTENERS) {
+            throw ctx.newError(`JavaScript event listener limit exceeded (${MAX_JS_EVENT_LISTENERS} active listeners per runtime)`);
           }
-          if (handler && ctx.typeof(handler) === 'function') ensureRecord(this).onchange = handler.dup();
+          if (isFunction) {
+            const replacement = handler!.dup();
+            try {
+              const active = ensureRecord(this);
+              const previous = active.onchange;
+              active.onchange = replacement;
+              if (!previous) runtime.activeListenerCount++;
+              previous?.dispose();
+            } catch (err) {
+              replacement.dispose();
+              throw err;
+            }
+          } else if (record?.onchange) {
+            const previous = record.onchange;
+            record.onchange = null;
+            runtime.activeListenerCount--;
+            try { previous.dispose(); } catch { /* the registration is removed regardless */ }
+          }
           releaseRecordIfUnused();
           return undefined;
         }, enumerable: true, configurable: true,
       });
       const addEventListener = ctx.newFunction('addEventListener', function(this: QuickJSHandle, ...listenerArgs) {
-        if (ctx.getString(listenerArgs[0]) === 'change') addListener(this, listenerArgs[1], listenerArgs[2]);
+        if (ctx.getString(listenerArgs[0]) === 'change') {
+          const error = addListener(this, listenerArgs[1], listenerArgs[2]);
+          if (error) return { error };
+        }
         return ctx.undefined;
       });
       const removeEventListener = ctx.newFunction('removeEventListener', function(this: QuickJSHandle, ...listenerArgs) {
@@ -2327,7 +2532,8 @@ export class ScriptRuntime {
         return ctx.undefined;
       });
       const addLegacyListener = ctx.newFunction('addListener', function(this: QuickJSHandle, ...listenerArgs) {
-        addListener(this, listenerArgs[0], undefined, true);
+        const error = addListener(this, listenerArgs[0], undefined, true);
+        if (error) return { error };
         return ctx.undefined;
       });
       const removeLegacyListener = ctx.newFunction('removeListener', function(this: QuickJSHandle, ...listenerArgs) {
@@ -3100,8 +3306,7 @@ export class ScriptRuntime {
         const type = ctx.getString(args[0]);
         const fn = args[1];
         if (fn && ctx.typeof(fn) === 'function') {
-          let list = this.windowListeners.get(type);
-          if (!list) { list = []; this.windowListeners.set(type, list); }
+          const list = this.windowListeners.get(type);
           const opts = args[2];
           let capture = false, once = false;
           if (opts && ctx.typeof(opts) === 'object') {
@@ -3110,8 +3315,23 @@ export class ScriptRuntime {
             capture = this.toBoolean(cap); once = this.toBoolean(onceH);
             cap.dispose(); onceH.dispose();
           } else if (opts && ctx.typeof(opts) === 'boolean') capture = this.dumpBool(opts);
-          if (list.some(entry => entry.capture === capture && this.sameListener(entry.handle, fn))) return ctx.undefined;
-          list.push({ handle: fn.dup(), capture, once });
+          if (list?.some(entry => entry.capture === capture && this.sameListener(entry.handle, fn))) return ctx.undefined;
+          if (this.activeEventListenerCount >= MAX_JS_EVENT_LISTENERS) {
+            return { error: ctx.newError(`JavaScript event listener limit exceeded (${MAX_JS_EVENT_LISTENERS} active listeners per runtime)`) };
+          }
+          const stored = fn.dup();
+          const targetList = list ?? [];
+          const entry = { handle: stored, capture, once };
+          try {
+            targetList.push(entry);
+            if (!list) this.windowListeners.set(type, targetList);
+            this.activeListenerCount++;
+          } catch (err) {
+            const index = targetList.indexOf(entry);
+            if (index >= 0) targetList.splice(index, 1);
+            stored.dispose();
+            throw err;
+          }
         }
         return ctx.undefined;
       }));
@@ -3128,7 +3348,11 @@ export class ScriptRuntime {
             capture = this.toBoolean(cap); cap.dispose();
           } else if (opts && ctx.typeof(opts) === 'boolean') capture = this.dumpBool(opts);
           const index = list.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, fn));
-          if (index >= 0) list.splice(index, 1)[0].handle.dispose();
+          if (index >= 0) {
+            const removed = list.splice(index, 1)[0];
+            this.activeListenerCount--;
+            try { removed.handle.dispose(); } catch { /* the registration is removed regardless */ }
+          }
           if (list.length === 0) this.windowListeners.delete(type);
         }
         return ctx.undefined;
@@ -3205,10 +3429,30 @@ export class ScriptRuntime {
       for (const listener of [...record.listeners]) {
         if (immediateStopped) break;
         if (!record.listeners.includes(listener)) continue;
-        this.invokeMediaQueryListener(listener.handle, event, record.object);
         if (listener.once) {
+          let callback: QuickJSHandle;
+          try {
+            callback = listener.handle.dup();
+          } catch (err) {
+            const index = record.listeners.indexOf(listener);
+            if (index >= 0) {
+              const removed = record.listeners.splice(index, 1)[0];
+              this.activeListenerCount--;
+              try { removed.handle.dispose(); } catch { /* once registration is removed */ }
+            }
+            this.onError(err, 'media-query-once');
+            continue;
+          }
           const index = record.listeners.indexOf(listener);
-          if (index >= 0) record.listeners.splice(index, 1)[0].handle.dispose();
+          if (index >= 0) {
+            const removed = record.listeners.splice(index, 1)[0];
+            this.activeListenerCount--;
+            try { removed.handle.dispose(); } catch { /* once registration is removed */ }
+          }
+          try { this.invokeMediaQueryListener(callback, event, record.object); }
+          finally { callback.dispose(); }
+        } else {
+          this.invokeMediaQueryListener(listener.handle, event, record.object);
         }
       }
       if (!immediateStopped && record.onchange) {
@@ -3245,11 +3489,14 @@ export class ScriptRuntime {
 
   private releaseMediaQueryList(record: MediaQueryListRecord) {
     if (!this.mediaQueryLists.delete(record)) return;
-    for (const listener of record.listeners) listener.handle.dispose();
+    this.activeListenerCount -= record.listeners.length + (record.onchange ? 1 : 0);
+    for (const listener of record.listeners) {
+      try { listener.handle.dispose(); } catch { /* continue releasing this media query list */ }
+    }
     record.listeners.length = 0;
-    record.onchange?.dispose();
+    try { record.onchange?.dispose(); } catch { /* the record is removed regardless */ }
     record.onchange = null;
-    record.object.dispose();
+    try { record.object.dispose(); } catch { /* the record is removed regardless */ }
   }
 
   private dispatchWindowEvent(ev: any): boolean {
@@ -3264,15 +3511,28 @@ export class ScriptRuntime {
     const thisArg = ctx.global.dup();
     for (const entry of [...list]) {
       if (!list.includes(entry)) continue;
-      try {
-        this.callFunction(entry.handle, thisArg, [evObj]);
-      } catch (err: any) {
-        this.onError(err, 'window:' + ev.type);
-      }
+      let callback = entry.handle;
       if (entry.once) {
         const index = list.indexOf(entry);
-        if (index >= 0) list.splice(index, 1);
-        entry.handle.dispose();
+        if (index >= 0) {
+          list.splice(index, 1);
+          this.activeListenerCount--;
+        }
+        try {
+          callback = entry.handle.dup();
+        } catch (err) {
+          try { entry.handle.dispose(); } catch { /* once registration is already removed */ }
+          this.onError(err, 'window-once:' + ev.type);
+          continue;
+        }
+        try { entry.handle.dispose(); } catch { /* once registration is already removed */ }
+      }
+      try {
+        this.callFunction(callback, thisArg, [evObj]);
+      } catch (err: any) {
+        this.onError(err, 'window:' + ev.type);
+      } finally {
+        if (entry.once) callback.dispose();
       }
       if (ev.immediateStopped) break;
     }

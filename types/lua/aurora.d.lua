@@ -163,6 +163,12 @@ function Element:querySelectorAll(selectors) end
 ---@return nil
 function Element:remove() end
 
+---@return nil
+function Element:click() end
+
+---@return boolean
+function Element:checkValidity() end
+
 ---@class DOMTokenList
 ---@field value string
 ---@field length integer (read-only)

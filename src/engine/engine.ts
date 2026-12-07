@@ -3177,7 +3177,10 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setTimeout(fn, ms);
+    const handle = setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, ms);
     this.timers.set(id, handle);
     return id;
   }

@@ -336,6 +336,39 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_register_global(int state,
   if (L == NULL) return 0;
   aurora_lua_push_method(state, operation);
   lua_setglobal(L, name);
+
+  /* Stop a repeating host timer when its callback exhausts the VM quota.
+     Keep ordinary Lua errors repeatable, matching setInterval behavior. */
+  if (strcmp(name, "clearInterval") == 0) {
+    static const char interval_guard[] =
+        "do\n"
+        "  local raw_set_interval = setInterval\n"
+        "  local raw_clear_interval = clearInterval\n"
+        "  local raw_pcall = pcall\n"
+        "  local raw_error = error\n"
+        "  local budget_hit = __aurora_budget_hit\n"
+        "  setInterval = function(callback, delay)\n"
+        "    local interval_id\n"
+        "    local guarded = function(...)\n"
+        "      local ok, result = raw_pcall(callback, ...)\n"
+        "      if budget_hit() then\n"
+        "        raw_clear_interval(interval_id)\n"
+        "        raw_error(result, 0)\n"
+        "      end\n"
+        "      if not ok then raw_error(result, 0) end\n"
+        "    end\n"
+        "    interval_id = raw_set_interval(guarded, delay)\n"
+        "    return interval_id\n"
+        "  end\n"
+        "end\n";
+    int status = luaL_loadbufferx(L, interval_guard, sizeof(interval_guard) - 1,
+                                  "@<aurora-interval-budget-guard>", "t");
+    if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+    if (status != LUA_OK) {
+      lua_pop(L, 1);
+      return 0;
+    }
+  }
   return 1;
 }
 
