@@ -394,6 +394,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.innerHTML = String(args[0] ?? '');
     else return target.innerHTMLBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES);
   },
+  'Element.outerHTML': (target) => target.outerHTMLBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES),
   'Element.classList': (target) => target.classList,
   'Element.style': (target) => target.style,
   'Element.children': (target) => boundedElementChildren(target),

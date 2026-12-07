@@ -149,6 +149,7 @@ local DocumentFragment = {}
 ---@field id string
 ---@field className string
 ---@field innerHTML string
+---@field outerHTML string (read-only)
 ---@field classList DOMTokenList (read-only)
 ---@field style CSSStyleDeclaration (read-only)
 ---@field value string

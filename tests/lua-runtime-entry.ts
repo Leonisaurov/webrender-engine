@@ -889,6 +889,7 @@ oversizedHtmlRoot.appendChild(document.createTextNode('&'.repeat(1_048_577)));
 body.appendChild(oversizedHtmlRoot);
 const textContentDescriptor = Object.getOwnPropertyDescriptor(DomNode.prototype, 'textContent')!;
 const innerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+const outerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'outerHTML')!;
 Object.defineProperty(DomNode.prototype, 'textContent', {
   configurable: true,
   get() { throw new Error('unbounded textContent getter was called'); },
@@ -899,11 +900,20 @@ Object.defineProperty(Element.prototype, 'innerHTML', {
   get() { throw new Error('unbounded innerHTML getter was called'); },
   set: innerHtmlDescriptor.set,
 });
+Object.defineProperty(Element.prototype, 'outerHTML', {
+  configurable: true,
+  get() { throw new Error('unbounded outerHTML getter was called'); },
+  set: outerHtmlDescriptor.set,
+});
 try {
   const boundedStringResult = await runtime.execute(`
     local root = document:getElementById("lua-bounded-html-root")
     assert(root.textContent == "x&y")
     assert(root.innerHTML == '<span data-note="a&amp;b">x&amp;y</span>')
+    assert(root.outerHTML == '<div id="lua-bounded-html-root"><span data-note="a&amp;b">x&amp;y</span></div>')
+    local setterOk = pcall(function() root.outerHTML = "<p>replace</p>" end)
+    assert(not setterOk and root.innerHTML == '<span data-note="a&amp;b">x&amp;y</span>',
+      "outerHTML is read-only in the current Lua binding")
     local textOk, textReason = pcall(function()
       return document:getElementById("lua-oversized-text-root").textContent
     end)
@@ -912,12 +922,17 @@ try {
       return document:getElementById("lua-oversized-html-root").innerHTML
     end)
     assert(not htmlOk and tostring(htmlReason):find("DOM innerHTML exceeds", 1, true))
+    local outerHtmlOk, outerHtmlReason = pcall(function()
+      return document:getElementById("lua-oversized-html-root").outerHTML
+    end)
+    assert(not outerHtmlOk and tostring(outerHtmlReason):find("DOM innerHTML exceeds", 1, true))
   `, 'host-bounded-dom-strings.lua');
   assert.equal(boundedStringResult, true,
     JSON.stringify({ errors: errors.slice(-5).map((entry) => String(entry.error)), logs: logs.slice(-5) }));
 } finally {
   Object.defineProperty(DomNode.prototype, 'textContent', textContentDescriptor);
   Object.defineProperty(Element.prototype, 'innerHTML', innerHtmlDescriptor);
+  Object.defineProperty(Element.prototype, 'outerHTML', outerHtmlDescriptor);
 }
 
 const largeTraversalRoot = elementWithStyle('form');
@@ -942,6 +957,8 @@ assert.equal(await runtime.execute(`
   assert(not textOk and tostring(textReason):find("65536-node", 1, true))
   local htmlOk, htmlReason = pcall(function() return root.innerHTML end)
   assert(not htmlOk and tostring(htmlReason):find("65536-node", 1, true))
+  local outerHtmlOk, outerHtmlReason = pcall(function() return root.outerHTML end)
+  assert(not outerHtmlOk and tostring(outerHtmlReason):find("65536-node", 1, true))
 `, 'host-dom-traversal-limit.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
 
