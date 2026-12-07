@@ -127,6 +127,7 @@ grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageXhrArrayBuffer=AURORA_XHR_ARRAYBUFFER_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageXhrBlob=AURORA_XHR_BLOB_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \

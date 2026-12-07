@@ -468,6 +468,34 @@ assert.notEqual(vm.runInContext('typeof xhrBinaryResult', context), 'undefined',
 assert.equal(vm.runInContext('xhrBinaryResult', context), '200|0,255,65,195,169|true',
   'XMLHttpRequest arraybuffer responseType returns exact response bytes and hides responseText');
 runtime.evalScript(`
+  globalThis.xhrBlobResult = 'pending';
+  const blobXhr = new XMLHttpRequest();
+  blobXhr.responseType = 'blob';
+  blobXhr.open('POST', '/binary-echo');
+  blobXhr.onload = () => {
+    let responseTextThrows = false;
+    try { blobXhr.responseText; } catch (error) { responseTextThrows = error.name === 'InvalidStateError'; }
+    blobXhr.response.arrayBuffer().then(buffer => {
+      globalThis.xhrBlobResult = [blobXhr.status, [...new Uint8Array(buffer)].join(','), blobXhr.response.size,
+        blobXhr.response.type, responseTextThrows].join('|');
+    });
+  };
+  blobXhr.onerror = () => { globalThis.xhrBlobResult = 'error'; };
+  blobXhr.send(new Uint8Array([9, 0, 255, 65, 195, 169, 9]).subarray(1, 6));
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let poll = 0; poll < 2; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('xhrBlobResult', context),
+  '200|0,255,65,195,169|5|application/octet-stream|true',
+  'XMLHttpRequest blob responseType returns exact bytes and MIME type and hides responseText');
+runtime.evalScript(`
   const range = document.createRange();
   range.selectNodeContents(document.querySelector('#card'));
   const selection = getSelection();
@@ -776,7 +804,15 @@ assert.match(rejectedPrivateRead.__auroraError, /Unsupported Aurora node propert
 const rejectedNetwork = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'network.request', url: 'https://attacker.test' })));
 assert.equal(rejectedNetwork.__auroraError, 'Unsupported Android guest API operation');
 
+runtime.evalScript(`globalThis.pendingFetchOnDispose = fetch('/api');`);
+const pendingGuestFetchId = [...runtime.fetchRequests.keys()].at(-1);
+const pendingNativeFetchId = [...startedPageRequests.keys()].at(-1);
+assert.notEqual(pendingGuestFetchId, pendingNativeFetchId,
+  'guest and native Fetch request IDs use distinct namespaces');
+const cancelledBeforeDispose = cancelledFetches.length;
 runtime.dispose();
+assert.deepEqual(cancelledFetches.slice(cancelledBeforeDispose), [pendingNativeFetchId],
+  'disposing a page cancels in-flight requests by their native bridge IDs');
 assert.equal(disposedNativeRuntime, true);
 assert.equal(fakeFonts.size, 0, 'disposing a guest page releases all its native FontFace records');
 assert.equal(scheduledTimers.size, 0);

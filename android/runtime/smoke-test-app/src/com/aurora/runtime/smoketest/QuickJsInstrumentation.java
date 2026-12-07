@@ -283,7 +283,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "fetch('/binary-echo',{method:'POST',body:new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6)}),"
                     + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})})]);"
                     + "const buffers=await Promise.all(responses.map(response=>response.arrayBuffer()));"
-                    + "values.push(buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169'?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL'));"
+                    + "values.push(buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169')?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL');"
                     + "document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
                     + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
                     + "</script></body></html>";
@@ -327,6 +327,24 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("XMLHttpRequest arraybuffer responseType did not preserve binary bytes");
             }
             result.putString("pageXhrArrayBuffer", "AURORA_XHR_ARRAYBUFFER_OK");
+
+            phase("page-xhr-blob-start");
+            String xhrBlobHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const request=new XMLHttpRequest();request.responseType='blob';request.open('POST','/binary-echo');"
+                    + "request.onload=()=>{const blob=request.response;let textThrows=false;try{request.responseText}catch(error){textThrows=error.name==='InvalidStateError'};"
+                    + "blob.arrayBuffer().then(buffer=>{document.getElementById('xhr-result').textContent=[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169'"
+                    + "&&blob.size===5&&blob.type==='application/octet-stream'&&textThrows?'AURORA_XHR_BLOB_OK':'XHR_BLOB_FAIL'})};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_BLOB_ERROR'};"
+                    + "request.send(new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6))"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBlobHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr-blob.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_BLOB_OK")) {
+                throw new AssertionError("XMLHttpRequest blob responseType did not preserve bytes, MIME type or responseText restrictions");
+            }
+            result.putString("pageXhrBlob", "AURORA_XHR_BLOB_OK");
 
             phase("page-cors-start");
             String corsHtml = "<!doctype html><html><body><p id=cors-result>pending</p><script>"
