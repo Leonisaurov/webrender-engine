@@ -41,7 +41,9 @@ public final class AuroraSurfaceView extends View {
     }
 
     public interface InputListener {
-        void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx);
+        void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx,
+                      boolean dispatchWheel);
+        void onPointerEvent(String type, float xCssPx, float yCssPx, int buttons);
         void onTap(float xCssPx, float yCssPx);
         void onCommitText(String text);
         void onSetComposingText(String text);
@@ -325,18 +327,19 @@ public final class AuroraSurfaceView extends View {
                 downX = lastX = x;
                 downY = lastY = y;
                 touchMoved = false;
+                listener.onPointerEvent("pointerdown", x / density, y / density, 1);
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (!touchMoved && Math.hypot(x - downX, y - downY) > touchSlop) touchMoved = true;
-                if (touchMoved) {
-                    listener.onScroll(x / density, y / density,
-                            (lastX - x) / density, (lastY - y) / density);
-                }
+                listener.onScroll(x / density, y / density,
+                        touchMoved ? (lastX - x) / density : 0,
+                        touchMoved ? (lastY - y) / density : 0, touchMoved);
                 lastX = x;
                 lastY = y;
                 return true;
             case MotionEvent.ACTION_UP:
+                listener.onPointerEvent("pointerup", x / density, y / density, 0);
                 if (!touchMoved && Math.hypot(x - downX, y - downY) <= touchSlop) {
                     listener.onTap(x / density, y / density);
                     performClick();
@@ -345,6 +348,7 @@ public final class AuroraSurfaceView extends View {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                listener.onPointerEvent("pointercancel", x / density, y / density, 0);
                 touchMoved = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 return true;

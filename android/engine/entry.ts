@@ -539,17 +539,36 @@ host.AuroraAndroid = Object.freeze({
       throw new Error(`Android page load failed during ${loadPhase}${status}: ${detail}`);
     }
   },
-  scrollAt(x: number, y: number, deltaX: number, deltaY: number): string {
+  scrollAt(x: number, y: number, deltaX: number, deltaY: number, dispatchWheel = true): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();
     try {
-      activeRecorder.dispatchHostEvent('wheel', {
-        clientX: x, clientY: y, deltaX, deltaY, deltaMode: 0, cancelable: true,
+      activeRecorder.dispatchHostEvent('pointermove', {
+        clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true,
+        width: 1, height: 1, pressure: 0.5, buttons: 1,
       });
+      if (dispatchWheel) {
+        activeRecorder.dispatchHostEvent('wheel', {
+          clientX: x, clientY: y, deltaX, deltaY, deltaMode: 0, cancelable: true,
+        });
+      }
     } catch (error: any) {
       throw new Error(`Android scroll event dispatch failed: ${error?.message ?? String(error)}`);
     }
     return repaintActivePage('scroll');
+  },
+  pointerEvent(type: string, x: number, y: number, buttons: number): string {
+    if (!activeRecorder) throw new Error('No Aurora page is loaded');
+    if (!['pointerdown', 'pointerup', 'pointercancel'].includes(type)) {
+      throw new TypeError('Unsupported Android pointer event');
+    }
+    activeRecorder.resetCommands();
+    activeRecorder.dispatchHostEvent(type, {
+      clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true,
+      width: 1, height: 1, pressure: buttons ? 0.5 : 0,
+      button: 0, buttons, cancelable: type !== 'pointercancel',
+    });
+    return repaintActivePage('pointer');
   },
   setViewport(width: number, height: number): string {
     if (!activeRecorder || !activeEngine) throw new Error('No Aurora page is loaded');

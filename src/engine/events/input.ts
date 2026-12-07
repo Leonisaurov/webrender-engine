@@ -169,6 +169,28 @@ export class InputController {
       return { clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y };
     };
 
+    const dispatchPointer = (type: string, e: any) => {
+      const p = toDoc(e);
+      const hit = this.hit(p);
+      const target = hit?.element ?? this.engine.document?.documentElement ?? null;
+      if (!target) return;
+      const accepted = dispatchEvent(target, new EngineEvent(type, {
+        clientX: p.clientX, clientY: p.clientY,
+        pageX: p.docX, pageY: p.docY,
+        pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+        width: e.width, height: e.height, pressure: e.pressure,
+        tangentialPressure: e.tangentialPressure, tiltX: e.tiltX, tiltY: e.tiltY, twist: e.twist,
+        button: e.button, buttons: e.buttons,
+        altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
+        bubbles: true, cancelable: type === 'pointerdown' || type === 'pointerup',
+      }));
+      if (!accepted) e.preventDefault?.();
+    };
+
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      this.on(canvas, type, event => dispatchPointer(type, event));
+    }
+
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);
       this.lastPoint = { x: p.clientX, y: p.clientY };

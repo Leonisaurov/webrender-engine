@@ -13,6 +13,7 @@ on:
       - "tests/android-canvas-input.mjs"
       - "tests/android-canvas-path.mjs"
       - "tests/android-engine-input.mjs"
+      - "tests/android-pointer-events.mjs"
       - "tests/android-scheduler.mjs"
       - "tests/android-guest-runtime.mjs"
       - "tests/android-canvas-element.mjs"
@@ -50,6 +51,7 @@ on:
       - "tests/android-canvas-input.mjs"
       - "tests/android-canvas-path.mjs"
       - "tests/android-engine-input.mjs"
+      - "tests/android-pointer-events.mjs"
       - "tests/android-scheduler.mjs"
       - "tests/android-guest-runtime.mjs"
       - "tests/android-canvas-element.mjs"
@@ -165,6 +167,7 @@ jobs:
           npm run test:android-canvas-input 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-canvas-path 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-engine-input 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:android-pointer-events 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
 
       - name: Verify APKC and its tests

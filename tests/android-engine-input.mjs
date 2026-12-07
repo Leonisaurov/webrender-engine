@@ -104,6 +104,10 @@ const html = `<!doctype html><html><head><style>
 
 const initialJson = await globalThis.AuroraAndroid.load(html, 320, 480, 'https://aurora.test/');
 const initial = JSON.parse(initialJson);
+for (const [type, buttons] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 0]]) {
+  const pointerDisplayList = JSON.parse(globalThis.AuroraAndroid.pointerEvent(type, 24, 24, buttons));
+  assert.ok(Array.isArray(pointerDisplayList), `${type} is forwarded through the Android touch bridge`);
+}
 const textY = (commands, text) => {
   const command = commands.find(item => item.op === 'text' && item.text.includes(text));
   assert.ok(command, `expected a text command containing ${text}`);
@@ -129,6 +133,10 @@ const renderedAlpha = (commands, color, inheritedAlpha = 1) => {
   return null;
 };
 const targetBeforeScroll = textY(initial, 'probe');
+
+const pointerMoveOnly = JSON.parse(globalThis.AuroraAndroid.scrollAt(80, 120, 0, 0, false));
+assert.equal(textY(pointerMoveOnly, 'probe'), targetBeforeScroll,
+  'a coalesced pointer move before touch slop must not scroll the page');
 
 const scrollCommands = JSON.parse(globalThis.AuroraAndroid.scrollAt(80, 120, 0, 80));
 const targetAfterScroll = textY(scrollCommands, 'probe');

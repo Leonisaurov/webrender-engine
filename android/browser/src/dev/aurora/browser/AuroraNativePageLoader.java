@@ -58,6 +58,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private float pendingScrollY;
     private float pendingScrollDeltaX;
     private float pendingScrollDeltaY;
+    private boolean pendingScrollDispatchWheel;
     private long pendingScrollGeneration;
     private Callback pendingScrollCallback;
     private boolean scrollDrainQueued;
@@ -90,14 +91,17 @@ final class AuroraNativePageLoader implements AutoCloseable {
         final float y;
         final float deltaX;
         final float deltaY;
+        final boolean dispatchWheel;
         final long generation;
         final Callback callback;
 
-        ScrollInput(float x, float y, float deltaX, float deltaY, long generation, Callback callback) {
+        ScrollInput(float x, float y, float deltaX, float deltaY, boolean dispatchWheel,
+                    long generation, Callback callback) {
             this.x = x;
             this.y = y;
             this.deltaX = deltaX;
             this.deltaY = deltaY;
+            this.dispatchWheel = dispatchWheel;
             this.generation = generation;
             this.callback = callback;
         }
@@ -179,7 +183,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         });
     }
 
-    void scrollAt(float x, float y, float deltaX, float deltaY, Callback callback) {
+    void scrollAt(float x, float y, float deltaX, float deltaY, boolean dispatchWheel, Callback callback) {
         if (closed.get()) return;
         boolean scheduleDrain = false;
         synchronized (scrollLock) {
@@ -187,6 +191,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             pendingScrollY = y;
             pendingScrollDeltaX = clampScrollDelta(pendingScrollDeltaX + deltaX);
             pendingScrollDeltaY = clampScrollDelta(pendingScrollDeltaY + deltaY);
+            pendingScrollDispatchWheel |= dispatchWheel;
             pendingScrollGeneration = pageGeneration.get();
             pendingScrollCallback = callback;
             if (!scrollDrainQueued) {
@@ -200,6 +205,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     pendingScrollCallback = null;
                     pendingScrollDeltaX = 0;
                     pendingScrollDeltaY = 0;
+                    pendingScrollDispatchWheel = false;
                     scrollDrainQueued = false;
                 }
             }
@@ -209,6 +215,16 @@ final class AuroraNativePageLoader implements AutoCloseable {
     void tapAt(float x, float y, Callback callback) {
         evaluateInput("AuroraAndroid.tapAt(" + finiteJsCoordinate(x) + ","
                 + finiteJsCoordinate(y) + ")", "android-tap.js", true, callback);
+    }
+
+    void pointerEvent(String type, float x, float y, int buttons, Callback callback) {
+        if (!("pointerdown".equals(type) || "pointerup".equals(type) || "pointercancel".equals(type))) {
+            callback.onError("Unsupported Android pointer event");
+            return;
+        }
+        evaluateInput("AuroraAndroid.pointerEvent(" + JSONObject.quote(type) + ","
+                + finiteJsCoordinate(x) + "," + finiteJsCoordinate(y) + ","
+                + Math.max(0, Math.min(1, buttons)) + ")", "android-pointer.js", false, callback);
     }
 
     void commitText(String text, Callback callback) {
@@ -268,25 +284,27 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 pendingScrollCallback = null;
                 pendingScrollDeltaX = 0;
                 pendingScrollDeltaY = 0;
+                pendingScrollDispatchWheel = false;
                 scrollDrainQueued = false;
                 return;
             }
             input = new ScrollInput(pendingScrollX, pendingScrollY,
                     pendingScrollDeltaX, pendingScrollDeltaY,
-                    pendingScrollGeneration, pendingScrollCallback);
+                    pendingScrollDispatchWheel, pendingScrollGeneration, pendingScrollCallback);
             pendingScrollCallback = null;
             pendingScrollDeltaX = 0;
             pendingScrollDeltaY = 0;
+            pendingScrollDispatchWheel = false;
         }
         if (input.generation == pageGeneration.get() && runtime != null && pageLoaded) {
             try {
                 String expression = "AuroraAndroid.scrollAt(" + finiteJsCoordinate(input.x) + ","
                         + finiteJsCoordinate(input.y) + "," + finiteJsCoordinate(input.deltaX) + ","
-                        + finiteJsCoordinate(input.deltaY) + ")";
+                        + finiteJsCoordinate(input.deltaY) + "," + input.dispatchWheel + ")";
                 String result = runtime.evaluate(expression, "android-scroll.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(input.callback)) return;
                 input.callback.onDisplayList(DisplayList.parse(result));
-                scrollFrameCount.incrementAndGet();
+                if (input.dispatchWheel) scrollFrameCount.incrementAndGet();
             } catch (Exception | LinkageError error) {
                 input.callback.onError(withMemoryDiagnostic(error));
             }
@@ -332,6 +350,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 pendingScrollCallback = null;
                 pendingScrollDeltaX = 0;
                 pendingScrollDeltaY = 0;
+                pendingScrollDispatchWheel = false;
                 scrollDrainQueued = false;
                 return;
             }
@@ -342,6 +361,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 pendingScrollCallback = null;
                 pendingScrollDeltaX = 0;
                 pendingScrollDeltaY = 0;
+                pendingScrollDispatchWheel = false;
                 scrollDrainQueued = false;
             }
         }
@@ -710,6 +730,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             pendingScrollCallback = null;
             pendingScrollDeltaX = 0;
             pendingScrollDeltaY = 0;
+            pendingScrollDispatchWheel = false;
             scrollDrainQueued = false;
         }
         synchronized (viewportLock) {

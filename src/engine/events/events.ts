@@ -26,6 +26,16 @@ export class EngineEvent {
   pageY = 0;
   button = 0;
   buttons = 0;
+  pointerId = 0;
+  pointerType = '';
+  isPrimary = true;
+  width = 1;
+  height = 1;
+  pressure = 0;
+  tangentialPressure = 0;
+  tiltX = 0;
+  tiltY = 0;
+  twist = 0;
   altKey = false;
   ctrlKey = false;
   shiftKey = false;
@@ -50,7 +60,7 @@ export class EngineEvent {
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
     'wheel', 'keydown', 'keyup',
     'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
-    'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove',
+    'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove', 'pointercancel',
     'contextmenu',
   ]);
 
@@ -64,6 +74,10 @@ export class EngineEvent {
       clientX: init.clientX ?? 0, clientY: init.clientY ?? 0,
       pageX: init.pageX ?? init.clientX ?? 0, pageY: init.pageY ?? init.clientY ?? 0,
       button: init.button ?? 0, buttons: init.buttons ?? 0,
+      pointerId: init.pointerId ?? 0, pointerType: init.pointerType ?? '',
+      isPrimary: init.isPrimary ?? true, width: init.width ?? 1, height: init.height ?? 1,
+      pressure: init.pressure ?? 0, tangentialPressure: init.tangentialPressure ?? 0,
+      tiltX: init.tiltX ?? 0, tiltY: init.tiltY ?? 0, twist: init.twist ?? 0,
       altKey: init.altKey ?? false, ctrlKey: init.ctrlKey ?? false,
       shiftKey: init.shiftKey ?? false, metaKey: init.metaKey ?? false,
       key: init.key ?? '', code: init.code ?? '', repeat: init.repeat ?? false,
