@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createSelectorMatchBudget, matchesSelector } from '../src/engine/css/matcher';
-import { Document, DomNode, Element, elementWithStyle } from '../src/engine/dom/nodes';
+import { Document, DomNode, Element, domHooks, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import '../src/engine/html/parser';
 import { MAX_LUA_HOST_SEQUENCE_LENGTH } from '../src/engine/lua/bindings';
@@ -108,6 +108,11 @@ const source = `
   assert(button.style:getPropertyPriority("color") == "" and button.style:getPropertyPriority("missing") == "")
   assert(button.style.length == 2 and button.style:item(0) == "color"
     and button.style:item(1) == "background-color" and button.style:item(2) == "")
+  local adjacentHtml = document:createElement("div")
+  adjacentHtml.id = "lua-adjacent-html-quota"
+  document.body:appendChild(adjacentHtml)
+  adjacentHtml:insertAdjacentHTML("afterbegin", "<b>inserted</b>")
+  assert(adjacentHtml.firstChild.nodeName == "B" and adjacentHtml.firstChild.textContent == "inserted")
 
   local proxy = setmetatable({}, { __index = { answer = 42 } })
   assert(proxy.answer == 42)
@@ -156,6 +161,26 @@ const source = `
 assert.equal(await runtime.execute(source, 'inline.lua'), true, errors.map((entry) => String((entry.error as Error)?.message ?? entry.error)).join('\n'));
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 assert.deepEqual(logs[0], { parts: ['format', '7.0', 'custom tostring'], level: 'log' });
+const originalParseFragment = domHooks.parseFragment;
+let parseFragmentCalls = 0;
+domHooks.parseFragment = (...args) => {
+  parseFragmentCalls++;
+  return originalParseFragment?.(...args) ?? null;
+};
+try {
+  assert.equal(await runtime.execute(`
+    local target = document:getElementById("lua-adjacent-html-quota")
+    local beforeCount = #target.childNodes
+    local ok = pcall(function()
+      target:insertAdjacentHTML("beforeend", string.rep("x", 5 * 1024 * 1024 + 1))
+    end)
+    assert(not ok and #target.childNodes == beforeCount,
+      "oversized HTML is rejected before parser calls or DOM mutation")
+  `, 'lua-insert-adjacent-html-quota.lua'), true);
+  assert.equal(parseFragmentCalls, 0, 'the over-limit Lua string never reaches the HTML fragment parser');
+} finally {
+  domHooks.parseFragment = originalParseFragment;
+}
 logs.length = 0;
 assert.equal(button.textContent, 'Listo');
 assert.equal(button.classList.value, 'ready existing');

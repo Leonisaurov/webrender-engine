@@ -225,6 +225,11 @@ function Element:checkValidity() end
 ---@return Element|nil
 function Element:insertAdjacentElement(position, element) end
 
+---@param position string
+---@param html string
+---@return nil
+function Element:insertAdjacentHTML(position, html) end
+
 ---@return nil
 function Element:reset() end
 

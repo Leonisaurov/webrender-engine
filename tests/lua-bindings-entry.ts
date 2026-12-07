@@ -3,6 +3,7 @@ import {
   Document, DocumentFragment, DocumentType, elementWithStyle, MAX_DOM_CLONE_STRING_BYTES,
   MAX_DOM_EQUALITY_STRING_BYTES, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES,
 } from '../src/engine/dom/nodes';
+import '../src/engine/html/parser';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
@@ -557,6 +558,21 @@ const source = `
   assert(before.nextSibling == anchor and anchor.firstChild == first)
   assert(anchor.lastChild == last and anchor.nextSibling == after)
   assert(anchor:insertAdjacentElement("invalid", document:createElement("hr")) == nil)
+
+  local htmlAnchor = document:createElement("div")
+  document.body:appendChild(htmlAnchor)
+  htmlAnchor:insertAdjacentHTML("beforebegin", "<b>before</b>")
+  htmlAnchor:insertAdjacentHTML("afterbegin", "<i>first</i>")
+  htmlAnchor:insertAdjacentHTML("beforeend", "<u>last</u>")
+  htmlAnchor:insertAdjacentHTML("afterend", "<small>after</small>")
+  local htmlPrevious, htmlNext = htmlAnchor.previousSibling, htmlAnchor.nextSibling
+  assert(htmlPrevious.textContent == "before" and htmlPrevious.nodeName == "B")
+  assert(htmlAnchor.firstChild.textContent == "first" and htmlAnchor.firstChild.nodeName == "I")
+  assert(htmlAnchor.lastChild.textContent == "last" and htmlAnchor.lastChild.nodeName == "U")
+  assert(htmlNext.textContent == "after" and htmlNext.nodeName == "SMALL")
+  htmlAnchor:insertAdjacentHTML("invalid", "<em>ignored</em>")
+  assert(htmlAnchor.previousSibling == htmlPrevious and htmlAnchor.nextSibling == htmlNext
+    and #htmlAnchor.childNodes == 2, "an invalid position leaves the DOM unchanged")
 
   local area = window.localStorage
   assert(area == localStorage and area ~= sessionStorage and sessionStorage == window.sessionStorage)
