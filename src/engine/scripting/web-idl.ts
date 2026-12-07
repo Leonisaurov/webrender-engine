@@ -106,6 +106,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('children', 'sequence<Element>', 'Document.children'),
       attr('documentElement', 'Element?', 'Document.documentElement'),
       attr('doctype', 'Node?', 'Document.doctype'),
+      attr('compatMode', 'DOMString', 'Document.compatMode'),
       attr('head', 'Element?', 'Document.head'),
       attr('body', 'Element?', 'Document.body'),
       attr('activeElement', 'Element?', 'Document.activeElement'),

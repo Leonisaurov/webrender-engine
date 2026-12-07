@@ -352,6 +352,10 @@ const source = `
   assert(fixtureDoctype.nodeType == 10 and fixtureDoctype.nodeName == "html"
     and fixtureDoctype.ownerDocument == cloneDocumentFixture,
     "Document.doctype exposes its DocumentType through the shared Node binding")
+  assert(cloneDocumentFixture.compatMode == "BackCompat", "Document.compatMode is read-only")
+  local compatModeWriteOk = pcall(function() cloneDocumentFixture.compatMode = "CSS1Compat" end)
+  assert(not compatModeWriteOk and cloneDocumentFixture.compatMode == "BackCompat",
+    "Document.compatMode cannot be overwritten from Lua")
   local section = document:createElement("section")
   assert(not section:hasChildNodes())
   assert(section.localName == "section", "HTML Element.localName is lowercase and read-only")
