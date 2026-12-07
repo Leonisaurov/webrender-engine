@@ -181,7 +181,10 @@ factores `fr` fraccionarios y congelamiento de filas flexibles por mínimos; ali
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 `align-items`/`align-self` con primera o última baseline agrupa elementos de una
 misma fila horizontal y usa su aporte para dimensionar la pista; los ejes inline
-y writing-modes verticales siguen parciales;
+y writing-modes verticales siguen parciales; con escritura horizontal,
+`direction:rtl` ordena las columnas y el auto-placement desde el borde inline
+derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes
+normativos y alinea `justify-self:start/end` considerando ambos márgenes;
 el auto-placement considera líneas definidas en start/end, reserva el eje mayor
 según `grid-auto-flow` y ordena las fases por el orden modificado por `order`;
 los items de texto anónimos conservan su orden entre elementos hermanos;

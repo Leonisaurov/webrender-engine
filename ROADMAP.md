@@ -34,6 +34,15 @@ automáticos y balanceados de la prueba focalizada coinciden con Chromium, con
 diferencias menores a 0.1 px en anchos. Floats y cortes de emergencia aún usan
 el ajuste greedy.
 
+CSS Grid con escritura horizontal ahora ubica sus columnas desde el inicio
+lógico en `direction:rtl`, incluida la colocación automática y las áreas que
+abarcan varias columnas. `justify-content:start/end` conserva el sentido lógico;
+`left/right` conserva el físico; `justify-self:start/end` convierte el sentido y
+respeta ambos márgenes. También eliminé la segunda aplicación de `left/top` en
+grids `absolute` y `fixed`, que desplazaba dos veces el contenedor y sus hijos.
+`test:css-grid-rtl` compara ocho distribuciones RTL y un caso LTR con márgenes
+contra Chromium; `test:grid-complex`, `typecheck` y build pasan.
+
 ## Actualización de cobertura CSS (2026-12-06)
 
 Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,

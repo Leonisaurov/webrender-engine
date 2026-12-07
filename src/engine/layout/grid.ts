@@ -806,8 +806,10 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
     void fixedCols;
+    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
+    const rtlColumns = cs.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(writingMode);
     const columnStartOffset = gridW < INTRINSIC_SENTINEL - 1
-      ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, gridW, cs.get('justify-content'), cs.get('direction') === 'rtl')
+      ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, gridW, cs.get('justify-content'), rtlColumns)
       : 0;
 
     // --- Resolver filas ---
@@ -847,10 +849,19 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // Layout de items en celdas y medición de filas
     const cellOffsetsX: number[] = [];
-    let accX = columnStartOffset;
-    for (let i = 0; i < colCount; i++) {
-      cellOffsetsX.push(accX);
-      accX += colSizes[i] + (columnGaps[i] ?? 0);
+    if (rtlColumns) {
+      let logicalOffset = columnStartOffset;
+      for (let i = 0; i < colCount; i++) {
+        logicalOffset += colSizes[i];
+        cellOffsetsX.push(gridW - logicalOffset);
+        logicalOffset += columnGaps[i] ?? 0;
+      }
+    } else {
+      let accX = columnStartOffset;
+      for (let i = 0; i < colCount; i++) {
+        cellOffsetsX.push(accX);
+        accX += colSizes[i] + (columnGaps[i] ?? 0);
+      }
     }
     const gridTotalW = colSizes.reduce((sum, size) => sum + size, 0) + columnGaps.reduce((sum, gap) => sum + gap, 0);
 
@@ -882,7 +893,10 @@ export function createGridLayout(engine: LayoutEngine) {
       for (let j = 0; j < item.colSpan && c0 + j < colCount; j++) {
         cellW += colSizes[c0 + j] + (j > 0 ? columnGaps[c0 + j - 1] ?? 0 : 0);
       }
-      let cellX = cellOffsetsX[c0] ?? 0;
+      // A multi-track area spans toward physical left in horizontal RTL.
+      // Its left edge therefore comes from the last logical column in span.
+      const physicalStartColumn = rtlColumns ? Math.min(c0 + item.colSpan - 1, colCount - 1) : c0;
+      let cellX = cellOffsetsX[physicalStartColumn] ?? 0;
       // Pass the full grid area as the containing-block width. layoutBlock
       // applies item margins itself for auto and percentage sizing.
       const aspectRatio = gridPreferredAspectRatio(item);
@@ -1160,7 +1174,12 @@ export function createGridLayout(engine: LayoutEngine) {
         ? itemAspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
         : jSelf;
       if (jAlign === 'center') dx = (cell.w - itemOuterW) / 2;
-      else if (jAlign === 'end') dx = cell.w - itemOuterW - item.margins.right;
+      else {
+        const physicalAlign = jAlign === 'start' ? (rtlColumns ? 'right' : 'left')
+          : jAlign === 'end' ? (rtlColumns ? 'left' : 'right')
+          : jAlign;
+        if (physicalAlign === 'right') dx = cell.w - itemOuterW;
+      }
       const aSelf = item.style.get('align-self');
       const aAlign = aSelf === 'auto' || aSelf === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
@@ -1201,8 +1220,9 @@ export function createGridLayout(engine: LayoutEngine) {
     // centrado con márgenes auto
     applyAutoMargins(box, containerW);
 
-    // relative
-    {
+    // Insets for absolute/fixed boxes were already resolved by layoutAbsolute.
+    // Only relative positioning applies an additional offset here.
+    if (cs.position === 'relative') {
       const top = engine.resolveLen(cs, cs.get('top'), undefined, cb.height ?? undefined, 'y');
       const left = engine.resolveLen(cs, cs.get('left'), containerW, undefined, 'x');
       const right = engine.resolveLen(cs, cs.get('right'), containerW, undefined, 'x');
@@ -1685,11 +1705,14 @@ function distributeGridTracks(
   const safe = parts[0] === 'safe';
   const mode = parts[parts.length - 1] ?? 'normal';
   if (free < -0.01) {
-    if (safe) return reverse ? free : 0;
+    // Safe alignment falls back to logical start. Track offsets below are
+    // measured from that origin, which is the right edge for horizontal RTL.
+    if (safe) return 0;
     if (mode === 'center' || mode === 'space-around' || mode === 'space-evenly') return free / 2;
-    if (mode === 'end' || mode === 'flex-end') return reverse ? 0 : free;
-    if (mode === 'start' || mode === 'flex-start') return reverse ? free : 0;
-    if (mode === 'right') return free;
+    if (mode === 'end' || mode === 'flex-end') return free;
+    if (mode === 'start' || mode === 'flex-start') return 0;
+    if (mode === 'right') return reverse ? 0 : free;
+    if (mode === 'left') return reverse ? free : 0;
     return 0;
   }
   if (free <= 0.01) return 0;
@@ -1718,10 +1741,10 @@ function distributeGridTracks(
     return share;
   }
   if (mode === 'center') return free / 2;
-  if (mode === 'end' || mode === 'flex-end') return reverse ? 0 : free;
-  if (mode === 'right') return free;
-  if (mode === 'left') return 0;
-  if (mode === 'start' || mode === 'flex-start') return reverse ? free : 0;
+  if (mode === 'end' || mode === 'flex-end') return free;
+  if (mode === 'right') return reverse ? 0 : free;
+  if (mode === 'left') return reverse ? free : 0;
+  if (mode === 'start' || mode === 'flex-start') return 0;
   return 0;
 }
 
