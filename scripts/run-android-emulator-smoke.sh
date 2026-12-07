@@ -110,5 +110,5 @@ grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
 grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
-grep -Fq "Canvas fixture, path, clip, offscreen, gradient, pattern, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed" \
+grep -Fq "Canvas fixture, path, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed" \
   "$output_dir/activity-window.xml"

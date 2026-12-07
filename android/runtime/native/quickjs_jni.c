@@ -12,6 +12,10 @@
 #define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
 #define AURORA_MAX_TEXT_RESPONSE_BYTES 512
 #define AURORA_MAX_TEXT_MEASURE_CALLS_PER_EVALUATION 8192
+#define AURORA_MAX_CANVAS_READ_REQUEST_BYTES (1024 * 1024)
+#define AURORA_MAX_CANVAS_READ_RESPONSE_BYTES (60 * 1024)
+#define AURORA_MAX_CANVAS_READ_PIXELS 8192
+#define AURORA_MAX_CANVAS_READ_CALLS_PER_EVALUATION 64
 #define AURORA_MAX_GUEST_SOURCE_BYTES (256 * 1024)
 #define AURORA_MAX_GUEST_FILENAME_BYTES 2048
 #define AURORA_MAX_GUEST_RPC_BYTES (16 * 1024)
@@ -46,11 +50,13 @@ struct AuroraRuntime {
     jmethodID resource_poll_method;
     jmethodID resource_cancel_method;
     jmethodID text_measure_method;
+    jmethodID canvas_read_method;
     jmethodID request_frame_method;
     jmethodID cancel_frame_method;
     jmethodID schedule_timer_method;
     jmethodID cancel_timer_method;
     unsigned int text_measure_calls;
+    unsigned int canvas_read_calls;
     pthread_t owner_thread;
     int64_t deadline_ns;
     int interrupt_enabled;
@@ -412,6 +418,78 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
     if (response_length > AURORA_MAX_TEXT_RESPONSE_BYTES) {
         free(response);
         return JS_NewString(context, "null");
+    }
+    JSValue result = JS_NewStringLen(context, response, response_length);
+    free(response);
+    return result;
+}
+
+/* Synchronously rasterizes a small Canvas region for getImageData. */
+static JSValue native_canvas_read(JSContext *context, JSValueConst this_value,
+                                  int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->canvas_read_method == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Native Canvas pixel readback is unavailable");
+    }
+    if (argc != 7 || !JS_IsString(argv[0])) {
+        return JS_ThrowTypeError(context, "Canvas pixel readback expects a display list and six numbers");
+    }
+    if (state->canvas_read_calls >= AURORA_MAX_CANVAS_READ_CALLS_PER_EVALUATION) {
+        return JS_ThrowRangeError(context, "Android Canvas readback call limit reached");
+    }
+
+    size_t request_length = 0;
+    const char *request = JS_ToCStringLen2(context, &request_length, argv[0], 0);
+    if (request == NULL) return JS_EXCEPTION;
+    if (request_length > AURORA_MAX_CANVAS_READ_REQUEST_BYTES) {
+        JS_FreeCString(context, request);
+        return JS_ThrowRangeError(context, "Android Canvas display list exceeds the readback limit");
+    }
+
+    double x = 0.0, y = 0.0, width_number = 0.0, height_number = 0.0;
+    double canvas_width = 0.0, canvas_height = 0.0;
+    if (JS_ToFloat64(context, &x, argv[1]) < 0 || JS_ToFloat64(context, &y, argv[2]) < 0 ||
+        JS_ToFloat64(context, &width_number, argv[3]) < 0 ||
+        JS_ToFloat64(context, &height_number, argv[4]) < 0 ||
+        JS_ToFloat64(context, &canvas_width, argv[5]) < 0 ||
+        JS_ToFloat64(context, &canvas_height, argv[6]) < 0 ||
+        !isfinite(x) || !isfinite(y) || !isfinite(width_number) || !isfinite(height_number) ||
+        !isfinite(canvas_width) || !isfinite(canvas_height) ||
+        width_number < 1 || height_number < 1 || width_number > 4096 || height_number > 4096 ||
+        floor(width_number) != width_number || floor(height_number) != height_number ||
+        width_number * height_number > AURORA_MAX_CANVAS_READ_PIXELS ||
+        canvas_width < 0 || canvas_height < 0 || canvas_width > 16384 || canvas_height > 16384) {
+        JS_FreeCString(context, request);
+        return JS_ThrowRangeError(context, "Android Canvas readback dimensions are outside the supported range");
+    }
+
+    state->canvas_read_calls++;
+    JNIEnv *env = state->current_env;
+    jstring java_request = utf8_to_java_string(env, request, request_length);
+    JS_FreeCString(context, request);
+    if (java_request == NULL) return JS_ThrowInternalError(context, "Unable to transfer the Canvas display list");
+    jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
+        env, state->runtime_class, state->canvas_read_method, java_request,
+        (jdouble)x, (jdouble)y, (jint)width_number, (jint)height_number,
+        (jdouble)canvas_width, (jdouble)canvas_height);
+    (*env)->DeleteLocalRef(env, java_request);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
+        return JS_ThrowInternalError(context, "Android could not rasterize the Canvas readback region");
+    }
+    if (java_response == NULL) return JS_ThrowInternalError(context, "Android Canvas readback returned no pixels");
+
+    size_t response_length = 0;
+    char *response = java_string_to_utf8(env, java_response, &response_length);
+    (*env)->DeleteLocalRef(env, java_response);
+    const size_t expected_length = ((((size_t)width_number * (size_t)height_number * 4) + 2) / 3) * 4;
+    if (response == NULL) return JS_ThrowInternalError(context, "Unable to decode Android Canvas pixels");
+    if (response_length != expected_length || response_length > AURORA_MAX_CANVAS_READ_RESPONSE_BYTES) {
+        free(response);
+        return JS_ThrowInternalError(context, "Android Canvas readback returned an invalid pixel buffer");
     }
     JSValue result = JS_NewStringLen(context, response, response_length);
     free(response);
@@ -892,6 +970,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "cancelPageResourceRequest", "(J)V");
     jmethodID text_measure_method = (*env)->GetStaticMethodID(
         env, type, "measureTextMetrics", "(Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID canvas_read_method = (*env)->GetStaticMethodID(
+        env, type, "readCanvasPixels", "(Ljava/lang/String;DDIIDD)Ljava/lang/String;");
     jmethodID request_frame_method = (*env)->GetStaticMethodID(
         env, type, "requestFrameFromNative", "(JI)V");
     jmethodID cancel_frame_method = (*env)->GetStaticMethodID(
@@ -901,7 +981,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
         env, type, "cancelTimerFromNative", "(JI)V");
     if (resource_request_method == NULL || resource_start_method == NULL || resource_poll_method == NULL ||
-        resource_cancel_method == NULL || text_measure_method == NULL || request_frame_method == NULL ||
+        resource_cancel_method == NULL || text_measure_method == NULL || canvas_read_method == NULL || request_frame_method == NULL ||
         cancel_frame_method == NULL || schedule_timer_method == NULL || cancel_timer_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
@@ -921,6 +1001,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     state->resource_poll_method = resource_poll_method;
     state->resource_cancel_method = resource_cancel_method;
     state->text_measure_method = text_measure_method;
+    state->canvas_read_method = canvas_read_method;
     state->request_frame_method = request_frame_method;
     state->cancel_frame_method = cancel_frame_method;
     state->schedule_timer_method = schedule_timer_method;
@@ -965,6 +1046,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                        "__auroraNativeResourceCancel", 1);
     JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
                                                      "__auroraNativeTextMeasure", 1);
+    JSValue canvas_read_function = JS_NewCFunction(state->context, native_canvas_read,
+                                                    "__auroraNativeCanvasRead", 7);
     JSValue request_frame_function = JS_NewCFunction(state->context, native_request_frame,
                                                       "__auroraNativeRequestFrame", 1);
     JSValue cancel_frame_function = JS_NewCFunction(state->context, native_cancel_frame,
@@ -988,6 +1071,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         JS_IsException(text_measure_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
                                   text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(canvas_read_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCanvasRead",
+                                  canvas_read_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(request_frame_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeRequestFrame",
                                   request_frame_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
@@ -1086,6 +1172,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     state->interrupt_enabled = 1;
     state->current_env = env;
     state->text_measure_calls = 0;
+    state->canvas_read_calls = 0;
     JSValue result = JS_Eval(state->context, source_utf8, source_length, filename_utf8, JS_EVAL_TYPE_GLOBAL);
     if (!JS_IsException(result) && await_promise && JS_IsPromise(result)) {
         int jobs = 0;

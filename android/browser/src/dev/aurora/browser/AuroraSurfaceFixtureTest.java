@@ -3,6 +3,7 @@ package dev.aurora.browser;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.util.Base64;
 
 import java.util.List;
 import java.util.Locale;
@@ -33,10 +34,12 @@ final class AuroraSurfaceFixtureTest {
             verifyCanvasPattern();
             verifyCanvasPatternBounds();
             verifyCanvasFiltersAndShadows();
+            verifyCanvasPixelWriteback();
+            verifyCanvasPixelReadback();
             verifyLineDash();
             verifyTextSpacingAndStretch();
-            return "Canvas fixture, path, clip, offscreen, gradient, pattern, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed";
-        } catch (JSONException | IllegalStateException error) {
+            return "Canvas fixture, path, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, and text metrics tests passed";
+        } catch (JSONException | RuntimeException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
             if (bitmap != null) bitmap.recycle();
@@ -211,6 +214,35 @@ final class AuroraSurfaceFixtureTest {
                 .commands().get(0);
         require(blur.canvasFilter != null && blur.canvasFilter.blurRadius == 4f,
                 "bounded Canvas blur filter reaches the native renderer");
+    }
+
+    private static void verifyCanvasPixelWriteback() throws JSONException {
+        String json = "[{\"op\":\"pixelData\",\"x\":3,\"y\":4,\"dataWidth\":2,\"dataHeight\":1,"
+                + "\"sourceX\":0,\"sourceY\":0,\"sourceWidth\":2,\"sourceHeight\":1,"
+                + "\"pixels\":\"/wAA/wAA//8=\"}]";
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), 8, 8);
+        try {
+            require(bitmap.getPixel(3, 4) == Color.RED, "putImageData writes the first RGBA pixel");
+            require(bitmap.getPixel(4, 4) == Color.BLUE, "putImageData writes the second RGBA pixel");
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyCanvasPixelReadback() {
+        String json = "[{\"op\":\"pixelData\",\"x\":0,\"y\":0,\"dataWidth\":2,\"dataHeight\":1,"
+                + "\"sourceX\":0,\"sourceY\":0,\"sourceWidth\":2,\"sourceHeight\":1,"
+                + "\"pixels\":\"/wAA/wAA//8=\"}]";
+        byte[] pixels = Base64.decode(AuroraSurfaceView.readCanvasPixels(json, 0, 0, 2, 1, 2, 1), Base64.NO_WRAP);
+        require(pixels.length == 8 && (pixels[0] & 255) == 255 && (pixels[1] & 255) == 0
+                        && (pixels[2] & 255) == 0 && (pixels[3] & 255) == 255
+                        && (pixels[4] & 255) == 0 && (pixels[5] & 255) == 0
+                        && (pixels[6] & 255) == 255 && (pixels[7] & 255) == 255,
+                "getImageData returns row-major RGBA pixels from the native renderer");
+        byte[] clipped = Base64.decode(AuroraSurfaceView.readCanvasPixels(json, -1, 0, 2, 1, 2, 1), Base64.NO_WRAP);
+        require(clipped.length == 8 && (clipped[0] & 255) == 0 && (clipped[3] & 255) == 0
+                        && (clipped[4] & 255) == 255 && (clipped[7] & 255) == 255,
+                "getImageData clips outside-canvas pixels to transparent RGBA");
     }
 
     private static void verifyLineDash() throws JSONException {

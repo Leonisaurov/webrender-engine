@@ -364,6 +364,43 @@ assert.equal(canvasEffectCommands[2].canvasFilter, 'grayscale(100%) brightness(1
   'invalid filter assignments leave the current Canvas filter unchanged');
 assert.equal(canvasEffectContext.shadowBlur, 8, 'out-of-range shadow blur leaves the active value unchanged');
 
+const pixelDataRecorder = new CanvasRecorder(16, 16);
+const pixelDataContext = pixelDataRecorder.context;
+const pixelData = pixelDataContext.createImageData(2, 1);
+assert.equal(pixelData.data.length, 8, 'createImageData allocates an RGBA byte buffer');
+pixelData.data.set([255, 0, 0, 255, 0, 0, 255, 255]);
+pixelDataContext.scale(3, 2);
+pixelDataContext.globalAlpha = 0.25;
+pixelDataContext.filter = 'invert(1)';
+pixelDataContext.putImageData(pixelData, 5, 6, 1, 0, -1, 1);
+const pixelWrite = JSON.parse(pixelDataRecorder.toJSON())[0];
+assert.equal(pixelWrite.op, 'pixelData');
+assert.equal(pixelWrite.x, 5, 'putImageData ignores the active transform');
+assert.equal(pixelWrite.y, 6, 'putImageData keeps integer destination coordinates');
+assert.equal(pixelWrite.sourceWidth, 1, 'putImageData normalizes a negative dirty width');
+assert.equal(pixelWrite.pixels.length, 12, 'putImageData uses bounded base64 bytes in the display list');
+assert.equal('alpha' in pixelWrite, false, 'putImageData ignores global alpha and filters');
+assert.throws(() => pixelDataContext.createImageData(512, 512), RangeError,
+  'createImageData rejects buffers above the Android allocation limit');
+
+let readbackArguments = null;
+const pixelReadRecorder = new CanvasRecorder(4, 3, (...args) => {
+  readbackArguments = args.slice(1);
+  return '/wAA/w==';
+});
+pixelReadRecorder.context.fillRect(0, 0, 1, 1);
+assert.deepEqual(Array.from(pixelReadRecorder.context.getImageData(0, 0, 1, 1).data), [255, 0, 0, 255],
+  'getImageData decodes the native RGBA readback');
+assert.deepEqual(readbackArguments, [0, 0, 1, 1, 4, 3], 'Canvas readback includes source canvas bounds');
+pixelReadRecorder.context.drawImage({ naturalWidth: 1, naturalHeight: 1,
+  __auroraAndroidImageId: 'a'.repeat(64) }, 0, 0);
+assert.throws(() => pixelReadRecorder.context.getImageData(0, 0, 1, 1),
+  error => error.name === 'SecurityError', 'external image pixels are conservatively tainted');
+pixelReadRecorder.canvas.width = pixelReadRecorder.canvas.width;
+assert.equal(pixelReadRecorder.commands.length, 0, 'setting the current Canvas width resets its bitmap and command state');
+assert.doesNotThrow(() => pixelReadRecorder.context.getImageData(0, 0, 1, 1),
+  'resizing clears Canvas origin taint as well as the drawing buffer');
+
 const patternTile = new CanvasRecorder(2, 3);
 patternTile.context.fillStyle = '#f00';
 patternTile.context.fillRect(0, 0, 2, 3);

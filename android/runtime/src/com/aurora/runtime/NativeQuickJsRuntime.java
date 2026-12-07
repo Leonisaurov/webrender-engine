@@ -88,6 +88,22 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static int imageCacheBytes;
     private static int textMetricsCacheChars;
 
+    /** Dispatches Canvas readback to the browser module without coupling the standalone JNI smoke app to it. */
+    private static String readCanvasPixels(String displayListJson, double x, double y,
+                                           int width, int height, double canvasWidth,
+                                           double canvasHeight) {
+        try {
+            Class<?> surface = Class.forName("dev.aurora.browser.AuroraSurfaceView");
+            java.lang.reflect.Method readback = surface.getMethod("readCanvasPixels",
+                    String.class, double.class, double.class, int.class, int.class,
+                    double.class, double.class);
+            return (String) readback.invoke(null, displayListJson, x, y, width, height,
+                    canvasWidth, canvasHeight);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Android browser Canvas renderer is unavailable", error);
+        }
+    }
+
     private static final class StoredImage {
         final String url;
         final Bitmap bitmap;

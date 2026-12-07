@@ -15,6 +15,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
+import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -42,6 +43,7 @@ public final class DisplayList {
     private static final float MAX_LINE_DASH_OFFSET = MAX_COORDINATE * MAX_LINE_DASH_SEGMENTS;
 
     public static final class CanvasFilter {
+        private static final CanvasFilter NONE = new CanvasFilter(null, 0f);
         public final ColorFilter colorFilter;
         public final float blurRadius;
 
@@ -51,7 +53,7 @@ public final class DisplayList {
         }
     }
 
-    public enum Operation { CLEAR, RECT, TEXT, LINE, PATH, SAVE, RESTORE, CLIP, IMAGE }
+    public enum Operation { CLEAR, RECT, TEXT, LINE, PATH, SAVE, RESTORE, CLIP, IMAGE, PIXEL_DATA }
 
     public static final class PathSegment {
         public final String verb;
@@ -230,6 +232,9 @@ public final class DisplayList {
         public int shadowColor = Color.TRANSPARENT;
         public float shadowOffsetX;
         public float shadowOffsetY;
+        public Bitmap pixelDataBitmap;
+        public int pixelSourceX;
+        public int pixelSourceY;
 
         private Command(Operation operation, float x, float y, float width, float height,
                         float x2, float y2, float alpha, int color, String text,
@@ -381,6 +386,10 @@ public final class DisplayList {
     void recycleTransientResources() {
         for (Command command : commands) {
             if (command.pattern != null) command.pattern.recycle();
+            if (command.pixelDataBitmap != null && !command.pixelDataBitmap.isRecycled()) {
+                command.pixelDataBitmap.recycle();
+                command.pixelDataBitmap = null;
+            }
             if (command.imageCommands != null) command.imageCommands.recycleTransientResources();
         }
     }
@@ -404,7 +413,9 @@ public final class DisplayList {
     private static final class ParseBudget {
         int commands;
         long patternTilePixels;
+        long pixelDataBytes;
         final Map<String, Pattern> patterns = new HashMap<>();
+        final Map<String, CanvasFilter> canvasFilters = new HashMap<>();
     }
 
     private static final class DashPattern {
@@ -498,7 +509,8 @@ public final class DisplayList {
         if ("restore".equals(op)) return command(Operation.RESTORE, 0, 0, 0, 0, 0, 0, 1,
                 Color.BLACK, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
         if ("clip".equals(op)) return parseClip(source);
-        if ("image".equals(op)) return withCanvasEffects(source, parseImage(source, depth, budget));
+        if ("image".equals(op)) return withCanvasEffects(source, parseImage(source, depth, budget), budget);
+        if ("pixeldata".equals(op)) return parsePixelData(source, budget);
         int color = parseColor(source.getString("color"));
         float alpha = optionalAlpha(source);
         Gradient gradient = parseGradient(source.optJSONObject("gradient"),
@@ -513,7 +525,7 @@ public final class DisplayList {
                 float width = dimension(source, "width");
                 float height = dimension(source, "height");
                 return withCanvasEffects(source, command(Operation.RECT, x, y, width, height, 0, 0, alpha,
-                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient));
+                        color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", gradient), budget);
             }
             case "text": {
                 float x = coordinate(source, "x");
@@ -549,7 +561,7 @@ public final class DisplayList {
                 float fontStretch = parseFontStretch(source.optString("fontStretch", "normal"));
                 return withCanvasEffects(source, command(Operation.TEXT, x, y, 0, 0, 0, 0, alpha, color,
                         text, fontSize, family, weight, "italic".equals(style), align, baseline,
-                        gradient, new float[0], 0f, letterSpacing, fontStretch));
+                        gradient, new float[0], 0f, letterSpacing, fontStretch), budget);
             }
             case "line": {
                 float x1 = coordinate(source, "x1");
@@ -561,21 +573,27 @@ public final class DisplayList {
                 DashPattern dash = parseLineDash(source);
                 return withCanvasEffects(source, command(Operation.LINE, x1, y1, width, 0, x2, y2, alpha,
                         color, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic",
-                        gradient, dash.intervals, dash.offset));
+                        gradient, dash.intervals, dash.offset), budget);
             }
             case "path":
-                return withCanvasEffects(source, parsePath(source, color, alpha, gradient));
+                return withCanvasEffects(source, parsePath(source, color, alpha, gradient), budget);
             default:
                 throw new JSONException("Unsupported display operation: " + op);
         }
     }
 
-    private static Command withCanvasEffects(JSONObject source, Command command) throws JSONException {
+    private static Command withCanvasEffects(JSONObject source, Command command, ParseBudget budget) throws JSONException {
         Object rawFilter = source.opt("canvasFilter");
         if (rawFilter != null && !(rawFilter instanceof String)) {
             throw new JSONException("canvasFilter must be a string");
         }
-        command.canvasFilter = parseCanvasFilter(rawFilter == null ? "none" : (String) rawFilter);
+        String filterText = rawFilter == null ? "none" : (String) rawFilter;
+        CanvasFilter filter = budget.canvasFilters.get(filterText);
+        if (filter == null) {
+            filter = parseCanvasFilter(filterText);
+            if (budget.canvasFilters.size() < 128) budget.canvasFilters.put(filterText, filter);
+        }
+        command.canvasFilter = filter;
         command.shadowBlur = source.has("shadowBlur") ? finiteFloat(source, "shadowBlur") : 0f;
         command.shadowOffsetX = source.has("shadowOffsetX") ? finiteFloat(source, "shadowOffsetX") : 0f;
         command.shadowOffsetY = source.has("shadowOffsetY") ? finiteFloat(source, "shadowOffsetY") : 0f;
@@ -590,9 +608,64 @@ public final class DisplayList {
         return command;
     }
 
+    private static Command parsePixelData(JSONObject source, ParseBudget budget) throws JSONException {
+        float rawWidth = dimension(source, "dataWidth");
+        float rawHeight = dimension(source, "dataHeight");
+        if (rawWidth <= 0 || rawHeight <= 0 || rawWidth > 4096 || rawHeight > 4096
+                || rawWidth != Math.floor(rawWidth) || rawHeight != Math.floor(rawHeight)) {
+            throw new JSONException("Canvas ImageData dimensions must be positive integers up to 4096");
+        }
+        int dataWidth = (int) rawWidth;
+        int dataHeight = (int) rawHeight;
+        long byteCount = (long) dataWidth * dataHeight * 4L;
+        if (byteCount > 512L * 1024L || (budget.pixelDataBytes += byteCount) > 512L * 1024L) {
+            throw new JSONException("Canvas ImageData exceeds the aggregate Android pixel buffer limit");
+        }
+        String encoded = source.getString("pixels");
+        int expectedLength = (int) (((byteCount + 2L) / 3L) * 4L);
+        if (encoded.length() != expectedLength || !encoded.matches("[A-Za-z0-9+/]*={0,2}")) {
+            throw new JSONException("Canvas ImageData base64 payload is invalid");
+        }
+        byte[] rgba;
+        try {
+            rgba = Base64.decode(encoded, Base64.NO_WRAP);
+        } catch (IllegalArgumentException error) {
+            throw new JSONException("Canvas ImageData base64 payload is invalid");
+        }
+        if (rgba.length != byteCount) throw new JSONException("Canvas ImageData byte length does not match its dimensions");
+        float rawSourceX = dimension(source, "sourceX");
+        float rawSourceY = dimension(source, "sourceY");
+        float sourceWidth = dimension(source, "sourceWidth");
+        float sourceHeight = dimension(source, "sourceHeight");
+        if (rawSourceX != Math.floor(rawSourceX) || rawSourceY != Math.floor(rawSourceY)
+                || sourceWidth <= 0 || sourceHeight <= 0
+                || sourceWidth != Math.floor(sourceWidth) || sourceHeight != Math.floor(sourceHeight)
+                || rawSourceX + sourceWidth > dataWidth || rawSourceY + sourceHeight > dataHeight) {
+            throw new JSONException("Canvas ImageData source rectangle is out of range");
+        }
+        float x = coordinate(source, "x");
+        float y = coordinate(source, "y");
+        int[] argb = new int[dataWidth * dataHeight];
+        for (int pixel = 0, offset = 0; pixel < argb.length; pixel++, offset += 4) {
+            int red = rgba[offset] & 255;
+            int green = rgba[offset + 1] & 255;
+            int blue = rgba[offset + 2] & 255;
+            int alpha = rgba[offset + 3] & 255;
+            argb[pixel] = Color.argb(alpha, red, green, blue);
+        }
+        Bitmap bitmap = Bitmap.createBitmap(dataWidth, dataHeight, Bitmap.Config.ARGB_8888);
+        bitmap.setPixels(argb, 0, dataWidth, 0, 0, dataWidth, dataHeight);
+        Command command = command(Operation.PIXEL_DATA, x, y, sourceWidth, sourceHeight, 0, 0, 1f,
+                Color.WHITE, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+        command.pixelDataBitmap = bitmap;
+        command.pixelSourceX = (int) rawSourceX;
+        command.pixelSourceY = (int) rawSourceY;
+        return command;
+    }
+
     private static CanvasFilter parseCanvasFilter(String raw) throws JSONException {
         if (raw.length() > 512) throw new JSONException("Canvas filter is too long");
-        if ("none".equalsIgnoreCase(raw.trim())) return new CanvasFilter(null, 0f);
+        if ("none".equalsIgnoreCase(raw.trim())) return CanvasFilter.NONE;
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("([a-z-]+)\\(([^()]*)\\)",
                 java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw);
         float[] matrix = identityColorMatrix();

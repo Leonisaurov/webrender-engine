@@ -97,6 +97,7 @@ let fetchPolls = 0;
 let nextFakeFetchId = 200;
 const cancelledFetches = [];
 const startedPageRequests = new Map();
+const canvasReadbackCalls = [];
 const fetchBridge = {
   start(url, method, requestOptions) {
     const id = nextFakeFetchId++;
@@ -120,6 +121,7 @@ runtime = new AndroidGuestScriptRuntime(
   () => { disposedNativeRuntime = true; },
   scheduler,
   fetchBridge,
+  (...args) => { canvasReadbackCalls.push(args); return '/wAA/w=='; },
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
@@ -350,6 +352,9 @@ runtime.evalScript(`
     canvasTextMetrics.actualBoundingBoxDescent, canvasTextMetrics.fontBoundingBoxAscent].join('|');
   canvasContext.fillStyle = '#e6007e';
   canvasContext.fillRect(2, 3, 11, 13);
+  const canvasReadback = canvasContext.getImageData(0, 0, 1, 1);
+  globalThis.canvasReadbackResult = [canvasReadback instanceof ImageData, canvasReadback.width,
+    canvasReadback.height, ...Array.from(canvasReadback.data)].join('|');
   const gradient = canvasContext.createLinearGradient(0, 0, 80, 0);
   globalThis.canvasGradientInstance = gradient instanceof CanvasGradient;
   globalThis.canvasGradientStopReturn = gradient.addColorStop(0, '#000000'); gradient.addColorStop(1, '#ffffff');
@@ -359,17 +364,26 @@ runtime.evalScript(`
   canvasContext.shadowColor = '#123456'; canvasContext.shadowBlur = 6;
   canvasContext.shadowOffsetX = 2; canvasContext.shadowOffsetY = -1;
   canvasContext.fillRect(54, 3, 12, 13);
+  const imageData = canvasContext.createImageData(2, 1);
+  imageData.data.set([255, 0, 0, 255, 0, 0, 255, 255]);
+  globalThis.canvasImageDataTag = Object.prototype.toString.call(imageData);
+  globalThis.canvasPutImageDataReturn = canvasContext.putImageData(imageData, 6, 20);
   document.body.appendChild(canvas);
 `);
 const pageCanvas = document.querySelector('canvas');
 assert.equal(vm.runInContext('canvasApiResult', context), true, 'page canvas returns one stable 2D context and rejects unsupported context types');
 assert.equal(vm.runInContext('canvasTextMetricsResult', context), '70|8|2|8',
   'page Canvas measureText uses Aurora platform font metrics and letter spacing');
+assert.equal(vm.runInContext('canvasReadbackResult', context), 'true|1|1|255|0|0|255',
+  'Canvas getImageData reconstructs a branded ImageData with native RGBA bytes');
+assert.equal(canvasReadbackCalls.length, 1, 'Canvas readback is routed through the native callback');
+assert.deepEqual(canvasReadbackCalls[0].slice(1), [0, 0, 1, 1, 80, 40],
+  'page Canvas readback sends the requested region and backing dimensions');
 assert.equal(vm.runInContext('canvasGradientInstance', context), true, 'CanvasGradient has the expected isolated realm brand');
 assert.equal(vm.runInContext('canvasGradientStopReturn', context), undefined, 'CanvasGradient.addColorStop preserves its undefined return');
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.width, 80);
 assert.equal(pageCanvas._androidCanvasRecorder.canvas.height, 40);
-assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 3);
+assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 4);
 assert.equal(engine.lastInvalidation, 'paint', 'page canvas drawing requests a repaint');
 const pageCanvasSurface = new CanvasRecorder(320, 240);
 pageCanvasSurface.context.drawImage(pageCanvas._androidCanvasRecorder.canvas, 10, 20, 80, 40);
@@ -379,6 +393,10 @@ assert.equal(pageCanvasDisplayList[0].commands[1].gradient.stops.length, 2, 'Can
 assert.equal(pageCanvasDisplayList[0].commands[2].canvasFilter, 'grayscale(100%)', 'page Canvas filters cross the isolated RPC bridge');
 assert.equal(pageCanvasDisplayList[0].commands[2].shadowColor, '#123456', 'page Canvas shadow colors cross the isolated RPC bridge');
 assert.equal(pageCanvasDisplayList[0].commands[2].shadowBlur, 6, 'page Canvas shadow bounds cross the isolated RPC bridge');
+assert.equal(vm.runInContext('canvasImageDataTag', context), '[object ImageData]', 'Canvas ImageData has its expected realm brand');
+assert.equal(vm.runInContext('canvasPutImageDataReturn', context), undefined, 'Canvas putImageData preserves its undefined return');
+assert.equal(pageCanvasDisplayList[0].commands[3].op, 'pixelData', 'guest ImageData bytes are chunked through the bounded Android bridge');
+assert.equal(pageCanvasDisplayList[0].commands[3].pixels, '/wAA/wAA//8=', 'guest ImageData RGBA bytes survive the RPC bridge');
 runtime.evalScript(`
   globalThis.dynamicImageResult = 'pending';
   const dynamicImage = new Image(12, 6);

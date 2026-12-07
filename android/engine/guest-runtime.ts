@@ -2,7 +2,7 @@ import type { EngineScriptRuntime, RenderEngine } from '../../src/engine/engine'
 import type { NetworkResponse } from '../../src/engine/network';
 import { EngineEvent, dispatchEvent } from '../../src/engine/events/events';
 import type { SchedulerBackend } from '../../src/engine/scheduler';
-import { CanvasRecorder } from './canvas-recorder';
+import { CanvasRecorder, encodeCanvasPixelBytes } from './canvas-recorder';
 import {
   IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue,
   parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength,
@@ -25,6 +25,8 @@ import {
 
 type GuestEval = (source: string, filename: string) => unknown;
 type GuestDispose = () => void;
+type CanvasPixelReadback = (commandsJson: string, x: number, y: number, width: number, height: number,
+  canvasWidth: number, canvasHeight: number) => string;
 type EventListener = { id: number; type: string; callback: number; capture: boolean; once: boolean };
 type AndroidFetchBridge = {
   start(url: string, method: string, requestOptions: string): number;
@@ -35,6 +37,10 @@ type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
   requestBody: string; expectedRequestLength: number; hasRequestBody: boolean; nativeId?: number;
   response?: Record<string, any>; body?: string;
+};
+type CanvasPixelTransfer = {
+  contextId: number; width: number; height: number; expectedLength: number;
+  args: number[]; encoded: string;
 };
 
 const MAX_RPC_REQUEST_CHARS = 12 * 1024;
@@ -49,6 +55,7 @@ const MAX_FETCH_BODY_CHARS = 512 * 1024;
 const MAX_FETCHES = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
 const MAX_FETCH_REQUEST_CHUNK_CHARS = 1_500;
+const MAX_CANVAS_PIXEL_BYTES = 512 * 1024;
 const localStorageByOrigin = new Map<string, Map<string, string>>();
 const browserHistory: { entries: string[]; index: number; states: Array<string | null> } = { entries: [], index: -1, states: [] };
 
@@ -77,6 +84,7 @@ const BOOTSTRAP = [
   '    if (typeof value.__auroraStyle === "number") return style(value.__auroraStyle);',
   '    if (typeof value.__auroraClassList === "number") return classList(value.__auroraClassList);',
   '    if (value.__auroraWindow === true) return globalThis;',
+  '    if (value.__auroraImageData === true) return new ImageData(decodePixelData(value.dataBase64, Number(value.width) * Number(value.height) * 4), Number(value.width), Number(value.height));',
   '    if (typeof value.__auroraMedia === "number") return mediaLists.get(value.__auroraMedia);',
   '    if (typeof value.__auroraCanvasContext === "number") return canvasContext(value.__auroraCanvasContext);',
   '    if (typeof value.__auroraGradient === "number") return canvasGradient(value.__auroraGradient);',
@@ -129,9 +137,15 @@ const BOOTSTRAP = [
   '    return proxy;',
   '  }',
   '  function nodeCall(id, method) { return (...args) => rpc({ op: "node.call", id, method, args: args.map(encode) }); }',
-  '  const canvasMethods = new Set(["save", "restore", "beginPath", "closePath", "moveTo", "lineTo", "rect", "roundRect", "arc", "ellipse", "arcTo", "quadraticCurveTo", "bezierCurveTo", "clip", "fill", "stroke", "fillRect", "clearRect", "strokeRect", "fillText", "strokeText", "translate", "scale", "rotate", "transform", "setTransform", "resetTransform", "getTransform", "setLineDash", "getLineDash", "createLinearGradient", "createRadialGradient", "createConicGradient", "createPattern", "drawImage", "getImageData", "putImageData", "measureText", "getImageSmoothingQuality"]);',
+  '  const pixelAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";',
+  '  function encodePixelData(data) { let encoded = ""; for (let index = 0; index < data.length; index += 3) { const first = data[index] & 255, hasSecond = index + 1 < data.length, hasThird = index + 2 < data.length, second = hasSecond ? data[index + 1] & 255 : 0, third = hasThird ? data[index + 2] & 255 : 0; encoded += pixelAlphabet[first >> 2] + pixelAlphabet[((first & 3) << 4) | (second >> 4)] + (hasSecond ? pixelAlphabet[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? pixelAlphabet[third & 63] : "="); } return encoded; }',
+  '  function decodePixelData(encoded, expectedLength) { if (typeof encoded !== "string" || !Number.isSafeInteger(expectedLength) || expectedLength < 0 || expectedLength > 32768 || encoded.length !== Math.ceil(expectedLength / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error("Android Canvas returned invalid pixel data"); const output = new Uint8ClampedArray(expectedLength); let offset = 0; for (let index = 0; index < encoded.length; index += 4) { const a = pixelAlphabet.indexOf(encoded[index]), b = pixelAlphabet.indexOf(encoded[index + 1]), c = encoded[index + 2] === "=" ? 0 : pixelAlphabet.indexOf(encoded[index + 2]), d = encoded[index + 3] === "=" ? 0 : pixelAlphabet.indexOf(encoded[index + 3]); if (a < 0 || b < 0 || c < 0 || d < 0) throw new Error("Android Canvas returned invalid base64 pixels"); if (offset < expectedLength) output[offset++] = (a << 2) | (b >> 4); if (offset < expectedLength) output[offset++] = ((b & 15) << 4) | (c >> 2); if (offset < expectedLength) output[offset++] = ((c & 3) << 6) | d; } return output; }',
+  '  class ImageData { constructor(source, width, height, settings = {}) { let data; if (typeof source === "number") { height = width; width = source; if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width > 4096 || height > 4096 || width * height * 4 > 524288) throw new RangeError("Android ImageData is limited to 512 KiB"); data = new Uint8ClampedArray(width * height * 4); } else { data = source; } if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width > 4096 || height > 4096 || width * height * 4 > 524288) throw new RangeError("Android ImageData is limited to 512 KiB"); if (!data || data.length !== width * height * 4) throw new RangeError("ImageData bytes do not match its dimensions"); this.width = width; this.height = height; this.data = new Uint8ClampedArray(data); this.colorSpace = String(settings?.colorSpace || "srgb"); if (this.colorSpace !== "srgb") throw new TypeError("Android ImageData supports sRGB only"); Object.defineProperty(this, Symbol.toStringTag, { value: "ImageData" }); } }',
+  '  globalThis.ImageData = ImageData;',
+  '  function putCanvasImageData(id, imageData, args) { if (!(imageData instanceof ImageData)) throw new TypeError("putImageData expects ImageData"); if (args.length !== 2 && args.length !== 6) throw new TypeError("putImageData expects a destination and optional dirty rectangle"); const base64 = encodePixelData(imageData.data), transferId = rpc({ op: "canvas.pixel.begin", id, width: imageData.width, height: imageData.height, dataLength: base64.length, args: args.map(Number) }); for (let offset = 0; offset < base64.length; offset += 1500) rpc({ op: "canvas.pixel.chunk", transferId, offset, chunk: base64.slice(offset, offset + 1500) }); rpc({ op: "canvas.pixel.commit", transferId }); }',
+  '  const canvasMethods = new Set(["save", "restore", "beginPath", "closePath", "moveTo", "lineTo", "rect", "roundRect", "arc", "ellipse", "arcTo", "quadraticCurveTo", "bezierCurveTo", "clip", "fill", "stroke", "fillRect", "clearRect", "strokeRect", "fillText", "strokeText", "translate", "scale", "rotate", "transform", "setTransform", "resetTransform", "getTransform", "setLineDash", "getLineDash", "createLinearGradient", "createRadialGradient", "createConicGradient", "createPattern", "createImageData", "drawImage", "getImageData", "putImageData", "measureText", "getImageSmoothingQuality"]);',
   '  const canvasProperties = new Set(["fillStyle", "strokeStyle", "font", "textAlign", "textBaseline", "letterSpacing", "fontStretch", "lineWidth", "lineCap", "lineJoin", "lineDashOffset", "globalAlpha", "globalCompositeOperation", "imageSmoothingEnabled", "imageSmoothingQuality", "filter", "shadowBlur", "shadowColor", "shadowOffsetX", "shadowOffsetY"]);',
-  '  function canvasContext(id) { if (canvasContexts.has(id)) return canvasContexts.get(id); const context = new Proxy(Object.create(CanvasRenderingContext2D.prototype), { get(_target, key) { if (key === "canvas") return node(id); if (key === "__auroraCanvasContextId") return id; if (key === Symbol.toStringTag) return "CanvasRenderingContext2D"; if (typeof key === "string" && canvasMethods.has(key)) return (...args) => rpc({ op: "canvas.call", id, method: key, args: args.map(encode) }); if (typeof key === "string" && canvasProperties.has(key)) return rpc({ op: "canvas.get", id, key }); return undefined; }, set(_target, key, value) { if (typeof key === "string" && canvasProperties.has(key)) rpc({ op: "canvas.set", id, key, value: encode(value) }); return true; } }); canvasContexts.set(id, context); return context; }',
+  '  function canvasContext(id) { if (canvasContexts.has(id)) return canvasContexts.get(id); const context = new Proxy(Object.create(CanvasRenderingContext2D.prototype), { get(_target, key) { if (key === "canvas") return node(id); if (key === "__auroraCanvasContextId") return id; if (key === Symbol.toStringTag) return "CanvasRenderingContext2D"; if (key === "createImageData") return (source, height) => source instanceof ImageData ? new ImageData(source.data, source.width, source.height, { colorSpace: source.colorSpace }) : new ImageData(source, height); if (key === "putImageData") return (imageData, ...args) => putCanvasImageData(id, imageData, args); if (typeof key === "string" && canvasMethods.has(key)) return (...args) => rpc({ op: "canvas.call", id, method: key, args: args.map(encode) }); if (typeof key === "string" && canvasProperties.has(key)) return rpc({ op: "canvas.get", id, key }); return undefined; }, set(_target, key, value) { if (typeof key === "string" && canvasProperties.has(key)) rpc({ op: "canvas.set", id, key, value: encode(value) }); return true; } }); canvasContexts.set(id, context); return context; }',
   '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(CanvasGradient.prototype); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => { rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); }; canvasGradients.set(id, gradient); return gradient; }',
   '  function canvasPattern(id) { if (canvasPatterns.has(id)) return canvasPatterns.get(id); const pattern = Object.create(CanvasPattern.prototype); Object.defineProperty(pattern, "__auroraPatternId", { value: id }); pattern.setTransform = transform => { const source = transform == null ? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 } : transform; const keys = ["a", "b", "c", "d", "e", "f"], aliases = ["m11", "m12", "m21", "m22", "m41", "m42"]; const matrix = Object.fromEntries(keys.map((key, index) => [key, Number(source[key] ?? source[aliases[index]] ?? [1, 0, 0, 1, 0, 0][index])])); rpc({ op: "canvas.patternTransform", id, transform: encode(matrix) }); }; canvasPatterns.set(id, pattern); return pattern; }',
   '  function addListener(id, type, callback, options) {',
@@ -567,12 +581,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nextMediaId = 1;
   private nextGradientId = 1;
   private nextPatternId = 1;
+  private nextCanvasPixelTransferId = 1;
   private nextDialogModalOrder = 1;
   private evaluating = false;
   private disposed = false;
   private documentTitle = '';
   private readonly sessionStorage = new Map<string, string>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
+  private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
   private readonly origin: string;
 
@@ -582,6 +598,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     private readonly nativeDispose: GuestDispose,
     private readonly scheduler: SchedulerBackend,
     private readonly fetchBridge?: AndroidFetchBridge,
+    private readonly nativePixelReadback?: CanvasPixelReadback,
   ) {
     this.origin = this.originFor(this.engine.currentUrl);
     if (browserHistory.index < 0) {
@@ -674,6 +691,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       try { this.fetchBridge?.cancel(id); } catch { /* Request cancellation is best effort during page teardown. */ }
     }
     this.fetchRequests.clear();
+    this.canvasPixelTransfers.clear();
     this.queuedGuestCalls.length = 0;
     this.nodeById.clear();
     try { this.nativeDispose(); } catch { /* Native teardown is best effort after owner-thread close. */ }
@@ -799,6 +817,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'canvas.get': return this.canvasGet(request.id, request.key);
       case 'canvas.set': return this.canvasSet(request.id, request.key, request.value);
       case 'canvas.call': return this.canvasCall(request.id, request.method, request.args);
+      case 'canvas.pixel.begin': return this.canvasPixelBegin(request);
+      case 'canvas.pixel.chunk': return this.canvasPixelChunk(request);
+      case 'canvas.pixel.commit': return this.canvasPixelCommit(request.transferId);
       case 'canvas.gradientStop': return this.canvasGradientStop(request);
       case 'canvas.patternTransform': return this.canvasPatternTransform(request);
       case 'selection.textOffset': return this.selectionTextOffset(request);
@@ -1492,7 +1513,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.tagName !== 'canvas') throw new Error('Canvas context requires an HTML canvas element');
     if (node._androidCanvasRecorder instanceof CanvasRecorder) return node._androidCanvasRecorder;
     if (this.pageCanvases.size >= MAX_PAGE_CANVASES) throw new Error(`Android pages are limited to ${MAX_PAGE_CANVASES} canvas contexts`);
-    const recorder = new CanvasRecorder(this.canvasDimension(node, 'width'), this.canvasDimension(node, 'height'));
+    const recorder = new CanvasRecorder(this.canvasDimension(node, 'width'), this.canvasDimension(node, 'height'), this.nativePixelReadback);
     recorder.onChange = () => this.engine.invalidate('paint');
     node._androidCanvasRecorder = recorder;
     this.pageCanvases.add(recorder);
@@ -1528,6 +1549,61 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return true;
   }
 
+  private canvasPixelBegin(request: Record<string, any>): number {
+    const contextId = Number(request.id);
+    const width = Number(request.width), height = Number(request.height), dataLength = Number(request.dataLength);
+    const args = request.args;
+    if (!Number.isSafeInteger(contextId) || !Number.isInteger(width) || !Number.isInteger(height)
+        || width <= 0 || height <= 0 || width > 4096 || height > 4096
+        || width * height * 4 > MAX_CANVAS_PIXEL_BYTES || !Array.isArray(args)
+        || (args.length !== 2 && args.length !== 6)
+        || !args.every((value: unknown) => typeof value === 'number' && Number.isFinite(value))) {
+      throw new Error('Canvas pixel transfer dimensions or coordinates are invalid');
+    }
+    const expectedLength = Math.ceil(width * height * 4 / 3) * 4;
+    if (dataLength !== expectedLength || dataLength > Math.ceil(MAX_CANVAS_PIXEL_BYTES / 3) * 4
+        || this.canvasPixelTransfers.size >= 2) {
+      throw new Error('Canvas pixel transfer exceeds the Android buffer limit');
+    }
+    this.canvasContextFor(contextId);
+    const transferId = this.nextCanvasPixelTransferId++;
+    this.canvasPixelTransfers.set(transferId, {
+      contextId, width, height, expectedLength, args: args as number[], encoded: '',
+    });
+    return transferId;
+  }
+
+  private canvasPixelChunk(request: Record<string, any>): boolean {
+    const transfer = this.canvasPixelTransfers.get(Number(request.transferId));
+    const offset = Number(request.offset);
+    const chunk = typeof request.chunk === 'string' ? request.chunk : '';
+    if (!transfer || !Number.isSafeInteger(offset) || offset !== transfer.encoded.length
+        || chunk.length === 0 || chunk.length > MAX_FETCH_REQUEST_CHUNK_CHARS
+        || transfer.encoded.length + chunk.length > transfer.expectedLength
+        || !/^[A-Za-z0-9+/]*={0,2}$/.test(chunk)
+        || (chunk.includes('=') && transfer.encoded.length + chunk.length !== transfer.expectedLength)) {
+      throw new Error('Canvas pixel transfer chunk is invalid or out of order');
+    }
+    transfer.encoded += chunk;
+    return true;
+  }
+
+  private canvasPixelCommit(rawId: unknown): boolean {
+    const id = Number(rawId);
+    const transfer = this.canvasPixelTransfers.get(id);
+    if (!transfer || transfer.encoded.length !== transfer.expectedLength) {
+      throw new Error('Canvas pixel transfer is incomplete');
+    }
+    this.canvasPixelTransfers.delete(id);
+    const imageData = {
+      width: transfer.width,
+      height: transfer.height,
+      __pixelBase64: transfer.encoded,
+    };
+    this.canvasContextFor(transfer.contextId).putImageData(imageData, ...transfer.args);
+    return true;
+  }
+
   private canvasCall(id: unknown, method: unknown, rawArgs: unknown): any {
     const allowed = new Set(['save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'roundRect', 'arc', 'ellipse', 'arcTo', 'quadraticCurveTo', 'bezierCurveTo', 'clip', 'fill', 'stroke', 'fillRect', 'clearRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'getTransform', 'setLineDash', 'getLineDash', 'createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern', 'drawImage', 'getImageData', 'putImageData', 'measureText', 'getImageSmoothingQuality']);
     if (typeof method !== 'string' || !allowed.has(method) || !Array.isArray(rawArgs) || rawArgs.length > 9) throw new Error('Unsupported Android Canvas method');
@@ -1540,7 +1616,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     if (method === 'measureText') return this.measureCanvasText(this.canvasContextFor(id), args[0]);
     const result = this.canvasContextFor(id)[method](...args);
-    if (method === 'getImageData') return { data: [], width: 0, height: 0 };
+    if (method === 'getImageData') return {
+      __auroraImageData: true, width: result.width, height: result.height,
+      dataBase64: encodeCanvasPixelBytes(result.data),
+    };
     return this.value(result);
   }
 
@@ -2298,6 +2377,7 @@ export function createAndroidGuestRuntime(
   nativeDispose: GuestDispose,
   scheduler: SchedulerBackend,
   fetchBridge?: AndroidFetchBridge,
+  nativePixelReadback?: CanvasPixelReadback,
 ): AndroidGuestScriptRuntime {
-  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge);
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback);
 }

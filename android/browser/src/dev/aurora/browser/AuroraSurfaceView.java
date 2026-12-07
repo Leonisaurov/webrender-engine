@@ -18,6 +18,7 @@ import android.text.Editable;
 import android.text.SpannableStringBuilder;
 import android.view.KeyEvent;
 import android.util.AttributeSet;
+import android.util.Base64;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.View;
@@ -445,6 +446,9 @@ public final class AuroraSurfaceView extends View {
                 case IMAGE:
                     drawOffscreenImage(canvas, command, paint);
                     break;
+                case PIXEL_DATA:
+                    drawPixelData(canvas, command, paint);
+                    break;
             }
         }
         canvas.restoreToCount(frameSave);
@@ -501,6 +505,20 @@ public final class AuroraSurfaceView extends View {
                 command.sourceX + command.sourceWidth, command.sourceY + command.sourceHeight);
         drawCommands(canvas, command.imageCommands, paint);
         canvas.restoreToCount(frameSave);
+    }
+
+    private static void drawPixelData(Canvas canvas, DisplayList.Command command, Paint paint) {
+        Bitmap bitmap = command.pixelDataBitmap;
+        if (bitmap == null || bitmap.isRecycled() || command.width <= 0 || command.height <= 0) return;
+        int sourceX = command.pixelSourceX;
+        int sourceY = command.pixelSourceY;
+        int sourceWidth = Math.round(command.width);
+        int sourceHeight = Math.round(command.height);
+        configurePaint(paint, Color.WHITE, 1f);
+        paint.setFilterBitmap(false);
+        paint.setAntiAlias(false);
+        canvas.drawBitmap(bitmap, new Rect(sourceX, sourceY, sourceX + sourceWidth, sourceY + sourceHeight),
+                new RectF(command.x, command.y, command.x + command.width, command.y + command.height), paint);
     }
 
     private static boolean requiresIsolatedLayer(DisplayList list) {
@@ -688,6 +706,52 @@ public final class AuroraSurfaceView extends View {
         Paint testPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         drawCommands(canvas, list, testPaint);
         return bitmap;
+    }
+
+    /** Renders a bounded Canvas region and returns its sRGB RGBA bytes as base64. */
+    public static String readCanvasPixels(String displayListJson, double x, double y,
+                                          int width, int height, double canvasWidth,
+                                          double canvasHeight) {
+        if (displayListJson == null || Double.isNaN(x) || Double.isInfinite(x)
+                || Double.isNaN(y) || Double.isInfinite(y)
+                || width <= 0 || height <= 0 || width > 4096 || height > 4096
+                || (long) width * (long) height > 8192L
+                || Double.isNaN(canvasWidth) || Double.isInfinite(canvasWidth)
+                || Double.isNaN(canvasHeight) || Double.isInfinite(canvasHeight)
+                || canvasWidth < 0 || canvasHeight < 0 || canvasWidth > 16384 || canvasHeight > 16384) {
+            throw new IllegalArgumentException("Canvas readback dimensions exceed the Android limit");
+        }
+        byte[] rgba = new byte[width * height * 4];
+        if (x + width <= 0 || y + height <= 0 || x >= canvasWidth || y >= canvasHeight
+                || canvasWidth == 0 || canvasHeight == 0) {
+            return Base64.encodeToString(rgba, Base64.NO_WRAP);
+        }
+
+        DisplayList list = null;
+        Bitmap bitmap = null;
+        try {
+            list = DisplayList.parse(displayListJson);
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            canvas.translate((float) -x, (float) -y);
+            canvas.clipRect(0, 0, (float) canvasWidth, (float) canvasHeight);
+            drawCommands(canvas, list, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG));
+            int[] argb = new int[width * height];
+            bitmap.getPixels(argb, 0, width, 0, 0, width, height);
+            for (int index = 0, offset = 0; index < argb.length; index++, offset += 4) {
+                int pixel = argb[index];
+                rgba[offset] = (byte) Color.red(pixel);
+                rgba[offset + 1] = (byte) Color.green(pixel);
+                rgba[offset + 2] = (byte) Color.blue(pixel);
+                rgba[offset + 3] = (byte) Color.alpha(pixel);
+            }
+            return Base64.encodeToString(rgba, Base64.NO_WRAP);
+        } catch (org.json.JSONException error) {
+            throw new IllegalArgumentException("Canvas readback received an invalid display list", error);
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            if (list != null) list.recycleTransientResources();
+        }
     }
 
     static Bitmap renderPatternTile(DisplayList list, int width, int height) {

@@ -60,7 +60,13 @@ accepts bounded blur, brightness, contrast, grayscale, hue rotation, invert,
 opacity, saturate, and sepia functions. Blur uses Android's bounded alpha-mask
 blur and approximates Canvas behavior; raster-image blur is not pixel-exact.
 Bounded `shadowBlur`, `shadowColor`, and offsets reach native `Paint` for shape
-and text commands. Pixel readback/writeback, `drop-shadow()`, advanced blend
+and text commands. `putImageData()` transfers bounded RGBA pixel buffers through
+the display list with a 512 KiB aggregate pixel limit. `getImageData()` draws a
+bounded region into a short-lived native bitmap and returns row-major sRGB
+RGBA bytes; reads are limited to 8,192 pixels and 64 calls per evaluation.
+Pixels outside the canvas are transparent. Until image origin/CORS provenance
+is wired into the bridge, any raster image conservatively taints its canvas and
+blocks readback, including same-origin images. `drop-shadow()`, advanced blend
 modes, and web fonts are still not connected.
 HTTP(S) document, stylesheet/import,
 SVG text, and raster image resources pass through the Android network bridge.

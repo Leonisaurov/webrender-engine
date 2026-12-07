@@ -47,6 +47,7 @@ interface CanvasState {
 interface CanvasSnapshot {
   width: number;
   height: number;
+  originClean: boolean;
   commands: Array<Record<string, unknown>>;
   serializedBytes: number;
   totalCommands: number;
@@ -82,6 +83,44 @@ function supportedCanvasFilter(value: string): boolean {
     match = /^hue-rotate\(\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|turn|grad)\s*\)$/i.exec(token);
     return !!match && Number.isFinite(Number(match[1]));
   });
+}
+
+const CANVAS_PIXEL_DATA_MAX_BYTES = 512 * 1024;
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+export function encodeCanvasPixelBytes(bytes: ArrayLike<number>): string {
+  let encoded = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const first = Number(bytes[index]) & 255;
+    const hasSecond = index + 1 < bytes.length;
+    const hasThird = index + 2 < bytes.length;
+    const second = hasSecond ? Number(bytes[index + 1]) & 255 : 0;
+    const third = hasThird ? Number(bytes[index + 2]) & 255 : 0;
+    encoded += BASE64_ALPHABET[first >> 2]
+      + BASE64_ALPHABET[((first & 3) << 4) | (second >> 4)]
+      + (hasSecond ? BASE64_ALPHABET[((second & 15) << 2) | (third >> 6)] : '=')
+      + (hasThird ? BASE64_ALPHABET[third & 63] : '=');
+  }
+  return encoded;
+}
+
+function decodePixelBytes(encoded: string, expectedLength: number): Uint8ClampedArray {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length !== Math.ceil(expectedLength / 3) * 4) {
+    throw new Error('Android pixel readback returned an invalid buffer');
+  }
+  const output = new Uint8ClampedArray(expectedLength);
+  let offset = 0;
+  for (let index = 0; index < encoded.length; index += 4) {
+    const first = BASE64_ALPHABET.indexOf(encoded[index]);
+    const second = BASE64_ALPHABET.indexOf(encoded[index + 1]);
+    const third = encoded[index + 2] === '=' ? 0 : BASE64_ALPHABET.indexOf(encoded[index + 2]);
+    const fourth = encoded[index + 3] === '=' ? 0 : BASE64_ALPHABET.indexOf(encoded[index + 3]);
+    if (first < 0 || second < 0 || third < 0 || fourth < 0) throw new Error('Android pixel readback returned invalid base64');
+    if (offset < expectedLength) output[offset++] = (first << 2) | (second >> 4);
+    if (offset < expectedLength) output[offset++] = ((second & 15) << 4) | (third >> 2);
+    if (offset < expectedLength) output[offset++] = ((third & 3) << 6) | fourth;
+  }
+  return output;
 }
 
 type HostListener = ((event: any) => void) | { handleEvent(event: any): void };
@@ -126,20 +165,21 @@ export class CanvasRecorder {
   private mutationVersion = 0;
   private cachedSnapshotVersion = -1;
   private cachedSnapshot: CanvasSnapshot | null = null;
+  private originClean = true;
 
-  constructor(width: number, height: number) {
+  constructor(width: number, height: number,
+    private readonly nativePixelReadback?: (commandsJson: string, x: number, y: number, width: number, height: number,
+      canvasWidth: number, canvasHeight: number) => string) {
     const recorder = this;
     let canvasWidth = width, canvasHeight = height;
     this.canvas = {
       get width() { return canvasWidth; },
       set width(value: number) {
-        if (value === canvasWidth) return;
         canvasWidth = Math.max(0, Math.floor(Number(value) || 0));
         recorder.resetCanvasState();
       },
       get height() { return canvasHeight; },
       set height(value: number) {
-        if (value === canvasHeight) return;
         canvasHeight = Math.max(0, Math.floor(Number(value) || 0));
         recorder.resetCanvasState();
       },
@@ -240,6 +280,7 @@ export class CanvasRecorder {
     this.discardCommands();
     this.stack.length = 0;
     this.path = [];
+    this.originClean = true;
     this.state = {
       fillStyle: '#000000', strokeStyle: '#000000', font: '10px sans-serif',
       textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
@@ -263,7 +304,7 @@ export class CanvasRecorder {
       return cloned;
     });
     const snapshot: CanvasSnapshot = {
-      width: Number(this.canvas.width), height: Number(this.canvas.height), commands,
+      width: Number(this.canvas.width), height: Number(this.canvas.height), originClean: this.originClean, commands,
       serializedBytes: this.serializedBytes, totalCommands: this.totalCommands,
     };
     this.cachedSnapshot = snapshot;
@@ -407,15 +448,26 @@ export class CanvasRecorder {
   }
 
   private append(command: Record<string, unknown>) {
+    const snapshot = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
+    const pattern = (command as any).pattern as CanvasPatternLike | undefined;
+    if ((command.op === 'image' && ((command as any).imageId || snapshot?.originClean === false))
+        || (pattern && (pattern.imageId || pattern.__sourceSnapshot?.originClean === false))) {
+      this.originClean = false;
+    }
     if (['rect', 'text', 'line', 'path', 'image'].includes(String(command.op))) {
+      const effects: Record<string, unknown> = {};
+      if (this.state.filter !== 'none') effects.canvasFilter = this.state.filter;
+      const hasShadow = this.state.shadowBlur > 0 || this.state.shadowOffsetX !== 0 || this.state.shadowOffsetY !== 0;
+      if (hasShadow) {
+        effects.shadowBlur = this.state.shadowBlur;
+        effects.shadowColor = this.state.shadowColor;
+        effects.shadowOffsetX = this.state.shadowOffsetX;
+        effects.shadowOffsetY = this.state.shadowOffsetY;
+      }
       command = {
         ...command,
         compositeOperation: this.state.globalCompositeOperation,
-        canvasFilter: this.state.filter,
-        shadowBlur: this.state.shadowBlur,
-        shadowColor: this.state.shadowColor,
-        shadowOffsetX: this.state.shadowOffsetX,
-        shadowOffsetY: this.state.shadowOffsetY,
+        ...effects,
       };
     }
     const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
@@ -759,6 +811,53 @@ export class CanvasRecorder {
         };
         return pattern;
       },
+      createImageData(widthOrData: number | { width: number; height: number }, rawHeight?: number) {
+        const width = typeof widthOrData === 'number' ? Number(widthOrData) : Number(widthOrData?.width);
+        const height = typeof widthOrData === 'number' ? Number(rawHeight) : Number(widthOrData?.height);
+        if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 ||
+            width > 4096 || height > 4096 || width * height * 4 > CANVAS_PIXEL_DATA_MAX_BYTES) {
+          throw new RangeError('Android Canvas ImageData dimensions exceed the 512 KiB limit');
+        }
+        return { width, height, colorSpace: 'srgb', data: new Uint8ClampedArray(width * height * 4) };
+      },
+      putImageData(imageData: any, rawX: number, rawY: number,
+        rawDirtyX?: number, rawDirtyY?: number, rawDirtyWidth?: number, rawDirtyHeight?: number) {
+        if (!imageData || !Number.isInteger(imageData.width) || !Number.isInteger(imageData.height) ||
+            imageData.width <= 0 || imageData.height <= 0 || imageData.width > 4096 || imageData.height > 4096) {
+          throw new TypeError('putImageData requires a valid ImageData object');
+        }
+        const width = Number(imageData.width), height = Number(imageData.height);
+        const byteLength = width * height * 4;
+        if (byteLength > CANVAS_PIXEL_DATA_MAX_BYTES) throw new RangeError('Android Canvas pixel data exceeds the 512 KiB limit');
+        let pixels = imageData.__pixelBase64;
+        if (typeof pixels !== 'string') {
+          const data = imageData.data;
+          if (!data || data.length !== byteLength) throw new TypeError('ImageData bytes do not match its dimensions');
+          pixels = encodeCanvasPixelBytes(data);
+        } else if (!/^[A-Za-z0-9+/]*={0,2}$/.test(pixels) || pixels.length !== Math.ceil(byteLength / 3) * 4) {
+          throw new TypeError('ImageData base64 payload is invalid');
+        }
+        const x = Number(rawX), y = Number(rawY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new TypeError('putImageData coordinates must be finite');
+        let dirtyX = 0, dirtyY = 0, dirtyWidth = width, dirtyHeight = height;
+        if (arguments.length >= 7) {
+          dirtyX = Number(rawDirtyX); dirtyY = Number(rawDirtyY);
+          dirtyWidth = Number(rawDirtyWidth); dirtyHeight = Number(rawDirtyHeight);
+          if (![dirtyX, dirtyY, dirtyWidth, dirtyHeight].every(Number.isFinite)) {
+            throw new TypeError('putImageData dirty rectangle must be finite');
+          }
+          if (dirtyWidth < 0) { dirtyX += dirtyWidth; dirtyWidth = -dirtyWidth; }
+          if (dirtyHeight < 0) { dirtyY += dirtyHeight; dirtyHeight = -dirtyHeight; }
+        }
+        const left = Math.max(0, Math.floor(dirtyX));
+        const top = Math.max(0, Math.floor(dirtyY));
+        const right = Math.min(width, Math.ceil(dirtyX + dirtyWidth));
+        const bottom = Math.min(height, Math.ceil(dirtyY + dirtyHeight));
+        if (right <= left || bottom <= top) return;
+        recorder.append({ op: 'pixelData', x: Math.trunc(x) + left, y: Math.trunc(y) + top,
+          dataWidth: width, dataHeight: height, sourceX: left, sourceY: top,
+          sourceWidth: right - left, sourceHeight: bottom - top, pixels });
+      },
       drawImage(source: any, ...args: number[]) {
         const sourceRecorder = source && typeof source === 'object'
           ? CanvasRecorder.recorders.get(source) : undefined;
@@ -766,6 +865,7 @@ export class CanvasRecorder {
           ? source.__auroraAndroidImageId : null;
         if (!sourceRecorder && !imageId) return;
         if (sourceRecorder === recorder) throw new Error('Android Canvas cannot draw itself as an offscreen image');
+        if (imageId || sourceRecorder?.originClean === false) recorder.originClean = false;
         const swidth = Number(source.naturalWidth || source.width), sheight = Number(source.naturalHeight || source.height);
         let sx = 0, sy = 0, sw = swidth, sh = sheight, dx: number, dy: number, dw: number, dh: number;
         if (args.length === 2) {
@@ -793,7 +893,29 @@ export class CanvasRecorder {
         if (sourceRecorder) recorder.append({ ...command, __sourceSnapshot: sourceRecorder.snapshotForImage() });
         else recorder.append({ ...command, imageId });
       },
-      getImageData() { return { data: new Uint8ClampedArray(0), width: 0, height: 0 }; }, putImageData() {},
+      getImageData(rawX: number, rawY: number, rawWidth: number, rawHeight: number) {
+        let x = Math.trunc(Number(rawX)), y = Math.trunc(Number(rawY));
+        let width = Math.trunc(Number(rawWidth)), height = Math.trunc(Number(rawHeight));
+        if (![x, y, width, height].every(Number.isFinite) || width === 0 || height === 0) {
+          const error: any = new Error('getImageData requires finite coordinates and non-zero dimensions');
+          error.name = 'IndexSizeError';
+          throw error;
+        }
+        if (width < 0) { x += width; width = -width; }
+        if (height < 0) { y += height; height = -height; }
+        if (width > 4096 || height > 4096 || width * height > 8192) {
+          throw new RangeError('Android Canvas readback is limited to 8192 pixels');
+        }
+        if (!recorder.originClean) {
+          const error: any = new Error('Canvas pixel readback is blocked because the surface contains an external image');
+          error.name = 'SecurityError';
+          throw error;
+        }
+        if (!recorder.nativePixelReadback) throw new Error('Android Canvas pixel readback bridge is unavailable');
+        const base64 = recorder.nativePixelReadback(recorder.toJSON(), x, y, width, height,
+          recorder.canvas.width, recorder.canvas.height);
+        return { width, height, colorSpace: 'srgb', data: decodePixelBytes(base64, width * height * 4) };
+      },
       measureText(text: string) { return { width: Array.from(text).length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }; },
       getImageSmoothingQuality() { return recorder.state.imageSmoothingQuality; },
     };

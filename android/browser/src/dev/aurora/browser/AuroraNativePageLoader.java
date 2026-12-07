@@ -635,10 +635,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
             }
             String nativeBridgeVisibility = created.evaluate(
                     "[typeof __auroraNativeResourceRequest, typeof __auroraNativeResourceStart, "
-                            + "typeof __auroraNativeResourcePoll, typeof __auroraNativeResourceCancel].join(',')",
+                            + "typeof __auroraNativeResourcePoll, typeof __auroraNativeResourceCancel, "
+                            + "typeof __auroraNativeCanvasRead].join(',')",
                     "aurora-native-bridge-check.js", EVALUATION_BUDGET_MS);
-            if (!"undefined,undefined,undefined,undefined".equals(nativeBridgeVisibility)) {
-                throw new IllegalStateException("Android native resource bridge leaked into the engine global scope");
+            if (!"undefined,undefined,undefined,undefined,undefined".equals(nativeBridgeVisibility)) {
+                throw new IllegalStateException("Android native resource or Canvas bridge leaked into the engine global scope");
             }
             String schedulerBridgeVisibility = created.evaluate(
                     "[typeof __auroraNativeRequestFrame, typeof __auroraNativeCancelFrame, "

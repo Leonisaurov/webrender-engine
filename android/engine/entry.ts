@@ -25,6 +25,8 @@ delete host.__auroraNativeResourcePoll;
 delete host.__auroraNativeResourceCancel;
 const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
+const nativeCanvasRead = host.__auroraNativeCanvasRead;
+if (typeof nativeCanvasRead === 'function') delete host.__auroraNativeCanvasRead;
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
 if (typeof nativeGuestEval === 'function') delete host.__auroraNativeGuestEval;
@@ -55,7 +57,7 @@ host.window = host.window ?? {
 };
 host.document = host.document ?? {
   createElement(tag: string) {
-    if (tag.toLowerCase() === 'canvas') return new CanvasRecorder(1, 1).canvas;
+    if (tag.toLowerCase() === 'canvas') return new CanvasRecorder(1, 1, nativeCanvasRead?.bind(host)).canvas;
     throw new Error(`Android renderer does not provide host DOM element <${tag}>`);
   },
 };
@@ -79,6 +81,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
       poll: nativeResourcePoll.bind(host),
       cancel: nativeResourceCancel.bind(host),
     },
+    nativeCanvasRead?.bind(host),
   );
   activeGuestRuntime = runtime;
   return runtime;
@@ -262,7 +265,7 @@ host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
     let loadPhase = 'page reset';
     clearActivePage();
-    const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)));
+    const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
     const engine = new RenderEngine({
       canvas: recorder.canvas,
