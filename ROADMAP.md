@@ -14,6 +14,12 @@ Verificación: `typecheck`, `build`, `test:features` 187/187,
 `test:css-overflow-clip-margin` y `test:css-clip-basic-shapes` pasan. El commit
 `98cd9ff` está publicado en `main`.
 
+También se implementó `image(<color>)` de CSS Images 4 como fuente sólida de
+imagen. El parser común la expone en fondos, máscaras y `shape-outside`; la
+comparación con Chromium verifica composición alfa de fondo/máscara y wrapping
+de floats con fuente opaca y transparente. `test:css-image-color` pasa junto
+con `typecheck` y build.
+
 ## Actualización de cobertura CSS (2026-12-06)
 
 Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,

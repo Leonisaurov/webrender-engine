@@ -118,7 +118,7 @@ function acceptsBorderImageShorthand(source: string): boolean {
   if (sections.length > 3) return false;
   const first = splitWhitespaceTopLevel(sections[0] ?? '');
   if (!first.length) return false;
-  const isSourceToken = (token: string) => /^(?:none|url\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
+  const isSourceToken = (token: string) => /^(?:none|url\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|(?:repeating-)?(?:linear|radial|conic)-gradient\()/i.test(token);
   const sourceTokens = first.filter(isSourceToken);
   if (sourceTokens.length > 1) return false;
   const sourceValue = sourceTokens[0] ?? 'none';

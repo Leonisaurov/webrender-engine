@@ -204,6 +204,9 @@ están en `tests/comparisons/`.
   comparación nativa para bordes redondeados, hijos fixed y expansión de un eje;
   los márgenes negativos se verifican contra CSS Overflow 3 porque Chromium los
   ignora en estas pruebas.
+- CSS Images 4 `image(<color>)`: `background`, `mask-image` y `shape-outside`
+  comparan con Chromium; la prueba verifica composición alfa y wrapping alrededor
+  de floats opacos y transparentes.
 - Interacciones: 13/13.
 - `typecheck` y build minificado pasan; las cuatro páginas externas no dieron
   errores de consola.

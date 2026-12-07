@@ -1328,7 +1328,7 @@ export class LayoutEngine {
           if (shapeOutside && shapeOutside !== 'none') {
             const shapeMargin = Math.max(0, this.resolveLen(cs, cs.get('shape-margin'), geom.width, geom.cbHeight ?? undefined, 'x') ?? 0);
             const imageMatch = shapeOutside.trim().match(/^url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)])*))\s*\)(?:\s+(margin|border|padding|content)-box)?$/i);
-            const gradientMatch = shapeOutside.trim().match(/^((?:repeating-)?(?:linear|radial|conic)-gradient\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
+            const gradientMatch = shapeOutside.trim().match(/^((?:image|(?:repeating-)?(?:linear|radial|conic)-gradient)\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             const imageSetMatch = shapeOutside.trim().match(/^((?:-webkit-)?image-set\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             const crossFadeMatch = shapeOutside.trim().match(/^((-webkit-)?cross-fade\([\s\S]*\))(?:\s+(margin|border|padding|content)-box)?$/i);
             let shapeBoundsAtY: ReturnType<typeof createBasicShapeLineBounds> = null;
