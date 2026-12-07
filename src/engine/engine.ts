@@ -1983,8 +1983,14 @@ export class RenderEngine {
     if (!this.rootBox) return;
     const isScrollContainer = (box: Box) => box !== this.rootBox && !!box.scroll &&
       [box.style.overflowX, box.style.overflowY].some(value => value !== 'visible' && value !== 'clip');
-    const walk = (box: Box, scrollBox: Box | null) => {
+    const walk = (box: Box, scrollBox: Box | null, insideSticky = false) => {
+      if (insideSticky && box.element) (box.element as any)._primaryBox = box;
       if (box.sticky) {
+        // Specialized layout paths can leave an earlier measurement box on
+        // the DOM element. Scroll and geometry APIs must observe the box in
+        // the rendered tree, including every descendant moved with it.
+        if (box.element) (box.element as any)._primaryBox = box;
+        insideSticky = true;
         const st = box.sticky;
         let deltaX = 0, deltaY = 0;
         const scrollX = scrollBox?.scroll?.x ?? this.rootScroll.x;
@@ -2035,7 +2041,7 @@ export class RenderEngine {
         }
       }
       const childScrollBox = isScrollContainer(box) ? box : scrollBox;
-      for (const child of box.children) walk(child, childScrollBox);
+      for (const child of box.children) walk(child, childScrollBox, insideSticky);
     };
     // Restablecer primero ambos ejes desde el origen de flujo.
     const resetWalk = (box: Box) => {

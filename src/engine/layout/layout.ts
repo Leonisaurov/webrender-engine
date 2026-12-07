@@ -818,6 +818,10 @@ export class LayoutEngine {
         default: box = this.layoutBlock(el, cs, cb, absX, absY, opts); break;
       }
     }
+    // Flex, grid, and table layout create their own boxes instead of passing
+    // through layoutBlock's sticky setup. Attach the same scroll metadata here
+    // when the specialized layout did not already provide it.
+    if (cs.position === 'sticky' && !box.sticky) this.initializeStickyBox(box, cs, cb);
     if (this.containsAutoHeight(cs) && cs.get('height') === 'auto') {
       return this.applyContainerSizeContainment(box, cs, cb);
     }
@@ -1102,6 +1106,22 @@ export class LayoutEngine {
     if (top !== null) dy = top;
     else if (bottom !== null) dy = -bottom;
     if (dx !== 0 || dy !== 0) this.shiftBox(box, dx, dy);
+  }
+
+  private initializeStickyBox(box: Box, cs: ComputedStyle, cb: ContainingBlock) {
+    const left = this.resolveLen(cs, cs.get('left'), this.viewport.width, undefined, 'x');
+    const right = this.resolveLen(cs, cs.get('right'), this.viewport.width, undefined, 'x');
+    const rtlBothSides = left !== null && right !== null && cs.get('direction') === 'rtl';
+    const top = this.resolveLen(cs, cs.get('top'), undefined, this.viewport.height, 'y');
+    const bottom = this.resolveLen(cs, cs.get('bottom'), undefined, this.viewport.height, 'y');
+    box.sticky = {
+      flowX: box.x, flowY: box.y,
+      left: rtlBothSides ? undefined : left ?? undefined,
+      right: left !== null && right !== null && !rtlBothSides ? undefined : right ?? undefined,
+      top: top ?? undefined, bottom: bottom ?? undefined,
+      appliedY: 0, appliedX: 0,
+      parentBox: cb.box ?? undefined,
+    };
   }
 
   shiftBox(box: Box, dx: number, dy: number) {

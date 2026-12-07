@@ -46,6 +46,12 @@ contra Chromium; `test:css-positioned-layout-containers` compara seis
 contenedores `absolute`/`fixed` de Grid, Flexbox y tablas con Chromium.
 `test:grid-complex`, `typecheck` y build pasan.
 
+`position:sticky` ahora también instala el estado de scroll en contenedores
+Grid, Flexbox y tablas. Al desplazarse, se sincroniza `_primaryBox` y las cajas
+de sus descendientes con el árbol pintado, para que la geometría de DOM siga la
+posición visible. `test:css-sticky-formatting-containers` compara el sticky de
+los tres formatos y un hijo en cada uno con Chromium tras scroll raíz.
+
 ## Actualización de cobertura CSS (2026-12-06)
 
 Esta ronda corrigió la distribución de aportes intrínsecos en spans de Grid,

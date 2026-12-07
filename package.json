@@ -75,6 +75,7 @@
     "test:grid-complex": "node tests/css-grid-complex.mjs",
     "test:css-grid-rtl": "node tests/css-grid-rtl.mjs",
     "test:css-positioned-layout-containers": "node tests/css-positioned-layout-containers.mjs",
+    "test:css-sticky-formatting-containers": "node tests/css-sticky-formatting-containers.mjs",
     "test:grid-intrinsic-spans": "node tests/css-grid-intrinsic-spans.mjs",
     "test:grid-intrinsic-rows": "node tests/css-grid-intrinsic-rows.mjs",
     "test:grid-nested-subgrid": "node tests/css-grid-nested-subgrid.mjs",
