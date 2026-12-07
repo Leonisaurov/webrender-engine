@@ -2049,11 +2049,12 @@ const results = await page.evaluate(async () => {
     ].join('|');
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
-      if (E.currentUrl === targetUrl && E.document.getElementById('status')?.textContent === 'Script Lua externo ejecutado') break;
+      if (E.currentUrl === targetUrl && E.document.getElementById('app')?.getAttribute('data-ready') === 'yes') break;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     const navigated = E.currentUrl === targetUrl
-      && E.document.getElementById('status')?.textContent === 'Script Lua externo ejecutado';
+      && E.document.getElementById('app')?.getAttribute('data-ready') === 'yes'
+      && E.document.getElementById('runtime-mode')?.getAttribute('data-runtime') === 'lua-only';
     const observedSnapshot = E.localStorageArea.getItem(snapshotKey);
     const observedVirtualUrl = observedSnapshot === expected;
     E.localStorageArea.removeItem(snapshotKey);
@@ -2096,19 +2097,29 @@ const results = await page.evaluate(async () => {
     const response = await fetch(url);
     if (!response.ok) return { ok: false, info: `demo HTTP ${response.status}` };
     await E.loadDocument(await response.text(), url);
-    const status = E.document.getElementById('status');
-    const button = E.document.getElementById('action');
-    const inlineAndExternal = status?.getAttribute('data-ready') === 'yes'
-      && status?.textContent === 'Script Lua externo ejecutado';
-    E.events.synthesizeClick(button);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    const app = E.document.getElementById('app');
+    const mode = E.document.getElementById('runtime-mode');
+    const step = E.document.getElementById('step-intention');
+    const inlineAndExternal = app?.getAttribute('data-ready') === 'yes'
+      && mode?.getAttribute('data-dcl') === 'lua'
+      && app?.getAttribute('data-progress') === '0/3/0'
+      && E.document.getElementById('module-note')?.textContent.includes('módulo del plan ya está en uso');
+    E.events.synthesizeClick(step);
+    const clicked = app?.getAttribute('data-progress') === '1/3/33'
+      && step?.getAttribute('aria-pressed') === 'true';
+    E.events.synthesizeClick(E.document.getElementById('start-pause'));
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline && app?.getAttribute('data-pause') !== 'complete') {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const coroutineCompleted = app?.getAttribute('data-pause') === 'complete'
+      && E.document.getElementById('timer-state')?.textContent.includes('Pausa completa');
     const passed = E.scriptRuntime === null
       && E.luaRuntime !== null
       && inlineAndExternal
-      && status.textContent === 'Clicks Lua: 1'
-      && status.classList.contains('active')
-      && status.getAttribute('data-task') === 'resumed';
-    return passed ? true : { ok: false, info: `js=${!!E.scriptRuntime} text=${status?.textContent} task=${status?.getAttribute('data-task')}` };
+      && clicked
+      && coroutineCompleted;
+    return passed ? true : { ok: false, info: `js=${!!E.scriptRuntime} app=${app?.getAttribute('data-ready')} progress=${app?.getAttribute('data-progress')} clicked=${clicked} coroutine=${app?.getAttribute('data-pause')}` };
   });
   await test('seis tonos: partitura visual de Guqin se ejecuta con Lua oficial', async () => {
     E.pageScripting = { javascript: false, lua: true };

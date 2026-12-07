@@ -4400,6 +4400,63 @@ const check = (name, ok, info = '') => {
 
 {
   const r = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const root = engine.document.createElement('div');
+    root.id = 'innertext-oversized-probe';
+    root.textContent = 'x'.repeat(5 * 1024 * 1024 + 1);
+    engine.document.body.appendChild(root);
+    const originalFlush = engine.flushLayout;
+    let flushCalls = 0;
+    engine.flushLayout = () => { flushCalls++; };
+    let error = '';
+    try {
+      error = engine.scriptRuntime.evalScript(`
+        try {
+          document.getElementById('innertext-oversized-probe').innerText;
+          'unexpected success';
+        } catch (error) {
+          String(error.message || error);
+        }
+      `);
+    } finally {
+      engine.flushLayout = originalFlush;
+      root.remove();
+    }
+    return { error, flushCalls };
+  });
+  check('innerText rechaza texto sobredimensionado antes de layout',
+    typeof r.error === 'string' && r.error.includes('innerText exceeds') && r.flushCalls === 0,
+    JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    let visitedNodes = 0;
+    const comment = { childNodes: [], get nodeType() { visitedNodes++; return 8; } };
+    const root = engine.document.createElement('div');
+    // A direct child list keeps this boundary test from doing 65k mutations.
+    root.childNodes = new Array(65_536).fill(comment);
+    const originalFlush = engine.flushLayout;
+    let flushCalls = 0;
+    engine.flushLayout = () => { flushCalls++; };
+    let error = '';
+    try {
+      engine.scriptRuntime.innerTextOf(root);
+    } catch (caught) {
+      error = String(caught.message || caught);
+    } finally {
+      engine.flushLayout = originalFlush;
+    }
+    return { error, flushCalls, visitedNodes };
+  });
+  check('innerText cuenta la raíz dentro del límite de nodos',
+    r.error.includes('65536-node limit') && r.flushCalls === 0 && r.visitedNodes === 65_535,
+    JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
     const rt = window.__ENGINE__.scriptRuntime;
     return JSON.parse(rt.evalScript(`
       var outer = document.createElement('div');

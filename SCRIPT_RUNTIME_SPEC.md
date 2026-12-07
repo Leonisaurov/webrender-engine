@@ -30,6 +30,18 @@ El módulo Emscripten se importa e instancia de manera diferida al ejecutar el p
 
 Los eventos DOM se despachan mediante `src/engine/events/events.ts`. Eventos de ventana soportados para Lua incluyen `DOMContentLoaded`, `load` y `resize`; eventos de nodos usan los listeners del DOM compartido.
 
+### Scheduler observado
+
+El orden de `loadDocument` es: parsear HTML, cargar estilos y fuentes, calcular estilos y layout, hacer un paint inicial y después recorrer los scripts por orden del árbol. Cada script inline se evalúa durante ese recorrido. Un clásico externo sin `async` ni `defer` detiene el recorrido hasta cargarlo y ejecutarlo. Los clásicos externos `defer` se descargan al encontrarlos y se evalúan en orden del documento después del recorrido. Los externos `async` se evalúan cuando su fuente queda lista. Tras los scripts bloqueantes y `defer`, el motor pone `readyState` en `interactive` y despacha `DOMContentLoaded`: primero al documento y luego a los listeners de ventana de QuickJS y Lua, en ese orden.
+
+`DOMContentLoaded` no espera a que terminen las corrutinas Lua iniciadas con `task.spawn` ni los `task.await` que estas hagan. `task.spawn` agenda el primer avance de la corrutina con un timeout del host de demora cero. `task.wait` la reanuda con otro timeout del host; `task.await` solo consume una solicitud `fetch` de Aurora, lee el cuerpo completo antes de reanudar y agenda el avance con demora cero cuando se resuelve. Un fallo de fetch se entrega a esa corrutina. Ninguna de esas suspensiones pausa el recorrido síncrono de scripts.
+
+QuickJS evalúa cada script y callback de forma síncrona y drena sus jobs de promesas pendientes al volver de `evalScript` o `callFunction`, con límites de trabajo y tiempo. `queueMicrotask` está conectado a `Promise.resolve().then` del host; su callback vuelve a entrar en QuickJS y el drenado de jobs ocurre después de ese callback. `setTimeout` y `setInterval` de QuickJS también se programan con los timers del host; al invocar sus callbacks se vuelve a QuickJS, y un callback de `setTimeout` solicita paint. Lua no tiene una cola de microtareas: sus timers, corrutinas y reanudaciones de fetch pasan por los timeouts del host. Estos puentes no forman una única cola compartida entre QuickJS, Lua y el host.
+
+Después de `DOMContentLoaded`, `load` se agenda cuando terminan las cargas de imágenes y los scripts externos `async`; antes de emitirlo, el motor también espera los scripts dinámicos que sigan pendientes en ese momento. El motor cambia entonces `readyState` a `complete` y despacha `load` al documento, a QuickJS y a Lua. Al terminar el despacho de `DOMContentLoaded`, el motor asegura que el loop de render esté activo; una invalidación DOM durante la ejecución de scripts también puede activarlo antes. En cada frame, el motor toma una instantánea de sus callbacks `requestAnimationFrame`, los ejecuta y después procesa estilos, layout y paint; un callback rAF que agenda otro rAF queda para otro frame. Las mutaciones DOM marcan trabajo de render para un frame posterior. El primer paint del documento ocurre antes de ejecutar sus scripts.
+
+Al reemplazar el documento, Aurora dispone ambos runtimes, cancela timers y tareas Lua y aborta solicitudes Lua pendientes. Una respuesta de fetch que llegue después de la disposición se descarta. Esta sección describe el comportamiento comprobable de la implementación actual; no afirma equivalencia con el event loop ni el orden completo definido por HTML.
+
 ## Errores y destrucción
 
 Los errores de carga y ejecución se envían al sistema de errores del motor. Una nueva navegación elimina callbacks de timers y listeners asociados al contexto anterior. `Engine.destroy()` dispone ambos runtimes y timers.

@@ -80,7 +80,6 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('previousSibling', 'Node?', 'Node.previousSibling'),
       attr('nextSibling', 'Node?', 'Node.nextSibling'),
       attr('childNodes', 'sequence<Node>', 'Node.childNodes'),
-      attr('children', 'sequence<Element>', 'Node.children'),
     ],
     operations: [
       op('appendChild', 'Node.appendChild', 'Node', arg('child', 'Node')),
@@ -89,12 +88,12 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('removeChild', 'Node.removeChild', 'Node', arg('child', 'Node')),
       op('hasChildNodes', 'Node.hasChildNodes', 'boolean'),
       op('contains', 'Node.contains', 'boolean', arg('other', 'Node?')),
-      op('remove', 'Node.remove', 'void'),
     ],
   },
   {
     name: 'Document', inherits: 'Node',
     attributes: [
+      attr('children', 'sequence<Element>', 'Document.children'),
       attr('documentElement', 'Element?', 'Document.documentElement'),
       attr('head', 'Element?', 'Document.head'),
       attr('body', 'Element?', 'Document.body'),
@@ -116,6 +115,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
   {
     name: 'Element', inherits: 'Node',
     attributes: [
+      attr('children', 'sequence<Element>', 'Element.children'),
       attr('tagName', 'DOMString', 'Element.tagName'),
       attr('id', 'DOMString', 'Element.id', 'Element.id'),
       attr('className', 'DOMString', 'Element.className', 'Element.className'),
@@ -137,6 +137,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('closest', 'Element.closest', 'Element?', arg('selectors', 'DOMString')),
       op('querySelector', 'Element.querySelector', 'Element?', arg('selectors', 'DOMString')),
       op('querySelectorAll', 'Element.querySelectorAll', 'sequence<Element>', arg('selectors', 'DOMString')),
+      op('remove', 'Element.remove', 'void'),
     ],
   },
   {

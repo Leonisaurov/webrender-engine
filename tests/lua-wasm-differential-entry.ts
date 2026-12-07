@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { Document } from '../src/engine/dom/nodes';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { cases } from '../src/engine/lua/vendor/seis-tonos/tests/lua-cases.mjs';
+import { luaWasmCases } from './lua-wasm-cases.mjs';
 
 const luaBin = process.env.LUA_BIN;
 assert.ok(luaBin && existsSync(luaBin), 'Define LUA_BIN con la ruta al binario oficial Lua 5.4.');
@@ -65,7 +66,8 @@ function createEngine(logs: string[][], errors: string[]) {
   return engine;
 }
 
-const selectedCases = (cases as DifferentialCase[]).filter((test) => !nameFilter || test.name.includes(nameFilter));
+const allCases = [...cases, ...luaWasmCases] as DifferentialCase[];
+const selectedCases = allCases.filter((test) => !nameFilter || test.name.includes(nameFilter));
 let passed = 0;
 let skipped = 0;
 const failures: Array<{ name: string; problem: string }> = [];

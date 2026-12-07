@@ -445,17 +445,20 @@ assert.equal(button.getAttribute('data-close-count'), '1', 'a suspended task fai
 errors.length = 0;
 
 let disposedSignal: AbortSignal | null = null;
-globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+let resolveDisposedFetch: ((response: Response) => void) | null = null;
+globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((resolve) => {
   disposedSignal = init?.signal ?? null;
-  init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  // Model a host fetch implementation that settles even after its signal is aborted.
+  resolveDisposedFetch = resolve;
 })) as typeof fetch;
-assert.equal(await runtime.execute('task.spawn(function() task.await(fetch("/dispose")) end)', 'fetch-dispose.lua'), true);
+assert.equal(await runtime.execute('task.spawn(function() local response = task.await(fetch("/dispose")); document:getElementById("go").textContent = response:text() end)', 'fetch-dispose.lua'), true);
 runNextTimer();
 assert.equal(await runtime.execute('setTimeout(function() document:getElementById("go").textContent = "timeout-fired" end, 0)', 'timeout.lua'), true);
 // The timeout was appended after the pending fetch; run its one-shot callback.
 for (let turn = 0; turn < 8 && button.textContent !== 'timeout-fired'; turn++) runNextTimer();
 assert.equal(button.textContent, 'timeout-fired', 'one-shot timer retains its callback through invocation');
 assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('\n'));
+button.textContent = 'still-before-late-response';
 recursiveDispatch = true;
 assert.equal(await runtime.execute('window:addEventListener("recurse", function() print("nested") end); print("outer")', 'callback-budget.lua'), true);
 recursiveDispatch = false;
@@ -718,6 +721,12 @@ assert.equal(errors.length, 0, errors.map((entry) => String(entry.error)).join('
 
 runtime.dispose();
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
+resolveDisposedFetch?.({
+  status: 200, ok: true, url: 'https://aurora.test/dispose', body: null,
+  text: async () => 'stale-resumed',
+} as Response);
+for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+assert.equal(button.textContent, 'still-before-late-response', 'a fetch resolving after disposal cannot resume its Lua task');
 globalThis.fetch = originalFetch;
 assert.equal(timers.size, 0, 'dispose cancels runtime-owned timers');
 assert.equal(await runtime.execute('error("disposed")', 'after-dispose.lua'), false);

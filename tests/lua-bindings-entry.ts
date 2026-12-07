@@ -203,6 +203,8 @@ const source = `
   assert(marker.previousSibling == first)
   assert(first.parentNode == section)
   assert(document:createTextNode("fresh").textContent == "fresh")
+  assert(first.children == nil and document.remove == nil)
+  assert(#document.children == 1 and document.children[1] == document.documentElement)
 
   local inserted = document:createElement("em")
   section:insertBefore(inserted, first)
@@ -210,6 +212,12 @@ const source = `
   local replacement = document:createElement("strong")
   section:replaceChild(replacement, inserted)
   assert(section.firstChild == replacement and inserted.parentNode == nil)
+  assert(#section.children == 1 and section.children[1] == replacement)
+  local removable = document:createElement("aside")
+  section:appendChild(removable)
+  assert(#section.children == 2)
+  removable:remove()
+  assert(#section.children == 1 and removable.parentNode == nil)
   assert(#document:getElementsByTagName("strong") == 1)
   replacement.className = "selected important"
   assert(#document:getElementsByClassName("selected") == 1)

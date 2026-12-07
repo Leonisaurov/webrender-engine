@@ -34,12 +34,29 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.3
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           OUT_DIR="$RUNNER_TEMP/lua-5.4.9-wasm-smoke" RUNTIME_OUT_DIR=public/lua-wasm scripts/build-lua-wasm.sh
+      - name: Fetch pinned Seis Tonos translator revision
+        shell: bash
+        run: |
+          expected=4dc51d7d779b9ac54844e0908e68b271f6602f86
+          seis_dir="$RUNNER_TEMP/seis-tonos-$expected"
+          git init --quiet "$seis_dir"
+          git -C "$seis_dir" remote add origin https://github.com/Leonisaurov/seis-tonos.git
+          git -C "$seis_dir" fetch --quiet --depth=1 --no-tags origin "$expected"
+          git -C "$seis_dir" checkout --quiet --detach FETCH_HEAD
+          actual="$(git -C "$seis_dir" rev-parse HEAD)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Expected Seis Tonos $expected, fetched $actual" >&2
+            exit 1
+          fi
+          echo "SEIS_TONOS_ROOT=$seis_dir" >> "$GITHUB_ENV"
       - name: Run portable native Lua host harness
         run: bun run test:lua-native
       - name: Typecheck and build
         run: |
           bun run typecheck
           bun run build
+      - name: Compare official Lua, Aurora Wasm and translated Lua
+        run: bun run benchmark:lua-polyglot
       - name: Lua runtime and official differential corpus
         run: |
           bun run test:lua-runtime
@@ -62,8 +79,12 @@ jobs:
           done
           export BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH
           bun run test
+          bun run test:js-bindings
           bun run test:html-script-scheduling
           bun run test:lua-modules
+          bun run test:lua-polyglot-demo
           bun run test:font-face-descriptors
           bun run test:features
           bun run test:interactions
+          bun run test:css-overflow-clip-margin
+          bun run test:css-image-color

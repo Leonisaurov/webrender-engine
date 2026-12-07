@@ -239,15 +239,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Node.previousSibling': (target) => target.previousSibling,
   'Node.nextSibling': (target) => target.nextSibling,
   'Node.childNodes': (target) => target.childNodes,
-  'Node.children': (target) => boundedElementChildren(target),
   'Node.appendChild': (target, args) => target.appendChild(args[0]),
   'Node.insertBefore': (target, args) => target.insertBefore(args[0], args[1] ?? null),
   'Node.replaceChild': (target, args) => target.replaceChild(args[0], args[1]),
   'Node.removeChild': (target, args) => target.removeChild(args[0]),
   'Node.hasChildNodes': (target) => target.hasChildNodes(),
   'Node.contains': (target, args) => target.contains(args[0] ?? null, MAX_LUA_DOM_TRAVERSAL_NODES),
-  'Node.remove': (target) => target.remove(),
 
+  'Document.children': (target) => boundedElementChildren(target),
   'Document.documentElement': (target) => target.documentElement,
   'Document.head': (target) => target.head,
   'Document.body': (target) => target.body,
@@ -293,6 +292,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'Element.classList': (target) => target.classList,
   'Element.style': (target) => target.style,
+  'Element.children': (target) => boundedElementChildren(target),
   'Element.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
     else return target.value;
@@ -315,6 +315,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),
   'Element.toggleAttribute': (target, args) => args[1] !== undefined
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
+  'Element.remove': (target) => target.remove(),
   'Element.matches': (target, args) => target.matches(
     boundedLuaSelector(args[0]), createSelectorMatchBudget(MAX_LUA_SELECTOR_MATCH_WORK),
   ),
