@@ -1951,8 +1951,11 @@ function collectGradients(el: Element): Map<string, SvgPaintServer> {
       let color = getOwnSvgProperty(child, 'stop-color') ?? child.getAttribute('stop-color') ?? '#000';
       if (color.trim().toLowerCase() === 'currentcolor') color = getInheritedAttr(child, 'color') ?? '#000';
       const stopOpacity = svgAlpha(getOwnSvgProperty(child, 'stop-opacity') ?? child.getAttribute('stop-opacity'));
-      const parsedColor = parseColor(color);
-      if (parsedColor && stopOpacity < 1) color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
+      const currentColor = parseColor(getInheritedAttr(child, 'color') ?? '#000') ?? parseColor('#000')!;
+      const parsedColor = parseColor(color, currentColor);
+      if (parsedColor && (stopOpacity < 1 || /\bcurrentcolor\b/i.test(color))) {
+        color = colorToCss({ ...parsedColor, a: parsedColor.a * stopOpacity });
+      }
       return { offset, color };
     }) : parent?.stops ?? [];
     const type = node.tagName === 'linearGradient' ? 'linear' : 'radial';
@@ -3725,13 +3728,19 @@ function getInheritedFill(el: Element): string | null {
   const fill = getInheritedAttr(el, 'fill');
   if (fill?.trim().toLowerCase() === 'context-fill') return svgMarkerContextPaint?.fill ?? 'none';
   if (fill?.trim().toLowerCase() === 'context-stroke') return svgMarkerContextPaint?.stroke ?? 'none';
-  return fill?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : fill;
+  return resolveSvgCurrentColor(fill, el);
 }
 function getInheritedStroke(el: Element): string | null {
   const stroke = getInheritedAttr(el, 'stroke');
   if (stroke?.trim().toLowerCase() === 'context-fill') return svgMarkerContextPaint?.fill ?? 'none';
   if (stroke?.trim().toLowerCase() === 'context-stroke') return svgMarkerContextPaint?.stroke ?? 'none';
-  return stroke?.trim().toLowerCase() === 'currentcolor' ? (getInheritedAttr(el, 'color') ?? '#000') : stroke;
+  return resolveSvgCurrentColor(stroke, el);
+}
+function resolveSvgCurrentColor(paint: string | null, el: Element): string | null {
+  if (!paint || !/\bcurrentcolor\b/i.test(paint)) return paint;
+  const currentColor = parseColor(getInheritedAttr(el, 'color') ?? '#000') ?? parseColor('#000')!;
+  const resolved = parseColor(paint, currentColor);
+  return resolved ? colorToCss(resolved) : paint;
 }
 function getInheritedStrokeWidth(el: Element): number {
   const width = resolveSvgDashValue(getInheritedAttr(el, 'stroke-width') ?? '1', el);
