@@ -1036,9 +1036,13 @@ export function hslToRgb(h: number, s: number, l: number): [number, number, numb
 }
 
 export function colorToCss(c: Color): string {
-  const [r, g, b] = c.xyzD65 ? mapXyzD65ToSrgb(c) : [c.r, c.g, c.b];
+  const [r, g, b] = colorChannelsInSrgb(c);
   if (c.a >= 1) return `rgb(${r}, ${g}, ${b})`;
   return `rgba(${r}, ${g}, ${b}, ${c.a})`;
+}
+
+function colorChannelsInSrgb(color: Color): [number, number, number] {
+  return color.xyzD65 ? mapXyzD65ToSrgb(color) : [color.r, color.g, color.b];
 }
 
 /** CSS Color 4 local-MINDE gamut mapping from the retained XYZ color to sRGB. */
@@ -1321,16 +1325,32 @@ export function normalizedGradientStops(stops: GradientStop[], lineLength: numbe
   const firstCycle = Math.floor(-first / period) - 1;
   const lastCycle = Math.ceil((1 - first) / period) + 1;
   const cycleCount = lastCycle - firstCycle + 1;
-  if (cycleCount * base.length > 4096) {
-    // Repetitions below pixel resolution collapse to their area-weighted color.
-    let r = 0, g = 0, b = 0, a = 0, total = 0;
+  if (cycleCount * base.length > 16384) {
+    // Collapse extremely dense repetitions to their exact premultiplied
+    // area-average in the sRGB paint space, matching gradient compositing.
+    let premulR = 0, premulG = 0, premulB = 0, totalAlpha = 0, totalWidth = 0;
     for (let i = 0; i + 1 < base.length; i++) {
       const width = Math.max(0, base[i + 1].pos - base[i].pos);
       if (!width) continue;
-      const color = mixColors(base[i].color, base[i + 1].color, 0.5);
-      r += color.r * width; g += color.g * width; b += color.b * width; a += color.a * width; total += width;
+      const firstChannels = colorChannelsInSrgb(base[i].color);
+      const secondChannels = colorChannelsInSrgb(base[i + 1].color);
+      const firstAlpha = clamp01(base[i].color.a);
+      const secondAlpha = clamp01(base[i + 1].color.a);
+      const alphaAverage = (firstAlpha + secondAlpha) / 2;
+      premulR += (firstChannels[0] * firstAlpha + secondChannels[0] * secondAlpha) * width / 2;
+      premulG += (firstChannels[1] * firstAlpha + secondChannels[1] * secondAlpha) * width / 2;
+      premulB += (firstChannels[2] * firstAlpha + secondChannels[2] * secondAlpha) * width / 2;
+      totalAlpha += alphaAverage * width;
+      totalWidth += width;
     }
-    const color = total > 0 ? { r: r / total, g: g / total, b: b / total, a: a / total } : base.at(-1)!.color;
+    const color = totalWidth > 0
+      ? {
+        r: totalAlpha > 0 ? premulR / totalAlpha : 0,
+        g: totalAlpha > 0 ? premulG / totalAlpha : 0,
+        b: totalAlpha > 0 ? premulB / totalAlpha : 0,
+        a: totalAlpha / totalWidth,
+      }
+      : base.at(-1)!.color;
     return [{ color, pos: 0 }, { color, pos: 1 }];
   }
 
