@@ -106,6 +106,8 @@ const source = `
   assert(button.style:getPropertyValue("background-color") == "blue")
   assert(button.style:getPropertyPriority("background-color") == "important")
   assert(button.style:getPropertyPriority("color") == "" and button.style:getPropertyPriority("missing") == "")
+  assert(button.style.length == 2 and button.style:item(0) == "color"
+    and button.style:item(1) == "background-color" and button.style:item(2) == "")
 
   local proxy = setmetatable({}, { __index = { answer = 42 } })
   assert(proxy.answer == 42)

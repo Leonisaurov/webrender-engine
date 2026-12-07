@@ -263,6 +263,10 @@ function DOMTokenList:replace(oldToken, newToken) end
 ---@field length integer (read-only)
 local CSSStyleDeclaration = {}
 
+---@param index integer
+---@return string
+function CSSStyleDeclaration:item(index) end
+
 ---@param property string
 ---@return string
 function CSSStyleDeclaration:getPropertyValue(property) end

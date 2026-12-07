@@ -181,6 +181,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     attributes: [attr('cssText', 'DOMString', 'CSSStyleDeclaration.cssText', 'CSSStyleDeclaration.cssText'),
       attr('length', 'unsigned short', 'CSSStyleDeclaration.length')],
     operations: [
+      op('item', 'CSSStyleDeclaration.item', 'DOMString', arg('index', 'unsigned long')),
       op('getPropertyValue', 'CSSStyleDeclaration.getPropertyValue', 'DOMString', arg('property', 'DOMString')),
       op('getPropertyPriority', 'CSSStyleDeclaration.getPropertyPriority', 'DOMString', arg('property', 'DOMString')),
       op('setProperty', 'CSSStyleDeclaration.setProperty', 'void', arg('property', 'DOMString'),

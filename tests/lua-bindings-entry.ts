@@ -358,6 +358,12 @@ const source = `
   priorityStyle:setProperty("color", "blue")
   assert(priorityStyle:getPropertyPriority("color") == ""
     and priorityStyle:getPropertyPriority("missing") == "")
+  local orderedStyle = document:createElement("div").style
+  orderedStyle:setProperty("color", "red")
+  orderedStyle:setProperty("background-color", "blue")
+  assert(orderedStyle.length == 2 and orderedStyle:item(0) == "color"
+    and orderedStyle:item(1) == "background-color")
+  assert(orderedStyle:item(2) == "" and orderedStyle:item(4294967295) == "")
   local namedAttributes = document:createElement("div")
   namedAttributes:setAttribute("data-first", "1")
   namedAttributes:setAttribute("title", "two")
