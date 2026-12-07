@@ -208,9 +208,10 @@ están en `tests/comparisons/`.
   comparan con Chromium; la prueba verifica composición alfa y wrapping alrededor
   de floats opacos y transparentes.
 - `writing-mode:vertical-rl/lr`: los bloques directos de texto resuelven
-  `width:auto` desde sus columnas y respetan `min-width` junto con
-  `max-width`, `box-sizing:border-box` y padding/borde; siete casos y 14 cajas
-  comparadas con Chromium quedan alineados.
+  `width:auto` desde sus columnas; contenedores verticales anidados propagan el
+  alto inline disponible y resuelven el ancho desde sus bloques hijos. También
+  se cubren `min-width`, `max-width`, `box-sizing:border-box` y padding/borde;
+  nueve casos y 20 cajas comparadas con Chromium quedan alineados.
 - Interacciones: 13/13.
 - `typecheck` y build minificado pasan; las cuatro páginas externas no dieron
   errores de consola.

@@ -20,10 +20,11 @@ comparación con Chromium verifica composición alfa de fondo/máscara y wrappin
 de floats con fuente opaca y transparente. `test:css-image-color` pasa junto
 con `typecheck` y build.
 
-En `writing-mode` vertical, los bloques directos de texto ya calculan el ancho
-automático desde sus columnas inline y aplican `min-width`/`max-width` con ambos
-modelos de caja. La comparación nueva cubre progresión `vertical-rl` y
-`vertical-lr`; sus rectángulos coinciden con Chromium. `test:css-writing-mode-blocks`,
+En `writing-mode` vertical, los bloques automáticos calculan el ancho desde sus
+columnas inline o desde los bloques hijos, respetan `min-width`/`max-width` y
+propagan el alto inline disponible por contenedores anidados simples. La
+comparación cubre `vertical-rl`, `vertical-lr`, `direction:rtl` y límites de
+caja; 20 rectángulos coinciden con Chromium. `test:css-writing-mode-blocks`,
 `typecheck` y build pasan.
 
 ## Actualización de cobertura CSS (2026-12-06)

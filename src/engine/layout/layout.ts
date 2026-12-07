@@ -23,6 +23,8 @@ export interface ViewportInfo { width: number; height: number }
 export interface ContainingBlock {
   width: number;              // ancho del content-box del CB
   height: number | null;      // alto definido o null
+  /** Available physical height for auto inline-size in vertical writing modes. */
+  availableHeight?: number;
   x: number;                  // origen absoluto del content-box
   y: number;
   box: Box | null;            // caja del CB (para buscar contenedores de scroll)
@@ -947,7 +949,7 @@ export class LayoutEngine {
     const hasVerticalWriting = /^(?:vertical|sideways)-(?:rl|lr)$/.test(writingMode);
     const verticalInlineFlow = hasVerticalWriting && !flow.seq.some(item => item.kind === 'block');
     const verticalInlineExtent = height0 ?? Math.max(0,
-      (cb.height ?? this.viewport.height) - padH - borderH);
+      (cb.availableHeight ?? cb.height ?? this.viewport.height) - padH - borderH);
     const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW);
     const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
     const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' ||
@@ -968,7 +970,8 @@ export class LayoutEngine {
     void height0;
     if (flow.seq.some(s => s.kind === 'block')) {
       contentH = this.layoutBlockChildrenFull(box, el, flow, {
-        x: contentX, y: contentY, width: flowWidth, columnContentWidth: innerW, cbHeight: ownDefiniteHeight, cb,
+        x: contentX, y: contentY, width: flowWidth, columnContentWidth: innerW, cbHeight: ownDefiniteHeight,
+        cb: { ...cb, availableHeight: hasVerticalWriting ? verticalInlineExtent : undefined },
         isFormattingContextRoot: formattingContextRoot,
         collapsedTopMarginHandled: opts?.collapsedTopMarginHandled,
       });
@@ -1483,7 +1486,7 @@ export class LayoutEngine {
         }
 
         const childBox = this.layoutElement(child.element, cs, {
-          width: childWidth, height: geom.cbHeight,
+          width: childWidth, height: geom.cbHeight, availableHeight: geom.cb.availableHeight,
           x: geom.x, y: childY, box: box, isInitial: false,
           floats: [...(geom.cb.floats ?? []), ...floatRects],
         }, geom.x, childY, {
@@ -1575,26 +1578,36 @@ export class LayoutEngine {
         if (!childBox) continue;
         const originalX = childBox.x;
         const originalRight = childBox.x + childBox.width;
-        if (childBox.style.get('width') === 'auto' && childBox.lines.length > 0 &&
-            !this.isReplaced(item.element) && preferredAspectRatio(item.element, childBox.style) === null) {
+        if (childBox.style.get('width') === 'auto' && !this.isReplaced(item.element) &&
+            preferredAspectRatio(item.element, childBox.style) === null) {
           // In vertical writing, an auto physical width is the block size.
-          // Its used value comes from the laid out columns, while the physical
-          // height already fills the available inline size above.
-          const extraWidth = childBox.paddingLeft + childBox.paddingRight +
-            childBox.borders[1].width + childBox.borders[3].width;
-          let contentWidth = childBox.lines.reduce((sum, line) => sum + line.height, 0);
-          const minWidth = this.resolveInlineSize(item.element, childBox.style,
-            childBox.style.get('min-width'), geom.width);
-          const maxWidth = this.resolveInlineSize(item.element, childBox.style,
-            childBox.style.get('max-width'), geom.width);
-          const toContentWidth = (value: number) => childBox.style.boxSizing === 'border-box'
-            ? Math.max(0, value - extraWidth) : value;
-          if (minWidth !== null) contentWidth = Math.max(contentWidth, toContentWidth(minWidth));
-          if (maxWidth !== null) contentWidth = Math.min(contentWidth, toContentWidth(maxWidth));
-          childBox.contentW = Math.max(0, contentWidth);
-          childBox.width = childBox.contentW + extraWidth;
-          childBox.resolveTransform();
-          this.applyRadiiTo(childBox);
+          // Derive it from inline columns or the already laid out block
+          // children; the physical height fills the available inline size.
+          let intrinsicContentWidth: number | null = childBox.lines.length > 0
+            ? childBox.lines.reduce((sum, line) => sum + line.height, 0)
+            : null;
+          if (intrinsicContentWidth === null && childBox.children.length > 0) {
+            const left = Math.min(...childBox.children.map(child => child.x - child.marginLeft));
+            const right = Math.max(...childBox.children.map(child => child.x + child.width + child.marginRight));
+            intrinsicContentWidth = Math.max(0, right - left);
+          }
+          if (intrinsicContentWidth !== null) {
+            const extraWidth = childBox.paddingLeft + childBox.paddingRight +
+              childBox.borders[1].width + childBox.borders[3].width;
+            let contentWidth = intrinsicContentWidth;
+            const minWidth = this.resolveInlineSize(item.element, childBox.style,
+              childBox.style.get('min-width'), geom.width);
+            const maxWidth = this.resolveInlineSize(item.element, childBox.style,
+              childBox.style.get('max-width'), geom.width);
+            const toContentWidth = (value: number) => childBox.style.boxSizing === 'border-box'
+              ? Math.max(0, value - extraWidth) : value;
+            if (minWidth !== null) contentWidth = Math.max(contentWidth, toContentWidth(minWidth));
+            if (maxWidth !== null) contentWidth = Math.min(contentWidth, toContentWidth(maxWidth));
+            childBox.contentW = Math.max(0, contentWidth);
+            childBox.width = childBox.contentW + extraWidth;
+            childBox.resolveTransform();
+            this.applyRadiiTo(childBox);
+          }
         }
         const childX = verticalRightToLeft
           ? blockCursor - childBox.marginRight - childBox.width

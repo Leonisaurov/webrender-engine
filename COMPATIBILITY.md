@@ -268,10 +268,11 @@ simples de bloques directos avanzan en el eje de bloque (`vertical-rl` de
 derecha a izquierda, `vertical-lr` de izquierda a derecha). Los hijos de bloque
 de texto con `width:auto` calculan el tamaño de bloque desde sus columnas
 inline, respetando `min-width`/`max-width` y `box-sizing`; `direction:rtl`
-alinea el eje inline al borde inferior. Dimensiones explícitas, tamaños
-automáticos de texto y límites `min-width`/`max-width` se comparan con Chromium. Los flujos mixtos,
-contenedores anidados, elementos reemplazados, flex/grid, floats y decoraciones
-verticales aún no comparten por completo ese algoritmo
+alinea el eje inline al borde inferior. Los contenedores verticales automáticos
+propagan el alto inline disponible a los hijos; bloques anidados simples se
+comparan con Chromium en `vertical-rl` y `vertical-lr`. Los flujos mixtos,
+elementos reemplazados, flex/grid, floats y decoraciones verticales aún no
+comparten por completo ese algoritmo
 
 ## Texto
 ✅ Medición por fuente/peso/estilo con cache · ✅ Salto de línea por palabras
