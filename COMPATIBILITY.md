@@ -162,6 +162,10 @@ fill, shrink-to-fit, min/max; `min-content`, `max-content` y `fit-content` en
 `width`/`min-width`/`max-width` para bloques, flex y posicionamiento absoluto;
 el mismo dimensionado intrínseco de `width` se aplica a contenedores grid,
 tablas y SVG · ✅
+`justify-self` posiciona hijos de bloque con start/end/center y bordes físicos;
+`justify-items` llega a `justify-self:auto`; anchos auto alineados se ajustan al
+contenido, `safe/unsafe` conserva la regla de overflow, RTL cambia el inicio
+lógico y los márgenes auto mantienen su prioridad en escritura horizontal · ✅
 Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,

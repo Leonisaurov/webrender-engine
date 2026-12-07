@@ -873,6 +873,14 @@ export class LayoutEngine {
     const padH = box.paddingTop + box.paddingBottom;
     const containerType = cs.containerType;
     const inlineSizeContained = this.isSizeContainedOnAxis(cs, 'x');
+    const parentJustifyItems = cb.box?.style.get('justify-items') ?? 'normal';
+    const parentWritingMode = cb.box?.style.get('writing-mode') ?? 'horizontal-tb';
+    const declaredJustifySelf = cs.get('justify-self');
+    const blockJustifyValue = declaredJustifySelf === 'auto' ? parentJustifyItems : declaredJustifySelf;
+    const blockJustifyParts = blockJustifyValue.trim().toLowerCase().split(/\s+/);
+    const blockJustifyMode = blockJustifyParts[blockJustifyParts.length - 1] ?? 'normal';
+    const blockJustifyShrinksAuto = cs.display === 'block' && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
+      ['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end'].includes(blockJustifyMode);
 
     // Ancho
     let width: number;
@@ -886,7 +894,7 @@ export class LayoutEngine {
       if (explicitWidth !== null) {
         width = cs.boxSizing === 'border-box' ? Math.max(0, explicitWidth - borderW - padW) : explicitWidth;
       } else {
-        if (this.isShrinkToFit(el, cs)) {
+        if (this.isShrinkToFit(el, cs) || blockJustifyShrinksAuto) {
           const avail = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
           let intrinsic = inlineSizeContained ? this.intrinsicContainmentSize(cs, 'x', containerW) : this.measureIntrinsicWidth(el);
           // La medida intrínseca de controles reemplazados es border-box; el
@@ -1513,6 +1521,31 @@ export class LayoutEngine {
           marginTopApplied,
           collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
         });
+        const childJustifySelf = cs.get('justify-self');
+        const childJustifyItems = childJustifySelf === 'auto' ? parentCs.get('justify-items') : childJustifySelf;
+        const justifyParts = childJustifyItems.trim().toLowerCase().split(/\s+/);
+        const justifyMode = justifyParts[justifyParts.length - 1] ?? 'normal';
+        const justifySafety = justifyParts[0] === 'safe' || justifyParts[0] === 'unsafe' ? justifyParts[0] : null;
+        const hasAutoInlineMargin = cs.get('margin-left') === 'auto' || cs.get('margin-right') === 'auto';
+        const parentWritingMode = parentCs.get('writing-mode') || 'horizontal-tb';
+        if (cs.display === 'block' && !hasAutoInlineMargin && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
+            ['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end'].includes(justifyMode)) {
+          const freeInline = geom.width - childBox.marginBoxW;
+          const safeOverflow = justifySafety === 'safe' && freeInline < -0.01;
+          const parentRtl = parentCs.get('direction') === 'rtl';
+          const childWritingMode = cs.get('writing-mode') || 'horizontal-tb';
+          const childRtl = cs.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(childWritingMode);
+          const physicalAlign = safeOverflow ? (parentRtl ? 'right' : 'left')
+            : justifyMode === 'start' ? (parentRtl ? 'right' : 'left')
+            : justifyMode === 'end' ? (parentRtl ? 'left' : 'right')
+            : justifyMode === 'self-start' ? (childRtl ? 'right' : 'left')
+            : justifyMode === 'self-end' ? (childRtl ? 'left' : 'right')
+            : justifyMode;
+          const inlineOffset = justifyMode === 'center' && !safeOverflow
+            ? freeInline / 2
+            : physicalAlign === 'right' ? freeInline : 0;
+          if (inlineOffset !== 0) this.shiftBox(childBox, inlineOffset, 0);
+        }
         // <center>: -webkit-center también centra las CAJAS bloque hijas
         if (parentCs.get('text-align') === '-aurora-center' && childBox.marginBoxW < geom.width - 1) {
           const dx = (geom.width - childBox.marginBoxW) / 2;

@@ -9,6 +9,13 @@ negativo de `unsafe center/end` en contenedores multilínea y hace fallback a
 inicio para la alineación segura. La prueba focalizada compara once layouts con
 Chromium; `test:flex-auto-min-size` y `test:css-flex-aspect-ratio` también pasan.
 
+Los bloques normales ya aplican `justify-self` a sus hijos y resuelven
+`justify-items` cuando el hijo conserva `justify-self:auto`. El ancho automático
+se ajusta al contenido antes de alinear; `safe/unsafe`, `left/right`, RTL,
+`self-start/end`, anchos porcentuales y la prioridad de márgenes auto se comparan
+con Chromium en siete layouts. `test:css-float-layout` y
+`test:css-writing-mode-blocks` pasan sin diferencias.
+
 `overflow-clip-margin` ahora acepta offsets negativos según CSS Overflow 3.
 La geometría de recorte es compartida entre pintura y `elementFromPoint()`,
 incluye radios elípticos y la excepción de descendientes `fixed`; en
