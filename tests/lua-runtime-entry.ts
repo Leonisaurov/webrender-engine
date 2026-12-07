@@ -521,13 +521,69 @@ assert.equal(await runtime.execute(`
   assert(not allOk and tostring(allReason):find("4096-item", 1, true))
 `, 'host-sequence-limit.lua'), true);
 
-const largeTraversalRoot = elementWithStyle('div');
+const largeFormData = elementWithStyle('form');
+largeFormData.id = 'lua-large-form-data';
+for (let index = 0; index < 4097; index++) {
+  const control = elementWithStyle('input');
+  control.setAttribute('name', `field-${index}`);
+  control.value = 'x';
+  control.parentNode = largeFormData;
+  largeFormData.childNodes.push(control);
+}
+body.appendChild(largeFormData);
+const smallFormData = elementWithStyle('form');
+smallFormData.id = 'lua-small-form-data';
+const smallFormControl = elementWithStyle('input');
+smallFormControl.setAttribute('name', 'status');
+smallFormControl.value = 'ready';
+smallFormControl.parentNode = smallFormData;
+smallFormData.childNodes.push(smallFormControl);
+body.appendChild(smallFormData);
+assert.equal(await runtime.execute(`
+  local ok, reason = pcall(function()
+    return FormData(document:getElementById("lua-large-form-data"))
+  end)
+  assert(not ok and tostring(reason):find("4096-entry", 1, true))
+  local small = FormData(document:getElementById("lua-small-form-data"))
+  assert(small:get("status") == "ready")
+`, 'form-data-preflight.lua'), true);
+const oversizedFormValue = 'v'.repeat(4 * 1024 * 1024 + 1);
+const oversizedForm = elementWithStyle('form');
+oversizedForm.id = 'lua-oversized-form-data';
+const oversizedFormControl = elementWithStyle('input');
+oversizedFormControl.setAttribute('name', 'oversized');
+oversizedFormControl.value = oversizedFormValue;
+oversizedFormControl.parentNode = oversizedForm;
+oversizedForm.childNodes.push(oversizedFormControl);
+body.appendChild(oversizedForm);
+const originalFormTextEncoderEncode = TextEncoder.prototype.encode;
+let encodedOversizedFormValue = false;
+TextEncoder.prototype.encode = function (input?: string) {
+  if (input === oversizedFormValue) encodedOversizedFormValue = true;
+  return originalFormTextEncoderEncode.call(this, input);
+};
+try {
+  assert.equal(await runtime.execute(`
+    local ok, reason = pcall(function()
+      return FormData(document:getElementById("lua-oversized-form-data"))
+    end)
+    assert(not ok and tostring(reason):find("4194304-byte", 1, true))
+  `, 'form-data-byte-preflight.lua'), true, errors.map((entry) => String(entry.error)).join('\n'));
+  assert.equal(encodedOversizedFormValue, false, 'FormData byte limits are checked without allocating encoded copies');
+} finally {
+  TextEncoder.prototype.encode = originalFormTextEncoderEncode;
+}
+
+const largeTraversalRoot = elementWithStyle('form');
 largeTraversalRoot.id = 'lua-large-traversal-root';
 const repeatedTextNode = document.createTextNode('x');
 largeTraversalRoot.childNodes = Array(65_537).fill(repeatedTextNode);
 body.appendChild(largeTraversalRoot);
+assert.throws(() => largeTraversalRoot.reset(), /DOM traversal exceeds the 65536-node limit/);
 assert.equal(await runtime.execute(`
   local root = document:getElementById("lua-large-traversal-root")
+  local formOk, formReason = pcall(function() return FormData(root) end)
+  assert(not formOk and tostring(formReason):find("65536-node", 1, true))
   local ok, reason = pcall(function() return root:querySelectorAll(".no-such-match") end)
   assert(not ok and tostring(reason):find("65536-node", 1, true))
   local documentOk, documentReason = pcall(function() return document:querySelectorAll(".no-such-match") end)

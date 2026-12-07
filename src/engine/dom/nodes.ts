@@ -13,6 +13,7 @@ export const COMMENT_NODE = 8;
 export const DOCUMENT_NODE = 9;
 export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
+export const MAX_DOM_TRAVERSAL_NODES = 65_536;
 
 let uidCounter = 1;
 export function nextUid(): number { return uidCounter++; }
@@ -811,7 +812,7 @@ export class Element extends DomNode {
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
     const fields = this.tagName === 'form'
-      ? this.querySelectorAll('input,select,textarea')
+      ? this.querySelectorAll('input,select,textarea', MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES)
       : [this];
     for (const field of fields) {
       field._value = field.getAttribute('value') ?? '';

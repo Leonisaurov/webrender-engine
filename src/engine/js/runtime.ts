@@ -15,7 +15,8 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
-import { collectFormDataEntries } from '../scripting/form-data';
+import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
+import { MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { applyTextTransform, fontMetrics } from '../text/metrics';
@@ -2430,7 +2431,11 @@ export class ScriptRuntime {
       // así `new FormData()` y `instanceof` funcionan igual que en el navegador.
       const hostEntries = ctx.newFunction('__hostFormDataEntries', (...args) => {
         const form = this.nodeFromWrapper(args[0]);
-        const pairs = collectFormDataEntries(form);
+        const pairs = collectFormDataEntries(form, {
+          maxEntries: MAX_FORM_DATA_ENTRIES,
+          maxBytes: MAX_FORM_DATA_BYTES,
+          maxVisitedNodes: MAX_DOM_TRAVERSAL_NODES,
+        });
         return ctx.newString(JSON.stringify(pairs));
       });
       setProp(global, '__hostFormDataEntries', hostEntries);
@@ -2454,22 +2459,63 @@ export class ScriptRuntime {
 (function () {
   const hostEntries = globalThis.__hostFormDataEntries;
   if (typeof hostEntries !== 'function') return;
+  const MAX_FORM_DATA_ENTRIES = ${MAX_FORM_DATA_ENTRIES};
+  const MAX_FORM_DATA_BYTES = ${MAX_FORM_DATA_BYTES};
+  function utf8Bytes(value) {
+    let bytes = 0;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code <= 0x7f) bytes++;
+      else if (code <= 0x7ff) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+        const next = value.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) { bytes += 4; i++; }
+        else bytes += 3;
+      } else bytes += 3;
+      if (bytes > MAX_FORM_DATA_BYTES) return bytes;
+    }
+    return bytes;
+  }
+  function entryBytes(entry) { return utf8Bytes(entry[0]) + utf8Bytes(entry[1]); }
+  function entriesBytes(entries) {
+    if (entries.length > MAX_FORM_DATA_ENTRIES) throw new TypeError('FormData exceeds the 4096-entry limit');
+    let bytes = 0;
+    for (const entry of entries) {
+      bytes += entryBytes(entry);
+      if (bytes > MAX_FORM_DATA_BYTES) throw new TypeError('FormData exceeds the 4194304-byte limit');
+    }
+    return bytes;
+  }
   class FormData {
     constructor(form) {
       this._entries = [];
+      this._bytes = 0;
       if (form) {
         const raw = hostEntries(form);
         if (raw) this._entries = JSON.parse(raw);
       }
+      this._bytes = entriesBytes(this._entries);
     }
-    append(name, value) { this._entries.push([String(name), String(value)]); }
+    append(name, value) {
+      if (this._entries.length >= MAX_FORM_DATA_ENTRIES) throw new TypeError('FormData exceeds the 4096-entry limit');
+      const entry = [String(name), String(value)];
+      const bytes = entryBytes(entry);
+      if (this._bytes + bytes > MAX_FORM_DATA_BYTES) throw new TypeError('FormData exceeds the 4194304-byte limit');
+      this._entries.push(entry);
+      this._bytes += bytes;
+    }
     set(name, value) {
       const key = String(name);
       const at = this._entries.findIndex((e) => e[0] === key);
-      this._entries = this._entries.filter((e) => e[0] !== key);
       const entry = [key, String(value)];
-      if (at === -1) this._entries.push(entry);
-      else this._entries.splice(at, 0, entry);
+      const replacement = this._entries.filter((e) => e[0] !== key);
+      if (at === -1) {
+        if (replacement.length >= MAX_FORM_DATA_ENTRIES) throw new TypeError('FormData exceeds the 4096-entry limit');
+        replacement.push(entry);
+      } else replacement.splice(at, 0, entry);
+      const bytes = entriesBytes(replacement);
+      this._entries = replacement;
+      this._bytes = bytes;
     }
     get(name) {
       const key = String(name);
@@ -2483,7 +2529,9 @@ export class ScriptRuntime {
     has(name) { return this._entries.some((e) => e[0] === String(name)); }
     delete(name) {
       const key = String(name);
-      this._entries = this._entries.filter((e) => e[0] !== key);
+      const replacement = this._entries.filter((e) => e[0] !== key);
+      this._bytes = entriesBytes(replacement);
+      this._entries = replacement;
     }
     entries() { return this._entries[Symbol.iterator](); }
     keys() { return this._entries.map((e) => e[0])[Symbol.iterator](); }

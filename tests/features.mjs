@@ -4646,6 +4646,20 @@ const check = (name, ok, info = '') => {
     out.entries = rt.evalScript(`JSON.stringify(Array.from(fd.entries()))`);
     out.keys = rt.evalScript(`JSON.stringify(Array.from(fd.keys()))`);
     out.del = rt.evalScript(`fd.delete('b'); JSON.stringify(fd.has('b'))`);
+    out.appendLimit = rt.evalScript(`
+      var capped = new FormData();
+      var message = '';
+      try { for (var i = 0; i < 4097; i++) capped.append('n', 'x'); }
+      catch (error) { message = String(error); }
+      JSON.stringify([message.indexOf('4096-entry') >= 0, capped.getAll('n').length]);
+    `);
+    out.byteLimit = rt.evalScript(`
+      var capped = new FormData();
+      var message = '';
+      try { capped.append('n', 'x'.repeat(4194305)); }
+      catch (error) { message = String(error); }
+      JSON.stringify([message.indexOf('4194304-byte') >= 0, capped.has('n')]);
+    `);
     out.fromForm = rt.evalScript(`
       var f = document.createElement('form');
       f.innerHTML = '<input name="n" value="Ada"><input type="checkbox" name="c" value="si" checked><input type="checkbox" name="no" value="no"><input type="submit" name="s" value="enviar">';
@@ -4655,6 +4669,15 @@ const check = (name, ok, info = '') => {
       f.remove();
       res;
     `);
+    out.fromLargeForm = rt.evalScript(`
+      var f = document.createElement('form');
+      var markup = '';
+      for (var i = 0; i < 4097; i++) markup += '<input name="n" value="x">';
+      f.innerHTML = markup;
+      var message = '';
+      try { new FormData(f); } catch (error) { message = String(error); }
+      JSON.stringify([message.indexOf('4096-entry') >= 0]);
+    `);
     out.usp = rt.evalScript(`var q = new URLSearchParams('a=1&b=hola%20mundo'); JSON.stringify([q.get('b'), q.toString()])`);
     out.url = rt.evalScript(`var u = new URL('../api?x=1#part', 'https://example.com/app/index.html'); u.searchParams.append('q', 'hola world'); var p = new URLSearchParams('a=hello+world'); JSON.stringify([u.href, u.origin, u.pathname, u.searchParams.get('x'), p.get('a')])`);
     return out;
@@ -4663,7 +4686,10 @@ const check = (name, ok, info = '') => {
   check('FormData set reemplaza el valor', r.set === '["9"]', r.set);
   check('FormData entries/keys', r.entries === '[["a","9"],["b","3"]]' && r.keys === '["a","b"]', r.entries + ' / ' + r.keys);
   check('FormData delete', r.del === 'false', r.del);
+  check('FormData append limita cantidad sin añadir la entrada excedente', r.appendLimit === '[true,4096]', r.appendLimit);
+  check('FormData append limita bytes antes de guardar el valor grande', r.byteLimit === '[true,false]', r.byteLimit);
   check('FormData desde <form> respeta checkbox y omite submit', r.fromForm === '["Ada","si",false,false]', r.fromForm);
+  check('FormData desde <form> limita la extracción antes de copiar más de 4096 entradas', r.fromLargeForm === '[true]', r.fromLargeForm);
   check('URLSearchParams codifica espacios como + y lee', r.usp === '["hola mundo","a=1&b=hola+mundo"]', r.usp);
   check('URL resuelve rutas, origen y searchParams', r.url === '["https://example.com/api?x=1&q=hola+world#part","https://example.com","/api","1","hello world"]', r.url);
 }

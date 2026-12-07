@@ -1,8 +1,13 @@
-import { ClassList, Document, DomNode, Element } from '../dom/nodes';
+import { ClassList, Document, DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent } from '../events/events';
 import { StorageArea } from '../scripting/storage';
-import type { FormDataEntry } from '../scripting/form-data';
+import {
+  formDataEntryByteLength,
+  MAX_FORM_DATA_BYTES,
+  MAX_FORM_DATA_ENTRIES,
+  type FormDataEntry,
+} from '../scripting/form-data';
 import {
   disconnectMutationObserver,
   observeMutations,
@@ -53,11 +58,10 @@ export class LuaURLSearchParamsFacade {
   constructor(readonly params: URLSearchParams) {}
 }
 
-const MAX_LUA_FORM_DATA_ENTRIES = 4096;
-const MAX_LUA_FORM_DATA_BYTES = 4 * 1024 * 1024;
-const formDataEncoder = new TextEncoder();
+export const MAX_LUA_FORM_DATA_ENTRIES = MAX_FORM_DATA_ENTRIES;
+export const MAX_LUA_FORM_DATA_BYTES = MAX_FORM_DATA_BYTES;
 export const MAX_LUA_HOST_SEQUENCE_LENGTH = 4096;
-const MAX_LUA_DOM_TRAVERSAL_NODES = 65_536;
+const MAX_LUA_DOM_TRAVERSAL_NODES = MAX_DOM_TRAVERSAL_NODES;
 
 function boundedElementChildren(node: DomNode): Element[] {
   const result: Element[] = [];
@@ -86,24 +90,22 @@ function boundedSearchParamsGetAll(params: URLSearchParams, name: string): strin
   return params.getAll(name);
 }
 
-function formDataEntryBytes([name, value]: FormDataEntry): number {
-  return formDataEncoder.encode(name).byteLength + formDataEncoder.encode(value).byteLength;
-}
-
 export class LuaFormDataFacade {
   readonly entries: FormDataEntry[];
   private usedBytes = 0;
 
   constructor(entries: FormDataEntry[] = []) {
+    this.assertCount(entries.length);
+    for (const entry of entries) {
+      this.usedBytes += formDataEntryByteLength(entry);
+      this.assertBytes(this.usedBytes);
+    }
     this.entries = entries.map(([name, value]) => [name, value]);
-    this.assertCount(this.entries.length);
-    this.usedBytes = this.entries.reduce((sum, entry) => sum + formDataEntryBytes(entry), 0);
-    this.assertBytes(this.usedBytes);
   }
 
   append(name: string, value: string): void {
     const entry: FormDataEntry = [name, value];
-    const entryBytes = formDataEntryBytes(entry);
+    const entryBytes = formDataEntryByteLength(entry);
     this.assertCount(this.entries.length + 1);
     this.assertBytes(this.usedBytes + entryBytes);
     this.entries.push([name, value]);
@@ -117,7 +119,7 @@ export class LuaFormDataFacade {
     if (first < 0) replacement.push(entry);
     else replacement.splice(first, 0, entry);
     this.assertCount(replacement.length);
-    const nextBytes = replacement.reduce((sum, item) => sum + formDataEntryBytes(item), 0);
+    const nextBytes = replacement.reduce((sum, item) => sum + formDataEntryByteLength(item), 0);
     this.assertBytes(nextBytes);
     this.entries.splice(0, this.entries.length, ...replacement);
     this.usedBytes = nextBytes;
@@ -138,7 +140,7 @@ export class LuaFormDataFacade {
   delete(name: string): void {
     for (let index = this.entries.length - 1; index >= 0; index--) {
       if (this.entries[index][0] === name) {
-        this.usedBytes -= formDataEntryBytes(this.entries[index]);
+        this.usedBytes -= formDataEntryByteLength(this.entries[index]);
         this.entries.splice(index, 1);
       }
     }

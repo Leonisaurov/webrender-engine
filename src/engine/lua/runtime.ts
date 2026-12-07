@@ -1,7 +1,7 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { EngineEvent } from '../events/events';
-import { DomNode, Element } from '../dom/nodes';
+import { DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { createMutationObserver, destroyMutationObserver, type MutationRecordSnapshot } from '../dom/mutation';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import {
@@ -11,6 +11,8 @@ import {
   LuaURLFacade,
   LuaURLSearchParamsFacade,
   LuaFormDataFacade,
+  MAX_LUA_FORM_DATA_BYTES,
+  MAX_LUA_FORM_DATA_ENTRIES,
   MAX_LUA_HOST_SEQUENCE_LENGTH,
   WEB_API_IMPLEMENTATIONS,
   inheritedAttributes,
@@ -982,7 +984,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const form = module._lua_gettop(state) >= 1 && module._lua_type(state, 1) !== LUA_TNIL
       ? this.readHostObject(state, 1, 'Element') as Element
       : null;
-    this.pushHostValue(state, new LuaFormDataFacade(collectFormDataEntries(form)));
+    this.pushHostValue(state, new LuaFormDataFacade(collectFormDataEntries(form, {
+      maxEntries: MAX_LUA_FORM_DATA_ENTRIES,
+      maxBytes: MAX_LUA_FORM_DATA_BYTES,
+      maxVisitedNodes: MAX_DOM_TRAVERSAL_NODES,
+    })));
     return 1;
   }
 
