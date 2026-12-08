@@ -402,6 +402,22 @@ assert.equal(vm.runInContext(`(() => {
 })()`, context),
   'new default|edited|true|false|true|reset area|edited area|new default|true|false|reset area',
   'input/textarea defaults remain separate from edited values, and form reset restores values and checkbox state');
+assert.equal(vm.runInContext(`(() => {
+  const element = document.createElement('div');
+  element.setAttribute('data-first', 'one'); element.setAttribute('title', 'old');
+  const attributes = element.attributes;
+  const first = attributes.getNamedItem('data-first');
+  first.value = 'updated';
+  const initial = [attributes instanceof NamedNodeMap, Object.prototype.toString.call(attributes),
+    attributes === element.attributes, attributes.length, attributes[0].name,
+    first instanceof Attr, first.ownerElement === element, element.getAttribute('data-first')];
+  element.removeAttribute('data-first');
+  element.setAttribute('aria-label', 'label');
+  return [...initial, attributes.length, attributes.item(0).name,
+    attributes.getNamedItem('missing') === null].join('|');
+})()`, context),
+  'true|[object NamedNodeMap]|true|2|data-first|true|true|updated|2|title|true',
+  'Element.attributes exposes a live, indexed NamedNodeMap with mutable Attr values');
 card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
 engine.rootScroll = { x: 5, y: 7 };
 runtime.evalScript(`
