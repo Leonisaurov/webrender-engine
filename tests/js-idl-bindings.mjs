@@ -1,0 +1,633 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import pw from './cdp.mjs';
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const scratch = mkdtempSync(join(tmpdir(), 'aurora-js-idl-'));
+const idlModulePath = join(scratch, 'web-idl.mjs');
+await build({
+  entryPoints: ['src/engine/scripting/web-idl.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: ['node20'],
+  outfile: idlModulePath,
+  logLevel: 'silent',
+});
+const { AURORA_WEB_IDL } = await import(pathToFileURL(idlModulePath).href);
+const interfaces = new Map(AURORA_WEB_IDL.map((iface) => [iface.name, iface]));
+function membersFor(name) {
+  const chain = [];
+  let current = interfaces.get(name);
+  while (current) {
+    chain.unshift(current);
+    current = current.inherits ? interfaces.get(current.inherits) : undefined;
+  }
+  const attributes = new Set();
+  const operations = new Set();
+  for (const iface of chain) {
+    for (const attribute of iface.attributes) attributes.add(attribute.name);
+    for (const operation of iface.operations) operations.add(operation.name);
+  }
+  return { attributes: [...attributes], operations: [...operations] };
+}
+
+const expected = Object.fromEntries(AURORA_WEB_IDL.map((iface) => [iface.name, membersFor(iface.name)]));
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+
+try {
+  await page.goto(`${BASE}/?vw=800&vh=600`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const actual = await page.evaluate((members) => {
+    const engine = window.__ENGINE__;
+    if (!engine.scriptRuntime?.ctx) throw new Error('QuickJS runtime is not initialized');
+    const appendFixtureChild = (parent, child) => {
+      child.parentNode = parent;
+      child.ownerDocument = engine.document;
+      parent.childNodes.push(child);
+    };
+    const setQuickGlobal = (name, node) => {
+      const context = engine.scriptRuntime.ctx;
+      const global = context.global;
+      const handle = engine.scriptRuntime.wrapNode(node);
+      try { context.setProp(global, name, handle); }
+      finally { global.dispose(); handle.dispose(); }
+    };
+    const nodeBoundary = engine.document.createElement('div');
+    for (let index = 0; index < 65_536; index++) {
+      appendFixtureChild(nodeBoundary, engine.document.createTextNode(''));
+    }
+    const nodeOverflow = engine.document.createElement('div');
+    appendFixtureChild(nodeOverflow, engine.document.createTextNode(''));
+    for (let index = 0; index < 65_536; index++) {
+      appendFixtureChild(nodeOverflow, engine.document.createComment(''));
+    }
+    const byteBoundary = engine.document.createElement('div');
+    appendFixtureChild(byteBoundary, engine.document.createTextNode('x'.repeat(5 * 1024 * 1024)));
+    const byteOverflow = engine.document.createElement('div');
+    appendFixtureChild(byteOverflow, engine.document.createTextNode('left'));
+    appendFixtureChild(byteOverflow, engine.document.createTextNode('right'));
+    appendFixtureChild(byteOverflow, engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1)));
+    const equalityNodeBoundaryLeft = engine.document.createDocumentFragment();
+    const equalityNodeBoundaryRight = engine.document.createDocumentFragment();
+    for (let index = 0; index < 65_535; index++) {
+      appendFixtureChild(equalityNodeBoundaryLeft, engine.document.createComment(''));
+      appendFixtureChild(equalityNodeBoundaryRight, engine.document.createComment(''));
+    }
+    const equalityNodeOverflow = engine.document.createDocumentFragment();
+    for (let index = 0; index < 65_536; index++) {
+      appendFixtureChild(equalityNodeOverflow, engine.document.createComment(''));
+    }
+    const equalityByteBoundaryLeft = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 - '#text'.length));
+    const equalityByteBoundaryRight = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 - '#text'.length));
+    const equalityByteOverflow = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 - '#text'.length + 1));
+    const equalityAttributePrefixLeft = engine.document.createElementNS('urn:elements', 'left:root');
+    const equalityAttributePrefixRight = engine.document.createElementNS('urn:elements', 'right:root');
+    equalityAttributePrefixLeft._attrs.set('first:label', 'value');
+    equalityAttributePrefixLeft._attributeNamespaces.set('first:label', 'urn:attributes');
+    equalityAttributePrefixRight._attrs.set('second:label', 'value');
+    equalityAttributePrefixRight._attributeNamespaces.set('second:label', 'urn:attributes');
+    const equalityAttributeNamespaceMismatch = engine.document.createElementNS('urn:elements', 'other:root');
+    equalityAttributeNamespaceMismatch._attrs.set('other:label', 'value');
+    equalityAttributeNamespaceMismatch._attributeNamespaces.set('other:label', 'urn:other-attributes');
+    const equalityDuplicateAttributesLeft = engine.document.createElementNS('urn:elements', 'root');
+    const equalityDuplicateAttributesRight = engine.document.createElementNS('urn:elements', 'root');
+    equalityDuplicateAttributesLeft._attrs.set('first:label', 'one');
+    equalityDuplicateAttributesLeft._attributeNamespaces.set('first:label', 'urn:attributes');
+    equalityDuplicateAttributesLeft._attrs.set('second:label', 'two');
+    equalityDuplicateAttributesLeft._attributeNamespaces.set('second:label', 'urn:attributes');
+    equalityDuplicateAttributesRight._attrs.set('third:label', 'two');
+    equalityDuplicateAttributesRight._attributeNamespaces.set('third:label', 'urn:attributes');
+    equalityDuplicateAttributesRight._attrs.set('fourth:label', 'one');
+    equalityDuplicateAttributesRight._attributeNamespaces.set('fourth:label', 'urn:attributes');
+    const equalityAttributeOverflow = engine.document.createElement('div');
+    for (let index = 0; index < 65_536; index++) equalityAttributeOverflow._attrs.set(`data-${index}`, 'v');
+    const cloneTextFixture = engine.document.createTextNode('text source');
+    cloneTextFixture.ownerDocument = engine.document;
+    const cloneCommentFixture = engine.document.createComment('comment source');
+    cloneCommentFixture.ownerDocument = engine.document;
+    const cloneFragmentFixture = engine.document.createDocumentFragment();
+    appendFixtureChild(cloneFragmentFixture, engine.document.createTextNode('fragment text'));
+    appendFixtureChild(cloneFragmentFixture, engine.document.createComment('fragment comment'));
+    const cloneDoctypeFixture = engine.document.doctype;
+    if (!cloneDoctypeFixture) throw new Error('Node clone test needs a modeled DocumentType fixture');
+    const cloneByteBoundaryFixture = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024));
+    cloneByteBoundaryFixture.ownerDocument = engine.document;
+    const cloneByteOverflowText = engine.document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1));
+    cloneByteOverflowText.ownerDocument = engine.document;
+    const cloneByteOverflowParent = engine.document.createElement('div');
+    appendFixtureChild(cloneByteOverflowParent, cloneByteOverflowText);
+    const cloneDocumentFixture = new engine.document.constructor();
+    cloneDocumentFixture.ownerDocument = cloneDocumentFixture;
+    cloneDocumentFixture._title = 'cloned document title';
+    cloneDocumentFixture.compatMode = 'BackCompat';
+    cloneDocumentFixture.readyState = 'complete';
+    const doctypeCloneSource = new cloneDoctypeFixture.constructor('html');
+    const cloneDocumentHtml = cloneDocumentFixture.createElement('html');
+    const cloneDocumentHead = cloneDocumentFixture.createElement('head');
+    const cloneDocumentBody = cloneDocumentFixture.createElement('body');
+    const appendCloneDocumentChild = (parent, child) => {
+      child.parentNode = parent;
+      child.ownerDocument = cloneDocumentFixture;
+      parent.childNodes.push(child);
+    };
+    appendCloneDocumentChild(cloneDocumentFixture, doctypeCloneSource);
+    appendCloneDocumentChild(cloneDocumentFixture, cloneDocumentHtml);
+    appendCloneDocumentChild(cloneDocumentHtml, cloneDocumentHead);
+    appendCloneDocumentChild(cloneDocumentHtml, cloneDocumentBody);
+    cloneDocumentFixture.documentElement = cloneDocumentHtml;
+    cloneDocumentFixture.head = cloneDocumentHead;
+    cloneDocumentFixture.body = cloneDocumentBody;
+    const cloneCacheFixture = engine.document.createElement('input');
+    cloneCacheFixture.ownerDocument = engine.document;
+    cloneCacheFixture._engine = engine;
+    cloneCacheFixture._computedStyle = { sentinel: true };
+    cloneCacheFixture._boxes = [{ sentinel: true }];
+    cloneCacheFixture._listeners = new Map([['clone-test', [{ fn: () => {}, capture: false, once: false }]]]);
+    cloneCacheFixture._attrs.set('value', 'default');
+    cloneCacheFixture._value = 'live value';
+    cloneCacheFixture._state.checked = false;
+    cloneCacheFixture._state.disabled = true;
+    cloneCacheFixture.style._props.set('color', 'red');
+    const cloneClassOverflowFixture = engine.document.createElement('div');
+    for (let index = 0; index < 65_536; index++) cloneClassOverflowFixture.classList._set.add(`class-${index}`);
+    const cloneStyleOverflowFixture = engine.document.createElement('div');
+    for (let index = 0; index < 65_536; index++) cloneStyleOverflowFixture.style._props.set(`--style-${index}`, '');
+    setQuickGlobal('__normalizeNodeBoundary', nodeBoundary);
+    setQuickGlobal('__normalizeNodeOverflow', nodeOverflow);
+    setQuickGlobal('__normalizeByteBoundary', byteBoundary);
+    setQuickGlobal('__normalizeByteOverflow', byteOverflow);
+    setQuickGlobal('__equalityNodeBoundaryLeft', equalityNodeBoundaryLeft);
+    setQuickGlobal('__equalityNodeBoundaryRight', equalityNodeBoundaryRight);
+    setQuickGlobal('__equalityNodeOverflow', equalityNodeOverflow);
+    setQuickGlobal('__equalityByteBoundaryLeft', equalityByteBoundaryLeft);
+    setQuickGlobal('__equalityByteBoundaryRight', equalityByteBoundaryRight);
+    setQuickGlobal('__equalityByteOverflow', equalityByteOverflow);
+    setQuickGlobal('__equalityAttributePrefixLeft', equalityAttributePrefixLeft);
+    setQuickGlobal('__equalityAttributePrefixRight', equalityAttributePrefixRight);
+    setQuickGlobal('__equalityAttributeNamespaceMismatch', equalityAttributeNamespaceMismatch);
+    setQuickGlobal('__equalityDuplicateAttributesLeft', equalityDuplicateAttributesLeft);
+    setQuickGlobal('__equalityDuplicateAttributesRight', equalityDuplicateAttributesRight);
+    setQuickGlobal('__equalityAttributeOverflow', equalityAttributeOverflow);
+    setQuickGlobal('__cloneTextFixture', cloneTextFixture);
+    setQuickGlobal('__cloneCommentFixture', cloneCommentFixture);
+    setQuickGlobal('__cloneFragmentFixture', cloneFragmentFixture);
+    setQuickGlobal('__cloneDoctypeFixture', cloneDoctypeFixture);
+    setQuickGlobal('__cloneByteBoundaryFixture', cloneByteBoundaryFixture);
+    setQuickGlobal('__cloneByteOverflowText', cloneByteOverflowText);
+    setQuickGlobal('__cloneByteOverflowParent', cloneByteOverflowParent);
+    setQuickGlobal('__cloneDocumentFixture', cloneDocumentFixture);
+    setQuickGlobal('__cloneCacheFixture', cloneCacheFixture);
+    setQuickGlobal('__cloneClassOverflowFixture', cloneClassOverflowFixture);
+    setQuickGlobal('__cloneStyleOverflowFixture', cloneStyleOverflowFixture);
+    const source = `(() => {
+      const element = document.createElement('div');
+      const input = document.createElement('input');
+      const scriptElement = document.createElement('script');
+      const siblingParent = document.createElement('div');
+      const leftSibling = document.createElement('i');
+      const textGap = document.createTextNode('gap');
+      const middleSibling = document.createElement('b');
+      const commentGap = document.createComment('gap');
+      const rightSibling = document.createElement('u');
+      siblingParent.append(leftSibling, textGap, middleSibling, commentGap, rightSibling);
+      const textNode = document.createTextNode('text');
+      const surfaceFragment = document.createDocumentFragment();
+      const recordTarget = document.createElement('div');
+      const observer = new MutationObserver(() => {});
+      observer.observe(recordTarget, { attributes: true, attributeOldValue: true });
+      recordTarget.setAttribute('data-idl-check', 'yes');
+      const record = observer.takeRecords()[0];
+      if (!record) return JSON.stringify(['MutationRecord (no QuickJS sample)']);
+      const event = new Event('idl-check');
+      const keyboardEvent = new KeyboardEvent('keydown', { key: 'x' });
+      const mouseEvent = new MouseEvent('click', { clientX: 1, clientY: 2 });
+      const surfaces = {
+        EventTarget: [window],
+        Node: [element],
+        Document: [document],
+        DocumentFragment: [surfaceFragment],
+        Element: [element, input, scriptElement],
+        DOMTokenList: [element.classList],
+        CSSStyleDeclaration: [element.style],
+        Storage: [localStorage],
+        Location: [location],
+        URL: [new URL('https://aurora.test/path?x=1#h')],
+        URLSearchParams: [new URLSearchParams('x=1')],
+        FormData: [new FormData()],
+        Event: [event, keyboardEvent, mouseEvent],
+        MutationObserver: [observer],
+        MutationRecord: [record],
+        Window: [window],
+        Console: [console],
+      };
+      const expected = ${JSON.stringify(members)};
+      const missing = [];
+      const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
+      const liveClassListElement = document.createElement('div');
+      const liveClassList = liveClassListElement.classList;
+      liveClassList.add('first', 'second');
+      assertGuest(liveClassListElement.className === 'first second' && liveClassList.length === 2 &&
+        liveClassList === liveClassListElement.classList,
+        'generated DOMTokenList.add preserves variadic calls, live length, and classList identity');
+      liveClassListElement.className = 'from-className';
+      assertGuest(liveClassList.length === 1 && liveClassList.value === 'from-className' &&
+        liveClassList.item(0) === 'from-className',
+        'held DOMTokenList stays live when className changes');
+      assertGuest(liveClassList.toggle('forced-on', true) === true && liveClassList.contains('forced-on') &&
+        liveClassList.toggle('forced-on', false) === false && !liveClassList.contains('forced-on'),
+        'generated DOMTokenList.toggle honors its optional force argument');
+      liveClassList.value = 'from-value setter';
+      assertGuest(liveClassListElement.className === 'from-value setter' && liveClassList.length === 2,
+        'generated DOMTokenList.value setter updates className and length');
+      assertGuest(liveClassList.item(2) === null, 'DOMTokenList.item returns null outside the list');
+      const styleElement = document.createElement('div');
+      const styleDeclaration = styleElement.style;
+      styleDeclaration.setProperty('color', 'red', 'important');
+      styleDeclaration.setProperty('margin-left', '3px');
+      assertGuest(styleElement.style === styleDeclaration && styleDeclaration.length === 2 &&
+        styleDeclaration.item(0) === 'color' && styleDeclaration.getPropertyValue('color') === 'red' &&
+        styleDeclaration.getPropertyPriority('color') === 'important',
+        'generated CSSStyleDeclaration registry preserves style identity and declared operations');
+      assertGuest(styleDeclaration.removeProperty('color') === 'red' &&
+        styleDeclaration.getPropertyValue('color') === '' && styleDeclaration.length === 1,
+        'CSSStyleDeclaration.removeProperty returns the removed value');
+      styleDeclaration.cssText = 'width: 20px;';
+      assertGuest(styleDeclaration.length === 1 && styleDeclaration.item(0) === 'width' &&
+        styleDeclaration.getPropertyValue('width') === '20px',
+        'generated CSSStyleDeclaration.cssText setter updates live attributes');
+      assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
+      assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
+        'detached Element and Text ownerDocument point to the creating Document');
+      assertGuest(element.localName === 'div', 'Element.localName is available on HTML elements');
+      assertGuest(leftSibling.previousElementSibling === null && leftSibling.nextElementSibling === middleSibling &&
+        textGap.previousElementSibling === leftSibling && textGap.nextElementSibling === middleSibling &&
+        rightSibling.previousElementSibling === middleSibling && rightSibling.nextElementSibling === null,
+        'Node element-sibling navigation skips Text and Comment nodes and preserves endpoints');
+      assertGuest(siblingParent.firstElementChild === leftSibling && siblingParent.lastElementChild === rightSibling &&
+        element.firstElementChild === null && element.lastElementChild === null,
+        'Element firstElementChild and lastElementChild skip non-elements and return null for empty children');
+      const svgNamespace = 'http://www.w3.org/2000/svg';
+      const svgRoot = document.createElementNS(svgNamespace, 'svg');
+      const svgCircle = document.createElementNS(svgNamespace, 'circle');
+      const noNamespaceElement = document.createElementNS(null, 'custom-widget');
+      assertGuest(svgRoot.namespaceURI === svgNamespace && svgCircle.namespaceURI === svgNamespace &&
+        svgRoot.nodeName === 'svg' && svgCircle.nodeName === 'circle',
+        'createElementNS preserves SVG namespace and case-sensitive node names');
+      assertGuest(svgRoot.localName === 'svg' && svgCircle.localName === 'circle',
+        'Element.localName is available on SVG elements');
+      assertGuest(noNamespaceElement.namespaceURI === null && noNamespaceElement.nodeName === 'custom-widget',
+        'createElementNS accepts a null namespace');
+      assertGuest(noNamespaceElement.localName === 'custom-widget',
+        'Element.localName is available when namespace is null');
+      const associatedForm = document.createElement('form');
+      const associatedControl = document.createElement('input');
+      const unassociatedControl = document.createElement('button');
+      associatedForm.id = 'js-associated-form';
+      const associationRoot = document.createElement('div');
+      associationRoot.appendChild(associatedForm);
+      associatedForm.appendChild(associatedControl);
+      const externalAssociatedControl = document.createElement('input');
+      externalAssociatedControl.setAttribute('form', 'js-associated-form');
+      associationRoot.appendChild(externalAssociatedControl);
+      assertGuest(associatedControl.form === associatedForm && externalAssociatedControl.form === associatedForm
+        && unassociatedControl.form === null,
+        'Element.form identifies ancestor and explicitly associated forms for controls');
+      associatedForm.id = 'js-renamed-form';
+      assertGuest(externalAssociatedControl.form === null,
+        'Element.form reflects form id changes without a stale association cache');
+      const requiredControl = document.createElement('input');
+      const startsOptional = !requiredControl.required && requiredControl.checkValidity();
+      requiredControl.required = true;
+      const rejectsEmptyRequired = requiredControl.required && requiredControl.hasAttribute('required') &&
+        !requiredControl.checkValidity();
+      requiredControl.value = 'ready';
+      const acceptsFilledRequired = requiredControl.checkValidity();
+      requiredControl.required = false;
+      assertGuest(startsOptional && rejectsEmptyRequired && acceptsFilledRequired &&
+        !requiredControl.required && !requiredControl.hasAttribute('required') && requiredControl.checkValidity(),
+      'Element.required reflects its attribute and basic constraint validation');
+      svgRoot.appendChild(svgCircle);
+      const fragment = document.createDocumentFragment();
+      const fragmentWidget = document.createElementNS(null, 'custom-widget');
+      fragment.appendChild(svgRoot);
+      fragment.appendChild(fragmentWidget);
+      const fragmentParent = document.createElement('main');
+      const beforeFragment = document.createElement('i');
+      const afterFragment = document.createElement('b');
+      fragmentParent.appendChild(beforeFragment);
+      fragmentParent.appendChild(afterFragment);
+      const fragmentObserver = new MutationObserver(() => {});
+      fragmentObserver.observe(fragment, { childList: true });
+      fragmentObserver.observe(fragmentParent, { childList: true });
+      fragmentParent.insertBefore(fragment, afterFragment);
+      const fragmentRecords = fragmentObserver.takeRecords();
+      assertGuest(fragment.firstChild === null && fragmentParent.childNodes[1] === svgRoot &&
+        fragmentParent.childNodes[2] === fragmentWidget,
+        'inserting a DocumentFragment moves its children in order and empties it');
+      assertGuest(fragmentRecords.length === 2 && fragmentRecords[0].target === fragment &&
+        fragmentRecords[0].removedNodes.length === 2 && fragmentRecords[1].target === fragmentParent &&
+        fragmentRecords[1].addedNodes.length === 2 && fragmentRecords[1].previousSibling === beforeFragment &&
+        fragmentRecords[1].nextSibling === afterFragment,
+        'DocumentFragment insertion queues grouped removal and addition records');
+      fragmentObserver.disconnect();
+
+      const root = document.createElement('div');
+      const leadingEmpty = document.createTextNode('');
+      const firstText = document.createTextNode('a');
+      const middleEmpty = document.createTextNode('');
+      const secondText = document.createTextNode('b');
+      const marker = document.createComment('break');
+      const thirdText = document.createTextNode('c');
+      const fourthText = document.createTextNode('d');
+      const nested = document.createElement('span');
+      const nestedEmpty = document.createTextNode('');
+      const nestedFirst = document.createTextNode('n');
+      const nestedSecond = document.createTextNode('m');
+      nested.appendChild(nestedEmpty);
+      nested.appendChild(nestedFirst);
+      nested.appendChild(nestedSecond);
+      for (const child of [leadingEmpty, firstText, middleEmpty, secondText, marker, thirdText, fourthText, nested]) {
+        root.appendChild(child);
+      }
+      const normalizerObserver = new MutationObserver(() => {});
+      normalizerObserver.observe(root, { childList: true, characterData: true, characterDataOldValue: true, subtree: true });
+      root.normalize();
+      const normalizeRecords = normalizerObserver.takeRecords();
+      assertGuest(root.firstChild === firstText && firstText.data === 'ab', 'normalize preserves and merges the first Text node');
+      assertGuest(leadingEmpty.parentNode === null && middleEmpty.parentNode === null && secondText.parentNode === null,
+        'normalize removes empty and merged Text nodes');
+      assertGuest(firstText.nextSibling === marker && marker.nextSibling === thirdText && thirdText.data === 'cd',
+        'normalize keeps Comment boundaries between Text runs');
+      assertGuest(fourthText.parentNode === null && nestedEmpty.parentNode === null && nestedSecond.parentNode === null,
+        'normalize handles nested and empty Text nodes');
+      assertGuest(nested.firstChild === nestedFirst && nestedFirst.data === 'nm' && nestedFirst.nextSibling === null,
+        'normalize merges nested Text siblings while preserving identity');
+      assertGuest(normalizeRecords.length === 9 && normalizeRecords[0].type === 'childList' &&
+        normalizeRecords[0].nextSibling === firstText && normalizeRecords[2].type === 'characterData' &&
+        normalizeRecords[2].target === firstText && normalizeRecords[2].oldValue === 'a' &&
+        normalizeRecords[3].type === 'childList' && normalizeRecords[3].removedNodes[0] === secondText,
+        'normalize queues ordered childList and characterData records');
+      normalizerObserver.disconnect();
+      const loneText = document.createTextNode('unchanged');
+      const loneComment = document.createComment('unchanged');
+      loneText.normalize();
+      loneComment.normalize();
+      assertGuest(loneText.parentNode === null && loneText.data === 'unchanged' &&
+        loneComment.parentNode === null && loneComment.data === 'unchanged', 'normalize is a no-op on Text and Comment');
+
+      __normalizeNodeBoundary.normalize();
+      assertGuest(!__normalizeNodeBoundary.hasChildNodes(), 'normalize accepts exactly 65,536 descendant nodes');
+      const byteBoundaryText = __normalizeByteBoundary.firstChild;
+      __normalizeByteBoundary.normalize();
+      assertGuest(__normalizeByteBoundary.firstChild === byteBoundaryText, 'normalize accepts exactly 5 MiB of Text data');
+      const nodeOverflowFirst = __normalizeNodeOverflow.firstChild;
+      const nodeOverflowLast = __normalizeNodeOverflow.lastChild;
+      let nodeOverflowRejected = false;
+      try { __normalizeNodeOverflow.normalize(); } catch (error) { nodeOverflowRejected = String(error.message).includes('65536-node traversal limit'); }
+      assertGuest(nodeOverflowRejected && __normalizeNodeOverflow.firstChild === nodeOverflowFirst &&
+        __normalizeNodeOverflow.lastChild === nodeOverflowLast && nodeOverflowFirst.data === '',
+        'node-count overflow is rejected atomically');
+      const byteOverflowFirst = __normalizeByteOverflow.firstChild;
+      const byteOverflowSecond = byteOverflowFirst.nextSibling;
+      const byteOverflowLast = __normalizeByteOverflow.lastChild;
+      let byteOverflowRejected = false;
+      try { __normalizeByteOverflow.normalize(); } catch (error) { byteOverflowRejected = String(error.message).includes('byte text limit'); }
+      assertGuest(byteOverflowRejected && __normalizeByteOverflow.firstChild === byteOverflowFirst &&
+        byteOverflowFirst.nextSibling === byteOverflowSecond && byteOverflowSecond.nextSibling === byteOverflowLast &&
+        byteOverflowFirst.data === 'left' && byteOverflowSecond.data === 'right',
+        'Text-byte overflow is rejected before merging earlier siblings');
+
+      const equalityLeft = document.createElement('article');
+      const equalityRight = document.createElement('article');
+      equalityLeft.setAttribute('data-z', 'last');
+      equalityLeft.setAttribute('data-a', 'first');
+      equalityRight.setAttribute('data-a', 'first');
+      equalityRight.setAttribute('data-z', 'last');
+      const equalityLeftNested = document.createElement('span');
+      const equalityRightNested = document.createElement('span');
+      equalityLeftNested.appendChild(document.createTextNode('same'));
+      equalityLeftNested.appendChild(document.createComment('mark'));
+      equalityRightNested.appendChild(document.createTextNode('same'));
+      equalityRightNested.appendChild(document.createComment('mark'));
+      equalityLeft.appendChild(equalityLeftNested);
+      equalityRight.appendChild(equalityRightNested);
+      assertGuest(equalityLeft !== equalityRight && equalityLeft.isEqualNode(equalityRight),
+        'isEqualNode compares nested structure and unordered attributes');
+      equalityRightNested.lastChild.data = 'different';
+      assertGuest(!equalityLeft.isEqualNode(equalityRight), 'nested Comment data differences are detected');
+      equalityRightNested.lastChild.data = 'mark';
+      equalityRightNested.firstChild.data = 'different';
+      assertGuest(!equalityLeft.isEqualNode(equalityRight), 'nested Text data differences are detected');
+      equalityRightNested.firstChild.data = 'same';
+      equalityRight.setAttribute('data-z', 'changed');
+      assertGuest(!equalityLeft.isEqualNode(equalityRight), 'attribute value differences are detected');
+      equalityRight.setAttribute('data-z', 'last');
+      assertGuest(!equalityLeft.isEqualNode(null), 'isEqualNode(null) is false');
+      assertGuest(__equalityAttributePrefixLeft.isEqualNode(__equalityAttributePrefixRight),
+        'attribute prefixes are ignored when namespace and local name match');
+      assertGuest(!__equalityAttributePrefixLeft.isEqualNode(__equalityAttributeNamespaceMismatch),
+        'attribute namespace differences are detected');
+      assertGuest(__equalityDuplicateAttributesLeft.isEqualNode(__equalityDuplicateAttributesRight),
+        'attribute equality compares duplicate namespace/local-name values as a multiset');
+      const sameText = document.createTextNode('text');
+      const otherText = document.createTextNode('text');
+      const differentText = document.createTextNode('other');
+      const sameComment = document.createComment('text');
+      assertGuest(sameText.isEqualNode(otherText) && !sameText.isEqualNode(differentText),
+        'Text data equality is checked');
+      assertGuest(!sameText.isEqualNode(sameComment), 'different node types are unequal');
+      assertGuest(__equalityNodeBoundaryLeft.isEqualNode(__equalityNodeBoundaryRight),
+        'exactly 65,536 nodes are accepted');
+      assertGuest(__equalityByteBoundaryLeft.isEqualNode(__equalityByteBoundaryRight),
+        'exactly 5 MiB of compared UTF-8 strings are accepted');
+      let nodeEqualityOverflowRejected = false;
+      try { __equalityNodeOverflow.isEqualNode(document.createElement('div')); }
+      catch (error) { nodeEqualityOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(nodeEqualityOverflowRejected, '65,537 nodes exceed the equality work budget');
+      let attributeEqualityOverflowRejected = false;
+      try { __equalityAttributeOverflow.isEqualNode(document.createElement('div')); }
+      catch (error) { attributeEqualityOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(attributeEqualityOverflowRejected, 'attributes count toward the equality work budget');
+      let byteEqualityOverflowRejected = false;
+      try { __equalityByteOverflow.isEqualNode(document.createTextNode('')); }
+      catch (error) { byteEqualityOverflowRejected = String(error.message).includes('UTF-8 string limit'); }
+      assertGuest(byteEqualityOverflowRejected, 'more than 5 MiB of compared strings are rejected');
+
+      const cloneSource = document.createElement('div');
+      cloneSource.setAttribute('data-root', 'before');
+      cloneSource.style.setProperty('color', 'red');
+      const cloneSourceChild = document.createElement('span');
+      cloneSourceChild.setAttribute('data-child', 'original');
+      cloneSourceChild.appendChild(document.createTextNode('nested text'));
+      cloneSource.appendChild(cloneSourceChild);
+      let clonedListenerCalls = 0;
+      cloneSource.addEventListener('clone-test', () => clonedListenerCalls++);
+      const cloneObserver = new MutationObserver(() => {});
+      cloneObserver.observe(cloneSource, {
+        attributes: true, childList: true, characterData: true, subtree: true,
+      });
+      const shallowClone = cloneSource.cloneNode();
+      assertGuest(shallowClone !== cloneSource && shallowClone.getAttribute('data-root') === 'before' &&
+        shallowClone.firstChild === null, 'cloneNode() is shallow by default');
+      const deepClone = cloneSource.cloneNode(true);
+      assertGuest(deepClone !== cloneSource && deepClone.firstChild !== cloneSourceChild &&
+        deepClone.firstChild.firstChild !== cloneSourceChild.firstChild &&
+        deepClone.firstChild.firstChild.data === 'nested text', 'deep clone preserves structure with new identities');
+      assertGuest(deepClone.ownerDocument === document && deepClone.firstChild.ownerDocument === document,
+        'Element and descendants retain their original ownerDocument');
+      deepClone.setAttribute('data-root', 'copy');
+      deepClone.firstChild.setAttribute('data-child', 'copy');
+      deepClone.firstChild.firstChild.data = 'clone text';
+      deepClone.style.setProperty('color', 'blue');
+      deepClone.dispatchEvent(new Event('clone-test'));
+      assertGuest(cloneSource.getAttribute('data-root') === 'before' && cloneSourceChild.getAttribute('data-child') === 'original' &&
+        cloneSourceChild.firstChild.data === 'nested text' && cloneSource.style.getPropertyValue('color') === 'red' &&
+        clonedListenerCalls === 0, 'clone mutations are independent and listeners are not copied');
+      assertGuest(cloneObserver.takeRecords().length === 0, 'cloning does not queue mutation records');
+      cloneObserver.disconnect();
+
+      const clonedText = __cloneTextFixture.cloneNode();
+      const clonedComment = __cloneCommentFixture.cloneNode();
+      const clonedFragment = __cloneFragmentFixture.cloneNode(true);
+      const clonedDoctype = __cloneDoctypeFixture.cloneNode();
+      const detachedCreatedText = document.createTextNode('detached text');
+      const detachedCreatedComment = document.createComment('detached comment');
+      const detachedCreatedTextClone = detachedCreatedText.cloneNode();
+      const detachedCreatedCommentClone = detachedCreatedComment.cloneNode();
+      assertGuest(detachedCreatedText.ownerDocument === document && detachedCreatedTextClone.ownerDocument === document &&
+        detachedCreatedComment.ownerDocument === document && detachedCreatedCommentClone.ownerDocument === document,
+        'detached CharacterData nodes and their clones retain the creating Document');
+      assertGuest(clonedText !== __cloneTextFixture && clonedText.nodeType === 3 && clonedText.data === 'text source' &&
+        clonedText.ownerDocument === document, 'Text clone preserves data and ownerDocument');
+      assertGuest(clonedComment !== __cloneCommentFixture && clonedComment.nodeType === 8 &&
+        clonedComment.data === 'comment source' && clonedComment.ownerDocument === document,
+        'Comment clone preserves data and ownerDocument');
+      assertGuest(__cloneFragmentFixture.ownerDocument === document && clonedFragment.ownerDocument === document &&
+        clonedFragment.firstChild.ownerDocument === document,
+        'detached and cloned DocumentFragment trees retain the owner Document');
+      assertGuest(clonedFragment !== __cloneFragmentFixture && clonedFragment.firstChild !== __cloneFragmentFixture.firstChild &&
+        clonedFragment.firstChild.data === 'fragment text', 'DocumentFragment deep clone is independent');
+      clonedFragment.firstChild.data = 'changed fragment copy';
+      assertGuest(__cloneFragmentFixture.firstChild.data === 'fragment text', 'DocumentFragment clone data is independent');
+      assertGuest(clonedDoctype !== __cloneDoctypeFixture && clonedDoctype.nodeType === 10 &&
+        clonedDoctype.ownerDocument === document && clonedDoctype.isEqualNode(__cloneDoctypeFixture),
+        'DocumentType clone preserves modeled data and ownerDocument');
+
+      const shallowDocument = __cloneDocumentFixture.cloneNode();
+      const deepDocument = __cloneDocumentFixture.cloneNode(true);
+      assertGuest(document.ownerDocument === null && __cloneDocumentFixture.ownerDocument === null &&
+        shallowDocument.ownerDocument === null && deepDocument.ownerDocument === null,
+        'source and cloned Documents expose null ownerDocument');
+      assertGuest(shallowDocument.nodeType === 9 && !shallowDocument.hasChildNodes() &&
+        shallowDocument.documentElement === null && shallowDocument.head === null && shallowDocument.body === null,
+        'shallow Document clone has no copied child pointers');
+      assertGuest(deepDocument !== __cloneDocumentFixture && deepDocument.documentElement !== __cloneDocumentFixture.documentElement &&
+        deepDocument.head.parentNode === deepDocument.documentElement && deepDocument.body.parentNode === deepDocument.documentElement &&
+        deepDocument.documentElement.ownerDocument === deepDocument && deepDocument.doctype.ownerDocument === deepDocument,
+        'deep Document clone remaps documentElement, head, body, doctype, and ownerDocument');
+      assertGuest(deepDocument.title === 'cloned document title' && deepDocument.readyState === 'complete' &&
+        deepDocument.compatMode === 'BackCompat', 'Document clone preserves modeled document state');
+
+      globalThis.__cloneCacheResult = __cloneCacheFixture.cloneNode();
+      assertGuest(__cloneCacheResult.value === 'live value' && !__cloneCacheResult.checked && __cloneCacheResult.disabled &&
+        __cloneCacheResult.style.getPropertyValue('color') === 'red', 'Element clone retains form and style state');
+      __cloneCacheResult.style.setProperty('color', 'blue');
+      __cloneCacheResult.value = 'changed copy';
+      assertGuest(__cloneCacheFixture.style.getPropertyValue('color') === 'red' &&
+        __cloneCacheFixture.value === 'live value', 'cloned style and form state are independent');
+
+      const nodeBoundaryClone = __equalityNodeBoundaryLeft.cloneNode(true);
+      assertGuest(nodeBoundaryClone.hasChildNodes() &&
+        nodeBoundaryClone.firstChild !== __equalityNodeBoundaryLeft.firstChild,
+        'exactly 65,536 cloned nodes are accepted');
+      const firstNodeOverflow = __equalityNodeOverflow.firstChild;
+      const lastNodeOverflow = __equalityNodeOverflow.lastChild;
+      let nodeCloneOverflowRejected = false;
+      try { __equalityNodeOverflow.cloneNode(true); }
+      catch (error) { nodeCloneOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(nodeCloneOverflowRejected && __equalityNodeOverflow.firstChild === firstNodeOverflow &&
+        __equalityNodeOverflow.lastChild === lastNodeOverflow, 'node overflow is rejected before copying');
+      assertGuest(!__equalityNodeOverflow.cloneNode().hasChildNodes(), 'shallow clone skips over-limit descendants');
+      let attributeCloneOverflowRejected = false;
+      try { __equalityAttributeOverflow.cloneNode(); }
+      catch (error) { attributeCloneOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(attributeCloneOverflowRejected, 'attributes count toward the clone work budget');
+      let classCloneOverflowRejected = false;
+      try { __cloneClassOverflowFixture.cloneNode(); }
+      catch (error) { classCloneOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(classCloneOverflowRejected, 'class tokens count toward the clone work budget');
+      let styleCloneOverflowRejected = false;
+      try { __cloneStyleOverflowFixture.cloneNode(); }
+      catch (error) { styleCloneOverflowRejected = String(error.message).includes('item work limit'); }
+      assertGuest(styleCloneOverflowRejected, 'style entries count toward the clone work budget before listing them');
+      assertGuest(__cloneByteBoundaryFixture.cloneNode().data.length === 5 * 1024 * 1024,
+        'exactly 5 MiB of clone data is accepted');
+      let byteCloneOverflowRejected = false;
+      try { __cloneByteOverflowText.cloneNode(); }
+      catch (error) { byteCloneOverflowRejected = String(error.message).includes('UTF-8 clone data limit'); }
+      assertGuest(byteCloneOverflowRejected, 'more than 5 MiB of clone data is rejected');
+      assertGuest(!__cloneByteOverflowParent.cloneNode().hasChildNodes(),
+        'shallow clone omits over-limit descendant data');
+      let deepByteCloneOverflowRejected = false;
+      try { __cloneByteOverflowParent.cloneNode(true); }
+      catch (error) { deepByteCloneOverflowRejected = String(error.message).includes('UTF-8 clone data limit'); }
+      assertGuest(deepByteCloneOverflowRejected, 'deep clone preflights descendant data before copying');
+
+      assertGuest('children' in document, 'Document.children is present');
+      assertGuest('children' in element, 'Element.children is present');
+      assertGuest(!('children' in textNode), 'TextNode.children is absent');
+      assertGuest(typeof element.remove === 'function', 'Element.remove is present');
+      assertGuest(!('remove' in document), 'Document.remove is absent');
+      for (const [name, declared] of Object.entries(expected)) {
+        const candidates = surfaces[name] ?? [];
+        if (candidates.length === 0) {
+          missing.push(name + ' (no QuickJS sample)');
+          continue;
+        }
+        for (const member of declared.attributes) {
+          if (!candidates.some(candidate => member in candidate)) missing.push(name + '.' + member + ' attribute');
+        }
+        for (const member of declared.operations) {
+          if (!candidates.some(candidate => typeof candidate[member] === 'function')) missing.push(name + '.' + member + ' operation');
+        }
+      }
+      observer.disconnect();
+      return JSON.stringify(missing);
+    })()`;
+    const guestResult = engine.scriptRuntime.evalScript(source, 'web-idl-surface-check.js');
+    if (typeof guestResult !== 'string') {
+      const errors = engine.consoleEntries
+        .filter(entry => entry.level === 'error')
+        .slice(-5)
+        .map(entry => entry.parts.map(String).join(' '));
+      return JSON.stringify(errors.length ? errors : ['QuickJS API probe did not return a string']);
+    }
+    const missing = JSON.parse(guestResult);
+    const context = engine.scriptRuntime.ctx;
+    const global = context.global;
+    const cloneHandle = context.getProp(global, '__cloneCacheResult');
+    try {
+      const clonedCacheNode = engine.scriptRuntime.nodeFromWrapper(cloneHandle);
+      if (clonedCacheNode?._engine !== null || clonedCacheNode?._listeners !== null ||
+          clonedCacheNode?._computedStyle !== undefined || clonedCacheNode?._boxes !== undefined) {
+        missing.push('cloneNode omits engine, listener, and layout caches');
+      }
+    } finally {
+      cloneHandle.dispose();
+      global.dispose();
+    }
+    return JSON.stringify(missing);
+  }, expected);
+
+  assert.equal(actual, '[]', `QuickJS is missing AURORA_WEB_IDL members: ${String(actual)}`);
+  console.log('QuickJS exposes AURORA_WEB_IDL members on representative guest wrappers');
+} finally {
+  await browser.close();
+  rmSync(scratch, { recursive: true, force: true });
+}

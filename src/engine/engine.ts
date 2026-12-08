@@ -21,8 +21,174 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
+import { resolveStaticModuleSpecifier } from './js/module-loader';
+import { LuaScriptRuntime } from './lua/runtime';
+import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+import { PlatformMicrotaskQueue } from './scheduler';
+import {
+  createSelectorMatchBudget, MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK,
+} from './css/matcher';
+import {
+  createCspPolicyChecker,
+  type CspDestination,
+  type CspPolicyChecker,
+} from './scripting/content-security-policy';
+import {
+  createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
+  observeMutations,
+} from './dom/mutation';
+
+const MAX_PAGE_SCRIPT_BYTES = 1024 * 1024;
+const MAX_CONCURRENT_EXTERNAL_SCRIPTS = 8;
+const MAX_QUEUED_EXTERNAL_SCRIPTS = 64;
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+const MAX_PRELOADED_JAVASCRIPT_MODULES = 64;
+const MAX_PRELOADED_JAVASCRIPT_MODULE_BYTES = 4 * 1024 * 1024;
+
+function canonicalLuaModuleUrl(value: string): string {
+  const url = new URL(value);
+  url.hash = '';
+  return url.href;
+}
+
+function browserPageUrl(): string {
+  try { return new URL(window.location.href).href; }
+  catch { return 'about:blank'; }
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function pageScriptSizeError(source: string, filename: string): Error | null {
+  // UTF-16 code units never exceed UTF-8 bytes for a valid JS string, so this
+  // cheap lower bound avoids allocating an encoded copy for obviously huge input.
+  if (source.length > MAX_PAGE_SCRIPT_BYTES) {
+    return new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${filename}`);
+  }
+  const byteLength = new TextEncoder().encode(source).byteLength;
+  return byteLength > MAX_PAGE_SCRIPT_BYTES
+    ? new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${filename}`)
+    : null;
+}
+
+function abortError(): Error {
+  const error = new Error('external script load was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function createExternalScriptLoadQueue(signal: AbortSignal): <T>(load: () => Promise<T>) => Promise<T> {
+  let activeLoads = 0;
+  const queuedLoads: Array<() => void> = [];
+  const drain = () => {
+    while (!signal.aborted && activeLoads < MAX_CONCURRENT_EXTERNAL_SCRIPTS && queuedLoads.length > 0) {
+      queuedLoads.shift()!();
+    }
+  };
+
+  return <T>(load: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    if (activeLoads >= MAX_CONCURRENT_EXTERNAL_SCRIPTS && queuedLoads.length >= MAX_QUEUED_EXTERNAL_SCRIPTS) {
+      reject(new Error('external script load queue exceeded its per-document limit'));
+      return;
+    }
+
+    let start: () => void;
+    let onAbort: () => void;
+    start = () => {
+      signal.removeEventListener('abort', onAbort);
+      if (signal.aborted) {
+        reject(abortError());
+        return;
+      }
+      activeLoads++;
+      void Promise.resolve().then(load).then(resolve, reject).finally(() => {
+        activeLoads--;
+        drain();
+      });
+    };
+    onAbort = () => {
+      const index = queuedLoads.indexOf(start);
+      if (index < 0) return;
+      queuedLoads.splice(index, 1);
+      reject(abortError());
+    };
+
+    if (activeLoads < MAX_CONCURRENT_EXTERNAL_SCRIPTS) {
+      start();
+    } else {
+      queuedLoads.push(start);
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+async function readPageScriptResponse(response: Response, requestedUrl: string, documentUrl: string): Promise<string> {
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const requested = new URL(requestedUrl);
+  if (requested.protocol !== 'http:' && requested.protocol !== 'https:') {
+    throw new Error(`script URL scheme is not allowed: ${requested.protocol}`);
+  }
+  resolveVirtualFetchResponseUrl(documentUrl, requestedUrl, response.url || requestedUrl);
+
+  const contentLength = Number(response.headers?.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_PAGE_SCRIPT_BYTES) {
+    throw new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${requestedUrl}`);
+  }
+
+  const reader = response.body?.getReader();
+  if (reader) {
+    const chunks: Uint8Array[] = [];
+    let byteLength = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        byteLength += value.byteLength;
+        if (byteLength > MAX_PAGE_SCRIPT_BYTES) {
+          await reader.cancel();
+          throw new Error(`script exceeds the ${MAX_PAGE_SCRIPT_BYTES}-byte UTF-8 limit: ${requestedUrl}`);
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      try { await reader.cancel(); } catch { /* Preserve the original failure. */ }
+      throw error;
+    }
+    const bytes = new Uint8Array(byteLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  const source = await response.text();
+  const sizeError = pageScriptSizeError(source, requestedUrl);
+  if (sizeError) throw sizeError;
+  return source;
+}
+
+function trackScriptJob(jobs: Set<Promise<void>>, job: Promise<void>): void {
+  let tracked: Promise<void>;
+  tracked = job.finally(() => jobs.delete(tracked));
+  jobs.add(tracked);
+}
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -387,6 +553,8 @@ export interface EngineOptions {
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+  /** Per-document script policy. Omitted languages remain enabled for compatibility. */
+  pageScripting?: { javascript?: boolean; lua?: boolean };
 }
 
 export interface MediaFeatures {
@@ -448,6 +616,7 @@ export class RenderEngine {
   showScrollbars: boolean;
   viewport: { width: number; height: number };
   mediaFeatures: MediaFeatures;
+  pageScripting: { javascript: boolean; lua: boolean };
   private environmentVariables = new Map<string, string>();
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
@@ -465,7 +634,33 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
+  private cspPolicyChecker: CspPolicyChecker = () => true;
+  readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
+  private readonly preloadedLuaModuleSources = new Map<string, string>();
+  private preloadedLuaModuleBytes = 0;
+  private readonly preloadedJavascriptModuleSources = new Map<string, string>();
+  private preloadedJavascriptModuleBytes = 0;
+  private readonly evaluatedJavascriptModuleUrls = new Set<string>();
+  getPreloadedJavascriptModule(url: string): string | null {
+    return this.preloadedJavascriptModuleSources.get(url) ?? null;
+  }
+  get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
+  get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
+  getPreloadedLuaModule(url: string): string | null {
+    try { return this.preloadedLuaModuleSources.get(canonicalLuaModuleUrl(url)) ?? null; }
+    catch { return null; }
+  }
+  allowsCspResource(destination: CspDestination, resourceUrl: string | null): boolean {
+    return this.cspPolicyChecker(destination, resourceUrl);
+  }
+  /** Compatibility alias for callers that previously accessed shared storage. */
+  get storageArea(): StorageArea { return this.localStorageArea; }
   scriptRuntime: ScriptRuntime | null = null;
+  luaRuntime: LuaScriptRuntime | null = null;
+  private documentLoadGeneration = 0;
+  private readonly platformMicrotaskQueue = new PlatformMicrotaskQueue();
+  private dynamicScriptObserverId: number | null = null;
+  private activePageScriptController: AbortController | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -532,6 +727,13 @@ export class RenderEngine {
     }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
+    this.pageScripting = {
+      javascript: opts.pageScripting?.javascript ?? true,
+      lua: opts.pageScripting?.lua ?? true,
+    };
+    if (opts.mediaFeatures?.scripting === undefined) {
+      this.mediaFeatures.scripting = this.pageScripting.javascript || this.pageScripting.lua ? 'enabled' : 'none';
+    }
     for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
@@ -637,12 +839,22 @@ export class RenderEngine {
   // Carga de documentos
   // -----------------------------------------------------------------------
   async loadUrl(url: string): Promise<void> {
+    this.cancelPageScriptLoads();
+    this.resources.cancelFontLoads();
+    const loadGeneration = ++this.documentLoadGeneration;
     try {
-      const res = await fetch(url);
+      const documentUrl = new URL(url, browserPageUrl()).href;
+      const res = await fetch(documentUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+      const cspHeader = typeof res.headers?.get === 'function'
+        ? res.headers.get('content-security-policy')
+        : null;
       const text = await res.text();
-      await this.loadDocument(text, url);
+      if (this.documentLoadGeneration !== loadGeneration) return;
+      const responseUrl = res.url ? new URL(res.url, documentUrl).href : documentUrl;
+      await this.loadDocumentForGeneration(text, responseUrl, loadGeneration, cspHeader);
     } catch (err: any) {
+      if (this.documentLoadGeneration !== loadGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
@@ -712,6 +924,9 @@ export class RenderEngine {
   }
 
   private async loadApplicableFontFaces(): Promise<void> {
+    const loadGeneration = this.documentLoadGeneration;
+    const loadedDocument = this.document;
+    const isCurrentDocument = () => this.documentLoadGeneration === loadGeneration && this.document === loadedDocument;
     const fontRules: FontFaceRule[] = [];
     for (const sheet of this.styleSheets) {
       for (const rule of sheet.rules) {
@@ -725,16 +940,52 @@ export class RenderEngine {
       rule.stretch, rule.unicodeRange, rule.variant, rule.featureSettings, rule.variationSettings,
       rule.ascentOverride, rule.descentOverride, rule.lineGapOverride, rule.sizeAdjust,
     ]));
-    if (this.activeFontFaceSignature === signature) return;
+    if (!isCurrentDocument() || this.activeFontFaceSignature === signature) return;
     this.activeFontFaceSignature = signature;
-    const load = this.fontFaceLoad.then(() => this.resources.loadFontFaces(
-      fontRules, this.currentUrl, (msg) => this.log(msg, 'warn', 'engine'),
-    ));
+    const load = this.fontFaceLoad.then(async () => {
+      if (!isCurrentDocument()) return;
+      await this.resources.loadFontFaces(
+        fontRules, this.currentUrl, (msg) => this.log(msg, 'warn', 'engine'),
+      );
+    });
     this.fontFaceLoad = load.catch(() => undefined);
     await load;
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    this.cancelPageScriptLoads();
+    this.resources.cancelFontLoads();
+    const baseUrl = isHttpUrl(this.currentUrl) ? this.currentUrl : browserPageUrl();
+    let documentUrl = url;
+    try { documentUrl = new URL(url, baseUrl).href; }
+    catch { /* Preserve an invalid/opaque URL so network resource checks reject it. */ }
+    return this.loadDocumentForGeneration(html, documentUrl, ++this.documentLoadGeneration);
+  }
+
+  private async loadDocumentForGeneration(
+    html: string,
+    url: string,
+    loadGeneration: number,
+    cspHeader: string | null = null,
+  ): Promise<void> {
+    if (this.documentLoadGeneration !== loadGeneration) return;
+    // A navigation request is not a new document until its response is
+    // accepted here. Keep the active document's queued microtasks alive when
+    // a speculative load fails or loses a race.
+    this.platformMicrotaskQueue.advanceGeneration();
+    this.preloadedLuaModuleSources.clear();
+    this.preloadedLuaModuleBytes = 0;
+    this.preloadedJavascriptModuleSources.clear();
+    this.preloadedJavascriptModuleBytes = 0;
+    this.evaluatedJavascriptModuleUrls.clear();
+    this.storageManager.beginDocument(url, this.currentUrl);
+    this.clearDynamicScriptObserver();
+    // A new document gets fresh page-language contexts and cannot retain old
+    // globals, DOM handles, event closures, or scheduled callbacks.
+    this.scriptRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime?.dispose();
+    this.luaRuntime = null;
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -754,6 +1005,10 @@ export class RenderEngine {
     console.log('[aurora] fase: parse');
     const parser = HTMLParser.parseDocument(html);
     this.document = parser.getDocument();
+    const loadedDocument = this.document;
+    this.cspPolicyChecker = createCspPolicyChecker(loadedDocument, url, cspHeader);
+    this.resources.cspPolicyChecker = this.cspPolicyChecker;
+    const isCurrentDocument = () => this.documentLoadGeneration === loadGeneration && this.document === loadedDocument;
     console.log('[aurora] parse ok, scripts:', parser.scripts.length);
     this.document._engine = this;
     for (const e of parser.errors.slice(0, 10)) {
@@ -781,6 +1036,10 @@ export class RenderEngine {
     const linkJobs = styleSources.map(async source => {
       let sheet: StyleSheet | null = null;
       if (source.tagName === 'style') {
+        if (!this.allowsCspResource('style', null)) {
+          this.log('[csp] inline stylesheet blocked by the document policy', 'warn', 'engine');
+          return;
+        }
         sheet = parseStylesheet(source.textContent ?? '', url);
       } else {
         const href = source.getAttribute('href');
@@ -799,6 +1058,7 @@ export class RenderEngine {
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
+    if (!isCurrentDocument()) return;
     // La cascada sigue el orden del árbol: links y bloques inline se
     // intercalan según su posición y los imports se expanden en su sitio.
     for (const source of styleSources) {
@@ -814,6 +1074,7 @@ export class RenderEngine {
     // 3. Fuentes @font-face
     this.status = 'cargando fuentes';
     await this.loadApplicableFontFaces();
+    if (!isCurrentDocument()) return;
 
     // 4. Estilos + layout + primer paint
     console.log('[aurora] fuentes ok');
@@ -830,44 +1091,528 @@ export class RenderEngine {
 
     // 5. Scripts
     console.log('[aurora] fase: scripts');
-    const scripts = this.document.getElementsByTagName('script');
+    const scripts = loadedDocument.getElementsByTagName('script');
+    for (const script of scripts) script._scriptAlreadyStarted = true;
+    const allowsScript = (scriptUrl: string | null) => this.allowsCspResource('script', scriptUrl);
+    const logCspScriptBlock = (source: string) => this.log(`[csp] script blocked by the document policy: ${source}`, 'warn', 'engine');
     this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
+    const asyncScriptJobs = new Set<Promise<void>>();
+    const dynamicScriptJobs = new Set<Promise<void>>();
+    let orderedDynamicScriptJobs: Promise<void> = Promise.resolve();
+    let pendingOrderedDynamicScripts = 0;
+    const seenDynamicScripts = new WeakSet<Element>(scripts);
+    const scriptLoadController = new AbortController();
+    this.activePageScriptController = scriptLoadController;
+    const scheduleExternalScriptLoad = createExternalScriptLoadQueue(scriptLoadController.signal);
+    const inFlightJavascriptModuleEvaluations = new Map<string, Promise<boolean>>();
+    const awaitModuleEvaluationOrAbort = async (completion: Promise<boolean>): Promise<boolean> => {
+      const signal = scriptLoadController.signal;
+      if (signal.aborted) return false;
+      let abortListener: (() => void) | null = null;
+      const aborted = new Promise<boolean>(resolve => {
+        abortListener = () => resolve(false);
+        signal.addEventListener('abort', abortListener, { once: true });
+        if (signal.aborted) abortListener();
+      });
+      try { return await Promise.race([completion, aborted]); }
+      finally {
+        if (abortListener) signal.removeEventListener('abort', abortListener);
+      }
+    };
+    const deferredExternalScripts: Array<{
+      source: Promise<{ code: string; filename: string } | null>;
+      language: 'javascript' | 'lua';
+      isModule: boolean;
+    } | null> = [];
+    let inlineModuleSequence = 0;
+    let javascriptRuntimePromise: Promise<ScriptRuntime> | null = null;
+    let luaRuntimePromise: Promise<LuaScriptRuntime> | null = null;
+    const ensureJavascriptRuntime = async (): Promise<ScriptRuntime | null> => {
+      if (!isCurrentDocument()) return null;
+      if (this.scriptRuntime) return this.scriptRuntime;
+      if (!javascriptRuntimePromise) {
+        const creating = ScriptRuntime.create(this).then(runtime => {
+          if (!isCurrentDocument()) {
+            runtime.dispose();
+            return runtime;
+          }
+          this.scriptRuntime = runtime;
+          runtime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+          runtime.onError = (err, source) => this.reportError(err, source);
+          return runtime;
+        });
+        javascriptRuntimePromise = creating;
+        void creating.catch(() => {
+          if (javascriptRuntimePromise === creating) javascriptRuntimePromise = null;
+        });
+      }
+      const runtime = await javascriptRuntimePromise;
+      return isCurrentDocument() && this.scriptRuntime === runtime ? runtime : null;
+    };
+    const ensureLuaRuntime = async (): Promise<LuaScriptRuntime | null> => {
+      if (!isCurrentDocument()) return null;
+      if (this.luaRuntime) return this.luaRuntime;
+      if (!luaRuntimePromise) {
+        const creating = LuaScriptRuntime.create(this).then(runtime => {
+          if (!isCurrentDocument()) {
+            runtime.dispose();
+            return runtime;
+          }
+          this.luaRuntime = runtime;
+          return runtime;
+        });
+        luaRuntimePromise = creating;
+        void creating.catch(() => {
+          if (luaRuntimePromise === creating) luaRuntimePromise = null;
+        });
+      }
+      const runtime = await luaRuntimePromise;
+      return isCurrentDocument() && this.luaRuntime === runtime ? runtime : null;
+    };
+    const loadExternalScriptSource = (resolved: string, requestedSrc: string): Promise<{ code: string; filename: string } | null> => {
+      let virtualUrl: string;
+      try { virtualUrl = resolveVirtualFetchUrl(url, resolved); }
+      catch (error: any) {
+        if (isCurrentDocument() && error?.name !== 'AbortError') {
+          this.log(`[script] fallo al cargar ${requestedSrc}: ${error?.message ?? error}`, 'error', 'engine');
+        }
+        return Promise.resolve(null);
+      }
+      if (!allowsScript(virtualUrl)) {
+        logCspScriptBlock(requestedSrc);
+        return Promise.resolve(null);
+      }
+      return scheduleExternalScriptLoad(async () => {
+        const scheme = new URL(virtualUrl).protocol;
+        if (scheme !== 'http:' && scheme !== 'https:') {
+          throw new Error(`script URL scheme is not allowed: ${scheme}`);
+        }
+        const response = await fetch(virtualUrl, {
+          credentials: 'omit',
+          // The host fetch would follow a cross-origin redirect before Aurora
+          // could inspect response.url. Reject redirects before sending a
+          // request to the redirected destination.
+          redirect: 'error',
+          signal: scriptLoadController.signal,
+        });
+        if (!isCurrentDocument() || scriptLoadController.signal.aborted) throw abortError();
+        const code = await readPageScriptResponse(response, virtualUrl, url);
+        if (!isCurrentDocument() || scriptLoadController.signal.aborted) throw abortError();
+        return { code, filename: virtualUrl };
+      }).catch((error: any) => {
+        if (isCurrentDocument() && error?.name !== 'AbortError') {
+          this.log(`[script] fallo al cargar ${requestedSrc}: ${error?.message ?? error}`, 'error', 'engine');
+        }
+        return null;
+      });
+    };
+
+    const pendingJavascriptModuleLoads = new Map<string, Promise<{ code: string; filename: string } | null>>();
+    const loadJavascriptModuleSource = (
+      resolved: string,
+      requestedSrc: string,
+    ): Promise<{ code: string; filename: string } | null> => {
+      let key: string;
+      try { key = resolveVirtualFetchUrl(url, resolved); }
+      catch { return loadExternalScriptSource(resolved, requestedSrc); }
+      const pending = pendingJavascriptModuleLoads.get(key);
+      if (pending) return pending;
+      const loading = loadExternalScriptSource(key, requestedSrc);
+      pendingJavascriptModuleLoads.set(key, loading);
+      void loading.then(() => {
+        if (pendingJavascriptModuleLoads.get(key) === loading) pendingJavascriptModuleLoads.delete(key);
+      });
+      return loading;
+    };
+
+    const cacheJavascriptModuleSource = (moduleUrl: string, code: string): boolean => {
+      if (this.preloadedJavascriptModuleSources.has(moduleUrl)) return true;
+      const sizeError = pageScriptSizeError(code, moduleUrl);
+      if (sizeError) {
+        this.log(`[js] ${sizeError.message}`, 'error', 'engine');
+        return false;
+      }
+      const sourceBytes = new TextEncoder().encode(code).byteLength;
+      if (this.preloadedJavascriptModuleSources.size >= MAX_PRELOADED_JAVASCRIPT_MODULES
+        || this.preloadedJavascriptModuleBytes + sourceBytes > MAX_PRELOADED_JAVASCRIPT_MODULE_BYTES) {
+        this.log(`[js] se excedió el presupuesto de módulos ES precargados: ${moduleUrl}`, 'error', 'engine');
+        return false;
+      }
+      this.preloadedJavascriptModuleSources.set(moduleUrl, code);
+      this.preloadedJavascriptModuleBytes += sourceBytes;
+      return true;
+    };
+
+    // QuickJS asks for one source at a time while linking. Keep its synchronous
+    // loader network-free: Engine fetches the missing URL under the document's
+    // origin, CSP, response-size and aggregate graph budgets, then retries.
+    const evaluateStaticJavascriptModule = (
+      runtime: ScriptRuntime,
+      source: { code: string; filename: string },
+    ): Promise<boolean> => {
+      let rootUrl: string;
+      try { rootUrl = new URL(source.filename).href; }
+      catch {
+        this.log(`[js] URL base inválida para módulo ES: ${source.filename}`, 'error', 'engine');
+        return Promise.resolve(false);
+      }
+      if (this.evaluatedJavascriptModuleUrls.has(rootUrl)) return Promise.resolve(true);
+      const inFlight = inFlightJavascriptModuleEvaluations.get(rootUrl);
+      if (inFlight) return inFlight;
+
+      const evaluation = (async (): Promise<boolean> => {
+        const existingRoot = this.preloadedJavascriptModuleSources.get(rootUrl);
+        if (!cacheJavascriptModuleSource(rootUrl, existingRoot ?? source.code)) return false;
+        const rootCode = this.preloadedJavascriptModuleSources.get(rootUrl)!;
+        const moduleUrlsInGraph = new Set<string>();
+
+        for (let attempt = 0; attempt <= MAX_PRELOADED_JAVASCRIPT_MODULES; attempt++) {
+          if (!isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+          const result = runtime.evalModuleForEngine(rootCode, rootUrl);
+          for (const moduleUrl of result.moduleUrls) moduleUrlsInGraph.add(moduleUrl);
+          if (result.status === 'evaluated') {
+            const completed = result.completion
+              ? await awaitModuleEvaluationOrAbort(result.completion)
+              : true;
+            if (!isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+            this.evaluatedJavascriptModuleUrls.add(rootUrl);
+            for (const moduleUrl of moduleUrlsInGraph) this.evaluatedJavascriptModuleUrls.add(moduleUrl);
+            return completed;
+          }
+          if (result.status === 'error') {
+            this.evaluatedJavascriptModuleUrls.add(rootUrl);
+            return false;
+          }
+
+          let requestedUrl: string;
+          try {
+            requestedUrl = resolveStaticModuleSpecifier(url, rootUrl, result.moduleUrl);
+          } catch (error: any) {
+            this.log(`[js] no se pudo resolver un import del módulo ${rootUrl}: ${error?.message ?? error}`, 'error', 'engine');
+            return false;
+          }
+          if (!allowsScript(requestedUrl)) {
+            logCspScriptBlock(requestedUrl);
+            return false;
+          }
+          if (this.preloadedJavascriptModuleSources.has(requestedUrl)) {
+            this.log(`[js] el loader de módulos no encontró una fuente precargada: ${requestedUrl}`, 'error', 'engine');
+            return false;
+          }
+          if (attempt === MAX_PRELOADED_JAVASCRIPT_MODULES) {
+            this.log(`[js] el grafo de módulos ES excede ${MAX_PRELOADED_JAVASCRIPT_MODULES} fuentes`, 'error', 'engine');
+            return false;
+          }
+
+          const loaded = await loadJavascriptModuleSource(requestedUrl, requestedUrl);
+          if (!loaded || !isCurrentDocument() || scriptLoadController.signal.aborted) return false;
+          let loadedUrl: string;
+          try { loadedUrl = new URL(loaded.filename).href; }
+          catch {
+            this.log(`[js] URL final inválida para módulo ES: ${requestedUrl}`, 'error', 'engine');
+            return false;
+          }
+          if (loadedUrl !== requestedUrl) {
+            this.log(`[js] la URL normalizada del módulo no coincide: ${requestedUrl}`, 'error', 'engine');
+            return false;
+          }
+          if (!cacheJavascriptModuleSource(loadedUrl, loaded.code)) return false;
+        }
+        return false;
+      })();
+      inFlightJavascriptModuleEvaluations.set(rootUrl, evaluation);
+      const clearInFlightEvaluation = () => {
+        if (inFlightJavascriptModuleEvaluations.get(rootUrl) === evaluation) {
+          inFlightJavascriptModuleEvaluations.delete(rootUrl);
+        }
+      };
+      void evaluation.then(clearInFlightEvaluation, clearInFlightEvaluation);
+      return evaluation;
+    };
+
+    // Explicit declarations authorize a bounded set of same-origin Lua source
+    // modules. Their chunks stay dormant until require() is called.
+    if (this.pageScripting.lua) {
+      const moduleDeclarations = [...scripts].filter((script) =>
+        (script.getAttribute('type') ?? '').trim().toLowerCase() === 'text/lua-module');
+      if (moduleDeclarations.length > MAX_PRELOADED_LUA_MODULES) {
+        this.log(`se permiten hasta ${MAX_PRELOADED_LUA_MODULES} módulos Lua precargados por documento`, 'error', 'engine');
+      }
+      const seenModuleUrls = new Set<string>();
+      for (const script of moduleDeclarations.slice(0, MAX_PRELOADED_LUA_MODULES)) {
+        if (!isCurrentDocument()) return;
+        const src = script.getAttribute('src');
+        if (!src) {
+          this.log('[lua] una declaración text/lua-module requiere src', 'error', 'engine');
+          continue;
+        }
+        const resolved = this.resources.resolveUrl(src, url);
+        let requestedModuleUrl: string;
+        try { requestedModuleUrl = canonicalLuaModuleUrl(resolved); }
+        catch {
+          this.log(`[lua] URL inválida para módulo ${src}`, 'error', 'engine');
+          continue;
+        }
+        if (seenModuleUrls.has(requestedModuleUrl)) continue;
+        seenModuleUrls.add(requestedModuleUrl);
+        const loaded = await loadExternalScriptSource(requestedModuleUrl, src);
+        if (!loaded || !isCurrentDocument()) continue;
+        const sourceBytes = new TextEncoder().encode(loaded.code).byteLength;
+        let moduleUrl: string;
+        try { moduleUrl = canonicalLuaModuleUrl(loaded.filename); }
+        catch {
+          this.log(`[lua] URL final inválida para módulo ${src}`, 'error', 'engine');
+          continue;
+        }
+        if (this.preloadedLuaModuleSources.has(moduleUrl)) continue;
+        if (this.preloadedLuaModuleSources.size >= MAX_PRELOADED_LUA_MODULES
+          || this.preloadedLuaModuleBytes + sourceBytes > MAX_PRELOADED_LUA_MODULE_BYTES) {
+          this.log(`[lua] se excedió el presupuesto de fuentes de módulos precargados: ${src}`, 'error', 'engine');
+          continue;
+        }
+        this.preloadedLuaModuleSources.set(moduleUrl, loaded.code);
+        this.preloadedLuaModuleBytes += sourceBytes;
+      }
     }
-    for (const script of scripts) {
-      const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+    type DynamicScriptSource = {
+      script: Element;
+      language: 'javascript' | 'lua';
+      filename: string;
+      code: string;
+    };
+    const loadDynamicScript = async (script: Element): Promise<DynamicScriptSource | null> => {
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      const language = classifyScriptType(type);
+      if (!language || language === 'javascript' && !this.pageScripting.javascript ||
+          language === 'lua' && !this.pageScripting.lua) return null;
+      // Dynamic ES modules need the module loader and are not treated as classic scripts.
+      if (language === 'javascript' && type === 'module') return null;
+
+      let code = script.textContent ?? '';
+      let filename = url;
       const src = script.getAttribute('src');
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
-        try {
-          const res = await fetch(resolved);
-          const code = await res.text();
-          this.runScript(code, resolved, type === 'module');
-        } catch (err: any) {
-          this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+        const loaded = await loadExternalScriptSource(resolved, src);
+        if (!loaded) return null;
+        code = loaded.code;
+        filename = loaded.filename;
+      } else if (!allowsScript(null)) {
+        logCspScriptBlock('<inline>');
+        return null;
+      }
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return null;
+      const sizeError = pageScriptSizeError(code, filename);
+      if (sizeError) {
+        this.log(`[${language}] ${sizeError.message}`, 'error', 'engine');
+        return null;
+      }
+      return { script, language, filename, code };
+    };
+    const executeDynamicScript = async (source: DynamicScriptSource | null): Promise<void> => {
+      if (!source) return;
+      const { script, language, filename, code } = source;
+      if (!isCurrentDocument() || !loadedDocument.contains(script)) return;
+      try {
+        if (language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument() && loadedDocument.contains(script)) runtime.execute(code, filename);
+        } else {
+          const runtime = await ensureJavascriptRuntime();
+          if (runtime && isCurrentDocument() && loadedDocument.contains(script)) runtime.evalScript(code, filename);
         }
+      } catch (error: any) {
+        if (isCurrentDocument()) this.log(`[${language}] fallo al ejecutar script dinámico ${filename}: ${error?.message ?? error}`, 'error', 'engine');
+      }
+    };
+    const collectScripts = (node: DomNode, output: Element[]) => {
+      if (node.nodeType === 1) {
+        const element = node as Element;
+        if (element.tagName === 'script') output.push(element);
+      }
+      for (const child of node.childNodes) collectScripts(child, output);
+    };
+    const observerId = createMutationObserver(records => {
+      if (!isCurrentDocument()) return;
+      const addedScripts: Element[] = [];
+      for (const record of records) {
+        for (const node of record.addedNodes) collectScripts(node, addedScripts);
+      }
+      for (const script of addedScripts) {
+        if (seenDynamicScripts.has(script)) continue;
+        seenDynamicScripts.add(script);
+        if (script._scriptAlreadyStarted) continue;
+        script._scriptAlreadyStarted = true;
+        // Start all downloads immediately. Scripts with async=false share an
+        // insertion-order execution chain; the default async scripts race.
+        const source = loadDynamicScript(script);
+        let job: Promise<void>;
+        if (script.async === false) {
+          pendingOrderedDynamicScripts++;
+          const previous = orderedDynamicScriptJobs;
+          const execution = previous.then(() => source).then(executeDynamicScript);
+          const tail = execution.catch(() => {});
+          orderedDynamicScriptJobs = tail;
+          job = execution.finally(() => {
+            pendingOrderedDynamicScripts--;
+            if (pendingOrderedDynamicScripts === 0 && orderedDynamicScriptJobs === tail) {
+              orderedDynamicScriptJobs = Promise.resolve();
+            }
+          });
+        } else {
+          job = source.then(executeDynamicScript);
+        }
+        trackScriptJob(dynamicScriptJobs, job.catch((error: any) => {
+          if (isCurrentDocument() && error?.name !== 'AbortError') {
+            this.log(`[script] fallo al ejecutar script dinámico: ${error?.message ?? error}`, 'error', 'engine');
+          }
+        }));
+      }
+    }, {
+      internal: true,
+      enqueueMicrotask: (callback, onDiscard) => this.enqueuePlatformMicrotask(callback, this, onDiscard),
+    });
+    this.dynamicScriptObserverId = observerId;
+    observeMutations(observerId, loadedDocument, { childList: true, subtree: true });
+    for (const script of scripts) {
+      if (!isCurrentDocument()) return;
+      const type = (script.getAttribute('type') ?? '').toLowerCase();
+      const language = classifyScriptType(type);
+      if (!language) continue;
+      if (language === 'javascript' && !this.pageScripting.javascript) continue;
+      if (language === 'lua' && !this.pageScripting.lua) continue;
+      const src = script.getAttribute('src');
+      if (!src && !allowsScript(null)) {
+        logCspScriptBlock('<inline>');
+        continue;
+      }
+      const run = async (code: string, filename: string) => {
+        if (!isCurrentDocument()) return;
+        const sizeError = pageScriptSizeError(code, filename);
+        if (sizeError) {
+          this.log(`[${language}] ${sizeError.message}`, 'error', 'engine');
+          return;
+        }
+        if (language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument()) runtime.execute(code, filename);
+          return;
+        }
+        const runtime = await ensureJavascriptRuntime();
+        if (!runtime || !isCurrentDocument()) return;
+        if (isModule) await evaluateStaticJavascriptModule(runtime, { code, filename });
+        else runtime.evalScript(code, filename);
+      };
+      const isModule = language === 'javascript' && type === 'module';
+      if (src) {
+        const resolved = this.resources.resolveUrl(src, url);
+        const loadSource = () => isModule
+          ? loadJavascriptModuleSource(resolved, src)
+          : loadExternalScriptSource(resolved, src);
+        if (script.hasAttribute('async')) {
+          const job = (async () => {
+            const source = await loadSource();
+            if (source && isCurrentDocument()) await run(source.code, source.filename);
+          })();
+          trackScriptJob(asyncScriptJobs, job.catch((err: any) => {
+            if (isCurrentDocument() && err?.name !== 'AbortError') {
+              this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
+            }
+          }));
+        } else if (isModule || script.hasAttribute('defer')) {
+          deferredExternalScripts.push({ source: loadSource(), language, isModule });
+        } else {
+          const source = await loadSource();
+          if (source && isCurrentDocument()) {
+            try { await run(source.code, source.filename); }
+            catch (err: any) {
+              this.log(`[${language}] fallo al ejecutar script ${src}: ${err?.message ?? err}`, 'error', 'engine');
+            }
+          }
+        }
+      } else if (isModule) {
+        // Static module scripts are deferred by default, like external modules.
+        const inlineModuleId = ++inlineModuleSequence;
+        let inlineModuleFilename = `about:blank#aurora-inline-module-${inlineModuleId}`;
+        try {
+          const inlineModuleUrl = new URL(url);
+          inlineModuleUrl.hash = `aurora-inline-module-${inlineModuleId}`;
+          inlineModuleFilename = inlineModuleUrl.href;
+        } catch { /* Opaque documents can run inline modules but cannot resolve imports. */ }
+        deferredExternalScripts.push({
+          source: Promise.resolve({ code: script.textContent ?? '', filename: inlineModuleFilename }),
+          language,
+          isModule,
+        });
       } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
+        await run(script.textContent ?? '', url);
       }
     }
 
+    // Deferred classic external scripts and static modules run after parsing
+    // in document order, regardless of the order their network requests finished.
+    for (let deferredIndex = 0; deferredIndex < deferredExternalScripts.length; deferredIndex++) {
+      if (!isCurrentDocument()) return;
+      const deferred = deferredExternalScripts[deferredIndex];
+      deferredExternalScripts[deferredIndex] = null;
+      if (!deferred) continue;
+      const source = await deferred.source;
+      if (!source || !isCurrentDocument()) continue;
+      try {
+        if (deferred.language === 'lua') {
+          const runtime = await ensureLuaRuntime();
+          if (runtime && isCurrentDocument()) runtime.execute(source.code, source.filename);
+        } else {
+          const runtime = await ensureJavascriptRuntime();
+          if (runtime && isCurrentDocument()) {
+            if (deferred.isModule) await evaluateStaticJavascriptModule(runtime, source);
+            else runtime.evalScript(source.code, source.filename);
+          }
+        }
+      } catch (err: any) {
+        this.log(`[${deferred.language}] fallo al ejecutar script ${source.filename}: ${err?.message ?? err}`, 'error', 'engine');
+      }
+    }
+    deferredExternalScripts.length = 0;
+    if (!isCurrentDocument()) return;
+
+    // Preserve the existing JS-enabled document runtime contract for host
+    // diagnostics and APIs even when the document has no JS script element.
+    // Lua-only documents can disable this context through pageScripting.
+    if (this.pageScripting.javascript && !this.scriptRuntime) {
+      await ensureJavascriptRuntime();
+    }
+    if (!isCurrentDocument()) return;
+
     // 6. DOMContentLoaded
-    this.document.readyState = 'interactive';
+    loadedDocument.readyState = 'interactive';
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
-    dispatchEvent(this.document, dclEvent);
-    this.scriptRuntime?.fireWindowEvent(dclEvent);
+    dispatchEvent(loadedDocument, dclEvent);
+    const jsRuntimeAtDOMContentLoaded = this.scriptRuntime as ScriptRuntime | null;
+    const luaRuntimeAtDOMContentLoaded = this.luaRuntime as LuaScriptRuntime | null;
+    jsRuntimeAtDOMContentLoaded?.fireWindowEvent(dclEvent);
+    luaRuntimeAtDOMContentLoaded?.dispatchWindowEvent(dclEvent);
 
     // 7. Imágenes (async; cada carga invalida el layout)
-    this.resources.loadDocumentImages(this.document, url).then(() => {
+    const waitForDynamicScripts = async () => {
+      while (isCurrentDocument() && dynamicScriptJobs.size > 0) {
+        const batch = [...dynamicScriptJobs];
+        await Promise.all(batch);
+      }
+    };
+    void Promise.all([
+      this.resources.loadDocumentImages(loadedDocument, url),
+      Promise.all([...asyncScriptJobs]),
+    ]).then(async () => {
+      await waitForDynamicScripts();
+      if (!isCurrentDocument()) return;
       this.invalidate('layout');
-      this.document!.readyState = 'complete';
+      loadedDocument.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
-      dispatchEvent(this.document!, loadEvent);
+      dispatchEvent(loadedDocument, loadEvent);
       this.scriptRuntime?.fireWindowEvent(loadEvent);
+      this.luaRuntime?.dispatchWindowEvent(loadEvent);
       this.emit('resources-loaded', null);
     });
 
@@ -884,6 +1629,19 @@ export class RenderEngine {
     this.events = this.input;
   }
 
+  private clearDynamicScriptObserver(): void {
+    if (this.dynamicScriptObserverId === null) return;
+    disconnectMutationObserver(this.dynamicScriptObserverId);
+    destroyMutationObserver(this.dynamicScriptObserverId);
+    this.dynamicScriptObserverId = null;
+  }
+
+  private cancelPageScriptLoads(): void {
+    const controller = this.activePageScriptController;
+    this.activePageScriptController = null;
+    controller?.abort();
+  }
+
   runScript(code: string, filename: string, isModule: boolean) {
     if (!this.scriptRuntime) return;
     if (isModule) {
@@ -891,6 +1649,13 @@ export class RenderEngine {
     } else {
       this.scriptRuntime.evalScript(code, filename);
     }
+  }
+
+  async runLuaScript(code: string, filename: string): Promise<boolean> {
+    if (!this.pageScripting.lua) return false;
+    const runtime = this.luaRuntime ?? await LuaScriptRuntime.create(this);
+    this.luaRuntime = runtime;
+    return runtime.execute(code, filename);
   }
 
   navigate(url: string) {
@@ -926,104 +1691,114 @@ export class RenderEngine {
   computeAllStyles() {
     const doc = this.document;
     if (!doc?.documentElement) return;
-    this.styleVersion++;
-    this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
-    const full = this.fullCascade;
-    this.fullCascade = false;
-    // Las pistas de pseudoelementos dependen de clases y ancestros; una
-    // recascada completa (carga, cambio de clase) las invalida.
-    if (full) this.pseudoHints = new WeakMap();
+    const previousSelectorBudget = engine.ctx.selectorMatchBudget;
+    const selectorPassBudget = createSelectorMatchBudget(MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK);
+    engine.ctx.selectorMatchBudget = selectorPassBudget;
+    try {
+      this.styleVersion++;
+      this.layoutEngine.invalidateIntrinsicMeasurements();
+      const full = this.fullCascade;
+      this.fullCascade = false;
+      // Las pistas de pseudoelementos dependen de clases y ancestros; una
+      // recascada completa (carga, cambio de clase) las invalida.
+      if (full) this.pseudoHints = new WeakMap();
 
-    // ¿cambiaron las props heredables (o custom props) entre dos computed?
-    // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
-    const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
-      if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
-      const oc = oldCs.customProps, nc = newCs.customProps;
-      if (oc.size !== nc.size) return true;
-      for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
-      const o = oldCs.longhands, n = newCs.longhands;
-      if (o.size !== n.size) return true;
-      for (const [k, v] of o) {
-        if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
-        if (n.get(k) !== v) return true;
-      }
-      for (const [k] of n) {
-        if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
-        if (!o.has(k)) return true;
-      }
-      return false;
-    };
-
-    // font-size raíz: html sin padre
-    const htmlEl = doc.documentElement;
-    const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
-      const cs = el._computedStyle as ComputedStyle | undefined;
-      const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
-      let selfCs: ComputedStyle;
-      let changedForChildren = false;
-      if (need) {
-        const oldCs = cs;
-        selfCs = engine.computeStyle(el, parentCs);
-        selfCs.viewportRef = this.viewport;
-        selfCs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
-        el._computedStyle = selfCs;
-        (el as any)._styleVersion = this.styleVersion;
-        (el as any)._absChildren = undefined;
-        // pseudo-elementos
-        this.applyPseudoElements(el, selfCs);
-        changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
-        (el as any)._cascadeDirty = false;
-      } else {
-        selfCs = cs;
-      }
-      for (const child of el.children) {
-        computeWalk(child, selfCs, changedForChildren);
-      }
-    };
-    // root font-size del html: calcular primero sin padre
-    const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
-    const htmlCs = engine.computeStyle(htmlEl, null);
-    htmlCs.viewportRef = this.viewport;
-    htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
-    this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
-    htmlEl._computedStyle = htmlCs;
-    (htmlEl as any)._styleVersion = this.styleVersion;
-    (htmlEl as any)._cascadeDirty = false;
-    this.applyPseudoElements(htmlEl, htmlCs);
-    // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
-    const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
-    const bodyEl = doc.body;
-    if (bodyEl) computeWalk(bodyEl, htmlCs, htmlChangedForKids);
-    // hijos de html distintos de body (raro pero posible)
-    for (const child of htmlEl.children) {
-      if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
-    }
-    this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
-    for (const sheet of this.styleSheets) {
-      for (const rule of sheet.rules) {
-        if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
-          this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
+      // ¿cambiaron las props heredables (o custom props) entre dos computed?
+      // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
+      const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
+        if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
+        const oc = oldCs.customProps, nc = newCs.customProps;
+        if (oc.size !== nc.size) return true;
+        for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
+        const o = oldCs.longhands, n = newCs.longhands;
+        if (o.size !== n.size) return true;
+        for (const [k, v] of o) {
+          if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
+          if (n.get(k) !== v) return true;
         }
+        for (const [k] of n) {
+          if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
+          if (!o.has(k)) return true;
+        }
+        return false;
+      };
+
+      // font-size raíz: html sin padre
+      const htmlEl = doc.documentElement;
+      const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
+        const cs = el._computedStyle as ComputedStyle | undefined;
+        const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
+        let selfCs: ComputedStyle;
+        let changedForChildren = false;
+        if (need) {
+          const oldCs = cs;
+          selfCs = engine.computeStyle(el, parentCs);
+          selfCs.viewportRef = this.viewport;
+          selfCs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
+          el._computedStyle = selfCs;
+          (el as any)._styleVersion = this.styleVersion;
+          (el as any)._absChildren = undefined;
+          // pseudo-elementos
+          this.applyPseudoElements(el, selfCs);
+          changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
+          (el as any)._cascadeDirty = false;
+        } else {
+          selfCs = cs;
+        }
+        for (const child of el.children) {
+          computeWalk(child, selfCs, changedForChildren);
+        }
+      };
+      // root font-size del html: calcular primero sin padre
+      const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
+      const htmlCs = engine.computeStyle(htmlEl, null);
+      htmlCs.viewportRef = this.viewport;
+      htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
+      this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
+      htmlEl._computedStyle = htmlCs;
+      (htmlEl as any)._styleVersion = this.styleVersion;
+      (htmlEl as any)._cascadeDirty = false;
+      this.applyPseudoElements(htmlEl, htmlCs);
+      // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
+      const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
+      const bodyEl = doc.body;
+      if (bodyEl) computeWalk(bodyEl, htmlCs, htmlChangedForKids);
+      // hijos de html distintos de body (raro pero posible)
+      for (const child of htmlEl.children) {
+        if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
       }
-    }
-    this.layoutEngine.counterStyles = this.activeCounterStyles;
-    this.updateCounterPseudoContent(htmlEl);
-    // keyframes
-    const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
-    for (const sheet of this.styleSheets) {
-      for (const rule of sheet.rules) {
-        if ('frames' in rule) {
-          const kfr = rule as KeyframesRule;
-          if (evaluateMediaQuerySyntax(kfr.media, this.mediaViewport()) && !kfLookup.has(kfr.name)) {
-            kfLookup.set(kfr.name, kfr.frames);
+      this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
+      for (const sheet of this.styleSheets) {
+        for (const rule of sheet.rules) {
+          if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
+            this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
           }
         }
       }
+      this.layoutEngine.counterStyles = this.activeCounterStyles;
+      this.updateCounterPseudoContent(htmlEl);
+      // keyframes
+      const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
+      for (const sheet of this.styleSheets) {
+        for (const rule of sheet.rules) {
+          if ('frames' in rule) {
+            const kfr = rule as KeyframesRule;
+            if (evaluateMediaQuerySyntax(kfr.media, this.mediaViewport()) && !kfLookup.has(kfr.name)) {
+              kfLookup.set(kfr.name, kfr.frames);
+            }
+          }
+        }
+      }
+      this.animationEngine.setKeyframes(kfLookup);
+      (htmlEl as any)._styleVersion = this.styleVersion;
+      void INITIAL_VALUES;
+      if (selectorPassBudget.exceeded) {
+        this.log(`[css] selector matching reached the ${MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK}-work recascade limit; remaining matches were skipped`, 'warn', 'engine');
+      }
+    } finally {
+      engine.ctx.selectorMatchBudget = previousSelectorBudget;
     }
-    this.animationEngine.setKeyframes(kfLookup);
-    (htmlEl as any)._styleVersion = this.styleVersion;
-    void INITIAL_VALUES;
   }
 
   private applyPseudoElements(el: Element, parentCs: ComputedStyle) {
@@ -1108,6 +1883,7 @@ export class RenderEngine {
   private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean; placeholder: boolean; selection: boolean; backdrop: boolean }>();
 
   private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
+    if (this.styleEngine.ctx.selectorMatchBudget?.exceeded) return false;
     // La clave incluye la clase del PADRE: `.check-list li::before` depende del
     // ancestro, así que dos <li> con la misma clase pueden diferir.
     const cls = el.tagName + '|' + el.id + '|' + el.className;
@@ -1128,6 +1904,7 @@ export class RenderEngine {
       selection: this.styleEngine.hasPseudoRules(el, 'selection'),
       backdrop: this.styleEngine.hasPseudoRules(el, 'backdrop'),
     };
+    if (this.styleEngine.ctx.selectorMatchBudget?.exceeded) return false;
     this.pseudoHints.set(el, next);
     return kind === 'before' ? next.before : kind === 'after' ? next.after
       : kind === 'marker' ? next.marker : kind === 'placeholder' ? next.placeholder
@@ -1820,7 +2597,12 @@ export class RenderEngine {
       }
       requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    try {
+      requestAnimationFrame(loop);
+    } catch (error) {
+      this.running = false;
+      throw error;
+    }
   }
 
   private tick(t: number) {
@@ -2547,6 +3329,7 @@ export class RenderEngine {
     const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
     dispatchEvent(node, ev);
     this.scriptRuntime?.fireWindowEvent(ev);
+    this.luaRuntime?.dispatchWindowEvent(ev);
   }
 
   // -----------------------------------------------------------------------
@@ -2593,9 +3376,20 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Timers / rAF (API para el runtime JS)
   // -----------------------------------------------------------------------
+  enqueuePlatformMicrotask(callback: () => void, owner?: object, onDiscard?: () => void): boolean {
+    return this.platformMicrotaskQueue.enqueue(callback, { owner, onDiscard });
+  }
+
+  cancelPlatformMicrotasks(owner: object): void {
+    this.platformMicrotaskQueue.cancelOwner(owner);
+  }
+
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setTimeout(fn, ms);
+    const handle = setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, ms);
     this.timers.set(id, handle);
     return id;
   }
@@ -2616,7 +3410,12 @@ export class RenderEngine {
   scheduleRaf(fn: (t: number) => void): number {
     const id = this.rafSeq++;
     this.rafCallbacks.set(id, fn);
-    this.ensureLoop();
+    try {
+      this.ensureLoop();
+    } catch (error) {
+      this.rafCallbacks.delete(id);
+      throw error;
+    }
     return id;
   }
   cancelRaf(id: number) {
@@ -2639,6 +3438,7 @@ export class RenderEngine {
     const resizeEv = new EngineEvent('resize', { bubbles: true });
     if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
+    this.luaRuntime?.dispatchWindowEvent(resizeEv);
     this.scriptRuntime?.fireMediaQueryChanges();
   }
 
@@ -2774,11 +3574,21 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.cancelPageScriptLoads();
+    this.resources.cancelFontLoads();
+    this.documentLoadGeneration++;
+    this.platformMicrotaskQueue.dispose();
+    this.clearDynamicScriptObserver();
     this.running = false;
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.luaRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime = null;
+    for (const id of [...this.timers.keys()]) this.clearTimer(id);
+    this.rafCallbacks.clear();
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);

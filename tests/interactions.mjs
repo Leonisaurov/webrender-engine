@@ -155,7 +155,9 @@ const clickAt = async (docX, docY) => {
     const canvas = document.querySelector('canvas');
     canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   });
-  await page.waitForTimeout(400);
+  // closeModal aplica el atributo hidden desde un timer de 260 ms; espera al
+  // estado observable para tolerar carga del runner sin fijar una pausa corta.
+  await page.waitForFunction(() => window.__ENGINE__.document.querySelector('#modalOverlay').hidden, null, { timeout: 2000 }).catch(() => {});
   const closed = await page.evaluate(() => window.__ENGINE__.document.querySelector('#modalOverlay').hidden);
   check('modal: Esc lo cierra', closed);
 }

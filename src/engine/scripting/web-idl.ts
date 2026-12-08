@@ -1,0 +1,350 @@
+/**
+ * Aurora's verified, Web IDL-inspired contract for language bindings.
+ *
+ * This describes only APIs present in Aurora's shared core. It is not a copy
+ * of a full WHATWG IDL corpus and its Lua extensions are not web standards.
+ */
+export type WebIDLTypeName =
+  | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
+  | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
+  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
+  | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
+  | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
+  | 'sequence<EventTarget>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
+
+export interface WebIDLArgument {
+  name: string;
+  type: WebIDLTypeName;
+  optional?: boolean;
+  variadic?: boolean;
+  defaultValue?: unknown;
+}
+
+export interface WebIDLAttribute {
+  name: string;
+  type: WebIDLTypeName;
+  readonly?: boolean;
+  getter: string;
+  setter?: string;
+}
+
+export interface WebIDLOperation {
+  name: string;
+  arguments: readonly WebIDLArgument[];
+  returns: WebIDLTypeName;
+  implementation: string;
+}
+
+export interface WebIDLInterface {
+  name: string;
+  inherits?: string;
+  attributes: readonly WebIDLAttribute[];
+  operations: readonly WebIDLOperation[];
+}
+
+const op = (
+  name: string,
+  implementation: string,
+  returns: WebIDLTypeName,
+  ...args: WebIDLArgument[]
+): WebIDLOperation => ({ name, implementation, returns, arguments: args });
+const arg = (name: string, type: WebIDLTypeName, optional = false, variadic = false): WebIDLArgument =>
+  ({ name, type, optional, variadic });
+const attr = (
+  name: string,
+  type: WebIDLTypeName,
+  getter: string,
+  setter?: string,
+): WebIDLAttribute => ({ name, type, getter, setter, readonly: !setter });
+
+export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
+  {
+    name: 'EventTarget',
+    attributes: [],
+    operations: [
+      op('addEventListener', 'EventTarget.addEventListener', 'void',
+        arg('type', 'DOMString'), arg('callback', 'EventListener?'), arg('options', 'EventListenerOptions?', true)),
+      op('removeEventListener', 'EventTarget.removeEventListener', 'void',
+        arg('type', 'DOMString'), arg('callback', 'EventListener?'), arg('options', 'EventListenerOptions?', true)),
+      op('dispatchEvent', 'EventTarget.dispatchEvent', 'boolean', arg('event', 'Event')),
+    ],
+  },
+  {
+    name: 'Node', inherits: 'EventTarget',
+    attributes: [
+      attr('nodeType', 'unsigned short', 'Node.nodeType'),
+      attr('nodeName', 'DOMString', 'Node.nodeName'),
+      attr('isConnected', 'boolean', 'Node.isConnected'),
+      attr('ownerDocument', 'Document?', 'Node.ownerDocument'),
+      attr('textContent', 'DOMString?', 'Node.textContent', 'Node.textContent'),
+      attr('parentNode', 'Node?', 'Node.parentNode'),
+      attr('parentElement', 'Element?', 'Node.parentElement'),
+      attr('firstChild', 'Node?', 'Node.firstChild'),
+      attr('lastChild', 'Node?', 'Node.lastChild'),
+      attr('previousSibling', 'Node?', 'Node.previousSibling'),
+      attr('nextSibling', 'Node?', 'Node.nextSibling'),
+      attr('previousElementSibling', 'Element?', 'Node.previousElementSibling'),
+      attr('nextElementSibling', 'Element?', 'Node.nextElementSibling'),
+      attr('childNodes', 'sequence<Node>', 'Node.childNodes'),
+    ],
+    operations: [
+      op('appendChild', 'Node.appendChild', 'Node', arg('child', 'Node')),
+      op('insertBefore', 'Node.insertBefore', 'Node', arg('node', 'Node'), arg('referenceNode', 'Node?', true)),
+      op('replaceChild', 'Node.replaceChild', 'Node', arg('newChild', 'Node'), arg('oldChild', 'Node')),
+      op('removeChild', 'Node.removeChild', 'Node', arg('child', 'Node')),
+      op('hasChildNodes', 'Node.hasChildNodes', 'boolean'),
+      op('contains', 'Node.contains', 'boolean', arg('other', 'Node?')),
+      op('cloneNode', 'Node.cloneNode', 'Node', arg('deep', 'boolean', true)),
+      op('getRootNode', 'Node.getRootNode', 'Node'),
+      op('isEqualNode', 'Node.isEqualNode', 'boolean', arg('otherNode', 'Node?')),
+      op('normalize', 'Node.normalize', 'void'),
+    ],
+  },
+  {
+    name: 'Document', inherits: 'Node',
+    attributes: [
+      attr('children', 'sequence<Element>', 'Document.children'),
+      attr('documentElement', 'Element?', 'Document.documentElement'),
+      attr('doctype', 'Node?', 'Document.doctype'),
+      attr('compatMode', 'DOMString', 'Document.compatMode'),
+      attr('forms', 'sequence<Element>', 'Document.forms'),
+      attr('head', 'Element?', 'Document.head'),
+      attr('body', 'Element?', 'Document.body'),
+      attr('activeElement', 'Element?', 'Document.activeElement'),
+      attr('readyState', 'DOMString', 'Document.readyState'),
+      attr('title', 'DOMString', 'Document.title', 'Document.title'),
+    ],
+    operations: [
+      op('getElementById', 'Document.getElementById', 'Element?', arg('id', 'DOMString')),
+      op('getElementsByTagName', 'Document.getElementsByTagName', 'sequence<Element>', arg('qualifiedName', 'DOMString')),
+      op('getElementsByClassName', 'Document.getElementsByClassName', 'sequence<Element>', arg('classNames', 'DOMString')),
+      op('querySelector', 'Document.querySelector', 'Element?', arg('selector', 'DOMString')),
+      op('querySelectorAll', 'Document.querySelectorAll', 'sequence<Element>', arg('selector', 'DOMString')),
+      op('createElement', 'Document.createElement', 'Element', arg('tagName', 'DOMString')),
+      op('createElementNS', 'Document.createElementNS', 'Element', arg('namespace', 'DOMString?'), arg('qualifiedName', 'DOMString')),
+      op('createTextNode', 'Document.createTextNode', 'Node', arg('data', 'DOMString')),
+      op('createComment', 'Document.createComment', 'Node', arg('data', 'DOMString')),
+      op('createDocumentFragment', 'Document.createDocumentFragment', 'DocumentFragment'),
+    ],
+  },
+  {
+    name: 'DocumentFragment', inherits: 'Node', attributes: [], operations: [],
+  },
+  {
+    name: 'Element', inherits: 'Node',
+    attributes: [
+      attr('children', 'sequence<Element>', 'Element.children'),
+      attr('firstElementChild', 'Element?', 'Element.firstElementChild'),
+      attr('lastElementChild', 'Element?', 'Element.lastElementChild'),
+      attr('localName', 'DOMString', 'Element.localName'),
+      attr('tagName', 'DOMString', 'Element.tagName'),
+      attr('namespaceURI', 'DOMString?', 'Element.namespaceURI'),
+      attr('id', 'DOMString', 'Element.id', 'Element.id'),
+      attr('className', 'DOMString', 'Element.className', 'Element.className'),
+      attr('innerHTML', 'DOMString', 'Element.innerHTML', 'Element.innerHTML'),
+      attr('outerHTML', 'DOMString', 'Element.outerHTML'),
+      attr('classList', 'DOMTokenList', 'Element.classList'),
+      attr('style', 'CSSStyleDeclaration', 'Element.style'),
+      attr('value', 'DOMString', 'Element.value', 'Element.value'),
+      attr('checked', 'boolean', 'Element.checked', 'Element.checked'),
+      attr('disabled', 'boolean', 'Element.disabled', 'Element.disabled'),
+      attr('required', 'boolean', 'Element.required', 'Element.required'),
+      attr('async', 'boolean', 'Element.async', 'Element.async'),
+      attr('form', 'Element?', 'Element.form'),
+    ],
+    operations: [
+      op('getAttribute', 'Element.getAttribute', 'DOMString?', arg('name', 'DOMString')),
+      op('getAttributeNames', 'Element.getAttributeNames', 'sequence<DOMString>'),
+      op('setAttribute', 'Element.setAttribute', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('hasAttribute', 'Element.hasAttribute', 'boolean', arg('name', 'DOMString')),
+      op('removeAttribute', 'Element.removeAttribute', 'void', arg('name', 'DOMString')),
+      op('toggleAttribute', 'Element.toggleAttribute', 'boolean', arg('name', 'DOMString'), arg('force', 'boolean', true)),
+      op('matches', 'Element.matches', 'boolean', arg('selectors', 'DOMString')),
+      op('closest', 'Element.closest', 'Element?', arg('selectors', 'DOMString')),
+      op('querySelector', 'Element.querySelector', 'Element?', arg('selectors', 'DOMString')),
+      op('querySelectorAll', 'Element.querySelectorAll', 'sequence<Element>', arg('selectors', 'DOMString')),
+      op('append', 'Element.append', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
+      op('prepend', 'Element.prepend', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
+      op('replaceChildren', 'Element.replaceChildren', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
+      op('remove', 'Element.remove', 'void'),
+      op('click', 'Element.click', 'void'),
+      op('checkValidity', 'Element.checkValidity', 'boolean'),
+      op('insertAdjacentElement', 'Element.insertAdjacentElement', 'Element?',
+        arg('position', 'DOMString'), arg('element', 'Element')),
+      op('insertAdjacentHTML', 'Element.insertAdjacentHTML', 'void',
+        arg('position', 'DOMString'), arg('html', 'DOMString')),
+      op('reset', 'Element.reset', 'void'),
+    ],
+  },
+  {
+    name: 'DOMTokenList',
+    attributes: [attr('value', 'DOMString', 'DOMTokenList.value', 'DOMTokenList.value'),
+      attr('length', 'unsigned short', 'DOMTokenList.length')],
+    operations: [
+      op('item', 'DOMTokenList.item', 'DOMString?', arg('index', 'unsigned short')),
+      op('contains', 'DOMTokenList.contains', 'boolean', arg('token', 'DOMString')),
+      op('add', 'DOMTokenList.add', 'void', arg('tokens', 'DOMString', false, true)),
+      op('remove', 'DOMTokenList.remove', 'void', arg('tokens', 'DOMString', false, true)),
+      op('toggle', 'DOMTokenList.toggle', 'boolean', arg('token', 'DOMString'), arg('force', 'boolean', true)),
+      op('replace', 'DOMTokenList.replace', 'boolean', arg('oldToken', 'DOMString'), arg('newToken', 'DOMString')),
+    ],
+  },
+  {
+    name: 'CSSStyleDeclaration',
+    attributes: [attr('cssText', 'DOMString', 'CSSStyleDeclaration.cssText', 'CSSStyleDeclaration.cssText'),
+      attr('length', 'unsigned short', 'CSSStyleDeclaration.length')],
+    operations: [
+      op('item', 'CSSStyleDeclaration.item', 'DOMString', arg('index', 'unsigned long')),
+      op('getPropertyValue', 'CSSStyleDeclaration.getPropertyValue', 'DOMString', arg('property', 'DOMString')),
+      op('getPropertyPriority', 'CSSStyleDeclaration.getPropertyPriority', 'DOMString', arg('property', 'DOMString')),
+      op('setProperty', 'CSSStyleDeclaration.setProperty', 'void', arg('property', 'DOMString'),
+        arg('value', 'DOMString?'), arg('priority', 'DOMString', true)),
+      op('removeProperty', 'CSSStyleDeclaration.removeProperty', 'DOMString', arg('property', 'DOMString')),
+    ],
+  },
+  {
+    name: 'Storage', attributes: [attr('length', 'unsigned long', 'Storage.length')],
+    operations: [
+      op('key', 'Storage.key', 'DOMString?', arg('index', 'unsigned long')),
+      op('getItem', 'Storage.getItem', 'DOMString?', arg('key', 'DOMString')),
+      op('setItem', 'Storage.setItem', 'void', arg('key', 'DOMString'), arg('value', 'DOMString')),
+      op('removeItem', 'Storage.removeItem', 'void', arg('key', 'DOMString')),
+      op('clear', 'Storage.clear', 'void'),
+    ],
+  },
+  {
+    name: 'Location', attributes: [
+      attr('href', 'DOMString', 'Location.href', 'Location.href'),
+      attr('origin', 'DOMString', 'Location.origin'),
+      attr('pathname', 'DOMString', 'Location.pathname'),
+      attr('search', 'DOMString', 'Location.search'),
+      attr('hash', 'DOMString', 'Location.hash'),
+    ], operations: [
+      op('assign', 'Location.assign', 'void', arg('url', 'DOMString')),
+      op('replace', 'Location.replace', 'void', arg('url', 'DOMString')),
+      op('reload', 'Location.reload', 'void'),
+    ],
+  },
+  {
+    name: 'URL', attributes: [
+      attr('href', 'DOMString', 'URL.href', 'URL.href'),
+      attr('origin', 'DOMString', 'URL.origin'),
+      attr('searchParams', 'URLSearchParams', 'URL.searchParams'),
+      attr('protocol', 'DOMString', 'URL.protocol', 'URL.protocol'),
+      attr('username', 'DOMString', 'URL.username', 'URL.username'),
+      attr('password', 'DOMString', 'URL.password', 'URL.password'),
+      attr('host', 'DOMString', 'URL.host', 'URL.host'),
+      attr('hostname', 'DOMString', 'URL.hostname', 'URL.hostname'),
+      attr('port', 'DOMString', 'URL.port', 'URL.port'),
+      attr('pathname', 'DOMString', 'URL.pathname', 'URL.pathname'),
+      attr('search', 'DOMString', 'URL.search', 'URL.search'),
+      attr('hash', 'DOMString', 'URL.hash', 'URL.hash'),
+    ], operations: [
+      op('toString', 'URL.toString', 'DOMString'),
+      op('toJSON', 'URL.toJSON', 'DOMString'),
+    ],
+  },
+  {
+    name: 'URLSearchParams', attributes: [], operations: [
+      op('append', 'URLSearchParams.append', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('delete', 'URLSearchParams.delete', 'void', arg('name', 'DOMString')),
+      op('get', 'URLSearchParams.get', 'DOMString?', arg('name', 'DOMString')),
+      op('getAll', 'URLSearchParams.getAll', 'sequence<DOMString>', arg('name', 'DOMString')),
+      op('has', 'URLSearchParams.has', 'boolean', arg('name', 'DOMString')),
+      op('keys', 'URLSearchParams.keys', 'sequence<DOMString>'),
+      op('values', 'URLSearchParams.values', 'sequence<DOMString>'),
+      op('entries', 'URLSearchParams.entries', 'sequence<sequence<DOMString>>'),
+      op('set', 'URLSearchParams.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('sort', 'URLSearchParams.sort', 'void'),
+      op('toString', 'URLSearchParams.toString', 'DOMString'),
+    ],
+  },
+  {
+    name: 'FormData', attributes: [], operations: [
+      op('append', 'FormData.append', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+      op('delete', 'FormData.delete', 'void', arg('name', 'DOMString')),
+      op('get', 'FormData.get', 'DOMString?', arg('name', 'DOMString')),
+      op('getAll', 'FormData.getAll', 'sequence<DOMString>', arg('name', 'DOMString')),
+      op('has', 'FormData.has', 'boolean', arg('name', 'DOMString')),
+      op('keys', 'FormData.keys', 'sequence<DOMString>'),
+      op('values', 'FormData.values', 'sequence<DOMString>'),
+      op('entries', 'FormData.entries', 'sequence<sequence<DOMString>>'),
+      op('set', 'FormData.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
+    ],
+  },
+  {
+    name: 'Event',
+    attributes: [
+      attr('type', 'DOMString', 'Event.type'), attr('target', 'EventTarget?', 'Event.target'),
+      attr('currentTarget', 'EventTarget?', 'Event.currentTarget'), attr('eventPhase', 'unsigned short', 'Event.eventPhase'),
+      attr('bubbles', 'boolean', 'Event.bubbles'), attr('cancelable', 'boolean', 'Event.cancelable'),
+      attr('defaultPrevented', 'boolean', 'Event.defaultPrevented'), attr('key', 'DOMString', 'Event.key'),
+      attr('code', 'DOMString', 'Event.code'),
+      attr('clientX', 'double', 'Event.clientX'), attr('clientY', 'double', 'Event.clientY'),
+    ],
+    operations: [
+      op('composedPath', 'Event.composedPath', 'sequence<EventTarget>'),
+      op('preventDefault', 'Event.preventDefault', 'void'),
+      op('stopPropagation', 'Event.stopPropagation', 'void'),
+      op('stopImmediatePropagation', 'Event.stopImmediatePropagation', 'void'),
+    ],
+  },
+  {
+    name: 'MutationObserver', attributes: [], operations: [
+      op('observe', 'MutationObserver.observe', 'void', arg('target', 'Node'), arg('options', 'MutationObserverOptions?', true)),
+      op('disconnect', 'MutationObserver.disconnect', 'void'),
+      op('takeRecords', 'MutationObserver.takeRecords', 'sequence<MutationRecord>'),
+    ],
+  },
+  {
+    name: 'MutationRecord', attributes: [
+      attr('type', 'DOMString', 'MutationRecord.type'),
+      attr('target', 'Node', 'MutationRecord.target'),
+      attr('addedNodes', 'sequence<Node>', 'MutationRecord.addedNodes'),
+      attr('removedNodes', 'sequence<Node>', 'MutationRecord.removedNodes'),
+      attr('previousSibling', 'Node?', 'MutationRecord.previousSibling'),
+      attr('nextSibling', 'Node?', 'MutationRecord.nextSibling'),
+      attr('attributeName', 'DOMString?', 'MutationRecord.attributeName'),
+      attr('attributeNamespace', 'DOMString?', 'MutationRecord.attributeNamespace'),
+      attr('oldValue', 'DOMString?', 'MutationRecord.oldValue'),
+    ], operations: [],
+  },
+  {
+    name: 'Window', inherits: 'EventTarget',
+    attributes: [
+      attr('document', 'Document', 'Window.document'),
+      attr('innerWidth', 'long', 'Window.innerWidth'),
+      attr('innerHeight', 'long', 'Window.innerHeight'),
+      attr('localStorage', 'Storage', 'Window.localStorage'),
+      attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
+      attr('location', 'Location', 'Window.location'),
+    ],
+    operations: [
+      op('setTimeout', 'Window.setTimeout', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),
+      op('setInterval', 'Window.setInterval', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),
+      op('clearTimeout', 'Window.clearTimeout', 'void', arg('id', 'long')),
+      op('clearInterval', 'Window.clearInterval', 'void', arg('id', 'long')),
+      op('requestAnimationFrame', 'Window.requestAnimationFrame', 'long', arg('callback', 'Function')),
+      op('cancelAnimationFrame', 'Window.cancelAnimationFrame', 'void', arg('id', 'long')),
+    ],
+  },
+  {
+    name: 'Console', attributes: [], operations: [
+      op('log', 'Console.log', 'void', arg('values', 'any', false, true)),
+      op('info', 'Console.info', 'void', arg('values', 'any', false, true)),
+      op('warn', 'Console.warn', 'void', arg('values', 'any', false, true)),
+      op('error', 'Console.error', 'void', arg('values', 'any', false, true)),
+    ],
+  },
+];
+
+export type ScriptLanguage = 'javascript' | 'lua';
+
+export function classifyScriptType(type: string | null | undefined): ScriptLanguage | null {
+  const normalized = (type ?? '').trim().toLowerCase();
+  if (normalized === '' || normalized === 'text/javascript' || normalized === 'application/javascript' || normalized === 'module') {
+    return 'javascript';
+  }
+  if (normalized === 'text/lua' || normalized === 'application/lua') return 'lua';
+  return null;
+}

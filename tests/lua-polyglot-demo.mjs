@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import pw from './cdp.mjs';
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1120, height: 920 } });
+  await page.goto(`${BASE}/?vw=1000&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+
+  const initial = await page.evaluate(async (demoUrl) => {
+    const engine = window.__ENGINE__;
+    engine.pageScripting = { javascript: false, lua: true };
+    await engine.loadUrl(demoUrl);
+    await new Promise((resolve, reject) => {
+      let attempts = 0;
+      const poll = () => {
+        if (engine.document?.getElementById('app')?.getAttribute('data-ready') === 'yes') return resolve();
+        if (++attempts >= 500) return reject(new Error('Lua demo did not become ready'));
+        setTimeout(poll, 10);
+      };
+      poll();
+    });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+    const app = engine.document.getElementById('app');
+    const badge = engine.document.getElementById('runtime-mode');
+    const scriptTypes = engine.document.getElementsByTagName('script').map((script) => script.getAttribute('type') || '');
+    return {
+      appReady: app.getAttribute('data-ready'),
+      runtimeMode: badge.textContent,
+      dcl: badge.getAttribute('data-dcl'),
+      runtimeMarker: badge.getAttribute('data-runtime'),
+      progress: app.getAttribute('data-progress'),
+      moduleNote: engine.document.getElementById('module-note').textContent,
+      moduleCount: engine.preloadedLuaModuleSources.size,
+      scriptRuntime: engine.scriptRuntime,
+      luaRuntime: engine.luaRuntime !== null,
+      scriptTypes,
+      errors: engine.consoleEntries.filter((entry) => entry.level === 'error').map((entry) => entry.parts.map(String).join(' ')),
+    };
+  }, `${BASE}/target/lua-polyglot.html`);
+
+  assert.equal(initial.appReady, 'yes', JSON.stringify(initial));
+  assert.match(initial.runtimeMode, /Solo Lua/);
+  assert.equal(initial.runtimeMarker, 'lua-only');
+  assert.equal(initial.dcl, 'lua');
+  assert.equal(initial.progress, '0/3/0');
+  assert.match(initial.moduleNote, /módulo del plan ya está en uso/);
+  assert.equal(initial.moduleCount, 1, 'HTML should preload the model module');
+  assert.equal(initial.scriptRuntime, null, 'Lua-only demo should not create QuickJS');
+  assert.equal(initial.luaRuntime, true);
+  assert.ok(initial.scriptTypes.every((type) => type === 'text/lua' || type === 'text/lua-module'));
+  assert.deepEqual(initial.errors, []);
+
+  const afterClick = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const button = engine.document.getElementById('step-intention');
+    const box = button._primaryBox;
+    const rect = engine.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const clientX = rect.left + box.x * rect.width * dpr / engine.canvas.width + box.width * rect.width * dpr / engine.canvas.width / 2;
+    const clientY = rect.top + box.y * rect.height * dpr / engine.canvas.height + box.height * rect.height * dpr / engine.canvas.height / 2;
+    const mouse = (type, buttons) => new MouseEvent(type, { clientX, clientY, button: 0, buttons, bubbles: true });
+    engine.canvas.dispatchEvent(mouse('mousedown', 1));
+    engine.canvas.dispatchEvent(mouse('mouseup', 0));
+    return {
+      progress: engine.document.getElementById('app').getAttribute('data-progress'),
+      pressed: button.getAttribute('aria-pressed'),
+      fillWidth: engine.document.getElementById('progress-fill').style.getPropertyValue('width'),
+    };
+  });
+  assert.equal(afterClick.progress, '1/3/33', JSON.stringify(afterClick));
+  assert.equal(afterClick.pressed, 'true');
+  assert.equal(afterClick.fillWidth, '33%');
+
+  const afterReload = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    await engine.loadUrl(engine.currentUrl);
+    await new Promise((resolve, reject) => {
+      let attempts = 0;
+      const poll = () => {
+        if (engine.document?.getElementById('app')?.getAttribute('data-ready') === 'yes') return resolve();
+        if (++attempts >= 500) return reject(new Error('Lua demo did not reload'));
+        setTimeout(poll, 10);
+      };
+      poll();
+    });
+    const app = engine.document.getElementById('app');
+    return {
+      progress: app.getAttribute('data-progress'),
+      pressed: engine.document.getElementById('step-intention').getAttribute('aria-pressed'),
+      scriptRuntime: engine.scriptRuntime,
+      luaRuntime: engine.luaRuntime !== null,
+    };
+  });
+  assert.equal(afterReload.progress, '1/3/33', 'planner state should restore from Aurora Storage');
+  assert.equal(afterReload.pressed, 'true');
+  assert.equal(afterReload.scriptRuntime, null);
+  assert.equal(afterReload.luaRuntime, true);
+
+  await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const button = engine.document.getElementById('start-pause');
+    const box = button._primaryBox;
+    const rect = engine.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const clientX = rect.left + (box.x + box.width / 2) * rect.width * dpr / engine.canvas.width;
+    const clientY = rect.top + (box.y + box.height / 2) * rect.height * dpr / engine.canvas.height;
+    const mouse = (type, buttons) => new MouseEvent(type, { clientX, clientY, button: 0, buttons, bubbles: true });
+    engine.canvas.dispatchEvent(mouse('mousedown', 1));
+    engine.canvas.dispatchEvent(mouse('mouseup', 0));
+  });
+  await page.waitForFunction(
+    () => window.__ENGINE__?.document?.getElementById('app')?.getAttribute('data-pause') === 'complete',
+    null,
+    { timeout: 8000 },
+  );
+  const completedPause = await page.evaluate(() => ({
+    pause: window.__ENGINE__.document.getElementById('app').getAttribute('data-pause'),
+    text: window.__ENGINE__.document.getElementById('timer-state').textContent,
+    scriptRuntime: window.__ENGINE__.scriptRuntime,
+  }));
+  assert.equal(completedPause.pause, 'complete');
+  assert.match(completedPause.text, /Pausa completa/);
+  assert.equal(completedPause.scriptRuntime, null);
+
+  console.log('Lua Polyglot demo: preload, metatable component, multiple returns, persistence, Lua-only execution and task.wait coroutine passed');
+} finally {
+  await browser.close();
+}

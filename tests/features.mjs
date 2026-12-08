@@ -2323,8 +2323,8 @@ const check = (name, ok, info = '') => {
     engine.invalidate('dom'); engine.flushLayout(); engine.paint();
     return { atStart, atScroll, restored };
   });
-  check('position:sticky fija left/right respetando márgenes y recalcula el scroll horizontal',
-    JSON.stringify(result.atStart) === '[5,2943]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
+  check('position:sticky fija left/right desde el layout inicial y recalcula el scroll horizontal',
+    JSON.stringify(result.atStart) === '[15,1373]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
       JSON.stringify(result.restored) === '[15,1373]', JSON.stringify(result));
 }
 
@@ -4400,6 +4400,63 @@ const check = (name, ok, info = '') => {
 
 {
   const r = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const root = engine.document.createElement('div');
+    root.id = 'innertext-oversized-probe';
+    root.textContent = 'x'.repeat(5 * 1024 * 1024 + 1);
+    engine.document.body.appendChild(root);
+    const originalFlush = engine.flushLayout;
+    let flushCalls = 0;
+    engine.flushLayout = () => { flushCalls++; };
+    let error = '';
+    try {
+      error = engine.scriptRuntime.evalScript(`
+        try {
+          document.getElementById('innertext-oversized-probe').innerText;
+          'unexpected success';
+        } catch (error) {
+          String(error.message || error);
+        }
+      `);
+    } finally {
+      engine.flushLayout = originalFlush;
+      root.remove();
+    }
+    return { error, flushCalls };
+  });
+  check('innerText rechaza texto sobredimensionado antes de layout',
+    typeof r.error === 'string' && r.error.includes('innerText exceeds') && r.flushCalls === 0,
+    JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    let visitedNodes = 0;
+    const comment = { childNodes: [], get nodeType() { visitedNodes++; return 8; } };
+    const root = engine.document.createElement('div');
+    // A direct child list keeps this boundary test from doing 65k mutations.
+    root.childNodes = new Array(65_536).fill(comment);
+    const originalFlush = engine.flushLayout;
+    let flushCalls = 0;
+    engine.flushLayout = () => { flushCalls++; };
+    let error = '';
+    try {
+      engine.scriptRuntime.innerTextOf(root);
+    } catch (caught) {
+      error = String(caught.message || caught);
+    } finally {
+      engine.flushLayout = originalFlush;
+    }
+    return { error, flushCalls, visitedNodes };
+  });
+  check('innerText cuenta la raíz dentro del límite de nodos',
+    r.error.includes('65536-node limit') && r.flushCalls === 0 && r.visitedNodes === 65_535,
+    JSON.stringify(r));
+}
+
+{
+  const r = await page.evaluate(() => {
     const rt = window.__ENGINE__.scriptRuntime;
     return JSON.parse(rt.evalScript(`
       var outer = document.createElement('div');
@@ -4646,14 +4703,44 @@ const check = (name, ok, info = '') => {
     out.entries = rt.evalScript(`JSON.stringify(Array.from(fd.entries()))`);
     out.keys = rt.evalScript(`JSON.stringify(Array.from(fd.keys()))`);
     out.del = rt.evalScript(`fd.delete('b'); JSON.stringify(fd.has('b'))`);
+    out.appendLimit = rt.evalScript(`
+      var capped = new FormData();
+      var message = '';
+      try { for (var i = 0; i < 4097; i++) capped.append('n', 'x'); }
+      catch (error) { message = String(error); }
+      JSON.stringify([message.indexOf('4096-entry') >= 0, capped.getAll('n').length]);
+    `);
+    out.byteLimit = rt.evalScript(`
+      var capped = new FormData();
+      var message = '';
+      try { capped.append('n', 'x'.repeat(4194305)); }
+      catch (error) { message = String(error); }
+      JSON.stringify([message.indexOf('4194304-byte') >= 0, capped.has('n')]);
+    `);
     out.fromForm = rt.evalScript(`
       var f = document.createElement('form');
+      f.id = 'feature-form-owner';
       f.innerHTML = '<input name="n" value="Ada"><input type="checkbox" name="c" value="si" checked><input type="checkbox" name="no" value="no"><input type="submit" name="s" value="enviar">';
+      var external = document.createElement('input');
+      external.setAttribute('form', 'feature-form-owner');
+      external.setAttribute('name', 'outside');
+      external.setAttribute('value', 'asociado');
+      document.body.appendChild(external);
       document.body.appendChild(f);
       var fd2 = new FormData(f);
-      var res = JSON.stringify([fd2.get('n'), fd2.get('c'), fd2.has('no'), fd2.has('s')]);
+      var res = JSON.stringify([fd2.get('n'), fd2.get('c'), fd2.has('no'), fd2.has('s'), fd2.get('outside'), Array.from(fd2.keys())]);
       f.remove();
+      external.remove();
       res;
+    `);
+    out.fromLargeForm = rt.evalScript(`
+      var f = document.createElement('form');
+      var markup = '';
+      for (var i = 0; i < 4097; i++) markup += '<input name="n" value="x">';
+      f.innerHTML = markup;
+      var message = '';
+      try { new FormData(f); } catch (error) { message = String(error); }
+      JSON.stringify([message.indexOf('4096-entry') >= 0]);
     `);
     out.usp = rt.evalScript(`var q = new URLSearchParams('a=1&b=hola%20mundo'); JSON.stringify([q.get('b'), q.toString()])`);
     out.url = rt.evalScript(`var u = new URL('../api?x=1#part', 'https://example.com/app/index.html'); u.searchParams.append('q', 'hola world'); var p = new URLSearchParams('a=hello+world'); JSON.stringify([u.href, u.origin, u.pathname, u.searchParams.get('x'), p.get('a')])`);
@@ -4663,7 +4750,11 @@ const check = (name, ok, info = '') => {
   check('FormData set reemplaza el valor', r.set === '["9"]', r.set);
   check('FormData entries/keys', r.entries === '[["a","9"],["b","3"]]' && r.keys === '["a","b"]', r.entries + ' / ' + r.keys);
   check('FormData delete', r.del === 'false', r.del);
-  check('FormData desde <form> respeta checkbox y omite submit', r.fromForm === '["Ada","si",false,false]', r.fromForm);
+  check('FormData append limita cantidad sin añadir la entrada excedente', r.appendLimit === '[true,4096]', r.appendLimit);
+  check('FormData append limita bytes antes de guardar el valor grande', r.byteLimit === '[true,false]', r.byteLimit);
+  check('FormData desde <form> incluye controles externos y omite checkbox/submit no exitosos',
+    r.fromForm === '["Ada","si",false,false,"asociado",["outside","n","c"]]', r.fromForm);
+  check('FormData desde <form> limita la extracción antes de copiar más de 4096 entradas', r.fromLargeForm === '[true]', r.fromLargeForm);
   check('URLSearchParams codifica espacios como + y lee', r.usp === '["hola mundo","a=1&b=hola+mundo"]', r.usp);
   check('URL resuelve rutas, origen y searchParams', r.url === '["https://example.com/api?x=1&q=hola+world#part","https://example.com","/api","1","hello world"]', r.url);
 }
@@ -4673,26 +4764,121 @@ const check = (name, ok, info = '') => {
   const r = await page.evaluate(() => {
     const e = window.__ENGINE__;
     return e.scriptRuntime.evalScript(`
+      var container = document.createElement('section');
       var f = document.createElement('form');
-      f.innerHTML = '<input id="rf" name="q" value="inicial"><input id="rc" type="checkbox" checked>';
-      document.body.appendChild(f);
+      f.id = 'reset-owner';
+      f.innerHTML = '<input id="rf" name="q" value="inicial"><input id="rc" type="checkbox" checked><button id="reset-button" type="reset">reset</button>';
+      container.appendChild(f);
+      var externalInput = document.createElement('input');
+      externalInput.setAttribute('form', 'reset-owner');
+      externalInput.setAttribute('value', 'outside initial');
+      container.appendChild(externalInput);
+      var externalResetButton = document.createElement('button');
+      externalResetButton.setAttribute('type', 'reset');
+      externalResetButton.setAttribute('form', 'reset-owner');
+      container.appendChild(externalResetButton);
+      var externalSubmitButton = document.createElement('button');
+      externalSubmitButton.setAttribute('type', 'submit');
+      externalSubmitButton.setAttribute('form', 'reset-owner');
+      container.appendChild(externalSubmitButton);
+      document.body.appendChild(container);
       var input = document.getElementById('rf');
       input.value = 'cambiado';
       var cb = document.getElementById('rc');
       cb.checked = false;
+      externalInput.value = 'outside changed';
+      var resetEvents = 0;
+      var submitEvents = 0;
+      var bubbledEvents = 0;
+      var resetEventState = [];
+      f.addEventListener('reset', function(event) {
+        resetEvents++;
+        resetEventState.push([event.bubbles, event.cancelable, input.value, externalInput.value]);
+      });
+      f.addEventListener('submit', function(event) { submitEvents++; event.preventDefault(); });
+      container.addEventListener('reset', function() { bubbledEvents++; });
       f.reset();
-      var res = JSON.stringify([input.value, cb.checked]);
-      f.remove();
+      var directReset = [input.value, cb.checked, externalInput.value];
+
+      input.value = 'button changed';
+      externalInput.value = 'external button changed';
+      document.getElementById('reset-button').click();
+      var buttonReset = [input.value, cb.checked, externalInput.value];
+
+      input.value = 'external reset changed';
+      externalInput.value = 'external reset changed';
+      externalResetButton.click();
+      var externalButtonReset = [input.value, cb.checked, externalInput.value];
+      externalSubmitButton.click();
+
+      var radioForm = document.createElement('form');
+      radioForm.id = 'radio-owner';
+      var firstRadio = document.createElement('input');
+      firstRadio.setAttribute('type', 'radio');
+      firstRadio.setAttribute('name', 'choice');
+      firstRadio.checked = true;
+      radioForm.appendChild(firstRadio);
+      container.appendChild(radioForm);
+      var secondRadio = document.createElement('input');
+      secondRadio.setAttribute('type', 'radio');
+      secondRadio.setAttribute('name', 'choice');
+      secondRadio.setAttribute('form', 'radio-owner');
+      container.appendChild(secondRadio);
+      secondRadio.click();
+      var externalRadioGroup = [firstRadio.checked, secondRadio.checked];
+
+      var canceledForm = document.createElement('form');
+      var canceledInput = document.createElement('input');
+      canceledInput.setAttribute('value', 'initial');
+      canceledForm.appendChild(canceledInput);
+      container.appendChild(canceledForm);
+      canceledForm.addEventListener('reset', function(event) { event.preventDefault(); });
+      canceledInput.value = 'preserved';
+      canceledForm.reset();
+      var canceledValue = canceledInput.value;
+
+      var nestedForm = document.createElement('form');
+      container.appendChild(nestedForm);
+      var nestedResetCount = 0;
+      nestedForm.addEventListener('reset', function() {
+        nestedResetCount++;
+        nestedForm.reset();
+      }, { once: true });
+      nestedForm.reset();
+
+      var res = JSON.stringify({ directReset, buttonReset, externalButtonReset, submitEvents, externalRadioGroup, canceledValue, resetEvents, bubbledEvents, resetEventState, nestedResetCount });
+      container.remove();
       res;
     `);
   });
-  check('form.reset() restaura valores iniciales', r === '["inicial",true]', r);
+  const result = JSON.parse(r);
+  check('form.reset() dispatches bubbling cancelable events before restoring controls',
+    result.directReset[0] === 'inicial' && result.directReset[1] === true && result.directReset[2] === 'outside initial' &&
+    JSON.stringify(result.resetEventState[0]) === JSON.stringify([true, true, 'cambiado', 'outside changed']) && result.bubbledEvents === 6,
+    r);
+  check('reset button dispatches exactly one reset event and restores controls',
+    result.buttonReset[0] === 'inicial' && result.buttonReset[1] === true
+      && result.buttonReset[2] === 'outside initial',
+    r);
+  check('external reset button restores associated controls',
+    JSON.stringify(result.externalButtonReset) === JSON.stringify(['inicial', true, 'outside initial'])
+      && result.resetEvents === 3 && result.bubbledEvents === 6,
+    r);
+  check('external submit button dispatches to its associated form', result.submitEvents === 1, r);
+  check('external radio joins its associated form radio group',
+    JSON.stringify(result.externalRadioGroup) === JSON.stringify([false, true]), r);
+  check('preventDefault cancels form reset restoration', result.canceledValue === 'preserved', r);
+  check('once reset listener is removed before a nested reset dispatch', result.nestedResetCount === 1, r);
 }
 
 // --- Fetch / Headers / Response ------------------------------------------
 {
-  const r = await page.evaluate(async (url) => {
-    const rt = window.__ENGINE__.scriptRuntime;
+  const r = await page.evaluate(async ({ url, documentUrl }) => {
+    const engine = window.__ENGINE__;
+    const rt = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    engine.currentUrl = documentUrl;
+    try {
     rt.evalScript(`
       globalThis.__fetchApiProbe = 'pending';
       const requestHeaders = new Headers({ 'X-Aurora-Probe': 'one' });
@@ -4713,7 +4899,10 @@ const check = (name, ok, info = '') => {
       result = rt.evalScript('globalThis.__fetchApiProbe');
     }
     return result;
-  }, '/target/index.html?static=1');
+    } finally {
+      engine.currentUrl = previousUrl;
+    }
+  }, { url: '/target/index.html?static=1', documentUrl: `${BASE}/index.html` });
   let parsed;
   try { parsed = JSON.parse(r); } catch { parsed = null; }
   check('fetch devuelve Response y procesa texto y headers', Array.isArray(parsed) && parsed[0] === true && parsed[1] === 200 && parsed[2] === true && parsed[3] === true && parsed[4] === 'copy' && parsed[5] === 'yes', String(r));
@@ -4721,8 +4910,12 @@ const check = (name, ok, info = '') => {
 
 // --- XMLHttpRequest -------------------------------------------------------
 {
-  const r = await page.evaluate(async (url) => {
-    const rt = window.__ENGINE__.scriptRuntime;
+  const r = await page.evaluate(async ({ url, documentUrl }) => {
+    const engine = window.__ENGINE__;
+    const rt = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    engine.currentUrl = documentUrl;
+    try {
     rt.evalScript(`
       globalThis.__xhrApiProbe = 'pending';
       const xhr = new XMLHttpRequest();
@@ -4747,12 +4940,163 @@ const check = (name, ok, info = '') => {
       result = rt.evalScript('globalThis.__xhrApiProbe');
     }
     return result;
-  }, `${BASE}/`);
+    } finally {
+      engine.currentUrl = previousUrl;
+    }
+  }, { url: `${BASE}/`, documentUrl: `${BASE}/index.html` });
   let parsed;
   try { parsed = JSON.parse(r); } catch { parsed = null; }
   check('XMLHttpRequest recorre estados y expone headers y respuesta',
     Array.isArray(parsed) && parsed[0] === 200 && parsed[1] === 4 && parsed[2] === true &&
     parsed[3].includes('text/html') && parsed[4] && parsed[5].join(',') === '1,2,3,4', String(r));
+}
+
+// Network bridges use the emulated document origin, not Aurora's browser origin.
+{
+  const result = await page.evaluate(async (hostOrigin) => {
+    const engine = window.__ENGINE__;
+    const runtime = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    let redirectedBodyReads = 0;
+    const response = (url, body, redirected = false) => ({
+      ok: true, status: 200, statusText: 'OK', url, redirected, type: 'basic',
+      headers: new Headers([['content-type', 'text/plain']]),
+      text: async () => { if (redirected) redirectedBodyReads++; return body; },
+    });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      calls.push({ url, credentials: init?.credentials, redirect: init?.redirect });
+      if (url === 'https://virtual.test/redirect') return response('https://evil.test/final', 'secret', true);
+      return response(url, url.endsWith('/xhr') ? 'xhr-ok' : 'virtual-ok');
+    };
+    engine.currentUrl = 'https://virtual.test/page';
+    try {
+      runtime.evalScript(`
+        globalThis.__virtualFetchProbe = 'pending';
+        (async () => {
+          let hostBlocked = false;
+          try { await fetch(${JSON.stringify(`${hostOrigin}/private`)}); }
+          catch (error) { hostBlocked = error.message.includes('cross-origin'); }
+          const allowedBody = await (await fetch('https://virtual.test/allowed')).text();
+          let redirectBlocked = false;
+          try { await fetch('https://virtual.test/redirect'); }
+          catch { redirectBlocked = true; }
+          let oversizedRequestBodyBlocked = false;
+          try {
+            await fetch('https://virtual.test/large-request', { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1) });
+          } catch (error) {
+            oversizedRequestBodyBlocked = error.message.includes('1 MiB');
+          }
+          const originalRuntimeFetch = globalThis.fetch;
+          globalThis.fetch = () => Promise.resolve(new Response('spoofed'));
+          const xhrResult = await new Promise(resolve => {
+            const xhr = new XMLHttpRequest();
+            xhr.onload = () => resolve([xhr.status, xhr.responseText]);
+            xhr.onerror = () => resolve(['error', '']);
+            xhr.open('GET', 'https://virtual.test/xhr', true);
+            xhr.send();
+          });
+          globalThis.fetch = originalRuntimeFetch;
+          return JSON.stringify([hostBlocked, allowedBody, redirectBlocked, xhrResult, oversizedRequestBodyBlocked]);
+        })().then(value => { globalThis.__virtualFetchProbe = value; })
+          .catch(error => { globalThis.__virtualFetchProbe = 'ERROR:' + error.message; });
+      `);
+      const deadline = Date.now() + 5000;
+      let probe = 'pending';
+      while (Date.now() < deadline && probe === 'pending') {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        probe = runtime.evalScript('globalThis.__virtualFetchProbe');
+      }
+      return { probe, calls, redirectedBodyReads };
+    } finally {
+      engine.currentUrl = previousUrl;
+      globalThis.fetch = originalFetch;
+    }
+  }, new URL(BASE).origin);
+  let parsed;
+  try { parsed = JSON.parse(result.probe); } catch { parsed = null; }
+  check('fetch/XHR usan el origen virtual y bloquean redirects cross-origin',
+    Array.isArray(parsed) && parsed[0] === true && parsed[1] === 'virtual-ok' &&
+      parsed[2] === true && parsed[3][0] === 200 && parsed[3][1] === 'xhr-ok' &&
+      parsed[4] === true && !result.calls.some(call => call.url.endsWith('/large-request')) &&
+      result.redirectedBodyReads === 0 && result.calls.every(call => call.credentials === 'omit') &&
+      result.calls.every(call => call.redirect === 'error') &&
+      !result.calls.some(call => call.url.startsWith(new URL(BASE).origin)),
+    JSON.stringify(result));
+}
+
+// The JS fetch bridge rejects declared and streamed oversized bodies before exposing text.
+{
+  const result = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const runtime = engine.scriptRuntime;
+    const previousUrl = engine.currentUrl;
+    const originalFetch = globalThis.fetch;
+    const maximumBytes = 16 * 1024 * 1024;
+    let declaredTextReads = 0;
+    let declaredCancelled = false;
+    let streamedTextReads = 0;
+    let streamedCancelled = false;
+    const calls = [];
+    globalThis.fetch = async input => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith('/declared-large')) return {
+        ok: true, status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+        headers: new Headers([['content-length', String(maximumBytes + 1)]]),
+        body: new ReadableStream({ cancel() { declaredCancelled = true; } }),
+        text: async () => { declaredTextReads++; return ''; },
+      };
+      return {
+        ok: true, status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+        headers: new Headers(),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(maximumBytes));
+            controller.enqueue(new Uint8Array(1));
+          },
+          cancel() { streamedCancelled = true; },
+        }),
+        text: async () => { streamedTextReads++; return ''; },
+      };
+    };
+    engine.currentUrl = 'https://virtual.test/page';
+    try {
+      runtime.evalScript(`
+        globalThis.__fetchSizeProbe = 'pending';
+        (async () => {
+          const tooLarge = [];
+          for (const path of ['/declared-large', '/streamed-large']) {
+            try { await fetch('https://virtual.test' + path); tooLarge.push({ limited: false, error: '' }); }
+            catch (error) { tooLarge.push({ limited: error.message.includes('16 MiB'), error: error.message }); }
+          }
+          return JSON.stringify(tooLarge);
+        })().then(value => { globalThis.__fetchSizeProbe = value; })
+          .catch(error => { globalThis.__fetchSizeProbe = 'ERROR:' + error.message; });
+      `);
+      const deadline = Date.now() + 5000;
+      let probe = 'pending';
+      while (Date.now() < deadline && probe === 'pending') {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        probe = runtime.evalScript('globalThis.__fetchSizeProbe');
+      }
+      return {
+        probe, calls, declaredTextReads, declaredCancelled, streamedTextReads, streamedCancelled,
+      };
+    } finally {
+      engine.currentUrl = previousUrl;
+      globalThis.fetch = originalFetch;
+    }
+  });
+  let parsed;
+  try { parsed = JSON.parse(result.probe); } catch { parsed = null; }
+  check('fetch rechaza Content-Length y streams mayores a 16 MiB antes de exponer texto',
+    Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => item.limited) &&
+      result.declaredTextReads === 0 && result.declaredCancelled &&
+      result.streamedTextReads === 0 && result.streamedCancelled,
+    JSON.stringify({ ...result, parsed }));
 }
 
 // --- HTMLDialogElement ---------------------------------------------------

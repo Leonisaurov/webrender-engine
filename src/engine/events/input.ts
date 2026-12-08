@@ -2,7 +2,7 @@
 // motor: hover, click, teclado, foco, edición de texto, rueda para scroll y
 // acciones por defecto (labels, checkboxes, enlaces, submit).
 
-import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { Element, ELEMENT_NODE, getAssociatedFormControls, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
@@ -193,7 +193,13 @@ export class InputController {
         bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
-      const notPrevented = focused ? dispatchEvent(focused, ev) : true;
+      let notPrevented = focused ? dispatchEvent(focused, ev) : !ev.defaultPrevented;
+      if (ev.bubbles) {
+        this.engine.scriptRuntime?.fireWindowEvent(ev);
+        this.engine.luaRuntime?.dispatchWindowEvent(ev);
+        notPrevented = notPrevented && !ev.defaultPrevented;
+      }
+      if (!notPrevented) e.preventDefault();
       if (e.key === 'Escape' || e.key === 'Esc') {
         const openModal = (this.engine.document?.querySelectorAll('dialog') ?? [])
           .filter((dialog: Element) => dialog.hasAttribute('open') && dialog._state.modal)
@@ -237,10 +243,15 @@ export class InputController {
       const ev = new EngineEvent('keyup', {
         key: e.key, code: e.code,
         altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
-        bubbles: true,
+        bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       if (focused) dispatchEvent(focused, ev);
+      if (ev.bubbles) {
+        this.engine.scriptRuntime?.fireWindowEvent(ev);
+        this.engine.luaRuntime?.dispatchWindowEvent(ev);
+      }
+      if (ev.defaultPrevented) e.preventDefault();
     });
 
     // mantener foco en el canvas para recibir teclado
@@ -290,7 +301,10 @@ export class InputController {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = form.querySelector('button[type=submit], input[type=submit]');
+          const submitBtn = getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+            .find(control => control.tagName === 'button'
+              ? !control.getAttribute('type') || control.getAttribute('type') === 'submit'
+              : control.tagName === 'input' && control.type === 'submit');
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
@@ -376,11 +390,7 @@ export class InputController {
         this.submitFormOf(el);
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
-        if (form) {
-          const ev = new EngineEvent('reset', { bubbles: true });
-          const ok = dispatchEvent(form, ev);
-          if (ok) this.resetForm(form);
-        }
+        if (form) form.reset();
       }
       return;
     }
@@ -395,7 +405,11 @@ export class InputController {
       const name = input.getAttribute('name');
       const scope: Element = form ?? this.engine.document?.documentElement;
       if (name && scope) {
-        for (const other of scope.querySelectorAll(`input[type=radio][name="${name}"]`)) {
+        const radios = form
+          ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+            .filter(other => other.tagName === 'input' && other.type === 'radio' && other.getAttribute('name') === name)
+          : scope.querySelectorAll(`input[type=radio][name="${name}"]`);
+        for (const other of radios) {
           if (other !== input) {
             other.checked = false;
             const changeEv = new EngineEvent('change', { bubbles: true });
@@ -416,9 +430,7 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
-    let p = el.parentElement;
-    while (p && p.tagName !== 'form') p = p.parentElement;
-    return p;
+    return el.form;
   }
 
   private submitFormOf(el: Element) {
@@ -430,7 +442,8 @@ export class InputController {
     // validación nativa si el form la pide
     if (!form.hasAttribute('novalidate')) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
+      for (const input of getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)) {
+        if (!['input', 'textarea', 'select'].includes(input.tagName)) continue;
         if (!input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
           const invalidEv = new EngineEvent('invalid', {});
@@ -443,17 +456,6 @@ export class InputController {
       }
     }
     this.engine.console?.log?.('[form] submit cancelado: no hay navegación en el motor', 'info');
-  }
-
-  private resetForm(form: Element) {
-    for (const input of form.querySelectorAll('input, textarea')) {
-      input.value = input.getAttribute('value') ?? '';
-      if (input.type === 'checkbox' || input.type === 'radio') {
-        input.checked = input.hasAttribute('checked');
-      }
-    }
-    this.engine.invalidate('layout');
-    this.engine.requestPaint();
   }
 
   private setActiveChain(el: Element, active: boolean) {

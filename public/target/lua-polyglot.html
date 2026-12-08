@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ritual de enfoque · Aurora Polyglot</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 2rem 1rem;
+        color: #18233a;
+        background: #f2f5fb;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      main { max-width: 54rem; margin: 0 auto; }
+      .hero, .panel, .timer-panel, footer {
+        margin-bottom: 1rem;
+        padding: 1.5rem;
+        border: 1px solid #d9e1ef;
+        border-radius: 1rem;
+        background: #fff;
+      }
+      .hero { color: #f8fbff; background: #243c70; border-color: #243c70; }
+      .eyebrow { color: #91d8ce; font-size: .8rem; font-weight: 700; letter-spacing: .12em; }
+      h1, h2, p { margin-top: 0; }
+      h1 { margin-bottom: .5rem; font-size: 2rem; }
+      h2 { font-size: 1.25rem; }
+      .muted { color: #63718a; }
+      .hero .muted { color: #d3def2; }
+      .runtime-badge {
+        display: inline-block;
+        margin: .5rem 0 0;
+        padding: .35rem .7rem;
+        border: 1px solid #79c6bb;
+        border-radius: 99px;
+        color: #e7fffb;
+        font-size: .85rem;
+      }
+      .task-list { display: grid; gap: .65rem; margin: 1.25rem 0; padding: 0; list-style: none; }
+      .task-button {
+        display: block;
+        width: 100%;
+        padding: .9rem 1rem;
+        border: 1px solid #d5deed;
+        border-radius: .75rem;
+        color: #18233a;
+        background: #fbfcff;
+        text-align: left;
+        cursor: pointer;
+      }
+      .task-button:hover { border-color: #617fc0; background: #f3f6fd; }
+      .task-button.is-done { border-color: #79c6bb; background: #edfaf7; }
+      .task-title { display: block; font-weight: 700; }
+      .task-detail { display: block; margin-top: .15rem; color: #63718a; font-size: .9rem; }
+      .progress-track { height: .75rem; overflow: hidden; border-radius: 99px; background: #e7ebf3; }
+      #progress-fill { width: 0; height: 100%; border-radius: inherit; background: #16816e; }
+      .progress-meta { display: flex; justify-content: space-between; gap: 1rem; margin: .55rem 0 0; }
+      #coach { min-height: 1.5rem; margin-bottom: 0; color: #31558f; font-weight: 600; }
+      .timer-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+      .timer-copy { flex: 1 1 15rem; }
+      #timer-state { margin: .25rem 0 0; color: #31558f; font-weight: 700; }
+      button.control {
+        padding: .65rem .9rem;
+        border: 1px solid #31558f;
+        border-radius: .65rem;
+        color: #fff;
+        background: #31558f;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.control.secondary { color: #31558f; background: #fff; }
+      button.control:disabled { opacity: .55; cursor: default; }
+      footer { margin-bottom: 0; color: #63718a; font-size: .9rem; }
+      @media (max-width: 600px) {
+        body { padding: 1rem .65rem; }
+        .hero, .panel, .timer-panel, footer { padding: 1.1rem; }
+        h1 { font-size: 1.65rem; }
+      }
+    </style>
+    <!-- Esta página de demostración no contiene JavaScript de página. -->
+    <script type="text/lua">
+      window:addEventListener("DOMContentLoaded", function()
+        document:getElementById("runtime-mode"):setAttribute("data-dcl", "lua")
+      end)
+    </script>
+    <script type="text/lua-module" src="lua-polyglot-model.lua"></script>
+    <script type="text/lua" src="lua-polyglot.lua" defer></script>
+  </head>
+  <body>
+    <main id="app">
+      <header class="hero">
+        <span class="eyebrow">AURORA POLYGLOT · DEMO LUA</span>
+        <h1>Ritual de enfoque</h1>
+        <p class="muted">Prepara una sesión breve, marca tus pasos y cierra con una pausa guiada.</p>
+        <p id="runtime-mode" class="runtime-badge">Preparando una página sin JavaScript de página…</p>
+      </header>
+
+      <section class="panel" aria-labelledby="plan-title">
+        <h2 id="plan-title">Tu siguiente bloque</h2>
+        <p class="muted">El progreso se guarda localmente en el origen de esta página.</p>
+        <ul class="task-list">
+          <li>
+            <button id="step-intention" class="task-button" type="button" aria-pressed="false">
+              <span class="task-title">1. Define una intención</span>
+              <span class="task-detail">Escribe mentalmente qué quieres terminar.</span>
+            </button>
+          </li>
+          <li>
+            <button id="step-focus" class="task-button" type="button" aria-pressed="false">
+              <span class="task-title">2. Elige una sola tarea</span>
+              <span class="task-detail">Reduce el siguiente paso a algo concreto.</span>
+            </button>
+          </li>
+          <li>
+            <button id="step-distractions" class="task-button" type="button" aria-pressed="false">
+              <span class="task-title">3. Aparta una distracción</span>
+              <span class="task-detail">Deja listo tu espacio antes de empezar.</span>
+            </button>
+          </li>
+        </ul>
+
+        <div id="progress" class="progress-track" role="progressbar" aria-label="Preparación del bloque" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="progress-fill"></div>
+        </div>
+        <div class="progress-meta">
+          <span id="progress-count">0 de 3 pasos</span>
+          <span id="progress-percent">0%</span>
+        </div>
+        <p id="coach" aria-live="polite">Elige el primer paso cuando estés listo.</p>
+      </section>
+
+      <section class="timer-panel" aria-labelledby="pause-title">
+        <div class="timer-copy">
+          <h2 id="pause-title">Pausa guiada</h2>
+          <p class="muted">Tres respiraciones cortas para cambiar de ritmo.</p>
+          <p id="timer-state" aria-live="polite">Lista cuando tú quieras.</p>
+        </div>
+        <button id="start-pause" class="control" type="button">Iniciar pausa</button>
+        <button id="reset-pause" class="control secondary" type="button">Reiniciar</button>
+      </section>
+
+      <footer>
+        <strong>Hecho con Lua:</strong> módulo precargado, componente con metatable,
+        progreso con múltiples retornos y una corrutina con <code>task.wait</code>.
+        <span id="module-note">Esperando el módulo…</span>
+      </footer>
+    </main>
+  </body>
+</html>

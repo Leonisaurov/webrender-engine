@@ -8,7 +8,7 @@ import { HTMLTokenizer, Token, VOID_ELEMENTS } from './tokenizer';
 import { decodeEntities, escapeHtml } from './entities';
 import {
   Document, DocumentFragment, DocumentType, DomNode, Element, Text, Comment,
-  elementWithStyle, domHooks,
+  elementWithStyle, domHooks, measureUtf8BytesAtMost,
 } from '../dom/nodes';
 
 const BLOCK_CLOSERS = new Set([
@@ -87,7 +87,7 @@ export class HTMLParser {
     }
     // Cerrar lo que quede abierto
     while (this.stack.length > 1) this.stack.pop();
-    if (!this.fragmentContext && !root) {
+    if (!this.parsingFragment) {
       this.finalizeDocument();
     }
   }
@@ -145,7 +145,7 @@ export class HTMLParser {
     const cur = this.stack[this.stack.length - 1];
     // Foster parenting mínimo: texto directo en tabla (fuera de celdas)
     const tag = cur.tag;
-    if (!this.fragmentContext && (tag === 'table' || tag === 'tbody' || tag === 'thead' || tag === 'tfoot' || tag === 'tr')) {
+    if (!this.parsingFragment && (tag === 'table' || tag === 'tbody' || tag === 'thead' || tag === 'tfoot' || tag === 'tr')) {
       if (data.trim() !== '') {
         const tableNode = this.stack.find(e => e.tag === 'table');
         if (tableNode && tableNode.node.parentNode) {
@@ -215,7 +215,7 @@ export class HTMLParser {
     }
 
     // --- Gestión html/head/body ---
-    if (!this.fragmentContext) {
+    if (!this.parsingFragment) {
       if (tag === 'html') {
         // Atributos del <html> explícito
         const htmlEl = this.ensureHtml(t);
@@ -264,7 +264,7 @@ export class HTMLParser {
     }
 
     // head → body implícito si aparece contenido de body
-    if (!this.fragmentContext && !this.bodyStarted) {
+    if (!this.parsingFragment && !this.bodyStarted) {
       const top = this.stack[this.stack.length - 1].tag;
       const isHeadOnly = HEAD_ELEMENTS.has(tag);
       if (top === 'head' && !isHeadOnly) {
@@ -319,6 +319,7 @@ export class HTMLParser {
       else el.setAttribute(k, decodeEntities(v));
     }
     applyPresentationalHints(el, tag);
+    if (this.parsingFragment && tag === 'script') el._scriptAlreadyStarted = true;
     this.insertNode(el);
     if (tag === 'script') this.scripts.push(el);
     if (!VOID_ELEMENTS.has(tag) && !t.selfClosing) {
@@ -341,6 +342,7 @@ export class HTMLParser {
       const key = isSvg ? adjustSvgAttrName(k.toLowerCase()) : k;
       setForeignAttribute(el, key, decodeEntities(v));
     }
+    if (this.parsingFragment && name.toLowerCase() === 'script') el._scriptAlreadyStarted = true;
     this.insertNode(el);
     if (!isSelfClosing) {
       this.stack.push({ node: el, tag: name.toLowerCase(), namespace: el.namespace as 'svg' | 'math' });
@@ -362,7 +364,7 @@ export class HTMLParser {
       }
       return;
     }
-    if (!this.fragmentContext) {
+    if (!this.parsingFragment) {
       if (tag === 'body') { this.bodyStarted = true; return; }
       if (tag === 'head') {
         this.headDone = true;
@@ -411,9 +413,13 @@ domHooks.serializeElementChildren = (el) => {
   for (const child of el.childNodes) out += serializeNode(child);
   return out;
 };
+domHooks.serializeElementChildrenBounded = (el, maxVisitedNodes, maxBytes) =>
+  serializeElementChildrenBounded(el, maxVisitedNodes, maxBytes);
 domHooks.serializeElement = (el) => {
   return serializeNode(el);
 };
+domHooks.serializeElementBounded = (el, maxVisitedNodes, maxBytes) =>
+  serializeNodesBounded([el], maxVisitedNodes, maxBytes);
 domHooks.parseFragment = (html, ownerDoc) => {
   const frag = HTMLParser.parseFragment(html);
   frag.ownerDocument = ownerDoc;
@@ -438,6 +444,96 @@ export function serializeNode(node: DomNode): string {
     }
     default: return '';
   }
+}
+
+function measureEscapedHtmlBytesAtMost(value: string, maximumBytes: number, attribute: boolean): number | null {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code === 0x26) bytes += 5; // &amp;
+    else if (!attribute && (code === 0x3c || code === 0x3e)) bytes += 4; // &lt; / &gt;
+    else if (attribute && code === 0x22) bytes += 6; // &quot;
+    else if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index++;
+      } else bytes += 3;
+    } else bytes += 3;
+    if (bytes > maximumBytes) return null;
+  }
+  return bytes;
+}
+
+function serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string {
+  return serializeNodesBounded(el.childNodes, maxVisitedNodes, maxBytes);
+}
+
+function serializeNodesBounded(nodes: DomNode[], maxVisitedNodes: number, maxBytes: number): string {
+  const parts: string[] = [];
+  let outputBytes = 0;
+  let visitedNodes = 0;
+  const append = (value: string): void => {
+    const bytes = measureUtf8BytesAtMost(value, maxBytes - outputBytes);
+    if (bytes === null) throw new Error(`DOM innerHTML exceeds the ${maxBytes}-byte output limit`);
+    outputBytes += bytes;
+    parts.push(value);
+  };
+  const appendEscaped = (value: string, attribute: boolean): void => {
+    const bytes = measureEscapedHtmlBytesAtMost(value, maxBytes - outputBytes, attribute);
+    if (bytes === null) throw new Error(`DOM innerHTML exceeds the ${maxBytes}-byte output limit`);
+    const escaped = attribute
+      ? value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+      : escapeHtml(value);
+    outputBytes += bytes;
+    parts.push(escaped);
+  };
+
+  const stack: Array<{ nodes: DomNode[]; index: number; closeTag?: string }> = [{ nodes, index: 0 }];
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1];
+    if (frame.index >= frame.nodes.length) {
+      stack.pop();
+      if (frame.closeTag !== undefined) {
+        append('</');
+        append(frame.closeTag);
+        append('>');
+      }
+      continue;
+    }
+
+    const node = frame.nodes[frame.index++];
+    if (visitedNodes >= maxVisitedNodes) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    visitedNodes++;
+
+    if (node.nodeType === 3) {
+      appendEscaped((node as Text).data, false);
+    } else if (node.nodeType === 8) {
+      append('<!--');
+      append((node as Comment).data);
+      append('-->');
+    } else if (node.nodeType === 1) {
+      const child = node as Element;
+      append('<');
+      append(child.tagName);
+      for (const [name, value] of child._attrs) {
+        append(' ');
+        append(name);
+        append('="');
+        appendEscaped(value, true);
+        append('"');
+      }
+      append('>');
+      if (!VOID_ELEMENTS.has(child.tagName)) {
+        stack.push({ nodes: child.childNodes, index: 0, closeTag: child.tagName });
+      }
+    }
+  }
+  return parts.join('');
 }
 
 export { Document };

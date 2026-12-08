@@ -2,8 +2,9 @@
 
 ## Visión general
 
-El motor es una tubería clásica de navegador, con las mismas fronteras de
-responsabilidad, ejecutándose en el hilo principal del navegador anfitrión:
+Aurora mantiene la plataforma web en el motor y permite que JavaScript y Lua
+la consuman desde runtimes separados. El DOM, eventos, red, almacenamiento y
+renderizado no pertenecen a ninguno de esos lenguajes:
 
 ```
 documento (URL/texto)
@@ -23,7 +24,9 @@ HTMLParser ──► Document (DOM propio)
    ▼
 PaintEngine ──► Canvas 2D (fases CSS, stacking contexts, z-index)
    ▲
-InputController (ratón/teclado/rueda) ──► Event system ──► ScriptRuntime (QuickJS)
+InputController (ratón/teclado/rueda) ──► Event system compartido
+                                                    ├──► QuickJS + bindings JS
+                                                    └──► Lua 5.4 Wasm + bindings Lua
 ```
 
 ## Módulos
@@ -43,7 +46,7 @@ InputController (ratón/teclado/rueda) ──► Event system ──► ScriptRu
   (atributos, classList sincronizada, dataset con Proxy, formularios con
   checkValidity, cloneNode, insertAdjacentHTML), `Text`, `Comment`,
   `DocumentFragment`, `Document` (createElement, getElementById, querySelector…).
-  Los listeners viven en el nodo; el dispatch está en `events/`.
+  Los listeners viven en el nodo; el dispatch compartido está en `events/`.
 
 ### css/
 - `tokenizer.ts` + `parser.ts`: tokenización CSS y parser de hojas: reglas de
@@ -127,11 +130,30 @@ InputController (ratón/teclado/rueda) ──► Event system ──► ScriptRu
   (256 MB), stack (1 MB) e interrupt handler (presupuesto por tarea).
   Bindings: `document` completo, `window`/globals, `location`, `navigator`,
   `console`, timers (setTimeout/setInterval/clear…), rAF, getComputedStyle,
-  matchMedia, scrollTo/By, viewport/scroll getters, localStorage de memoria,
-  clases Event/MouseEvent/…, alert, history stub, fetch explícitamente no
-  disponible. Los nodos se envuelven con identidad estable (uid) y lifetime
-  gestionado (caché posee el original, los llamadores reciben dup). Los errores
-  de la página se reportan a la consola del motor y como evento `error`.
+  matchMedia, scrollTo/By, viewport/scroll getters, Storage Aurora por origen
+  virtual (backend local/session del navegador cuando está disponible), clases
+  Event/MouseEvent/…, `fetch`, XHR parcial y `MutationObserver`. QuickJS limita
+  `fetch` a 64 solicitudes activas, 16 MiB por respuesta y 32 MiB de payload
+  crudo agregado entre streams concurrentes; limita también timers/rAF a 1.024,
+  listeners a 4.096, microtareas pendientes a 1.024 y observers a 128 con
+  colas de hasta 512 registros por observer/4.096 por runtime. Los nodos se
+  envuelven con identidad estable (uid) y lifetime gestionado (la caché posee
+  el original, los llamadores reciben dup). Los errores de la página se
+  reportan a la consola del motor y como evento `error`.
+
+### lua/
+- `runtime.ts` adapta la VM oficial PUC Lua 5.4.9 compilada con Emscripten a
+  WebAssembly. Mantiene su propio estado y allocator, stack, hook de trabajo,
+  userdata y corrutinas; el runtime se puede ejecutar sin inicializar QuickJS.
+- `bindings.ts` y `scripting/web-idl.ts` conectan los servicios compartidos del
+  DOM y las APIs soportadas con userdata Lua. El descriptor cubre un subconjunto
+  de interfaces y verifica implementaciones/disponibilidad; todavía no genera
+  automáticamente los wrappers ni define una ABI nativa reutilizable.
+- Expone timers/rAF, eventos y `MutationObserver`, Storage por origen virtual,
+  `window.location`, `URL`, `URLSearchParams`, `FormData`, `task.spawn/wait`, y
+  un `fetch` mínimo que `task.await` puede esperar. `require` solo carga módulos
+  estáticos declarados y precargados. Las APIs y conversiones continúan siendo
+  parciales; consultar `POLYGLOT_STATUS.md` para cuotas y límites vigentes.
 
 ### animation/
 - `animation.ts`: transiciones (detección tras recalcular, interpolación de
@@ -142,16 +164,28 @@ InputController (ratón/teclado/rueda) ──► Event system ──► ScriptRu
 
 ### resources/
 - Carga de hojas externas, imágenes (con SVG externo parseado para dibujarlo
-  con el motor), fuentes @font-face vía FontFace del host (mismos archivos que
-  el navegador de referencia) y resolución de URLs relativas.
+  con el motor) y fuentes `@font-face`. Para hojas, SVG y fuentes, el loader
+  comprueba el origen virtual, rechaza redirecciones y limita el cuerpo antes
+  de exponerlo al documento; las fuentes validadas se pasan al `FontFace` del
+  anfitrión mediante URLs `blob:` temporales. Las imágenes aún tienen rutas de
+  decodificación anfitrionas adicionales y no todas las familias de recursos
+  aplican CSP/Same-Origin completos. Las URL relativas se resuelven contra el
+  documento virtual.
 
 ### engine.ts
 - Orquestador: carga de documentos (parse → hojas → fuentes → estilos → layout
-  → paint → scripts → DOMContentLoaded → imágenes → load), scheduler con rAF
+  → paint → scripts → DOMContentLoaded → imágenes → load), coordinador con rAF
   (rAF callbacks, animaciones, transiciones, scroll suave, sticky), scroll
   (root y contenedores, con eventos), foco, viewport con re-evaluación de media
   queries, consola, API de inspección (serializeDom, getComputedStyleInfo) y
-  eventos para la UI.
+  eventos para la UI. JS y Lua tienen runtimes distintos. QuickJS implementa
+  `queueMicrotask` como una reacción del Promise nativo capturado al iniciar el
+  runtime, por lo que ambos usan la cola FIFO privada de jobs QuickJS. El
+  runtime pide al Engine checkpoints de un job, acotados por runtime y documento;
+  la cola FIFO Engine comparte su presupuesto por tanda entre la entrega de
+  `MutationObserver`, los resumes de `task.await(fetch(...))` y esos checkpoints.
+  QuickJS no expone un hook con el orden de encolado de sus jobs, así que no se
+  garantiza un orden global HTML exacto entre jobs internos y tareas host.
 
 ## La Página A (index.html + src/ui/app.ts)
 
@@ -167,7 +201,8 @@ las pruebas.
 
 1. Canvas 2D = rasterizador (como Skia en un navegador real).
 2. `measureText` = métrica de glifos (como la plataforma de texto).
-3. QuickJS = ejecución ECMAScript aislada; el DOM que ve la página es el del
-   motor, nunca el del anfitrión.
-4. `document.fonts` + FontFace para compartir exactamente los mismos archivos
-   tipográficos entre motor y referencia.
+3. QuickJS y Lua Wasm son runtimes de lenguaje separados; ambos acceden al DOM
+   compartido de Aurora, nunca al DOM anfitrión.
+4. Las fuentes se cargan y validan contra la URL virtual de Aurora; `FontFace`
+   y `document.fonts` del host sirven para reutilizar los mismos bytes
+   tipográficos que la referencia del navegador.

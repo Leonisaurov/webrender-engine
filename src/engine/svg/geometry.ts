@@ -1,4 +1,5 @@
 import { Element } from '../dom/nodes';
+import { isInlineStyleAttributeAllowed } from '../scripting/content-security-policy';
 import { svgPathBounds } from './path-bounds';
 
 export interface SvgGeometryBounds { x: number; y: number; width: number; height: number }
@@ -29,7 +30,7 @@ function length(raw: string | null, basis: number, fallback = 0): number {
 }
 
 function attributeOrStyle(el: Element, name: string): string | null {
-  const declaration = el.getAttribute('style');
+  const declaration = isInlineStyleAttributeAllowed(el) ? el.getAttribute('style') : null;
   const inline = declaration?.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i'));
   const computed = el._computedStyle?.get?.(name);
   const hasRule = el._computedStyle?._declaredProperties?.has(name) ?? false;
