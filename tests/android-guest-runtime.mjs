@@ -216,6 +216,17 @@ assert.equal(card.getAttribute('data-ready'), 'yes');
 assert.equal(card.classList.contains('active'), true);
 assert.equal(card.style.getPropertyValue('color'), 'rgb(1, 2, 3)');
 runtime.evalScript(`
+  const computed = getComputedStyle(card);
+  computed.color = 'black';
+  globalThis.computedStyleApiResult = [computed.length > 0, computed.item(0), computed[0],
+    computed.item(99999), computed.getPropertyPriority('color'), computed.color,
+    computed['color'], Object.keys(computed).includes('display'),
+    Object.prototype.toString.call(computed), computed.color].join('|');
+`);
+assert.equal(vm.runInContext('computedStyleApiResult', context),
+  'true|display|display|||rgb(1, 2, 3)|rgb(1, 2, 3)|true|[object CSSStyleDeclaration]|rgb(1, 2, 3)',
+  'getComputedStyle exposes Aurora property enumeration, indexed names, priority reads and read-only computed values');
+runtime.evalScript(`
   const orderParent = document.createElement('div');
   const beforeNode = document.createElement('span');
   beforeNode.id = 'node-before';

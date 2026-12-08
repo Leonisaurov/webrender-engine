@@ -15,7 +15,7 @@ import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
 import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
 import { supportsCondition, supportsDeclaration } from '../../src/engine/css/supports';
-import { isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
+import { INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
 import {
   createMutationObserver,
   destroyMutationObserver,
@@ -74,6 +74,10 @@ const MAX_FETCHES = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
 const MAX_FETCH_REQUEST_CHUNK_CHARS = 1_500;
 const MAX_CANVAS_PIXEL_BYTES = 512 * 1024;
+const COMPUTED_STYLE_PROPERTY_NAMES = [...new Set([
+  ...Object.keys(INITIAL_VALUES), ...SHORTHANDS,
+  'font-variant-numeric', 'word-wrap', 'backdrop-filter', 'clip-path',
+])];
 const localStorageByOrigin = new Map<string, Map<string, string>>();
 const browserHistory: { entries: string[]; index: number; states: Array<string | null> } = { entries: [], index: -1, states: [] };
 
@@ -582,15 +586,27 @@ const BOOTSTRAP = [
   '  pageConsole.table = (...args) => rpc({ op: "console", level: "log", args: args.map(value => { try { return String(value); } catch { return "[unprintable]"; } }) });',
   '  pageConsole.assert = (condition, ...args) => { if (!condition) rpc({ op: "console", level: "error", args: ["Assertion failed:", ...args.map(value => { try { return String(value); } catch { return "[unprintable]"; } })] }); };',
   '  globalThis.console = Object.freeze(pageConsole);',
+  '  const computedStyleNames = ' + JSON.stringify(COMPUTED_STYLE_PROPERTY_NAMES) + ';',
   '  globalThis.getComputedStyle = element => {',
   '    const id = element && element.__auroraNodeId;',
   '    if (!Number.isSafeInteger(id)) throw new TypeError("getComputedStyle requires an Aurora element");',
+  '    const camelNames = computedStyleNames.map(name => name.replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase()));',
+  '    const ownNames = [...camelNames, "length", "getPropertyValue", "getPropertyPriority", "item"];',
   '    return new Proxy(Object.create(null), {',
   '      get(_target, key) {',
+  '        if (key === Symbol.toStringTag) return "CSSStyleDeclaration";',
+  '        if (key === "length") return computedStyleNames.length;',
+  '        if (key === "item") return index => { const i = Math.trunc(Number(index)); return computedStyleNames[i] ?? ""; };',
   '        if (key === "getPropertyValue") return name => rpc({ op: "computedStyle.get", id, key: String(name) });',
+  '        if (key === "getPropertyPriority") return () => "";',
   '        if (key === "then") return undefined;',
+  '        if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return computedStyleNames[Number(key)] ?? undefined;',
   '        return rpc({ op: "computedStyle.get", id, key: camelToCss(String(key)) });',
-  '      }',
+  '      },',
+  '      ownKeys() { return ownNames; },',
+  '      has(_target, key) { return typeof key === "string" && (ownNames.includes(key) || /^(0|[1-9]\\d*)$/.test(key) && Number(key) < computedStyleNames.length); },',
+  '      getOwnPropertyDescriptor(_target, key) { return typeof key === "string" && (ownNames.includes(key) || /^(0|[1-9]\\d*)$/.test(key) && Number(key) < computedStyleNames.length) ? { configurable: true, enumerable: true } : undefined; },',
+  '      set() { return false; }',
   '    });',
   '  };',
   '  globalThis.matchMedia = query => {',
@@ -2776,7 +2792,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const node = this.node(id);
     if (node.nodeType !== 1 || typeof key !== 'string' || key.length > 256) throw new Error('Invalid computed style request');
     const info = this.engine.getComputedStyleInfo(node);
-    return String(info?.computed?.[cssName(key)] ?? info?.computed?.[key] ?? '');
+    const property = cssName(key);
+    const reported = info?.computed?.[property] ?? info?.computed?.[key];
+    if (reported !== undefined && reported !== null) return String(reported);
+    const computed = node._computedStyle;
+    return typeof computed?.get === 'function' ? String(computed.get(property) ?? '') : '';
   }
 
   private console(request: Record<string, any>): boolean {
