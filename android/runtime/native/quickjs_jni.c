@@ -948,18 +948,21 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jcla
     if (state == NULL) return NULL;
     JSMemoryUsage engine_usage;
     JS_ComputeMemoryUsage(state->runtime, &engine_usage);
-    char summary[192];
+    char summary[256];
     int length;
     if (state->guest != NULL && state->guest->runtime != NULL) {
         JSMemoryUsage guest_usage;
         JS_ComputeMemoryUsage(state->guest->runtime, &guest_usage);
         length = snprintf(summary, sizeof(summary),
-                          "engine=%lld/%lld bytes; page-script=%lld/%lld bytes",
+                          "engine=%lld/%lld bytes (allocated=%lld); page-script=%lld/%lld bytes (allocated=%lld)",
                           (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit,
-                          (long long)guest_usage.memory_used_size, (long long)guest_usage.malloc_limit);
+                          (long long)engine_usage.malloc_size,
+                          (long long)guest_usage.memory_used_size, (long long)guest_usage.malloc_limit,
+                          (long long)guest_usage.malloc_size);
     } else {
-        length = snprintf(summary, sizeof(summary), "engine=%lld/%lld bytes; page-script=inactive",
-                          (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit);
+        length = snprintf(summary, sizeof(summary), "engine=%lld/%lld bytes (allocated=%lld); page-script=inactive",
+                          (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit,
+                          (long long)engine_usage.malloc_size);
     }
     if (length < 0 || (size_t)length >= sizeof(summary)) {
         throw_native_state(env, "Unable to format QuickJS memory diagnostics");
