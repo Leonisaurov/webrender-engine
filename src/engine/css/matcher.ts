@@ -34,7 +34,12 @@ export interface ElementState {
 export interface SelectorMatchBudget {
   readonly maxWork: number;
   remaining: number;
+  readonly parent?: SelectorMatchBudget;
+  exceeded: boolean;
 }
+
+/** Work allowed across all selector checks in one complete CSS recascade. */
+export const MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK = 16_777_216;
 
 export class SelectorMatchBudgetExceededError extends Error {
   constructor(maxWork: number) {
@@ -42,15 +47,18 @@ export class SelectorMatchBudgetExceededError extends Error {
   }
 }
 
-export function createSelectorMatchBudget(maxWork: number): SelectorMatchBudget {
+export function createSelectorMatchBudget(maxWork: number, parent?: SelectorMatchBudget): SelectorMatchBudget {
   const limit = Math.max(0, Math.floor(maxWork));
-  return { maxWork: limit, remaining: limit };
+  return { maxWork: limit, remaining: limit, parent, exceeded: false };
 }
 
 export function chargeSelectorMatchBudget(budget?: SelectorMatchBudget, work = 1): void {
   if (!budget) return;
   const cost = Math.max(0, Math.ceil(work));
+  if (budget.parent) chargeSelectorMatchBudget(budget.parent, cost);
+  if (budget.exceeded) throw new SelectorMatchBudgetExceededError(budget.maxWork);
   if (budget.remaining < cost) {
+    budget.exceeded = true;
     throw new SelectorMatchBudgetExceededError(budget.maxWork);
   }
   budget.remaining -= cost;

@@ -30,6 +30,9 @@ import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripti
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 import { PlatformMicrotaskQueue } from './scheduler';
 import {
+  createSelectorMatchBudget, MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK,
+} from './css/matcher';
+import {
   createCspPolicyChecker,
   type CspDestination,
   type CspPolicyChecker,
@@ -1688,104 +1691,114 @@ export class RenderEngine {
   computeAllStyles() {
     const doc = this.document;
     if (!doc?.documentElement) return;
-    this.styleVersion++;
-    this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
-    const full = this.fullCascade;
-    this.fullCascade = false;
-    // Las pistas de pseudoelementos dependen de clases y ancestros; una
-    // recascada completa (carga, cambio de clase) las invalida.
-    if (full) this.pseudoHints = new WeakMap();
+    const previousSelectorBudget = engine.ctx.selectorMatchBudget;
+    const selectorPassBudget = createSelectorMatchBudget(MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK);
+    engine.ctx.selectorMatchBudget = selectorPassBudget;
+    try {
+      this.styleVersion++;
+      this.layoutEngine.invalidateIntrinsicMeasurements();
+      const full = this.fullCascade;
+      this.fullCascade = false;
+      // Las pistas de pseudoelementos dependen de clases y ancestros; una
+      // recascada completa (carga, cambio de clase) las invalida.
+      if (full) this.pseudoHints = new WeakMap();
 
-    // ¿cambiaron las props heredables (o custom props) entre dos computed?
-    // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
-    const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
-      if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
-      const oc = oldCs.customProps, nc = newCs.customProps;
-      if (oc.size !== nc.size) return true;
-      for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
-      const o = oldCs.longhands, n = newCs.longhands;
-      if (o.size !== n.size) return true;
-      for (const [k, v] of o) {
-        if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
-        if (n.get(k) !== v) return true;
-      }
-      for (const [k] of n) {
-        if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
-        if (!o.has(k)) return true;
-      }
-      return false;
-    };
-
-    // font-size raíz: html sin padre
-    const htmlEl = doc.documentElement;
-    const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
-      const cs = el._computedStyle as ComputedStyle | undefined;
-      const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
-      let selfCs: ComputedStyle;
-      let changedForChildren = false;
-      if (need) {
-        const oldCs = cs;
-        selfCs = engine.computeStyle(el, parentCs);
-        selfCs.viewportRef = this.viewport;
-        selfCs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
-        el._computedStyle = selfCs;
-        (el as any)._styleVersion = this.styleVersion;
-        (el as any)._absChildren = undefined;
-        // pseudo-elementos
-        this.applyPseudoElements(el, selfCs);
-        changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
-        (el as any)._cascadeDirty = false;
-      } else {
-        selfCs = cs;
-      }
-      for (const child of el.children) {
-        computeWalk(child, selfCs, changedForChildren);
-      }
-    };
-    // root font-size del html: calcular primero sin padre
-    const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
-    const htmlCs = engine.computeStyle(htmlEl, null);
-    htmlCs.viewportRef = this.viewport;
-    htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
-    this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
-    htmlEl._computedStyle = htmlCs;
-    (htmlEl as any)._styleVersion = this.styleVersion;
-    (htmlEl as any)._cascadeDirty = false;
-    this.applyPseudoElements(htmlEl, htmlCs);
-    // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
-    const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
-    const bodyEl = doc.body;
-    if (bodyEl) computeWalk(bodyEl, htmlCs, htmlChangedForKids);
-    // hijos de html distintos de body (raro pero posible)
-    for (const child of htmlEl.children) {
-      if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
-    }
-    this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
-    for (const sheet of this.styleSheets) {
-      for (const rule of sheet.rules) {
-        if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
-          this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
+      // ¿cambiaron las props heredables (o custom props) entre dos computed?
+      // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
+      const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
+        if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
+        const oc = oldCs.customProps, nc = newCs.customProps;
+        if (oc.size !== nc.size) return true;
+        for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
+        const o = oldCs.longhands, n = newCs.longhands;
+        if (o.size !== n.size) return true;
+        for (const [k, v] of o) {
+          if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
+          if (n.get(k) !== v) return true;
         }
+        for (const [k] of n) {
+          if (!LayoutEngine.INHERITED_PROPS.has(k)) continue;
+          if (!o.has(k)) return true;
+        }
+        return false;
+      };
+
+      // font-size raíz: html sin padre
+      const htmlEl = doc.documentElement;
+      const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
+        const cs = el._computedStyle as ComputedStyle | undefined;
+        const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
+        let selfCs: ComputedStyle;
+        let changedForChildren = false;
+        if (need) {
+          const oldCs = cs;
+          selfCs = engine.computeStyle(el, parentCs);
+          selfCs.viewportRef = this.viewport;
+          selfCs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
+          el._computedStyle = selfCs;
+          (el as any)._styleVersion = this.styleVersion;
+          (el as any)._absChildren = undefined;
+          // pseudo-elementos
+          this.applyPseudoElements(el, selfCs);
+          changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
+          (el as any)._cascadeDirty = false;
+        } else {
+          selfCs = cs;
+        }
+        for (const child of el.children) {
+          computeWalk(child, selfCs, changedForChildren);
+        }
+      };
+      // root font-size del html: calcular primero sin padre
+      const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
+      const htmlCs = engine.computeStyle(htmlEl, null);
+      htmlCs.viewportRef = this.viewport;
+      htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
+      this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
+      htmlEl._computedStyle = htmlCs;
+      (htmlEl as any)._styleVersion = this.styleVersion;
+      (htmlEl as any)._cascadeDirty = false;
+      this.applyPseudoElements(htmlEl, htmlCs);
+      // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
+      const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
+      const bodyEl = doc.body;
+      if (bodyEl) computeWalk(bodyEl, htmlCs, htmlChangedForKids);
+      // hijos de html distintos de body (raro pero posible)
+      for (const child of htmlEl.children) {
+        if (child !== bodyEl) computeWalk(child, htmlCs, htmlChangedForKids);
       }
-    }
-    this.layoutEngine.counterStyles = this.activeCounterStyles;
-    this.updateCounterPseudoContent(htmlEl);
-    // keyframes
-    const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
-    for (const sheet of this.styleSheets) {
-      for (const rule of sheet.rules) {
-        if ('frames' in rule) {
-          const kfr = rule as KeyframesRule;
-          if (evaluateMediaQuerySyntax(kfr.media, this.mediaViewport()) && !kfLookup.has(kfr.name)) {
-            kfLookup.set(kfr.name, kfr.frames);
+      this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
+      for (const sheet of this.styleSheets) {
+        for (const rule of sheet.rules) {
+          if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
+            this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
           }
         }
       }
+      this.layoutEngine.counterStyles = this.activeCounterStyles;
+      this.updateCounterPseudoContent(htmlEl);
+      // keyframes
+      const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
+      for (const sheet of this.styleSheets) {
+        for (const rule of sheet.rules) {
+          if ('frames' in rule) {
+            const kfr = rule as KeyframesRule;
+            if (evaluateMediaQuerySyntax(kfr.media, this.mediaViewport()) && !kfLookup.has(kfr.name)) {
+              kfLookup.set(kfr.name, kfr.frames);
+            }
+          }
+        }
+      }
+      this.animationEngine.setKeyframes(kfLookup);
+      (htmlEl as any)._styleVersion = this.styleVersion;
+      void INITIAL_VALUES;
+      if (selectorPassBudget.exceeded) {
+        this.log(`[css] selector matching reached the ${MAX_CSS_RECASCADE_SELECTOR_MATCH_WORK}-work recascade limit; remaining matches were skipped`, 'warn', 'engine');
+      }
+    } finally {
+      engine.ctx.selectorMatchBudget = previousSelectorBudget;
     }
-    this.animationEngine.setKeyframes(kfLookup);
-    (htmlEl as any)._styleVersion = this.styleVersion;
-    void INITIAL_VALUES;
   }
 
   private applyPseudoElements(el: Element, parentCs: ComputedStyle) {
@@ -1870,6 +1883,7 @@ export class RenderEngine {
   private pseudoHints = new WeakMap<Element, { cls: string; parent: string; before: boolean; after: boolean; firstLetter: boolean; marker: boolean; placeholder: boolean; selection: boolean; backdrop: boolean }>();
 
   private pseudoPossible(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
+    if (this.styleEngine.ctx.selectorMatchBudget?.exceeded) return false;
     // La clave incluye la clase del PADRE: `.check-list li::before` depende del
     // ancestro, así que dos <li> con la misma clase pueden diferir.
     const cls = el.tagName + '|' + el.id + '|' + el.className;
@@ -1890,6 +1904,7 @@ export class RenderEngine {
       selection: this.styleEngine.hasPseudoRules(el, 'selection'),
       backdrop: this.styleEngine.hasPseudoRules(el, 'backdrop'),
     };
+    if (this.styleEngine.ctx.selectorMatchBudget?.exceeded) return false;
     this.pseudoHints.set(el, next);
     return kind === 'before' ? next.before : kind === 'after' ? next.after
       : kind === 'marker' ? next.marker : kind === 'placeholder' ? next.placeholder

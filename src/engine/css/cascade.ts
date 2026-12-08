@@ -8,7 +8,7 @@ import { Element, Document } from '../dom/nodes';
 import { isInlineStyleAttributeAllowed } from '../scripting/content-security-policy';
 import {
   createSelectorMatchBudget, chargeSelectorMatchBudget, MAX_DOM_SELECTOR_MATCH_WORK,
-  matchForStyle, matchesComplex, SelectorMatchBudgetExceededError,
+  matchForStyle, matchesComplex, SelectorMatchBudgetExceededError, type SelectorMatchBudget,
 } from './matcher';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { ImageSetCandidate, parseImageSet } from './image-set';
@@ -33,6 +33,8 @@ export interface StyleContext {
   queryContainerSizes?: (el: Element) => QueryContainerSizes;
   environmentValue?: (name: string) => string | null;
   colorSchemeDark?: boolean;
+  /** Shared selector work cap while the Engine performs a full recascade. */
+  selectorMatchBudget?: SelectorMatchBudget;
 }
 
 interface CollectedDecl {
@@ -2022,7 +2024,9 @@ export class StyleEngine {
    * pueden tenerlos, que en la práctica son casi todos.
    */
   hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
+    const passBudget = this.ctx.selectorMatchBudget;
     for (const { rule, sel } of this.candidatesFor(el)) {
+      if (passBudget?.exceeded) return false;
       if (rule.startingStyle) continue;
       const complex = rule.selectors[sel];
       const last = complex.compounds[complex.compounds.length - 1];
@@ -2043,10 +2047,23 @@ export class StyleEngine {
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
       if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
       const scopes = rule.scopes;
-      const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
+      const scope = scopes?.length ? resolveRuleScope(el, scopes, passBudget) : null;
+      if (passBudget?.exceeded) return false;
       if (scopes?.length && !scope) continue;
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
-      const res = matchForStyle(el, complex, scopeRoot, !!scopes?.length, rule.namespaces);
+      let res: string | null | false;
+      try {
+        const selectorBudget = passBudget
+          ? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget)
+          : undefined;
+        res = matchForStyle(el, complex, scopeRoot, !!scopes?.length, rule.namespaces, selectorBudget);
+      } catch (error) {
+        if (error instanceof SelectorMatchBudgetExceededError) {
+          if (passBudget?.exceeded) return false;
+          continue;
+        }
+        throw error;
+      }
       if (res === kind) return true;
     }
     return false;
@@ -2056,18 +2073,28 @@ export class StyleEngine {
     el: Element, pseudo: string | null, startingStyleOnly = false,
   ): Array<CollectedDecl & { pseudo: string | null }> {
     const out: Array<CollectedDecl & { pseudo: string | null }> = [];
+    const passBudget = this.ctx.selectorMatchBudget;
     // Reglas candidatas: UA primero y luego autor (el orden real de la cascada
     // lo fija `origin` + `order`, no el recorrido).
     for (const { rule, sel, origin } of this.candidatesFor(el)) {
+      if (passBudget?.exceeded) break;
       if (!!rule.startingStyle !== startingStyleOnly) continue;
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
       if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
       const scopes = rule.scopes;
-      const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
+      const scope = scopes?.length ? resolveRuleScope(el, scopes, passBudget) : null;
+      if (passBudget?.exceeded) break;
       if (scopes?.length && !scope) continue;
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
-      this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
-        scope?.proximity ?? Number.MAX_SAFE_INTEGER);
+      try {
+        this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
+          scope?.proximity ?? Number.MAX_SAFE_INTEGER, passBudget);
+      } catch (error) {
+        if (!(error instanceof SelectorMatchBudgetExceededError)) throw error;
+        if (passBudget?.exceeded) break;
+        // A selector that reaches its own cap fails closed without aborting
+        // unrelated selectors in the same cascade.
+      }
     }
     if (!startingStyleOnly && pseudo === null && el.namespace === 'math' && el.tagName === 'mi') {
       out.push({
@@ -2186,9 +2213,13 @@ export class StyleEngine {
   private matchRule(
     el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], selIndex: number,
     wantedPseudo: string | null, scopeRoot: Element, scopeProximity: number,
+    passBudget?: SelectorMatchBudget,
   ) {
     const complex = rule.selectors[selIndex];
-    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces);
+    const selectorBudget = passBudget
+      ? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget)
+      : undefined;
+    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces, selectorBudget);
     if (pe === false) return; // el selector no coincide con este elemento
     if (pe !== wantedPseudo) {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
@@ -2618,9 +2649,10 @@ function betterThan(a: CollectedDecl, b: CollectedDecl): boolean {
 function resolveRuleScope(
   el: Element,
   scopes: ScopeCondition[],
+  passBudget?: SelectorMatchBudget,
 ): { root: Element; proximity: number } | null {
   const documentRoot = (el.ownerDocument as any)?.documentElement as Element | undefined;
-  const budget = createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
+  const budget = createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget);
   let innermostRoot = documentRoot ?? el;
   let innermostDistance = 0;
   let enclosingRoot: Element | null = null;

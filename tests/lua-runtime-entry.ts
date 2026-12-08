@@ -1024,6 +1024,63 @@ assert.doesNotMatch(scopeBudgetComputed.get('background-color'), /0,\s*128,\s*0/
   'a @scope start selector over budget fails closed');
 assert.notEqual(scopeBudgetComputed.get('border-top-width'), '5px',
   'a @scope limit selector over budget fails closed');
+
+const aggregateBudgetRoot = document.createElement('div');
+aggregateBudgetRoot.className = 'cascade-aggregate-budget-target';
+aggregateBudgetRoot.setAttribute('style', 'font-weight: 700');
+body.appendChild(aggregateBudgetRoot);
+const aggregateBudgetSibling = document.createElement('div');
+aggregateBudgetSibling.className = 'cascade-aggregate-budget-target';
+body.appendChild(aggregateBudgetSibling);
+const aggregateBudgetSheet = parseStylesheet(`
+  .cascade-aggregate-budget-target { color: red; }
+  .cascade-aggregate-budget-target { border-top-width: 7px; }
+  .cascade-aggregate-budget-target { margin-left: 9px; }
+  .cascade-aggregate-budget-target { background-color: green; }
+`);
+const aggregateBudgetRules = aggregateBudgetSheet.rules.filter((rule) => 'selectors' in rule) as any[];
+assert.equal(aggregateBudgetRoot.classList.contains('cascade-aggregate-budget-target'), true,
+  'the aggregate budget target exposes its expected class token');
+assert.deepEqual(aggregateBudgetRules[0]!.selectors[0].compounds[0]!.simples[0], {
+  kind: 'class', name: 'cascade-aggregate-budget-target',
+}, 'the first aggregate budget rule parses as the expected class selector');
+const makeAggregateBudgetSelector = () => {
+  const template = parseSelectorList('.cascade-aggregate-budget-target')?.[0];
+  const universal = parseSelectorList('*')?.[0]?.compounds[0]?.simples[0];
+  const impossible = parseSelectorList('.cascade-aggregate-budget-impossible')?.[0]?.compounds[0]?.simples[0];
+  assert.ok(template && universal && impossible);
+  const complex = structuredClone(template);
+  complex.compounds[0]!.simples = [...Array(30_000).fill(universal),
+    ...complex.compounds[0]!.simples, impossible];
+  return complex;
+};
+aggregateBudgetRules[1]!.selectors = [makeAggregateBudgetSelector()];
+aggregateBudgetRules[2]!.selectors = [makeAggregateBudgetSelector()];
+assert.equal(matchForStyle(aggregateBudgetRoot, aggregateBudgetRules[0]!.selectors[0]), null,
+  'the aggregate budget fixture starts with a matching inexpensive selector');
+const cascadePassBudget = createSelectorMatchBudget(100_000);
+const aggregateBudgetStyleEngine = new StyleEngine({
+  viewport: { width: 800, height: 600 },
+  rootFontSize: 16,
+  sheets: [aggregateBudgetSheet],
+  uaSheet: parseStylesheet(''),
+  mediaActive: () => true,
+  containerActive: () => false,
+  selectorMatchBudget: cascadePassBudget,
+});
+const aggregateBudgetRootStyle = aggregateBudgetStyleEngine.computeStyle(aggregateBudgetRoot, null);
+const aggregateBudgetSiblingStyle = aggregateBudgetStyleEngine.computeStyle(aggregateBudgetSibling, null);
+assert.equal(cascadePassBudget.exceeded, true,
+  'several individually bounded stylesheet selectors consume the shared recascade budget');
+assert.match(aggregateBudgetRootStyle.get('color'), /255,\s*0,\s*0/,
+  'rules matched before aggregate exhaustion keep their declarations');
+assert.equal(aggregateBudgetRootStyle.get('font-weight'), '700',
+  'inline declarations still apply after selector matching exhausts the aggregate budget');
+assert.doesNotMatch(aggregateBudgetRootStyle.get('background-color'), /0,\s*128,\s*0/,
+  'rules after aggregate exhaustion fail closed for the current element');
+assert.doesNotMatch(aggregateBudgetSiblingStyle.get('background-color'), /0,\s*128,\s*0/,
+  'aggregate exhaustion skips later selector matches in document recascade order');
+
 const siblingBudgetRoot = elementWithStyle('div');
 siblingBudgetRoot.id = 'lua-selector-sibling-budget-root';
 for (let index = 0; index < 1500; index++) {
