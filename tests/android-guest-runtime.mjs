@@ -1,0 +1,1410 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { build } from 'esbuild';
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export { AndroidGuestScriptRuntime } from './android/engine/guest-runtime.ts';
+      export { Document } from './src/engine/dom/nodes.ts';
+      export { domHooks } from './src/engine/dom/nodes.ts';
+      export { EngineEvent, dispatchEvent } from './src/engine/events/events.ts';
+      export { CanvasRecorder } from './android/engine/canvas-recorder.ts';
+      export { InputController } from './src/engine/events/input.ts';
+      export { HTMLParser } from './src/engine/html/parser.ts';
+    `,
+    resolveDir: process.cwd(),
+    sourcefile: 'android-guest-runtime-test.ts',
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'es2020',
+  write: false,
+  logLevel: 'silent',
+});
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
+const { AndroidGuestScriptRuntime, Document, domHooks, EngineEvent, dispatchEvent, CanvasRecorder, InputController } = await import(moduleUrl);
+globalThis.window = { devicePixelRatio: 1 };
+assert.equal(typeof domHooks.parseFragment, 'function', 'HTML parser fragment hook is installed for DOM API tests');
+
+const document = new Document();
+const html = document.createElement('html');
+const head = document.createElement('head');
+const body = document.createElement('body');
+document.documentElement = html;
+document.head = head;
+document.body = body;
+document.appendChild(html);
+html.appendChild(head);
+html.appendChild(body);
+
+const scheduledTimers = new Map();
+const scheduledFrames = new Map();
+let nextScheduledId = 1;
+const scheduler = {
+  setTimeout(callback) { const id = nextScheduledId++; scheduledTimers.set(id, callback); return id; },
+  clearTimeout(id) { scheduledTimers.delete(id); },
+  setInterval(callback) { const id = nextScheduledId++; scheduledTimers.set(id, callback); return id; },
+  clearInterval(id) { scheduledTimers.delete(id); },
+  requestFrame(callback) { const id = nextScheduledId++; scheduledFrames.set(id, callback); return id; },
+  cancelFrame(id) { scheduledFrames.delete(id); },
+  now() { return 100; },
+};
+
+const engine = {
+  document,
+  currentUrl: 'https://aurora.test/page',
+  styleSheets: [{
+    url: 'https://aurora.test/styles.css', layerOrder: [], rules: [
+      { selectorText: '.card', declarations: [
+        { prop: 'color', value: 'teal', important: true },
+        { prop: 'font-size', value: '18px', important: false },
+      ] },
+      { name: 'fade', frames: [
+        { offset: 0, declarations: [{ prop: 'opacity', value: '0', important: false }] },
+        { offset: 1, declarations: [{ prop: 'opacity', value: '1', important: false }] },
+      ] },
+    ],
+  }],
+  textBackend: {
+    measureText(text, style) { return Array.from(text).length * style.size * 0.5 + Math.max(0, Array.from(text).length - 1) * style.letterSpacing; },
+    fontMetrics() { return { ascent: 8, descent: 2, lineHeight: 12, xHeight: 6 }; },
+  },
+  layoutEngine: { fontStyleOf(style) { return style ?? {}; } },
+  viewportWidth: 320,
+  rootScroll: { x: 0, y: 0 },
+  resources: {
+    resolveUrl(url, base) { return new URL(url, base).href; },
+    loadImage(url) { this.lastImageUrl = url; return Promise.resolve({ src: url, naturalWidth: 16, naturalHeight: 8, __auroraAndroidImageId: 'c'.repeat(64) }); },
+  },
+  navigate(url) { this.lastNavigation = url; },
+  evaluateMediaQuery(query) { return query.includes('min-width: 500px') && this.viewportWidth >= 500; },
+  getComputedStyleInfo(element) { return { computed: { color: element.style.getPropertyValue('color') || 'rgb(0, 0, 0)' } }; },
+  invalidate(kind) { this.lastInvalidation = kind; },
+  flushLayout() {},
+  setRootScroll(x, y) { this.rootScroll = { x, y }; },
+  setElementScroll(element, x, y) { element._primaryBox.scroll.x = x; element._primaryBox.scroll.y = y; },
+  scrollElementIntoView(element, options) { this.scrolledIntoView = { element, options }; },
+  documentTextOffset(target, targetOffset) {
+    let total = 0;
+    const visit = node => {
+      if (node === target) {
+        if (node.nodeType === 3 || node.nodeType === 8) total += Math.min(Math.max(0, targetOffset), node.data.length);
+        else for (const child of node.childNodes.slice(0, Math.max(0, targetOffset))) total += child.textContent.length;
+        return true;
+      }
+      if (node.nodeType === 3) { total += node.data.length; return false; }
+      for (const child of node.childNodes) if (visit(child)) return true;
+      return false;
+    };
+    visit(document);
+    return total;
+  },
+  setSelectionPaintRange(start, end) { this.selectionPaintRange = start == null || end == null ? null : { start, end }; },
+};
+engine.input = {
+  requestSubmit(form, submitter) {
+    if (submitter && submitter.tagName !== 'button') {
+      const error = new Error('Invalid form submitter');
+      error.name = 'InvalidStateError';
+      throw error;
+    }
+    engine.lastRequestSubmit = { form, submitter };
+    dispatchEvent(form, new EngineEvent('submit', { bubbles: true, cancelable: true, submitter }));
+  },
+  submit(form) { engine.lastDirectSubmit = form; },
+};
+const context = vm.createContext({});
+let disposedNativeRuntime = false;
+let runtime;
+let nextFakeFetchId = 200;
+const cancelledFetches = [];
+const startedPageRequests = new Map();
+const canvasReadbackCalls = [];
+const fetchBridge = {
+  start(url, method, requestOptions) {
+    const id = nextFakeFetchId++;
+    startedPageRequests.set(id, { url, method, options: JSON.parse(requestOptions), polls: 0 });
+    return id;
+  },
+  poll(id) {
+    const request = startedPageRequests.get(id);
+    if (++request.polls === 1) return null;
+    if (request.url.includes('/binary-echo')) {
+      const bodyBase64 = request.options.bodyBase64 ?? '';
+      return {
+        status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
+        headers: { 'content-type': 'application/octet-stream' }, bodyBase64,
+        bodyLength: request.options.bodyLength,
+      };
+    }
+    if (request.url.includes('/binary')) return {
+      status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
+      headers: { 'content-type': 'application/octet-stream' }, bodyBase64: 'AP9Bw6k=', bodyLength: 5,
+    };
+    if (request.url.includes('cross-origin')) return {
+      status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic', headers: {},
+      bodyBase64: Buffer.from('private').toString('base64'), bodyLength: Buffer.byteLength('private'),
+    };
+    const requestBody = request.options.hasBody
+      ? Buffer.from(request.options.bodyBase64 ?? '', 'base64').toString('utf8') : '';
+    const body = request.method === 'GET' ? '{"api":"ready"}' : `created:${requestBody}`;
+    return {
+      status: 200, statusText: 'OK', url: request.url, redirected: false, type: 'basic',
+      headers: { 'content-type': request.method === 'GET' ? 'application/json' : 'text/plain' },
+      bodyBase64: Buffer.from(body).toString('base64'), bodyLength: Buffer.byteLength(body),
+    };
+  },
+  cancel(id) { cancelledFetches.push(id); },
+};
+const fakeFonts = new Map();
+const fakeFontPollCounts = new Map();
+let synchronousFontLoads = 0;
+let nextFakeFontId = 1;
+const fontBridge = {
+  create(family, source, descriptors) {
+    const id = nextFakeFontId++;
+    fakeFonts.set(id, { family, source, descriptors, status: 'unloaded', registered: false });
+    return id;
+  },
+  startLoad(id) {
+    const face = fakeFonts.get(id);
+    face.status = 'loading';
+    fakeFontPollCounts.set(id, 0);
+    return id;
+  },
+  pollLoad(id, requestId) {
+    assert.equal(requestId, id, 'guest font polling retains its bounded native request ID');
+    const face = fakeFonts.get(id);
+    const polls = (fakeFontPollCounts.get(id) ?? 0) + 1;
+    fakeFontPollCounts.set(id, polls);
+    if (polls === 1) return null;
+    face.status = 'loaded';
+    return face.status;
+  },
+  load(id) { synchronousFontLoads++; const face = fakeFonts.get(id); face.status = 'loaded'; return face.status; },
+  add(id) { fakeFonts.get(id).registered = true; },
+  delete(id) { fakeFonts.get(id).registered = false; return true; },
+  size() { return [...fakeFonts.values()].filter(face => face.registered).length; },
+  check(font) {
+    const family = String(font).match(/\d+(?:\.\d+)?px\s+(.+)$/)?.[1]?.replace(/^['"]|['"]$/g, '').toLowerCase();
+    return ![...fakeFonts.values()].some(face => face.family.toLowerCase() === family && face.status !== 'loaded');
+  },
+  loadMatching(font) {
+    const family = String(font).match(/\d+(?:\.\d+)?px\s+(.+)$/)?.[1]?.replace(/^['"]|['"]$/g, '').toLowerCase();
+    for (const face of fakeFonts.values()) if (face.family.toLowerCase() === family) face.status = 'loaded';
+    return [...fakeFonts.values()].filter(face => face.family.toLowerCase() === family).length;
+  },
+  dispose() { fakeFonts.clear(); },
+};
+context.__auroraGuestRpc = request => runtime.dispatchGuestRpc(request);
+runtime = new AndroidGuestScriptRuntime(
+  engine,
+  (source, filename) => vm.runInContext(source, context, { filename, timeout: 1000 }),
+  () => { disposedNativeRuntime = true; },
+  scheduler,
+  fetchBridge,
+  (...args) => { canvasReadbackCalls.push(args); return '/wAA/w=='; },
+  fontBridge,
+);
+const runtimeErrors = [];
+runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
+
+runtime.evalScript(`
+  const card = document.createElement('section');
+  card.id = 'card';
+  card.classList.add('active');
+  card.style.color = 'rgb(1, 2, 3)';
+  card.textContent = 'Aurora guest';
+  document.body.appendChild(card);
+  document.querySelector('#card').setAttribute('data-ready', 'yes');
+`);
+const card = document.getElementById('card');
+assert.ok(card, `guest DOM construction is reflected into Aurora (${JSON.stringify(runtimeErrors)})`);
+assert.equal(card.textContent, 'Aurora guest');
+assert.equal(card.getAttribute('data-ready'), 'yes');
+assert.equal(card.classList.contains('active'), true);
+assert.equal(card.style.getPropertyValue('color'), 'rgb(1, 2, 3)');
+runtime.evalScript(`
+  const computed = getComputedStyle(card);
+  computed.color = 'black';
+  globalThis.computedStyleApiResult = [computed.length > 0, computed.item(0), computed[0],
+    computed.item(99999), computed.getPropertyPriority('color'), computed.color,
+    computed['color'], Object.keys(computed).includes('display'),
+    Object.prototype.toString.call(computed), computed.color].join('|');
+`);
+assert.equal(vm.runInContext('computedStyleApiResult', context),
+  'true|display|display|||rgb(1, 2, 3)|rgb(1, 2, 3)|true|[object CSSStyleDeclaration]|rgb(1, 2, 3)',
+  'getComputedStyle exposes Aurora property enumeration, indexed names, priority reads and read-only computed values');
+runtime.evalScript(`
+  const sheets = document.styleSheets;
+  const sheet = sheets.item(0);
+  const rules = sheet.cssRules;
+  const styleRule = rules.item(0);
+  const keyframes = rules.item(1);
+  const keyframe = keyframes.cssRules.item(0);
+  globalThis.cssomResult = [sheets instanceof CSSStyleSheetList, sheets.length, sheets[0] === sheet,
+    sheets.item(99), Object.prototype.toString.call(sheets), sheet instanceof CSSStyleSheet,
+    sheet.href, sheet.cssRules === rules, rules instanceof CSSRuleList, rules.length,
+    styleRule instanceof CSSStyleRule, styleRule.type === CSSRule.STYLE_RULE, styleRule.selectorText,
+    styleRule.style.length, styleRule.style.item(0), styleRule.style.getPropertyValue('color'),
+    styleRule.style.getPropertyPriority('color'), styleRule.parentStyleSheet === sheet,
+    keyframes instanceof CSSKeyframesRule, keyframes.name, keyframe instanceof CSSKeyframeRule,
+    keyframe.keyText, keyframe.style.getPropertyValue('opacity'), styleRule.cssText].join('|');
+`);
+assert.equal(vm.runInContext('cssomResult', context),
+  'true|1|true||[object StyleSheetList]|true|https://aurora.test/styles.css|true|true|2|true|true|.card|2|color|teal|important|true|true|fade|true|0%|0|.card { color: teal !important; font-size: 18px; }',
+  'document.styleSheets exposes live CSSStyleSheet/CSSRuleList wrappers, nested keyframes, CSSRule identity and declarations');
+runtime.evalScript(`
+  const orderParent = document.createElement('div');
+  const beforeNode = document.createElement('span');
+  beforeNode.id = 'node-before';
+  const afterNode = document.createElement('span');
+  const nestedNode = document.createTextNode('nested');
+  beforeNode.appendChild(nestedNode);
+  orderParent.append(beforeNode, afterNode);
+  const queryNodes = orderParent.querySelectorAll('span');
+  const elementChildren = orderParent.children;
+  const tagChildren = orderParent.getElementsByTagName('span');
+  const childNodes = orderParent.childNodes;
+  document.body.appendChild(orderParent);
+  const detachedA = document.createElement('i');
+  const detachedB = document.createElement('i');
+  const svgNode = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const namespacedRoot = document.createElementNS('urn:aurora', 'scope:root');
+  namespacedRoot.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:scope', 'urn:aurora');
+  const namespacedChild = document.createElementNS('urn:aurora', 'scope:child');
+  namespacedRoot.appendChild(namespacedChild);
+  const defaultNamespaceNode = document.createElementNS('urn:default', 'item');
+  const fragmentNode = document.createDocumentFragment();
+  const commentNode = document.createComment('node interface');
+  const deepClone = orderParent.cloneNode(true);
+  globalThis.nodeInterfaceApiResult = [
+    document instanceof Node, document instanceof Document, document instanceof HTMLDocument,
+    card instanceof Node, card instanceof Element, card instanceof HTMLElement,
+    svgNode instanceof Node, svgNode instanceof Element, svgNode instanceof SVGElement,
+    !(svgNode instanceof HTMLElement), nestedNode instanceof Text,
+    nestedNode instanceof CharacterData, commentNode instanceof Comment,
+    commentNode instanceof CharacterData, fragmentNode instanceof DocumentFragment,
+    Node.ELEMENT_NODE, Node.DOCUMENT_NODE, Node.DOCUMENT_POSITION_CONTAINED_BY,
+    card.ELEMENT_NODE, document.ELEMENT_NODE, Node.prototype.isPrototypeOf(card),
+    Object.prototype.toString.call(card), Object.prototype.toString.call(document),
+    beforeNode.isSameNode(beforeNode), !beforeNode.isSameNode(afterNode),
+    beforeNode.isEqualNode(beforeNode.cloneNode(true)), !beforeNode.isEqualNode(afterNode),
+    beforeNode.compareDocumentPosition(afterNode), afterNode.compareDocumentPosition(beforeNode),
+    orderParent.compareDocumentPosition(nestedNode), nestedNode.compareDocumentPosition(orderParent),
+    detachedA.compareDocumentPosition(detachedB), deepClone.isEqualNode(orderParent),
+    !deepClone.isSameNode(orderParent), namespacedRoot.nodeName, namespacedRoot.localName,
+    namespacedRoot.prefix, namespacedRoot instanceof Element,
+    !(namespacedRoot instanceof SVGElement), Object.prototype.toString.call(namespacedRoot),
+    Object.prototype.toString.call(svgNode), queryNodes instanceof NodeList,
+    !Array.isArray(queryNodes), !(queryNodes instanceof HTMLCollection),
+    queryNodes.length, queryNodes[0] === beforeNode, queryNodes.item(1) === afterNode,
+    Array.from(queryNodes).length, elementChildren instanceof HTMLCollection,
+    !(elementChildren instanceof NodeList), elementChildren[0] === beforeNode,
+    elementChildren.namedItem('node-before') === beforeNode,
+    tagChildren instanceof HTMLCollection, tagChildren.length, childNodes instanceof NodeList,
+    childNodes[0] === beforeNode, Object.prototype.toString.call(queryNodes),
+    Object.prototype.toString.call(elementChildren), namespacedChild.lookupNamespaceURI('scope'),
+    namespacedChild.lookupPrefix('urn:aurora'), namespacedChild.isDefaultNamespace(null),
+    defaultNamespaceNode.lookupNamespaceURI(null), defaultNamespaceNode.isDefaultNamespace('urn:default'),
+    namespacedChild.lookupNamespaceURI('xml')
+  ].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora Node interfaces complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('nodeInterfaceApiResult', context),
+  'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|1|9|16|1|1|true|[object HTMLElement]|[object HTMLDocument]|true|true|true|true|4|2|20|10|37|true|true|scope:root|root|scope|true|true|[object Element]|[object SVGElement]|true|true|true|2|true|true|2|true|true|true|true|true|2|true|true|[object NodeList]|[object HTMLCollection]|urn:aurora|scope|true|urn:default|true|http://www.w3.org/XML/1998/namespace',
+  'Android exposes Aurora Node interfaces, identity, equality, namespace lookup, constants and tree order through real wrapper prototypes');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form'); form.id = 'guest-form-owner';
+  const input = document.createElement('input');
+  const select = document.createElement('select');
+  const option = document.createElement('option');
+  const canvas = document.createElement('canvas');
+  const anchor = document.createElement('a');
+  const generic = document.createElement('main');
+  return [form instanceof HTMLFormElement, input instanceof HTMLInputElement,
+    select instanceof HTMLSelectElement, option instanceof HTMLOptionElement,
+    canvas instanceof HTMLCanvasElement, anchor instanceof HTMLAnchorElement,
+    input instanceof HTMLElement, select instanceof Element,
+    !(select instanceof HTMLInputElement), generic instanceof HTMLElement,
+    Object.prototype.toString.call(option), Object.prototype.toString.call(canvas),
+    (() => { try { new HTMLInputElement(); return false; } catch (error) { return error instanceof TypeError; } })()
+  ].join('|');
+})()`, context),
+  'true|true|true|true|true|true|true|true|true|true|[object HTMLOptionElement]|[object HTMLCanvasElement]|true',
+  'Aurora HTML elements expose specialized Web IDL interfaces, prototype inheritance, and interface tags');
+assert.equal(vm.runInContext(`(() => {
+  const root = document.createElement('div');
+  const liveChildren = root.children;
+  const liveNodes = root.childNodes;
+  const liveTags = root.getElementsByTagName('span');
+  const staticQuery = root.querySelectorAll('span');
+  const child = document.createElement('span');
+  root.appendChild(child);
+  return [liveChildren.length, liveChildren.item(0) === child,
+    liveChildren.item(0.5) === child, liveChildren.item(-1) === null,
+    liveNodes.length, liveTags.length, liveTags.item(0) === child,
+    staticQuery.length, typeof staticQuery.forEach, typeof liveChildren.forEach,
+    liveChildren instanceof HTMLCollection, staticQuery instanceof NodeList,
+    liveChildren === root.children, liveTags === root.getElementsByTagName('span'),
+    document.forms === document.forms].join('|');
+})()`, context),
+  '1|true|true|true|1|1|true|0|function|undefined|true|true|true|true|true',
+  'Android DOM collections are stable live objects; querySelectorAll retains a static NodeList');
+assert.equal(vm.runInContext(`(() => {
+  const forms = document.forms;
+  const formsBefore = forms.length;
+  const form = document.createElement('form'); form.id = 'live-form';
+  const controls = form.elements;
+  const input = document.createElement('input'); form.appendChild(input);
+  const radioA = document.createElement('input'); radioA.type = 'radio'; radioA.name = 'choice'; radioA.value = 'a'; form.appendChild(radioA);
+  const radioB = document.createElement('input'); radioB.type = 'radio'; radioB.name = 'choice'; radioB.value = 'b'; radioB.checked = true; form.appendChild(radioB);
+  const radioGroup = controls.namedItem('choice');
+  const radioValues = Array.from(radioGroup, radio => radio.value);
+  const initialRadioGroupValue = radioGroup.value;
+  const extraRadio = document.createElement('input'); extraRadio.type = 'radio'; extraRadio.name = 'choice'; extraRadio.value = 'c'; form.appendChild(extraRadio);
+  const radioGroupIsLive = radioGroup.length === 3;
+  extraRadio.remove();
+  radioGroup.value = 'a';
+  const radioValueWorks = radioGroup.value === 'a' && radioA.checked && !radioB.checked;
+  const singleNamed = document.createElement('input'); singleNamed.name = 'solo'; form.appendChild(singleNamed);
+  const select = document.createElement('select');
+  const options = select.options, selectedOptions = select.selectedOptions;
+  const option = document.createElement('option'); option.value = 'picked'; option.selected = true;
+  select.appendChild(option); form.appendChild(select);
+  const images = document.images, links = document.links, anchors = document.anchors;
+  const image = document.createElement('img');
+  const anchor = document.createElement('a'); anchor.id = 'live-anchor'; anchor.setAttribute('href', '#target'); anchor.setAttribute('name', 'target');
+  document.body.append(form, image, anchor);
+  option.defaultSelected = true;
+  select.selectedIndex = -1;
+  const clearedByIndex = selectedOptions.length === 0;
+  form.reset();
+  const resetToDefault = selectedOptions.length === 1 && option.selected;
+  const result = [forms.length === formsBefore + 1, forms.namedItem('live-form') === form,
+    controls instanceof HTMLFormControlsCollection, controls.length, controls[0] === input,
+    radioGroup instanceof RadioNodeList, radioGroup.length,
+    radioValues.includes('a') && radioValues.includes('b'),
+    initialRadioGroupValue === 'b', radioGroupIsLive, radioValueWorks,
+    controls.namedItem('solo') === singleNamed, controls.namedItem('missing') === null,
+    options.length, options[0] === option,
+    selectedOptions.length, selectedOptions[0] === option, option.selected,
+    select.selectedIndex, option.index, select.value, option.defaultSelected,
+    images[images.length - 1] === image,
+    links.namedItem('live-anchor') === anchor, anchors.namedItem('target') === anchor,
+    clearedByIndex, resetToDefault].join('|');
+  form.remove(); image.remove(); anchor.remove();
+  return result;
+})()`, context),
+  'true|true|true|5|true|true|2|true|true|true|true|true|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
+  'Android form controls expose live named radio groups and select/link collections');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form'); form.id = 'external-form-owner';
+  const inside = document.createElement('input'); inside.name = 'inside'; form.appendChild(inside);
+  const outside = document.createElement('input'); outside.name = 'outside'; outside.setAttribute('value', 'default'); outside.setAttribute('form', form.id);
+  document.body.append(form, outside);
+  const elements = form.elements;
+  const ownerAndCollection = outside.form === form && elements.length === 2 && elements.namedItem('outside') === outside;
+  outside.value = 'edited'; form.reset();
+  const resetExternal = outside.value === 'default';
+  form.remove(); outside.remove();
+  return [ownerAndCollection, resetExternal].join('|');
+})()`, context), 'true|true',
+  'Android form ownership includes controls associated from outside the form subtree');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form');
+  const select = document.createElement('select');
+  const first = new Option('First', 'first', true, false);
+  const second = new Option('Second', 'second');
+  document.body.appendChild(form); form.appendChild(select);
+  select.add(second);
+  select.add(first, 0);
+  first.label = 'First label';
+  const beforeRemove = [select.length, select.type, first.text, first.label,
+    first.defaultSelected, first.selected, first.form === form,
+    select.form === form, first instanceof Option, first instanceof HTMLOptionElement];
+  select.remove(0);
+  const afterRemove = select.options.length === 1 && select.options[0] === second;
+  select.length = 3;
+  const lengthGrew = select.length === 3 && select.options[1] instanceof HTMLOptionElement;
+  select.length = 1;
+  const lengthShrank = select.length === 1;
+  select.remove();
+  const detachedSelect = select.parentElement === null;
+  form.remove();
+  return [...beforeRemove, afterRemove, lengthGrew, lengthShrank, detachedSelect].join('|');
+})()`, context),
+  '2|select-one|First|First label|true|false|true|true|true|true|true|true|true|true',
+  'HTMLSelectElement.add/remove/length and the Option constructor manipulate Aurora option nodes');
+assert.equal(vm.runInContext(`(() => {
+  const select = document.createElement('select');
+  const options = select.options;
+  const first = new Option('First', 'first');
+  const second = new Option('Second', 'second');
+  options.add(first); options.add(second);
+  options.selectedIndex = 1;
+  const initial = [options instanceof HTMLOptionsCollection,
+    options instanceof HTMLCollection, Object.prototype.toString.call(options),
+    options.length, options.selectedIndex, second.selected];
+  options.remove(0);
+  const shifted = options.length === 1 && options[0] === second && options.selectedIndex === 0;
+  options.selectedIndex = -1;
+  return [...initial, shifted, options.selectedIndex, select.selectedIndex].join('|');
+})()`, context),
+  'true|true|[object HTMLOptionsCollection]|2|1|true|true|-1|-1',
+  'select.options exposes a live HTMLOptionsCollection with indexed add/remove and selection state');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form');
+  const input = document.createElement('input'); input.defaultValue = 'initial'; input.value = 'edited'; input.defaultValue = 'new default';
+  const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.defaultChecked = true;
+  checkbox.checked = false; checkbox.indeterminate = true;
+  const textarea = document.createElement('textarea'); textarea.defaultValue = 'first'; textarea.value = 'edited area'; textarea.defaultValue = 'reset area';
+  form.append(input, checkbox, textarea); document.body.appendChild(form);
+  const beforeReset = [input.defaultValue, input.value, checkbox.defaultChecked,
+    checkbox.checked, checkbox.indeterminate, textarea.defaultValue, textarea.value];
+  form.reset();
+  const afterReset = [input.value, checkbox.checked, checkbox.indeterminate, textarea.value];
+  form.remove();
+  return [...beforeReset, ...afterReset].join('|');
+})()`, context),
+  'new default|edited|true|false|true|reset area|edited area|new default|true|false|reset area',
+  'input/textarea defaults remain separate from edited values, and form reset restores values and checkbox state');
+assert.equal(vm.runInContext(`(() => {
+  const element = document.createElement('div');
+  element.setAttribute('data-first', 'one'); element.setAttribute('title', 'old');
+  const attributes = element.attributes;
+  const first = attributes.getNamedItem('data-first');
+  first.value = 'updated';
+  const initial = [attributes instanceof NamedNodeMap, Object.prototype.toString.call(attributes),
+    attributes === element.attributes, attributes.length, attributes[0].name,
+    first instanceof Attr, first.ownerElement === element, element.getAttribute('data-first')];
+  element.removeAttribute('data-first');
+  element.setAttribute('aria-label', 'label');
+  return [...initial, attributes.length, attributes.item(0).name,
+    attributes.getNamedItem('missing') === null].join('|');
+})()`, context),
+  'true|[object NamedNodeMap]|true|2|data-first|true|true|updated|2|title|true',
+  'Element.attributes exposes a live, indexed NamedNodeMap with mutable Attr values');
+card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
+engine.rootScroll = { x: 5, y: 7 };
+runtime.evalScript(`
+  card.append(' ', document.createTextNode('DOM'));
+  card.scrollBy(5, 4);
+  const rect = card.getBoundingClientRect();
+  const selectionField = document.createElement('input'); selectionField.value = 'abcd'; selectionField.setSelectionRange(1, 3);
+  globalThis.domNodeApiResult = [card.innerText, rect.left, rect.top, rect.width, card.getClientRects().length,
+    card.scrollTop, card.clientWidth, card.offsetHeight, 'append' in card, 'getClientRects' in card,
+    selectionField.selectionStart, selectionField.selectionEnd].join('|');
+`);
+assert.equal(vm.runInContext('domNodeApiResult', context), 'Aurora guest DOM|15|28|50|1|7|44|25|true|true|1|3',
+  'the Android DOM facade exposes Aurora text, geometry, scrolling and selection methods');
+runtime.evalScript(`
+  const collectionOwner = document.createElement('div');
+  const firstText = document.createTextNode('Aurora');
+  const emptyText = document.createTextNode('');
+  const secondText = document.createTextNode('Engine');
+  collectionOwner.append(firstText, emptyText, secondText);
+  const collectionChild = document.createElement('span');
+  collectionChild.className = 'api-probe visible';
+  collectionOwner.appendChild(collectionChild);
+  document.body.appendChild(collectionOwner);
+  collectionOwner.normalize();
+  globalThis.domCollectionParityResult = [collectionOwner.textContent,
+    collectionOwner.childNodes.length, collectionOwner.firstChild.data,
+    collectionOwner.getElementsByTagName('span').length,
+    collectionOwner.getElementsByClassName('api-probe').item(0) === collectionChild,
+    collectionOwner.getElementsByClassName('missing').length,
+    ['tagName', 'namespaceURI', 'attributes', 'ownerDocument', 'dispatchEvent',
+      'addEventListener', 'removeEventListener', 'getElementsByTagName'].every(name => name in collectionChild),
+    'data' in collectionChild, 'wholeText' in collectionChild,
+    'data' in collectionOwner.firstChild, 'wholeText' in collectionOwner.firstChild,
+    'length' in collectionOwner.firstChild].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora DOM collection methods complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('domCollectionParityResult', context), 'AuroraEngine|2|AuroraEngine|1|true|0|true|false|false|true|true|true',
+  'Android exposes Aurora Element queries, recursive Node.normalize, and DOM member reflection');
+runtime.evalScript(`
+  const characterHost = document.createElement('div');
+  const characterText = document.createTextNode('Aurora');
+  const characterComment = document.createComment('note');
+  characterHost.append(characterText, characterComment);
+  document.body.appendChild(characterHost);
+  characterText.appendData('Browser');
+  characterText.insertData(6, ' ');
+  characterText.replaceData(7, 7, 'Engine');
+  characterText.deleteData(6, 1);
+  const methodsResult = characterText.data;
+  const substringResult = characterText.substringData(0, 6);
+  characterText.nodeValue = 'Aurora Browser';
+  const splitText = characterText.splitText(7);
+  const textClone = characterText.cloneNode();
+  characterComment.replaceData(0, 4, 'memo');
+  const commentClone = characterComment.cloneNode();
+  const commentResult = [characterComment.data, characterComment.nodeValue,
+    characterComment.textContent, characterComment.length].join('|');
+  characterComment.appendData('!');
+  globalThis.characterDataApiResult = [methodsResult, substringResult, characterText.data,
+    characterText.wholeText, splitText.wholeText, characterText.length, splitText.data, splitText.length,
+    characterText.nextSibling === splitText, characterHost.textContent,
+    commentResult, characterComment.data, textClone.nodeType, textClone.nodeName,
+    textClone.data, textClone.parentNode === null, textClone.ownerDocument === document,
+    splitText.ownerDocument === document, commentClone.nodeType, commentClone.nodeName,
+    commentClone.data, commentClone.ownerDocument === document].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora CharacterData APIs complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('characterDataApiResult', context),
+  'AuroraEngine|Aurora|Aurora |Aurora Browser|Aurora Browser|7|Browser|7|true|Aurora Browser|memo|memo|memo|4|memo!|3|#text|Aurora |true|true|true|8|#comment|memo|true',
+  'Android exposes CharacterData mutation APIs and contiguous Text.wholeText across split/cloned nodes');
+runtime.evalScript(`
+  globalThis.documentApiReflectionResult = ['fonts', 'documentElement', 'doctype',
+    'createElement', 'createRange', 'createTreeWalker', 'createNodeIterator',
+    'getElementsByName', 'dispatchEvent', 'addEventListener', 'appendChild',
+    'insertBefore', 'removeChild', 'replaceChild', 'contains', 'hasChildNodes',
+    'getRootNode', 'normalize', 'cloneNode', 'nodeValue', 'textContent'].every(name => name in document)
+    && !('notAnAuroraDocumentMember' in document);
+  const documentComment = document.createComment('document child');
+  const documentNodeMethods = [
+    document.appendChild(documentComment) === documentComment,
+    document.hasChildNodes(), document.contains(documentComment),
+    document.getRootNode() === document, document.lastChild === documentComment,
+    document.removeChild(documentComment) === documentComment,
+    document.contains(documentComment) === false,
+  ];
+  const documentClone = document.cloneNode(true);
+  const documentCloneResult = [documentClone.nodeType, documentClone.nodeName,
+    documentClone.childNodes.length, documentClone.firstChild.nodeName,
+    documentClone.nodeValue === null, documentClone.textContent === null,
+    documentClone.ownerDocument === null,
+    documentClone.firstChild.ownerDocument === documentClone].join('|');
+  documentClone.textContent = 'ignored';
+  document.nodeValue = 'ignored'; document.textContent = 'ignored';
+  globalThis.documentNodeMethodsResult = [document.nodeType, document.nodeName,
+    document.nodeValue === null, document.textContent === null,
+    documentCloneResult, document.ownerDocument === null, ...documentNodeMethods].join('|');
+  let documentTargetMatches = false;
+  document.addEventListener('aurora-document-dispatch', event => {
+    documentTargetMatches = event.target === document;
+    event.preventDefault();
+  });
+  const documentEventResult = document.dispatchEvent(
+    new Event('aurora-document-dispatch', { cancelable: true }));
+  let propertyEventCalls = 0;
+  const propertyListener = () => { propertyEventCalls++; };
+  document.onauroraDocumentProperty = propertyListener;
+  document.dispatchEvent(new Event('auroraDocumentProperty'));
+  globalThis.documentEventApiResult = [documentEventResult, documentTargetMatches,
+    propertyEventCalls, document.onauroraDocumentProperty === propertyListener].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `Aurora Document API bridge reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('documentApiReflectionResult', context), true,
+  'the Android document proxy reflects Aurora-supported methods and properties');
+assert.equal(vm.runInContext('documentNodeMethodsResult', context), '9|#document|true|true|9|#document|1|HTML|true|true|true|true|true|true|true|true|true|true|true|true',
+  'Document inherits and dispatches the supported Node tree and traversal APIs');
+assert.equal(vm.runInContext('documentEventApiResult', context), 'false|true|1|true',
+  'document.dispatchEvent, cancellable events, and on-type handlers run through the Aurora document event target');
+runtime.evalScript(`
+  const inlineOwnerNode = document.createElement('div'); inlineOwnerNode.id = 'inline-owner';
+  const inlineProbe = document.createElement('span'); inlineProbe.id = 'inline-probe';
+  inlineProbe.textContent = 'wraps across lines'; inlineOwnerNode.appendChild(inlineProbe); document.body.appendChild(inlineOwnerNode);
+`);
+const inlineProbe = document.getElementById('inline-probe');
+const inlineOwnerNode = document.getElementById('inline-owner');
+const inlineOwner = {
+  fragments: [
+    { element: inlineProbe, lineIndex: 0, x: 30, y: 45, width: 36, style: {} },
+    { element: inlineProbe, lineIndex: 1, x: 12, y: 65, width: 24, style: {} },
+  ],
+  lineInfos: [{ y: 37 }, { y: 57 }],
+  children: [],
+};
+inlineProbe._primaryBox = { display: 'inline' };
+inlineOwnerNode._primaryBox = { x: 0, y: 0, width: 100, height: 100,
+  transformReferenceBox() { return { x: 0, y: 0, width: 100, height: 100 }; },
+  children: [inlineOwner] };
+runtime.evalScript(`
+  globalThis.inlineRectResult = JSON.stringify(inlineProbe.getClientRects());
+  const inlineUnion = inlineProbe.getBoundingClientRect();
+  globalThis.inlineUnionResult = [inlineUnion.left, inlineUnion.top, inlineUnion.width, inlineUnion.height].join('|');
+`);
+assert.equal(vm.runInContext('inlineRectResult', context), '[{"left":25,"top":30,"width":36,"height":10,"right":61,"bottom":40,"x":25,"y":30},{"left":7,"top":50,"width":24,"height":10,"right":31,"bottom":60,"x":7,"y":50}]',
+  'inline DOM client rects preserve the Aurora line fragments and viewport scroll offset');
+assert.equal(vm.runInContext('inlineUnionResult', context), '7|30|54|30',
+  'inline bounding rect unions the per-line client rects');
+inlineOwnerNode._primaryBox.transform = { a: 1, b: 0, c: 0, d: 1, e: 10, f: -4 };
+runtime.evalScript(`globalThis.transformedInlineRect = JSON.stringify(inlineProbe.getClientRects()[0]);`);
+assert.equal(vm.runInContext('transformedInlineRect', context),
+  '{"left":35,"top":26,"width":36,"height":10,"right":71,"bottom":36,"x":35,"y":26}',
+  'inline client rects apply the Aurora transform chain before viewport scrolling');
+runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.value += ' selected'; card.style.setProperty('--aurora-test', '7', 'important');`);
+assert.equal(card.classList.contains('ready'), true);
+assert.equal(card.classList.contains('selected'), true);
+assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+  'the Aurora page runtime exposes the complete current core global API set');
+runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
+assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
+runtime.evalScript(`
+  const url = new URL('/search?q=one', location.href);
+  url.searchParams.append('q', 'two');
+  globalThis.urlResult = url.origin + url.pathname + '|' + url.searchParams.getAll('q').join(',');
+  const query = new URLSearchParams('a=1&a=2');
+  query.set('b', 'three');
+  globalThis.queryResult = query.toString();
+  const form = document.createElement('form'); form.id = 'guest-form-owner';
+  const field = document.createElement('input');
+  field.name = 'q'; field.value = 'hello'; form.appendChild(field); document.body.appendChild(form);
+  const submitter = document.createElement('button');
+  submitter.type = 'submit'; submitter.name = 'commit'; submitter.value = 'send'; form.appendChild(submitter);
+  const outsideField = document.createElement('input'); outsideField.name = 'outside'; outsideField.value = 'external';
+  outsideField.setAttribute('form', form.id);
+  const outsideSubmitter = document.createElement('button'); outsideSubmitter.type = 'submit';
+  outsideSubmitter.name = 'externalCommit'; outsideSubmitter.value = 'yes'; outsideSubmitter.setAttribute('form', form.id);
+  document.body.append(outsideField, outsideSubmitter);
+  let formDataEventCount = 0;
+  let lastFormDataEvent = null;
+  form.addEventListener('formdata', event => {
+    formDataEventCount++;
+    lastFormDataEvent = event.formData;
+    event.formData.append('from-event', 'yes');
+  });
+  const formData = new FormData(form);
+  const submittedFormData = new FormData(form, submitter);
+  const externalSubmitterData = new FormData(form, outsideSubmitter);
+  let formDataSubmitterErrorName = '';
+  try { new FormData(form, field); } catch (error) { formDataSubmitterErrorName = error.name; }
+  globalThis.formDataResult = formData.get('q');
+  globalThis.formDataApiResult = [formData.has('commit'), submittedFormData.get('commit'),
+    submittedFormData.get('from-event'), formDataEventCount,
+    lastFormDataEvent === externalSubmitterData, formDataSubmitterErrorName,
+    formData.get('outside'), externalSubmitterData.get('externalCommit')];
+  field.dataset.source = 'guest';
+  globalThis.domCollectionResult = document.forms.length + '|' + form.elements.length + '|' + field.form.tagName + '|' + field.dataset.source + '|' + document.styleSheets.length;
+`);
+assert.deepEqual(runtimeErrors, [], `guest page script setup reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('urlResult', context), 'https://aurora.test/search|one,two');
+assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
+assert.equal(vm.runInContext('formDataResult', context), 'hello');
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 3, true, 'TypeError', 'external', 'yes'],
+  'FormData includes externally associated controls and submitters and dispatches mutable formdata events');
+assert.equal(vm.runInContext('domCollectionResult', context), '1|4|form|guest|1');
+runtime.evalScript(`
+  document.write('<span id="written">write</span>');
+  document.writeln('<span id="written-line">line</span>');
+  globalThis.writeSnapshot = document.body.innerHTML + '|' + document.body.childNodes.length;
+  const dialog = document.createElement('dialog'); dialog.id = 'page-dialog'; document.body.appendChild(dialog);
+  globalThis.dialogCloseEvent = false;
+  dialog.addEventListener('close', () => { dialogCloseEvent = true; });
+  dialog.returnValue = 'initial'; dialog.showModal(); const opened = dialog.open;
+  dialog.close('confirmed');
+  globalThis.domApiCompletionResult = [document.doctype === null, document.querySelector('#written').textContent,
+    document.querySelector('#written-line').textContent, opened, dialog.open, dialog.returnValue].join('|');
+  globalThis.windowEventResult = false;
+  addEventListener('aurora-window-probe', event => { windowEventResult = event.target === globalThis; });
+  globalThis.windowDispatchAccepted = window.dispatchEvent(new Event('aurora-window-probe'));
+`);
+assert.deepEqual(runtimeErrors, [], `DOM and window API bridge reports no errors: ${JSON.stringify(runtimeErrors)}; body=${document.body.innerHTML}; snapshot=${vm.runInContext('writeSnapshot', context)}`);
+assert.equal(vm.runInContext('domApiCompletionResult', context), 'true|write|line|true|false|confirmed',
+  'doctype, document.write/writeln, and HTMLDialogElement methods are bridged');
+assert.equal(vm.runInContext('dialogCloseEvent', context), true, 'dialog.close dispatches its close event');
+assert.equal(vm.runInContext('windowDispatchAccepted', context), true);
+assert.equal(vm.runInContext('windowEventResult', context), true, 'window.dispatchEvent reaches window listeners');
+runtime.evalScript(`
+  const eventParent = document.createElement('div'); const eventChild = document.createElement('button');
+  eventParent.appendChild(eventChild); document.body.appendChild(eventParent);
+  const eventTrace = []; let onceCalls = 0;
+  eventParent.addEventListener('aurora-sync-probe', event => eventTrace.push('capture:' + event.eventPhase), true);
+  eventChild.addEventListener('aurora-sync-probe', event => { eventTrace.push('target:' + event.eventPhase); event.preventDefault(); });
+  eventParent.addEventListener('aurora-sync-probe', event => eventTrace.push('bubble:' + event.eventPhase + ':' + event.defaultPrevented));
+  eventChild.addEventListener('aurora-once-probe', () => onceCalls++, { once: true });
+  const syncEvent = new Event('aurora-sync-probe', { bubbles: true, cancelable: true });
+  const accepted = eventChild.dispatchEvent(syncEvent);
+  eventChild.dispatchEvent(new Event('aurora-once-probe'));
+  eventChild.dispatchEvent(new Event('aurora-once-probe'));
+  globalThis.synchronousEventResult = [accepted, eventTrace.join(','), syncEvent.target === eventChild,
+    syncEvent.currentTarget === null, syncEvent.eventPhase, onceCalls].join('|');
+`);
+assert.deepEqual(runtimeErrors, [], `synthetic event dispatch reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('synchronousEventResult', context), 'false|capture:1,target:2,bubble:3:true|true|true|0|1',
+  'synthetic dispatch synchronously applies capture, target, bubbling, cancellation, and once listeners');
+runtime.evalScript(`
+  globalThis.fetchResult = 'pending';
+  fetch('/api').then(async response => { globalThis.fetchResult = response.status + ':' + await response.json().then(value => value.api) });
+`);
+assert.equal(scheduledTimers.size, 1, 'fetch starts through the native asynchronous resource bridge');
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fetchResult', context), '200:ready', 'page fetch resolves a bounded response through the isolated guest API');
+runtime.evalScript(`
+  globalThis.binaryFetchResult = 'pending';
+  fetch('/binary').then(async response => {
+    const clone = response.clone();
+    const textClone = response.clone();
+    const bytes = [...new Uint8Array(await response.arrayBuffer())].join(',');
+    const bodyUsedRejected = await response.text().then(() => false, error => error instanceof TypeError);
+    const responseText = [...await textClone.text()].map(character => character.codePointAt(0)).join(',');
+    const blob = await clone.blob();
+    const blobBytes = [...new Uint8Array(await blob.arrayBuffer())].join(',');
+    const decodedText = [...await blob.text()].map(character => character.codePointAt(0)).join(',');
+    globalThis.binaryFetchResult = [bytes, bodyUsedRejected, responseText, blobBytes, blob.size, blob.type, decodedText].join('|');
+  });
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let poll = 0; poll < 2; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('binaryFetchResult', context),
+  '0,255,65,195,169|true|0,65533,65,233|0,255,65,195,169|5|application/octet-stream|0,65533,65,233',
+  'Fetch arrayBuffer and Blob preserve raw bytes, expose MIME type, decode UTF-8 text and enforce body consumption');
+runtime.evalScript(`
+  globalThis.fetchWriteResult = 'pending';
+  fetch('/api', { method: 'POST', headers: { 'X-Aurora-Probe': 'guest' }, body: 'post-body' })
+    .then(async response => { globalThis.fetchWriteResult = response.status + ':' + await response.text(); });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fetchWriteResult', context), '200:created:post-body', 'same-origin page fetch sends bounded method, header and body metadata');
+const postedRequest = [...startedPageRequests.values()].find(request => request.method === 'POST');
+assert.equal(postedRequest.options.headers['x-aurora-probe'], 'guest');
+assert.equal(postedRequest.options.bodyLength, Buffer.byteLength('post-body'));
+assert.equal(Buffer.from(postedRequest.options.bodyBase64, 'base64').toString('utf8'), 'post-body');
+runtime.evalScript(`
+  globalThis.largeFetchWriteResult = 'pending';
+  const largeBody = 'z'.repeat(20000);
+  fetch('/api', { method: 'POST', body: largeBody }).then(async response => {
+    globalThis.largeFetchWriteResult = (await response.text()).length;
+  });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('largeFetchWriteResult', context), 20008,
+  'request bodies larger than one RPC message are chunked before reaching the native fetch bridge');
+const postedLargeRequest = [...startedPageRequests.values()].find(request => request.options.bodyLength === 20000);
+assert.equal(Buffer.from(postedLargeRequest.options.bodyBase64, 'base64').toString('utf8').length, 20000);
+runtime.evalScript(`
+  globalThis.binaryRequestResult = 'pending';
+  const bytes = new Uint8Array([0, 255, 65, 195, 169]);
+  const backing = new Uint8Array([9, 0, 255, 65, 195, 169, 9]);
+  const view = backing.subarray(1, 6);
+  Promise.all([
+    fetch('/binary-echo', { method: 'POST', body: bytes.buffer }).then(response => response.arrayBuffer()),
+    fetch('/binary-echo', { method: 'POST', body: view }).then(response => response.arrayBuffer()),
+    fetch('/binary-echo', { method: 'POST', body: new Blob([bytes], { type: 'application/octet-stream' }) })
+      .then(response => response.blob()),
+  ]).then(async results => {
+    const values = results.slice(0, 2).map(buffer => [...new Uint8Array(buffer)].join(','));
+    const blob = results[2];
+    values.push([...new Uint8Array(await blob.arrayBuffer())].join(','), blob.size, blob.type);
+    globalThis.binaryRequestResult = values.join('|');
+  });
+`);
+for (let round = 0; round < 10 && scheduledTimers.size; round++) {
+  const pendingTimers = [...scheduledTimers.entries()];
+  for (const [timerId, timerCallback] of pendingTimers) {
+    scheduledTimers.delete(timerId);
+    timerCallback();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(vm.runInContext('binaryRequestResult', context),
+  '0,255,65,195,169|0,255,65,195,169|0,255,65,195,169|5|application/octet-stream',
+  'Fetch preserves bytes from ArrayBuffer, a bounded TypedArray view and Blob request bodies');
+const binaryRequests = [...startedPageRequests.values()].filter(request => request.url.includes('/binary-echo'));
+assert.equal(binaryRequests.length, 3);
+assert.deepEqual(binaryRequests.map(request => Buffer.from(request.options.bodyBase64, 'base64').toString('hex')),
+  ['00ff41c3a9', '00ff41c3a9', '00ff41c3a9']);
+assert.equal(binaryRequests[2].options.headers['content-type'], 'application/octet-stream',
+  'Blob request MIME type becomes the Fetch Content-Type header');
+runtime.evalScript(`
+  globalThis.formDataFetchResult = 'pending';
+  const fields = new FormData();
+  fields.append('q', 'hello world');
+  fields.append('upload', new Blob([new Uint8Array([0, 255, 65])], { type: 'application/octet-stream' }), 'pixel.bin');
+  fetch('/api', { method: 'POST', body: fields }).then(response => response.text()).then(text => {
+    globalThis.formDataFetchResult = text.includes('Content-Disposition: form-data; name="q"')
+      && text.includes('hello world') && text.includes('filename="pixel.bin"') ? 'multipart-ok' : 'multipart-fail';
+  });
+`);
+for (let poll = 0; poll < 3; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(vm.runInContext('formDataFetchResult', context), 'multipart-ok',
+  'Fetch encodes bounded FormData text and Blob fields as multipart/form-data');
+const formDataRequest = [...startedPageRequests.values()].find(request =>
+  request.url.endsWith('/api') && request.options.headers['content-type']?.startsWith('multipart/form-data; boundary='));
+assert.ok(formDataRequest, 'FormData request supplies its generated multipart boundary');
+const multipartBytes = Buffer.from(formDataRequest.options.bodyBase64, 'base64');
+assert.ok(multipartBytes.includes(Buffer.from('hello world')) && multipartBytes.includes(Buffer.from('filename="pixel.bin"')));
+assert.ok(multipartBytes.includes(Buffer.from([0, 255, 65])), 'multipart Blob field keeps its raw bytes');
+runtime.evalScript(`
+  const formDataSetterFields = new FormData();
+  formDataSetterFields.append('token', 'kept');
+  try { formDataSetterFields.set('token', new Blob(['x']), 'f'.repeat(4097)); } catch {}
+  globalThis.formDataSetValidationResult = formDataSetterFields.get('token');
+`);
+assert.equal(vm.runInContext('formDataSetValidationResult', context), 'kept',
+  'a rejected FormData.set() leaves the prior entry intact');
+assert.throws(() => vm.runInContext("new Blob(['x'.repeat(524289)])", context), /512 KiB/,
+  'Blob allocations stop before a body exceeds the Android page limit');
+runtime.evalScript(`
+  globalThis.fetchBodyLimitResult = 'pending';
+  fetch('/api', { method: 'POST', body: 'x'.repeat(524289) }).then(
+    () => { globalThis.fetchBodyLimitResult = 'unexpected'; },
+    error => { globalThis.fetchBodyLimitResult = error.message; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.match(vm.runInContext('fetchBodyLimitResult', context), /512 KiB/,
+  'oversized string request bodies fail before UTF-8 encoding allocates the byte buffer');
+runtime.evalScript(`
+  globalThis.formDataBodyLimitResult = 'pending';
+  const tooLarge = new FormData();
+  tooLarge.append('payload', 'x'.repeat(524200));
+  fetch('/api', { method: 'POST', body: tooLarge }).then(
+    () => { globalThis.formDataBodyLimitResult = 'unexpected'; },
+    error => { globalThis.formDataBodyLimitResult = error.message; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.match(vm.runInContext('formDataBodyLimitResult', context), /512 KiB/,
+  'multipart body size is bounded before the combined byte buffer is allocated');
+runtime.evalScript(`
+  globalThis.fetchCorsResult = 'pending';
+  fetch('https://cross-origin.invalid/data').then(() => { globalThis.fetchCorsResult = 'unexpected'; }, error => { globalThis.fetchCorsResult = error.message; });
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fetchCorsResult', context), 'Fetch failed its cross-origin response check', 'cross-origin page fetch requires an allow-origin response');
+runtime.evalScript(`
+  globalThis.xhrResult = 'pending';
+  const request = new XMLHttpRequest();
+  request.open('POST', '/api');
+  request.setRequestHeader('X-Aurora-Xhr', 'guest');
+  request.onload = () => { globalThis.xhrResult = request.status + ':' + request.responseText; };
+  request.send('xhr-body');
+`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('xhrResult', context), '200:created:xhr-body', 'XMLHttpRequest sends same-origin method, header and body through the async bridge');
+runtime.evalScript(`
+  globalThis.xhrFormDataResult = 'pending';
+  const xhrFormDataFields = new FormData();
+  xhrFormDataFields.append('aurora', 'xhr-multipart');
+  xhrFormDataFields.append('file', new Blob([new Uint8Array([0, 255, 65])], { type: 'application/octet-stream' }), 'pixel.bin');
+  const xhrFormDataRequest = new XMLHttpRequest();
+  xhrFormDataRequest.open('POST', '/api');
+  xhrFormDataRequest.onload = () => {
+    const body = xhrFormDataRequest.responseText;
+    globalThis.xhrFormDataResult = body.includes('name="aurora"') && body.includes('xhr-multipart')
+      && body.includes('filename="pixel.bin"') ? 'multipart-ok' : 'multipart-fail';
+  };
+  xhrFormDataRequest.onerror = () => { globalThis.xhrFormDataResult = 'error'; };
+  xhrFormDataRequest.send(xhrFormDataFields);
+`);
+for (let poll = 0; poll < 3; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(vm.runInContext('xhrFormDataResult', context), 'multipart-ok',
+  'XMLHttpRequest sends bounded FormData as a multipart request through Fetch');
+runtime.evalScript(`
+  globalThis.xhrBinaryResult = 'pending';
+  const binaryXhr = new XMLHttpRequest();
+  binaryXhr.responseType = 'arraybuffer';
+  binaryXhr.open('POST', '/binary-echo');
+  binaryXhr.onload = () => {
+    let responseTextThrows = false;
+    try { binaryXhr.responseText; } catch (error) { responseTextThrows = error.name === 'InvalidStateError'; }
+    globalThis.xhrBinaryResult = [binaryXhr.status, [...new Uint8Array(binaryXhr.response)].join(','), responseTextThrows].join('|');
+  };
+  binaryXhr.onerror = () => { globalThis.xhrBinaryResult = 'error'; };
+  binaryXhr.send(new Uint8Array([9, 0, 255, 65, 195, 169, 9]).subarray(1, 6));
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let poll = 0; poll < 2; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.notEqual(vm.runInContext('typeof xhrBinaryResult', context), 'undefined', JSON.stringify(runtimeErrors));
+assert.equal(vm.runInContext('xhrBinaryResult', context), '200|0,255,65,195,169|true',
+  'XMLHttpRequest arraybuffer responseType returns exact response bytes and hides responseText');
+runtime.evalScript(`
+  globalThis.xhrBlobResult = 'pending';
+  const blobXhr = new XMLHttpRequest();
+  blobXhr.responseType = 'blob';
+  blobXhr.open('POST', '/binary-echo');
+  blobXhr.onload = () => {
+    let responseTextThrows = false;
+    try { blobXhr.responseText; } catch (error) { responseTextThrows = error.name === 'InvalidStateError'; }
+    blobXhr.response.arrayBuffer().then(buffer => {
+      globalThis.xhrBlobResult = [blobXhr.status, [...new Uint8Array(buffer)].join(','), blobXhr.response.size,
+        blobXhr.response.type, responseTextThrows].join('|');
+    });
+  };
+  blobXhr.onerror = () => { globalThis.xhrBlobResult = 'error'; };
+  blobXhr.send(new Uint8Array([9, 0, 255, 65, 195, 169, 9]).subarray(1, 6));
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let poll = 0; poll < 2; poll++) {
+  if (!scheduledTimers.size) break;
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('xhrBlobResult', context),
+  '200|0,255,65,195,169|5|application/octet-stream|true',
+  'XMLHttpRequest blob responseType returns exact bytes and MIME type and hides responseText');
+runtime.evalScript(`
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector('#card'));
+  const selection = getSelection();
+  selection.removeAllRanges(); selection.addRange(range);
+  const iterator = document.createNodeIterator(document.body, NodeFilter.SHOW_ELEMENT);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+  const matrix = new DOMMatrix([1, 0, 0, 1, 3, 4]).translate(2, 3);
+  globalThis.selectionApiResult = range.toString() + '|' + selection.toString() + '|' + selection.rangeCount;
+  globalThis.traversalApiResult = iterator.nextNode().tagName + '|' + walker.firstChild().tagName;
+  globalThis.geometryApiResult = matrix.e + ',' + matrix.f + '|' + new DOMPoint(2, 4).matrixTransform(matrix).x;
+`);
+assert.deepEqual(runtimeErrors, [], `guest API runtime reports no errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('selectionApiResult', context), 'Aurora guest DOM|Aurora guest DOM|1');
+assert.equal(engine.selectionPaintRange.start, engine.selectionPaintRange.end - 'Aurora guest DOM'.length,
+  'the guest Range API maps selection offsets into Aurora paint state');
+assert.equal(vm.runInContext('traversalApiResult', context), 'body|section');
+assert.equal(vm.runInContext('geometryApiResult', context), '5,7|7');
+runtime.evalScript(`
+  const canvas = document.createElement('canvas');
+  canvas.width = 80; canvas.height = 40;
+  const canvasContext = canvas.getContext('2d');
+  globalThis.canvasApiResult = canvasContext.canvas === canvas && canvas.getContext('webgl') === null
+    && canvasContext instanceof CanvasRenderingContext2D;
+  canvasContext.font = '20px sans-serif'; canvasContext.letterSpacing = '2px';
+  const canvasTextMetrics = canvasContext.measureText('Aurora');
+  globalThis.canvasTextMetricsResult = [canvasTextMetrics.width, canvasTextMetrics.actualBoundingBoxAscent,
+    canvasTextMetrics.actualBoundingBoxDescent, canvasTextMetrics.fontBoundingBoxAscent].join('|');
+  canvasContext.fillStyle = '#e6007e';
+  canvasContext.fillRect(2, 3, 11, 13);
+  const canvasReadback = canvasContext.getImageData(0, 0, 1, 1);
+  globalThis.canvasReadbackResult = [canvasReadback instanceof ImageData, canvasReadback.width,
+    canvasReadback.height, ...Array.from(canvasReadback.data)].join('|');
+  const gradient = canvasContext.createLinearGradient(0, 0, 80, 0);
+  globalThis.canvasGradientInstance = gradient instanceof CanvasGradient;
+  globalThis.canvasGradientStopReturn = gradient.addColorStop(0, '#000000'); gradient.addColorStop(1, '#ffffff');
+  canvasContext.fillStyle = gradient;
+  canvasContext.fillRect(20, 3, 30, 13);
+  canvasContext.imageSmoothingQuality = 'high';
+  globalThis.canvasSmoothingQualityResult = canvasContext.imageSmoothingQuality;
+  canvasContext.miterLimit = 2.5;
+  globalThis.canvasMiterLimitResult = canvasContext.miterLimit;
+  canvasContext.filter = 'grayscale(100%)';
+  canvasContext.shadowColor = '#123456'; canvasContext.shadowBlur = 6;
+  canvasContext.shadowOffsetX = 2; canvasContext.shadowOffsetY = -1;
+  canvasContext.fillRect(54, 3, 12, 13);
+  const imageData = canvasContext.createImageData(2, 1);
+  imageData.data.set([255, 0, 0, 255, 0, 0, 255, 255]);
+  globalThis.canvasImageDataTag = Object.prototype.toString.call(imageData);
+  globalThis.canvasPutImageDataReturn = canvasContext.putImageData(imageData, 6, 20);
+  canvasContext.strokeStyle = '#0080ff'; canvasContext.lineWidth = 3;
+  canvasContext.strokeText('OUTLINE', 2, 35, 38);
+  const svgPath = new Path2D('M 2 22 H 14 V 34 H 2 Z');
+  globalThis.canvasPath2DResult = [svgPath instanceof Path2D, Object.prototype.toString.call(svgPath)].join('|');
+  canvasContext.translate(15, 0);
+  const pathInside = canvasContext.isPointInPath(svgPath, 18, 27, 'evenodd');
+  const pathOutside = canvasContext.isPointInPath(svgPath, 5, 27);
+  const pathStroke = canvasContext.isPointInStroke(svgPath, 17, 27);
+  canvasContext.fillStyle = '#00aa44';
+  canvasContext.fill(svgPath, 'evenodd');
+  const copiedPath = new Path2D(svgPath);
+  const combinedPath = new Path2D();
+  combinedPath.addPath(copiedPath, new DOMMatrix([1, 0, 0, 1, 20, 0]));
+  canvasContext.fill(combinedPath);
+  globalThis.canvasPathHits = [pathInside, pathOutside, pathStroke,
+    canvasContext.isPointInPath(combinedPath, 38, 27)].join('|');
+  const resetCanvas = document.createElement('canvas'); resetCanvas.width = 12; resetCanvas.height = 9;
+  const resetContext = resetCanvas.getContext('2d'); resetContext.fillStyle = '#00ff00';
+  resetContext.fillRect(0, 0, 2, 2); resetContext.reset();
+  globalThis.canvasResetResult = [resetContext.canvas.width, resetContext.canvas.height,
+    resetContext.fillStyle, resetContext.getContextAttributes().colorSpace].join('|');
+  document.body.appendChild(canvas);
+  document.body.appendChild(resetCanvas);
+`);
+const pageCanvas = document.querySelector('canvas');
+const resetCanvasNode = document.querySelectorAll('canvas')[1];
+assert.equal(vm.runInContext('canvasApiResult', context), true, 'page canvas returns one stable 2D context and rejects unsupported context types');
+assert.equal(vm.runInContext('canvasTextMetricsResult', context), '70|8|2|8',
+  'page Canvas measureText uses Aurora platform font metrics and letter spacing');
+assert.equal(vm.runInContext('canvasReadbackResult', context), 'true|1|1|255|0|0|255',
+  'Canvas getImageData reconstructs a branded ImageData with native RGBA bytes');
+assert.equal(canvasReadbackCalls.length, 1, 'Canvas readback is routed through the native callback');
+assert.deepEqual(canvasReadbackCalls[0].slice(1), [0, 0, 1, 1, 80, 40],
+  'page Canvas readback sends the requested region and backing dimensions');
+assert.equal(vm.runInContext('canvasGradientInstance', context), true, 'CanvasGradient has the expected isolated realm brand');
+assert.equal(vm.runInContext('canvasGradientStopReturn', context), undefined, 'CanvasGradient.addColorStop preserves its undefined return');
+assert.equal(pageCanvas._androidCanvasRecorder.canvas.width, 80);
+assert.equal(pageCanvas._androidCanvasRecorder.canvas.height, 40);
+assert.equal(pageCanvas._androidCanvasRecorder.commands.length, 7);
+assert.equal(engine.lastInvalidation, 'paint', 'page canvas drawing requests a repaint');
+const pageCanvasSurface = new CanvasRecorder(320, 240);
+pageCanvasSurface.context.drawImage(pageCanvas._androidCanvasRecorder.canvas, 10, 20, 80, 40);
+const pageCanvasDisplayList = JSON.parse(pageCanvasSurface.toJSON());
+assert.equal(pageCanvasDisplayList[0].commands[0].color, '#e6007e', 'Aurora display lists retain page canvas drawing commands');
+assert.equal(pageCanvasDisplayList[0].commands[1].gradient.stops.length, 2, 'CanvasGradient stops cross the bounded RPC bridge');
+assert.equal(pageCanvasDisplayList[0].commands[2].canvasFilter, 'grayscale(100%)', 'page Canvas filters cross the isolated RPC bridge');
+assert.equal(vm.runInContext('canvasSmoothingQualityResult', context), 'high', 'Canvas smoothing quality accepts and reads all supported values');
+assert.equal(vm.runInContext('canvasMiterLimitResult', context), 2.5, 'Canvas miterLimit accepts and reads the active join limit');
+assert.equal(pageCanvasDisplayList[0].commands[4].textStroke, true, 'page strokeText remains a stroked glyph command');
+assert.equal(pageCanvasDisplayList[0].commands[4].strokeWidth, 3, 'page strokeText carries the current line width');
+assert.equal(pageCanvasDisplayList[0].commands[4].maxWidth, 38, 'page fillText/strokeText preserves maxWidth');
+assert.equal(pageCanvasDisplayList[0].commands[2].shadowColor, '#123456', 'page Canvas shadow colors cross the isolated RPC bridge');
+assert.equal(pageCanvasDisplayList[0].commands[2].shadowBlur, 6, 'page Canvas shadow bounds cross the isolated RPC bridge');
+assert.equal(vm.runInContext('canvasImageDataTag', context), '[object ImageData]', 'Canvas ImageData has its expected realm brand');
+assert.equal(vm.runInContext('canvasPutImageDataReturn', context), undefined, 'Canvas putImageData preserves its undefined return');
+assert.equal(pageCanvasDisplayList[0].commands[3].op, 'pixelData', 'guest ImageData bytes are chunked through the bounded Android bridge');
+assert.equal(pageCanvasDisplayList[0].commands[3].pixels, '/wAA/wAA//8=', 'guest ImageData RGBA bytes survive the RPC bridge');
+assert.equal(vm.runInContext('canvasPath2DResult', context), 'true|[object Path2D]',
+  'page Path2D strings use Aurora SVG path parsing and the isolated-realm brand');
+assert.equal(vm.runInContext('canvasPathHits', context), 'true|false|true|true',
+  'page Path2D copy/addPath and current-transform hit-testing reach Aurora Canvas');
+assert.deepEqual(pageCanvasDisplayList[0].commands.slice(5).map(command => command.op), ['path', 'path']);
+assert.equal(vm.runInContext('canvasResetResult', context), '12|9|#000000|srgb',
+  'CanvasRenderingContext2D.reset clears content and restores its defaults');
+assert.equal(resetCanvasNode._androidCanvasRecorder.commands.length, 0,
+  'CanvasRenderingContext2D.reset clears the actual Android display list');
+runtime.evalScript(`
+  globalThis.fontApiResult = 'pending';
+  const guestFont = new FontFace('Aurora Guest', 'local("sans-serif")', { weight: '500', style: 'italic' });
+  document.fonts.add(guestFont);
+  const addedWhileUnloaded = document.fonts.has(guestFont) && guestFont.status === 'unloaded';
+  document.fonts.load('italic 500 16px "Aurora Guest"').then(faces => {
+    const face = faces[0];
+    const added = [addedWhileUnloaded, face === guestFont, face instanceof FontFace,
+      Object.prototype.toString.call(face), face.status, document.fonts.size, document.fonts.has(face),
+      document.fonts.check('italic 500 16px "Aurora Guest"')].join('|');
+    document.fonts.delete(face);
+    globalThis.fontApiResult = added + '|' + document.fonts.size;
+  }).catch(error => { globalThis.fontApiResult = 'error:' + error.message; });
+`);
+for (let attempt = 0; attempt < 4 && vm.runInContext('fontApiResult', context) === 'pending'; attempt++) {
+  await new Promise(resolve => setImmediate(resolve));
+  const scheduled = [...scheduledTimers.entries()].at(-1);
+  if (!scheduled) break;
+  scheduledTimers.delete(scheduled[0]);
+  scheduled[1]();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fontApiResult', context), 'true|true|true|[object FontFace]|loaded|1|true|true|0',
+  'isolated guest FontFace and document.fonts are backed by the Android bridge');
+assert.equal([...fakeFontPollCounts.values()][0], 2,
+  'guest FontFace.load keeps polling asynchronously while the native font request is pending');
+assert.equal(synchronousFontLoads, 0,
+  'document.fonts.add/load do not block on synchronous font networking');
+assert.equal([...fakeFonts.values()].some(face => face.registered), false,
+  'removing a guest FontFace releases the active registration');
+runtime.evalScript(`
+  globalThis.dynamicImageResult = 'pending';
+  const dynamicImage = new Image(12, 6);
+  dynamicImage.onload = () => {
+    globalThis.dynamicImageResult = [dynamicImage instanceof Image, dynamicImage.complete, dynamicImage.naturalWidth, dynamicImage.naturalHeight, dynamicImage.width, dynamicImage.currentSrc].join('|');
+    const canvas = document.querySelector('canvas');
+    const context = canvas.getContext('2d');
+    const pattern = context.createPattern(dynamicImage, 'repeat');
+    globalThis.canvasPatternInstance = pattern instanceof CanvasPattern;
+    globalThis.canvasPatternTransformReturn = pattern.setTransform(new DOMMatrix([2, 0, 0, 2, 3, 4]));
+    context.fillStyle = pattern;
+    context.fillRect(52, 3, 18, 12);
+    globalThis.canvasPatternTag = Object.prototype.toString.call(pattern);
+  };
+  dynamicImage.src = '/pixel.png';
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('dynamicImageResult', context), 'true|true|16|8|12|https://aurora.test/pixel.png', 'the Aurora image loader accepts page-created images and delivers their load event');
+assert.equal(vm.runInContext('canvasPatternTag', context), '[object CanvasPattern]', 'CanvasPattern is branded in the isolated page runtime');
+assert.equal(vm.runInContext('canvasPatternInstance', context), true, 'CanvasPattern supports instanceof in the guest realm');
+assert.equal(vm.runInContext('canvasPatternTransformReturn', context), undefined, 'CanvasPattern.setTransform preserves its undefined return');
+const dynamicPatternCommand = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).find(command => command.pattern);
+assert.equal(dynamicPatternCommand.pattern.imageId, 'c'.repeat(64), 'guest CanvasPattern state crosses the bounded RPC boundary');
+assert.deepEqual(dynamicPatternCommand.pattern.transform, [2, 0, 0, 2, 3, 4], 'guest CanvasPattern.setTransform reaches the native recorder');
+runtime.evalScript(`
+  const media = matchMedia('(min-width: 500px)');
+  globalThis.mediaInitial = media.matches;
+  globalThis.mediaResult = false;
+  media.addEventListener('change', event => {
+    globalThis.mediaResult = event instanceof MediaQueryListEvent && event.matches && event.target === media;
+  });
+`);
+assert.equal(vm.runInContext('mediaInitial', context), false);
+engine.viewportWidth = 600;
+runtime.fireMediaQueryChanges();
+assert.equal(vm.runInContext('mediaResult', context), true, 'matchMedia changes reach the guest context after a viewport update');
+runtime.evalScript(`history.pushState({ page: 2 }, '', '/next'); globalThis.historyResult = history.length + '|' + history.state.page + '|' + location.pathname;`);
+assert.equal(vm.runInContext('historyResult', context), '2|2|/next');
+runtime.evalScript(`location.assign('/script-navigation-target');`);
+assert.equal(engine.lastNavigation, 'https://aurora.test/script-navigation-target',
+  'location.assign hands script navigation to Aurora');
+runtime.evalScript(`history.back();`);
+assert.equal(engine.lastNavigation, 'https://aurora.test/page');
+
+runtime.evalScript(`
+  globalThis.mutationCount = 0;
+  const observer = new MutationObserver(records => {
+    globalThis.mutationCount += records.length;
+    globalThis.lastMutationTarget = records[0].target.nodeName;
+  });
+  observer.observe(document.body, { childList: true });
+  const observed = document.createElement('span');
+  document.body.appendChild(observed);
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.ok(vm.runInContext('mutationCount', context) > 0, 'Aurora mutation records are delivered to page observers');
+assert.equal(vm.runInContext('lastMutationTarget', context), 'BODY');
+
+runtime.evalScript(`
+  globalThis.eventResult = 'not-fired';
+  globalThis.documentIdentity = false;
+  document.addEventListener('click', event => { globalThis.documentIdentity = event.currentTarget === document; });
+  document.querySelector('#card').addEventListener('click', event => {
+    event.preventDefault();
+    globalThis.eventResult = event.type + ':' + event.target.id;
+    event.currentTarget.textContent = 'event handled';
+  });
+`);
+const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+assert.equal(dispatchEvent(card, click), false, 'guest preventDefault updates the engine event synchronously');
+assert.equal(card.textContent, 'event handled');
+assert.equal(vm.runInContext('eventResult', context), 'click:card');
+assert.equal(vm.runInContext('documentIdentity', context), true, 'document event currentTarget keeps document identity');
+runtime.evalScript(`
+  globalThis.customEventResult = '';
+  document.addEventListener('aurora-probe', event => {
+    globalThis.customEventResult = event instanceof Event ? event.detail.answer : 'wrong-event-class';
+  });
+  globalThis.syntheticEventAccepted = document.querySelector('#card').dispatchEvent(
+    new CustomEvent('aurora-probe', { bubbles: true, detail: { answer: 42 } })
+  );
+`);
+assert.equal(vm.runInContext('syntheticEventAccepted', context), true);
+assert.equal(vm.runInContext('customEventResult', context), 42, `guest CustomEvent details cross the bounded bridge (${JSON.stringify(runtimeErrors)})`);
+const secondEventTarget = document.createElement('aside');
+document.body.appendChild(secondEventTarget);
+runtime.evalScript(`
+  globalThis.onceCount = 0; globalThis.sharedCount = 0;
+  globalThis.onceHandler = () => { onceCount++; };
+  globalThis.sharedHandler = () => { sharedCount++; };
+  card.addEventListener('once-probe', onceHandler, { once: true });
+  card.addEventListener('once-probe', onceHandler, { once: true });
+  card.addEventListener('shared-probe', sharedHandler);
+  document.querySelector('aside').addEventListener('shared-probe', sharedHandler);
+  document.querySelector('aside').removeEventListener('shared-probe', sharedHandler);
+`);
+dispatchEvent(card, new EngineEvent('once-probe'));
+dispatchEvent(card, new EngineEvent('once-probe'));
+dispatchEvent(card, new EngineEvent('shared-probe'));
+dispatchEvent(secondEventTarget, new EngineEvent('shared-probe'));
+assert.equal(vm.runInContext('onceCount', context), 1, 'once listeners are deduplicated and removed from Aurora after firing');
+assert.equal(vm.runInContext('sharedCount', context), 1, 'removing a listener on one node leaves that callback registered on another node');
+runtime.evalScript(`
+  const pointer = new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: 12, clientY: 34, ctrlKey: true });
+  const keyboard = new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', location: 1, keyCode: 65, ctrlKey: true });
+  const input = new InputEvent('input', { data: 'x', inputType: 'insertText', isComposing: true });
+  const oldMouse = document.createEvent('MouseEvents');
+  oldMouse.initMouseEvent('click', true, true, window, 2, 1, 2, 3, 4, false, false, true, false, 1, null);
+  globalThis.eventClassResult = [pointer instanceof MouseEvent, pointer instanceof UIEvent, pointer instanceof Event,
+    pointer.pointerId, pointer.pointerType, pointer.isPrimary, keyboard.getModifierState('Control'), keyboard.location,
+    keyboard.keyCode, input.isComposing, oldMouse instanceof MouseEvent, oldMouse.clientX, oldMouse.button].join('|');
+  globalThis.pointerDispatchResult = '';
+  document.querySelector('#card').addEventListener('pointerdown', event => {
+    globalThis.pointerDispatchResult = [event instanceof PointerEvent, event.pointerId, event.pointerType, event.clientX, event.ctrlKey].join('|');
+  });
+  const touchTarget = document.querySelector('#card');
+  const madeTouch = new Touch({ identifier: 17, target: touchTarget, clientX: 3, force: 0.25 });
+  const madeTouchEvent = new TouchEvent('touchstart', { bubbles: true, touches: [madeTouch], targetTouches: [madeTouch], changedTouches: [madeTouch] });
+  globalThis.touchConstructorResult = [madeTouch instanceof Touch, Object.prototype.toString.call(madeTouch),
+    madeTouchEvent instanceof UIEvent, Object.prototype.toString.call(madeTouchEvent),
+    Object.prototype.toString.call(madeTouchEvent.touches), madeTouchEvent.touches.item(0) === madeTouch].join('|');
+  globalThis.touchDispatchResult = '';
+  touchTarget.addEventListener('touchstart', event => {
+    const changed = event.changedTouches.item(0);
+    globalThis.touchDispatchResult = [event instanceof TouchEvent, event.touches instanceof TouchList,
+      changed instanceof Touch, event.targetTouches.length, changed.identifier, changed.target === event.target,
+      changed.clientX, changed.pageY, changed.force].join('|');
+  });
+  document.querySelector('#card').dispatchEvent(pointer);
+`);
+assert.equal(vm.runInContext('eventClassResult', context), 'true|true|true|9|touch|true|true|1|65|true|true|3|1',
+  'Aurora event constructors expose UI, pointer, keyboard and legacy mouse event properties');
+assert.equal(vm.runInContext('pointerDispatchResult', context), 'true|9|touch|12|true',
+  'pointer event properties and class survive guest to engine dispatch');
+assert.equal(vm.runInContext('touchConstructorResult', context), 'true|[object Touch]|true|[object TouchEvent]|[object TouchList]|true',
+  'Touch, TouchList, and TouchEvent constructors expose their expected brands and list access');
+const guestTouch = {
+  identifier: 42, target: card, screenX: 11, screenY: 12, clientX: 14, clientY: 15,
+  pageX: 51, pageY: 54, radiusX: 0.5, radiusY: 0.5, rotationAngle: 0, force: 0.75,
+};
+dispatchEvent(card, new EngineEvent('touchstart', {
+  bubbles: true, cancelable: true, touches: [guestTouch], targetTouches: [guestTouch], changedTouches: [guestTouch],
+}));
+assert.equal(vm.runInContext('touchDispatchResult', context), 'true|true|true|1|42|true|14|54|0.75',
+  'trusted Aurora touch events retain bounded Touch objects, lists, target identity and coordinates in the guest runtime');
+
+runtime.evalScript(`
+  globalThis.androidBridgeInput = [];
+  document.addEventListener('pointerdown', event => androidBridgeInput.push(
+    ['pointerdown', event instanceof PointerEvent, event.pointerId, event.pointerType,
+      event.isPrimary, event.width, event.height, event.pressure].join('|')));
+  document.addEventListener('pointermove', event => androidBridgeInput.push(
+    ['pointermove', event instanceof PointerEvent, event.pointerId, event.pointerType,
+      event.isPrimary, event.width, event.height, event.pressure].join('|')));
+  document.addEventListener('pointerup', event => androidBridgeInput.push(
+    ['pointerup', event instanceof PointerEvent, event.pointerId, event.pointerType,
+      event.isPrimary, event.width, event.height, event.pressure].join('|')));
+  document.addEventListener('touchstart', event => androidBridgeInput.push(
+    ['touchstart', event instanceof TouchEvent, event.touches.length,
+      event.changedTouches.item(0).identifier, event.changedTouches.item(0).target === event.target].join('|')));
+  document.addEventListener('touchmove', event => androidBridgeInput.push(
+    ['touchmove', event instanceof TouchEvent, event.touches.length,
+      event.changedTouches.item(0).identifier, event.changedTouches.item(0).target === event.target].join('|')));
+  document.addEventListener('touchend', event => androidBridgeInput.push(
+    ['touchend', event instanceof TouchEvent, event.touches.length,
+      event.changedTouches.item(0).identifier, event.changedTouches.item(0).target === event.target].join('|')));
+`);
+const androidInputSurface = new CanvasRecorder(320, 240);
+const androidInputController = new InputController(androidInputSurface.canvas, engine);
+androidInputController.hit = () => ({ element: card });
+androidInputSurface.dispatchHostEvent('pointerdown', {
+  clientX: 12, clientY: 14, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  width: 1, height: 1, pressure: 0.5, button: 0, buttons: 1, cancelable: true,
+});
+androidInputSurface.dispatchHostEvent('pointermove', {
+  clientX: 18, clientY: 20, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  width: 1, height: 1, pressure: 0.5, button: 0, buttons: 1,
+});
+androidInputSurface.dispatchHostEvent('pointerup', {
+  clientX: 18, clientY: 20, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  width: 1, height: 1, pressure: 0, button: 0, buttons: 0, cancelable: true,
+});
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidBridgeInput', context))), [
+  'pointerdown|true|1|touch|true|1|1|0.5',
+  'touchstart|true|1|1|true',
+  'pointermove|true|1|touch|true|1|1|0.5',
+  'touchmove|true|1|1|true',
+  'pointerup|true|1|touch|true|1|1|0',
+  'touchend|true|0|1|true',
+], 'native Canvas input traverses Aurora and reaches isolated Android page PointerEvent and TouchEvent listeners');
+androidInputController.detach();
+
+runtime.evalScript(`(() => {
+  const form = document.createElement('form');
+  const button = document.createElement('button');
+  button.setAttribute('type', 'submit');
+  form.appendChild(button);
+  form.addEventListener('submit', event => { globalThis.androidRequestSubmitEventSubmitter = event.submitter; });
+  document.body.appendChild(form);
+  globalThis.androidRequestSubmitButton = button;
+  globalThis.androidFormMethodResults = [form.requestSubmit(button), form.submit()];
+})()`);
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidFormMethodResults', context))), [null, null],
+  'Android form requestSubmit() and submit() return undefined through the guest method proxies');
+assert.equal(engine.lastRequestSubmit.form.tagName, 'form');
+assert.equal(engine.lastRequestSubmit.submitter.tagName, 'button',
+  'Android requestSubmit() preserves its submitter across the guest RPC');
+assert.equal(vm.runInContext('androidRequestSubmitEventSubmitter?.__auroraNodeId', context), engine.lastRequestSubmit.submitter.uid,
+  'Android SubmitEvent exposes the original requestSubmit() submitter to page script');
+assert.equal(engine.lastDirectSubmit.tagName, 'form',
+  'Android submit() forwards the form to Aurora’s non-interactive submission path');
+runtime.evalScript(`(() => {
+  const form = document.createElement('form');
+  try { form.requestSubmit(document.createElement('input')); }
+  catch (error) { globalThis.androidFormErrorName = error.name; }
+})()`);
+assert.equal(vm.runInContext('androidFormErrorName', context), 'InvalidStateError',
+  'Android RPC preserves the requestSubmit InvalidStateError name');
+
+runtime.evalScript(`setTimeout(() => { document.querySelector('#card').textContent = 'timer fired'; }, 10);`);
+assert.equal(scheduledTimers.size, 1);
+const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+timerCallback();
+scheduledTimers.delete(timerId);
+assert.equal(card.textContent, 'timer fired', 'guest timers call back into the isolated context');
+
+runtime.evalScript(`location.href = '/next?x=1';`);
+assert.equal(engine.lastNavigation, 'https://aurora.test/next?x=1');
+assert.equal(vm.runInContext('typeof AuroraAndroid', context), 'undefined', 'guest cannot see the privileged browser bridge');
+assert.equal(vm.runInContext('typeof __auroraNativeGuestEval', context), 'undefined', 'guest cannot see the host native evaluator');
+
+const rejectedPrivateRead = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'node.get', id: card.uid, key: '_engine' })));
+assert.match(rejectedPrivateRead.__auroraError, /Unsupported Aurora node property/);
+const rejectedNetwork = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'network.request', url: 'https://attacker.test' })));
+assert.equal(rejectedNetwork.__auroraError, 'Unsupported Android guest API operation');
+
+runtime.evalScript(`globalThis.pendingFetchOnDispose = fetch('/api');`);
+const pendingGuestFetchId = [...runtime.fetchRequests.keys()].at(-1);
+const pendingNativeFetchId = [...startedPageRequests.keys()].at(-1);
+assert.notEqual(pendingGuestFetchId, pendingNativeFetchId,
+  'guest and native Fetch request IDs use distinct namespaces');
+const cancelledBeforeDispose = cancelledFetches.length;
+runtime.dispose();
+assert.deepEqual(cancelledFetches.slice(cancelledBeforeDispose), [pendingNativeFetchId],
+  'disposing a page cancels in-flight requests by their native bridge IDs');
+assert.equal(disposedNativeRuntime, true);
+assert.equal(fakeFonts.size, 0, 'disposing a guest page releases all its native FontFace records');
+assert.equal(scheduledTimers.size, 0);
+assert.equal(scheduledFrames.size, 0);
+const secondContext = vm.createContext({});
+let secondRuntime;
+secondContext.__auroraGuestRpc = request => secondRuntime.dispatchGuestRpc(request);
+secondRuntime = new AndroidGuestScriptRuntime(engine, (source, filename) => vm.runInContext(source, secondContext, { filename, timeout: 1000 }), () => {}, scheduler);
+secondRuntime.evalScript(`globalThis.localValue = localStorage.getItem('theme'); globalThis.sessionValue = sessionStorage.getItem('temp');`);
+assert.equal(vm.runInContext('localValue', secondContext), 'aurora', 'local storage is scoped to and retained for the same origin');
+assert.equal(vm.runInContext('sessionValue', secondContext), null, 'session storage is cleared when the page runtime closes');
+secondRuntime.dispose();
+const errorContext = vm.createContext({});
+let errorResultRuntime;
+const guestOutcomeErrors = [];
+errorContext.__auroraGuestRpc = request => errorResultRuntime.dispatchGuestRpc(request);
+errorResultRuntime = new AndroidGuestScriptRuntime(engine, (source, filename) => {
+  const result = vm.runInContext(source, errorContext, { filename, timeout: 1000 });
+  return filename === 'native-error.js'
+    ? { __auroraGuestError: 'Android guest script threw an exception' }
+    : result;
+}, () => {}, scheduler);
+errorResultRuntime.onError = (error, filename) => guestOutcomeErrors.push(`${filename}:${error.message}`);
+errorResultRuntime.evalScript('void 0', 'native-error.js');
+assert.deepEqual(guestOutcomeErrors, ['native-error.js:Android guest script threw an exception'],
+  'native guest failures become host errors only after crossing the native runtime boundary');
+errorResultRuntime.dispose();
+console.log('Android isolated guest DOM, event, timer, navigation and RPC boundary checks passed');

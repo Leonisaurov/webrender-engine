@@ -13,6 +13,7 @@ import { parseCssShapeFunction } from '../css/shape-function';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { orderImageSetImages, parseImageSet } from '../css/image-set';
 import { parseBorderImageCrossFade } from '../css/image-functions';
+import { FontStyle, measureText, TextBackend } from '../text/metrics';
 
 export interface SvgRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -103,7 +104,7 @@ interface PatternDef { type: 'pattern'; element: Element }
 type SvgPaintServer = GradientDef | PatternDef;
 
 export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
-  inheritedGradients?: Map<string, SvgPaintServer>, svgRoot?: Element, useStack?: Set<string>) {
+  inheritedGradients?: Map<string, SvgPaintServer>, svgRoot?: Element, useStack?: Set<string>, textBackend?: TextBackend) {
   const vbAttr = el.getAttribute('viewBox');
   if (vbAttr) {
     const mapping = svgViewBoxMapping(el, width, height);
@@ -115,7 +116,7 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
       ctx.scale(mapping.scaleX, mapping.scaleY);
       ctx.translate(-vbX, -vbY);
       const gradients = inheritedGradients ?? collectGradients(el);
-      renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
+      renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set(), null, 1, textBackend);
       ctx.restore();
       return;
     }
@@ -123,7 +124,7 @@ export function renderSvgElement(el: Element, ctx: CanvasRenderingContext2D, x: 
   ctx.save();
   ctx.translate(x, y);
   const gradients = inheritedGradients ?? collectGradients(el);
-  renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set());
+  renderChildren(el, ctx, gradients, 1, svgRoot ?? el, useStack ?? new Set(), null, 1, textBackend);
   ctx.restore();
 }
 
@@ -155,7 +156,7 @@ function renderSvgOpacityLayer(
   el: Element, ctx: CanvasRenderingContext2D, opacity: number,
   gradients: Map<string, SvgPaintServer>, parentOpacity: number, svgRoot: Element,
   useStack: Set<string>, parentProjection: Matrix4 | null, maskAlreadyApplied = false,
-  filterAlreadyApplied = false,
+  filterAlreadyApplied = false, textBackend?: TextBackend,
 ): boolean {
   const width = ctx.canvas.width, height = ctx.canvas.height;
   if (!(width > 0 && height > 0) || width * height > 32_000_000 || typeof ctx.getTransform !== 'function') return false;
@@ -181,7 +182,7 @@ function renderSvgOpacityLayer(
     layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
     renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
-      true, maskAlreadyApplied, filterAlreadyApplied);
+      true, maskAlreadyApplied, filterAlreadyApplied, textBackend);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha *= opacity;
@@ -530,6 +531,7 @@ function paintSvgMaskRaster(ctx: CanvasRenderingContext2D, image: HTMLImageEleme
 function renderSvgMaskLayer(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null, filterAlreadyApplied: boolean,
+  textBackend?: TextBackend,
 ): boolean {
   const maskValue = getOwnSvgProperty(el, 'mask-image') ?? getOwnSvgProperty(el, '-webkit-mask-image') ??
     getOwnSvgProperty(el, 'mask');
@@ -611,7 +613,7 @@ function renderSvgMaskLayer(
     layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     (layerCanvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
     renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
-      false, true, filterAlreadyApplied);
+      false, true, filterAlreadyApplied, textBackend);
 
     maskContext.setTransform(1, 0, 0, 1, 0, 0);
     maskContext.globalAlpha = 1;
@@ -653,8 +655,8 @@ function renderSvgMaskLayer(
           const objectBoundingBox = (mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
           if (!isSvgGeometryHidden(mask)) {
             const rendered = objectBoundingBox
-              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height))
-              : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el));
+              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(mask, sourceContext, bounds.width, bounds.height, textBackend))
+              : renderSvgMaskElement(mask, sourceContext, ...svgUserSpaceSize(el), textBackend);
             if (!rendered) return false;
           }
           maskType = (getOwnSvgProperty(mask, 'mask-type') ?? mask.getAttribute('mask-type') ?? 'luminance').trim().toLowerCase();
@@ -686,8 +688,8 @@ function renderSvgMaskLayer(
           } else if (source.kind === 'svg' && source.mask) {
             const objectBoundingBox = (source.mask.getAttribute('maskUnits') ?? 'objectBoundingBox') !== 'userSpaceOnUse';
             const rendered = objectBoundingBox
-              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(source.mask, sourceContext, bounds.width, bounds.height))
-              : renderSvgMaskElement(source.mask, sourceContext, ...svgUserSpaceSize(el));
+              ? (sourceContext.translate(bounds.x, bounds.y), renderSvgMaskElement(source.mask, sourceContext, bounds.width, bounds.height, textBackend))
+              : renderSvgMaskElement(source.mask, sourceContext, ...svgUserSpaceSize(el), textBackend);
             if (!rendered) { sourceContext.restore(); sourceContext.restore(); return false; }
           }
           sourceContext.restore();
@@ -852,7 +854,7 @@ function convertFilterCanvasColorSpace(canvas: HTMLCanvasElement, toLinear: bool
 function renderSvgFilterLayer(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element, useStack: Set<string>, parentProjection: Matrix4 | null,
-  maskAlreadyApplied: boolean, opacityAlreadyApplied: boolean,
+  maskAlreadyApplied: boolean, opacityAlreadyApplied: boolean, textBackend?: TextBackend,
 ): boolean {
   const raw = getOwnSvgProperty(el, 'filter')?.trim() ?? '';
   if (!raw || raw === 'none' || !('filter' in ctx)) return false;
@@ -877,7 +879,7 @@ function renderSvgFilterLayer(
     layer.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
     (canvas as HTMLCanvasElement & { __svgPixelRatio?: number }).__svgPixelRatio = svgCanvasPixelRatio(ctx);
     renderShape(el, layer, gradients, parentOpacity, svgRoot, useStack, parentProjection,
-      true, maskAlreadyApplied, true);
+      true, maskAlreadyApplied, true, textBackend);
 
     let filteredCanvas = canvas;
     const hasSvgUrl = !!components?.some(component => component.type === 'url');
@@ -1293,7 +1295,7 @@ export function hitTestSvgSubtree(svg: Element, x: number, y: number, width: num
 }
 
 /** Rasteriza los hijos de una referencia SVG <mask> sobre la caja enmascarada. */
-export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2D, width: number, height: number, textBackend?: TextBackend): boolean {
   if (mask.namespace !== 'svg' || mask.tagName !== 'mask' || width <= 0 || height <= 0) return false;
   let svgRoot: Element | null = mask;
   while (svgRoot && !(svgRoot.namespace === 'svg' && svgRoot.tagName === 'svg')) svgRoot = svgRoot.parentElement;
@@ -1320,13 +1322,13 @@ export function renderSvgMaskElement(mask: Element, ctx: CanvasRenderingContext2
   ctx.rect(x, y, w, h);
   ctx.clip();
   if (objectBoundingContent) ctx.scale(width, height);
-  renderChildren(mask, ctx, collectGradients(svgRoot), 1, svgRoot, new Set());
+  renderChildren(mask, ctx, collectGradients(svgRoot), 1, svgRoot, new Set(), null, 1, textBackend);
   ctx.restore();
   return true;
 }
 
 /** Rasteriza la geometría SVG que aporta el área alfa de un <clipPath>. */
-export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRenderingContext2D, width: number, height: number, textBackend?: TextBackend): boolean {
   if (clipPath.namespace !== 'svg' || clipPath.tagName !== 'clipPath' || width <= 0 || height <= 0) return false;
   if (isSvgGeometryHidden(clipPath)) return true;
   let svgRoot: Element | null = clipPath;
@@ -1390,7 +1392,7 @@ export function renderSvgClipPathElement(clipPath: Element, ctx: CanvasRendering
   // for objectBoundingBox that system is normalized before mapping to the box.
   if (objectBoundingBox) ctx.scale(width, height);
   applyTransform(ctx, clipPath.getAttribute('transform'));
-  renderChildren(clone, ctx, collectGradients(renderRoot), 1, renderRoot, new Set());
+  renderChildren(clone, ctx, collectGradients(renderRoot), 1, renderRoot, new Set(), null, 1, textBackend);
   ctx.restore();
   return true;
 }
@@ -3679,7 +3681,7 @@ function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: 
 function renderChildren(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, opacity: number,
   svgRoot: Element, useStack: Set<string>, inheritedProjection: Matrix4 | null = null,
-  groupingOpacity = opacity,
+  groupingOpacity = opacity, textBackend?: TextBackend,
 ) {
   const children = el.childNodes.filter(child => child.nodeType === ELEMENT_NODE) as Element[];
   const preserve3D = hasPreserved3DContext({ style: el._computedStyle, opacity: groupingOpacity });
@@ -3696,10 +3698,12 @@ function renderChildren(
       const difference = svgDepth(a.element, a.projection) - svgDepth(b.element, b.projection);
       return Math.abs(difference) > 1e-8 ? difference : a.order - b.order;
     });
-    for (const item of items) renderShape(item.element, ctx, gradients, opacity, svgRoot, useStack, item.projection);
+    for (const item of items) renderShape(item.element, ctx, gradients, opacity, svgRoot, useStack, item.projection,
+      false, false, false, textBackend);
     return;
   }
-  for (const child of children) renderShape(child, ctx, gradients, opacity, svgRoot, useStack, childProjection);
+  for (const child of children) renderShape(child, ctx, gradients, opacity, svgRoot, useStack, childProjection,
+    false, false, false, textBackend);
 }
 
 function findSvgId(root: Element, id: string): Element | null {
@@ -4161,8 +4165,7 @@ function getInheritedAttr(el: Element, attr: string): string | null {
     if (v !== null) return v;
     node = node.parentElement && node.parentElement.namespace === 'svg' ? node.parentElement : null;
   }
-  const computed = el._computedStyle?.get(attr);
-  return computed && computed !== INITIAL_VALUES[attr] ? computed : null;
+  return null;
 }
 
 function getOwnSvgStyleAttr(el: Element, prop: string): string | null {
@@ -4390,8 +4393,24 @@ function svgTextFont(element: Element, context: CanvasRenderingContext2D): { fon
   return { font, size };
 }
 
+function svgTextWidth(text: string, element: Element, context: CanvasRenderingContext2D,
+  backend?: TextBackend): number {
+  if (!backend) return context.measureText(text).width;
+  const { size } = svgTextFont(element, context);
+  const rawWeight = getInheritedAttr(element, 'font-weight') ?? '400';
+  const weight = Number.parseFloat(rawWeight) || (rawWeight === 'bold' ? 700 : 400);
+  const style: FontStyle = {
+    family: getInheritedAttr(element, 'font-family') ?? 'sans-serif',
+    size,
+    weight,
+    style: getInheritedAttr(element, 'font-style') ?? 'normal',
+    letterSpacing: null,
+  };
+  return measureText(text, style, backend);
+}
+
 /** Approximate the text ink box used by transform-box:fill-box/stroke-box. */
-function svgTextElementBounds(element: Element): { x: number; y: number; width: number; height: number } | null {
+function svgTextElementBounds(element: Element, backend?: TextBackend): { x: number; y: number; width: number; height: number } | null {
   const glyphs = svgTextGlyphs(element);
   if (!glyphs.length) return null;
   if (!svgTextMeasureContext) svgTextMeasureContext = document.createElement('canvas').getContext('2d');
@@ -4410,11 +4429,11 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
     let prefix = '', previousWidth = 0;
     for (const glyph of run) {
       prefix += glyph.value;
-      const width = context.measureText(prefix).width;
+      const width = svgTextWidth(prefix, first.owner, context, backend);
       advances.set(glyph, Math.max(0, width - previousWidth));
       previousWidth = width;
     }
-    totalWidth += context.measureText(text).width;
+    totalWidth += svgTextWidth(text, first.owner, context, backend);
   }
   const adjustments = new Map<SvgTextGlyph, { scale: number; spacing: number }>();
   const scopes = [...new Set(glyphs.flatMap(glyph => glyph.positions.map(position => position.element)))];
@@ -4433,7 +4452,7 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
         run += scopedGlyphs[index++].value;
       }
       svgTextFont(first.owner, context);
-      naturalLength += context.measureText(run).width;
+      naturalLength += svgTextWidth(run, first.owner, context, backend);
     }
     if (naturalLength <= 0) continue;
     const lengthAdjust = (scope.getAttribute('lengthAdjust') ?? 'spacing').trim().toLowerCase();
@@ -4545,6 +4564,7 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
     }
     svgTextFont(glyph.owner, context);
     const metrics = context.measureText(glyph.value);
+    const measuredWidth = svgTextWidth(glyph.value, glyph.owner, context, backend);
     const hasInkMetrics = !!(metrics.actualBoundingBoxAscent || metrics.actualBoundingBoxDescent ||
       metrics.actualBoundingBoxLeft || metrics.actualBoundingBoxRight);
     if (hasInkMetrics || glyph.value.trim()) {
@@ -4552,7 +4572,7 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
       const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.8;
       const descent = metrics.actualBoundingBoxDescent || fontSize * 0.2;
       const left = metrics.actualBoundingBoxLeft || 0;
-      const right = hasInkMetrics ? metrics.actualBoundingBoxRight || metrics.width : metrics.width;
+      const right = hasInkMetrics ? metrics.actualBoundingBoxRight || measuredWidth : measuredWidth;
       const rotation = svgTextGlyphRotation(glyph), cosine = Math.cos(rotation), sine = Math.sin(rotation);
       for (const [cornerX, cornerY] of [[cursorX - left, cursorY - ascent], [cursorX + right, cursorY - ascent],
         [cursorX + right, cursorY + descent], [cursorX - left, cursorY + descent]] as Array<[number, number]>) {
@@ -4564,7 +4584,7 @@ function svgTextElementBounds(element: Element): { x: number; y: number; width: 
       }
     }
     const adjustment = adjustments.get(glyph) ?? { scale: 1, spacing: 0 };
-    cursorX += (advances.get(glyph) ?? metrics.width) * adjustment.scale + adjustment.spacing;
+    cursorX += (advances.get(glyph) ?? measuredWidth) * adjustment.scale + adjustment.spacing;
   }
   return Number.isFinite(minX + minY + maxX + maxY)
     ? { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) }
@@ -4597,6 +4617,7 @@ function invertSvgHomography(matrix: SvgHomography): SvgHomography | null {
 function renderProjectedSvgText(
   element: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element, useStack: Set<string>, projection: Matrix4, opacityIsolated: boolean, inheritedAlpha: number,
+  textBackend?: TextBackend,
 ): boolean {
   const targetCanvas = ctx.canvas;
   const width = targetCanvas.width, height = targetCanvas.height;
@@ -4608,7 +4629,7 @@ function renderProjectedSvgText(
     (transform.d * (x - transform.e) - transform.c * (y - transform.f)) / determinant,
     (-transform.b * (x - transform.e) + transform.a * (y - transform.f)) / determinant,
   ];
-  let localBounds = svgTextElementBounds(element);
+  let localBounds = svgTextElementBounds(element, textBackend);
   if (!localBounds) {
     const corners = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => localFromDevice(x, y));
     const xs = corners.map(point => point[0]), ys = corners.map(point => point[1]);
@@ -4648,7 +4669,7 @@ function renderProjectedSvgText(
     transform.e - sourceLeft, transform.f - sourceTop);
   sourceContext.globalAlpha = inheritedAlpha;
   renderShape(element, sourceContext, gradients, parentOpacity, svgRoot, useStack, null,
-    opacityIsolated, true, true, true);
+    opacityIsolated, true, true, textBackend, true);
   let sourcePixels: Uint8ClampedArray;
   try { sourcePixels = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight).data; }
   catch { return false; }
@@ -4852,9 +4873,16 @@ function renderSvgMixedClipRuleLayer(
 export function renderShape(
   el: Element, ctx: CanvasRenderingContext2D, gradients: Map<string, SvgPaintServer>, parentOpacity: number,
   svgRoot: Element = el, useStack: Set<string> = new Set(), parentProjection: Matrix4 | null = null,
-  opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false, forceLocalText = false,
-  clipRuleLayerApplied = false,
+  opacityIsolated = false, maskAlreadyApplied = false, filterAlreadyApplied = false,
+  backendOrForceLocalText?: TextBackend | boolean,
+  forceLocalTextOrClipRuleLayerApplied = false,
+  clipRuleLayerWasApplied = false,
 ) {
+  const textBackend = typeof backendOrForceLocalText === 'object' ? backendOrForceLocalText ?? undefined : undefined;
+  const forceLocalText = typeof backendOrForceLocalText === 'boolean'
+    ? backendOrForceLocalText : forceLocalTextOrClipRuleLayerApplied;
+  const clipRuleLayerApplied = typeof backendOrForceLocalText === 'boolean'
+    ? forceLocalTextOrClipRuleLayerApplied : clipRuleLayerWasApplied;
   const inheritedCanvasAlpha = ctx.globalAlpha;
   if (isSvgGeometryHidden(el)) return;
   if (!clipRuleLayerApplied && renderSvgMixedClipRuleLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
@@ -4862,12 +4890,12 @@ export function renderShape(
   const tag = el.tagName;
   const ownOpacity = svgElementOpacity(el);
   if (!maskAlreadyApplied && renderSvgMaskLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
-    parentProjection, filterAlreadyApplied)) return;
+    parentProjection, filterAlreadyApplied, textBackend)) return;
   if (!filterAlreadyApplied && renderSvgFilterLayer(el, ctx, gradients, parentOpacity, svgRoot, useStack,
-    parentProjection, maskAlreadyApplied, opacityIsolated)) return;
+    parentProjection, maskAlreadyApplied, opacityIsolated, textBackend)) return;
   if (!opacityIsolated && ownOpacity < 1 &&
       renderSvgOpacityLayer(el, ctx, ownOpacity, gradients, parentOpacity, svgRoot, useStack, parentProjection,
-        maskAlreadyApplied, filterAlreadyApplied)) return;
+        maskAlreadyApplied, filterAlreadyApplied, textBackend)) return;
   const nonScalingStroke = (getOwnSvgProperty(el, 'vector-effect') ?? 'none').trim().toLowerCase() === 'non-scaling-stroke';
   const finalOpacity = parentOpacity * (opacityIsolated ? 1 : ownOpacity);
   const groupingOpacity = parentOpacity * ownOpacity;
@@ -4968,12 +4996,12 @@ export function renderShape(
     case 'svg': {
       // svg anidado
       const w = num(el.getAttribute('width'), 100), h = num(el.getAttribute('height'), 100);
-      renderSvgElement(el, ctx, 0, 0, w, h, gradients, svgRoot, useStack);
+      renderSvgElement(el, ctx, 0, 0, w, h, gradients, svgRoot, useStack, textBackend);
       ctx.restore();
       return;
     }
     case 'g': {
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, childProjection, groupingOpacity);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, childProjection, groupingOpacity, textBackend);
       ctx.restore();
       return;
     }
@@ -5079,7 +5107,7 @@ export function renderShape(
     case 'text': {
       if (projectedElementMatrix) {
         if (renderProjectedSvgText(el, ctx, gradients, parentOpacity, svgRoot, useStack,
-          projectedElementMatrix, opacityIsolated, inheritedCanvasAlpha)) {
+          projectedElementMatrix, opacityIsolated, inheritedCanvasAlpha, textBackend)) {
           ctx.restore();
           return;
         }
@@ -5099,7 +5127,7 @@ export function renderShape(
       let totalWidth = 0;
       for (const chunk of chunks) {
         svgTextFont(chunk.owner, ctx);
-        chunk.width = ctx.measureText(chunk.text).width;
+        chunk.width = svgTextWidth(chunk.text, chunk.owner, ctx, textBackend);
         totalWidth += chunk.width;
       }
       const glyphBaseAdvances = new Map<SvgTextGlyph, number>();
@@ -5115,7 +5143,7 @@ export function renderShape(
         let prefix = '', previousWidth = 0;
         for (const item of run) {
           prefix += item.value;
-          const width = ctx.measureText(prefix).width;
+          const width = svgTextWidth(prefix, first.owner, ctx, textBackend);
           glyphBaseAdvances.set(item, Math.max(0, width - previousWidth));
           previousWidth = width;
         }
@@ -5137,7 +5165,7 @@ export function renderShape(
             run += scopedGlyphs[index++].value;
           }
           svgTextFont(first.owner, ctx);
-          naturalLength += ctx.measureText(run).width;
+          naturalLength += svgTextWidth(run, first.owner, ctx, textBackend);
         }
         if (naturalLength <= 0) continue;
         const lengthAdjust = (scope.getAttribute('lengthAdjust') ?? 'spacing').trim().toLowerCase();
@@ -5172,7 +5200,7 @@ export function renderShape(
         const descent = metrics.actualBoundingBoxDescent || size * 0.2;
         const runBounds = {
           x: x - (metrics.actualBoundingBoxLeft || 0), y: y - ascent,
-          w: metrics.width, h: ascent + descent,
+          w: svgTextWidth(text, owner, ctx, textBackend), h: ascent + descent,
         };
         const runFill = getInheritedFill(owner) ?? '#000';
         const runStroke = getInheritedStroke(owner);
@@ -5321,7 +5349,7 @@ export function renderShape(
           const value = glyph.value;
           paintTextRun(owner, value, cursorX, cursorY);
           svgTextFont(owner, ctx);
-          cursorX += ctx.measureText(value).width;
+          cursorX += svgTextWidth(value, owner, ctx, textBackend);
           glyphIndex++;
           continue;
         }
@@ -5337,7 +5365,7 @@ export function renderShape(
         }
         paintTextRun(owner, run, cursorX, cursorY);
         svgTextFont(owner, ctx);
-        cursorX += ctx.measureText(run).width;
+        cursorX += svgTextWidth(run, owner, ctx, textBackend);
       }
       ctx.restore();
       return;
@@ -5382,17 +5410,17 @@ export function renderShape(
           clone.setAttribute('width', String(width));
           clone.setAttribute('height', String(height));
         }
-        renderSvgElement(clone, ctx, useX, useY, width, height, sourceGradients, sourceRoot, nextStack);
+        renderSvgElement(clone, ctx, useX, useY, width, height, sourceGradients, sourceRoot, nextStack, textBackend);
       } else {
         ctx.translate(useX, useY);
-        renderShape(clone, ctx, sourceGradients, 1, sourceRoot, nextStack);
+        renderShape(clone, ctx, sourceGradients, 1, sourceRoot, nextStack, null, false, false, false, textBackend);
       }
       ctx.restore();
       return;
     }
     default: {
       // elemento desconocido: seguir recorriendo hijos
-      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack);
+      renderChildren(el, ctx, gradients, finalOpacity, svgRoot, useStack, null, finalOpacity, textBackend);
       ctx.restore();
       return;
     }

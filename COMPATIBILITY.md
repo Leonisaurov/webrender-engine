@@ -417,7 +417,8 @@ tabindex implícito por rol · ✅ Teclado keydown/keyup con key/code/modifiers 
 por defecto: labels, checkbox/radio con grupos, submit/reset, enlaces y
 anclas · ✅ Formularios: input/change/submit/reset/invalid, checkValidity,
 :invalid · 🟡 Arrastre de scrollbar (solo rueda y programático) · 🟡 select
-desplegable nativo (no hay popup) · ❌ Drag and drop · ❌ IME/composición
+desplegable nativo (no hay popup) · ✅ IME Android conectado para edición,
+composición, selección y borrado de texto · ❌ Drag and drop
 
 ## JavaScript
 ✅ QuickJS ES2020+ (clases, closures, promesas, async/await, getters/setters,

@@ -27,6 +27,19 @@ export class EngineEvent {
   pageY = 0;
   button = 0;
   buttons = 0;
+  pointerId = 0;
+  pointerType = '';
+  isPrimary = true;
+  width = 1;
+  height = 1;
+  pressure = 0;
+  tangentialPressure = 0;
+  tiltX = 0;
+  tiltY = 0;
+  twist = 0;
+  touches: any[] = [];
+  targetTouches: any[] = [];
+  changedTouches: any[] = [];
   altKey = false;
   ctrlKey = false;
   shiftKey = false;
@@ -45,12 +58,14 @@ export class EngineEvent {
   inputType = '';
   // form
   detail: any = null;
+  submitter: any = null;
 
   static bubbling = new Set([
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
     'wheel', 'keydown', 'keyup',
     'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
-    'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove',
+    'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove', 'pointercancel',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel',
     'contextmenu',
   ]);
 
@@ -64,12 +79,17 @@ export class EngineEvent {
       clientX: init.clientX ?? 0, clientY: init.clientY ?? 0,
       pageX: init.pageX ?? init.clientX ?? 0, pageY: init.pageY ?? init.clientY ?? 0,
       button: init.button ?? 0, buttons: init.buttons ?? 0,
+      pointerId: init.pointerId ?? 0, pointerType: init.pointerType ?? '',
+      isPrimary: init.isPrimary ?? true, width: init.width ?? 1, height: init.height ?? 1,
+      pressure: init.pressure ?? 0, tangentialPressure: init.tangentialPressure ?? 0,
+      tiltX: init.tiltX ?? 0, tiltY: init.tiltY ?? 0, twist: init.twist ?? 0,
+      touches: init.touches ?? [], targetTouches: init.targetTouches ?? [], changedTouches: init.changedTouches ?? [],
       altKey: init.altKey ?? false, ctrlKey: init.ctrlKey ?? false,
       shiftKey: init.shiftKey ?? false, metaKey: init.metaKey ?? false,
       key: init.key ?? '', code: init.code ?? '', repeat: init.repeat ?? false,
       deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, deltaMode: init.deltaMode ?? 0,
       data: init.data ?? null, inputType: init.inputType ?? '', detail: init.detail ?? null,
-      relatedTarget: init.relatedTarget ?? null,
+      relatedTarget: init.relatedTarget ?? null, submitter: init.submitter ?? null,
     });
   }
 
@@ -169,7 +189,13 @@ function invokeListeners(node: DomNode, event: EngineEvent, capture: boolean) {
     } catch (err: any) {
       // Los errores de listeners no deben romper el motor; se reportan
       if ((node as any)._engine) {
-        (node as any)._engine.reportError?.(err, 'listener:' + event.type);
+        const engine = (node as any)._engine;
+        if (event.type === 'error') {
+          // A failing error listener must not enqueue another error event.
+          try { engine.log?.(`[listener:error] ${String(err)}`, 'error', 'engine'); } catch { /* noop */ }
+        } else {
+          engine.reportError?.(err, 'listener:' + event.type);
+        }
       } else {
         console.error('Error en listener', event.type, err);
       }

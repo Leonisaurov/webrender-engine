@@ -19,6 +19,8 @@ node tests/unit-tests.mjs        # aserciones unitarias por módulo
 node tests/interactions.mjs      # flujos de usuario end-to-end sobre el canvas
 node tests/visual-compare.mjs    # comparación visual automatizada (diff/MAE/regiones)
 node tests/features.mjs          # paridad de las funciones portadas del motor anterior
+node tests/network-backend.mjs   # solicitudes inyectadas, metadatos y cancelación
+node tests/scheduler-backend.mjs # reloj, frames, timers y liberación al destruir el motor
 node tests/geometry-audit.mjs    # auditoría geométrica elemento a elemento vs Chromium
 node tests/animation-live.mjs    # ciclo de vida de animaciones + FPS en vivo
 node tests/check-fresh.mjs       # verificación de que el bundle servido es el último

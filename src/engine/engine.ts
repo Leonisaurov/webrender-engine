@@ -20,9 +20,10 @@ import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
-import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
-import { measureText } from './text/metrics';
+import { createWebTextBackend, measureText, TextBackend } from './text/metrics';
+import { SchedulerBackend, webSchedulerBackend } from './scheduler';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -382,11 +383,28 @@ function reverseContainerOperator(operator: string): string {
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
+  scheduler?: SchedulerBackend;
+  networkBackend?: NetworkBackend;
+  /** Platform measurements used by text layout, painting, and DOM APIs. */
+  textBackend?: TextBackend;
+  /** Creates a page-script runtime only when the document contains executable scripts. */
+  scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+}
+
+/** Script operations the engine needs from a page runtime. */
+export interface EngineScriptRuntime {
+  consoleSink: (level: string, args: any[]) => void;
+  onError: (err: any, source: string) => void;
+  evalScript(code: string, filename?: string): any;
+  evalModule(code: string, filename?: string): any;
+  fireWindowEvent(event: EngineEvent): void;
+  fireMediaQueryChanges(): void;
+  dispose(): void;
 }
 
 export interface MediaFeatures {
@@ -465,7 +483,10 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
-  scriptRuntime: ScriptRuntime | null = null;
+  readonly networkBackend: NetworkBackend;
+  readonly textBackend: TextBackend;
+  readonly scriptRuntimeFactory: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  scriptRuntime: EngineScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -504,14 +525,18 @@ export class RenderEngine {
   }>>();
   private containerUnitUsage: boolean | null = null;
   private lastScrollStateQuerySignature: string | null = null;
+  private reportingError = false;
   private rafCallbacks = new Map<number, (t: number) => void>();
   private rafSeq = 1;
-  private timers = new Map<number, any>();
+  private timers = new Map<number, { handle: unknown; kind: 'timeout' | 'interval' }>();
   private timerSeq = 1;
   private smoothScroll: { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number } | null = null;
   private smoothElementScrolls = new Map<Element, { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number }>();
   private lastFrameTime = 0;
   private running = false;
+  private destroyed = false;
+  private frameHandle: unknown = null;
+  private scheduler: SchedulerBackend;
   private styleSnapshotPending = false;
   fps = 0;
   private frameCount = 0;
@@ -526,6 +551,13 @@ export class RenderEngine {
 
   constructor(opts: EngineOptions) {
     this.canvas = opts.canvas;
+    this.scheduler = opts.scheduler ?? webSchedulerBackend;
+    this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
+    this.textBackend = opts.textBackend ?? createWebTextBackend();
+    this.scriptRuntimeFactory = opts.scriptRuntimeFactory ?? (async engine => {
+      const { ScriptRuntime } = await import('./js/runtime');
+      return ScriptRuntime.create(engine);
+    });
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
       this.environmentVariables.set(name.trim().replace(/\s+/g, ' '), String(value));
@@ -537,7 +569,7 @@ export class RenderEngine {
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
-    this.layoutEngine = new LayoutEngine(this.viewport);
+    this.layoutEngine = new LayoutEngine(this.viewport, this.textBackend);
     this.styleEngine = new StyleEngine({
       viewport: this.viewport,
       rootFontSize: 16,
@@ -550,7 +582,7 @@ export class RenderEngine {
     });
     this.animationEngine = new AnimationEngine();
     this.animationEngine.engine = this;
-    this.resources = new ResourceLoader();
+    this.resources = new ResourceLoader(this.networkBackend);
     this.resources.engine = this;
     // cuando una imagen termina de cargar el documento debe re-layoutarse
     // (el tamaño intrínseco modifica el flujo, como en un navegador real)
@@ -561,6 +593,7 @@ export class RenderEngine {
     installReplacedLayout(this.layoutEngine);
     this.paintEngine = new PaintEngine(ctx, (url: string) =>
       this.resources.getCachedImage(this.resources.resolveUrl(url, this.baseUrl || '/')),
+    this.textBackend,
     (url: string, baseUrl: string) =>
       this.resources.getCachedSvgDocument(this.resources.resolveUrl(url, baseUrl || this.baseUrl || '/')),
     (url: string, baseUrl: string) => {
@@ -590,6 +623,12 @@ export class RenderEngine {
     this.animationEngine.engine = this;
     this.connectModules();
     this.listenForHostMediaFeatureChanges();
+    this.input = new InputController(this.canvas, this);
+    this.events = this.input;
+  }
+
+  now(): number {
+    return this.scheduler.now();
   }
 
   private connectModules() {
@@ -624,26 +663,48 @@ export class RenderEngine {
   }
 
   reportError(err: any, source: string) {
-    const message = err?.message ?? String(err);
-    const firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
-    this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
-    if (this.document) {
+    let message = 'Unknown error';
+    let firstStack = '';
+    try {
+      message = err?.message ?? String(err);
+      firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
+    } catch { /* Error formatting must never escape the frame loop. */ }
+    try { this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page'); }
+    catch { /* Console listeners are not allowed to break error reporting. */ }
+    if (!this.document || this.reportingError) return;
+    this.reportingError = true;
+    try {
       const errorEvent = new EngineEvent('error', { bubbles: true });
       dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+    } catch (dispatchError: any) {
+      try {
+        const detail = dispatchError?.message ?? String(dispatchError);
+        this.log(`[engine] error event dispatch failed: ${detail}`, 'error', 'engine');
+      } catch { /* A failing error event or console cannot interrupt rendering. */ }
+    } finally {
+      this.reportingError = false;
     }
   }
 
   // -----------------------------------------------------------------------
   // Carga de documentos
   // -----------------------------------------------------------------------
-  async loadUrl(url: string): Promise<void> {
+  async loadUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<void> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
-      const text = await res.text();
-      await this.loadDocument(text, url);
+      const res = await this.networkBackend.request({
+        url,
+        destination: 'document',
+        signal: options.signal,
+      });
+      if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+      const text = networkResponseText(res);
+      if (options.signal?.aborted) return;
+      await this.loadDocument(text, res.url || url, options);
     } catch (err: any) {
-      this.loadError = `No se pudo cargar el documento: ${err.message}`;
+      if (options.signal?.aborted) return;
+      const message = err?.message ?? String(err);
+      const phase = this.status ? ` durante ${this.status}` : '';
+      this.loadError = `No se pudo cargar el documento${phase}: ${message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
       this.emit('load-error', this.loadError);
@@ -651,7 +712,7 @@ export class RenderEngine {
   }
 
   private async expandStylesheetImports(
-    sheet: StyleSheet, importStack: Set<string>, depth = 0,
+    sheet: StyleSheet, importStack: Set<string>, depth = 0, signal?: AbortSignal,
   ): Promise<void> {
     if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return;
     if (depth >= 16) {
@@ -667,7 +728,10 @@ export class RenderEngine {
       if (importStack.has(importedUrl)) {
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       }
-      const text = await this.resources.loadStylesheetText(importedUrl);
+      const text = await this.resources.loadStylesheetText(importedUrl, {
+        signal,
+        initiatorUrl: sheet.url ?? this.currentUrl,
+      });
       if (text === null) {
         this.log(`[css] no se pudo importar ${rule.url}`, 'warn', 'engine');
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
@@ -675,7 +739,7 @@ export class RenderEngine {
       const imported = parseStylesheet(text, importedUrl);
       const nestedStack = new Set(importStack);
       nestedStack.add(importedUrl);
-      await this.expandStylesheetImports(imported, nestedStack, depth + 1);
+      await this.expandStylesheetImports(imported, nestedStack, depth + 1, signal);
       const rules = imported.rules.map(importedRule => {
         if ('media' in importedRule && rule.media) {
           importedRule.media = importedRule.media
@@ -734,7 +798,11 @@ export class RenderEngine {
     await load;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+  async loadDocument(
+    html: string,
+    url: string = 'about:blank',
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -786,7 +854,10 @@ export class RenderEngine {
         const href = source.getAttribute('href');
         if (!href) return;
         const resolved = this.resources.resolveUrl(href, url);
-        const text = await this.resources.loadStylesheetText(resolved);
+        const text = await this.resources.loadStylesheetText(resolved, {
+          signal: options.signal,
+          initiatorUrl: url,
+        });
         if (text === null) {
           this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
           return;
@@ -795,7 +866,7 @@ export class RenderEngine {
       }
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
-      await this.expandStylesheetImports(sheet, importStack);
+      await this.expandStylesheetImports(sheet, importStack, 0, options.signal);
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
@@ -831,27 +902,42 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
-    this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
-    }
-    for (const script of scripts) {
+    const executableScripts = scripts.filter(script => {
       const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
-      const src = script.getAttribute('src');
-      if (src) {
-        const resolved = this.resources.resolveUrl(src, url);
-        try {
-          const res = await fetch(resolved);
-          const code = await res.text();
-          this.runScript(code, resolved, type === 'module');
-        } catch (err: any) {
-          this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
+      return !type || ['text/javascript', 'application/javascript', 'module'].includes(type);
+    });
+    this.status = 'ejecutando scripts';
+    if (executableScripts.length > 0 && this.mediaFeatures.scripting === 'none') {
+      this.log(`[js] se omitieron ${executableScripts.length} scripts porque scripting está deshabilitado`, 'info', 'engine');
+    } else {
+      if (executableScripts.length > 0 && !this.scriptRuntime) {
+        this.scriptRuntime = await this.scriptRuntimeFactory(this);
+        this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+        this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
+      }
+      for (const script of executableScripts) {
+        const type = (script.getAttribute('type') ?? '').toLowerCase();
+        const src = script.getAttribute('src');
+        if (src) {
+          const resolved = this.resources.resolveUrl(src, url);
+          try {
+            const res = await this.networkBackend.request({
+              url: resolved,
+              destination: 'script',
+              initiatorUrl: url,
+              signal: options.signal,
+            });
+            if (options.signal?.aborted) return;
+            if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${resolved}`);
+            const code = networkResponseText(res);
+            this.runScript(code, resolved, type === 'module');
+          } catch (err: any) {
+            if (options.signal?.aborted) continue;
+            this.log(`[js] fallo al cargar script ${src}: ${err?.message ?? String(err)}`, 'error', 'engine');
+          }
+        } else {
+          this.runScript(script.textContent ?? '', url, type === 'module');
         }
-      } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
       }
     }
 
@@ -862,8 +948,11 @@ export class RenderEngine {
     this.scriptRuntime?.fireWindowEvent(dclEvent);
 
     // 7. Imágenes (async; cada carga invalida el layout)
-    this.resources.loadDocumentImages(this.document, url).then(() => {
-      this.invalidate('layout');
+    this.resources.loadDocumentImages(this.document, url, {
+      signal: options.signal,
+      initiatorUrl: url,
+    }).then((hasImageResources) => {
+      if (hasImageResources) this.invalidate('layout');
       this.document!.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
@@ -874,8 +963,11 @@ export class RenderEngine {
     this.ready = true;
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
-    this.animationEngine.syncAnimations(this.collectElements(), performance.now());
-    this.invalidate('style');
+    this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
+    // Script event handlers run above and their DOM/style APIs invalidate the
+    // affected rendering work themselves. Do not force a full recascade here:
+    // it repeats the entire document pass even when scripts only register
+    // listeners, which can exhaust the Android guest heap on long pages.
     this.emit('ready', null);
     this.emit('status-changed', this.status);
     this.emit('dom-changed', null);
@@ -1618,6 +1710,11 @@ export class RenderEngine {
     this.dirtyPaint = false;
   }
 
+  /** True when loading scripts/resources has invalidated the first document paint. */
+  hasPendingRenderWork(): boolean {
+    return this.dirtyStyle || this.dirtyLayout || this.dirtyPaint;
+  }
+
   flushLayout() {
     if (this.dirtyStyle) {
       this.computeAllStyles();
@@ -1770,7 +1867,7 @@ export class RenderEngine {
     if (!style || style.textTransform !== 'none' || (writingMode && writingMode !== 'horizontal-tb') ||
         !style.get('font-variant-numeric').includes('tabular-nums')) return false;
     const font = this.layoutEngine.fontStyleOf(style);
-    if (Math.abs(measureText(previous, font) - measureText(next, font)) > 0.01) return false;
+    if (Math.abs(measureText(previous, font, this.textBackend) - measureText(next, font, this.textBackend)) > 0.01) return false;
 
     let fragment: import('./layout/box').InlineFragment | null = null;
     let matches = 0;
@@ -1802,25 +1899,51 @@ export class RenderEngine {
   // Bucle de frames
   // -----------------------------------------------------------------------
   ensureLoop() {
-    if (this.running) return;
+    if (this.running || this.destroyed) return;
     this.running = true;
     const loop = (t: number) => {
-      if (!this.running) return;
-      this.frameCount++;
-      if (t - this.fpsTime > 1000) {
-        this.fps = this.frameCount;
-        this.frameCount = 0;
-        this.fpsTime = t;
-        this.emit('fps', this.fps);
-      }
+      let phase = 'clear frame handle';
       try {
-        this.tick(t);
-      } catch (err: any) {
-        this.reportError(err, 'frame');
+        this.frameHandle = null;
+        if (!this.running) return;
+        this.frameCount++;
+        if (t - this.fpsTime > 1000) {
+          this.fps = this.frameCount;
+          this.frameCount = 0;
+          this.fpsTime = t;
+          phase = 'emit fps';
+          this.emit('fps', this.fps);
+        }
+        phase = 'tick';
+        try {
+          this.tick(t);
+        } catch (err: any) {
+          phase = 'report frame error';
+          this.reportError(err, 'frame');
+        }
+        phase = 'check frame work';
+        if (this.running && this.hasFrameWork()) {
+          phase = 'request next frame';
+          this.frameHandle = this.scheduler.requestFrame(loop);
+        } else {
+          this.running = false;
+        }
+      } catch (error) {
+        const detail = error instanceof Error
+          ? `${error.name}: ${error.message}`
+          : `${typeof error}: ${String(error)}`;
+        this.running = false;
+        throw new Error(`Aurora frame loop ${phase} threw ${detail}`);
       }
-      requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    this.frameHandle = this.scheduler.requestFrame(loop);
+  }
+
+  private hasFrameWork(): boolean {
+    return !this.destroyed && (this.dirtyStyle || this.dirtyLayout || this.dirtyPaint ||
+      this.pendingTransitionSnapshots !== null || this.rafCallbacks.size > 0 ||
+      this.animationEngine.hasRunningAnimations() || this.smoothScroll !== null ||
+      this.smoothElementScrolls.size > 0);
   }
 
   private tick(t: number) {
@@ -2316,7 +2439,7 @@ export class RenderEngine {
     if (this.shouldSmoothScroll(box.style, opts?.behavior) && (oldX !== snap.x || oldY !== snap.y)) {
       this.smoothElementScrolls.set(element, {
         fromX: oldX, fromY: oldY, toX: snap.x, toY: snap.y,
-        start: this.lastFrameTime || performance.now(), duration: 300,
+        start: this.lastFrameTime || this.scheduler.now(), duration: 300,
       });
       this.ensureLoop();
       this.notifyScrollStateChanged(element, oldX, oldY, oldX, oldY, false, snap.stateChanged);
@@ -2345,7 +2468,7 @@ export class RenderEngine {
       this.smoothScroll = {
         fromX: this.rootScroll.x, fromY: this.rootScroll.y,
         toX: nx, toY: ny,
-        start: this.lastFrameTime || performance.now(), duration: 300,
+        start: this.lastFrameTime || this.scheduler.now(), duration: 300,
       };
       this.ensureLoop();
       this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, oldX, oldY, false, snap.stateChanged);
@@ -2595,28 +2718,37 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setTimeout(fn, ms);
-    this.timers.set(id, handle);
+    if (this.destroyed) return id;
+    const handle = this.scheduler.setTimeout(() => {
+      this.timers.delete(id);
+      if (!this.destroyed) fn();
+    }, ms);
+    this.timers.set(id, { handle, kind: 'timeout' });
     return id;
   }
   scheduleInterval(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setInterval(fn, ms);
-    this.timers.set(id, handle);
+    if (this.destroyed) return id;
+    const handle = this.scheduler.setInterval(() => {
+      if (!this.destroyed) fn();
+    }, ms);
+    this.timers.set(id, { handle, kind: 'interval' });
     return id;
   }
   clearTimer(id: number) {
-    const handle = this.timers.get(id);
-    if (handle !== undefined) {
-      clearTimeout(handle);
-      clearInterval(handle);
+    const timer = this.timers.get(id);
+    if (timer !== undefined) {
+      if (timer.kind === 'timeout') this.scheduler.clearTimeout(timer.handle);
+      else this.scheduler.clearInterval(timer.handle);
       this.timers.delete(id);
     }
   }
   scheduleRaf(fn: (t: number) => void): number {
     const id = this.rafSeq++;
-    this.rafCallbacks.set(id, fn);
-    this.ensureLoop();
+    if (!this.destroyed) {
+      this.rafCallbacks.set(id, fn);
+      this.ensureLoop();
+    }
     return id;
   }
   cancelRaf(id: number) {
@@ -2774,7 +2906,19 @@ export class RenderEngine {
   }
 
   destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
     this.running = false;
+    if (this.frameHandle !== null) {
+      this.scheduler.cancelFrame(this.frameHandle);
+      this.frameHandle = null;
+    }
+    this.rafCallbacks.clear();
+    for (const timer of this.timers.values()) {
+      if (timer.kind === 'timeout') this.scheduler.clearTimeout(timer.handle);
+      else this.scheduler.clearInterval(timer.handle);
+    }
+    this.timers.clear();
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
     this.input?.detach();

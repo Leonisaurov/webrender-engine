@@ -1,0 +1,952 @@
+package com.aurora.runtime.smoketest;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.os.ParcelFileDescriptor;
+import android.util.Log;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.text.InputType;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.TextView;
+
+import com.aurora.runtime.NativeQuickJsRuntime;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
+public final class QuickJsInstrumentation extends Instrumentation {
+    @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        phase("create");
+        start();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        phase("start");
+        Bundle result = new Bundle();
+        try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
+            ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentHashMap<>();
+            ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentHashMap<>();
+            runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
+                @Override public void requestFrame(int id) { scheduledFrames.put(id, Boolean.FALSE); }
+                @Override public void cancelFrame(int id) { scheduledFrames.remove(id); }
+                @Override public void scheduleTimer(int id, long delayMs, boolean repeat) {
+                    scheduledTimers.put(id, repeat);
+                }
+                @Override public void cancelTimer(int id) { scheduledTimers.remove(id); }
+            });
+            phase("quickjs-primitives");
+            assertEquals("42", runtime.evaluate("6 * 7", "arithmetic.js", 250));
+            assertEquals("Aurora 🌌", runtime.evaluate("'Aurora 🌌'", "unicode.js", 250));
+            assertEquals("resolved", runtime.evaluateAwaitingPromise(
+                    "Promise.resolve('resolved')", "promise.js", 250));
+
+            phase("guest-runtime-start");
+            String guestProgram = "if (typeof hostSecret !== 'undefined' || typeof AuroraAndroid !== 'undefined' "
+                    + "|| typeof __auroraNativeResourceRequest !== 'undefined') "
+                    + "throw new Error('privileged-global-leak'); "
+                    + "globalThis.guestOnly='guest-only';";
+            String guestRpcProgram = "if (!JSON.parse(__auroraGuestRpc(JSON.stringify({kind:'probe'}))).accepted) "
+                    + "throw new Error('guest-rpc-failed');";
+            String guestHostBootstrap = "globalThis.hostSecret='host-only';globalThis.rpcCapture='';"
+                    + "globalThis.AuroraAndroid={dispatchGuestRpc:function(request){"
+                    + "globalThis.rpcCapture=request;return " + JSONObject.quote("{\"accepted\":true}") + ";}};";
+            phase("guest-isolation-start");
+            String guestSuccess = runtime.evaluate(guestHostBootstrap
+                            + "__auroraNativeGuestEval(" + JSONObject.quote(guestProgram)
+                            + ",'guest-success.js');rpcCapture+'|'+typeof guestOnly",
+                    "guest-success-host.js", 2_000);
+            assertEquals("|undefined", guestSuccess);
+
+            phase("guest-isolation-complete");
+            phase("guest-rpc-start");
+            String guestRpc = runtime.evaluate("__auroraNativeGuestEval("
+                            + JSONObject.quote(guestRpcProgram) + ",'guest-rpc.js');rpcCapture",
+                    "guest-rpc-host.js", 2_000);
+            assertEquals("{\"kind\":\"probe\"}", guestRpc);
+            phase("guest-rpc-complete");
+            phase("guest-exception-mask-start");
+            String guestException = runtime.evaluate(
+                    "(()=>{const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("throw new Error('guest-private-marker')")
+                            + ",'guest-error.js');return outcome&&outcome.__auroraGuestError"
+                            + "||'missing-error'})()",
+                    "guest-error-host.js", 2_000);
+            if (!guestException.contains("Android guest script threw an exception")
+                    || guestException.contains("guest-private-marker")) {
+                throw new AssertionError("Guest exception result was not masked at the host boundary: " + guestException);
+            }
+
+            phase("guest-exception-mask-complete");
+            phase("guest-context-reset-start");
+            runtime.evaluate("__auroraNativeGuestDispose()", "guest-dispose.js", 2_000);
+            String recreatedGuest = "if (typeof guestOnly !== 'undefined' || typeof AuroraAndroid !== 'undefined') "
+                    + "throw new Error('guest-context-was-not-reset'); "
+                    + "__auroraGuestRpc(JSON.stringify({kind:'recreated'}));";
+            String recreatedRequest = runtime.evaluate("globalThis.rpcCapture='';"
+                            + "__auroraNativeGuestEval(" + JSONObject.quote(recreatedGuest)
+                            + ",'guest-recreated.js');rpcCapture",
+                    "guest-recreate-host.js", 2_000);
+            assertEquals("{\"kind\":\"recreated\"}", recreatedRequest);
+
+            phase("guest-context-reset-complete");
+            phase("guest-interrupt-start");
+            String guestTimeout = runtime.evaluate(
+                    "(()=>{const outcome=__auroraNativeGuestEval('while(true){}','guest-loop.js');"
+                            + "return outcome&&outcome.__auroraGuestError||'not-interrupted'})()",
+                    "guest-loop-host.js", 2_000);
+            if (!guestTimeout.contains("Android guest script exceeded its execution budget")) {
+                throw new AssertionError("Guest deadline did not stop its infinite loop: " + guestTimeout);
+            }
+            phase("guest-interrupt-complete");
+            phase("guest-runtime-complete");
+
+            phase("text-measure-limit-start");
+            int textCallsBeforeLimit = runtime.textMeasurementBridgeCallsForTesting();
+            assertEquals("bounded", runtime.evaluate(
+                    "(()=>{for(let i=0;i<9000;i++)__auroraNativeTextMeasure('{}');return 'bounded'})()",
+                    "text-measure-limit.js", 20_000));
+            int textCallsForLimit = runtime.textMeasurementBridgeCallsForTesting() - textCallsBeforeLimit;
+            if (textCallsForLimit != 8192) {
+                throw new AssertionError("JNI text measurement cap allowed " + textCallsForLimit
+                        + " Java Paint calls; expected exactly 8192 per evaluation");
+            }
+            phase("text-measure-limit-complete calls=" + textCallsForLimit);
+
+            phase("interrupt-start");
+            boolean interrupted = false;
+            try {
+                runtime.evaluate("while (true) {}", "busy-loop.js", 30);
+            } catch (IllegalStateException expected) {
+                interrupted = true;
+            }
+            if (!interrupted) throw new AssertionError("interrupt budget did not stop an infinite loop");
+            assertEquals("43", runtime.evaluate("6 * 7 + 1", "after-interrupt.js", 250));
+            phase("interrupt-complete");
+
+            phase("result-size-limit-start");
+            boolean resultSizeLimited = false;
+            try {
+                runtime.evaluate("'x'.repeat(1048577)", "oversized-result.js", 2_000);
+            } catch (IllegalStateException expected) {
+                resultSizeLimited = expected.getMessage() != null
+                        && expected.getMessage().contains("1 MiB Android bridge limit");
+            }
+            if (!resultSizeLimited) throw new AssertionError("JNI did not reject a result above 1 MiB");
+            assertEquals("44", runtime.evaluate("6 * 7 + 2", "after-size-limit.js", 250));
+            phase("result-size-limit-complete");
+
+            phase("engine-bundle-start");
+            Context browser = getTargetContext();
+            NativeQuickJsRuntime.setWebFontCacheDirectory(new File(browser.getCacheDir(), "aurora-web-fonts-smoke"));
+            String bundle = readAsset(browser, "aurora-engine.js");
+            String html = readAsset(browser, "fixtures/hello.html");
+            runtime.evaluate(bundle, "aurora-engine.js", 20_000);
+            phase("engine-bundle-complete");
+            assertEquals("ready", runtime.evaluate(
+                    "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
+                            + "&& typeof AuroraAndroid.scrollAt === 'function' "
+                            + "&& typeof AuroraAndroid.tapAt === 'function' "
+                            + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
+                    "aurora-bridge-check.js", 250));
+            int paintMeasurementsBeforePage = runtime.successfulPaintMeasurementsForTesting();
+            String displayListJson = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(html) + ",320,600,'https://aurora.local/')",
+                    "load.html.js", 20_000);
+            int paintCallsForPage = runtime.successfulPaintMeasurementsForTesting() - paintMeasurementsBeforePage;
+            if (paintCallsForPage <= 0) {
+                throw new AssertionError("Aurora layout did not reach Android Paint through the JNI text bridge");
+            }
+            result.putString("text", "AURORA_NATIVE_TEXT_METRICS_OK Paint calls=" + paintCallsForPage);
+            phase("bundled-fixture-complete");
+            JSONArray displayList = new JSONArray(displayListJson);
+            if (displayList.length() == 0) throw new AssertionError("Aurora returned an empty display list");
+            boolean renderedFixtureText = false;
+            for (int index = 0; index < displayList.length(); index++) {
+                JSONObject command = displayList.getJSONObject(index);
+                if ("text".equals(command.optString("op"))
+                        && command.optString("text").contains("Aurora")) {
+                    renderedFixtureText = true;
+                    break;
+                }
+            }
+            if (!renderedFixtureText) {
+                throw new AssertionError("Aurora display list did not contain the fixture heading");
+            }
+
+            phase("viewport-resize-start");
+            String responsiveHtml = "<!doctype html><html><head><style>"
+                    + "@media (max-width:200px){#probe{font-size:12px}}"
+                    + "</style></head><body><div id=probe>Viewport probe</div></body></html>";
+            String wideJson = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(responsiveHtml)
+                            + ",320,600,'https://aurora.local/resize')",
+                    "load-resize-fixture.js", 20_000);
+            assertEquals("16.0", Double.toString(findTextCommand(new JSONArray(wideJson), "Viewport").optDouble("fontSize")));
+            String narrowJson = runtime.evaluate(
+                    "AuroraAndroid.setViewport(180,240)", "resize-viewport.js", 20_000);
+            assertEquals("12.0", Double.toString(findTextCommand(new JSONArray(narrowJson), "Viewport").optDouble("fontSize")));
+            phase("viewport-resize-complete");
+
+            phase("http-fixture-start");
+            String networkPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-local-network.html.js", 20_000);
+            phase("http-fixture-loaded");
+            JSONArray networkDisplayList = new JSONArray(networkPage);
+            boolean renderedNetworkDocument = false;
+            boolean renderedLinkedStylesheet = false;
+            for (int index = 0; index < networkDisplayList.length(); index++) {
+                JSONObject command = networkDisplayList.getJSONObject(index);
+                if (!"text".equals(command.optString("op"))) continue;
+                String text = command.optString("text");
+                if (text.contains("LOCAL_NETWORK_RENDER_OK")) renderedNetworkDocument = true;
+                if (text.contains("CSS_RESOURCE_APPLIED")
+                        && "rgb(0,0,255)".equals(command.optString("color").replace(" ", ""))) {
+                    renderedLinkedStylesheet = true;
+                }
+            }
+            if (!renderedNetworkDocument || !renderedLinkedStylesheet) {
+                throw new AssertionError("HTTP document or linked CSS did not reach Aurora's display list");
+            }
+            result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
+
+            phase("web-font-start");
+            String fontHtml = "<!doctype html><html><head><style>"
+                    + "@font-face{font-family:'Aurora CSS Font';src:url('/test-font.ttf');font-weight:400}"
+                    + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
+                    + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
+                    + "<p id=guest-font-status>pending</p><script>"
+                    + "const face=new FontFace('Aurora Guest Font','url(/test-font.ttf)',{weight:'400'});"
+                    + "const localFace=new FontFace('Aurora Local Alias','local(\\\"sans-serif\\\")',{weight:'400'});"
+                    + "Promise.all([face.load(),localFace.load()]).then(([loaded,local])=>{"
+                    + "document.fonts.add(loaded);document.fonts.add(local);"
+                    + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
+                    + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
+                    + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
+                    + "?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK':'GUEST_FONT_API_FAIL'}).catch(error=>{"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
+                    + "</script></body></html>";
+            String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
+                            + ",320,600,'http://127.0.0.1:4174/font.html')",
+                    "load-web-font-fixture.js", 20_000);
+            if (NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) == null) {
+                throw new AssertionError("CSS @font-face did not reach Android Typeface");
+            }
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_GUEST_FONT_OK")) {
+                throw new AssertionError("Guest FontFace and document.fonts did not complete through Android");
+            }
+            if (NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) == null
+                    || NativeQuickJsRuntime.typefaceFor("Aurora Local Alias", 400, false) == null
+                    || !fontPage.contains("AURORA_CSS_FONT_OK")) {
+                throw new AssertionError("Android CSS, guest FontFace or local() did not register the Typeface");
+            }
+            result.putString("webFont", "AURORA_CSS_FONT_OK, AURORA_GUEST_FONT_OK, and AURORA_LOCAL_FONT_OK");
+            phase("web-font-complete");
+
+            phase("page-fetch-start");
+            String fetchHtml = "<!doctype html><html><body><p id=fetch-result>pending</p><script>"
+                    + "Promise.all([fetch('/fetch.json').then(response=>response.text()),"
+                    + "fetch('/echo',{method:'POST',headers:{'X-Aurora-Post':'guest'},body:'fetch-body'}).then(response=>response.text()),"
+                    + "fetch('/redirect.json',{redirect:'manual'}).then(response=>response.status+':'+response.type+':'+response.url),"
+                    + "fetch('/binary.bin').then(async response=>{const clone=response.clone();"
+                    + "const textClone=response.clone();"
+                    + "const bytes=[...new Uint8Array(await response.arrayBuffer())].join(',');"
+                    + "const blob=await clone.blob();const blobBytes=[...new Uint8Array(await blob.arrayBuffer())].join(',');"
+                    + "const text=[...await blob.text()].map(character=>character.codePointAt(0)).join(',');"
+                    + "const responseText=[...await textClone.text()].map(character=>character.codePointAt(0)).join(',');"
+                    + "return bytes==='0,255,65,195,169'&&blobBytes===bytes&&blob.size===5&&blob.type==='application/octet-stream'&&text==='0,65533,65,233'&&responseText===text?'AURORA_BINARY_FETCH_OK':'BINARY_FETCH_FAIL'})])"
+                    + ".then(async values=>{const formData=new FormData();formData.append('aurora','multipart-ok');"
+                    + "formData.append('file',new Blob([new Uint8Array([0,255,65])],{type:'application/octet-stream'}),'pixel.bin');"
+                    + "const responses=await Promise.all([fetch('/binary-echo',{method:'POST',body:new Uint8Array([0,255,65,195,169]).buffer}),"
+                    + "fetch('/binary-echo',{method:'POST',body:new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6)}),"
+                    + "fetch('/binary-echo',{method:'POST',body:new Blob([new Uint8Array([0,255,65,195,169])],{type:'application/octet-stream'})}),"
+                    + "fetch('/echo',{method:'POST',body:formData})]);"
+                    + "const buffers=await Promise.all(responses.slice(0,3).map(response=>response.arrayBuffer()));const formText=await responses[3].text();"
+                    + "values.push(buffers.every(buffer=>[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169')?'AURORA_BINARY_REQUEST_OK':'BINARY_REQUEST_FAIL');"
+                    + "values.push(formText.includes('Content-Disposition: form-data; name=\"aurora\"')&&formText.includes('multipart-ok')"
+                    + "&&formText.includes('filename=\"pixel.bin\"')&&formText.includes('Content-Type: application/octet-stream')?'AURORA_FORMDATA_OK':'FORMDATA_FAIL');"
+                    + "document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
+                    + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fetchHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-fetch.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_FORMDATA_OK")) {
+                throw new AssertionError("Page Fetch, multipart FormData, same-origin POST, manual redirect or binary request/response did not resolve through the isolated Android guest API; last page text: "
+                        + lastScheduledPageText);
+            }
+            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK");
+
+            phase("page-xhr-start");
+            String xhrHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const request=new XMLHttpRequest();request.open('POST','/echo');request.setRequestHeader('X-Aurora-Xhr','guest');"
+                    + "request.onload=()=>{document.getElementById('xhr-result').textContent=request.responseText.trim()};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_ERROR'};request.send('xhr-body')"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "POST_OK:xhr-body")) {
+                throw new AssertionError("XMLHttpRequest POST did not resolve through the isolated Android guest API");
+            }
+            result.putString("pageXhr", "AURORA_XHR_OK");
+
+            phase("page-xhr-arraybuffer-start");
+            String xhrBinaryHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const request=new XMLHttpRequest();request.responseType='arraybuffer';request.open('POST','/binary-echo');"
+                    + "request.onload=()=>{document.getElementById('xhr-result').textContent=[...new Uint8Array(request.response)].join(',')==='0,255,65,195,169'?'AURORA_XHR_ARRAYBUFFER_OK':'XHR_BINARY_FAIL'};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_BINARY_ERROR'};"
+                    + "request.send(new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6))"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBinaryHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr-arraybuffer.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_ARRAYBUFFER_OK")) {
+                throw new AssertionError("XMLHttpRequest arraybuffer responseType did not preserve binary bytes");
+            }
+            result.putString("pageXhrArrayBuffer", "AURORA_XHR_ARRAYBUFFER_OK");
+
+            phase("page-xhr-blob-start");
+            String xhrBlobHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const request=new XMLHttpRequest();request.responseType='blob';request.open('POST','/binary-echo');"
+                    + "request.onload=()=>{const blob=request.response;let textThrows=false;try{request.responseText}catch(error){textThrows=error.name==='InvalidStateError'};"
+                    + "blob.arrayBuffer().then(buffer=>{document.getElementById('xhr-result').textContent=[...new Uint8Array(buffer)].join(',')==='0,255,65,195,169'"
+                    + "&&blob.size===5&&blob.type==='application/octet-stream'&&textThrows?'AURORA_XHR_BLOB_OK':'XHR_BLOB_FAIL'})};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_BLOB_ERROR'};"
+                    + "request.send(new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6))"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBlobHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr-blob.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_BLOB_OK")) {
+                throw new AssertionError("XMLHttpRequest blob responseType did not preserve bytes, MIME type or responseText restrictions");
+            }
+            result.putString("pageXhrBlob", "AURORA_XHR_BLOB_OK");
+
+            phase("page-xhr-formdata-start");
+            String xhrFormDataHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
+                    + "const fields=new FormData();fields.append('aurora','xhr-multipart');"
+                    + "fields.append('file',new Blob([new Uint8Array([0,255,65])],{type:'application/octet-stream'}),'pixel.bin');"
+                    + "const request=new XMLHttpRequest();request.open('POST','/echo');"
+                    + "request.onload=()=>{const body=request.responseText;document.getElementById('xhr-result').textContent=body.includes('name=\\\"aurora\\\"')"
+                    + "&&body.includes('xhr-multipart')&&body.includes('filename=\\\"pixel.bin\\\"')?'AURORA_XHR_FORMDATA_OK':'XHR_FORMDATA_FAIL'};"
+                    + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_FORMDATA_ERROR'};request.send(fields)"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrFormDataHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')",
+                    "load-page-xhr-formdata.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_FORMDATA_OK")) {
+                throw new AssertionError("XMLHttpRequest FormData did not reach the multipart fixture endpoint; last page text: "
+                        + lastScheduledPageText);
+            }
+            result.putString("pageXhrFormData", "AURORA_XHR_FORMDATA_OK");
+
+            phase("page-cors-start");
+            String corsHtml = "<!doctype html><html><body><p id=cors-result>pending</p><script>"
+                    + "fetch('http://127.0.0.1:4174/cors.json').then(response=>response.json())"
+                    + ".then(value=>fetch('http://127.0.0.1:4174/cors-echo',{method:'POST',headers:{'X-Aurora-Cors':'guest'},body:'cors-body'})"
+                    + ".then(response=>Promise.all([response.text(),response.headers.get('x-aurora-server'),response.headers.get('server')]))"
+                    + ".then(post=>fetch('http://127.0.0.1:4174/fetch.json').then(()=>false,()=>true)"
+                    + ".then(denied=>{document.getElementById('cors-result').textContent=value.cors==='allowed'&&post[0]==='POST_OK:cors-body'&&post[1]==='fixture'&&post[2]===null&&denied?'AURORA_CORS_OK':'CORS_FAIL'})))"
+                    + ".catch(error=>{document.getElementById('cors-result').textContent='CORS_ERROR:'+error.message})"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(corsHtml)
+                            + ",320,600,'http://127.0.0.1:4175/network.html')",
+                    "load-page-cors.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_CORS_OK")) {
+                throw new AssertionError("Cross-origin CORS allow and deny cases were not enforced");
+            }
+            result.putString("pageCors", "AURORA_CORS_OK");
+            phase("page-network-complete");
+            runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
+
+            phase("activity-launch-start");
+            Intent launch = new Intent().setClassName(
+                    "dev.aurora.browser", "dev.aurora.browser.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            android.app.Activity browserActivity = startActivitySync(launch);
+            phase("activity-launch-complete");
+            if (browserActivity == null) throw new AssertionError("Aurora Activity did not start");
+            EditText address = findView(browserActivity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(browserActivity.getWindow().getDecorView(),
+                    "Load the HTTP or HTTPS address with Aurora", Button.class);
+            TextView status = findView(browserActivity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            if (address == null || load == null || status == null) {
+                throw new AssertionError("Aurora address field, Load button, or status view is missing");
+            }
+            final String activityUrl = "http://127.0.0.1:4174/network.html";
+            phase("activity-navigation-start");
+            runOnMainSync(() -> {
+                address.setText(activityUrl);
+                load.performClick();
+            });
+            phase("activity-navigation-clicked");
+            String activityStatus = "";
+            for (int attempt = 0; attempt < 120; attempt++) {
+                final String[] currentStatus = new String[1];
+                runOnMainSync(() -> currentStatus[0] = status.getText().toString());
+                activityStatus = currentStatus[0];
+                if (activityStatus.equals("Aurora rendered " + activityUrl)
+                        || activityStatus.startsWith("Navigation failed:")) break;
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException sleepInterrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError("Interrupted while waiting for Aurora navigation", sleepInterrupted);
+                }
+            }
+            assertEquals("Aurora rendered " + activityUrl, activityStatus);
+            phase("activity-navigation-complete");
+            result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
+
+            String scriptedTarget = "http://127.0.0.1:4174/script-navigation-destination.html";
+            phase("script-navigation-start");
+            runOnMainSync(() -> {
+                address.setText("http://127.0.0.1:4174/script-navigation.html");
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + scriptedTarget, 120);
+            assertEquals("Aurora rendered " + scriptedTarget, activityStatus);
+            phase("script-navigation-complete");
+            result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_OK");
+
+            View surface = findView(browserActivity.getWindow().getDecorView(),
+                    "Native Android Canvas surface", View.class);
+            if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            String animationUrl = "http://127.0.0.1:4174/animation.html";
+            runOnMainSync(() -> {
+                address.setText(animationUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + animationUrl, 120);
+            assertEquals("Aurora rendered " + animationUrl, activityStatus);
+            float intermediateOpacity = -1f;
+            float previousOpacity = -1f;
+            float finalOpacity = -1f;
+            boolean advancedAcrossFrames = false;
+            for (int attempt = 0; attempt < 60; attempt++) {
+                float opacity = animatedRedOpacity(surface);
+                if (opacity > 0.05f && opacity < 0.95f) {
+                    if (intermediateOpacity < 0) intermediateOpacity = opacity;
+                    else if (opacity > intermediateOpacity + 0.05f) advancedAcrossFrames = true;
+                    previousOpacity = opacity;
+                }
+                if (opacity >= 0.95f) {
+                    finalOpacity = opacity;
+                    break;
+                }
+                SystemClock.sleep(35);
+            }
+            if (intermediateOpacity < 0.05f || !advancedAcrossFrames || finalOpacity < 0.95f) {
+                throw new AssertionError("Android Choreographer did not advance Aurora CSS animation: start-to-end="
+                        + intermediateOpacity + " -> " + previousOpacity + " -> " + finalOpacity);
+            }
+            result.putString("animation", "AURORA_CSS_ANIMATION_OK intermediate=" + intermediateOpacity
+                    + " later=" + previousOpacity + " final=" + finalOpacity);
+
+            phase("touch-stress-navigation-start");
+            String stressUrl = "http://127.0.0.1:4174/touch-stress.html";
+            runOnMainSync(() -> {
+                address.setText(stressUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
+            assertEquals("Aurora rendered " + stressUrl, activityStatus);
+            phase("touch-stress-page-loaded");
+            if (!waitForSurfaceText(surface, "POINTER_SCRIPT_READY", 20)
+                    || !waitForSurfaceText(surface, "TOUCH_SCRIPT_READY", 20)) {
+                throw new AssertionError("Android touch fixture page script did not register its listeners: "
+                        + surfaceTextSummary(surface));
+            }
+            java.lang.reflect.Field lastInputNavigation = browserActivity.getClass()
+                    .getDeclaredField("lastInputNavigationRequest");
+            lastInputNavigation.setAccessible(true);
+            java.lang.reflect.Field inputTapCount = browserActivity.getClass().getDeclaredField("inputTapCount");
+            inputTapCount.setAccessible(true);
+            runOnMainSync(() -> {
+                try {
+                    lastInputNavigation.set(browserActivity, "");
+                    inputTapCount.setInt(browserActivity, 0);
+                } catch (IllegalAccessException reflectionFailure) {
+                    throw new AssertionError("Could not reset touch diagnostics", reflectionFailure);
+                }
+            });
+            long scrollFramesBefore = scrollFrameCount(browserActivity);
+            phase("touch-stress-input-start");
+            dispatchScrollBurst(surface, 400);
+            activityStatus = waitForStatus(status, "Aurora page updated from touch input", 120);
+            if (!"Aurora page updated from touch input".equals(activityStatus)) {
+                final String[] currentAddress = new String[1];
+                runOnMainSync(() -> currentAddress[0] = address.getText().toString());
+                String requestedAddress = (String) lastInputNavigation.get(browserActivity);
+                int taps = inputTapCount.getInt(browserActivity);
+                throw new AssertionError("Touch stress did not finish updating the page; status="
+                        + activityStatus + "; address=" + currentAddress[0]
+                        + "; inputNavigation=" + requestedAddress + "; tapCallbacks=" + taps);
+            }
+            phase("touch-stress-input-complete");
+            if (!waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 120)) {
+                throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields; page text: "
+                        + surfaceTextSummary(surface));
+            }
+            result.putString("pointerEvents", "AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script");
+            if (!waitForSurfaceText(surface, "AURORA_TOUCH_EVENTS_OK", 120)) {
+                throw new AssertionError("Android touch did not deliver validated single-contact TouchEvents and TouchLists");
+            }
+            result.putString("touchEvents", "AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script");
+            long scrollFrames = scrollFrameCount(browserActivity) - scrollFramesBefore;
+            if (scrollFrames > 4) {
+                throw new AssertionError("400 touch moves caused " + scrollFrames
+                        + " full-page Aurora repaints; expected at most 4 coalesced frames");
+            }
+            String processMeminfo = browserProcessMeminfo();
+            int pssKb = browserProcessPssKb(processMeminfo);
+            String quickJsMemory = quickJsMemoryUsage(browserActivity);
+            result.putString("memory", "AURORA_MEMORY_STRESS PSS=" + pssKb
+                    + " KiB QuickJS=" + quickJsMemory + "\n" + memorySummary(processMeminfo));
+            if (pssKb > 96 * 1024) {
+                throw new AssertionError("Android browser exceeded the 96 MiB touch-stress PSS ceiling: "
+                        + pssKb + " KiB; QuickJS=" + quickJsMemory + "; " + memorySummary(processMeminfo));
+            }
+            phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb
+                    + " quickjs=" + quickJsMemory);
+            result.putString("touch", "AURORA_TOUCH_STRESS_OK frames=" + scrollFrames
+                    + " pss-kb=" + pssKb + " quickjs=" + quickJsMemory);
+
+            phase("ime-input-navigation-start");
+            String inputUrl = "http://127.0.0.1:4174/input.html";
+            runOnMainSync(() -> {
+                address.setText(inputUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + inputUrl, 120);
+            assertEquals("Aurora rendered " + inputUrl, activityStatus);
+            phase("ime-input-page-loaded");
+            float inputDensity = surface.getResources().getDisplayMetrics().density;
+            long inputTapTime = SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, inputTapTime, inputTapTime, MotionEvent.ACTION_DOWN,
+                        32 * inputDensity, 28 * inputDensity);
+                dispatchTouch(surface, inputTapTime, inputTapTime + 1, MotionEvent.ACTION_UP,
+                        32 * inputDensity, 28 * inputDensity);
+            });
+            boolean editorReady = false;
+            for (int attempt = 0; attempt < 80; attempt++) {
+                final boolean[] current = new boolean[1];
+                runOnMainSync(() -> current[0] = surface.onCheckIsTextEditor());
+                if (current[0]) {
+                    editorReady = true;
+                    break;
+                }
+                SystemClock.sleep(100);
+            }
+            if (!editorReady) throw new AssertionError("Aurora text input did not activate Android's text editor");
+            final InputConnection[] inputConnection = new InputConnection[1];
+            final EditorInfo[] inputEditorInfo = new EditorInfo[1];
+            runOnMainSync(() -> {
+                inputEditorInfo[0] = new EditorInfo();
+                inputConnection[0] = surface.onCreateInputConnection(inputEditorInfo[0]);
+            });
+            if (inputConnection[0] == null) throw new AssertionError("Aurora did not provide an Android InputConnection");
+            if ((inputEditorInfo[0].inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
+                throw new AssertionError("Aurora text field exposed the wrong Android IME input type");
+            }
+            inputConnection[0].setComposingText("Au", 1);
+            inputConnection[0].setComposingText("Aur", 1);
+            inputConnection[0].commitText("Aurora 🌌", 1);
+            boolean typedTextReachedAurora = false;
+            for (int attempt = 0; attempt < 80; attempt++) {
+                if ("Aurora 🌌".equals(surfaceInputValue(surface))) {
+                    typedTextReachedAurora = true;
+                    break;
+                }
+                SystemClock.sleep(100);
+            }
+            if (!typedTextReachedAurora) {
+                throw new AssertionError("Android IME text did not reach Aurora's focused control: "
+                        + surfaceInputValue(surface));
+            }
+            result.putString("ime", "AURORA_ANDROID_IME_OK composition and Unicode text reached the page control");
+            phase("ime-input-complete");
+
+            phase("image-navigation-start");
+            String imageUrl = "http://127.0.0.1:4174/image.html";
+            runOnMainSync(() -> {
+                address.setText(imageUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + imageUrl, 120);
+            assertEquals("Aurora rendered " + imageUrl, activityStatus);
+            String imageResult = verifyRenderedRasterImage(surface);
+            result.putString("image", imageResult);
+            phase("image-complete");
+
+            result.putString("result", "QUICKJS_INSTRUMENTATION_OK");
+            result.putString("runtime", "QuickJS-NG JNI loaded Aurora and rendered the bundled HTML and HTTP fixtures");
+            phase("complete");
+            sendStatus(Activity.RESULT_OK, result);
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            phase("failed: " + failure);
+            result.putString("result", "QUICKJS_INSTRUMENTATION_FAILED");
+            result.putString("failure", failure.toString());
+            sendStatus(Activity.RESULT_CANCELED, result);
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private static void phase(String value) {
+        String message = "AURORA_PHASE " + value;
+        Log.i("AuroraInstrumentation", message);
+        System.out.println(message);
+        System.out.flush();
+    }
+
+    private static void assertEquals(String expected, String actual) {
+        if (!expected.equals(actual)) {
+            throw new AssertionError("expected <" + expected + "> but was <" + actual + ">");
+        }
+    }
+
+    private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
+            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
+            String marker) throws Exception {
+        lastScheduledPageText = "";
+        for (int attempt = 0; attempt < 1_200; attempt++) {
+            Integer timerId = timers.keySet().stream().findFirst().orElse(null);
+            if (timerId != null) {
+                Boolean repeat = timers.get(timerId);
+                if (Boolean.FALSE.equals(repeat)) timers.remove(timerId);
+                String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
+                        "page-fetch-timer.js", 2_000);
+                lastScheduledPageText = displayListText(displayList);
+                if (displayListContainsText(displayList, marker)) return true;
+            }
+            Integer frameId = frames.keySet().stream().findFirst().orElse(null);
+            if (frameId != null) {
+                frames.remove(frameId);
+                String displayList = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + frameId + ","
+                                + System.currentTimeMillis() + ")",
+                        "page-fetch-frame.js", 2_000);
+                lastScheduledPageText = displayListText(displayList);
+                if (displayListContainsText(displayList, marker)) return true;
+            }
+            SystemClock.sleep(25);
+        }
+        return false;
+    }
+
+    private static boolean displayListContainsText(String json, String marker) throws Exception {
+        if (json == null || !json.trim().startsWith("[")) return false;
+        JSONArray commands = new JSONArray(json);
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.getJSONObject(index);
+            if ("text".equals(command.optString("op")) && command.optString("text").contains(marker)) return true;
+        }
+        return false;
+    }
+
+    private static volatile String lastScheduledPageText = "";
+
+    private static String displayListText(String json) throws Exception {
+        if (json == null || !json.trim().startsWith("[")) return "";
+        JSONArray commands = new JSONArray(json);
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.getJSONObject(index);
+            if ("text".equals(command.optString("op"))) {
+                if (text.length() > 0) text.append(" | ");
+                text.append(command.optString("text"));
+                if (text.length() >= 2048) return text.substring(0, 2048);
+            }
+        }
+        return text.toString();
+    }
+
+    private boolean waitForSurfaceText(View surface, String marker, int timeoutSeconds) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + timeoutSeconds * 1000L;
+        while (SystemClock.uptimeMillis() < deadline) {
+            final boolean[] found = { false };
+            runOnMainSync(() -> {
+                try {
+                    Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                    Object rawCommands = displayList.getClass().getMethod("commands").invoke(displayList);
+                    if (!(rawCommands instanceof Iterable)) return;
+                    for (Object command : (Iterable<?>) rawCommands) {
+                        String text = (String) command.getClass().getField("text").get(command);
+                        if (text != null && text.contains(marker)) {
+                            found[0] = true;
+                            return;
+                        }
+                    }
+                } catch (Exception error) {
+                    throw new RuntimeException(error);
+                }
+            });
+            if (found[0]) return true;
+            SystemClock.sleep(50);
+        }
+        return false;
+    }
+
+    private String surfaceTextSummary(View surface) throws Exception {
+        final String[] summary = { "" };
+        runOnMainSync(() -> {
+            try {
+                Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                Object rawCommands = displayList.getClass().getMethod("commands").invoke(displayList);
+                if (!(rawCommands instanceof Iterable)) return;
+                StringBuilder text = new StringBuilder();
+                for (Object command : (Iterable<?>) rawCommands) {
+                    String value = (String) command.getClass().getField("text").get(command);
+                    if (value == null || value.isEmpty()) continue;
+                    if (text.length() > 0) text.append(" | ");
+                    text.append(value);
+                    if (text.length() >= 2048) break;
+                }
+                summary[0] = text.length() > 2048 ? text.substring(0, 2048) : text.toString();
+            } catch (Exception error) {
+                throw new RuntimeException(error);
+            }
+        });
+        return summary[0];
+    }
+
+    private static String readAsset(Context context, String name) throws IOException {
+        try (InputStream input = context.getAssets().open(name);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static <T extends View> T findView(View root, String contentDescription, Class<T> type) {
+        if (type.isInstance(root) && root.getContentDescription() != null
+                && contentDescription.contentEquals(root.getContentDescription())) {
+            return type.cast(root);
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int index = 0; index < group.getChildCount(); index++) {
+                T match = findView(group.getChildAt(index), contentDescription, type);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private String waitForStatus(TextView status, String expected, int attempts) {
+        String current = "";
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            final String[] value = new String[1];
+            runOnMainSync(() -> value[0] = status.getText().toString());
+            current = value[0];
+            if (expected.equals(current) || current.startsWith("Navigation failed:")) return current;
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while waiting for Aurora Activity status", interrupted);
+            }
+        }
+        return current;
+    }
+
+    private static JSONObject findTextCommand(JSONArray commands, String text) throws Exception {
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.getJSONObject(index);
+            if ("text".equals(command.optString("op")) && command.optString("text").contains(text)) {
+                return command;
+            }
+        }
+        throw new AssertionError("Aurora display list is missing text: " + text);
+    }
+
+    private static String verifyRenderedRasterImage(View surface) throws Exception {
+        Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+        java.util.List<?> commands = (java.util.List<?>) displayList.getClass()
+                .getMethod("commands").invoke(displayList);
+        String imageId = null;
+        for (Object command : commands) {
+            java.lang.reflect.Field operation = command.getClass().getField("operation");
+            if (!"IMAGE".equals(operation.get(command).toString())) continue;
+            imageId = (String) command.getClass().getField("imageId").get(command);
+            break;
+        }
+        if (imageId == null || !imageId.matches("[0-9a-f]{64}")) {
+            throw new AssertionError("Aurora display list did not contain a native raster image reference");
+        }
+
+        java.lang.reflect.Method render = surface.getClass().getDeclaredMethod(
+                "renderForFixtureTest", displayList.getClass(), int.class, int.class);
+        render.setAccessible(true);
+        Bitmap bitmap = (Bitmap) render.invoke(null, displayList, 320, 100);
+        try {
+            int pixel = bitmap.getPixel(20, 20);
+            if (pixel != Color.RED) {
+                throw new AssertionError(String.format("Expected the decoded red image at (20,20), got #%08x", pixel));
+            }
+        } finally {
+            bitmap.recycle();
+        }
+        return "AURORA_ANDROID_IMAGE_OK id=" + imageId + " pixel=#ff0000";
+    }
+
+    private String browserProcessMeminfo() throws Exception {
+        StringBuilder output = new StringBuilder();
+        try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(
+                getUiAutomation().executeShellCommand("dumpsys meminfo dev.aurora.browser"))) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.append(new String(buffer, 0, count, StandardCharsets.UTF_8));
+            }
+        }
+        return output.toString();
+    }
+
+    private int browserProcessPssKb(String output) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?m)^\\s*TOTAL PSS:\\s*(\\d+)\\b")
+                .matcher(output);
+        if (!matcher.find()) {
+            throw new AssertionError("Could not read the Aurora browser process PSS from dumpsys meminfo");
+        }
+        return Integer.parseInt(matcher.group(1));
+    }
+
+    private static String memorySummary(String meminfo) {
+        StringBuilder summary = new StringBuilder();
+        for (String line : meminfo.split("\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("Native Heap") || trimmed.startsWith("Dalvik Heap")
+                    || trimmed.startsWith("Dalvik Other") || trimmed.startsWith("Graphics")
+                    || trimmed.startsWith("TOTAL PSS:") || trimmed.startsWith("TOTAL RSS:")) {
+                if (summary.length() > 0) summary.append("; ");
+                summary.append(trimmed);
+            }
+        }
+        return summary.toString();
+    }
+
+    private void dispatchScrollBurst(View surface, int moveCount) {
+        long downTime = SystemClock.uptimeMillis();
+        float x = surface.getWidth() / 2f;
+        float startY = Math.min(surface.getHeight() - 24, surface.getHeight() * 0.75f);
+        float endY = Math.max(24, startY - Math.min(160, surface.getHeight() * 0.35f));
+        java.lang.reflect.Field touchMoved;
+        try {
+            touchMoved = surface.getClass().getDeclaredField("touchMoved");
+            touchMoved.setAccessible(true);
+        } catch (ReflectiveOperationException reflectionFailure) {
+            throw new AssertionError("Could not inspect Android drag classification", reflectionFailure);
+        }
+        runOnMainSync(() -> {
+            dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, x, startY);
+            for (int index = 1; index <= moveCount; index++) {
+                float y = startY + (endY - startY) * index / moveCount;
+                dispatchTouch(surface, downTime, downTime + index, MotionEvent.ACTION_MOVE, x, y);
+                if (index == moveCount / 4) {
+                    try {
+                        if (!touchMoved.getBoolean(surface)) {
+                            throw new AssertionError("Android did not classify the gesture as a drag after crossing touch slop");
+                        }
+                    } catch (IllegalAccessException reflectionFailure) {
+                        throw new AssertionError("Could not read Android drag classification", reflectionFailure);
+                    }
+                }
+            }
+            dispatchTouch(surface, downTime, downTime + moveCount + 1,
+                    MotionEvent.ACTION_UP, x, endY);
+        });
+    }
+
+    private static void dispatchTouch(View surface, long downTime, long eventTime,
+                                      int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
+        try {
+            surface.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static String surfaceInputValue(View surface) throws Exception {
+        java.lang.reflect.Field valueField = surface.getClass().getDeclaredField("textInputValue");
+        valueField.setAccessible(true);
+        return (String) valueField.get(surface);
+    }
+
+    private static float animatedRedOpacity(View surface) throws Exception {
+        Object displayList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+        return animatedRedOpacity(displayList, 1f);
+    }
+
+    private static float animatedRedOpacity(Object displayList, float inheritedAlpha) throws Exception {
+        java.util.List<?> commands = (java.util.List<?>) displayList.getClass().getMethod("commands").invoke(displayList);
+        for (Object command : commands) {
+            Class<?> commandType = command.getClass();
+            float commandAlpha = commandType.getField("alpha").getFloat(command);
+            float alpha = inheritedAlpha * commandAlpha;
+            Object operation = commandType.getField("operation").get(command);
+            if ("RECT".equals(String.valueOf(operation)) && commandType.getField("color").getInt(command) == Color.RED
+                    && commandType.getField("width").getFloat(command) >= 70f
+                    && commandType.getField("height").getFloat(command) >= 70f) return alpha;
+            Object nestedList = commandType.getField("imageCommands").get(command);
+            if ("IMAGE".equals(String.valueOf(operation)) && nestedList != null) {
+                float nested = animatedRedOpacity(nestedList, alpha);
+                if (nested >= 0) return nested;
+            }
+        }
+        return -1f;
+    }
+
+    private static long scrollFrameCount(Activity activity) throws Exception {
+        java.lang.reflect.Field loaderField = activity.getClass().getDeclaredField("pageLoader");
+        loaderField.setAccessible(true);
+        Object loader = loaderField.get(activity);
+        java.lang.reflect.Method countMethod = loader.getClass().getDeclaredMethod("scrollFrameCount");
+        countMethod.setAccessible(true);
+        return (Long) countMethod.invoke(loader);
+    }
+
+    private static String quickJsMemoryUsage(Activity activity) throws Exception {
+        java.lang.reflect.Field loaderField = activity.getClass().getDeclaredField("pageLoader");
+        loaderField.setAccessible(true);
+        Object loader = loaderField.get(activity);
+        java.lang.reflect.Method usageMethod = loader.getClass().getDeclaredMethod("memoryUsageForTesting");
+        usageMethod.setAccessible(true);
+        return (String) usageMethod.invoke(loader);
+    }
+}

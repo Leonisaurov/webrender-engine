@@ -44,14 +44,44 @@ async function stopChromium(proc, signal = 'SIGTERM') {
       if (exited()) finish(true);
     });
   };
+  const processGroupAlive = () => {
+    if (process.platform === 'win32') return !exited();
+    try {
+      process.kill(-proc.pid, 0);
+      return true;
+    } catch (error) {
+      if (error.code === 'ESRCH') return false;
+      throw error;
+    }
+  };
+  const waitForGroupExit = async (timeout) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      if (!processGroupAlive()) return true;
+      await sleep(50);
+    }
+    return !processGroupAlive();
+  };
 
   if (!exited()) signalRoot(signal);
   if (!(await waitForExit(1000))) {
     signalTree('SIGTERM');
+  }
+  if (process.platform === 'win32') {
     if (!(await waitForExit(300))) {
       signalTree('SIGKILL');
       await waitForExit(1000);
     }
+    return;
+  }
+
+  // Browser.close() can exit Chromium's parent while renderer processes are
+  // still flushing profile files. Reap the detached process group before the
+  // temporary user-data directory is removed.
+  if (!(await waitForGroupExit(150))) signalTree('SIGTERM');
+  if (!(await waitForGroupExit(1000))) {
+    signalTree('SIGKILL');
+    await waitForGroupExit(1000);
   }
 }
 
