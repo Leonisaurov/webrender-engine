@@ -188,7 +188,13 @@ function invokeListeners(node: DomNode, event: EngineEvent, capture: boolean) {
     } catch (err: any) {
       // Los errores de listeners no deben romper el motor; se reportan
       if ((node as any)._engine) {
-        (node as any)._engine.reportError?.(err, 'listener:' + event.type);
+        const engine = (node as any)._engine;
+        if (event.type === 'error') {
+          // A failing error listener must not enqueue another error event.
+          try { engine.log?.(`[listener:error] ${String(err)}`, 'error', 'engine'); } catch { /* noop */ }
+        } else {
+          engine.reportError?.(err, 'listener:' + event.type);
+        }
       } else {
         console.error('Error en listener', event.type, err);
       }

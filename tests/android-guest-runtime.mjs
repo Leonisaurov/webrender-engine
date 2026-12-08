@@ -318,6 +318,17 @@ assert.equal(vm.runInContext(`(() => {
   const form = document.createElement('form'); form.id = 'live-form';
   const controls = form.elements;
   const input = document.createElement('input'); form.appendChild(input);
+  const radioA = document.createElement('input'); radioA.type = 'radio'; radioA.name = 'choice'; radioA.value = 'a'; form.appendChild(radioA);
+  const radioB = document.createElement('input'); radioB.type = 'radio'; radioB.name = 'choice'; radioB.value = 'b'; radioB.checked = true; form.appendChild(radioB);
+  const radioGroup = controls.namedItem('choice');
+  const radioValues = Array.from(radioGroup, radio => radio.value);
+  const initialRadioGroupValue = radioGroup.value;
+  const extraRadio = document.createElement('input'); extraRadio.type = 'radio'; extraRadio.name = 'choice'; extraRadio.value = 'c'; form.appendChild(extraRadio);
+  const radioGroupIsLive = radioGroup.length === 3;
+  extraRadio.remove();
+  radioGroup.value = 'a';
+  const radioValueWorks = radioGroup.value === 'a' && radioA.checked && !radioB.checked;
+  const singleNamed = document.createElement('input'); singleNamed.name = 'solo'; form.appendChild(singleNamed);
   const select = document.createElement('select');
   const options = select.options, selectedOptions = select.selectedOptions;
   const option = document.createElement('option'); option.value = 'picked'; option.selected = true;
@@ -333,6 +344,10 @@ assert.equal(vm.runInContext(`(() => {
   const resetToDefault = selectedOptions.length === 1 && option.selected;
   const result = [forms.length === formsBefore + 1, forms.namedItem('live-form') === form,
     controls instanceof HTMLFormControlsCollection, controls.length, controls[0] === input,
+    radioGroup instanceof RadioNodeList, radioGroup.length,
+    radioValues.includes('a') && radioValues.includes('b'),
+    initialRadioGroupValue === 'b', radioGroupIsLive, radioValueWorks,
+    controls.namedItem('solo') === singleNamed, controls.namedItem('missing') === null,
     options.length, options[0] === option,
     selectedOptions.length, selectedOptions[0] === option, option.selected,
     select.selectedIndex, option.index, select.value, option.defaultSelected,
@@ -342,8 +357,8 @@ assert.equal(vm.runInContext(`(() => {
   form.remove(); image.remove(); anchor.remove();
   return result;
 })()`, context),
-  'true|true|true|2|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
-  'Android document, form, select and link collections reflect subsequent Aurora DOM changes');
+  'true|true|true|5|true|true|2|true|true|true|true|true|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
+  'Android form controls expose live named radio groups and select/link collections');
 assert.equal(vm.runInContext(`(() => {
   const form = document.createElement('form');
   const select = document.createElement('select');
