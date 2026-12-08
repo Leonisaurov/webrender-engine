@@ -33,18 +33,30 @@ assert.equal(scheduler.dispatchFrame(Number(frame), 1300), false, 'frame callbac
 
 const throwingFrame = scheduler.backend.requestFrame(() => { throw null; });
 assert.throws(() => scheduler.dispatchFrame(Number(throwingFrame), 1275), error => {
-  assert.match(error.message, /Android frame callback \d+ requested at /);
-  assert.match(error.message, /threw object: null/);
+  assert.match(error.message, /Android frame callback \d+ threw object: null at /);
   assert.doesNotMatch(error.message, /requested at <unknown call site>/);
   return true;
 }, 'frame failures retain their original scheduling call site even when the callback throws null');
 
 const throwingTimer = scheduler.backend.setTimeout(() => { throw null; }, 10);
 assert.throws(() => scheduler.dispatchTimer(Number(throwingTimer)), error => {
-  assert.match(error.message, /Android timer callback \d+ requested at /);
-  assert.match(error.message, /threw object: null/);
+  assert.match(error.message, /Android timer callback \d+ threw object: null at /);
   return true;
 }, 'timer failures retain the thrown value and scheduling call site');
+
+const failedRequests = [];
+const rejectingScheduler = createAndroidScheduler({
+  requestFrame: id => { failedRequests.push(id); throw null; },
+  cancelFrame() {},
+  scheduleTimer() {},
+  cancelTimer() {},
+});
+assert.throws(() => rejectingScheduler.backend.requestFrame(() => {}), error => {
+  assert.match(error.message, /Android native frame scheduling callback \d+ threw object: null at /);
+  return true;
+}, 'native frame scheduling failures retain the native-call phase and thrown value');
+assert.equal(rejectingScheduler.dispatchFrame(failedRequests[0], 1300), false,
+  'a failed native frame request removes its callback from the pending queue');
 
 const cancelledFrame = scheduler.backend.requestFrame(() => assert.fail('cancelled frame must not fire'));
 scheduler.backend.cancelFrame(cancelledFrame);

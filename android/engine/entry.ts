@@ -528,6 +528,7 @@ function getTextInputState(): string {
 }
 
 function scheduledCallbackFailure(error: unknown): Error {
+  if (error instanceof Error) return error;
   const value = error as { name?: unknown; message?: unknown; stack?: unknown } | null;
   const name = value && typeof value.name === 'string' ? value.name : typeof error;
   const message = value && typeof value.message === 'string' ? value.message : String(error);

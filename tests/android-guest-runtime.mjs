@@ -343,6 +343,48 @@ assert.equal(vm.runInContext(`(() => {
 })()`, context),
   'true|true|2|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
   'Android document, form, select and link collections reflect subsequent Aurora DOM changes');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form');
+  const select = document.createElement('select');
+  const first = new Option('First', 'first', true, false);
+  const second = new Option('Second', 'second');
+  document.body.appendChild(form); form.appendChild(select);
+  select.add(second);
+  select.add(first, 0);
+  first.label = 'First label';
+  const beforeRemove = [select.length, select.type, first.text, first.label,
+    first.defaultSelected, first.selected, first.form === form,
+    select.form === form, first instanceof Option, first instanceof HTMLOptionElement];
+  select.remove(0);
+  const afterRemove = select.options.length === 1 && select.options[0] === second;
+  select.length = 3;
+  const lengthGrew = select.length === 3 && select.options[1] instanceof HTMLOptionElement;
+  select.length = 1;
+  const lengthShrank = select.length === 1;
+  select.remove();
+  const detachedSelect = select.parentElement === null;
+  form.remove();
+  return [...beforeRemove, afterRemove, lengthGrew, lengthShrank, detachedSelect].join('|');
+})()`, context),
+  '2|select-one|First|First label|true|false|true|true|true|true|true|true|true|true',
+  'HTMLSelectElement.add/remove/length and the Option constructor manipulate Aurora option nodes');
+assert.equal(vm.runInContext(`(() => {
+  const select = document.createElement('select');
+  const options = select.options;
+  const first = new Option('First', 'first');
+  const second = new Option('Second', 'second');
+  options.add(first); options.add(second);
+  options.selectedIndex = 1;
+  const initial = [options instanceof HTMLOptionsCollection,
+    options instanceof HTMLCollection, Object.prototype.toString.call(options),
+    options.length, options.selectedIndex, second.selected];
+  options.remove(0);
+  const shifted = options.length === 1 && options[0] === second && options.selectedIndex === 0;
+  options.selectedIndex = -1;
+  return [...initial, shifted, options.selectedIndex, select.selectedIndex].join('|');
+})()`, context),
+  'true|true|[object HTMLOptionsCollection]|2|1|true|true|-1|-1',
+  'select.options exposes a live HTMLOptionsCollection with indexed add/remove and selection state');
 card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
 engine.rootScroll = { x: 5, y: 7 };
 runtime.evalScript(`
