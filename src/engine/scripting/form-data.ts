@@ -1,4 +1,4 @@
-import { ELEMENT_NODE, type Element } from '../dom/nodes';
+import { getAssociatedFormControls, type Element } from '../dom/nodes';
 
 export type FormDataEntry = [string, string];
 export const MAX_FORM_DATA_ENTRIES = 4096;
@@ -58,9 +58,7 @@ export function collectFormDataEntries(
     entries.push([name, value]);
   };
 
-  for (const node of form.descendants(limits.maxVisitedNodes)) {
-    if (node.nodeType !== ELEMENT_NODE) continue;
-    const control = node as Element;
+  for (const control of getAssociatedFormControls(form, limits.maxVisitedNodes)) {
     if (!['input', 'select', 'textarea'].includes(control.tagName)) continue;
     const name = control.getAttribute('name');
     if (!name || control.disabled) continue;

@@ -698,6 +698,9 @@ const source = `
   assert(not formEntriesOk and string.find(formEntriesError, "4096-item limit", 1, true),
     "FormData entries rejects nested results over the host sequence quota before returning a partial list")
   local form = document:createElement("form")
+  form.id = "lua-form-data-owner"
+  local formContainer = document:createElement("section")
+  formContainer:appendChild(form)
   local username = document:createElement("input")
   username:setAttribute("name", "username")
   username.value = "Ada"
@@ -712,14 +715,25 @@ const source = `
   form:appendChild(username)
   form:appendChild(accepted)
   form:appendChild(ignoredSubmit)
+  local externalEntry = document:createElement("input")
+  externalEntry:setAttribute("form", "lua-form-data-owner")
+  externalEntry:setAttribute("name", "external")
+  externalEntry:setAttribute("value", "outside")
+  formContainer:insertBefore(externalEntry, form)
   assert(ignoredSubmit:getAttribute("type") == "submit")
   assert(#form:querySelectorAll("input,select,textarea") == 3)
   local collected = FormData(form)
-  assert(collected:get("username") == "Ada" and collected:get("accepted") == "yes")
+  assert(collected:get("username") == "Ada" and collected:get("accepted") == "yes"
+    and collected:get("external") == "outside",
+    "FormData includes external controls associated by form id in tree order")
+  local collectedKeys = collected:keys()
+  assert(collectedKeys[1] == "external" and collectedKeys[2] == "username" and collectedKeys[3] == "accepted",
+    "FormData lists external controls in document tree order")
   assert(not collected:has("submit"))
 
   local resetContainer = document:createElement("section")
   local resetForm = document:createElement("form")
+  resetForm.id = "lua-reset-owner"
   local resetInput = document:createElement("input")
   resetInput:setAttribute("value", "initial")
   local resetCheckbox = document:createElement("input")
@@ -728,27 +742,35 @@ const source = `
   resetContainer:appendChild(resetForm)
   resetForm:appendChild(resetInput)
   resetForm:appendChild(resetCheckbox)
+  local resetExternal = document:createElement("input")
+  resetExternal:setAttribute("form", "lua-reset-owner")
+  resetExternal:setAttribute("value", "outside-initial")
+  resetContainer:appendChild(resetExternal)
   local resetEvents = 0
   local resetBubbles = false
   local resetCancelable = false
   local resetValueDuringEvent = ""
+  local resetExternalDuringEvent = ""
   local resetAncestorEvents = 0
   resetForm:addEventListener("reset", function(event)
     resetEvents = resetEvents + 1
     resetBubbles = event.bubbles
     resetCancelable = event.cancelable
     resetValueDuringEvent = resetInput.value
+    resetExternalDuringEvent = resetExternal.value
   end)
   resetContainer:addEventListener("reset", function() resetAncestorEvents = resetAncestorEvents + 1 end)
   resetInput.value = "changed"
   resetCheckbox.checked = false
+  resetExternal.value = "outside-changed"
   resetForm:reset()
-  assert(resetInput.value == "initial" and resetCheckbox.checked,
-    "form reset restores the initial value and checked state")
+  assert(resetInput.value == "initial" and resetCheckbox.checked and resetExternal.value == "outside-initial",
+    "form reset restores descendant and external associated control state")
   assert(resetEvents == 1 and resetAncestorEvents == 1 and resetBubbles and resetCancelable,
     "form reset dispatches one bubbling, cancelable reset event: " ..
       tostring(resetEvents) .. "," .. tostring(resetAncestorEvents) .. "," .. tostring(resetBubbles) .. "," .. tostring(resetCancelable))
   assert(resetValueDuringEvent == "changed", "reset listeners run before the default restoration")
+  assert(resetExternalDuringEvent == "outside-changed", "reset listeners run before restoring external controls")
 
   local canceledResetForm = document:createElement("form")
   local canceledResetInput = document:createElement("input")

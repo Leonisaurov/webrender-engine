@@ -4719,11 +4719,18 @@ const check = (name, ok, info = '') => {
     `);
     out.fromForm = rt.evalScript(`
       var f = document.createElement('form');
+      f.id = 'feature-form-owner';
       f.innerHTML = '<input name="n" value="Ada"><input type="checkbox" name="c" value="si" checked><input type="checkbox" name="no" value="no"><input type="submit" name="s" value="enviar">';
+      var external = document.createElement('input');
+      external.setAttribute('form', 'feature-form-owner');
+      external.setAttribute('name', 'outside');
+      external.setAttribute('value', 'asociado');
+      document.body.appendChild(external);
       document.body.appendChild(f);
       var fd2 = new FormData(f);
-      var res = JSON.stringify([fd2.get('n'), fd2.get('c'), fd2.has('no'), fd2.has('s')]);
+      var res = JSON.stringify([fd2.get('n'), fd2.get('c'), fd2.has('no'), fd2.has('s'), fd2.get('outside'), Array.from(fd2.keys())]);
       f.remove();
+      external.remove();
       res;
     `);
     out.fromLargeForm = rt.evalScript(`
@@ -4745,7 +4752,8 @@ const check = (name, ok, info = '') => {
   check('FormData delete', r.del === 'false', r.del);
   check('FormData append limita cantidad sin añadir la entrada excedente', r.appendLimit === '[true,4096]', r.appendLimit);
   check('FormData append limita bytes antes de guardar el valor grande', r.byteLimit === '[true,false]', r.byteLimit);
-  check('FormData desde <form> respeta checkbox y omite submit', r.fromForm === '["Ada","si",false,false]', r.fromForm);
+  check('FormData desde <form> incluye controles externos y omite checkbox/submit no exitosos',
+    r.fromForm === '["Ada","si",false,false,"asociado",["outside","n","c"]]', r.fromForm);
   check('FormData desde <form> limita la extracción antes de copiar más de 4096 entradas', r.fromLargeForm === '[true]', r.fromLargeForm);
   check('URLSearchParams codifica espacios como + y lee', r.usp === '["hola mundo","a=1&b=hola+mundo"]', r.usp);
   check('URL resuelve rutas, origen y searchParams', r.url === '["https://example.com/api?x=1&q=hola+world#part","https://example.com","/api","1","hello world"]', r.url);
@@ -4758,27 +4766,66 @@ const check = (name, ok, info = '') => {
     return e.scriptRuntime.evalScript(`
       var container = document.createElement('section');
       var f = document.createElement('form');
+      f.id = 'reset-owner';
       f.innerHTML = '<input id="rf" name="q" value="inicial"><input id="rc" type="checkbox" checked><button id="reset-button" type="reset">reset</button>';
       container.appendChild(f);
+      var externalInput = document.createElement('input');
+      externalInput.setAttribute('form', 'reset-owner');
+      externalInput.setAttribute('value', 'outside initial');
+      container.appendChild(externalInput);
+      var externalResetButton = document.createElement('button');
+      externalResetButton.setAttribute('type', 'reset');
+      externalResetButton.setAttribute('form', 'reset-owner');
+      container.appendChild(externalResetButton);
+      var externalSubmitButton = document.createElement('button');
+      externalSubmitButton.setAttribute('type', 'submit');
+      externalSubmitButton.setAttribute('form', 'reset-owner');
+      container.appendChild(externalSubmitButton);
       document.body.appendChild(container);
       var input = document.getElementById('rf');
       input.value = 'cambiado';
       var cb = document.getElementById('rc');
       cb.checked = false;
+      externalInput.value = 'outside changed';
       var resetEvents = 0;
+      var submitEvents = 0;
       var bubbledEvents = 0;
       var resetEventState = [];
       f.addEventListener('reset', function(event) {
         resetEvents++;
-        resetEventState.push([event.bubbles, event.cancelable, input.value]);
+        resetEventState.push([event.bubbles, event.cancelable, input.value, externalInput.value]);
       });
+      f.addEventListener('submit', function(event) { submitEvents++; event.preventDefault(); });
       container.addEventListener('reset', function() { bubbledEvents++; });
       f.reset();
-      var directReset = [input.value, cb.checked];
+      var directReset = [input.value, cb.checked, externalInput.value];
 
       input.value = 'button changed';
+      externalInput.value = 'external button changed';
       document.getElementById('reset-button').click();
-      var buttonReset = [input.value, cb.checked];
+      var buttonReset = [input.value, cb.checked, externalInput.value];
+
+      input.value = 'external reset changed';
+      externalInput.value = 'external reset changed';
+      externalResetButton.click();
+      var externalButtonReset = [input.value, cb.checked, externalInput.value];
+      externalSubmitButton.click();
+
+      var radioForm = document.createElement('form');
+      radioForm.id = 'radio-owner';
+      var firstRadio = document.createElement('input');
+      firstRadio.setAttribute('type', 'radio');
+      firstRadio.setAttribute('name', 'choice');
+      firstRadio.checked = true;
+      radioForm.appendChild(firstRadio);
+      container.appendChild(radioForm);
+      var secondRadio = document.createElement('input');
+      secondRadio.setAttribute('type', 'radio');
+      secondRadio.setAttribute('name', 'choice');
+      secondRadio.setAttribute('form', 'radio-owner');
+      container.appendChild(secondRadio);
+      secondRadio.click();
+      var externalRadioGroup = [firstRadio.checked, secondRadio.checked];
 
       var canceledForm = document.createElement('form');
       var canceledInput = document.createElement('input');
@@ -4799,19 +4846,27 @@ const check = (name, ok, info = '') => {
       }, { once: true });
       nestedForm.reset();
 
-      var res = JSON.stringify({ directReset, buttonReset, canceledValue, resetEvents, bubbledEvents, resetEventState, nestedResetCount });
+      var res = JSON.stringify({ directReset, buttonReset, externalButtonReset, submitEvents, externalRadioGroup, canceledValue, resetEvents, bubbledEvents, resetEventState, nestedResetCount });
       container.remove();
       res;
     `);
   });
   const result = JSON.parse(r);
   check('form.reset() dispatches bubbling cancelable events before restoring controls',
-    result.directReset[0] === 'inicial' && result.directReset[1] === true &&
-    JSON.stringify(result.resetEventState[0]) === JSON.stringify([true, true, 'cambiado']) && result.bubbledEvents === 5,
+    result.directReset[0] === 'inicial' && result.directReset[1] === true && result.directReset[2] === 'outside initial' &&
+    JSON.stringify(result.resetEventState[0]) === JSON.stringify([true, true, 'cambiado', 'outside changed']) && result.bubbledEvents === 6,
     r);
   check('reset button dispatches exactly one reset event and restores controls',
-    result.buttonReset[0] === 'inicial' && result.buttonReset[1] === true && result.resetEvents === 2,
+    result.buttonReset[0] === 'inicial' && result.buttonReset[1] === true
+      && result.buttonReset[2] === 'outside initial',
     r);
+  check('external reset button restores associated controls',
+    JSON.stringify(result.externalButtonReset) === JSON.stringify(['inicial', true, 'outside initial'])
+      && result.resetEvents === 3 && result.bubbledEvents === 6,
+    r);
+  check('external submit button dispatches to its associated form', result.submitEvents === 1, r);
+  check('external radio joins its associated form radio group',
+    JSON.stringify(result.externalRadioGroup) === JSON.stringify([false, true]), r);
   check('preventDefault cancels form reset restoration', result.canceledValue === 'preserved', r);
   check('once reset listener is removed before a nested reset dispatch', result.nestedResetCount === 1, r);
 }

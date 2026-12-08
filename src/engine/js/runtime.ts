@@ -39,6 +39,8 @@ import { resolveStaticModuleSpecifier } from './module-loader';
 import { enqueuePlatformMicrotask as enqueueHostPlatformMicrotask } from '../scheduler';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
+const RESET_FORM_CONTROL_TAGS = new Set(['input', 'select', 'textarea', 'button', 'option']);
+
 type MediaQueryListRecord = {
   query: string;
   lastMatches: boolean;
@@ -1699,7 +1701,9 @@ export class ScriptRuntime {
       });
       // reset() — devuelve el formulario (o sus campos) a valores iniciales.
       method('reset', () => {
-        const target = node.tagName === 'FORM' ? node : node.closest?.('form');
+        const target = node.tagName === 'form'
+          ? node
+          : RESET_FORM_CONTROL_TAGS.has(node.tagName) ? node.form : node.closest?.('form');
         if (target) target.reset?.();
         this.engine.invalidate('style');
         return ctx.undefined;

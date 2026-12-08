@@ -26,6 +26,9 @@ export const MAX_DOM_NORMALIZE_TEXT_BYTES = 5 * 1024 * 1024;
 export const MAX_DOM_EQUALITY_STRING_BYTES = 5 * 1024 * 1024;
 export const MAX_DOM_CLONE_STRING_BYTES = 5 * 1024 * 1024;
 
+const FORM_ASSOCIATED_CONTROL_TAGS = new Set(['input', 'select', 'textarea', 'button']);
+const FORM_DATA_CONTROL_TAGS = new Set(['input', 'select', 'textarea']);
+
 /** UTF-8 length without allocating an encoded copy; null means the cap was exceeded. */
 export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
   let bytes = 0;
@@ -1445,6 +1448,25 @@ export class Element extends DomNode {
   get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
 
   get form(): Element | null {
+    if (this.tagName === 'option') {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      return select?.form ?? null;
+    }
+    if (!FORM_ASSOCIATED_CONTROL_TAGS.has(this.tagName)) return null;
+    const explicitFormId = this.getAttribute('form');
+    if (explicitFormId !== null) {
+      if (!explicitFormId) return null;
+      const root = this.getRootNode();
+      if (root.nodeType === ELEMENT_NODE && (root as Element).tagName === 'form'
+        && (root as Element).id === explicitFormId) return root as Element;
+      for (const node of root.descendants(MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES)) {
+        if (node.nodeType !== ELEMENT_NODE) continue;
+        const candidate = node as Element;
+        if (candidate.tagName === 'form' && candidate.id === explicitFormId) return candidate;
+      }
+      return null;
+    }
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
@@ -1458,7 +1480,8 @@ export class Element extends DomNode {
       if (!dispatchEvent(this, event)) return;
     }
     const fields = this.tagName === 'form'
-      ? this.querySelectorAll('input,select,textarea', MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES)
+      ? getAssociatedFormControls(this, MAX_DOM_TRAVERSAL_NODES)
+        .filter((field) => FORM_DATA_CONTROL_TAGS.has(field.tagName))
       : [this];
     for (const field of fields) {
       field._value = field.getAttribute('value') ?? '';
@@ -1583,6 +1606,61 @@ export class Element extends DomNode {
     const engine = (this as any)._engine ?? (this.ownerDocument as any)?._engine;
     engine?.events?.synthesizeClick(this);
   }
+}
+
+/** Return form-associated controls in tree order, including external controls
+ * whose `form` attribute names this form. Work is bounded by maxVisitedNodes. */
+export function getAssociatedFormControls(
+  form: Element,
+  maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+): Element[] {
+  if (form.tagName !== 'form') return [];
+  const root = form.getRootNode();
+  const firstFormById = new Map<string, Element>();
+  const rootForm = root.nodeType === ELEMENT_NODE && (root as Element).tagName === 'form'
+    ? root as Element
+    : null;
+  if (rootForm?.id) firstFormById.set(rootForm.id, rootForm);
+
+  const candidates: Array<{ control: Element; ancestorForm: Element | null; explicitFormId: string | null }> = [];
+  const stack: Array<{ node: DomNode; ancestorForm: Element | null; childIndex: number }> = [
+    { node: root, ancestorForm: rootForm, childIndex: 0 },
+  ];
+  let visited = 0;
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.childIndex >= frame.node.childNodes.length) {
+      stack.pop();
+      continue;
+    }
+    if (visited >= maxVisitedNodes) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    visited++;
+    const node = frame.node.childNodes[frame.childIndex++]!;
+    let descendantForm = frame.ancestorForm;
+    if (node.nodeType === ELEMENT_NODE) {
+      const element = node as Element;
+      if (element.tagName === 'form') {
+        if (element.id && !firstFormById.has(element.id)) firstFormById.set(element.id, element);
+        descendantForm = element;
+      }
+      if (FORM_ASSOCIATED_CONTROL_TAGS.has(element.tagName)) {
+        candidates.push({
+          control: element,
+          ancestorForm: frame.ancestorForm,
+          explicitFormId: element.getAttribute('form'),
+        });
+      }
+    }
+    stack.push({ node, ancestorForm: descendantForm, childIndex: 0 });
+  }
+
+  return candidates
+    .filter(({ control, ancestorForm, explicitFormId }) => explicitFormId === null
+      ? ancestorForm === form
+      : explicitFormId !== '' && explicitFormId === form.id && firstFormById.get(explicitFormId) === form)
+    .map(({ control }) => control);
 }
 
 // ---------------------------------------------------------------------------

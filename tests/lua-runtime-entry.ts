@@ -4,7 +4,9 @@ import {
   createSelectorMatchBudget, matchForStyle, matchesSelector, parseSelectorList,
 } from '../src/engine/css/matcher';
 import { parseStylesheet } from '../src/engine/css/parser';
-import { Document, DomNode, Element, domHooks, elementWithStyle } from '../src/engine/dom/nodes';
+import {
+  Document, DomNode, Element, domHooks, elementWithStyle, getAssociatedFormControls,
+} from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import '../src/engine/html/parser';
 import { MAX_LUA_HOST_SEQUENCE_LENGTH } from '../src/engine/lua/bindings';
@@ -16,6 +18,21 @@ const logs: Array<{ parts: unknown[]; level: string }> = [];
 let activeRuntime: LuaScriptRuntime | null = null;
 let recursiveDispatch = false;
 let nextTimer = 1;
+
+const wideFormTree = elementWithStyle('form');
+let wideTreeChildReads = 0;
+wideFormTree.childNodes = new Proxy(
+  Array.from({ length: 8 }, () => elementWithStyle('div')),
+  {
+    get(target, property, receiver) {
+      if (typeof property === 'string' && /^\d+$/.test(property)) wideTreeChildReads++;
+      return Reflect.get(target, property, receiver);
+    },
+  },
+);
+assert.throws(() => getAssociatedFormControls(wideFormTree, 1), /1-node limit/);
+assert.equal(wideTreeChildReads, 1, 'form traversal checks its node budget before reading later siblings');
+
 const engine: any = {
   currentUrl: 'https://aurora.test/app/index.html',
   viewport: { width: 800, height: 600 },
@@ -110,10 +127,32 @@ const source = `
     and #currentForms == 1 and currentForms[1] == secondForm,
     "Document.forms returns a stable snapshot after later DOM changes")
   local formOwner = document:createElement("form")
+  formOwner.id = "lua-associated-form"
+  local formContainer = document:createElement("section")
+  formContainer:appendChild(formOwner)
+  document.body:appendChild(formContainer)
   local formControl = document:createElement("input")
   formOwner:appendChild(formControl)
   assert(formControl.form == formOwner and document:createElement("input").form == nil,
     "Element.form returns the ancestor form only for an associated control")
+  local formSelect = document:createElement("select")
+  local formOption = document:createElement("option")
+  formSelect:appendChild(formOption)
+  formOwner:appendChild(formSelect)
+  assert(formOption.form == formOwner, "option.form follows its owning select")
+  formControl:setAttribute("form", "missing-form")
+  assert(formControl.form == nil, "an unresolved explicit form attribute overrides its ancestor form")
+  formControl:setAttribute("form", "")
+  assert(formControl.form == nil, "an empty explicit form attribute does not fall back to the ancestor")
+  formControl:removeAttribute("form")
+  local externalFormControl = document:createElement("input")
+  externalFormControl:setAttribute("form", "lua-associated-form")
+  formContainer:appendChild(externalFormControl)
+  assert(externalFormControl.form == formOwner, "the form attribute associates an external control in the same tree")
+  formOwner.id = "renamed-form"
+  assert(externalFormControl.form == nil, "form association reflects a changed form id without stale caching")
+  formOwner.id = "lua-associated-form"
+  assert(externalFormControl.form == formOwner, "form association updates when the form id is restored")
   assert(document:createElement("div").form == nil,
     "non-controls do not expose an associated form")
   local formWriteOk = pcall(function() formControl.form = nil end)

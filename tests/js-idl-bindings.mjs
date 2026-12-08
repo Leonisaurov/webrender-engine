@@ -288,9 +288,19 @@ try {
       const associatedForm = document.createElement('form');
       const associatedControl = document.createElement('input');
       const unassociatedControl = document.createElement('button');
+      associatedForm.id = 'js-associated-form';
+      const associationRoot = document.createElement('div');
+      associationRoot.appendChild(associatedForm);
       associatedForm.appendChild(associatedControl);
-      assertGuest(associatedControl.form === associatedForm && unassociatedControl.form === null,
-        'Element.form identifies its ancestor form for controls and is null without one');
+      const externalAssociatedControl = document.createElement('input');
+      externalAssociatedControl.setAttribute('form', 'js-associated-form');
+      associationRoot.appendChild(externalAssociatedControl);
+      assertGuest(associatedControl.form === associatedForm && externalAssociatedControl.form === associatedForm
+        && unassociatedControl.form === null,
+        'Element.form identifies ancestor and explicitly associated forms for controls');
+      associatedForm.id = 'js-renamed-form';
+      assertGuest(externalAssociatedControl.form === null,
+        'Element.form reflects form id changes without a stale association cache');
       const requiredControl = document.createElement('input');
       const startsOptional = !requiredControl.required && requiredControl.checkValidity();
       requiredControl.required = true;

@@ -2,7 +2,7 @@
 // motor: hover, click, teclado, foco, edición de texto, rueda para scroll y
 // acciones por defecto (labels, checkboxes, enlaces, submit).
 
-import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { Element, ELEMENT_NODE, getAssociatedFormControls, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
@@ -301,7 +301,10 @@ export class InputController {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = form.querySelector('button[type=submit], input[type=submit]');
+          const submitBtn = getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+            .find(control => control.tagName === 'button'
+              ? !control.getAttribute('type') || control.getAttribute('type') === 'submit'
+              : control.tagName === 'input' && control.type === 'submit');
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
@@ -402,7 +405,11 @@ export class InputController {
       const name = input.getAttribute('name');
       const scope: Element = form ?? this.engine.document?.documentElement;
       if (name && scope) {
-        for (const other of scope.querySelectorAll(`input[type=radio][name="${name}"]`)) {
+        const radios = form
+          ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+            .filter(other => other.tagName === 'input' && other.type === 'radio' && other.getAttribute('name') === name)
+          : scope.querySelectorAll(`input[type=radio][name="${name}"]`);
+        for (const other of radios) {
           if (other !== input) {
             other.checked = false;
             const changeEv = new EngineEvent('change', { bubbles: true });
@@ -423,9 +430,7 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
-    let p = el.parentElement;
-    while (p && p.tagName !== 'form') p = p.parentElement;
-    return p;
+    return el.form;
   }
 
   private submitFormOf(el: Element) {
@@ -437,7 +442,8 @@ export class InputController {
     // validación nativa si el form la pide
     if (!form.hasAttribute('novalidate')) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
+      for (const input of getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)) {
+        if (!['input', 'textarea', 'select'].includes(input.tagName)) continue;
         if (!input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
           const invalidEv = new EngineEvent('invalid', {});
