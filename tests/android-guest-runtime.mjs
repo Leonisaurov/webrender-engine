@@ -516,7 +516,7 @@ runtime.evalScript(`
     characterComment.textContent, characterComment.length].join('|');
   characterComment.appendData('!');
   globalThis.characterDataApiResult = [methodsResult, substringResult, characterText.data,
-    characterText.wholeText, characterText.length, splitText.data, splitText.length,
+    characterText.wholeText, splitText.wholeText, characterText.length, splitText.data, splitText.length,
     characterText.nextSibling === splitText, characterHost.textContent,
     commentResult, characterComment.data, textClone.nodeType, textClone.nodeName,
     textClone.data, textClone.parentNode === null, textClone.ownerDocument === document,
@@ -525,8 +525,8 @@ runtime.evalScript(`
 `);
 assert.deepEqual(runtimeErrors, [], `Aurora CharacterData APIs complete without bridge errors: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('characterDataApiResult', context),
-  'AuroraEngine|Aurora|Aurora |Aurora |7|Browser|7|true|Aurora Browser|memo|memo|memo|4|memo!|3|#text|Aurora |true|true|true|8|#comment|memo|true',
-  'Android exposes CharacterData substring and mutation APIs, Text splitting/cloning, and comment-free container textContent');
+  'AuroraEngine|Aurora|Aurora |Aurora Browser|Aurora Browser|7|Browser|7|true|Aurora Browser|memo|memo|memo|4|memo!|3|#text|Aurora |true|true|true|8|#comment|memo|true',
+  'Android exposes CharacterData mutation APIs and contiguous Text.wholeText across split/cloned nodes');
 runtime.evalScript(`
   globalThis.documentApiReflectionResult = ['fonts', 'documentElement', 'doctype',
     'createElement', 'createRange', 'createTreeWalker', 'createNodeIterator',

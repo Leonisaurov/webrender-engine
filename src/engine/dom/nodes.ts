@@ -530,7 +530,17 @@ abstract class CharacterData extends DomNode {
 
 export class Text extends CharacterData {
   constructor(data: string) { super(TEXT_NODE, data); }
-  get wholeText(): string { return this.data; }
+  get wholeText(): string {
+    const siblings = this.parentNode?.childNodes;
+    if (!siblings) return this.data;
+    const index = siblings.indexOf(this);
+    if (index < 0) return this.data;
+    let start = index;
+    let end = index;
+    while (start > 0 && siblings[start - 1].nodeType === TEXT_NODE) start--;
+    while (end + 1 < siblings.length && siblings[end + 1].nodeType === TEXT_NODE) end++;
+    return siblings.slice(start, end + 1).map(node => (node as Text).data).join('');
+  }
   splitText(offset: number): Text {
     const splitAt = this.checkedOffset(offset);
     const remainder = new Text(this.data.slice(splitAt));
