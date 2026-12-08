@@ -946,11 +946,21 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jcla
     (void)type;
     AuroraRuntime *state = runtime_for_owner_thread(env, handle);
     if (state == NULL) return NULL;
-    JSMemoryUsage usage;
-    JS_ComputeMemoryUsage(state->runtime, &usage);
-    char summary[96];
-    int length = snprintf(summary, sizeof(summary), "%lld/%lld bytes",
-                           (long long)usage.memory_used_size, (long long)usage.malloc_limit);
+    JSMemoryUsage engine_usage;
+    JS_ComputeMemoryUsage(state->runtime, &engine_usage);
+    char summary[192];
+    int length;
+    if (state->guest != NULL && state->guest->runtime != NULL) {
+        JSMemoryUsage guest_usage;
+        JS_ComputeMemoryUsage(state->guest->runtime, &guest_usage);
+        length = snprintf(summary, sizeof(summary),
+                          "engine=%lld/%lld bytes; page-script=%lld/%lld bytes",
+                          (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit,
+                          (long long)guest_usage.memory_used_size, (long long)guest_usage.malloc_limit);
+    } else {
+        length = snprintf(summary, sizeof(summary), "engine=%lld/%lld bytes; page-script=inactive",
+                          (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit);
+    }
     if (length < 0 || (size_t)length >= sizeof(summary)) {
         throw_native_state(env, "Unable to format QuickJS memory diagnostics");
         return NULL;
