@@ -253,6 +253,22 @@ const source = `
 assert.equal(await runtime.execute(source, 'inline.lua'), true, errors.map((entry) => String((entry.error as Error)?.message ?? entry.error)).join('\n'));
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 assert.deepEqual(logs[0], { parts: ['format', '7.0', 'custom tostring'], level: 'log' });
+assert.equal(await runtime.execute(`
+  local recursive
+  recursive = setmetatable({}, {
+    __tostring = function()
+      print(recursive)
+      return "unreachable"
+    end,
+  })
+  local ok, message = pcall(function() print(recursive) end)
+  assert(not ok and string.find(tostring(message), "reentrancy limit exceeded", 1, true),
+    "recursive __tostring → print calls fail with a protected reentrancy error")
+`, 'host-to-vm-string-reentrancy.lua'), true);
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(await runtime.execute('print("string-conversion-recovered")', 'host-to-vm-string-recovered.lua'), true,
+  'a later Lua call still runs after recursive string conversion is rejected');
+assert.deepEqual(logs.at(-1), { parts: ['string-conversion-recovered'], level: 'log' });
 const originalParseFragment = domHooks.parseFragment;
 let parseFragmentCalls = 0;
 domHooks.parseFragment = (...args) => {

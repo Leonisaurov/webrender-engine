@@ -39,6 +39,28 @@ try {
       ['/module-graph/second-root.mjs', { delay: 0, code: `import { leafValue } from './leaf.mjs';
         globalThis.__staticModuleOrder.push('second');
         document.getElementById('module-graph').setAttribute('data-second-root', leafValue);` }],
+      ['/module-graph/dynamic-preloader.mjs', { delay: 0, code: `import { targetMarker } from './dynamic-target.mjs';
+        globalThis.__dynamicPreloadedMarker = targetMarker;` }],
+      ['/module-graph/dynamic-target.mjs', { delay: 0, code: `globalThis.__dynamicTargetEvaluations = (globalThis.__dynamicTargetEvaluations || 0) + 1;
+        export const namedValue = 'named-export';
+        export const targetMarker = 'static-graph-source';
+        export default 'default-export';` }],
+      ['/module-graph/dynamic-root.mjs', { delay: 0, code: `const namespace = await import('./dynamic-target.mjs');
+        const missing = await import('./dynamic-not-preloaded.mjs')
+          .then(() => 'unexpectedly-resolved', error => String(error?.message ?? error));
+        const crossOrigin = await import('https://foreign.aurora.test/blocked-dynamic.mjs')
+          .then(() => 'unexpectedly-resolved', error => String(error?.message ?? error));
+        globalThis.__dynamicImportResult = {
+          named: namespace.namedValue,
+          default: namespace.default,
+          marker: globalThis.__dynamicPreloadedMarker,
+          evaluations: globalThis.__dynamicTargetEvaluations,
+          missing,
+          crossOrigin,
+        };` }],
+      ['/module-graph/dynamic-csp-root.mjs', { delay: 0, code: `const blocked = await import('./dynamic-csp-target.mjs')
+          .then(() => 'unexpectedly-resolved', error => String(error?.message ?? error));
+        globalThis.__dynamicCspImportResult = blocked;` }],
       ['/module-graph/async-root.mjs', { delay: 35, code: `import { asyncValue } from './async-dependency.mjs';
         globalThis.__asyncModuleGraphValue = asyncValue;` }],
       ['/module-graph/async-dependency.mjs', { delay: 0, code: `await new Promise(resolve => setTimeout(resolve, 15));
@@ -217,6 +239,26 @@ try {
         order: graphNode.getAttribute('data-dcl-order'),
         fetched: moduleGraphFetches.slice(graphFetchCountBefore).sort(),
       };
+
+      const dynamicModuleFetchCountBefore = moduleGraphFetches.length;
+      await engine.loadDocument(`<!doctype html>
+        <script type="module" src="/module-graph/dynamic-preloader.mjs"></script>
+        <script type="module" src="/module-graph/dynamic-root.mjs"></script>`,
+      'https://aurora.test/module-graph/dynamic-import.html');
+      const dynamicImportResult = JSON.parse(engine.scriptRuntime.evalScript(
+        'JSON.stringify(globalThis.__dynamicImportResult ?? null)', 'dynamic-import-result.js',
+      ) ?? 'null');
+      const dynamicImportFetches = moduleGraphFetches.slice(dynamicModuleFetchCountBefore).sort();
+
+      const dynamicCspFetchCountBefore = moduleGraphFetches.length;
+      await engine.loadDocument(`<!doctype html>
+        <meta http-equiv="Content-Security-Policy" content="script-src https://aurora.test/module-graph/dynamic-csp-root.mjs">
+        <script type="module" src="/module-graph/dynamic-csp-root.mjs"></script>`,
+      'https://aurora.test/module-graph/dynamic-import-csp.html');
+      const dynamicCspImportResult = engine.scriptRuntime.evalScript(
+        'globalThis.__dynamicCspImportResult ?? null', 'dynamic-import-csp-result.js',
+      );
+      const dynamicCspImportFetches = moduleGraphFetches.slice(dynamicCspFetchCountBefore);
 
       await engine.loadDocument(`<!doctype html><p id="tla-marker" data-dcl=""></p>
         <script>globalThis.__tlaOrder = [];
@@ -1168,6 +1210,10 @@ try {
         luaRuntime: bothRuntimes,
         moduleScopes,
         staticModuleGraph,
+        dynamicImportResult,
+        dynamicImportFetches,
+        dynamicCspImportResult,
+        dynamicCspImportFetches,
         topLevelAwaitDclOrder,
         topLevelAwaitFinalOrder,
         rejectedTopLevelAwait,
@@ -1319,6 +1365,23 @@ try {
     '/module-graph/root.mjs',
     '/module-graph/second-root.mjs',
   ], 'comments, strings, regular expressions, and templates do not create false module requests or duplicate shared source requests');
+  assert.deepEqual(report.dynamicImportResult, {
+    named: 'named-export',
+    default: 'default-export',
+    marker: 'static-graph-source',
+    evaluations: 1,
+    missing: 'ES module source was not preloaded: https://aurora.test/module-graph/dynamic-not-preloaded.mjs',
+    crossOrigin: 'cross-origin module import is blocked',
+  }, 'dynamic import() returns exports from the statically preloaded graph and rejects missing or cross-origin sources');
+  assert.deepEqual(report.dynamicImportFetches, [
+    '/module-graph/dynamic-preloader.mjs',
+    '/module-graph/dynamic-root.mjs',
+    '/module-graph/dynamic-target.mjs',
+  ], 'dynamic imports reuse the preloaded source and never fetch missing or cross-origin targets');
+  assert.match(report.dynamicCspImportResult, /Content Security Policy/,
+    'dynamic import() rejects a destination blocked by the current script-src policy');
+  assert.deepEqual(report.dynamicCspImportFetches, ['/module-graph/dynamic-csp-root.mjs'],
+    'CSP blocks dynamic module sources before any host fetch');
   assert.deepEqual(report.rejectedModuleEffects, [0, 0], 'linking failures reject modules before running any module body');
   assert.ok(report.failureGraphFetches.includes('/module-graph/not-found.mjs'), 'missing static module sources are fetched before rejection');
   assert.ok(!report.failureGraphFetches.includes('https://foreign.aurora.test/blocked.mjs'),

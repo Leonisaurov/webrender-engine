@@ -210,6 +210,16 @@ export class ScriptRuntime {
     const context = vm.newContext();
     rt.ctx = context;
     vm.setModuleLoader((moduleName) => {
+      // QuickJS can call the loader with an empty name after its normalizer
+      // rejects a dynamic import. Preserve the original URL/origin error
+      // instead of turning that failure into a misleading cache miss.
+      if (!moduleName && rt.moduleResolutionError) return { error: rt.moduleResolutionError };
+      if (rt.engine.allowsCspResource?.('script', moduleName) === false) {
+        const error = new Error(`ES module source blocked by Content Security Policy: ${moduleName}`);
+        rt.moduleResolutionError = error;
+        rt.engine.log?.(`[csp] script blocked by the document policy: ${moduleName}`, 'warn', 'engine');
+        return { error };
+      }
       const source = rt.engine.getPreloadedJavascriptModule?.(moduleName);
       if (source !== null && source !== undefined) {
         rt.moduleLoadRequests.add(moduleName);

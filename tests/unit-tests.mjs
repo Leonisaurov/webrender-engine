@@ -2361,6 +2361,40 @@ const results = await page.evaluate(async () => {
     E.events.synthesizeClick(out);
     return bothRuntimes && sameDom && out.textContent === 'Lua event';
   });
+  await test('polyglot: los globals de JavaScript y Lua permanecen aislados con DOM compartido', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><html><body>
+      <div id="polyglot-isolation-target"></div>
+      <script>
+        globalThis.__auroraIsolationJsSecret = 'javascript-only';
+        document.getElementById('polyglot-isolation-target').setAttribute('data-js-mutation', 'visible-to-lua');
+      </script>
+      <script type="text/lua">
+        assert(__auroraIsolationJsSecret == nil, 'Lua must not read JavaScript globals')
+        __auroraIsolationLuaSecret = 'lua-only'
+        assert(__auroraIsolationLuaSecret == 'lua-only', 'Lua keeps its own globals')
+        local target = document:getElementById('polyglot-isolation-target')
+        assert(target:getAttribute('data-js-mutation') == 'visible-to-lua', 'Lua sees JavaScript DOM mutations')
+        target:setAttribute('data-lua-mutation', 'visible-to-javascript')
+      </script>
+      <script>
+        (() => {
+          const target = document.getElementById('polyglot-isolation-target');
+          target.setAttribute('data-isolation-result', JSON.stringify({
+            jsGlobalIsPrivate: globalThis.__auroraIsolationJsSecret === 'javascript-only',
+            luaGlobalIsPrivate: typeof globalThis.__auroraIsolationLuaSecret === 'undefined',
+            luaMutationIsShared: target.getAttribute('data-lua-mutation') === 'visible-to-javascript',
+          }));
+        })();
+      </script>
+    </body></html>`, 'https://aurora.test/polyglot-isolation');
+    const target = E.document.getElementById('polyglot-isolation-target');
+    const report = JSON.parse(target?.getAttribute('data-isolation-result') ?? 'null');
+    return E.scriptRuntime !== null && E.luaRuntime !== null
+      && report?.jsGlobalIsPrivate === true
+      && report?.luaGlobalIsPrivate === true
+      && report?.luaMutationIsShared === true;
+  });
   await test('polyglot: JavaScript y Lua comparten Storage durante el documento', async () => {
     E.pageScripting = { javascript: true, lua: true };
     await E.loadDocument(`<!doctype html><p id="storage-result">waiting</p>

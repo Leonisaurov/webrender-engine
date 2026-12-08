@@ -124,6 +124,7 @@ const LUA_OK = 0;
 const LUA_YIELD = 1;
 const MAX_LUA_EVENT_LISTENERS = 4096;
 const MAX_SYNCHRONOUS_EVENT_CALLBACK_DEPTH = 32;
+const MAX_LUA_HOST_TO_VM_REENTRANCY_DEPTH = 32;
 const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
 const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
 const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
@@ -426,6 +427,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private nextFetchRequestId = 1;
   private taskStarterReference: number | null = null;
   private running = false;
+  private hostToVmStringConversionDepth = 0;
   private synchronousEventDispatchDepth = 0;
   private synchronousEventCallbackDepth = 0;
   private flushingDeferred = false;
@@ -2091,16 +2093,26 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   private formatLuaValue(state: number, index: number, maxStringBytes?: number): string {
+    if (this.hostToVmStringConversionDepth >= MAX_LUA_HOST_TO_VM_REENTRANCY_DEPTH) {
+      throw new Error(
+        `Lua host-to-VM string conversion reentrancy limit exceeded (${MAX_LUA_HOST_TO_VM_REENTRANCY_DEPTH})`,
+      );
+    }
+    this.hostToVmStringConversionDepth++;
     const module = this.module!;
-    const top = module._lua_gettop(state);
-    const status = module._aurora_lua_tostring(state, index);
     try {
-      if (status !== LUA_OK) {
-        throw new Error(this.readLuaString(state, -1, maxStringBytes) ?? 'Lua tostring metamethod failed');
+      const top = module._lua_gettop(state);
+      const status = module._aurora_lua_tostring(state, index);
+      try {
+        if (status !== LUA_OK) {
+          throw new Error(this.readLuaString(state, -1, maxStringBytes) ?? 'Lua tostring metamethod failed');
+        }
+        return this.readLuaString(state, -1, maxStringBytes) ?? '';
+      } finally {
+        module._lua_settop(state, top);
       }
-      return this.readLuaString(state, -1, maxStringBytes) ?? '';
     } finally {
-      module._lua_settop(state, top);
+      this.hostToVmStringConversionDepth--;
     }
   }
 
