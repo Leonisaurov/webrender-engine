@@ -129,6 +129,20 @@ try {
     engine.input.submit(directForm);
     const directSubmitNavigation = navigations.at(-1) ?? null;
 
+    await engine.loadDocument(`<form id="associated-form" action="/associated"><input name="inside" value="one"></form>
+      <input id="associated-field" form="associated-form" name="outside" value="two">
+      <button id="associated-submit" form="associated-form" type="submit" name="send" value="yes">Send</button>`,
+      'https://forms.test/current');
+    const associatedForm = engine.document.getElementById('associated-form');
+    const associatedField = engine.document.getElementById('associated-field');
+    const associatedSubmit = engine.document.getElementById('associated-submit');
+    const externalFormOwners = associatedField.form === associatedForm && associatedSubmit.form === associatedForm;
+    associatedField.value = 'edited';
+    associatedForm.reset();
+    const externalReset = associatedField.value === 'two';
+    engine.input.requestSubmit(associatedForm, associatedSubmit);
+    const associatedNavigation = navigations.at(-1) ?? null;
+
     const navigationCount = navigations.length;
     const manyControls = Array.from({ length: 1025 }, (_, index) =>
       `<input name="field${index}" value="x">`).join('');
@@ -143,6 +157,7 @@ try {
       invalidEventCount, invalidSubmitEventCount, invalidNavigation, postNavigation, overrideNavigation,
       requestSubmitEvents, requestSubmitNavigation, invalidSubmitterName, requestSubmitWithoutButton,
       directSubmitEventCount, directInvalidEventCount, directSubmitNavigation,
+      externalFormOwners, externalReset, associatedNavigation,
       navigationCount, tooManyNavigationCount,
     };
   });
@@ -170,6 +185,10 @@ try {
   assert.equal(result.directSubmitEventCount, 0, 'submit bypasses the submit event');
   assert.equal(result.directInvalidEventCount, 0, 'submit bypasses interactive constraint validation');
   assert.equal(result.directSubmitNavigation, 'https://forms.test/direct?q=', 'submit still applies GET serialization');
+  assert.equal(result.externalFormOwners, true, 'form attributes associate controls outside the form subtree');
+  assert.equal(result.externalReset, true, 'form.reset also resets externally associated controls');
+  assert.equal(result.associatedNavigation, 'https://forms.test/associated?inside=one&outside=two&send=yes',
+    'GET submission includes externally associated controls and submitters in document order');
   assert.equal(result.tooManyNavigationCount, result.navigationCount,
     'GET forms above the 1,024-entry cap do not navigate');
   console.log('Form submission: GET serialization, validation, cancellation and POST rejection passed');

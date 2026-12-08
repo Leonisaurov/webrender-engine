@@ -108,8 +108,8 @@ const BOOTSTRAP = [
   '  const attributeMaps = new WeakMap(); function namedNodeMap(owner) { if (attributeMaps.has(owner)) return attributeMaps.get(owner); const target = Object.create(NamedNodeMap.prototype); Object.defineProperty(target, "_owner", { value: owner }); const map = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object.item(Number(key)) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object.length; return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: object.length }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object.length ? { configurable: true, enumerable: true, value: object.item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); attributeMaps.set(owner, map); return map; }',
   '  function makeCollection(items, kind, source) { const cacheKey = source ? JSON.stringify([kind, source.id, source.key, source.query ?? null]) : null; if (cacheKey && liveCollections.has(cacheKey)) return liveCollections.get(cacheKey); const Class = source?.key === "options" ? HTMLOptionsCollection : source?.key === "elements" ? HTMLFormControlsCollection : source?.key === "formControlsNamedItem" ? RadioNodeList : kind === "HTMLCollection" ? HTMLCollection : NodeList; const target = Object.create(Class.prototype); Object.defineProperty(target, "_items", { get() { return source ? rpc({ op: "collection.get", id: source.id, key: source.key, query: source.query }) : items; }, configurable: true }); if (source?.key === "options" || source?.key === "elements" || source?.key === "formControlsNamedItem") Object.defineProperty(target, "_ownerNodeId", { value: source.id }); const collection = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object._items[Number(key)]; if (kind === "HTMLCollection" && typeof key === "string" && !Reflect.has(object, key)) return object.namedItem(key) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object._items.length; return Reflect.has(object, key) || kind === "HTMLCollection" && typeof key === "string" && object.namedItem(key) !== null; }, ownKeys(object) { return [...object._items.keys()].map(String).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object._items.length ? { configurable: true, enumerable: true, value: object._items[index], writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); }, set(object, key, value, receiver) { let prototype = Object.getPrototypeOf(object); while (prototype) { const descriptor = Object.getOwnPropertyDescriptor(prototype, key); if (descriptor) return typeof descriptor.set === "function" ? Reflect.set(object, key, value, receiver) : false; prototype = Object.getPrototypeOf(prototype); } return false; } }); if (cacheKey) { liveCollections.set(cacheKey, collection); if (liveCollections.size > 128) liveCollections.delete(liveCollections.keys().next().value); } return collection; }',
   '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Attr, Document, HTMLDocument, DocumentType, DocumentFragment, NodeList, RadioNodeList, HTMLCollection, NamedNodeMap, HTMLOptionsCollection, HTMLFormControlsCollection }, htmlInterfaceGlobals);',
-  '  Object.defineProperties(htmlInterfaceGlobals.HTMLSelectElement.prototype, { type: { configurable: true, get() { return this.multiple ? "select-multiple" : "select-one"; } }, length: { configurable: true, get() { return this.options.length; }, set(value) { const length = Number(value); if (!Number.isFinite(length) || length < 0 || length > 10000) throw new RangeError("Invalid select length"); const target = Math.trunc(length); while (this.options.length < target) this.appendChild(new Option()); while (this.options.length > target) this.options.item(this.options.length - 1).remove(); } }, form: { configurable: true, get() { let parent = this.parentElement; while (parent && parent.tagName !== "form") parent = parent.parentElement; return parent || null; } } });',
-  '  Object.defineProperties(htmlInterfaceGlobals.HTMLOptionElement.prototype, { text: { configurable: true, get() { return String(this.textContent ?? "").trim().replace(/\\s+/g, " "); }, set(value) { this.textContent = String(value); } }, label: { configurable: true, get() { return this.getAttribute("label") ?? this.text; }, set(value) { this.setAttribute("label", String(value)); } }, form: { configurable: true, get() { let parent = this.parentElement; while (parent && parent.tagName !== "form") parent = parent.parentElement; return parent || null; } } });',
+  '  Object.defineProperties(htmlInterfaceGlobals.HTMLSelectElement.prototype, { type: { configurable: true, get() { return this.multiple ? "select-multiple" : "select-one"; } }, length: { configurable: true, get() { return this.options.length; }, set(value) { const length = Number(value); if (!Number.isFinite(length) || length < 0 || length > 10000) throw new RangeError("Invalid select length"); const target = Math.trunc(length); while (this.options.length < target) this.appendChild(new Option()); while (this.options.length > target) this.options.item(this.options.length - 1).remove(); } } });',
+  '  Object.defineProperties(htmlInterfaceGlobals.HTMLOptionElement.prototype, { text: { configurable: true, get() { return String(this.textContent ?? "").trim().replace(/\\s+/g, " "); }, set(value) { this.textContent = String(value); } }, label: { configurable: true, get() { return this.getAttribute("label") ?? this.text; }, set(value) { this.setAttribute("label", String(value)); } } });',
   '  Object.defineProperty(htmlInterfaceGlobals.HTMLSelectElement.prototype, "add", { configurable: true, value(element, before = null) { if (!element || !Number.isSafeInteger(element.__auroraNodeId) || !["option", "optgroup"].includes(element.localName)) throw new TypeError("select.add expects an option or optgroup node"); let reference = before; if (typeof before === "number") reference = before < 0 ? null : this.options.item(Math.trunc(before)); if (reference != null && !Array.from(this.children).includes(reference)) throw new TypeError("The reference node does not belong to this select"); if (reference == null) this.appendChild(element); else this.insertBefore(element, reference); } });',
   '  Object.defineProperty(htmlInterfaceGlobals.HTMLSelectElement.prototype, "remove", { configurable: true, value(index) { if (arguments.length === 0) return Node.prototype.remove.call(this); const option = this.options.item(Number(index)); if (option) option.remove(); } });',
   '  function Option(text = "", value, defaultSelected = false, selected = defaultSelected) { const option = document.createElement("option"); option.text = String(text); if (value !== undefined) option.value = String(value); option.defaultSelected = !!defaultSelected; if (selected || defaultSelected) option.selected = !!selected; return option; } Object.defineProperty(Option, "name", { value: "Option" }); Option.prototype = htmlInterfaceGlobals.HTMLOptionElement.prototype; globalThis.Option = Option;',
@@ -976,9 +976,17 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'getElementsByClassName': items = source.getElementsByClassName(boundedString(request.query, 8192)); break;
       case 'getElementsByName': items = [...this.engine.document.descendants()]
         .filter((node: any) => node.nodeType === 1 && node.getAttribute('name') === boundedString(request.query, 8192)); break;
-      case 'elements': items = source.querySelectorAll('input,select,textarea,button,fieldset,object,output'); break;
-      case 'formControlsNamedItem': items = source.querySelectorAll('input,select,textarea,button,fieldset,object,output')
-        .filter((element: any) => element.getAttribute('name') === boundedString(request.query, 8192)); break;
+      case 'elements':
+      case 'formControlsNamedItem': {
+        const controls = [...new Set([
+          ...this.engine.document.querySelectorAll('input,select,textarea,button,fieldset,object,output'),
+          ...source.querySelectorAll('input,select,textarea,button,fieldset,object,output'),
+        ])].filter((element: any) => element.form === source);
+        items = request.key === 'formControlsNamedItem'
+          ? controls.filter((element: any) => element.getAttribute('name') === boundedString(request.query, 8192))
+          : controls;
+        break;
+      }
       case 'options': items = source.querySelectorAll('option'); break;
       case 'selectedOptions': items = source.querySelectorAll('option').filter((option: any) => option.selected); break;
       default: throw new Error('Unsupported Aurora live collection source');
@@ -2351,15 +2359,17 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (submitter) {
       const tag = String(submitter.tagName ?? '').toLowerCase();
       const type = String(submitter.getAttribute?.('type') ?? (tag === 'button' ? 'submit' : 'text')).toLowerCase();
-      let owner = submitter;
-      while (owner && owner !== form) owner = owner.parentElement;
+      const owner = submitter.form;
       if (!((tag === 'button' && type === 'submit') || (tag === 'input' && (type === 'submit' || type === 'image')))
           || owner !== form) {
         throw new TypeError('FormData submitter must be a submit button owned by the form');
       }
     }
     const pairs: Array<[string, string]> = [];
-    const controls = form.querySelectorAll('input,select,textarea,button');
+    const controls = [...new Set([
+      ...this.engine.document.querySelectorAll('input,select,textarea,button'),
+      ...form.querySelectorAll('input,select,textarea,button'),
+    ])].filter((control: any) => control.form === form);
     if (controls.length > MAX_QUERY_RESULTS) throw new RangeError('Android FormData control limit reached');
     const append = (name: string, value: unknown) => {
       if (pairs.length >= 1024) throw new RangeError('Android FormData is limited to 1,024 entries');
@@ -2367,7 +2377,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     };
     const disabledByFieldset = (control: any) => {
       let ancestor = control.parentElement;
-      while (ancestor && ancestor !== form) {
+      while (ancestor) {
         if (ancestor.tagName === 'fieldset' && ancestor.disabled) {
           const firstLegend = ancestor.children?.find((child: any) => child.tagName === 'legend');
           if (!firstLegend?.contains(control)) return true;

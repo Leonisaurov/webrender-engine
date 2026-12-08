@@ -276,7 +276,7 @@ assert.equal(vm.runInContext('nodeInterfaceApiResult', context),
   'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|1|9|16|1|1|true|[object HTMLElement]|[object HTMLDocument]|true|true|true|true|4|2|20|10|37|true|true|scope:root|root|scope|true|true|[object Element]|[object SVGElement]|true|true|true|2|true|true|2|true|true|true|true|true|2|true|true|[object NodeList]|[object HTMLCollection]|urn:aurora|scope|true|urn:default|true|http://www.w3.org/XML/1998/namespace',
   'Android exposes Aurora Node interfaces, identity, equality, namespace lookup, constants and tree order through real wrapper prototypes');
 assert.equal(vm.runInContext(`(() => {
-  const form = document.createElement('form');
+  const form = document.createElement('form'); form.id = 'guest-form-owner';
   const input = document.createElement('input');
   const select = document.createElement('select');
   const option = document.createElement('option');
@@ -359,6 +359,19 @@ assert.equal(vm.runInContext(`(() => {
 })()`, context),
   'true|true|true|5|true|true|2|true|true|true|true|true|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
   'Android form controls expose live named radio groups and select/link collections');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form'); form.id = 'external-form-owner';
+  const inside = document.createElement('input'); inside.name = 'inside'; form.appendChild(inside);
+  const outside = document.createElement('input'); outside.name = 'outside'; outside.setAttribute('value', 'default'); outside.setAttribute('form', form.id);
+  document.body.append(form, outside);
+  const elements = form.elements;
+  const ownerAndCollection = outside.form === form && elements.length === 2 && elements.namedItem('outside') === outside;
+  outside.value = 'edited'; form.reset();
+  const resetExternal = outside.value === 'default';
+  form.remove(); outside.remove();
+  return [ownerAndCollection, resetExternal].join('|');
+})()`, context), 'true|true',
+  'Android form ownership includes controls associated from outside the form subtree');
 assert.equal(vm.runInContext(`(() => {
   const form = document.createElement('form');
   const select = document.createElement('select');
@@ -597,11 +610,16 @@ runtime.evalScript(`
   const query = new URLSearchParams('a=1&a=2');
   query.set('b', 'three');
   globalThis.queryResult = query.toString();
-  const form = document.createElement('form');
+  const form = document.createElement('form'); form.id = 'guest-form-owner';
   const field = document.createElement('input');
   field.name = 'q'; field.value = 'hello'; form.appendChild(field); document.body.appendChild(form);
   const submitter = document.createElement('button');
   submitter.type = 'submit'; submitter.name = 'commit'; submitter.value = 'send'; form.appendChild(submitter);
+  const outsideField = document.createElement('input'); outsideField.name = 'outside'; outsideField.value = 'external';
+  outsideField.setAttribute('form', form.id);
+  const outsideSubmitter = document.createElement('button'); outsideSubmitter.type = 'submit';
+  outsideSubmitter.name = 'externalCommit'; outsideSubmitter.value = 'yes'; outsideSubmitter.setAttribute('form', form.id);
+  document.body.append(outsideField, outsideSubmitter);
   let formDataEventCount = 0;
   let lastFormDataEvent = null;
   form.addEventListener('formdata', event => {
@@ -611,12 +629,14 @@ runtime.evalScript(`
   });
   const formData = new FormData(form);
   const submittedFormData = new FormData(form, submitter);
+  const externalSubmitterData = new FormData(form, outsideSubmitter);
   let formDataSubmitterErrorName = '';
   try { new FormData(form, field); } catch (error) { formDataSubmitterErrorName = error.name; }
   globalThis.formDataResult = formData.get('q');
   globalThis.formDataApiResult = [formData.has('commit'), submittedFormData.get('commit'),
     submittedFormData.get('from-event'), formDataEventCount,
-    lastFormDataEvent === submittedFormData, formDataSubmitterErrorName];
+    lastFormDataEvent === externalSubmitterData, formDataSubmitterErrorName,
+    formData.get('outside'), externalSubmitterData.get('externalCommit')];
   field.dataset.source = 'guest';
   globalThis.domCollectionResult = document.forms.length + '|' + form.elements.length + '|' + field.form.tagName + '|' + field.dataset.source + '|' + document.styleSheets.length;
 `);
@@ -624,9 +644,9 @@ assert.deepEqual(runtimeErrors, [], `guest page script setup reports no errors: 
 assert.equal(vm.runInContext('urlResult', context), 'https://aurora.test/search|one,two');
 assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
 assert.equal(vm.runInContext('formDataResult', context), 'hello');
-assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 2, true, 'TypeError'],
-  'FormData(form, submitter) includes its submitter and synchronously dispatches a mutable formdata event');
-assert.equal(vm.runInContext('domCollectionResult', context), '1|2|form|guest|0');
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 3, true, 'TypeError', 'external', 'yes'],
+  'FormData includes externally associated controls and submitters and dispatches mutable formdata events');
+assert.equal(vm.runInContext('domCollectionResult', context), '1|4|form|guest|0');
 runtime.evalScript(`
   document.write('<span id="written">write</span>');
   document.writeln('<span id="written-line">line</span>');

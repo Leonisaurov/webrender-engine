@@ -2383,7 +2383,10 @@ export class ScriptRuntime {
         const pairs: [string, string][] = [];
         if (form) {
           const controls = form.tagName === 'form'
-            ? form.querySelectorAll('input,select,textarea')
+            ? [...new Set([
+              ...(form.ownerDocument?.querySelectorAll('input,select,textarea') ?? []),
+              ...form.querySelectorAll('input,select,textarea'),
+            ])].filter(control => control.form === form)
             : [];
           for (const c of controls) {
             const name = c.getAttribute('name');

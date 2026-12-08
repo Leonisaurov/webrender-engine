@@ -1118,6 +1118,16 @@ export class Element extends DomNode {
   get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
 
   get form(): Element | null {
+    if (this.tagName === 'option') {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      return select?.form ?? null;
+    }
+    const formId = this.getAttribute('form');
+    if (formId !== null) {
+      const owner = this.ownerDocument?.getElementById(formId) ?? null;
+      return owner?.tagName === 'form' ? owner : null;
+    }
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
@@ -1127,7 +1137,10 @@ export class Element extends DomNode {
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
     const fields = this.tagName === 'form'
-      ? this.querySelectorAll('input,select,textarea')
+      ? [...new Set([
+        ...(this.ownerDocument?.querySelectorAll('input,select,textarea') ?? []),
+        ...this.querySelectorAll('input,select,textarea'),
+      ])].filter((field: any) => field.form === this)
       : [this];
     for (const field of fields) {
       field._value = null;

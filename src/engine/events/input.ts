@@ -606,9 +606,17 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
-    let p = el.parentElement;
-    while (p && p.tagName !== 'form') p = p.parentElement;
-    return p;
+    const form = el.form;
+    return form?.tagName === 'form' ? form : null;
+  }
+
+  private formControls(form: Element, selector: string): Element[] {
+    const document = form.ownerDocument ?? this.engine.document;
+    const candidates = [
+      ...document.querySelectorAll(selector),
+      ...form.querySelectorAll(selector),
+    ];
+    return [...new Set(candidates)].filter(control => control.form === form);
   }
 
   requestSubmit(form: Element, submitter: Element | null = null): void {
@@ -644,7 +652,7 @@ export class InputController {
     const skipValidation = form.hasAttribute('novalidate') || !!submitter?.hasAttribute('formnovalidate');
     if (options.validate !== false && !skipValidation) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
+      for (const input of this.formControls(form, 'input, textarea, select')) {
         if (!this.isDisabledFormControl(input) && !input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
           const invalidEv = new EngineEvent('invalid', {});
@@ -745,7 +753,7 @@ export class InputController {
       entries.push([name, value]);
       return true;
     };
-    for (const control of form.querySelectorAll('input, textarea, select, button')) {
+    for (const control of this.formControls(form, 'input, textarea, select, button')) {
       const name = control.getAttribute('name') ?? '';
       if (!name || this.isDisabledFormControl(control)) continue;
       if (control.tagName === 'button') {
@@ -812,7 +820,7 @@ export class InputController {
   }
 
   private resetForm(form: Element) {
-    for (const input of form.querySelectorAll('input, textarea')) {
+    for (const input of this.formControls(form, 'input, textarea')) {
       input.value = input.getAttribute('value') ?? '';
       if (input.type === 'checkbox' || input.type === 'radio') {
         input.checked = input.hasAttribute('checked');
