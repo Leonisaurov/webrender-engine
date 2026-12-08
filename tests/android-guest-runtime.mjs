@@ -55,7 +55,18 @@ const scheduler = {
 const engine = {
   document,
   currentUrl: 'https://aurora.test/page',
-  styleSheets: [],
+  styleSheets: [{
+    url: 'https://aurora.test/styles.css', layerOrder: [], rules: [
+      { selectorText: '.card', declarations: [
+        { prop: 'color', value: 'teal', important: true },
+        { prop: 'font-size', value: '18px', important: false },
+      ] },
+      { name: 'fade', frames: [
+        { offset: 0, declarations: [{ prop: 'opacity', value: '0', important: false }] },
+        { offset: 1, declarations: [{ prop: 'opacity', value: '1', important: false }] },
+      ] },
+    ],
+  }],
   textBackend: {
     measureText(text, style) { return Array.from(text).length * style.size * 0.5 + Math.max(0, Array.from(text).length - 1) * style.letterSpacing; },
     fontMetrics() { return { ascent: 8, descent: 2, lineHeight: 12, xHeight: 6 }; },
@@ -226,6 +237,25 @@ runtime.evalScript(`
 assert.equal(vm.runInContext('computedStyleApiResult', context),
   'true|display|display|||rgb(1, 2, 3)|rgb(1, 2, 3)|true|[object CSSStyleDeclaration]|rgb(1, 2, 3)',
   'getComputedStyle exposes Aurora property enumeration, indexed names, priority reads and read-only computed values');
+runtime.evalScript(`
+  const sheets = document.styleSheets;
+  const sheet = sheets.item(0);
+  const rules = sheet.cssRules;
+  const styleRule = rules.item(0);
+  const keyframes = rules.item(1);
+  const keyframe = keyframes.cssRules.item(0);
+  globalThis.cssomResult = [sheets instanceof CSSStyleSheetList, sheets.length, sheets[0] === sheet,
+    sheets.item(99), Object.prototype.toString.call(sheets), sheet instanceof CSSStyleSheet,
+    sheet.href, sheet.cssRules === rules, rules instanceof CSSRuleList, rules.length,
+    styleRule instanceof CSSStyleRule, styleRule.type === CSSRule.STYLE_RULE, styleRule.selectorText,
+    styleRule.style.length, styleRule.style.item(0), styleRule.style.getPropertyValue('color'),
+    styleRule.style.getPropertyPriority('color'), styleRule.parentStyleSheet === sheet,
+    keyframes instanceof CSSKeyframesRule, keyframes.name, keyframe instanceof CSSKeyframeRule,
+    keyframe.keyText, keyframe.style.getPropertyValue('opacity'), styleRule.cssText].join('|');
+`);
+assert.equal(vm.runInContext('cssomResult', context),
+  'true|1|true||[object StyleSheetList]|true|https://aurora.test/styles.css|true|true|2|true|true|.card|2|color|teal|important|true|true|fade|true|0%|0|.card { color: teal !important; font-size: 18px; }',
+  'document.styleSheets exposes live CSSStyleSheet/CSSRuleList wrappers, nested keyframes, CSSRule identity and declarations');
 runtime.evalScript(`
   const orderParent = document.createElement('div');
   const beforeNode = document.createElement('span');
@@ -658,7 +688,7 @@ assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
 assert.equal(vm.runInContext('formDataResult', context), 'hello');
 assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 3, true, 'TypeError', 'external', 'yes'],
   'FormData includes externally associated controls and submitters and dispatches mutable formdata events');
-assert.equal(vm.runInContext('domCollectionResult', context), '1|4|form|guest|0');
+assert.equal(vm.runInContext('domCollectionResult', context), '1|4|form|guest|1');
 runtime.evalScript(`
   document.write('<span id="written">write</span>');
   document.writeln('<span id="written-line">line</span>');

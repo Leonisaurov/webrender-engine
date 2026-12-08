@@ -941,6 +941,27 @@ static void throw_quickjs_exception(JNIEnv *env, AuroraRuntime *state) {
     JS_FreeValue(state->context, exception);
 }
 
+/*
+ * QuickJS raises its next automatic-GC threshold to 1.5x the post-GC heap
+ * size. With a hard allocator limit, that threshold can end up above the
+ * limit, so later allocations fail without another collection. Re-arm a
+ * bounded threshold at each top-level evaluation and collect first when the
+ * allocator is already close to the cap.
+ */
+static void prepare_runtime_evaluation(JSRuntime *runtime) {
+    JSMemoryUsage usage;
+    JS_ComputeMemoryUsage(runtime, &usage);
+    if (usage.malloc_limit <= 0) return;
+
+    const size_t limit = (size_t)usage.malloc_limit;
+    const size_t threshold = limit - limit / 5; /* collect at 80% of the cap */
+    if ((size_t)usage.malloc_size >= threshold) {
+        JS_RunGC(runtime);
+        JS_ComputeMemoryUsage(runtime, &usage);
+    }
+    JS_SetGCThreshold(runtime, threshold);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
@@ -1185,6 +1206,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
 
     int64_t budget = time_budget_ms <= 0 ? 50 : (int64_t)time_budget_ms;
     if (budget > 60000) budget = 60000;
+    prepare_runtime_evaluation(state->runtime);
     state->deadline_ns = monotonic_now_ns() + (budget * 1000000LL);
     state->interrupt_enabled = 1;
     state->current_env = env;

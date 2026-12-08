@@ -104,6 +104,11 @@ const BOOTSTRAP = [
   '  class DOMCollectionBase { constructor() { throw new TypeError("Illegal constructor"); } get length() { return this._items.length; } item(index) { return this._items[collectionIndex(index)] ?? null; } entries() { return this._items.entries(); } keys() { return this._items.keys(); } values() { return this._items.values(); } [Symbol.iterator]() { return this.values(); } }',
   '  class NodeList extends DOMCollectionBase { forEach(callback, thisArg) { this._items.forEach(callback, thisArg); } } Object.defineProperty(NodeList.prototype, Symbol.toStringTag, { value: "NodeList" });',
   '  class HTMLCollection extends DOMCollectionBase { namedItem(name) { const key = String(name); return this._items.find(item => item.id === key || item.getAttribute("name") === key) ?? null; } } Object.defineProperty(HTMLCollection.prototype, Symbol.toStringTag, { value: "HTMLCollection" });',
+  '  class CSSStyleSheetList { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CSSStyleSheetList.prototype, Symbol.toStringTag, { value: "StyleSheetList" });',
+  '  class CSSRuleList { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CSSRuleList.prototype, Symbol.toStringTag, { value: "CSSRuleList" });',
+  '  class CSSRule { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CSSRule.prototype, Symbol.toStringTag, { value: "CSSRule" }); for (const [name, value] of Object.entries({ STYLE_RULE: 1, IMPORT_RULE: 3, FONT_FACE_RULE: 5, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, UNKNOWN_RULE: 0 })) { Object.defineProperty(CSSRule, name, { value }); Object.defineProperty(CSSRule.prototype, name, { value }); }',
+  '  class CSSStyleRule extends CSSRule {} class CSSImportRule extends CSSRule {} class CSSFontFaceRule extends CSSRule {} class CSSKeyframesRule extends CSSRule {} class CSSKeyframeRule extends CSSRule {} class CSSStyleSheet { constructor() { throw new TypeError("Illegal constructor"); } }',
+  '  Object.defineProperty(CSSStyleRule.prototype, Symbol.toStringTag, { value: "CSSStyleRule" }); Object.defineProperty(CSSImportRule.prototype, Symbol.toStringTag, { value: "CSSImportRule" }); Object.defineProperty(CSSFontFaceRule.prototype, Symbol.toStringTag, { value: "CSSFontFaceRule" }); Object.defineProperty(CSSKeyframesRule.prototype, Symbol.toStringTag, { value: "CSSKeyframesRule" }); Object.defineProperty(CSSKeyframeRule.prototype, Symbol.toStringTag, { value: "CSSKeyframeRule" }); Object.defineProperty(CSSStyleSheet.prototype, Symbol.toStringTag, { value: "CSSStyleSheet" });',
   '  class HTMLOptionsCollection extends HTMLCollection { get selectedIndex() { return node(this._ownerNodeId).selectedIndex; } set selectedIndex(value) { node(this._ownerNodeId).selectedIndex = value; } add(...args) { return node(this._ownerNodeId).add(...args); } remove(index) { return node(this._ownerNodeId).remove(index); } } Object.defineProperty(HTMLOptionsCollection.prototype, Symbol.toStringTag, { value: "HTMLOptionsCollection" });',
   '  class RadioNodeList extends NodeList { get value() { const checked = this._items.find(item => item.localName === "input" && item.type === "radio" && item.checked); return checked ? checked.value : ""; } set value(value) { const key = String(value); const match = this._items.find(item => item.localName === "input" && item.type === "radio" && item.value === key); if (match) { for (const item of this._items) if (item.localName === "input" && item.type === "radio") item.checked = false; match.checked = true; } } } Object.defineProperty(RadioNodeList.prototype, Symbol.toStringTag, { value: "RadioNodeList" });',
   '  class HTMLFormControlsCollection extends HTMLCollection { namedItem(name) { const key = String(name); const byId = this._items.find(item => item.id === key); if (byId) return byId; const matches = this._items.filter(item => item.getAttribute("name") === key); if (matches.length < 2) return matches[0] ?? null; return makeCollection([], "NodeList", { id: this._ownerNodeId, key: "formControlsNamedItem", query: key }); } } Object.defineProperty(HTMLFormControlsCollection.prototype, Symbol.toStringTag, { value: "HTMLFormControlsCollection" });',
@@ -111,7 +116,7 @@ const BOOTSTRAP = [
   '  class NamedNodeMap { constructor() { throw new TypeError("Illegal constructor"); } get length() { return this._owner.getAttributeNames().length; } item(index) { const name = this._owner.getAttributeNames()[collectionIndex(index)]; return name === undefined ? null : this.getNamedItem(name); } getNamedItem(name) { const requested = String(name); const key = this._owner.getAttributeNames().find(attributeName => attributeName === requested); if (key === undefined) return null; const attr = Object.create(Attr.prototype); Object.defineProperties(attr, { name: { enumerable: true, value: key }, nodeName: { enumerable: true, value: key }, localName: { enumerable: true, value: key.includes(":") ? key.slice(key.indexOf(":") + 1) : key }, prefix: { enumerable: true, value: key.includes(":") ? key.slice(0, key.indexOf(":")) : null }, namespaceURI: { enumerable: true, value: null }, nodeType: { enumerable: true, value: Node.ATTRIBUTE_NODE }, ownerElement: { enumerable: true, value: this._owner }, specified: { enumerable: true, value: true }, value: { enumerable: true, get: () => this._owner.getAttribute(key) ?? "", set: value => this._owner.setAttribute(key, String(value)) } }); return attr; } } Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap" });',
   '  const attributeMaps = new WeakMap(); function namedNodeMap(owner) { if (attributeMaps.has(owner)) return attributeMaps.get(owner); const target = Object.create(NamedNodeMap.prototype); Object.defineProperty(target, "_owner", { value: owner }); const map = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object.item(Number(key)) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object.length; return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: object.length }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object.length ? { configurable: true, enumerable: true, value: object.item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); attributeMaps.set(owner, map); return map; }',
   '  function makeCollection(items, kind, source) { const cacheKey = source ? JSON.stringify([kind, source.id, source.key, source.query ?? null]) : null; if (cacheKey && liveCollections.has(cacheKey)) return liveCollections.get(cacheKey); const Class = source?.key === "options" ? HTMLOptionsCollection : source?.key === "elements" ? HTMLFormControlsCollection : source?.key === "formControlsNamedItem" ? RadioNodeList : kind === "HTMLCollection" ? HTMLCollection : NodeList; const target = Object.create(Class.prototype); Object.defineProperty(target, "_items", { get() { return source ? rpc({ op: "collection.get", id: source.id, key: source.key, query: source.query }) : items; }, configurable: true }); if (source?.key === "options" || source?.key === "elements" || source?.key === "formControlsNamedItem") Object.defineProperty(target, "_ownerNodeId", { value: source.id }); const collection = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object._items[Number(key)]; if (kind === "HTMLCollection" && typeof key === "string" && !Reflect.has(object, key)) return object.namedItem(key) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object._items.length; return Reflect.has(object, key) || kind === "HTMLCollection" && typeof key === "string" && object.namedItem(key) !== null; }, ownKeys(object) { return [...object._items.keys()].map(String).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object._items.length ? { configurable: true, enumerable: true, value: object._items[index], writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); }, set(object, key, value, receiver) { let prototype = Object.getPrototypeOf(object); while (prototype) { const descriptor = Object.getOwnPropertyDescriptor(prototype, key); if (descriptor) return typeof descriptor.set === "function" ? Reflect.set(object, key, value, receiver) : false; prototype = Object.getPrototypeOf(prototype); } return false; } }); if (cacheKey) { liveCollections.set(cacheKey, collection); if (liveCollections.size > 128) liveCollections.delete(liveCollections.keys().next().value); } return collection; }',
-  '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Attr, Document, HTMLDocument, DocumentType, DocumentFragment, NodeList, RadioNodeList, HTMLCollection, NamedNodeMap, HTMLOptionsCollection, HTMLFormControlsCollection }, htmlInterfaceGlobals);',
+  '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Attr, Document, HTMLDocument, DocumentType, DocumentFragment, NodeList, RadioNodeList, HTMLCollection, NamedNodeMap, HTMLOptionsCollection, HTMLFormControlsCollection, CSSStyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, CSSStyleSheet }, htmlInterfaceGlobals);',
   '  Object.defineProperties(htmlInterfaceGlobals.HTMLSelectElement.prototype, { type: { configurable: true, get() { return this.multiple ? "select-multiple" : "select-one"; } }, length: { configurable: true, get() { return this.options.length; }, set(value) { const length = Number(value); if (!Number.isFinite(length) || length < 0 || length > 10000) throw new RangeError("Invalid select length"); const target = Math.trunc(length); while (this.options.length < target) this.appendChild(new Option()); while (this.options.length > target) this.options.item(this.options.length - 1).remove(); } } });',
   '  Object.defineProperties(htmlInterfaceGlobals.HTMLOptionElement.prototype, { text: { configurable: true, get() { return String(this.textContent ?? "").trim().replace(/\\s+/g, " "); }, set(value) { this.textContent = String(value); } }, label: { configurable: true, get() { return this.getAttribute("label") ?? this.text; }, set(value) { this.setAttribute("label", String(value)); } } });',
   '  Object.defineProperty(htmlInterfaceGlobals.HTMLSelectElement.prototype, "add", { configurable: true, value(element, before = null) { if (!element || !Number.isSafeInteger(element.__auroraNodeId) || !["option", "optgroup"].includes(element.localName)) throw new TypeError("select.add expects an option or optgroup node"); let reference = before; if (typeof before === "number") reference = before < 0 ? null : this.options.item(Math.trunc(before)); if (reference != null && !Array.from(this.children).includes(reference)) throw new TypeError("The reference node does not belong to this select"); if (reference == null) this.appendChild(element); else this.insertBefore(element, reference); } });',
@@ -132,6 +137,10 @@ const BOOTSTRAP = [
   '    if (!value || typeof value !== "object") return value;',
   '    if ((value.auroraCollection === "NodeList" || value.auroraCollection === "HTMLCollection") && Array.isArray(value.items)) return makeCollection(value.items.map(decode), value.auroraCollection, Number.isSafeInteger(value.sourceNode) && typeof value.sourceKey === "string" ? { id: value.sourceNode, key: value.sourceKey, query: value.sourceQuery } : null);',
   '    if (typeof value.__auroraNode === "number") return node(value.__auroraNode);',
+  '    if (value.__auroraCssList === "styleSheets") return cssSheetList();',
+  '    if (typeof value.__auroraCssSheet === "number") return cssSheet(value.__auroraCssSheet);',
+  '    if (typeof value.__auroraCssRule === "number") return cssRule(value.__auroraCssRule, value.kind);',
+  '    if (typeof value.__auroraCssRuleStyle === "number") return cssRuleStyle(value.__auroraCssRuleStyle);',
   '    if (typeof value.__auroraStyle === "number") return style(value.__auroraStyle);',
   '    if (typeof value.__auroraClassList === "number") return classList(value.__auroraClassList);',
   '    if (value.__auroraWindow === true) return globalThis;',
@@ -142,6 +151,12 @@ const BOOTSTRAP = [
   '    if (typeof value.__auroraPattern === "number") return canvasPattern(value.__auroraPattern);',
   '    return value;',
   '  };',
+  '  const cssSheets = new Map(), cssRules = new Map(), cssStyles = new Map(), cssLists = new Map();',
+  '  function makeCssList(id, kind) { const cacheKey = kind + ":" + (id ?? 0); if (cssLists.has(cacheKey)) return cssLists.get(cacheKey); const Class = kind === "styleSheets" ? CSSStyleSheetList : CSSRuleList; const target = Object.create(Class.prototype); const length = () => rpc({ op: "cssom.list.get", id: id ?? 0, kind, key: "length" }); const item = index => rpc({ op: "cssom.list.item", id: id ?? 0, kind, index: Number(index) }); Object.defineProperties(target, { length: { get: length }, item: { value(index) { const n = collectionIndex(index); return n < length() ? item(n) : null; } }, [Symbol.iterator]: { value: function* () { for (let i = 0, n = length(); i < n; i++) yield item(i); } } }); const list = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length() ? item(Number(key)) : undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length(); return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: length() }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < length() ? { configurable: true, enumerable: true, value: item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); cssLists.set(cacheKey, list); return list; }',
+  '  function cssSheetList() { return makeCssList(0, "styleSheets"); }',
+  '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule" || key === "replace" || key === "replaceSync") return () => { throw new DOMException("Android Aurora exposes stylesheet rules as read-only", "NotSupportedError"); }; if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "ownerNode" || key === "parentStyleSheet" || key === "title" || key === "disabled") return key === "disabled" ? false : null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key) { if (key === "disabled") return false; return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
+  '  function cssRule(id, kind) { if (cssRules.has(id)) return cssRules.get(id); const types = { style: CSSStyleRule, import: CSSImportRule, fontFace: CSSFontFaceRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, unknown: CSSRule }; const Class = types[kind] ?? CSSRule; const target = Object.create(Class.prototype); Object.defineProperty(target, "__auroraCssRuleId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssRuleId") return id; if (key === "style" && ["style", "fontFace", "keyframe"].includes(kind)) return cssRuleStyle(id); if (key === "cssRules" && kind === "keyframes") return makeCssList(id, "frames"); if (key === "parentRule") return rpc({ op: "cssom.object.get", id, key: "parentRule" }); if (key === "parentStyleSheet") return rpc({ op: "cssom.object.get", id, key: "parentStyleSheet" }); if (key === Symbol.toStringTag) return ({ style: "CSSStyleRule", import: "CSSImportRule", fontFace: "CSSFontFaceRule", keyframes: "CSSKeyframesRule", keyframe: "CSSKeyframeRule" })[kind] ?? "CSSRule"; if (key === "then") return undefined; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set() { return false; }, has(_object, key) { return ["type", "cssText", "parentRule", "parentStyleSheet", "selectorText", "style", "href", "name", "keyText", "cssRules"].includes(String(key)); } }); cssRules.set(id, proxy); return proxy; }',
+  '  function cssRuleStyle(id) { if (cssStyles.has(id)) return cssStyles.get(id); const proxy = new Proxy(Object.create(null), { get(_object, key) { if (key === Symbol.toStringTag) return "CSSStyleDeclaration"; if (key === "cssText" || key === "length") return rpc({ op: "cssom.ruleStyle.get", id, key: String(key) }); if (key === "item") return index => rpc({ op: "cssom.ruleStyle.call", id, method: "item", args: [Number(index)] }); if (["getPropertyValue", "getPropertyPriority"].includes(key)) return name => rpc({ op: "cssom.ruleStyle.call", id, method: String(key), args: [String(name)] }); if (key === "setProperty" || key === "removeProperty") return () => { throw new DOMException("Android Aurora exposes stylesheet declarations as read-only", "NoModificationAllowedError"); }; if (key === "toString") return () => rpc({ op: "cssom.ruleStyle.get", id, key: "cssText" }); if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return rpc({ op: "cssom.ruleStyle.call", id, method: "item", args: [Number(key)] }) ?? undefined; if (typeof key === "string") return rpc({ op: "cssom.ruleStyle.call", id, method: "getPropertyValue", args: [camelToCss(key)] }); return undefined; }, set() { return false; }, ownKeys() { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return Array.from({ length }, (_value, index) => String(index)); }, getOwnPropertyDescriptor(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); const index = Number(key); return index < length ? { configurable: true, enumerable: true, value: rpc({ op: "cssom.ruleStyle.call", id, method: "item", args: [index] }), writable: false } : undefined; } return undefined; }, has(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty"].includes(String(key)); } }); cssStyles.set(id, proxy); return proxy; }',
   '  const encode = value => {',
   '    if (value && Number.isSafeInteger(value.__auroraNodeId)) return { __auroraNode: value.__auroraNodeId };',
   '    if (value && Number.isSafeInteger(value.__auroraGradientId)) return { __auroraGradient: value.__auroraGradientId };',
@@ -742,6 +757,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly canvasPatterns = new Map<number, any>();
   private readonly canvasPatternIds = new WeakMap<object, number>();
   private readonly canvasPaths = new Map<number, CanvasPath2D>();
+  private readonly cssObjects = new Map<number, { kind: string; value: any; sheet: any; parentRule: any | null }>();
+  private readonly cssObjectIds = new WeakMap<object, number>();
   private readonly fontBridge?: AndroidFontBridge;
   private readonly pageCanvases = new Set<CanvasRecorder>();
   private readonly eventsById = new Map<number, EngineEvent>();
@@ -753,6 +770,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nextGradientId = 1;
   private nextPatternId = 1;
   private nextCanvasPathId = 1;
+  private nextCssObjectId = 1;
   private nextCanvasPixelTransferId = 1;
   private nextDialogModalOrder = 1;
   private evaluating = false;
@@ -862,6 +880,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.canvasGradients.clear();
     this.canvasPatterns.clear();
     this.canvasPaths.clear();
+    this.cssObjects.clear();
     try { this.fontBridge?.dispose(); } catch { /* Font cache cleanup is best effort during page teardown. */ }
     this.sessionStorage.clear();
     for (const request of this.fetchRequests.values()) {
@@ -1116,6 +1135,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'style.get': return this.styleGet(request.id, request.key);
       case 'style.set': return this.styleSet(request.id, request.key, request.value);
       case 'style.call': return this.styleCall(request.id, request.method, request.args);
+      case 'cssom.list.get': return this.cssomListGet(request);
+      case 'cssom.list.item': return this.cssomListItem(request);
+      case 'cssom.object.get': return this.cssomObjectGet(request);
+      case 'cssom.ruleStyle.get': return this.cssomRuleStyleGet(request);
+      case 'cssom.ruleStyle.call': return this.cssomRuleStyleCall(request);
       case 'classList.get': return this.classListGet(request.id, request.key);
       case 'classList.set': return this.classListSet(request.id, request.value);
       case 'classList.call': return this.classListCall(request.id, request.method, request.args);
@@ -1184,7 +1208,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'compatMode': return this.engine.document.compatMode;
       case 'forms': case 'images': case 'scripts': case 'links': case 'anchors':
         return this.value(this.liveCollectionValue(this.engine.document, key, 'HTMLCollection'));
-      case 'styleSheets': return this.styleSheetSnapshot();
+      case 'styleSheets': return { __auroraCssList: 'styleSheets' };
       case 'visibilityState': return 'visible';
       case 'hidden': return false;
       case 'characterSet': case 'charset': return 'UTF-8';
@@ -1207,23 +1231,140 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     throw new Error('Unsupported document property write');
   }
 
-  private styleSheetSnapshot(): any[] {
-    return this.engine.styleSheets.slice(0, 8).map((sheet: any) => ({
-      href: sheet.url,
-      cssRules: sheet.rules.slice(0, 32).map((rule: any) => {
-        if (typeof rule.selectorText === 'string') {
-          const cssText = rule.declarations.slice(0, 64)
-            .map((decl: any) => String(decl.prop) + ': ' + String(decl.value) + (decl.important ? ' !important' : '') + ';')
-            .join(' ').slice(0, 256);
-          return { type: 'style', selectorText: rule.selectorText.slice(0, 2048), cssText };
-        }
-        if (Array.isArray(rule.frames)) return { type: 'keyframes', name: String(rule.name).slice(0, 256), cssText: '@keyframes ' + String(rule.name).slice(0, 256) };
-        if (rule.type === 'import') return { type: 'import', href: String(rule.url).slice(0, 2048) };
-        if (rule.family) return { type: 'font-face', family: String(rule.family).slice(0, 256), cssText: '@font-face' };
-        if (rule.type) return { type: String(rule.type).slice(0, 128), name: String(rule.name ?? '').slice(0, 256) };
-        return { type: 'unknown' };
-      }),
-    }));
+  private rememberCssObject(value: any, kind: string, sheet: any, parentRule: any | null = null): number {
+    if (!value || typeof value !== 'object') throw new Error('Invalid Aurora CSSOM object');
+    let id = this.cssObjectIds.get(value);
+    if (id !== undefined) return id;
+    if (this.cssObjects.size >= 16_384) throw new Error('Android page exceeded its CSSOM bridge object limit');
+    id = this.nextCssObjectId++;
+    this.cssObjectIds.set(value, id);
+    this.cssObjects.set(id, { kind, value, sheet, parentRule });
+    return id;
+  }
+
+  private cssomListGet(request: Record<string, any>): number {
+    const kind = request.kind;
+    if (kind === 'styleSheets') return this.engine.styleSheets.length;
+    const id = Number(request.id);
+    const object = this.cssObjects.get(id);
+    if (!Number.isSafeInteger(id) || !object) throw new Error('Unknown Aurora CSSOM collection');
+    if (kind === 'rules' && object.kind === 'sheet') return Array.isArray(object.value.rules) ? object.value.rules.length : 0;
+    if (kind === 'frames' && object.kind === 'keyframes') return Array.isArray(object.value.frames) ? object.value.frames.length : 0;
+    throw new Error('Unsupported Aurora CSSOM collection');
+  }
+
+  private cssomListItem(request: Record<string, any>): any {
+    const kind = request.kind;
+    const index = Number(request.index);
+    if (!Number.isSafeInteger(index) || index < 0) return null;
+    if (kind === 'styleSheets') {
+      const sheet = this.engine.styleSheets[index];
+      if (!sheet) return null;
+      return { __auroraCssSheet: this.rememberCssObject(sheet, 'sheet', sheet) };
+    }
+    const owner = this.cssObjects.get(Number(request.id));
+    if (!owner) throw new Error('Unknown Aurora CSSOM collection');
+    if (kind === 'rules' && owner.kind === 'sheet') {
+      const rule = owner.value.rules?.[index];
+      return rule ? this.cssRuleValue(rule, owner.value) : null;
+    }
+    if (kind === 'frames' && owner.kind === 'keyframes') {
+      const frame = owner.value.frames?.[index];
+      return frame ? { __auroraCssRule: this.rememberCssObject(frame, 'keyframe', owner.sheet, owner.value), kind: 'keyframe' } : null;
+    }
+    throw new Error('Unsupported Aurora CSSOM collection');
+  }
+
+  private cssRuleKind(rule: any): string {
+    if (typeof rule?.selectorText === 'string') return 'style';
+    if (Array.isArray(rule?.frames)) return 'keyframes';
+    if (rule?.type === 'import') return 'import';
+    if (typeof rule?.family === 'string') return 'fontFace';
+    return 'unknown';
+  }
+
+  private cssRuleValue(rule: any, sheet: any): any {
+    const kind = this.cssRuleKind(rule);
+    return { __auroraCssRule: this.rememberCssObject(rule, kind, sheet), kind };
+  }
+
+  private cssRuleType(kind: string): number {
+    return ({ style: 1, import: 3, fontFace: 5, keyframes: 7, keyframe: 8 } as Record<string, number>)[kind] ?? 0;
+  }
+
+  private cssomObjectGet(request: Record<string, any>): any {
+    const id = Number(request.id), key = request.key;
+    const object = this.cssObjects.get(id);
+    if (!Number.isSafeInteger(id) || !object || typeof key !== 'string') throw new Error('Unknown Aurora CSSOM object');
+    const { kind, value, sheet, parentRule } = object;
+    if (kind === 'sheet') {
+      if (key === 'type') return 'text/css';
+      if (key === 'href') return value.url ?? null;
+      if (key === 'cssRules' || key === 'rules') return null;
+      throw new Error('Unsupported Aurora CSSStyleSheet property');
+    }
+    if (key === 'type') return this.cssRuleType(kind);
+    if (key === 'parentStyleSheet') return sheet ? { __auroraCssSheet: this.rememberCssObject(sheet, 'sheet', sheet) } : null;
+    if (key === 'parentRule') return parentRule
+      ? { __auroraCssRule: this.rememberCssObject(parentRule, 'keyframes', sheet), kind: 'keyframes' } : null;
+    if (key === 'selectorText' && kind === 'style') return value.selectorText;
+    if (key === 'href' && kind === 'import') return value.url;
+    if (key === 'name') return value.name ?? value.family ?? '';
+    if (key === 'keyText' && kind === 'keyframe') return `${Number(value.offset) * 100}%`;
+    if (key === 'cssText') return this.cssRuleText(value, kind);
+    throw new Error('Unsupported Aurora CSSRule property');
+  }
+
+  private cssRuleText(rule: any, kind: string): string {
+    const declarationsText = (declarations: any[]) => declarations.map(decl =>
+      `${String(decl.prop)}: ${String(decl.value)}${decl.important ? ' !important' : ''};`).join(' ');
+    let cssText: string;
+    if (kind === 'style') cssText = `${rule.selectorText} { ${declarationsText(rule.declarations ?? [])} }`;
+    else if (kind === 'keyframe') cssText = `${Number(rule.offset) * 100}% { ${declarationsText(rule.declarations ?? [])} }`;
+    else if (kind === 'keyframes') cssText = `@keyframes ${String(rule.name)} { ${rule.frames.map((frame: any) => `${Number(frame.offset) * 100}% { ${declarationsText(frame.declarations ?? [])} }`).join(' ')} }`;
+    else if (kind === 'import') cssText = `@import url("${String(rule.url)}");`;
+    else if (kind === 'fontFace') cssText = `@font-face { font-family: ${String(rule.family)}; src: ${String(rule.src)}; }`;
+    else cssText = `@${String(rule.type ?? 'unknown')} ${String(rule.name ?? '')};`;
+    if (cssText.length > MAX_DOM_STRING_CHARS) throw new Error('Aurora CSS rule text exceeds the Android bridge string limit');
+    return cssText;
+  }
+
+  private cssRuleDeclarations(value: any, kind: string): any[] {
+    if (Array.isArray(value?.declarations)) return value.declarations;
+    if (kind === 'fontFace') {
+      return ['family', 'src', 'weight', 'style', 'stretch', 'display', 'unicodeRange', 'variant', 'featureSettings', 'variationSettings']
+        .filter(key => value?.[key] !== undefined && value?.[key] !== null && value[key] !== '')
+        .map(key => ({ prop: key === 'family' ? 'font-family' : key === 'weight' ? 'font-weight' : key === 'style' ? 'font-style' : key === 'stretch' ? 'font-stretch' : key.replace(/[A-Z]/g, char => `-${char.toLowerCase()}`), value: String(value[key]), important: false }));
+    }
+    return [];
+  }
+
+  private cssomRuleStyleGet(request: Record<string, any>): any {
+    const id = Number(request.id), key = request.key;
+    const object = this.cssObjects.get(id);
+    if (!Number.isSafeInteger(id) || !object || !['style', 'fontFace', 'keyframe'].includes(object.kind)) throw new Error('Unknown Aurora CSS declaration object');
+    const declarations = this.cssRuleDeclarations(object.value, object.kind);
+    if (key === 'length') return declarations.length;
+    if (key === 'cssText') return declarations.map((decl: any) =>
+      `${String(decl.prop)}: ${String(decl.value)}${decl.important ? ' !important' : ''};`).join(' ');
+    if (key === 'names') return declarations.map((decl: any) => String(decl.prop).slice(0, 256));
+    throw new Error('Unsupported Aurora CSS declaration property');
+  }
+
+  private cssomRuleStyleCall(request: Record<string, any>): any {
+    const id = Number(request.id), method = request.method;
+    const object = this.cssObjects.get(id);
+    if (!Number.isSafeInteger(id) || !object || !['style', 'fontFace', 'keyframe'].includes(object.kind) ||
+        !Array.isArray(request.args) || request.args.length > 1) throw new Error('Unknown Aurora CSS declaration object');
+    const declarations: any[] = this.cssRuleDeclarations(object.value, object.kind);
+    const arg = request.args[0];
+    if (method === 'item') return declarations[Math.max(0, Math.trunc(Number(arg) || 0))]?.prop ?? '';
+    if (method === 'getPropertyValue' || method === 'getPropertyPriority') {
+      const name = boundedString(arg, 256).trim().toLowerCase();
+      const declaration = declarations.find(item => String(item.prop).toLowerCase() === name);
+      return method === 'getPropertyPriority' ? declaration?.important ? 'important' : '' : String(declaration?.value ?? '');
+    }
+    throw new Error('Unsupported Aurora CSS declaration method');
   }
 
   private documentCall(method: unknown, rawArgs: unknown): any {
