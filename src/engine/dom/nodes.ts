@@ -493,6 +493,10 @@ abstract class CharacterData extends DomNode {
     }
   }
   get length(): number { return this.data.length; }
+  substringData(offset: number, count: number): string {
+    const start = this.checkedOffset(offset);
+    return this.data.slice(start, start + this.checkedCount(count));
+  }
   appendData(data: string): void { this.data += String(data); }
   deleteData(offset: number, count: number): void {
     const start = this.checkedOffset(offset);
