@@ -221,6 +221,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('hash', 'DOMString', 'Location.hash'),
     ], operations: [
       op('assign', 'Location.assign', 'void', arg('url', 'DOMString')),
+      op('replace', 'Location.replace', 'void', arg('url', 'DOMString')),
       op('reload', 'Location.reload', 'void'),
     ],
   },

@@ -632,6 +632,8 @@ const source = `
   assert(location.pathname == "/section/page" and location.search == "?mode=lua" and location.hash == "#start")
   location:assign("../next.html?from=lua")
   assert(location.href == "https://aurora.test/next.html?from=lua")
+  location:replace("./replaced.html?from=lua#replace")
+  assert(location.href == "https://aurora.test/replaced.html?from=lua#replace")
   location:reload()
 
   local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
@@ -813,6 +815,7 @@ assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.deepEqual(engine.navigations, [
   'https://aurora.test/section/page?mode=lua#start',
   'https://aurora.test/next.html?from=lua',
+  'https://aurora.test/replaced.html?from=lua#replace',
 ]);
 assert.equal(engine.reloads, 1);
 const normalizeSource = `

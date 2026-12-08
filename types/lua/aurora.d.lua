@@ -337,6 +337,10 @@ local Location = {}
 ---@return nil
 function Location:assign(url) end
 
+---@param url string
+---@return nil
+function Location:replace(url) end
+
 ---@return nil
 function Location:reload() end
 

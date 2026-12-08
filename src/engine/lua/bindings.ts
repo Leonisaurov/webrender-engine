@@ -539,6 +539,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Location.assign': (target, args) => {
     (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
   },
+  'Location.replace': (target, args) => {
+    (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
+  },
   'Location.reload': (target) => (target as LuaLocationFacade).engine.reloadDocument(),
 
   'URL.href': (target, args) => setOrReadUrlValue(target, args, 'href'),

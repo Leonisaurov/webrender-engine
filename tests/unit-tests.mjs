@@ -2083,7 +2083,7 @@ const results = await page.evaluate(async () => {
   // Esperar los casos asíncronos de la página original antes de reemplazar su
   // documento y comprobar el camino HTML real de scripts Lua.
   await Promise.all(pending);
-  await test('lua: window.location expone URL virtual y navega con ruta relativa', async () => {
+  await test('lua: window.location expone URL virtual y replace navega con ruta relativa', async () => {
     E.pageScripting = { javascript: false, lua: true };
     const sourceUrl = new URL('/target/lua-location/source.html?mode=lua#before', location.href).href;
     const targetUrl = new URL('../lua-polyglot.html', sourceUrl).href;
@@ -2094,7 +2094,7 @@ const results = await page.evaluate(async () => {
       localStorage:setItem("${snapshotKey}", table.concat({
         location.href, location.origin, location.pathname, location.search, location.hash
       }, "|"))
-      location.href = "../lua-polyglot.html"
+      location:replace("../lua-polyglot.html")
     </script><p>navigating</p></body></html>`;
     await E.loadDocument(html, sourceUrl);
     const expected = [
