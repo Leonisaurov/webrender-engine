@@ -525,6 +525,7 @@ export class RenderEngine {
   }>>();
   private containerUnitUsage: boolean | null = null;
   private lastScrollStateQuerySignature: string | null = null;
+  private reportingError = false;
   private rafCallbacks = new Map<number, (t: number) => void>();
   private rafSeq = 1;
   private timers = new Map<number, { handle: unknown; kind: 'timeout' | 'interval' }>();
@@ -665,9 +666,16 @@ export class RenderEngine {
     const message = err?.message ?? String(err);
     const firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
     this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
-    if (this.document) {
+    if (this.document && !this.reportingError) {
+      this.reportingError = true;
       const errorEvent = new EngineEvent('error', { bubbles: true });
-      dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+      try {
+        dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+      } catch (dispatchError: any) {
+        this.log(`[engine] error event dispatch failed: ${dispatchError?.message ?? String(dispatchError)}`, 'error', 'engine');
+      } finally {
+        this.reportingError = false;
+      }
     }
   }
 

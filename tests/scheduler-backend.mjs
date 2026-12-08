@@ -53,6 +53,18 @@ try {
       viewport: { width: 320, height: 480 },
       scheduler,
     });
+    engine.document = window.__ENGINE__.document;
+    const errorTarget = engine.document.documentElement;
+    const originalOwnerEngine = errorTarget._engine;
+    let errorEventCalls = 0;
+    const throwingErrorListener = () => { errorEventCalls++; throw null; };
+    errorTarget._engine = engine;
+    errorTarget.addEventListener('error', throwingErrorListener);
+    let reportErrorPropagated = false;
+    try { engine.reportError(new Error('outer report test'), 'scheduler-test'); }
+    catch { reportErrorPropagated = true; }
+    errorTarget.removeEventListener('error', throwingErrorListener);
+    errorTarget._engine = originalOwnerEngine;
     const ticks = [];
     engine.tick = timestamp => ticks.push(timestamp);
     const timerId = engine.scheduleTimeout(() => {}, 10);
@@ -90,6 +102,8 @@ try {
 
     return {
       now: scheduler.now(),
+      errorEventCalls,
+      reportErrorPropagated,
       ticks,
       timeoutCompleted,
       clearedFrame: cancelledFrames.includes(queuedFrameHandle),
@@ -104,6 +118,8 @@ try {
   });
 
   assert.equal(result.now, 17);
+  assert.equal(result.errorEventCalls, 1, 'an error listener failure must not recursively redispatch error events');
+  assert.equal(result.reportErrorPropagated, false, 'reportError must contain failures while dispatching its error event');
   assert.deepEqual(result.ticks, [123]);
   assert.equal(result.timeoutCompleted, true);
   assert.equal(result.clearedFrame, true);
