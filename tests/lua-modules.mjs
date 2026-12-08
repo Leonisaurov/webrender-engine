@@ -185,18 +185,57 @@ try {
         document:getElementById("module-result"):setAttribute("data-recovered", "yes")
       `, 'https://virtual.test/app/index.html');
       await new Promise((resolve) => setTimeout(resolve, 50));
-
-      return {
+      const moduleDocumentSnapshot = {
         passed: engine.document.getElementById('module-result')?.getAttribute('data-passed') === 'yes',
         recovered: recoveryAccepted && engine.document.getElementById('module-result')?.getAttribute('data-recovered') === 'yes',
         awaitRejected: engine.document.getElementById('module-result')?.getAttribute('data-await') === 'yes',
         overBudgetAccepted,
         overBudgetError: engine.consoleEntries.filter((entry) => entry.level === 'error').at(-1)?.parts.map(String).join(' '),
         luaRuntime: engine.luaRuntime !== null,
-        calls,
+        calls: [...calls],
         redirectedBodyReads,
         moduleCount: engine.preloadedLuaModuleSources?.size ?? -1,
         errors: engine.consoleEntries.filter((entry) => entry.level === 'error').map((entry) => entry.parts),
+      };
+
+      let resolveLateFetch;
+      let notifyLateFetchStarted;
+      const lateFetchStarted = new Promise((resolve) => { notifyLateFetchStarted = resolve; });
+      let lateModuleSignal = null;
+      let lateModuleBodyReads = 0;
+      window.fetch = (input, init = {}) => {
+        const requestUrl = new URL(String(input), location.href);
+        if (requestUrl.pathname !== '/app/cancel/pending.lua') return nativeFetch(input, init);
+        lateModuleSignal = init.signal ?? null;
+        notifyLateFetchStarted();
+        return new Promise((resolve) => { resolveLateFetch = resolve; });
+      };
+      const obsoleteDocumentLoad = engine.loadDocument(`<!doctype html><body>
+        <script type="text/lua-module" src="/app/cancel/pending.lua"></script>
+      </body>`, 'https://virtual.test/app/cancel/index.html');
+      await lateFetchStarted;
+      await engine.loadDocument('<!doctype html><body><p id="after-module-cancel">new document</p></body>',
+        'https://virtual.test/app/after-cancel.html');
+      const lateModuleRequestAborted = lateModuleSignal?.aborted === true;
+      resolveLateFetch({
+        ok: true,
+        url: 'https://virtual.test/app/cancel/pending.lua',
+        headers: { get: () => null },
+        text: async () => {
+          lateModuleBodyReads++;
+          return 'late_module_execution_count = (late_module_execution_count or 0) + 1';
+        },
+      });
+      await obsoleteDocumentLoad;
+      const lateModuleNotCached = !engine.preloadedLuaModuleSources?.has('https://virtual.test/app/cancel/pending.lua');
+      const replacementDocumentSurvived = engine.document.getElementById('after-module-cancel')?.textContent === 'new document';
+
+      return {
+        ...moduleDocumentSnapshot,
+        lateModuleRequestAborted,
+        lateModuleBodyReads,
+        lateModuleNotCached,
+        replacementDocumentSurvived,
       };
     } finally {
       engine.pageScripting = { javascript: true, lua: true };
@@ -216,7 +255,11 @@ try {
   assert.ok(result.calls.length >= 6, 'declared module sources are prefetched');
   assert.ok(result.calls.every((call) => call.credentials === 'omit' && call.redirect === 'error'),
     'module preloads omit credentials and reject redirects');
-  console.log('Lua modules: same-origin preload, relative require, partial cyclic exports and text-only execution passed');
+  assert.equal(result.lateModuleRequestAborted, true, 'navigation aborts an active external Lua module request');
+  assert.equal(result.lateModuleBodyReads, 0, 'a late module response is not read after navigation');
+  assert.equal(result.lateModuleNotCached, true, 'a late module response is not cached for the replacement document');
+  assert.equal(result.replacementDocumentSurvived, true, 'the replacement document stays current');
+  console.log('Lua modules: same-origin preload, relative require, cyclic exports, cancellation and text-only execution passed');
 } finally {
   await browser.close();
 }
