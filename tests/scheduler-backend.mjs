@@ -65,6 +65,10 @@ try {
     catch { reportErrorPropagated = true; }
     errorTarget.removeEventListener('error', throwingErrorListener);
     errorTarget._engine = originalOwnerEngine;
+    const unprintableError = Object.defineProperty({}, 'message', { get() { throw null; } });
+    let errorFormattingPropagated = false;
+    try { engine.reportError(unprintableError, 'scheduler-format-test'); }
+    catch { errorFormattingPropagated = true; }
     const ticks = [];
     engine.tick = timestamp => ticks.push(timestamp);
     const timerId = engine.scheduleTimeout(() => {}, 10);
@@ -104,6 +108,7 @@ try {
       now: scheduler.now(),
       errorEventCalls,
       reportErrorPropagated,
+      errorFormattingPropagated,
       ticks,
       timeoutCompleted,
       clearedFrame: cancelledFrames.includes(queuedFrameHandle),
@@ -120,6 +125,7 @@ try {
   assert.equal(result.now, 17);
   assert.equal(result.errorEventCalls, 1, 'an error listener failure must not recursively redispatch error events');
   assert.equal(result.reportErrorPropagated, false, 'reportError must contain failures while dispatching its error event');
+  assert.equal(result.errorFormattingPropagated, false, 'error formatting must not throw through the frame scheduler');
   assert.deepEqual(result.ticks, [123]);
   assert.equal(result.timeoutCompleted, true);
   assert.equal(result.clearedFrame, true);

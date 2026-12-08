@@ -663,19 +663,26 @@ export class RenderEngine {
   }
 
   reportError(err: any, source: string) {
-    const message = err?.message ?? String(err);
-    const firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
-    this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
-    if (this.document && !this.reportingError) {
-      this.reportingError = true;
+    let message = 'Unknown error';
+    let firstStack = '';
+    try {
+      message = err?.message ?? String(err);
+      firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
+    } catch { /* Error formatting must never escape the frame loop. */ }
+    try { this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page'); }
+    catch { /* Console listeners are not allowed to break error reporting. */ }
+    if (!this.document || this.reportingError) return;
+    this.reportingError = true;
+    try {
       const errorEvent = new EngineEvent('error', { bubbles: true });
+      dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+    } catch (dispatchError: any) {
       try {
-        dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
-      } catch (dispatchError: any) {
-        this.log(`[engine] error event dispatch failed: ${dispatchError?.message ?? String(dispatchError)}`, 'error', 'engine');
-      } finally {
-        this.reportingError = false;
-      }
+        const detail = dispatchError?.message ?? String(dispatchError);
+        this.log(`[engine] error event dispatch failed: ${detail}`, 'error', 'engine');
+      } catch { /* A failing error event or console cannot interrupt rendering. */ }
+    } finally {
+      this.reportingError = false;
     }
   }
 
