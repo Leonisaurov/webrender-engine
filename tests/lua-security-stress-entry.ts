@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { Document, elementWithStyle } from '../src/engine/dom/nodes';
 import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
+import { PlatformMicrotaskQueue } from '../src/engine/scheduler';
 
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
+const platformQueue = new PlatformMicrotaskQueue();
 const errors: Array<{ error: unknown; source: string }> = [];
 const logs: unknown[] = [];
 let nextTimer = 1;
@@ -32,6 +34,10 @@ const engine: any = {
   },
   clearTimer(id: number) { timers.delete(id); },
   cancelRaf(id: number) { timers.delete(id); },
+  enqueuePlatformMicrotask(callback: () => void, owner: object, onDiscard?: () => void) {
+    return platformQueue.enqueue(callback, { owner, onDiscard });
+  },
+  cancelPlatformMicrotasks(owner: object) { platformQueue.cancelOwner(owner); },
 };
 
 const document = new Document();
@@ -115,6 +121,44 @@ for (let index = 0; index < workBudgetCases.length; index++) {
   ), true, `${label} must not continue after protected budget exhaustion`);
 }
 
+const fairnessTarget = elementWithStyle('div');
+fairnessTarget.id = 'lua-scheduler-fairness';
+body.appendChild(fairnessTarget);
+const errorsBeforeFairness = errors.length;
+let countWhenHostTimerRan = -1;
+const hostTimerTurn = new Promise<void>((resolve) => {
+  setTimeout(() => {
+    countWhenHostTimerRan = Number(fairnessTarget.getAttribute('data-fairness-count') ?? 0);
+    resolve();
+  }, 0);
+});
+assert.equal(await runtime.execute(`
+  local target = document:getElementById("lua-scheduler-fairness")
+  local observer
+  observer = MutationObserver(function()
+    local count = tonumber(target:getAttribute("data-fairness-count")) or 0
+    count = count + 1
+    target:setAttribute("data-fairness-count", tostring(count))
+    if count == 1200 then observer:disconnect() end
+  end)
+  observer:observe(target, { attributes = true })
+  target:setAttribute("data-fairness-count", "0")
+`, 'sustained-microtask-fairness.lua'), true,
+'the Lua self-feeding observer should start successfully');
+await hostTimerTurn;
+assert.ok(countWhenHostTimerRan > 0 && countWhenHostTimerRan < 1200,
+  `a host timer should run between bounded Lua queue drains (observed after ${countWhenHostTimerRan} callbacks)`);
+const fairnessDeadline = performance.now() + 5000;
+while (Number(fairnessTarget.getAttribute('data-fairness-count')) !== 1200
+  && performance.now() < fairnessDeadline) {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+assert.equal(Number(fairnessTarget.getAttribute('data-fairness-count')), 1200,
+  'the self-feeding Lua observer should finish after yielding between queue drains');
+assert.equal(errors.length, errorsBeforeFairness, `scheduler yielding should not report Lua callback errors: ${JSON.stringify(
+  errors.slice(errorsBeforeFairness).map(({ error, source }) => ({ message: String(error), source })),
+)}`);
+
 // Queue a DOM listener, host timers, a frame callback, and a sleeping Lua task.
 // Disposal is synchronous: it must cancel each pending timer without real
 // sleeps, detach the listener, and prevent callbacks from mutating the DOM.
@@ -134,9 +178,10 @@ assert.equal(await runtime.execute(`
 assert.ok(timers.size >= 4, 'test queued host callbacks and a coroutine timer');
 const beforeDispose = button.textContent;
 runtime.dispose();
+platformQueue.dispose();
 assert.equal(timers.size, 0, 'dispose synchronously cancels runtime-owned timers');
 dispatchEvent(button, new EngineEvent('click'));
 assert.equal(button.textContent, beforeDispose, 'disposed Lua listener cannot mutate the DOM');
 assert.equal(await runtime.execute('error("disposed")', 'disposed.lua'), false);
 
-console.log('Lua security stress: GC pressure, VM/string work quotas, pcall enforcement, and deterministic teardown passed');
+console.log('Lua security stress: GC pressure, VM/string work quotas, sustained queue fairness, pcall enforcement, and deterministic teardown passed');
