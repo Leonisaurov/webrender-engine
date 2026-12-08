@@ -1868,24 +1868,38 @@ export class RenderEngine {
     if (this.running || this.destroyed) return;
     this.running = true;
     const loop = (t: number) => {
-      this.frameHandle = null;
-      if (!this.running) return;
-      this.frameCount++;
-      if (t - this.fpsTime > 1000) {
-        this.fps = this.frameCount;
-        this.frameCount = 0;
-        this.fpsTime = t;
-        this.emit('fps', this.fps);
-      }
+      let phase = 'clear frame handle';
       try {
-        this.tick(t);
-      } catch (err: any) {
-        this.reportError(err, 'frame');
-      }
-      if (this.running && this.hasFrameWork()) {
-        this.frameHandle = this.scheduler.requestFrame(loop);
-      } else {
+        this.frameHandle = null;
+        if (!this.running) return;
+        this.frameCount++;
+        if (t - this.fpsTime > 1000) {
+          this.fps = this.frameCount;
+          this.frameCount = 0;
+          this.fpsTime = t;
+          phase = 'emit fps';
+          this.emit('fps', this.fps);
+        }
+        phase = 'tick';
+        try {
+          this.tick(t);
+        } catch (err: any) {
+          phase = 'report frame error';
+          this.reportError(err, 'frame');
+        }
+        phase = 'check frame work';
+        if (this.running && this.hasFrameWork()) {
+          phase = 'request next frame';
+          this.frameHandle = this.scheduler.requestFrame(loop);
+        } else {
+          this.running = false;
+        }
+      } catch (error) {
+        const detail = error instanceof Error
+          ? `${error.name}: ${error.message}`
+          : `${typeof error}: ${String(error)}`;
         this.running = false;
+        throw new Error(`Aurora frame loop ${phase} threw ${detail}`);
       }
     };
     this.frameHandle = this.scheduler.requestFrame(loop);

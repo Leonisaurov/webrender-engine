@@ -332,7 +332,8 @@ assert.equal(vm.runInContext(`(() => {
   form.reset();
   const resetToDefault = selectedOptions.length === 1 && option.selected;
   const result = [forms.length === formsBefore + 1, forms.namedItem('live-form') === form,
-    controls.length, controls[0] === input, options.length, options[0] === option,
+    controls instanceof HTMLFormControlsCollection, controls.length, controls[0] === input,
+    options.length, options[0] === option,
     selectedOptions.length, selectedOptions[0] === option, option.selected,
     select.selectedIndex, option.index, select.value, option.defaultSelected,
     images[images.length - 1] === image,
@@ -341,7 +342,7 @@ assert.equal(vm.runInContext(`(() => {
   form.remove(); image.remove(); anchor.remove();
   return result;
 })()`, context),
-  'true|true|2|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
+  'true|true|true|2|true|1|true|1|true|true|0|0|picked|true|true|true|true|true|true',
   'Android document, form, select and link collections reflect subsequent Aurora DOM changes');
 assert.equal(vm.runInContext(`(() => {
   const form = document.createElement('form');
@@ -385,6 +386,22 @@ assert.equal(vm.runInContext(`(() => {
 })()`, context),
   'true|true|[object HTMLOptionsCollection]|2|1|true|true|-1|-1',
   'select.options exposes a live HTMLOptionsCollection with indexed add/remove and selection state');
+assert.equal(vm.runInContext(`(() => {
+  const form = document.createElement('form');
+  const input = document.createElement('input'); input.defaultValue = 'initial'; input.value = 'edited'; input.defaultValue = 'new default';
+  const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.defaultChecked = true;
+  checkbox.checked = false; checkbox.indeterminate = true;
+  const textarea = document.createElement('textarea'); textarea.defaultValue = 'first'; textarea.value = 'edited area'; textarea.defaultValue = 'reset area';
+  form.append(input, checkbox, textarea); document.body.appendChild(form);
+  const beforeReset = [input.defaultValue, input.value, checkbox.defaultChecked,
+    checkbox.checked, checkbox.indeterminate, textarea.defaultValue, textarea.value];
+  form.reset();
+  const afterReset = [input.value, checkbox.checked, checkbox.indeterminate, textarea.value];
+  form.remove();
+  return [...beforeReset, ...afterReset].join('|');
+})()`, context),
+  'new default|edited|true|false|true|reset area|edited area|new default|true|false|reset area',
+  'input/textarea defaults remain separate from edited values, and form reset restores values and checkbox state');
 card._primaryBox = { x: 20, y: 35, width: 50, height: 25, display: 'block', paddingBoxW: 44, paddingBoxH: 22, scroll: { x: 2, y: 3, contentW: 60, contentH: 40 }, positioned: 'relative' };
 engine.rootScroll = { x: 5, y: 7 };
 runtime.evalScript(`

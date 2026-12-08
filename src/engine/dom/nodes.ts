@@ -641,7 +641,7 @@ export class Element extends DomNode {
   _computedStyle: any = undefined;
   _boxes: any = undefined;
   _cascadeDirty?: boolean;
-  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; selected?: boolean; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
+  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; selected?: boolean; indeterminate?: boolean; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
@@ -958,8 +958,17 @@ export class Element extends DomNode {
   set type(v: string) { this.setAttribute('type', v); }
   get name(): string { return this.getAttribute('name') ?? ''; }
   set name(v: string) { this.setAttribute('name', v); }
+  get defaultValue(): string {
+    if (this.tagName === 'textarea') return this.textContent ?? '';
+    return this.getAttribute('value') ?? '';
+  }
+  set defaultValue(v: string) {
+    const value = String(v);
+    if (this.tagName === 'textarea') this.textContent = value;
+    else this.setAttribute('value', value);
+  }
   get value(): string {
-    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
+    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this._value ?? this.getAttribute('value') ?? 'on';
     if (this.tagName === 'select') {
       const options = this.querySelectorAll('option');
       const selected = options.filter(option => option.selected && !option.disabled);
@@ -968,7 +977,7 @@ export class Element extends DomNode {
       return option.value;
     }
     if (this.tagName === 'option') {
-      return this._value ?? this.getAttribute('value') ?? (this.textContent ?? '').trim().replace(/\s+/g, ' ');
+      return this.getAttribute('value') ?? (this.textContent ?? '').trim().replace(/\s+/g, ' ');
     }
     if (this.tagName === 'textarea') return this._value ?? this.textContent ?? '';
     return this._value ?? this.getAttribute('value') ?? '';
@@ -984,6 +993,11 @@ export class Element extends DomNode {
         if (selected) matched = true;
       }
       this._value = null;
+    } else if (this.tagName === 'option') {
+      this.setAttribute('value', value);
+    } else if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) {
+      this.setAttribute('value', value);
+      this._value = null;
     } else {
       this._value = value;
     }
@@ -997,6 +1011,17 @@ export class Element extends DomNode {
   set checked(v: boolean) {
     this._state.checked = !!v;
     // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
+    this._onAttrsChanged();
+  }
+  get defaultChecked(): boolean { return this.hasAttribute('checked'); }
+  set defaultChecked(v: boolean) {
+    if (v) this.setAttribute('checked', '');
+    else this.removeAttribute('checked');
+  }
+  get indeterminate(): boolean { return this.tagName === 'input' && this._state.indeterminate === true; }
+  set indeterminate(v: boolean) {
+    if (this.tagName !== 'input') return;
+    this._state.indeterminate = !!v;
     this._onAttrsChanged();
   }
   get selected(): boolean {
@@ -1105,8 +1130,9 @@ export class Element extends DomNode {
       ? this.querySelectorAll('input,select,textarea')
       : [this];
     for (const field of fields) {
-      field._value = field.getAttribute('value') ?? '';
+      field._value = null;
       field._state.checked = field.hasAttribute('checked');
+      field._state.indeterminate = false;
       if (field.tagName === 'select') {
         const options = field.querySelectorAll('option');
         if (field.multiple) {
