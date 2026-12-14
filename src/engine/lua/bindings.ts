@@ -410,6 +410,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     boundedLuaSelector(args[0]), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
     createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
+  'Document.elementFromPoint': (target, args) => target.elementFromPoint(Number(args[0]), Number(args[1])),
   'Document.createElement': (target, args) => target.createElement(String(args[0] ?? '')),
   'Document.createElementNS': (target, args) => target.createElementNS(args[0] as string | null, String(args[1] ?? '')),
   'Document.createDocumentFragment': (target) => target.createDocumentFragment(),

@@ -204,6 +204,13 @@ document.appendChild(html);
 html.appendChild(body);
 document._engine = engine;
 engine.document = document;
+const elementFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
+engine.input = {
+  hit(point: { clientX: number; clientY: number; docX: number; docY: number }) {
+    elementFromPointCalls.push(point);
+    return { element: body };
+  },
+};
 
 const runtime = await LuaScriptRuntime.create(engine);
 const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_, index): [string, string] => [`k${index}`, 'v']));
@@ -637,6 +644,10 @@ const source = `
   local secondPerformanceTime = performance:now()
   assert(firstPerformanceTime >= 0 and secondPerformanceTime >= firstPerformanceTime,
     "Performance.now returns monotonic timestamps")
+  assert(document:elementFromPoint(5, 6) == document.body,
+    "Document.elementFromPoint returns the shared hit-test target")
+  assert(document:elementFromPoint(-1, 6) == nil,
+    "Document.elementFromPoint returns nil outside the viewport")
   assert(window.innerWidth == 800 and window.outerWidth == 800
     and window.innerHeight == 600 and window.outerHeight == 600,
     "Window inner and outer dimensions reflect the Engine viewport")
@@ -868,6 +879,8 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
+assert.deepEqual(elementFromPointCalls, [{ clientX: 5, clientY: 6, docX: 17, docY: 40 }],
+  'Document.elementFromPoint forwards viewport coordinates and root scroll to the shared hit tester');
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.deepEqual(engine.navigations, [
   'https://aurora.test/section/page?mode=lua#start',
