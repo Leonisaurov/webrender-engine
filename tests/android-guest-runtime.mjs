@@ -994,7 +994,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1505,6 +1505,40 @@ assert.equal(vm.runInContext('canvasResetResult', context), '12|9|#000000|srgb',
   'CanvasRenderingContext2D.reset clears content and restores its defaults');
 assert.equal(resetCanvasNode._androidCanvasRecorder.commands.length, 0,
   'CanvasRenderingContext2D.reset clears the actual Android display list');
+runtime.evalScript(`
+  globalThis.offscreenCanvasResult = (() => {
+    const offscreen = new OffscreenCanvas(8, 6);
+    const offscreenContext = offscreen.getContext('2d');
+    offscreenContext.fillStyle = '#ff0000';
+    offscreenContext.fillRect(0, 0, 8, 6);
+    const dimensions = [offscreen instanceof OffscreenCanvas,
+      Object.prototype.toString.call(offscreen), offscreenContext.canvas === offscreen,
+      offscreen.width, offscreen.height, offscreen.getContext('webgl') === null];
+    offscreen.width = 10;
+    offscreenContext.fillRect(1, 1, 2, 2);
+    const destination = document.querySelector('canvas').getContext('2d');
+    destination.drawImage(offscreen, 4, 5);
+    return dimensions.join('|');
+  })();
+`);
+assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object OffscreenCanvas]|true|8|6|true',
+  'OffscreenCanvas provides a bounded detached 2D canvas and returns its own context.canvas');
+const offscreenDraw = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).find(command => command.op === 'image' && command.commands);
+assert.ok(offscreenDraw, 'OffscreenCanvas display lists can be drawn into a page canvas');
+assert.ok(offscreenDraw.commands.some(command => command.op === 'rect'),
+  'drawImage snapshots the offscreen display list');
+runtime.evalScript(`
+  globalThis.offscreenBoundsResult = (() => {
+    let dimensionError = '';
+    try { new OffscreenCanvas(4096, 4096); } catch (error) { dimensionError = error.name; }
+    for (let index = 0; index < 7; index++) new OffscreenCanvas(1, 1);
+    let objectLimitError = '';
+    try { new OffscreenCanvas(1, 1); } catch (error) { objectLimitError = error.name; }
+    return [dimensionError, objectLimitError].join('|');
+  })();
+`);
+assert.equal(vm.runInContext('offscreenBoundsResult', context), 'RangeError|RangeError',
+  'OffscreenCanvas enforces pixel-area and per-page object limits');
 runtime.evalScript(`
   globalThis.fontApiResult = 'pending';
   globalThis.fontApiEvents = [];
