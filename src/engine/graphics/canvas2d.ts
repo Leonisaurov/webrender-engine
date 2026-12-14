@@ -1,6 +1,7 @@
 // Page Canvas 2D backend. The host surface is never exposed to the guest VM.
 // RPC method/property vocabulary follows Android's canvas.call/get/set bridge.
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
+import { GLSession, glSurface, registerGL, unregisterGL } from './webgl.ts';
 
 const METHODS = new Set('save restore beginPath closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo clip fill stroke isPointInPath isPointInStroke fillRect clearRect strokeRect fillText strokeText translate scale rotate transform setTransform resetTransform getTransform setLineDash getLineDash measureText createLinearGradient createRadialGradient createConicGradient createPattern drawImage getImageData putImageData'.split(' '));
 const PROPS = new Set('fillStyle strokeStyle font textAlign textBaseline direction lineWidth lineCap lineJoin miterLimit lineDashOffset globalAlpha globalCompositeOperation imageSmoothingEnabled imageSmoothingQuality shadowBlur shadowColor shadowOffsetX shadowOffsetY'.split(' '));
@@ -11,7 +12,7 @@ const MAX_CONTEXTS = 16, MAX_READ = 131072, MAX_RPC = 2_500_000;
 type Node = { uid: number; tagName: string; ownerDocument: any; getAttribute(n: string): string | null; setAttribute(n: string, v: string): void; _loadedImage?: HTMLImageElement | null };
 type Surface = { node: Node; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; gradients: Map<number, CanvasGradient | CanvasPattern>; patterns: Set<number>; next: number; depth: number; path: number; clips: number; stops: number; ops: number; second: number };
 const surfaces = new WeakMap<object, Surface>();
-function dimension(node: Node, key: 'width' | 'height'): number {
+function dimension(node: Pick<Node, 'getAttribute'>, key: 'width' | 'height'): number {
   const raw = node.getAttribute(key);
   const match = raw?.match(/^\s*\+?(\d+)/);
   return match ? Math.min(Number(match[1]), 0xffffffff) : key === 'width' ? 300 : 150;
@@ -22,16 +23,17 @@ function bounds(w: number, h: number) {
 function scalar(v: unknown): boolean { return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e7 || typeof v === 'string' && v.length <= 8192 || typeof v === 'boolean' || v === null; }
 function argsSafe(args: unknown[]): boolean { return args.length <= 16 && args.every(v => scalar(v) || Array.isArray(v) && v.length <= 128 && v.every(scalar)); }
 export function pageCanvasSurface(node: object): HTMLCanvasElement | undefined {
-  const s = surfaces.get(node);
+  const s = surfaces.get(node) ?? glSurface(node);
   // Never paint a stale bitmap if attributes changed outside the guest bridge.
   return s && s.canvas.width === dimension(s.node, 'width') && s.canvas.height === dimension(s.node, 'height') ? s.canvas : undefined;
 }
 
 export class CanvasRegistry {
   private entries = new Map<number, Surface>();
+  private glEntries = new Map<number, GLSession>();
   private patternPixels = 0;
-  get stats() { return { contexts: this.entries.size, pixels: [...this.entries.values()].reduce((n, s) => n + s.canvas.width * s.canvas.height, 0) }; }
-  clear() { for (const s of this.entries.values()) { surfaces.delete(s.node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); } this.entries.clear(); this.patternPixels = 0; }
+  get stats() { return { contexts: this.entries.size + this.glEntries.size, pixels: [...this.entries.values(), ...this.glEntries.values()].reduce((n, s) => n + s.canvas.width * s.canvas.height, 0) }; }
+  clear() { for (const s of this.entries.values()) { surfaces.delete(s.node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); } this.entries.clear(); for (const gl of this.glEntries.values()) { unregisterGL(gl.node); gl.destroy(); } this.glEntries.clear(); this.patternPixels = 0; }
   private check(w: number, h: number, old = 0) { bounds(w, h); if (this.stats.pixels + this.patternPixels - old + w * h > TOTAL_PIXELS) throw new RangeError('Canvas document pixel budget exceeded'); }
   private resize(s: Surface, w: number, h: number, force = false) {
     if (!force && s.canvas.width === w && s.canvas.height === h) return;
@@ -41,6 +43,7 @@ export class CanvasRegistry {
   }
   attributesChanged(node: Node, name: string) {
     if (node.tagName !== 'canvas' || !/^(width|height)$/i.test(name)) return;
+    const gl = this.glEntries.get(node.uid); if (gl) { try { const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h,gl.canvas.width*gl.canvas.height);gl.resize(w,h); }catch{gl.resize(0,0);}return; }
     const s = this.entries.get(node.uid); if (!s) return;
     try { this.resize(s, dimension(node, 'width'), dimension(node, 'height'), true); }
     catch { s.canvas.width = s.canvas.height = 0; s.depth = s.path = s.clips = 0; }
@@ -49,7 +52,7 @@ export class CanvasRegistry {
     let s = this.entries.get(node.uid);
     const w = dimension(node, 'width'), h = dimension(node, 'height');
     if (s) { this.resize(s, w, h); return s; }
-    if (this.entries.size >= MAX_CONTEXTS) throw new RangeError('Canvas context budget exceeded');
+    if (this.stats.contexts >= MAX_CONTEXTS) throw new RangeError('Canvas context budget exceeded');
     this.check(w, h);
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Canvas 2D backend unavailable');
@@ -58,6 +61,7 @@ export class CanvasRegistry {
   }
   private source(id: unknown, engine: any, lookup?: (id: number) => Node | undefined): CanvasImageSource {
     if (!Number.isSafeInteger(id)) throw new TypeError('Invalid image source');
+    const gl = this.glEntries.get(id as number); if(gl && gl.node.ownerDocument === engine.document)return gl.canvas;
     let source = this.entries.get(id as number);
     if (source && source.node.ownerDocument === engine.document) {
       this.resize(source, dimension(source.node, 'width'), dimension(source.node, 'height'));
@@ -97,11 +101,28 @@ export class CanvasRegistry {
     if (q.op === 'resize') {
       if (q.key !== 'width' && q.key !== 'height') throw new TypeError('Invalid dimension');
       const n = Number(q.value), w = q.key === 'width' ? n : dimension(node, 'width'), h = q.key === 'height' ? n : dimension(node, 'height');
-      const s = this.entries.get(node.uid); this.check(w, h, s ? s.canvas.width * s.canvas.height : 0);
-      node.setAttribute(q.key, String(n)); if (s) this.resize(s, w, h, true); engine.invalidate('layout'); return;
+      const s = this.entries.get(node.uid),gl=this.glEntries.get(node.uid); const old=s??gl; this.check(w,h,old?old.canvas.width*old.canvas.height:0);
+      node.setAttribute(q.key, String(n)); if (s) this.resize(s, w, h, true); if(gl)gl.resize(w,h); engine.invalidate('layout'); return;
     }
     if (q.op === 'release') { const s = this.entries.get(node.uid); if (s) { surfaces.delete(node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); this.entries.delete(node.uid); engine.requestPaint(); } return; }
-    if (q.op === 'open') { this.open(node); engine.requestPaint(); return true; }
+    if (q.op === 'glOpen') {
+      if(this.entries.has(node.uid)||!['webgl','webgl2'].includes(q.mode))return null;
+      const existing=this.glEntries.get(node.uid);if(existing)return existing.mode===q.mode?existing.describe():null;
+      if(this.glEntries.size>=4||this.stats.contexts>=MAX_CONTEXTS)throw new RangeError('WebGL context budget');
+      const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h);
+      const gl=GLSession.open(node,q.mode,w,h,q.options,()=>engine.requestPaint());if(!gl)return null;
+      this.glEntries.set(node.uid,gl);registerGL(node,gl);engine.requestPaint();return gl.describe();
+    }
+    const gl=this.glEntries.get(node.uid);
+    if(q.op==='glCall'||q.op==='glLose'||q.op==='glSize'){
+      if(!gl)throw new TypeError('WebGL context is not active');
+      const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h,gl.canvas.width*gl.canvas.height);if(gl.canvas.width!==w||gl.canvas.height!==h)gl.resize(w,h);
+      if(q.op==='glSize')return q.key==='width'?gl.gl.drawingBufferWidth:gl.gl.drawingBufferHeight;
+      if(q.op==='glLose'){gl.lose(q.restore===true);return;}
+      return gl.call(q.method,q.args);
+    }
+    if(q.op==='export'&&gl){if(gl.canvas.width*gl.canvas.height>MAX_READ)throw new RangeError('Canvas export budget exceeded');return gl.canvas.toDataURL('image/png');}
+    if (q.op === 'open') { if(gl)return false; this.open(node); engine.requestPaint(); return true; }
     const s = this.entries.get(node.uid); if (!s) throw new Error('Canvas context is not active');
     this.resize(s, dimension(node, 'width'), dimension(node, 'height'));
     const second = Math.floor(performance.now() / 1000); if (s.second !== second) { s.second = second; s.ops = 0; }
@@ -216,20 +237,30 @@ const GUEST = `(function() {
     close(){const b=bitmaps.get(this);if(b.canvas){release.get(b.canvas)?.();b.canvas=null;}}
   }
   function snapshot(source,args){if(args.length!==0&&args.length!==4)throw new TypeError('Unsupported createImageBitmap overload');const s=sourceCanvas(source);if(!s)throw new TypeError('Invalid bitmap source');let [x,y,w,h]=args.length?args.map(Number):[0,0,s.naturalWidth??s.width,s.naturalHeight??s.height];if(![x,y,w,h].every(Number.isFinite)||!w||!h)throw new RangeError('Invalid bitmap rectangle');if(w<0){x+=w;w=-w;}if(h<0){y+=h;h=-h;}const c=makeCanvas(Math.trunc(w),Math.trunc(h));try{c.getContext('2d').drawImage(s,x,y,w,h,0,0,w,h);return new ImageBitmap(token,c);}catch(e){release.get(c)?.();throw e;}}
+  const glRefs=new WeakMap();
+  function createGL(canvas,rpc,description){
+    const gl={},refs=new Map();
+    const unwrap=v=>{if(glRefs.has(v)){const r=glRefs.get(v);if(r.owner!==gl)throw new TypeError('Foreign WebGL object');return {ref:r.id};}if(ArrayBuffer.isView(v)&&!(v instanceof DataView)){if(v.length>524288)throw new RangeError('WebGL transfer budget');return {type:v.constructor.name,data:Array.from(v)};}if(v&&typeof v==='object'&&!Array.isArray(v))throw new TypeError('Unrecognized WebGL argument object');return v;};
+    const wrap=v=>{if(v&&typeof v.ref==='number'){if(!refs.has(v.ref)){const o=Object.freeze({});refs.set(v.ref,o);glRefs.set(o,{owner:gl,id:v.ref});}return refs.get(v.ref);}return v;};
+    for(const [k,v]of Object.entries(description.constants))Object.defineProperty(gl,k,{value:v,enumerable:true});
+    Object.defineProperties(gl,{canvas:{get(){return owners.get(canvas)??canvas;}},drawingBufferWidth:{get(){return rpc({op:'glSize',key:'width'});}},drawingBufferHeight:{get(){return rpc({op:'glSize',key:'height'});}}});
+    for(const m of description.methods)Object.defineProperty(gl,m,{value:function(...args){if(m==='readPixels'){const target=args[6];if(!(target instanceof Uint8Array)||args.length!==7)throw new TypeError('Expected Uint8Array readback');const bytes=rpc({op:'glCall',method:m,args:[...args.slice(0,6),target.length]});target.set(bytes);return;}const v=rpc({op:'glCall',method:m,args:args.map(unwrap)});if(m==='getExtension'&&v?.extension==='WEBGL_lose_context')return {loseContext(){rpc({op:'glLose',restore:false});},restoreContext(){rpc({op:'glLose',restore:true});}};return wrap(v);}});
+    return gl;
+  }
   Object.assign(globalThis,{Path2D,ImageData,OffscreenCanvas,ImageBitmap,createImageBitmap:(source,...args)=>Promise.resolve().then(()=>snapshot(source,args))});
   return function(canvas, send, methods, props) {
     const rpc = q => { const r = JSON.parse(send(JSON.stringify(q))); if (r.error) { const E = r.error === 'RangeError' ? RangeError : r.error === 'TypeError' ? TypeError : Error; const e = new E(r.message); e.name = r.error; throw e; } return r.value; };
     const gradients = new Map(), gradientIds = new WeakMap();
     function gradient(id,pattern) { if (!gradients.has(id)) { const g = pattern?{setTransform(m={}){rpc({op:'patternTransform',id,matrix:[m.a??m.m11??1,m.b??m.m12??0,m.c??m.m21??0,m.d??m.m22??1,m.e??m.m41??0,m.f??m.m42??0].map(Number)});}}:{ addColorStop(offset,color) { rpc({op:'stop',id,offset:Number(offset),color:String(color)}); } }; gradients.set(id,g); gradientIds.set(g,id); } return gradients.get(id); }
-    let context;
+    let context,mode;
     release.set(canvas,()=>rpc({op:'release'}));
     for (const key of ['width','height']) Object.defineProperty(canvas,key,{enumerable:true,get(){return rpc({op:'size',key});},set(value){rpc({op:'resize',key,value:Number(value) >>> 0});}});
-    canvas.getContext = function(type) { if (String(type) !== '2d') return null; rpc({op:'open'}); if(context) return context; context = {}; Object.defineProperty(context,'canvas',{get(){return owners.get(canvas)??canvas;}});
+    canvas.getContext = function(type,options) { type=String(type);if(type==='experimental-webgl')type='webgl';if(context)return type===mode?context:null;if(type==='webgl'||type==='webgl2'){const desc=rpc({op:'glOpen',mode:type,options});if(!desc)return null;mode=type;context=createGL(canvas,rpc,desc);return context;}if(type!=='2d'||!rpc({op:'open'}))return null; mode='2d';context = {}; Object.defineProperty(context,'canvas',{get(){return owners.get(canvas)??canvas;}});
       for(const key of props.split(' ')) Object.defineProperty(context,key,{enumerable:true,get(){const v=rpc({op:'get',key});return v && v.gradient ? gradient(v.gradient,v.pattern) : v;},set(value){rpc({op:'set',key,value:gradientIds.has(value)?{gradient:gradientIds.get(value)}:value});}});
       for(const method of methods.split(' ')) context[method]=function(...args){if(method==='drawImage'||method==='createPattern') args[0]=sourceCanvas(args[0])?.__uid__; if(paths.has(args[0]))args[0]=paths.get(args[0]); if(method==='putImageData'){const p=args[0]; if(!(p instanceof ImageData)||p.data.length>524288) throw new TypeError('Invalid ImageData'); args[0]={width:p.width,height:p.height,data:Array.from(p.data)};} const v=rpc({op:'call',method,args}); if(method==='getImageData') return new ImageData(new Uint8ClampedArray(v.data),v.width,v.height); return v && v.gradient ? gradient(v.gradient,v.pattern) : v;};
       context.createImageData=function(w,h){if(w instanceof ImageData){h=w.height;w=w.width;}return new ImageData(Math.abs(Math.trunc(Number(w))),Math.abs(Math.trunc(Number(h))));}; return context;
     };
-    canvas.toDataURL=function(){rpc({op:'open'});return rpc({op:'export'});};
+    canvas.toDataURL=function(){if(!context)rpc({op:'open'});return rpc({op:'export'});};
   };
 })()`;
 

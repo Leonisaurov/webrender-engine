@@ -2,7 +2,7 @@ var advancedChecks = null;
 var advancedFailure = null;
 (async function(){
  const canvas=document.getElementById('scene'), image=document.getElementById('tile');
- if(!image.complete) await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});
+ for(let n=0;!image.complete&&n<200;n++) await new Promise(resolve=>setTimeout(resolve,25));if(!image.complete||!image.naturalWidth)throw new Error('Image failed to load');
  const g=canvas.getContext('2d');
  const pixel=(x,y)=>Array.from(g.getImageData(x,y,1,1).data);
  g.fillStyle='#182b42';g.fillRect(0,0,400,240);
