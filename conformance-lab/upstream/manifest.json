@@ -466,6 +466,90 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "infrastructure/reftest/reftest_fuzzy_1.html",
       "blob": "1930fe0ae8fb1aee30e91e691fe6a73ccfc87d0e"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_fuzzy_no_differences.html",
+      "blob": "95863904aac993ca569e3d574737117962c1c4d2"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_fuzzy_no_differences_1.html",
+      "blob": "9513f9bda82d0c40fe2b86a415d073e9863bf504"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/fuzzy-ref-1.html",
+      "blob": "e50fc11ef6ea80754e702becfbf675feebe3dbb9"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_wait_0.html",
+      "blob": "fec62a3cae00655a95f7bc569d2eb1f43eac6062"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_wait_TestRendered.html",
+      "blob": "4316d338b5c7e846cc281a1d84d9ffb4a5e99e14"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/legacy/README.md",
+      "blob": "01bb6f773e3ec380570f9f614f84e5c930ab5796"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/legacy/reftest_and_fail.html",
+      "blob": "2960195356238f03543207e9e6a3599361daeb91"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/legacy/reftest_and_fail_0-ref.html",
+      "blob": "565f663ed50d972e57b7bb0461e86e77d3842e62"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/instn-named-err-not-found.js",
+      "blob": "83c905103d1b4ba464525167cd56c26b96671f47"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/instn-named-err-not-found-empty_FIXTURE.js",
+      "blob": "e46c626cf4c891ec4017bc2ab2281b9114c22e91"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-export-dflt-expr-err-get-value.js",
+      "blob": "0c397452ff80a2b9b8dc08a5b585c31d32dbcd17"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-export-dflt-expr-err-eval.js",
+      "blob": "1363183194ea20b76b75822203b77ea96f32a071"
     }
   ]
 }
