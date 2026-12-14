@@ -1,0 +1,32 @@
+import pw from './cdp.mjs';
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+const base=process.env.BASE_URL||'http://127.0.0.1:3000', path='/target/media-test/index.html', out=process.env.MEDIA_OUT||'tests/media-results';
+await mkdir(out,{recursive:true});
+const browser=await pw.chromium.launch({args:['--autoplay-policy=no-user-gesture-required','--no-proxy-server']});
+const results=[];
+try {
+ const page=await browser.newPage({viewport:{width:1100,height:850}});
+ await page.goto(base+'/?doc='+encodeURIComponent(path)+'&vw=600&vh=480');
+ await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document.getElementById('v')?._mediaSession?.media.readyState>=2 && window.__ENGINE__.document.getElementById('a')?._mediaSession?.media.readyState>=2,null,{timeout:15000});
+ const guest=code=>page.evaluate(c=>window.__ENGINE__.scriptRuntime.evalScript(c),code);
+ const state=()=>guest('JSON.stringify({time:v.currentTime,duration:v.duration,paused:v.paused,ended:v.ended,ready:v.readyState,w:v.videoWidth,h:v.videoHeight,volume:v.volume,muted:v.muted,events:seen})').then(JSON.parse);
+ const check=(name,condition,detail)=>{results.push({name,pass:!!condition,detail});assert.ok(condition,name+': '+JSON.stringify(detail));};
+ const capture=async name=>{const data=await page.evaluate(()=>{const e=window.__ENGINE__, b=e.document.getElementById('v')._primaryBox; const c=e.canvas, d=e.dpr;const pixel=Array.from(c.getContext('2d').getImageData(Math.round((b.contentX+40)*d),Math.round((b.contentY+40)*d),1,1).data);return {pixel,png:c.toDataURL(),box:[b.contentX,b.contentY,b.contentW,b.contentH]};}); await writeFile(out+'/'+name+'.png',Buffer.from(data.png.split(',')[1],'base64'));return {pixel:data.pixel,box:data.box};};
+ let s=await state();check('metadata',s.w===160&&s.h===90&&Math.abs(s.duration-3)<.15,s);
+ let r=await capture('aurora-red');check('red decoded canvas',r.pixel[0]>200&&r.pixel[1]<40&&r.pixel[2]<40,r);
+ await guest('v.muted=true;v.play().then(function(){document.body.setAttribute("data-play","resolved")})');
+ await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('v')._mediaSession.media.currentTime>1.15);
+ check('guest play promise resolves',await page.evaluate(()=>window.__ENGINE__.document.body.getAttribute('data-play')==='resolved'),null);
+ let g=await capture('aurora-green');check('changing decoded canvas',g.pixel[1]>180&&g.pixel[0]<40&&g.pixel[2]<40,g);
+ await guest('v.pause()');s=await state();await page.waitForTimeout(250);let p=await state();check('pause',p.paused&&Math.abs(s.time-p.time)<.05,p);
+ const start=Date.now();await guest('v.currentTime=2.25;v.volume=.4;v.muted=false');await page.waitForFunction(()=>{const m=window.__ENGINE__.document.getElementById('v')._mediaSession.media;return !m.seeking&&Math.abs(m.currentTime-2.25)<.03;});await page.waitForTimeout(100);
+ let b=await capture('aurora-blue');check('seek changes pixels',b.pixel[2]>180&&b.pixel[0]<40&&b.pixel[1]<40,{...b,latencyMs:Date.now()-start});s=await state();check('volume and mute',Math.abs(s.volume-.4)<.01&&!s.muted,s);
+ await guest('v.play();a.volume=.25;a.play()');await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('v')._mediaSession.media.ended);s=await state();check('ended and real events',s.ended&&['v:loadedmetadata','v:playing','v:pause','v:seeking','v:seeked','v:ended','v:volumechange'].every(x=>s.events.includes(x)),s);
+ let audio=JSON.parse(await guest('JSON.stringify({time:a.currentTime,duration:a.duration,paused:a.paused,volume:a.volume,events:seen})'));check('audio clock',audio.time>0&&!audio.paused&&audio.volume===.25&&audio.events.includes('a:playing'),audio);
+ const ref=await browser.newPage({viewport:{width:600,height:480}});await ref.goto(base+path);await ref.waitForFunction(()=>document.querySelector('video').readyState>=2);await ref.evaluate(()=>{document.querySelector('video').currentTime=2.25;});await ref.waitForFunction(()=>!document.querySelector('video').seeking);await ref.screenshot({path:out+'/chromium-blue.png'});let reference=await ref.evaluate(()=>{const v=document.querySelector('video'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const x=c.getContext('2d');x.drawImage(v,0,0);return Array.from(x.getImageData(20,20,1,1).data);});check('Chromium pixel parity',reference.every((v,i)=>Math.abs(v-b.pixel[i])<=5),{reference,aurora:b.pixel});
+ const mp4=await page.evaluate(async()=>{const e=window.__ENGINE__,v=e.document.createElement('video');v.setAttribute('src','clip.mp4');v.setAttribute('preload','auto');e.document.body.appendChild(v);const m=e.media.get(v);const support=m.media.canPlayType('video/mp4; codecs=\"avc1.42E01E,mp4a.40.2\"');if(!support)return {support,skipped:true};const until=performance.now()+5000;while(m.media.readyState<2&&!m.failed&&performance.now()<until)await new Promise(r=>setTimeout(r,25));return {support,ready:m.media.readyState,width:m.width,error:m.media.error?.message};});
+ if(mp4.skipped) results.push({name:'MP4 decode',pass:null,detail:mp4});else check('MP4 decode',mp4.ready>=2&&mp4.width===160,mp4);
+ const old=await page.evaluate(async()=>{const e=window.__ENGINE__, old=e.document.getElementById('v')._mediaSession.media;await e.loadDocument('<p>next</p>',location.origin+'/next');return {sessions:e.media.size,src:old.getAttribute('src'),paused:old.paused};});check('navigation disposal',old.sessions===0&&old.src===null&&old.paused,old);
+ console.log(JSON.stringify(results,null,2));
+} catch(e){console.error(e);throw e;} finally {await writeFile(out+'/report.json',JSON.stringify(results,null,2));await browser.close().catch(e=>console.warn(e.message));}

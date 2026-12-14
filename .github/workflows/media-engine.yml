@@ -1,0 +1,43 @@
+name: Aurora multimedia M1
+on:
+  push:
+    branches: ['chatgpt/media-engine']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies and fixtures
+        run: |
+          bun install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          bash tests/generate-media-fixtures.sh
+      - name: Typecheck and build
+        run: |
+          npm run typecheck
+          npm run build
+      - name: Real media conformance smoke
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node scripts/serve.mjs --port 3000 --dir dist > /tmp/aurora-media-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep .25; done
+          node tests/media-m1.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-media-m1-evidence
+          path: |
+            tests/media-results/
+            /tmp/aurora-media-server.log
+          if-no-files-found: warn
