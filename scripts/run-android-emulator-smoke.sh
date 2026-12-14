@@ -79,6 +79,7 @@ curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
 curl --fail --silent http://127.0.0.1:4174/modules.html | grep -Fq 'type="module"'
 curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'module-api.js'
 curl --fail --silent http://127.0.0.1:4174/module-tla.js | grep -Fq 'await Promise.resolve'
+curl --fail --silent http://127.0.0.1:4174/module-simple.js | grep -Fq 'AURORA_MODULE_SIMPLE_OK'
 curl --fail --silent http://127.0.0.1:4174/module-api.js | grep -Fq 'module-helper.js'
 curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'import.meta.url'
 curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'AURORA_DYNAMIC_IMPORT_OK'
