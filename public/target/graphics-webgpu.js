@@ -1,8 +1,8 @@
-var gpuChecks=null,gpuFailure=null,gpuDevice=null;
+var gpuChecks=null,gpuFailure=null,gpuDevice=null,gpuStage='adapter',gpuValidation=null;
 (async function(){
  if(!navigator.gpu)throw new Error('WebGPU API unavailable');
  const adapter=await navigator.gpu.requestAdapter();if(!adapter)throw new Error('WebGPU adapter unavailable');
- const d=gpuDevice=await adapter.requestDevice();d.pushErrorScope('validation');
+ gpuStage='device';const d=gpuDevice=await adapter.requestDevice();gpuStage='build';d.pushErrorScope('validation');
  const input=d.createBuffer({size:16,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
  const output=d.createBuffer({size:16,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
  d.queue.writeBuffer(input,0,new Uint32Array([2,4,6,8]));
@@ -20,9 +20,9 @@ var gpuChecks=null,gpuFailure=null,gpuDevice=null;
  const tex=g.getCurrentTexture(),same=tex===g.getCurrentTexture();
  const draw=(view,format)=>{const pass=enc.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:{r:0.05,g:0.10,b:0.15,a:1}}]});pass.setPipeline(pipeline(format));pass.setVertexBuffer(0,v);pass.setIndexBuffer(idx,'uint16');pass.drawIndexed(3);pass.end();};
  draw(texture.createView(),'rgba8unorm');draw(tex.createView(),format);enc.copyTextureToBuffer({texture},{buffer:pixels,bytesPerRow:256},[64,64,1]);
- d.queue.submit([enc.finish()]);await d.queue.onSubmittedWorkDone();await output.mapAsync(GPUMapMode.READ);const values=Array.from(new Uint32Array(output.getMappedRange()));output.unmap();
- await pixels.mapAsync(GPUMapMode.READ);const data=new Uint8ClampedArray(pixels.getMappedRange()).slice();pixels.unmap();
+ gpuStage='submit';d.queue.submit([enc.finish()]);gpuStage='queue';await d.queue.onSubmittedWorkDone();gpuStage='validation';const errors=await d.popErrorScope();gpuValidation=errors?.message??null;if(errors)throw new Error(gpuValidation);gpuStage='compute map';await output.mapAsync(GPUMapMode.READ);const values=Array.from(new Uint32Array(output.getMappedRange()));output.unmap();
+ gpuStage='texture map';await pixels.mapAsync(GPUMapMode.READ);const data=new Uint8ClampedArray(pixels.getMappedRange()).slice();pixels.unmap();
  const ctx=document.getElementById('readback').getContext('2d');ctx.putImageData(new ImageData(data,64,64),0,0);
- const sample=(x,y)=>Array.from(data.slice((y*64+x)*4,(y*64+x)*4+4));const errors=await d.popErrorScope();const shaderInfo=await render.getCompilationInfo();
+ const sample=(x,y)=>Array.from(data.slice((y*64+x)*4,(y*64+x)*4+4));gpuStage='shader info';const shaderInfo=await render.getCompilationInfo();
  gpuChecks={values,center:sample(32,32),corner:sample(0,0),same,modeLock:canvas.getContext('2d')===null,validation:errors?.message??null,shaderErrors:shaderInfo.messages.filter(m=>m.type==='error').length,format};
-})().catch(e=>{gpuFailure=String(e&&e.stack||e);});
+})().catch(e=>{gpuFailure=gpuStage+': '+String(e?.name)+': '+String(e?.message)+'\n'+String(e?.stack??'');});
