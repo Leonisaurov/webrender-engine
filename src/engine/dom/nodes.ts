@@ -1575,6 +1575,8 @@ export class Element extends DomNode {
         || (this.tagName === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password'].includes(type));
       const minLength = supportsLengthConstraints ? this.minLength : -1;
       if (this._valueWasChangedByUser && minLength >= 0 && v.length < minLength) flags.tooShort = true;
+      const maxLength = supportsLengthConstraints ? this.maxLength : -1;
+      if (this._valueWasChangedByUser && maxLength >= 0 && v.length > maxLength) flags.tooLong = true;
       if (type === 'number') {
         const parsedNumber = parseValidFloatingPointNumber(v);
         const n = parsedNumber ?? NaN;
@@ -1603,8 +1605,6 @@ export class Element extends DomNode {
           }
         }
       }
-      const ml = this.maxLength;
-      if (ml >= 0 && v.length > ml) flags.tooLong = true;
     }
     return { valid: !Object.values(flags).some(Boolean), ...flags };
   }

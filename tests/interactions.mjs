@@ -557,29 +557,33 @@ const clickAt = async (docX, docY) => {
     e.requestFocus(minLengthInput);
     minLengthInput._caret = 3;
     dispatchKey('Backspace');
+    minLengthInput.setAttribute('maxlength', '1');
     const afterUserShortValue = JSON.parse(e.scriptRuntime.evalScript(
       'JSON.stringify([document.getElementById("min-length-input-probe").value,' +
-      'document.getElementById("min-length-input-probe").validity.tooShort])'));
+      'document.getElementById("min-length-input-probe").validity.tooShort,' +
+      'document.getElementById("min-length-input-probe").validity.tooLong])'));
     const luaUserShortValue = await e.runLuaScript(`
       local input = document:getElementById('min-length-input-probe')
-      assert(input.value == 'ab' and input.validity.tooShort,
-        'user input below minlength is exposed to Lua')
+      assert(input.value == 'ab' and input.validity.tooShort and input.validity.tooLong,
+        'user-edited input exposes tooShort and tooLong to Lua')
     `, 'minlength-user-value.lua');
     const luaClearedUserShortValue = await e.runLuaScript(`
       local input = document:getElementById('min-length-input-probe')
       input.value = 'ab'
-      assert(not input.validity.tooShort,
-        'a script assignment clears the user-edited tooShort state')
+      assert(not input.validity.tooShort and not input.validity.tooLong,
+        'a script assignment clears user-edited length validation state')
     `, 'minlength-script-reset.lua');
     const afterScriptShortValue = JSON.parse(e.scriptRuntime.evalScript(
-      'JSON.stringify(document.getElementById("min-length-input-probe").validity.tooShort)'));
+      'JSON.stringify([document.getElementById("min-length-input-probe").validity.tooShort,' +
+      'document.getElementById("min-length-input-probe").validity.tooLong])'));
     minLengthInput.value = 'abc';
     minLengthInput._caret = 3;
     dispatchKey('Backspace');
     e.scriptRuntime.evalScript('document.getElementById("min-length-form-probe").reset()');
     const afterFormReset = JSON.parse(e.scriptRuntime.evalScript(
       'JSON.stringify([document.getElementById("min-length-input-probe").value,' +
-      'document.getElementById("min-length-input-probe").validity.tooShort])'));
+      'document.getElementById("min-length-input-probe").validity.tooShort,' +
+      'document.getElementById("min-length-input-probe").validity.tooLong])'));
     const samples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventSamples)'));
     const beforeSamples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputBeforeSamples)'));
     const eventOrder = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventOrder)'));
@@ -635,9 +639,9 @@ const clickAt = async (docX, docY) => {
   check('validity: minlength distingue edición de usuario y valor de script',
     textInput.tooShortBeforeEdit?.join('|') === '3|false' && textInput.luaProgrammaticShortValue &&
     textInput.afterLuaShortValue?.join('|') === 'ab|false' &&
-    textInput.afterUserShortValue?.join('|') === 'ab|true' && textInput.luaUserShortValue &&
-    textInput.luaClearedUserShortValue && textInput.afterScriptShortValue === false &&
-    textInput.afterFormReset?.join('|') === 'abc|false', JSON.stringify(textInput));
+    textInput.afterUserShortValue?.join('|') === 'ab|true|true' && textInput.luaUserShortValue &&
+    textInput.luaClearedUserShortValue && textInput.afterScriptShortValue?.join('|') === 'false|false' &&
+    textInput.afterFormReset?.join('|') === 'abc|false|false', JSON.stringify(textInput));
 }
 
 import { writeFileSync } from 'node:fs';

@@ -674,7 +674,7 @@ try {
       tooLongValidity.value = 'long';
       assertGuest(reportsTypeMismatch && reportsPatternMismatch && scriptedShortValueDoesNotMismatch && reportsBadInput && reportsDefaultStepMismatch &&
         anyStepDisablesMismatch && acceptsAlignedDecimalStep && reportsDecimalStepMismatch && invalidStepUsesDefault &&
-        usesValueAttributeAsStepBase && reportsRangeUnderflow && reportsRangeOverflow && tooLongValidity.validity.tooLong,
+        usesValueAttributeAsStepBase && reportsRangeUnderflow && reportsRangeOverflow && !tooLongValidity.validity.tooLong,
       'ValidityState reports all supported validation failure flags');
       const replaceWithParent = document.createElement('div');
       const replaceWithTarget = document.createElement('i');
@@ -745,10 +745,10 @@ try {
       const maxLengthControl = document.createElement('input');
       maxLengthControl.setAttribute('maxlength', '3');
       maxLengthControl.value = 'ready';
-      const rejectsOverlongValue = maxLengthControl.maxLength === 3 && !maxLengthControl.checkValidity();
+      const acceptsScriptSetOverlongValue = maxLengthControl.maxLength === 3 && maxLengthControl.checkValidity();
       maxLengthControl.value = 'Ada';
-      assertGuest(rejectsOverlongValue && maxLengthControl.checkValidity(),
-        'Element.maxLength exposes the limit used by constraint validation');
+      assertGuest(acceptsScriptSetOverlongValue && maxLengthControl.checkValidity(),
+        'script-set values above Element.maxLength remain valid');
       const placeholderInput = document.createElement('input');
       const placeholderTextarea = document.createElement('textarea');
       const emptyPlaceholders = placeholderInput.placeholder === '' && placeholderTextarea.placeholder === '';

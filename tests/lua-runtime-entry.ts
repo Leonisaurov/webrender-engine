@@ -433,7 +433,8 @@ const source = `
   local tooLongValidity = document:createElement("input")
   tooLongValidity:setAttribute("maxlength", "2")
   tooLongValidity.value = "long"
-  assert(tooLongValidity.validity.tooLong, "ValidityState reports overlong values as tooLong")
+  assert(not tooLongValidity.validity.tooLong and tooLongValidity.validity.valid,
+    "script-set values above maxlength do not set tooLong")
   local namedForm = document:createElement("form")
   local namedControl = document:createElement("input")
   namedControl.name = "lua-name"
@@ -503,8 +504,8 @@ const source = `
   local maxLengthControl = document:createElement("input")
   maxLengthControl:setAttribute("maxlength", "3")
   maxLengthControl.value = "ready"
-  assert(maxLengthControl.maxLength == 3 and not maxLengthControl:checkValidity(),
-    "Element.maxLength exposes the limit used by constraint validation")
+  assert(maxLengthControl.maxLength == 3 and maxLengthControl:checkValidity(),
+    "script-set values above Element.maxLength remain valid")
   maxLengthControl.value = "Ada"
   assert(maxLengthControl:checkValidity(), "a value within Element.maxLength is valid")
   local maxLengthWriteOk = pcall(function() maxLengthControl.maxLength = 2 end)
