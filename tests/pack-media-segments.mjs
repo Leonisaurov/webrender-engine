@@ -23,3 +23,4 @@ const codec='video/mp4; codecs="avc1.'+data.subarray(avcc+5,avcc+8).toString('he
 const segments=[Buffer.concat(init),...parts].map(b=>b.toString('base64'));
 await writeFile(dir+'mse-fixture.js','var streamFixture='+JSON.stringify({codec,segments})+';\n');
 console.log({codec,segments:segments.length,bytes:data.length});
+await writeFile(dir+'audio-fixture.js','var audioFixture='+JSON.stringify((await readFile(dir+'tone.wav')).toString('base64'))+';\n');

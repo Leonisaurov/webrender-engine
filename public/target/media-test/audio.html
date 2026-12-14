@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>Aurora Web Audio</title>
+<style>body{margin:24px;background:#e5eaf1;font:20px Arial;color:#172b45}#status{padding:12px;background:white;width:340px}</style>
+<h2>Web Audio graph</h2><p id="status">Running actual PCM rendering</p>
+<script src="audio-fixture.js"></script>
+<script>
+var audioFault='',offlineResult=null,bufferResult=null,decodedResult=null,live=null,analyser=null,osc=null,liveGain=null,liveEvents=[],liveReady=false;
+function rms(a,start=0,end=a.length){var sum=0;for(var i=start;i<end;i++)sum+=a[i]*a[i];return Math.sqrt(sum/(end-start))}
+function crossings(a,start,end){var n=0;for(var i=start+1;i<end;i++)if(a[i-1]<0&&a[i]>=0)n++;return n}
+function fromB64(s){var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',a=new Uint8Array(Math.floor(s.length*3/4)),n=0,v=0,bits=0;for(var i=0;i<s.length;i++){if(s[i]==='=')break;v=(v<<6)|chars.indexOf(s[i]);bits+=6;if(bits>=8){bits-=8;a[n++]=(v>>bits)&255}}return a.slice(0,n).buffer}
+async function runAudio(){
+ var context=new OfflineAudioContext(1,48000,48000),o=context.createOscillator(),g=context.createGain(),complete=0;
+ o.type='sine';o.frequency.value=440;
+ g.gain.setValueAtTime(.2,0).setValueAtTime(.2,.25).linearRampToValueAtTime(.6,.5).setValueAtTime(.6,.75);
+ var identity=o instanceof OscillatorNode&&g instanceof GainNode&&g.gain instanceof AudioParam&&o.connect(g)===g&&g.connect(context.destination)===context.destination&&g.context===context;
+ context.addEventListener('complete',function(e){if(e.renderedBuffer instanceof AudioBuffer)complete++});
+ o.start(0);o.stop(1);
+ var out=await context.startRendering(),pcm=out.getChannelData(0);
+ var copied=new Float32Array(128);out.copyFromChannel(copied,0,200);
+ offlineResult={identity,complete,length:out.length,rate:out.sampleRate,channels:out.numberOfChannels,rmsLow:rms(pcm,2400,9600),rmsHigh:rms(pcm,28800,40800),frequency:crossings(pcm,0,24000)*2,samples:Array.from(pcm.slice(100,1124)),copyError:Math.max(...copied.map((v,i)=>Math.abs(v-pcm[200+i]))),stable:pcm===out.getChannelData(0),state:context.state};
+ var context2=new OfflineAudioContext({numberOfChannels:1,length:4800,sampleRate:48000}),source=context2.createBufferSource(),gain=context2.createGain(),b=context2.createBuffer(1,4800,48000),data=b.getChannelData(0),ended=0,crossContext='';
+ data.fill(.25);source.buffer=b;data.fill(-.25,2400);b.copyToChannel(new Float32Array([.4,.4,.4]),0,100);gain.gain.value=.5;
+ source.addEventListener('ended',()=>ended++);source.connect(gain);gain.connect(context2.destination);
+ try{source.connect(context.destination)}catch(e){crossContext=e.name}
+ source.start(0);var rendered=await context2.startRendering(),r=rendered.getChannelData(0);
+ bufferResult={length:rendered.length,first:r[500],second:r[3000],patched:r[100],rms:rms(r),crossContext,ended,identity:source.buffer===b};
+ var decoded=await context.decodeAudioData(fromB64(audioFixture));var decodedPCM=decoded.getChannelData(0);
+ decodedResult={length:decoded.length,channels:decoded.numberOfChannels,rate:decoded.sampleRate,duration:decoded.duration,rms:rms(decodedPCM,2400,24000),frequency:crossings(decodedPCM,0,24000)*2};
+ var quota='';try{new OfflineAudioContext(8,1048576,48000)}catch(e){quota=e.name}decodedResult.quota=quota;
+ live=new AudioContext({sampleRate:48000});live.addEventListener('statechange',()=>liveEvents.push(live.state));
+ osc=live.createOscillator();osc.frequency.value=880;liveGain=live.createGain();liveGain.gain.value=.1;analyser=live.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0;
+ osc.connect(liveGain);liveGain.connect(analyser);analyser.connect(live.destination);osc.start();await live.resume();liveReady=true;document.getElementById('status').textContent='PCM rendered; analyser active';
+}
+function analyse(){var f=new Uint8Array(analyser.frequencyBinCount),wave=new Float32Array(analyser.fftSize);analyser.getByteFrequencyData(f);analyser.getFloatTimeDomainData(wave);var peak=0;for(var i=1;i<f.length;i++)if(f[i]>f[peak])peak=i;return {peak,peakHz:peak*live.sampleRate/analyser.fftSize,amplitude:f[peak],rms:rms(wave),time:live.currentTime,state:live.state,events:liveEvents.slice(),rate:live.sampleRate,fft:analyser.fftSize}}
+void runAudio().catch(e=>{audioFault=e.name+': '+e.message;document.getElementById('status').textContent=audioFault});
+</script>

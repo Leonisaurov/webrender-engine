@@ -68,7 +68,7 @@ export class AudioRegistry {
         return this.register('node',c.destination,id,'AudioDestinationNode');
       }
       if(['currentTime','sampleRate','state','length','baseLatency','outputLatency'].includes(method))return (c as any)[method];
-      if(method in nodeTypes){
+      if(Object.hasOwn(nodeTypes,method)){
         if(this.stats.nodes>=NODE_LIMIT)quota('AudioNode limit');
         return this.register('node',(c as any)[method](),id,nodeTypes[method]);
       }

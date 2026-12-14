@@ -1,0 +1,44 @@
+import pw from './cdp.mjs';
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+const base=process.env.BASE_URL||'http://127.0.0.1:3000',out=process.env.MEDIA_OUT||'tests/media-results';
+await mkdir(out,{recursive:true});let page;const results=[];
+const browser=await pw.chromium.launch({args:['--autoplay-policy=no-user-gesture-required','--no-proxy-server']});
+const check=(name,pass,detail)=>{results.push({name,pass:!!pass,detail});assert.ok(pass,name+': '+JSON.stringify(detail))};
+try{
+ page=await browser.newPage({viewport:{width:1100,height:850}});
+ await page.goto(base+'/?doc='+encodeURIComponent('/target/media-test/audio.html')+'&vw=600&vh=480');
+ await page.waitForFunction(()=>window.__ENGINE__?.ready,null,{timeout:20000});
+ const guest=c=>page.evaluate(c=>window.__ENGINE__.scriptRuntime.evalScript(c),c);
+ const read=c=>guest('JSON.stringify('+c+')').then(JSON.parse);
+ const wait=async fn=>{const until=Date.now()+15000;for(;;){const s=await read('({fault:audioFault,offline:!!offlineResult,buffer:!!bufferResult,decoded:!!decodedResult,live:liveReady})');if(s.fault)throw Error(s.fault);if(fn(s))return;if(Date.now()>until)throw Error('Audio wait: '+JSON.stringify(s));await page.waitForTimeout(100)}};
+ await wait(s=>s.offline);
+ const a=await read('offlineResult');
+ const ref=await page.evaluate(async()=>{const c=new OfflineAudioContext(1,48000,48000),o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=440;g.gain.setValueAtTime(.2,0).setValueAtTime(.2,.25).linearRampToValueAtTime(.6,.5).setValueAtTime(.6,.75);o.connect(g);g.connect(c.destination);o.start(0);o.stop(1);const b=await c.startRendering(),pcm=b.getChannelData(0);return Array.from(pcm.slice(100,1124))});
+ const maxError=Math.max(...a.samples.map((x,i)=>Math.abs(x-ref[i])));
+ check('offline Web Audio graph and object identity',a.identity&&a.complete===1&&a.length===48000&&a.rate===48000&&a.channels===1&&a.state==='closed'&&a.stable,{...a,samples:undefined});
+ check('real oscillator frequency and gain automation',Math.abs(a.frequency-440)<=4&&Math.abs(a.rmsLow-.2/Math.sqrt(2))<.008&&Math.abs(a.rmsHigh-.6/Math.sqrt(2))<.008,{rmsLow:a.rmsLow,rmsHigh:a.rmsHigh,frequency:a.frequency});
+ check('offline PCM sample parity with Chromium',a.samples.length===1024&&maxError<1e-6,{samples:a.samples.length,maxError,copyError:a.copyError});
+ check('AudioBuffer copyFromChannel parity',a.copyError===0,a.copyError);
+ await wait(s=>s.buffer);
+ const b=await read('bufferResult');
+ check('AudioBufferSourceNode uses guest-authored PCM and actual gain',b.length===4800&&Math.abs(b.first-.125)<1e-6&&Math.abs(b.second+.125)<1e-6&&Math.abs(b.patched-.2)<1e-6&&b.identity,b);
+ check('audio graph rejects cross-context connection',b.crossContext==='InvalidAccessError',b.crossContext);
+ await wait(s=>s.decoded&&s.live);
+ const d=await read('decodedResult');
+ check('decodeAudioData decodes actual WAV samples',Math.abs(d.duration-3)<.02&&d.rate===48000&&d.channels===1&&d.rms>.06&&Math.abs(d.frequency-440)<=4,d);
+ check('offline allocation budget rejects oversize graph',d.quota==='QuotaExceededError',d.quota);
+ await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('live.currentTime')>.25);
+ const l=await read('analyse()');check('live AnalyserNode reports true FFT and PCM',l.state==='running'&&Math.abs(l.peakHz-880)<25&&l.amplitude>100&&l.rms>.03&&l.time>.25,l);
+ await guest("var suspendDone=false;void live.suspend().then(()=>suspendDone=true)");
+ await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('suspendDone'));
+ const t0=await read('({state:live.state,time:live.currentTime})');await page.waitForTimeout(200);const t1=await read('({state:live.state,time:live.currentTime})');
+ check('AudioContext suspend freezes actual clock',t0.state==='suspended'&&t1.state==='suspended'&&Math.abs(t1.time-t0.time)<.001,{t0,t1});
+ await guest("var resumeDone=false;void live.resume().then(()=>resumeDone=true)");
+ await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('resumeDone&&live.currentTime>'+JSON.stringify(t1.time+.08)));
+ const teardown=await page.evaluate(async()=>{const e=window.__ENGINE__,reg=e.media.audio,old=[...reg.entries.values()].find(r=>r.kind==='context'&&r.type==='AudioContext').value;const before=reg.stats;await e.loadDocument('<p>next</p>',location.origin+'/next');const until=performance.now()+2000;while(old.state!=='closed'&&performance.now()<until)await new Promise(r=>setTimeout(r,20));return {before,after:reg.stats,state:old.state}});
+ check('navigation closes audio context and clears graph',teardown.state==='closed'&&Object.values(teardown.after).every(x=>x===0),teardown);
+ await writeFile(out+'/audio-pcm-reference.json',JSON.stringify({aurora:a.samples,chromium:ref}));
+ console.log(JSON.stringify(results,null,2));
+}catch(e){console.error(e);if(page){const d=await page.evaluate(()=>{const e=window.__ENGINE__;return {status:e?.status,logs:e?.consoleEntries?.slice(-20),stats:e?.media?.audio?.stats,guest:e?.scriptRuntime?.evalScript('JSON.stringify({fault:audioFault,offline:!!offlineResult,buffer:!!bufferResult,decoded:!!decodedResult,live:liveReady})')}}).catch(x=>String(x));console.error(JSON.stringify(d));await writeFile(out+'/audio-diagnostic.json',JSON.stringify(d,null,2))}throw e;}
+finally{await writeFile(out+'/audio.json',JSON.stringify(results,null,2));await browser.close().catch(e=>console.warn(e.message))}
