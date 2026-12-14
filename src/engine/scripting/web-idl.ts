@@ -324,6 +324,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('document', 'Document', 'Window.document'),
       attr('innerWidth', 'long', 'Window.innerWidth'),
       attr('innerHeight', 'long', 'Window.innerHeight'),
+      attr('devicePixelRatio', 'double', 'Window.devicePixelRatio'),
       attr('localStorage', 'Storage', 'Window.localStorage'),
       attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
       attr('location', 'Location', 'Window.location'),

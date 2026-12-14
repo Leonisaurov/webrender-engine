@@ -155,6 +155,7 @@ const engine: any = {
   navigations: [] as string[],
   reloads: 0,
   viewport: { width: 800, height: 600 },
+  dpr: 2,
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
@@ -605,6 +606,7 @@ const source = `
   assert(htmlAnchor.previousSibling == htmlPrevious and htmlAnchor.nextSibling == htmlNext
     and #htmlAnchor.childNodes == 2, "an invalid position leaves the DOM unchanged")
 
+  assert(window.devicePixelRatio == 2, "Window.devicePixelRatio reads the Engine DPR")
   local area = window.localStorage
   assert(area == localStorage and area ~= sessionStorage and sessionStorage == window.sessionStorage)
   assert(area.length == 0 and area:key(0) == nil and sessionStorage.length == 0)

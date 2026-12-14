@@ -516,6 +516,7 @@ local MutationRecord = {}
 ---@field document Document (read-only)
 ---@field innerWidth integer (read-only)
 ---@field innerHeight integer (read-only)
+---@field devicePixelRatio number (read-only)
 ---@field localStorage Storage (read-only)
 ---@field sessionStorage Storage (read-only)
 ---@field location Location (read-only)

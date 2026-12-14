@@ -185,6 +185,7 @@ try {
     setQuickGlobal('__cloneCacheFixture', cloneCacheFixture);
     setQuickGlobal('__cloneClassOverflowFixture', cloneClassOverflowFixture);
     setQuickGlobal('__cloneStyleOverflowFixture', cloneStyleOverflowFixture);
+    const expectedDpr = engine.dpr ?? 1;
     const source = `(() => {
       const element = document.createElement('div');
       const input = document.createElement('input');
@@ -229,6 +230,8 @@ try {
       const expected = ${JSON.stringify(members)};
       const missing = [];
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
+      assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
+        'Window.devicePixelRatio reflects the Engine DPR');
       const liveClassListElement = document.createElement('div');
       const liveClassList = liveClassListElement.classList;
       liveClassList.add('first', 'second');
