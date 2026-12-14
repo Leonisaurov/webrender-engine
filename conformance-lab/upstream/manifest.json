@@ -347,6 +347,41 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "css/css-grid/grid-with-content-dynamic-display-002.html",
       "blob": "02f536344d86f9572bcf2a095dcdcc4cb56181fa"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-writing-mode-003.html",
+      "blob": "9b4450487f3694c7509507301f32bed496736925"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-writing-mode-005-ref.html",
+      "blob": "a0894911bd8131c26758c71008d310c1ce52452a"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-writing-mode-005.html",
+      "blob": "65826fc2e37f5eba89bb7be6a86a51d1410eb19c"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/alignment/grid-self-alignment-safe-overflow.html",
+      "blob": "3820a1ed9ce0eecd32bf5c7ad39c32d776f53ad7"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-writing-mode-003-ref.html",
+      "blob": "2d89eea66bb9ffb85e596031d7d2f0a44d9883b8"
     }
   ]
 }

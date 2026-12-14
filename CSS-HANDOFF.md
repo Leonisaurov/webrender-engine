@@ -27,11 +27,23 @@ desde `COMPATIBILITY.md`; conservar el
 criterio de no marcar CSS completo mientras queden apartados parciales. No se
 ejecutó la suite total en esta continuación.
 
-Fecha: 2026-12-07. Repositorio: `Leonisaurov/webrender-engine`.
+Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 ## Estado
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
+
+## Continuación actual
+
+Flexbox ya mapea `row` y `column` a los ejes físicos de `vertical-rl/lr`, con
+`direction`, reversa, wrapping, alineación, auto-márgenes y porcentaje de gaps.
+El max-content de ancho para columnas verticales suma items y row-gaps; las
+filas verticales sin altura especificada crecen con sus items.
+`tests/css-flex-vertical-writing.mjs` compara veintidós configuraciones y
+todas las cajas de items contra Chromium, con distribución y overflow seguro de
+líneas. El min/max-content en el otro eje, `inline-flex` shrink-to-fit, los
+grupos de baseline vertical y los items de escritura mixta aún necesitan
+implementación y comparación.
 
 ## Trabajo publicado en esta ronda
 
@@ -40,20 +52,26 @@ La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de r
 - `7963826` — Flexbox: overflow `safe/unsafe` en alineación principal, cruzada y multilínea; reverse, RTL y bordes propios del item.
 - `0ea85ae` — bloques normales: `justify-self`/`justify-items`, ancho automático ajustado al contenido, LTR/RTL, márgenes y overflow.
 - `b4c8355` — colapso de márgenes de bloque a través de cajas vacías y cadenas anidadas; `absolute`/`fixed` ahora actúan como barreras de colapso.
+- Flexbox en escritura vertical: mapeo lógico a ejes físicos, tamaños automáticos, `min-content`, gaps porcentuales, auto-márgenes, reversa, wrapping, distribución y overflow de líneas; veintidós layouts comparados con Chromium.
 
 Los commits anteriores de esta línea incluyen correcciones de sticky en Grid, Flexbox y tablas, inset duplicado de hijos posicionados y tracks RTL implícitos; ver `git log --oneline`.
 
 ## Verificación
 
-Pasaron `typecheck`, build, comparación de margen de bloque contra Chromium (siete grupos), `test:css-block-justify-self`, `test:css-flex-safe-alignment` y `test:css-float-layout`. También pasaron las comparaciones focalizadas de escritura vertical de bloques, Grid complejo, auto-min de Flexbox, aspect-ratio de Flexbox, Grid RTL, sticky y scroll state en sus respectivas iteraciones.
+Pasaron `typecheck`, build, `test:css-flex-vertical-writing` (veintidós layouts),
+`test:css-flex-safe-alignment`, `test:flex-auto-min-size`,
+`test:css-flex-aspect-ratio`, la comparación de margen de bloque (diez casos)
+y las comparaciones focalizadas de escritura vertical de bloques, Grid
+complejo/RTL/vertical, Grid intrínseco, subgrid, sticky y scroll state. No se
+ejecutó `npm test` completo.
 
-`npm test` no terminó: el renderer de Chromium seguía usando CPU tras 3 min 41 s y se detuvo. `npm run test:features` tampoco terminó en esta ronda. Ninguna de esas dos suites debe citarse como aprobada.
+Ejecuciones anteriores de `npm test` y `npm run test:features` no terminaron: Chromium mantuvo CPU alta y se detuvieron. Ninguna debe citarse como aprobada; en esta ronda no se ejecutó la suite completa.
 
 ## Pendientes claros
 
 - Colapso de márgenes todavía marcado parcial en `COMPATIBILITY.md`: ampliar clearance, floats y fragmentación, además de comprobar interacciones de márgenes vacíos y escapes en todo el flujo.
 - Grid aún marca parciales las interacciones complejas de pistas implícitas y `writing-mode` vertical. Extender las comparaciones de alineación Grid fuera de escritura horizontal.
-- Flexbox requiere más casos de `writing-mode`, dirección RTL, wrapping por columnas y overflow de alineación.
+- Flexbox aún requiere contribuciones intrínsecas en escritura vertical, shrink-to-fit vertical de `inline-flex`, grupos de baseline y items con `writing-mode` mixto.
 - `@container`, `@scope`, CSS Nesting, SVG 3D, texto vertical y otras áreas parciales siguen detalladas en `COMPATIBILITY.md`.
 - `justify-self` de bloque se implementó para hijos block en contenedores de escritura horizontal; el comportamiento en contenedores verticales queda fuera de esa implementación.
 
