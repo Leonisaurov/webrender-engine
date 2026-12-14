@@ -156,6 +156,7 @@ const errors: unknown[] = [];
 let nextTimer = 1;
 let lastScheduledTimeout = 0;
 let layoutFlushCalls = 0;
+const elementScrollCalls: Array<{ target: Element; x: number; y: number }> = [];
 const engineStorage = new EngineStorage('https://aurora.test/bindings.html');
 const engine: any = {
   currentUrl: 'https://aurora.test/bindings.html',
@@ -166,6 +167,16 @@ const engine: any = {
   rootScroll: { x: 12, y: 34 },
   flushLayout() { layoutFlushCalls++; },
   layoutEngine: { whiteSpaceTrimRange(node: Text) { return { start: 0, end: node.data.length }; } },
+  setElementScroll(target: Element, x: number, y: number) {
+    elementScrollCalls.push({ target, x, y });
+    (target as any)._scrollX = x;
+    (target as any)._scrollY = y;
+    const scroll = (target as any)._primaryBox?.scroll;
+    if (scroll) {
+      scroll.x = x;
+      scroll.y = y;
+    }
+  },
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
@@ -217,6 +228,8 @@ const rectTarget = document.createElement('div');
 rectTarget._primaryBox = { x: 120, y: 90, width: 30, height: 20, display: 'block' };
 const innerTextFixture = document.createElement('div');
 innerTextFixture.appendChild(document.createTextNode('Lua visible text'));
+const scrollFixture = document.createElement('div');
+scrollFixture._primaryBox = { scroll: { x: 3, y: 4 } };
 const innerTextOutputOverflowFixture = document.createElement('div');
 innerTextOutputOverflowFixture.appendChild(document.createTextNode('xxx'));
 innerTextOutputOverflowFixture._computedStyle = new Map([['text-transform', 'full-width']]);
@@ -250,6 +263,7 @@ const runtimeInternals = runtime as any;
 runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);
 runtimeInternals.setGlobal('rectTarget', rectTarget);
 runtimeInternals.setGlobal('innerTextFixture', innerTextFixture);
+runtimeInternals.setGlobal('scrollFixture', scrollFixture);
 runtimeInternals.setGlobal('innerTextOverflowFixture', innerTextOverflowFixture);
 runtimeInternals.setGlobal('rectSequenceOverflow', rectSequenceOverflow);
 const disposedDialogFixture = document.createElement('dialog');
@@ -980,6 +994,20 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
+const scrollCallStart = elementScrollCalls.length;
+assert.equal(await runtime.execute(`
+  scrollFixture:scroll(9)
+  assert(scrollFixture.scrollLeft == 9 and scrollFixture.scrollTop == 4,
+    'Element.scroll accepts one coordinate and preserves the omitted axis')
+  scrollFixture:scroll()
+  scrollFixture:scrollTo(12, 6)
+  assert(scrollFixture.scrollLeft == 12 and scrollFixture.scrollTop == 6)
+  local noScrollBox = document:createElement('div')
+  noScrollBox:scroll(5, 7)
+`, 'lua-element-scroll-alias.lua'), true, errors.map(String).join('\n'));
+assert.deepEqual(elementScrollCalls.slice(scrollCallStart).map(({ x, y }) => [x, y]), [[9, 4], [9, 4], [12, 6]]);
+assert.equal(WEB_API_IMPLEMENTATIONS['Element.scroll'], WEB_API_IMPLEMENTATIONS['Element.scrollTo'],
+  'Lua scroll and scrollTo share the same absolute-position binding');
 layoutFlushCalls = 0;
 assert.equal(await runtime.execute(`
   local ok, message = pcall(function() return innerTextOverflowFixture.innerText end)

@@ -369,6 +369,16 @@ export function inheritedOperations(iface: WebIDLInterface): Map<string, WebIDLI
   return all;
 }
 
+function scrollElementTo(target: Element, args: unknown[], context: LuaBindingContext): void {
+  const box = (target as any)._primaryBox;
+  if (!box?.scroll) return;
+  context.engine.setElementScroll(
+    target,
+    args[0] == null ? box.scroll.x : Number(args[0]),
+    args[1] == null ? box.scroll.y : Number(args[1]),
+  );
+}
+
 export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown[], context: LuaBindingContext) => unknown> = {
   'EventTarget.addEventListener': (target, args, context) => {
     context.addEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
@@ -671,15 +681,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     const block = args.length && args[0] !== undefined ? (args[0] ? 'start' : 'end') : 'start';
     context.engine.scrollElementIntoView(target, { block, inline: 'nearest', behavior: 'auto' });
   },
-  'Element.scrollTo': (target, args, context) => {
-    const box = target._primaryBox;
-    if (!box?.scroll) return;
-    context.engine.setElementScroll(
-      target,
-      args[0] == null ? box.scroll.x : Number(args[0]),
-      args[1] == null ? box.scroll.y : Number(args[1]),
-    );
-  },
+  'Element.scroll': scrollElementTo,
+  'Element.scrollTo': scrollElementTo,
   'Element.scrollBy': (target, args, context) => {
     const box = target._primaryBox;
     if (!box?.scroll) return;

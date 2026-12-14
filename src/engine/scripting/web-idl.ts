@@ -212,6 +212,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('close', 'Element.close', 'void', arg('returnValue', 'DOMString', true)),
       op('focus', 'Element.focus', 'void'),
       op('blur', 'Element.blur', 'void'),
+      op('scroll', 'Element.scroll', 'void', arg('x', 'double', true), arg('y', 'double', true)),
       op('scrollTo', 'Element.scrollTo', 'void', arg('x', 'double', true), arg('y', 'double', true)),
       op('scrollBy', 'Element.scrollBy', 'void', arg('x', 'double', true), arg('y', 'double', true)),
       op('scrollIntoView', 'Element.scrollIntoView', 'void', arg('alignToTop', 'boolean', true)),

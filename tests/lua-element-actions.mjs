@@ -91,8 +91,17 @@ try {
       scrollport:scrollBy(60, 40)
       assert(scrollport.scrollTop == 40 and scrollport.scrollLeft == 60,
         "Element.scrollBy adds numeric deltas on both axes")
-      assert(scrollport.scrollTop == 40 and scrollport.scrollLeft == 60,
-        "Element scroll offsets read back the values set from Lua")
+      scrollport:scroll(20, 10)
+      assert(scrollport.scrollTop == 10 and scrollport.scrollLeft == 20,
+        "Element.scroll uses the absolute coordinate behavior of scrollTo")
+      scrollport:scroll(5)
+      assert(scrollport.scrollTop == 10 and scrollport.scrollLeft == 5,
+        "Element.scroll preserves an omitted coordinate")
+      scrollport:scroll()
+      assert(scrollport.scrollTop == 10 and scrollport.scrollLeft == 5,
+        "Element.scroll with no coordinates preserves the current position")
+      assert(scrollport.scrollTop == 10 and scrollport.scrollLeft == 5,
+        "Element.scroll offsets read back the values set from Lua")
       local root = document.documentElement
       root.scrollTop = 100
       root.scrollLeft = 60
@@ -116,6 +125,10 @@ try {
       clipport.scrollLeft = 60
       assert(clipport.scrollTop == 0 and clipport.scrollLeft == 0,
         "overflow:clip elements do not retain scroll offsets")
+      local hiddenNoScrollBox = document:getElementById("hidden-offset-child")
+      hiddenNoScrollBox:scroll(40, 40)
+      assert(hiddenNoScrollBox.scrollTop == 0 and hiddenNoScrollBox.scrollLeft == 0,
+        "Element.scroll on an element without a layout box is a no-op")
       assert(document:getElementById("offset-child").offsetParent == document:getElementById("offset-host"),
         "Element.offsetParent finds the nearest positioned ancestor")
       assert(document:getElementById("static-offset-child").offsetParent == document.body,

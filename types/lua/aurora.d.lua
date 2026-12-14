@@ -319,6 +319,11 @@ function Element:blur() end
 ---@param x? number
 ---@param y? number
 ---@return nil
+function Element:scroll(x, y) end
+
+---@param x? number
+---@param y? number
+---@return nil
 function Element:scrollTo(x, y) end
 
 ---@param x? number
