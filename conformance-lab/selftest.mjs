@@ -524,3 +524,19 @@ test('drag delivery preserves held button, bounded sequence and mouse release',(
  assert.equal(inputVerdict(r,r,['done'],[a]).status,'passed');
  assert.equal(inputVerdict({...r,trace:trace.map(e=>({...e,buttons:0}))},r,['done'],[a]).blockKind,'infrastructure');
 });
+
+test('D16a reviewed baselines preserve previous protections and all historical fixture hashes',async()=>{
+ const {readFileSync}=await import('node:fs'),{createHash}=await import('node:crypto');
+ const read=n=>JSON.parse(readFileSync(new URL('./baselines/'+n,import.meta.url),'utf8'));
+ const old=read('D13c-gate.json'),b=read('D16a-gate.json'),ids=new Set(Object.values(b.groups).flat());
+ assert.equal(ids.size,211);
+ for(const [state,group] of Object.entries(old.groups))assert.ok(group.every(id=>b.groups[state].includes(id)));
+ const rows=cases.filter(t=>ids.has(t.id)).map(t=>({id:t.id,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
+ assert.equal(rows.length,211);assert.equal(fingerprintDigest(rows),b.fingerprintsSha256);
+ const oldSub=read('D13e-subtests.json'),sub=read('D16a-subtests.json');
+ assert.equal(sub.rows.reduce((n,r)=>n+r.count,0),144);assert.equal(sub.rows.reduce((n,r)=>n+r.passingIndices.length,0),74);
+ for(const row of oldSub.rows)assert.deepEqual(sub.rows.find(x=>x.id===row.id),row);
+ const oldInput=read('D15c-interaction.json'),input=read('D16a-interaction.json');assert.equal(input.rows.length,19);
+ for(const row of oldInput.rows)assert.deepEqual(input.rows.find(x=>x.id===row.id),row);
+ for(const row of input.rows){assert.equal(rows.find(x=>x.id===row.id)?.fingerprint,row.fingerprint);assert.ok(b.groups[row.status].includes(row.id));}
+});

@@ -43,9 +43,15 @@ jobs:
       - name: Enforce expanded D13c conformance baseline
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/gate.mjs conformance-lab/baselines/D13c-gate.json lab-results/report.json lab-results/gate-D13c.json
+      - name: Enforce D16a reviewed conformance baseline
+        if: ${{ always() && matrix.mode == 'authored' }}
+        run: node conformance-lab/gate.mjs conformance-lab/baselines/D16a-gate.json lab-results/report.json lab-results/gate-D16a.json
       - name: Preserve individual WPT assertions
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/subtest-gate.mjs conformance-lab/baselines/D13e-subtests.json lab-results/report.json lab-results/gate-subtests.json
+      - name: Preserve expanded WPT assertion baseline
+        if: ${{ always() && matrix.mode == 'authored' }}
+        run: node conformance-lab/subtest-gate.mjs conformance-lab/baselines/D16a-subtests.json lab-results/report.json lab-results/gate-subtests-D16a.json
       - name: Cross-engine visual parity diagnostics
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/visual-parity.mjs lab-results lab-visual-parity
@@ -218,7 +224,7 @@ jobs:
         with:
           name: conformance-interaction
           path: interaction-audit-input/selected
-      - run: node conformance-lab/interaction-audit.mjs conformance-lab/baselines/D15c-interaction.json interaction-audit-input/full/lab-results/report.json interaction-audit-input/selected/lab-results/report.json interaction-audit.json
+      - run: node conformance-lab/interaction-audit.mjs conformance-lab/baselines/D16a-interaction.json interaction-audit-input/full/lab-results/report.json interaction-audit-input/selected/lab-results/report.json interaction-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
