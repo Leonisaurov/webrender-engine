@@ -13,6 +13,7 @@ const legacy=process.argv.includes('--legacy');
 const smoke=process.argv.includes('--smoke');
 const perf=process.argv.includes('--perf');
 const graph=process.argv.includes('--graph');
+const endurance=process.argv.includes('--endurance');
 const stress=process.argv.includes('--stress');
 const stressIds=new Set(['control-wrong-oracle','stress-relayout-grid','stress-relayout-flex']);
 const graphIds=new Set(['control-wrong-oracle','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch','lab-recursive-reference']);
@@ -25,11 +26,11 @@ const suites=legacy?[
  {id:'legacy-unit',spec:'Mixed',module:'tests/unit-tests.mjs',command:'test',report:'tests/unit-results.json'},
  {id:'legacy-features',spec:'Mixed',module:'tests/features.mjs',command:'test:features',report:'tests/feature-results.json'},
  {id:'legacy-interactions',spec:'Mixed',module:'tests/interactions.mjs',command:'test:interactions',report:'tests/interaction-results.json'}
-]:cases;
+]:endurance?[cases.find(c=>c.control),...['grid','flex'].flatMap(layout=>['aurora','chromium'].map(side=>({id:'endurance-'+layout+'-'+side,spec:'LAB',module:'stability/'+layout,kind:'endurance',layout,side})))]:cases;
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D5 smoke selection':'D5 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D5 smoke selection':'D5 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -67,7 +68,7 @@ function run(cmd,args,id,ms){
   const launchArgs=guard&&!legacy?[resolve('.'),out,profileRoot,cmd,...args]:args;
   const proc=spawn(launch,launchArgs,{stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:profileRoot,XDG_CONFIG_HOME:join(profileRoot,'config'),XDG_CACHE_HOME:join(profileRoot,'cache'),XDG_DATA_HOME:join(profileRoot,'data'),LAB_MEASURE:perf?'1':'0',BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile,TMPDIR:profileRoot},detached:true});closeSync(fd);
   const memorySamples=[];
-  const track=id.startsWith('stress-relayout-');
+  const track=id.startsWith('stress-relayout-')||id.startsWith('endurance-');
   const takeSample=()=>{try{if(proc.pid)memorySamples.push({atMs:Math.round(performance.now()-start),...sampleTree(proc.pid)})}catch(e){console.error('memory sample',String(e))}};
   const sampler=track?setInterval(takeSample,250):null;
   if(track)takeSample();
@@ -116,7 +117,7 @@ for(const [i,t] of suites.entries()){
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
  if(legacy&&existsSync(t.report))unlinkSync(t.report);
- const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:['reftest-graph','reftest-recursive','mutation-stress'].includes(t.kind)?90000:45000);
+ const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:[t.kind==='endurance'?'conformance-lab/endurance-worker.mjs':'conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:['reftest-graph','reftest-recursive','mutation-stress','endurance'].includes(t.kind)?90000:45000);
  if(!r||typeof r!=='object'||!Number.isFinite(r.durationMs))throw Error('Invalid subprocess supervisor result for '+t.id);
  let observed={status:'blocked'};
  const progress=join(out,t.id+'-progress.json');
@@ -142,6 +143,7 @@ if(!legacy){
  const control=results.find(r=>r.control);
  const genuine=control?.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3;
  if(!genuine||!results.some(r=>!r.control&&r.status==='passed')||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
+ if(endurance&&results.filter(r=>r.id.startsWith('endurance-')).some(r=>!r.executed||r.status==='blocked'||!r.process?.memory?.completePssSamples))process.exitCode=1;
  if(stress&&results.filter(r=>stressIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'||(r.id.startsWith('stress-')&&!r.process?.memory?.completeRssSamples)))process.exitCode=1;
  if(graph&&results.filter(r=>graphIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
 }
