@@ -128,3 +128,6 @@ D13c complete CI 49282393750 21/21. Authored artifact 16749447961; 143 conforman
 
 ## D14a candidate — original form/event/microtask conformance
 Six pinned WPT originals (15 expected assertions): input checkValidity, custom validity, dirty value/checked flags, dispatchEvent returnvalue, shadow-root listener order, queueMicrotask window variant. Explicitly allow only the reviewed `global=window,worker` metadata in that one source; execute window only (worker untested). Dedicated platform-wpt job selects exact IDs; all previous fixtures unchanged. Source Git blob verification and inventory assertions retained. D14a CI required.
+
+## D14b candidate — reviewed Test262 expansion
+Twelve original Test262 files added from pinned revision: Promise.all/race (six async originals), Object.fromEntries and Array.prototype.flatMap (six originals). 23 new executable variants, including one onlyStrict, official propertyHelper and compareArray dependencies. Total Test262 inventory 86, 24 async classic variants. Existing registry approval/blob/metadata validation preserved; no generated substitutes. Existing three shards automatically repartition all IDs. D14b CI required.

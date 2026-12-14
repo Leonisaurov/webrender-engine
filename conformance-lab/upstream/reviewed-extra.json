@@ -54,6 +54,199 @@
           "blob": "d4fe1204e95fc96e759aa3cc6876d6fabef846d0"
         }
       ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Promise/all/iter-arg-is-false-reject.js",
+      "blob": "4be22b640613082b6296ca06245d948f059fbb54",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "async"
+      ],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Promise/all/S25.4.4.1_A2.3_T1.js",
+      "blob": "cf61fd7cc64c2afd91e371dfaa697cdeb5e2ad75",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "async"
+      ],
+      "features": [],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Promise/all/S25.4.4.1_A7.1_T1.js",
+      "blob": "63b5982b1ac233f37bb6ccacb118095e8bac733a",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "async"
+      ],
+      "features": [],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Promise/race/iter-arg-is-number-reject.js",
+      "blob": "902764ba8c1d038d669484255d2bf49243dbf1c4",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "async"
+      ],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Promise/race/iter-arg-is-string-resolve.js",
+      "blob": "7de85b7fda199b07ffd40c4b701af61974d10b47",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "async"
+      ],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Promise/race/S25.4.4.3_A2.2_T1.js",
+      "blob": "ac31b81fab0030caff80e4cf4f66670d00c2e4e5",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "async"
+      ],
+      "features": [],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Object/fromEntries/simple-properties.js",
+      "blob": "31f0f388d7ad9d7318f3b6a94d11036e35b2aec1",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [
+        "Object.fromEntries"
+      ],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/propertyHelper.js",
+          "blob": "d4fe1204e95fc96e759aa3cc6876d6fabef846d0"
+        }
+      ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Object/fromEntries/key-order.js",
+      "blob": "2f53a3c66c605fa74ce00303ac1d47bc3d132541",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [
+        "Object.fromEntries"
+      ],
+      "includes": [
+        "compareArray.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/compareArray.js",
+          "blob": "fa5eae5f4c7c60d6178ef992fe8c2e1dd0c394f3"
+        }
+      ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Object/fromEntries/supports-symbols.js",
+      "blob": "fc729961664ee49b195cc01c4a68bb77210cd8ec",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [
+        "Symbol",
+        "Object.fromEntries"
+      ],
+      "includes": [],
+      "dependencies": []
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Array/prototype/flatMap/depth-always-one.js",
+      "blob": "7977a93d97a0a30cfe3212f7c1c8ec86b6b2f5b8",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [
+        "Array.prototype.flatMap"
+      ],
+      "includes": [
+        "compareArray.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/compareArray.js",
+          "blob": "fa5eae5f4c7c60d6178ef992fe8c2e1dd0c394f3"
+        }
+      ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Array/prototype/flatMap/thisArg-argument.js",
+      "blob": "5d23b99f5717b357ef6ae3e7b816248b8b23f331",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [
+        "onlyStrict"
+      ],
+      "features": [
+        "Array.prototype.flatMap"
+      ],
+      "includes": [
+        "compareArray.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/compareArray.js",
+          "blob": "fa5eae5f4c7c60d6178ef992fe8c2e1dd0c394f3"
+        }
+      ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Array/prototype/flatMap/mapperfunction-throws.js",
+      "blob": "8c9ab7eebd13ffde8d1dfa86beab1065f21aefc1",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [
+        "Array.prototype.flatMap"
+      ],
+      "includes": [],
+      "dependencies": []
     }
   ]
 }

@@ -14,12 +14,12 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 });
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
- assert.equal(cases.filter(c=>c.suite==='test262').length,63);
+ assert.equal(cases.filter(c=>c.suite==='test262').length,86);
  assert.equal(cases.filter(c=>c.suite==='wpt').length,43);
- assert.equal(manifest.files.length,128);
+ assert.equal(manifest.files.length,141);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
- assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,12);
+ assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,24);
 });
 
 test('no performance claim without hardware match; omitted and removed cases separate',()=>{
@@ -155,8 +155,8 @@ test('D7 shards partition selected cases, retain control, and do not modify fixt
  const all=selectCases(cases,['--category=test262']);
  const shards=[0,1,2].map(i=>selectCases(cases,['--category=test262','--shard='+i+'/3']));
  const ids=shards.flatMap(s=>s.ids.slice(1));
- assert.equal(ids.length,63);
- assert.equal(new Set(ids).size,63);
+ assert.equal(ids.length,86);
+ assert.equal(new Set(ids).size,86);
  assert.deepEqual(ids.sort(),all.ids.slice(1).sort());
  assert.ok(shards.every(s=>s.ids[0]==='control-wrong-oracle'));
  assert.equal(selectCases(cases,['--category=test262','--limit=2']).ids.length,3);
@@ -448,4 +448,13 @@ test('D14 window microtask metadata is explicitly reviewed, worker remains unexe
  assert.throws(()=>reviewedWindowCase(['bad','other.any.js',5,'js/jobs'],{text,entry}),/Unreviewed WPT META/);
  assert.throws(()=>reviewedWindowCase(['bad',path,5,'js/jobs'],{text:text.replace('window,worker','worker'),entry}),/Unreviewed WPT META/);
  assert.equal(cases.filter(t=>t.source?.path===path).length,1);
+});
+
+test('D14 Test262 promises, fromEntries and flatMap preserve strict variants and official includes',()=>{
+ const selected=cases.filter(c=>c.id.startsWith('test262-reviewed-')&&/built-ins-(Promise-(all|race)|Object-fromEntries|Array-prototype-flatMap)-/.test(c.id));
+ assert.equal(selected.length,23);
+ assert.equal(selected.filter(c=>c.async).length,12);
+ const strict=selected.filter(c=>c.source.path.endsWith('thisArg-argument.js'));
+ assert.equal(strict.length,1);assert.equal(strict[0].strict,true);
+ assert.equal(selected.filter(c=>c.harness.length===3&&!c.async).length,7);
 });

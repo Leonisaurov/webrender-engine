@@ -900,6 +900,97 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "html/webappapis/microtask-queuing/queue-microtask.any.js",
       "blob": "e67765fade3bc64883782ffde985c915444832be"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Promise/all/iter-arg-is-false-reject.js",
+      "blob": "4be22b640613082b6296ca06245d948f059fbb54"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Promise/all/S25.4.4.1_A2.3_T1.js",
+      "blob": "cf61fd7cc64c2afd91e371dfaa697cdeb5e2ad75"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Promise/all/S25.4.4.1_A7.1_T1.js",
+      "blob": "63b5982b1ac233f37bb6ccacb118095e8bac733a"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Promise/race/iter-arg-is-number-reject.js",
+      "blob": "902764ba8c1d038d669484255d2bf49243dbf1c4"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Promise/race/iter-arg-is-string-resolve.js",
+      "blob": "7de85b7fda199b07ffd40c4b701af61974d10b47"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Promise/race/S25.4.4.3_A2.2_T1.js",
+      "blob": "ac31b81fab0030caff80e4cf4f66670d00c2e4e5"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Object/fromEntries/simple-properties.js",
+      "blob": "31f0f388d7ad9d7318f3b6a94d11036e35b2aec1"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Object/fromEntries/key-order.js",
+      "blob": "2f53a3c66c605fa74ce00303ac1d47bc3d132541"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Object/fromEntries/supports-symbols.js",
+      "blob": "fc729961664ee49b195cc01c4a68bb77210cd8ec"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Array/prototype/flatMap/depth-always-one.js",
+      "blob": "7977a93d97a0a30cfe3212f7c1c8ec86b6b2f5b8"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Array/prototype/flatMap/thisArg-argument.js",
+      "blob": "5d23b99f5717b357ef6ae3e7b816248b8b23f331"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/built-ins/Array/prototype/flatMap/mapperfunction-throws.js",
+      "blob": "8c9ab7eebd13ffde8d1dfa86beab1065f21aefc1"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "harness/compareArray.js",
+      "blob": "fa5eae5f4c7c60d6178ef992fe8c2e1dd0c394f3"
     }
   ]
 }
