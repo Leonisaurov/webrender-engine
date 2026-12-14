@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {PNG} from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import {pixelMetrics,within,graphSatisfied} from './reftest-policy.mjs';
+import {moduleNegativeVerdict} from './module-negative-policy.mjs';
 const [id,out,base]=process.argv.slice(2);
 const t=cases.find(c=>c.id===id);
 const viewport=t.viewport??{width:320,height:200};
@@ -146,14 +147,7 @@ try{
    const marker=rt.evalScript('globalThis.__labModuleControl===true','lab-control-check.js');
    return {control:controlResult,controlMarker:marker===true,test:invoke(code,testUrl)};
   },{control:t.controlSource,code:t.moduleSource,controlUrl:base+'/lab-fixtures/'+t.controlFixture,testUrl:base+'/lab-fixtures/'+t.moduleFixture}));
-  const native=reference.value,guest=actual.value;
-  const oracle=!!native?.control?.completed&&native.controlMarker&&native.test?.error?.name===t.negative.type;
-  const exact=guest?.test?.errors?.length===1&&guest.test.errors[0].name===t.negative.type;
-  // A classic-script syntax error is not proof of module parse semantics.
-  // Only accept a matching error after the positive module grammar/this control.
-  const moduleReady=!!guest?.controlMarker&&guest.control?.errors?.length===0;
-  const status=!oracle||!guest?'blocked':!exact?'failed':moduleReady?'passed':'blocked';
-  Object.assign(result,{reference,actual,negative:t.negative,moduleReady,status,reason:status==='blocked'?(!oracle?'native module oracle invalid':!guest?'guest invocation unavailable':'module capability control failed: cannot attribute SyntaxError to module parse semantics'):undefined});
+  Object.assign(result,{reference,actual,negative:t.negative,...moduleNegativeVerdict(reference,actual,t.negative)});
  }else if(t.kind==='testharness'){
   const readResult=async evalFn=>{
    for(let i=0;i<80;i++){

@@ -132,11 +132,16 @@ const localLet=source('test262',moduleDir+'eval-gtbndng-local-bndng-let.js');
 if(!/^flags: \[module\]$/m.test(localLet.text)||/^(negative|includes|features):/m.test(localLet.text))throw Error('Unreviewed local let module');
 const modulePrefix='upstream/test262/'+moduleDir;
 upstreamCases.push({id:'test262-module-local-let',spec:'Test262',module:'js/modules',suite:'test262',kind:'module262',html:'<!doctype html><meta charset="utf-8"><script src="harness-sta.js"></script><script src="harness-assert.js"></script><script>globalThis.__labModuleResult="pending";</script><script type="module" src="eval-gtbndng-local-bndng-let.js"></script>',fixture:modulePrefix+'eval-gtbndng-local-bndng-let.html',source:localLet.entry,resources:{[modulePrefix+'eval-gtbndng-local-bndng-let.js']:localLet.text+'\n;globalThis.__labModuleResult="complete";\n',[modulePrefix+'harness-sta.js']:harness[0].text,[modulePrefix+'harness-assert.js']:harness[1].text},features:[]});
-const moduleControl='export const labExport=19; globalThis.__labModuleControl=(this===undefined&&labExport===19);';
+const moduleControls={
+ 'early-strict-mode.js':'export const labExport=19; globalThis.__labModuleControl=(this===undefined&&labExport===19);',
+ 'early-dup-export-dflt.js':'export default 19; globalThis.__labModuleControl=(this===undefined);',
+ 'early-export-unresolvable.js':'const labNamed=19; export {labNamed}; globalThis.__labModuleControl=(this===undefined&&labNamed===19);'
+};
 for(const name of ['early-strict-mode.js','early-dup-export-dflt.js','early-export-unresolvable.js']){
  const s=source('test262',moduleDir+name),md=s.text.split('/*---')[1]?.split('---*/')[0];
+ const moduleControl=moduleControls[name],controlPath=modulePrefix+'lab-negative-control-'+name;
  if(!md||!/^flags: \[module\]$/m.test(md)||!/^negative:\s*\n\s+phase: parse\s*\n\s+type: SyntaxError/m.test(md)||/^(includes|features):/m.test(md))throw Error('Unreviewed module negative '+name);
- upstreamCases.push({id:'test262-module-'+name.slice(0,-3),spec:'Test262',module:'js/modules',suite:'test262',kind:'module-negative',html:'<!doctype html><meta charset="utf-8"><script src="harness-sta.js"></script><script src="harness-assert.js"></script>',fixture:modulePrefix+name+'.html',source:s.entry,negative:{phase:'parse',type:'SyntaxError'},moduleSource:s.text,controlSource:moduleControl,moduleFixture:modulePrefix+name,controlFixture:modulePrefix+'lab-negative-control.js',resources:{[modulePrefix+name]:s.text,[modulePrefix+'lab-negative-control.js']:moduleControl,[modulePrefix+'harness-sta.js']:harness[0].text,[modulePrefix+'harness-assert.js']:harness[1].text}});
+ upstreamCases.push({id:'test262-module-'+name.slice(0,-3),spec:'Test262',module:'js/modules',suite:'test262',kind:'module-negative',html:'<!doctype html><meta charset="utf-8"><script src="harness-sta.js"></script><script src="harness-assert.js"></script>',fixture:modulePrefix+name+'.html',source:s.entry,negative:{phase:'parse',type:'SyntaxError'},moduleSource:s.text,controlSource:moduleControl,moduleFixture:modulePrefix+name,controlFixture:controlPath,resources:{[modulePrefix+name]:s.text,[controlPath]:moduleControl,[modulePrefix+'harness-sta.js']:harness[0].text,[modulePrefix+'harness-assert.js']:harness[1].text}});
 }
 for(const suffix of ['001','002']){
  const path='css/css-grid/grid-with-content-dynamic-display-'+suffix+'.html',refPath='css/reference/ref-filled-green-100px-square-only.html';

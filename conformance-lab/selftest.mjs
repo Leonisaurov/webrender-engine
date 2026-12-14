@@ -87,7 +87,7 @@ test('WPT exact/fuzzy bounds, positive alternatives and negative references',asy
 test('module negatives are pristine and gated on positive module semantics; stress has multiple state changes',()=>{
  const negatives=cases.filter(c=>c.kind==='module-negative');
  assert.equal(negatives.length,3);
- for(const c of negatives){assert.equal(c.resources[c.moduleFixture],c.moduleSource);assert.match(c.controlSource,/export const/);assert.match(c.controlSource,/this===undefined/);assert.match(c.moduleSource,/\$DONOTEVALUATE/)}
+ for(const c of negatives){assert.equal(c.resources[c.moduleFixture],c.moduleSource);assert.match(c.controlSource,/export /);assert.match(c.controlSource,/this===undefined/);assert.match(c.moduleSource,/\$DONOTEVALUATE/)}
  const stress=cases.filter(c=>c.kind==='mutation-stress');
  assert.equal(stress.length,2);
  for(const c of stress){assert.equal(c.steps,24);assert.equal(c.captureSteps.length,4)}
@@ -99,4 +99,20 @@ test('memory accounting follows descendants and never fabricates unreadable PSS'
  const a=summarizeMemory([{processes:2,rssRead:2,pssRead:1,rssKiB:100,pssKiB:null},{processes:3,rssRead:2,pssRead:2,rssKiB:400,pssKiB:null},{processes:2,rssRead:2,pssRead:2,rssKiB:120,pssKiB:90}]);
  assert.equal(a.peakSampledRssKiB,120);assert.equal(a.peakSampledPssKiB,90);assert.equal(a.completePssSamples,1);
  const own=sampleTree(process.pid);assert.ok(own.processes>=1&&own.rssRead>=1&&own.rssKiB>0);
+});
+
+test('module negatives reject generic unsupported syntax and require corresponding positive grammar',async()=>{
+ const {moduleNegativeVerdict}=await import('./module-negative-policy.mjs');
+ const expected={phase:'parse',type:'SyntaxError'};
+ const ref={value:{control:{completed:true},controlMarker:true,test:{error:{name:'SyntaxError'}}}};
+ const guest=(message,name='SyntaxError',controlMarker=true)=>({value:{control:{errors:[]},controlMarker,test:{errors:[{name,message}]}}});
+ assert.equal(moduleNegativeVerdict(ref,guest('duplicate export'),expected).status,'passed');
+ assert.equal(moduleNegativeVerdict(ref,guest('unsupported keyword: export'),expected).blockKind,'capability');
+ assert.equal(moduleNegativeVerdict(ref,guest('duplicate export','SyntaxError',false),expected).status,'blocked');
+ assert.equal(moduleNegativeVerdict(ref,guest('Test262: This statement should not be evaluated.','QuickJSUnwrapError'),expected).status,'failed');
+ assert.equal(moduleNegativeVerdict({},guest('duplicate export'),expected).blockKind,'infrastructure');
+ const negativeCases=cases.filter(c=>c.kind==='module-negative');
+ assert.equal(new Set(negativeCases.map(c=>c.controlFixture)).size,3);
+ assert.ok(negativeCases.some(c=>c.controlSource.includes('export default')));
+ assert.ok(negativeCases.some(c=>c.controlSource.includes('export {labNamed}')));
 });
