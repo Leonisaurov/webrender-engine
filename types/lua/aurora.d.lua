@@ -150,6 +150,11 @@ function Document:querySelectorAll(selector) end
 ---@return Element|nil
 function Document:elementFromPoint(x, y) end
 
+---@param x number
+---@param y number
+---@return Element[]
+function Document:elementsFromPoint(x, y) end
+
 ---@param tagName string
 ---@return Element
 function Document:createElement(tagName) end

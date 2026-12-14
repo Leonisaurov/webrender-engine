@@ -208,10 +208,15 @@ html.appendChild(body);
 document._engine = engine;
 engine.document = document;
 const elementFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
+const elementsFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
 engine.input = {
   hit(point: { clientX: number; clientY: number; docX: number; docY: number }) {
     elementFromPointCalls.push(point);
     return { element: body };
+  },
+  hits(point: { clientX: number; clientY: number; docX: number; docY: number }) {
+    elementsFromPointCalls.push(point);
+    return [{ element: body }, { element: html }];
   },
 };
 
@@ -655,6 +660,11 @@ const source = `
     "Document.elementFromPoint returns the shared hit-test target")
   assert(document:elementFromPoint(-1, 6) == nil,
     "Document.elementFromPoint returns nil outside the viewport")
+  local pointLayers = document:elementsFromPoint(5, 6)
+  assert(#pointLayers == 2 and pointLayers[1] == document.body and pointLayers[2] == document.documentElement,
+    "Document.elementsFromPoint preserves front-to-back hit order")
+  assert(#document:elementsFromPoint(800, 6) == 0 and #document:elementsFromPoint(5, 600) == 0,
+    "Document.elementsFromPoint returns an empty sequence outside the viewport")
   assert(window.innerWidth == 800 and window.outerWidth == 800
     and window.innerHeight == 600 and window.outerHeight == 600,
     "Window inner and outer dimensions reflect the Engine viewport")
@@ -920,6 +930,15 @@ assert.equal(await runtime.execute('assert(dialogCloseEvents == 1)', 'lua-dialog
   errors.map(String).join('\n'));
 assert.deepEqual(elementFromPointCalls, [{ clientX: 5, clientY: 6, docX: 17, docY: 40 }],
   'Document.elementFromPoint forwards viewport coordinates and root scroll to the shared hit tester');
+assert.deepEqual(elementsFromPointCalls, [{ clientX: 5, clientY: 6, docX: 17, docY: 40 }],
+  'Document.elementsFromPoint forwards viewport coordinates and root scroll to the shared hit tester');
+const previousHits = engine.input.hits;
+engine.input.hits = () => Array.from({ length: MAX_LUA_HOST_SEQUENCE_LENGTH + 1 }, () => ({ element: body }));
+assert.equal(await runtime.execute(`
+  local ok, err = pcall(function() document:elementsFromPoint(5, 6) end)
+  assert(not ok and tostring(err):find("${MAX_LUA_HOST_SEQUENCE_LENGTH}-item limit", 1, true))
+`, 'lua-elements-from-point-sequence-limit.lua'), true, errors.map(String).join('\n'));
+engine.input.hits = previousHits;
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.deepEqual(engine.navigations, [
   'https://aurora.test/section/page?mode=lua#start',
