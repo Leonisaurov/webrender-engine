@@ -113,6 +113,20 @@ try{
   const reference=await safe(()=>advanced?detailed(rawRef):evalSuite(code=>ref.evaluate(code)));
   const actual=await safe(()=>advanced?detailed(rawAur):evalSuite(code=>aurEval(aur,code)));
   Object.assign(result,{strict:t.strict,reference,actual,status:!reference.value?.completed||!actual.value?.harness?'blocked':actual.value.completed?'passed':'failed'});
+ }else if(t.kind==='module262'){
+  // The original module's appended completion statement only runs if all
+  // preceding assertions and imports succeed. Never evaluate it as a classic script.
+  const poll=async evalFn=>{
+   for(let i=0;i<60;i++){
+    const value=await evalFn('String(globalThis.__labModuleResult)');
+    if(value==='complete')return {value,completed:true};
+    await new Promise(r=>setTimeout(r,25));
+   }
+   return {completed:false,value:await evalFn('String(globalThis.__labModuleResult)')};
+  };
+  const reference=await safe(()=>poll(code=>ref.evaluate(code)));
+  const actual=await safe(()=>poll(code=>aurEval(aur,code)));
+  Object.assign(result,{reference,actual,status:!reference.value?.completed||actual.error||!actual.value||actual.value.value==='undefined'?'blocked':actual.value.completed?'passed':'failed',moduleVariant:true});
  }else if(t.kind==='testharness'){
   const readResult=async evalFn=>{
    for(let i=0;i<80;i++){

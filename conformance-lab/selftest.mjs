@@ -14,9 +14,9 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 });
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
- assert.equal(cases.filter(c=>c.suite==='test262').length,17);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,7);
- assert.equal(manifest.files.length,27);
+ assert.equal(cases.filter(c=>c.suite==='test262').length,20);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,11);
+ assert.equal(manifest.files.length,38);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,3);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
@@ -46,4 +46,14 @@ test('Chromium supervisor drains surviving children before returning',async()=>{
   const pid=+readFileSync(childFile,'utf8'),stat='/proc/'+pid+'/stat';
   if(existsSync(stat))assert.equal(readFileSync(stat,'utf8').split(') ').pop().split(' ')[0],'Z');
  }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+test('module variants have exact dependencies and never use classic probe',()=>{
+ const modules=cases.filter(c=>c.kind==='module262');
+ assert.equal(modules.length,3);
+ for(const c of modules){
+  assert.match(c.html,/<script type="module"/);
+  assert.equal(Object.values(c.resources).filter(v=>v.includes('globalThis.__labModuleResult="complete"')).length,1);
+ }
+ assert.equal(cases.filter(c=>c.variant==='window').length,1);
 });

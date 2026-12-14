@@ -71,3 +71,43 @@ for(const [id,path,count,module] of [
  const s=source('wpt',path);
  upstreamCases.push({id,spec:'WPT',module,suite:'wpt',kind:'testharness',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,expectedSubtests:count});
 }
+
+const moduleDir='test/language/module-code/';
+for(const [name,deps,includes,features] of [
+ ['eval-this.js',[],[],[]],
+ ['eval-gtbndng-indirect-update.js',['eval-gtbndng-indirect-update_FIXTURE.js'],['fnGlobalObject.js'],[]],
+ ['eval-rqstd-once.js',['eval-rqstd-once_FIXTURE.js'],['fnGlobalObject.js'],['export-star-as-namespace-from-module']]
+]){
+ const s=source('test262',moduleDir+name);
+ const md=s.text.split('/*---')[1]?.split('---*/')[0];
+ if(!md||!/^flags: \[module\]$/m.test(md)||/^negative:/m.test(md))throw Error('Unreviewed module metadata '+name);
+ for(const [k,v] of [['includes',includes],['features',features]]){
+  const m=md.match(new RegExp('^'+k+':\\s*\\[([^\\]]*)\\]','m'));
+  if(JSON.stringify(m?m[1].split(',').map(x=>x.trim()):[])!==JSON.stringify(v))throw Error('Unexpected module metadata '+name+' '+k);
+ }
+ const prefix='upstream/test262/'+moduleDir;
+ const html='<!doctype html><meta charset="utf-8"><script src="harness-sta.js"></script><script src="harness-assert.js"></script>'+includes.map(n=>'<script src="harness-'+n+'"></script>').join('')+'<script>globalThis.__labModuleResult="pending";</script><script type="module" src="'+name+'"></script>';
+ // Keep original sources pristine in upstream/. A served copy appends an
+ // unreachable-on-error completion marker; no source transformation/import rewrite.
+ const resources=Object.fromEntries([
+ [prefix+name,s.text+'\n;globalThis.__labModuleResult="complete";\n'],
+ ...deps.map(n=>[prefix+n,source('test262',moduleDir+n).text]),
+ [prefix+'harness-sta.js',harness[0].text],
+ [prefix+'harness-assert.js',harness[1].text],
+ ...includes.map(n=>[prefix+'harness-'+n,source('test262','harness/'+n).text])
+ ]);
+ upstreamCases.push({id:'test262-module-'+name.slice(0,-3),spec:'Test262',module:'js/modules',suite:'test262',kind:'module262',html,fixture:prefix+name+'.html',source:s.entry,resources,features});
+}
+for(const [id,path,count] of [
+ ['wpt-timer-arguments','html/webappapis/timers/arguments.html',2],
+ ['wpt-timer-cross-clear','html/webappapis/timers/cleartimeout-clearinterval.any.js',2],
+ ['wpt-event-defaultprevented','dom/events/Event-defaultPrevented.html',8]
+]){
+ const s=source('wpt',path),fixture='upstream/wpt/'+path;
+ const any=path.endsWith('.any.js');
+ const html=any?'<!doctype html><meta charset="utf-8"><title>WPT window variant</title><script src="/resources/testharness.js"></script><script src="/resources/testharnessreport.js"></script><script src="'+path.split('/').pop()+'"></script>':s.text;
+ upstreamCases.push({id,spec:'WPT',module:id.includes('timer')?'js/timers':'dom/events',suite:'wpt',kind:'testharness',html,fixture:fixture+(any?'.html':''),source:s.entry,expectedSubtests:count,...(any?{variant:'window',resources:{[fixture]:s.text}}:{})});
+}
+const gridPath='css/css-grid/grid-flexible-track-fractional-flex-factor.html',gridRef='css/css-grid/grid-flexible-track-fractional-flex-factor-ref.html';
+const grid=source('wpt',gridPath),gridReference=source('wpt',gridRef);
+upstreamCases.push({id:'wpt-grid-fractional-fr',spec:'WPT',module:'layout/grid',suite:'wpt',kind:'reftest',html:grid.text,referenceHTML:gridReference.text,fixture:'upstream/wpt/'+gridPath,referenceFixture:'upstream/wpt/'+gridRef,source:grid.entry,referenceSource:gridReference.entry,viewport:{width:800,height:600},sentinel:{x:300,y:50,rgba:[0,128,0,255]}});
