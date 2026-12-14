@@ -77,6 +77,24 @@ const cases = [
     parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;justify-content:flex-start;column-gap:10%;row-gap:10%',
     children: ['width:20px;height:55px', 'width:20px;height:55px', 'width:20px;height:55px'],
   },
+  {
+    id: 'vertical-row-auto-main-height',
+    parentSize: 'width:110px;height:auto',
+    parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:row;align-items:flex-start;justify-content:flex-start;column-gap:7px;row-gap:0',
+    children: ['width:20px;height:25px', 'width:20px;height:30px'],
+  },
+  {
+    id: 'vertical-column-auto-main-width',
+    parentSize: 'width:auto;height:130px',
+    parent: 'writing-mode:vertical-lr;direction:ltr;flex-direction:column;align-items:flex-start;justify-content:flex-start;row-gap:7px;column-gap:0',
+    children: ['width:25px;height:20px', 'width:30px;height:20px'],
+  },
+  {
+    id: 'vertical-column-min-content-main-width',
+    parentSize: 'width:min-content;height:130px',
+    parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:column;align-items:flex-start;justify-content:flex-start;row-gap:7px;column-gap:0',
+    children: ['width:25px;height:20px', 'width:30px;height:20px'],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -90,7 +108,7 @@ try {
       const test = cases[index];
       const parent = d.createElement('div');
       parent.setAttribute('data-flex-vertical', test.id);
-      parent.style.cssText = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px;width:110px;height:130px;margin:0;padding:0;border:0;display:flex;${test.parent}`;
+      parent.style.cssText = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px;${test.parentSize ?? 'width:110px;height:130px'};margin:0;padding:0;border:0;display:flex;${test.parent}`;
       for (const declaration of test.children) {
         const child = d.createElement('div');
         child.style.cssText = `margin:0;padding:0;border:0;${declaration}`;
@@ -114,7 +132,7 @@ try {
   const expected = await reference.evaluate(cases => {
     document.open();
     document.write(`<!doctype html><style>html,body{margin:0}</style>${cases.map((test, index) =>
-      `<div data-flex-vertical="${test.id}" style="position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px;width:110px;height:130px;margin:0;padding:0;border:0;display:flex;${test.parent}">${test.children.map(declaration =>
+      `<div data-flex-vertical="${test.id}" style="position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px;${test.parentSize ?? 'width:110px;height:130px'};margin:0;padding:0;border:0;display:flex;${test.parent}">${test.children.map(declaration =>
         `<div style="margin:0;padding:0;border:0;${declaration}"></div>`).join('')}</div>`).join('')}`);
     document.close();
     return [...document.querySelectorAll('[data-flex-vertical]')].map(parent => {

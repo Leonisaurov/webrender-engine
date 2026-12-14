@@ -186,9 +186,11 @@ líneas multilínea manejan
 respeta el borde de inicio propio en el eje cruzado, incluso en columna RTL. El
 mínimo automático conserva min-content si el overflow no crea un scroll
 container y permite encogimiento con `min-width:0` o overflow scrollable. La
-contribución intrínseca vertical, `inline-flex` shrink-to-fit, grupos de
-baseline vertical y combinaciones avanzadas con items de escritura mixta siguen
-parciales · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
+contribución de ancho para columnas verticales cubre min/max-content y el tamaño
+automático; las filas verticales calculan alto automático desde sus items.
+`inline-flex` shrink-to-fit, min/max-content de altura, grupos de baseline y
+combinaciones avanzadas con items de escritura mixta siguen parciales · 🟡 Grid:
+repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
 y límites mínimos)), minmax,
 `fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres

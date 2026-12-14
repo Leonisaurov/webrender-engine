@@ -3498,13 +3498,16 @@ export class LayoutEngine {
     const pw = this.resolveSideLengths(style, 'padding', undefined);
     const borders = this.readBorders(style, undefined);
     const bw = borders[1].width + borders[3].width;
-    const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
+    const isFlexRow = style.get('flex-direction').startsWith('row');
+    const verticalWriting = /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
+    const mainIsX = isFlexRow !== verticalWriting;
+    const gap = this.resolveLen(style, isFlexRow ? style.get('column-gap') : style.get('row-gap'), undefined, undefined, 'x') ?? 0;
     const parts = this.flexItemBounds(el);
-    const isRow = style.get('flex-direction').startsWith('row');
-    // En una columna, el ancho intrínseco es el mayor ancho de sus items;
-    // sumar barras/filas como si fueran una fila inflaba controles inline-flex.
-    const total = isRow ? parts.reduce((a, b) => a + b, 0) : parts.reduce((a, b) => Math.max(a, b), 0);
-    const gaps = isRow ? Math.max(0, parts.length - 1) * gap : 0;
+    // La contribución de ancho suma los items cuando el eje principal cae en
+    // X (incluida una columna en escritura vertical); en el caso contrario,
+    // el ancho es una contribución del eje cruzado.
+    const total = mainIsX ? parts.reduce((a, b) => a + b, 0) : parts.reduce((a, b) => Math.max(a, b), 0);
+    const gaps = mainIsX ? Math.max(0, parts.length - 1) * gap : 0;
     return total + gaps + pw[1] + pw[3] + bw;
   }
 
@@ -3514,18 +3517,20 @@ export class LayoutEngine {
     const pw = this.resolveSideLengths(style, 'padding', undefined);
     const borders = this.readBorders(style, undefined);
     const bw = borders[1].width + borders[3].width;
-    const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
+    const isFlexRow = style.get('flex-direction').startsWith('row');
+    const verticalWriting = /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
+    const mainIsX = isFlexRow !== verticalWriting;
+    const gap = this.resolveLen(style, isFlexRow ? style.get('column-gap') : style.get('row-gap'), undefined, undefined, 'x') ?? 0;
     const parts = this.flexItemMinParts(el);
-    const isRow = style.get('flex-direction').startsWith('row');
     const wraps = style.get('flex-wrap') === 'wrap' || style.get('flex-wrap') === 'wrap-reverse';
     // Un flex row con wrap puede dividir los items en líneas: su contribución
     // min-content horizontal es el item más ancho, no la suma de todos como
     // en nowrap. Sumar los indicadores del hero inflaba el ancho mínimo y
     // hacía que el contenido centrado se saliera del viewport móvil.
-    const total = isRow
+    const total = mainIsX
       ? (wraps ? parts.reduce((a, b) => Math.max(a, b), 0) : parts.reduce((a, b) => a + b, 0))
       : parts.reduce((a, b) => Math.max(a, b), 0);
-    const gaps = isRow && !wraps ? Math.max(0, parts.length - 1) * gap : 0;
+    const gaps = mainIsX && !wraps ? Math.max(0, parts.length - 1) * gap : 0;
     return total + gaps + pw[1] + pw[3] + bw;
   }
 
