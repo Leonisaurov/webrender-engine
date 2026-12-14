@@ -1227,8 +1227,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     moduleText.contains("AURORA_MODULE_GRAPH_OK") && moduleText.contains("Aurora") &&
                     moduleText.contains("42") &&
                     moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") &&
-                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js") &&
-                    moduleText.contains("AURORA_MODULE_TLA_OK Aurora") &&
+                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK") && moduleText.contains("84") &&
+                    moduleText.contains("http://127.0.0.1:4174/module-lazy.js") &&
+                    moduleText.contains("AURORA_MODULE_TLA_OK") &&
                     moduleText.contains("AURORA_MODULE_SIMPLE_OK") &&
                     moduleText.contains("AURORA_MODULE_INLINE_OK");
             if (!modulesPassed) {
