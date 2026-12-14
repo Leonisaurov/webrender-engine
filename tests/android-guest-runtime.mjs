@@ -2000,6 +2000,37 @@ assert.equal(await vm.runInContext('byteTeePromise', context), '9,8|9,8|true',
   'ReadableStream.tee copies Uint8Array chunks for byte streams');
 assert.equal(await vm.runInContext('teeErrorPromise', context), 'TypeError,TypeError|false',
   'ReadableStream.tee propagates source errors to both branches and releases the source');
+runtime.evalScript(`globalThis.writableStreamPromise = (async () => {
+  const events = [], stream = new WritableStream({
+    start() { events.push('start'); }, write(chunk) { events.push('write:' + chunk); }, close() { events.push('close'); },
+  });
+  const writer = stream.getWriter(); await writer.ready;
+  const initialSize = writer.desiredSize, write = writer.write('chunk'), backpressured = writer.desiredSize === 0;
+  await write; await writer.ready; const readySize = writer.desiredSize;
+  await writer.close(); const closed = await writer.closed.then(() => true);
+  writer.releaseLock();
+  return [events.join(','), initialSize, backpressured, readySize, closed, stream.locked, writer.desiredSize === null].join('|');
+})();
+globalThis.writableLimitPromise = (async () => {
+  const writer = new WritableStream().getWriter();
+  const result = await writer.write(new Uint8Array(524289)).then(() => '', error => error.name);
+  return [result, writer.desiredSize === null].join('|');
+})();`);
+runtime.evalScript(`globalThis.writableAbortPromise = (async () => {
+  let signal, abortReason = '';
+  const writer = new WritableStream({ start(controller) { signal = controller.signal; }, abort(reason) { abortReason = reason; } }).getWriter();
+  const closed = writer.closed.then(() => '', error => error);
+  const aborted = await writer.abort('stop').then(() => true);
+  const rejected = await closed;
+  writer.releaseLock();
+  return [aborted, signal.aborted, signal.reason, abortReason, rejected, writer.desiredSize === null].join('|');
+})();`);
+assert.equal(await vm.runInContext('writableStreamPromise', context), 'start,write:chunk,close|1|true|1|true|false|true',
+  'WritableStream processes ordered writes and close, reports backpressure, and releases its writer');
+assert.equal(await vm.runInContext('writableLimitPromise', context), 'RangeError|true',
+  'WritableStream rejects bodies larger than the Android 512 KiB queue limit');
+assert.equal(await vm.runInContext('writableAbortPromise', context), 'true|true|stop|stop|stop|true',
+  'WritableStream abort rejects closed, signals its controller, calls sink.abort and releases the writer');
 runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
   const request = new Request('/upload', { method: 'POST', body: 'request body' });
   const clone = request.clone(), reader = request.body.getReader();
