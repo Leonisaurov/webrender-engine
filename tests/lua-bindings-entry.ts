@@ -472,6 +472,18 @@ const source = `
     "Element.replaceChildren replaces children with ordered Nodes and Text")
   convenienceTarget:replaceChildren()
   assert(not convenienceTarget:hasChildNodes(), "Element.replaceChildren with no arguments clears children")
+  local replaceWithParent = document:createElement("div")
+  local replaceWithTarget = document:createElement("i")
+  local replaceWithTail = document:createElement("u")
+  local replacementA = document:createElement("b")
+  local replacementB = document:createElement("strong")
+  replaceWithParent:append(replaceWithTarget, replaceWithTail)
+  replaceWithTarget:replaceWith("before", replacementA, "between", replacementB, "after")
+  assert(#replaceWithParent.childNodes == 6 and replaceWithParent.childNodes[1].textContent == "before" and
+    replaceWithParent.childNodes[2] == replacementA and replaceWithParent.childNodes[3].textContent == "between" and
+    replaceWithParent.childNodes[4] == replacementB and replaceWithParent.childNodes[5].textContent == "after" and
+    replaceWithParent.childNodes[6] == replaceWithTail and replaceWithTarget.parentNode == nil,
+    "Element.replaceWith replaces its target with ordered Node and Text arguments")
 
   local atomicTarget = document:createElement("div")
   local retainedChild = document:createElement("u")
@@ -484,6 +496,15 @@ const source = `
   end)
   assert(not replaceOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
     "an invalid later replacement child is rejected before existing children are removed")
+  local atomicReplaceWithParent = document:createElement("div")
+  local atomicReplaceWithTarget = document:createElement("i")
+  atomicReplaceWithParent:appendChild(atomicReplaceWithTarget)
+  local replaceWithOk = pcall(function()
+    atomicReplaceWithTarget:replaceWith(document:createTextNode("must not replace"), document)
+  end)
+  assert(not replaceWithOk and #atomicReplaceWithParent.childNodes == 1 and
+    atomicReplaceWithParent.firstChild == atomicReplaceWithTarget,
+    "an invalid later Element.replaceWith argument is rejected before the target is removed")
   local atArgumentLimit = {}
   for index = 1, 4096 do atArgumentLimit[index] = "" end
   atArgumentLimit[4097] = "overflow"

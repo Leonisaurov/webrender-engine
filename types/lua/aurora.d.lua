@@ -237,6 +237,10 @@ function Element:prepend(...) end
 ---@return nil
 function Element:replaceChildren(...) end
 
+---@param ... Node|string
+---@return nil
+function Element:replaceWith(...) end
+
 ---@return nil
 function Element:remove() end
 

@@ -339,6 +339,18 @@ try {
       assertGuest(exposesInvalidValidity && readonlyExemptsRequired && !requiredControl.readOnly &&
         !requiredControl.hasAttribute('readonly') && !requiredControl.checkValidity(),
       'Element.readOnly reflects its attribute and exempts an empty required control from validation');
+      const replaceWithParent = document.createElement('div');
+      const replaceWithTarget = document.createElement('i');
+      const replaceWithTail = document.createElement('u');
+      const replacementNode = document.createElement('b');
+      replaceWithParent.append(replaceWithTarget, replaceWithTail);
+      replaceWithTarget.replaceWith('before', replacementNode, 'after');
+      assertGuest(replaceWithParent.childNodes.length === 4 &&
+        replaceWithParent.childNodes[0].textContent === 'before' &&
+        replaceWithParent.childNodes[1] === replacementNode &&
+        replaceWithParent.childNodes[2].textContent === 'after' &&
+        replaceWithParent.childNodes[3] === replaceWithTail && replaceWithTarget.parentNode === null,
+      'Element.replaceWith replaces its target with ordered Text and Node arguments');
       const namedForm = document.createElement('form');
       const namedControl = document.createElement('input');
       namedControl.name = 'js-name';

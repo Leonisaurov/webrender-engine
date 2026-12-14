@@ -614,6 +614,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     const nodes = prepareElementChildNodes(target, args);
     target.replaceChildren(...nodes);
   },
+  'Element.replaceWith': (target, args) => {
+    const nodes = prepareElementChildNodes(target, args);
+    target.replaceWith(...nodes);
+  },
 
   'DOMTokenList.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
