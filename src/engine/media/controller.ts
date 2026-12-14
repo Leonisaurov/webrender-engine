@@ -64,7 +64,7 @@ export class MediaSession {
         dispatchEvent(this.node, new EngineEvent('error', { bubbles: false, cancelable: false }));
       }
       throw new DOMException('No supported media source', 'NotSupportedError');
-    })().finally(() => { this.loading = false; this.engine.requestPaint(); });
+    })().finally(() => { this.loading = false; if (!this.dead) this.engine.requestPaint(); });
     return this.pending;
   }
   play(): Promise<void> {

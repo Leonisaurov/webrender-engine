@@ -43,8 +43,8 @@ export class InputController {
 
     const toDoc = (e: { clientX: number; clientY: number }) => {
       const rect = canvas.getBoundingClientRect();
-      const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (window.devicePixelRatio || 1));
-      const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (window.devicePixelRatio || 1));
+      const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (this.engine.dpr || window.devicePixelRatio || 1));
+      const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (this.engine.dpr || window.devicePixelRatio || 1));
       const scroll = this.engine.rootScroll;
       return { clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y };
     };
@@ -221,6 +221,18 @@ export class InputController {
         e.preventDefault();
         return;
       }
+      if (notPrevented && focused && ['video','audio'].includes(focused.tagName) && focused.hasAttribute('controls')) {
+        const s = this.engine.media.get(focused);
+        if (s) {
+          const m=s.media; let handled=true;
+          if (e.key===' ' || e.key==='Enter') { if(m.paused) void s.play().catch(()=>{}); else s.pause(); }
+          else if(e.key==='ArrowUp' || e.key==='ArrowDown') { m.volume=Math.max(0,Math.min(1,m.volume+(e.key==='ArrowUp'?.1:-.1))); m.muted=false; }
+          else if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&Number.isFinite(m.duration)) m.currentTime=Math.max(0,Math.min(m.duration,m.currentTime+(e.key==='ArrowRight'?5:-5)));
+          else if(e.key.toLowerCase()==='m') m.muted=!m.muted;
+          else handled=false;
+          if(handled){e.preventDefault();return;}
+        }
+      }
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
         // acciones de teclado por defecto: espacio activa botón enfocado
@@ -332,10 +344,15 @@ export class InputController {
     void p;
     const tag = el.tagName;
     if (['video','audio'].includes(tag) && el.hasAttribute('controls')) {
+      const hit = this.hit(p);
+      // Use exactly the inverse coordinates returned by Aurora's hit testing.
+      // A control underneath an overlay or outside a clip cannot be activated.
+      if (hit?.element !== el || hit.localX === undefined || hit.localY === undefined) return;
       const m = this.engine.media.get(el);
-      const b = (el as any)._primaryBox;
-      if (m && b && p.docY >= b.contentY+b.contentH-Math.min(40,b.contentH)) {
-        const x = p.docX-b.contentX, w=b.contentW;
+      const b = hit.box;
+      if (m && b && hit.localY >= b.contentY+b.contentH-Math.min(40,b.contentH) && hit.localY <= b.contentY+b.contentH) {
+        const x = hit.localX-b.contentX, w=b.contentW;
+        if (x < 0 || x > w) return;
         if (x < 35) { if (m.media.paused) void m.play().catch(() => {}); else m.pause(); }
         else if (x >= w-45) m.media.muted = !m.media.muted;
         else if (w>=150 && x>=w-96) { m.media.volume=Math.max(0,Math.min(1,(x-(w-96))/50)); m.media.muted=false; }
