@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {parseFuzzy,links} from './reftest-policy.mjs';
 export const manifest=JSON.parse(readFileSync(new URL('./upstream/manifest.json',import.meta.url),'utf8'));
 function source(suite,path){
  const entry=manifest.files.find(x=>x.suite===suite&&x.path===path);
@@ -111,3 +112,18 @@ for(const [id,path,count] of [
 const gridPath='css/css-grid/grid-flexible-track-fractional-flex-factor.html',gridRef='css/css-grid/grid-flexible-track-fractional-flex-factor-ref.html';
 const grid=source('wpt',gridPath),gridReference=source('wpt',gridRef);
 upstreamCases.push({id:'wpt-grid-fractional-fr',spec:'WPT',module:'layout/grid',suite:'wpt',kind:'reftest',html:grid.text,referenceHTML:gridReference.text,fixture:'upstream/wpt/'+gridPath,referenceFixture:'upstream/wpt/'+gridRef,source:grid.entry,referenceSource:gridReference.entry,viewport:{width:800,height:600},sentinel:{x:300,y:50,rgba:[0,128,0,255]}});
+
+for(const [id,path,reviewed] of [
+ ['wpt-list-grid-fuzzy','css/css-lists/list-and-grid-001.html',[{rel:'match',href:'list-and-grid-001-ref.html'}]],
+ ['wpt-list-position-match-mismatch','css/css-lists/list-style-position-001.html',[{rel:'match',href:'list-style-position-001-ref.html'},{rel:'mismatch',href:'list-style-position-001-notref.html'}]]
+]){
+ const s=source('wpt',path),actualLinks=links(s.text);
+ if(JSON.stringify(actualLinks)!==JSON.stringify(reviewed))throw Error('Unreviewed reference list '+path);
+ const prefix='upstream/wpt/'+path.slice(0,path.lastIndexOf('/')+1);
+ const refs=reviewed.map(e=>{
+  const entry=source('wpt',path.slice(0,path.lastIndexOf('/')+1)+e.href);
+  if(/<link\b[^>]*\brel\s*=\s*["']?(?:match|mismatch)\b/i.test(entry.text))throw Error('Nested reference graph not supported');
+  return {...e,fixture:prefix+e.href,source:entry.entry,html:entry.text};
+ });
+ upstreamCases.push({id,spec:'WPT',module:'layout/lists',suite:'wpt',kind:'reftest-graph',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,refs,resources:Object.fromEntries(refs.map(r=>[r.fixture,r.html])),tolerance:parseFuzzy(s.text),minInk:20,viewport:{width:800,height:600}});
+}

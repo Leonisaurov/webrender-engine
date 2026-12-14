@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,20);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,11);
- assert.equal(manifest.files.length,38);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,13);
+ assert.equal(manifest.files.length,43);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,3);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
@@ -65,4 +65,21 @@ test('permanent baseline records all original fingerprints',async()=>{
  assert.equal(b.results.filter(r=>r.status==='passed').length,34);
  assert.equal(b.results.filter(r=>r.status==='failed'&&!r.control).length,10);
  for(const row of b.results){const c=cases.find(c=>c.id===row.id);assert.ok(c,row.id);assert.equal(createHash('sha256').update(JSON.stringify(c)).digest('hex'),row.fingerprint,row.id)}
+});
+
+test('WPT exact/fuzzy bounds, positive alternatives and negative references',async()=>{
+ const {pixelMetrics,within,parseFuzzy,graphSatisfied}=await import('./reftest-policy.mjs');
+ const a={width:2,height:1,data:Uint8Array.from([10,20,30,255,255,255,255,255])};
+ const b={width:2,height:1,data:Uint8Array.from([18,20,30,255,255,255,255,255])};
+ const m=pixelMetrics(a,b);
+ assert.equal(m.maxDifference,8);assert.equal(m.totalPixels,1);
+ assert.equal(within(m,parseFuzzy('<meta name=fuzzy content="maxDifference=0-8; totalPixels=0-10">')),true);
+ assert.equal(within(m,parseFuzzy('<meta name=fuzzy content="maxDifference=0-7; totalPixels=0-10">')),false);
+ assert.equal(within(m,parseFuzzy('<meta name=fuzzy content="maxDifference=0-8; totalPixels=2-10">')),false);
+ assert.equal(graphSatisfied([{rel:'match',equal:false},{rel:'match',equal:true},{rel:'mismatch',equal:false}]),true);
+ assert.equal(graphSatisfied([{rel:'match',equal:true},{rel:'mismatch',equal:true}]),false);
+ assert.equal(graphSatisfied([{rel:'match',equal:false},{rel:'match',equal:false}]),false);
+ assert.equal(graphSatisfied([{rel:'mismatch',equal:false}]),true);
+ assert.throws(()=>parseFuzzy('<meta name=fuzzy content="ref.html:maxDifference=0-8; totalPixels=0-10">'),/Unreviewed/);
+ assert.equal(cases.filter(c=>c.kind==='reftest-graph').length,2);
 });

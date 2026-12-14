@@ -4,6 +4,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
 import pixelmatch from 'pixelmatch';
+import {pixelMetrics,within,graphSatisfied} from './reftest-policy.mjs';
 const [id,out,base]=process.argv.slice(2);
 const t=cases.find(c=>c.id===id);
 const viewport=t.viewport??{width:320,height:200};
@@ -142,6 +143,31 @@ try{
   const refValid=valid(reference.value)&&reference.value.tests.every(x=>x.status===0);
   const actualValid=valid(actual.value)&&JSON.stringify(actual.value.tests.map(x=>x.name))===JSON.stringify(reference.value?.tests?.map(x=>x.name));
   Object.assign(result,{reference,actual,status:!refValid||!actualValid?'blocked':actual.value.tests.every(x=>x.status===0)?'passed':'failed'});
+ }else if(t.kind==='reftest-graph'){
+  const at=await captureAur(aur),ct=PNG.sync.read(await ref.screenshot());
+  const paths={auroraTest:savePNG('aurora-test',at),chromiumTest:savePNG('chromium-test',ct)};
+  const edges=[];
+  for(const [i,link] of t.refs.entries()){
+   const nr=await browser.newPage({viewport,deviceScaleFactor:1});
+   const ar=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
+   await configure(nr);await configure(ar);
+   const refUrl=base+'/lab-fixtures/'+link.fixture;
+   await navigate(nr,refUrl);await navigate(ar,aurUrl(refUrl));
+   await ar.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
+   const identity=await ar.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
+   if(identity.url!==refUrl||identity.viewport.width!==viewport.width||identity.viewport.height!==viewport.height||identity.dpr!==1)throw Error('graph reference engine identity mismatch');
+   const ab=await captureAur(ar),cb=PNG.sync.read(await nr.screenshot());
+   const {diff:ad,...am}=pixelMetrics(at,ab),{diff:cd,...cm}=pixelMetrics(ct,cb);
+   const png=d=>{const p=new PNG({width:viewport.width,height:viewport.height});p.data=Buffer.from(d);return p};
+   paths['auroraRef'+i]=savePNG('aurora-reference-'+i,ab);
+   paths['auroraDiff'+i]=savePNG('aurora-diff-'+i,png(ad));
+   paths['chromiumRef'+i]=savePNG('chromium-reference-'+i,cb);
+   paths['chromiumDiff'+i]=savePNG('chromium-diff-'+i,png(cd));
+   edges.push({rel:link.rel,source:link.source,referenceIdentity:identity,actual:{...am,equal:within(am,t.tolerance)},reference:{...cm,equal:within(cm,t.tolerance)}});
+  }
+  const guard=side=>edges.every(e=>e[side].inkA>=t.minInk&&e[side].inkB>=t.minInk);
+  const satisfied=side=>graphSatisfied(edges.map(e=>({rel:e.rel,equal:e[side].equal})));
+  Object.assign(result,{paths,edges,tolerance:t.tolerance,guardMinNonWhitePixels:t.minInk,referenceValid:guard('reference')&&satisfied('reference'),actualValid:guard('actual')&&satisfied('actual'),status:!guard('reference')||!satisfied('reference')?'blocked':guard('actual')&&satisfied('actual')?'passed':'failed'});
  }else if(t.kind==='reftest'){
   const refUrl=base+'/lab-fixtures/'+t.referenceFixture;
   const nr=await browser.newPage({viewport,deviceScaleFactor:1});
