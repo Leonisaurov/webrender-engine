@@ -234,6 +234,46 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
+            phase("file-reader-start");
+            String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
+                    + "const reader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
+                    + "const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let abortEvents=0,abortTarget=false;"
+                    + "controller.signal.addEventListener('abort',event=>{abortEvents++;abortTarget=event instanceof Event&&event.target===controller.signal});"
+                    + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
+                    + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
+                    + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,timeoutDone=false,timeoutOk=false;const complete=()=>{if(!readDone||!timeoutDone)return;"
+                    + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
+                    + "&&combined.aborted&&combined.reason===reason&&combinedEvents===1;"
+                    + "const readerMarker=readOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
+                    + "const signalMarker=abortOk&&timeoutOk?'AURORA_ABORT_SIGNAL_OK':'AURORA_ABORT_SIGNAL_FAIL';"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+signalMarker};"
+                    + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
+                    + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
+                    + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
+                    + "reader.addEventListener('load',event=>events.push(reader.result==='Aurora 🚀'&&event.target===reader?'load':'bad-load'));"
+                    + "reader.addEventListener('loadend',event=>{const ok=reader instanceof EventTarget&&reader.readyState===FileReader.DONE"
+                    + "&&reader.error===null&&event instanceof ProgressEvent&&events.join('|')==='start|progress|load';readDone=true;readOk=ok;complete()});"
+                    + "reader.readAsText(file);</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
+                            + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
+                    "load-file-reader-fixture.js", 20_000);
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_FILE_READER")) {
+                throw new AssertionError("FileReader did not finish through the Android page scheduler: "
+                        + lastScheduledPageText);
+            }
+            if (!lastScheduledPageText.contains("AURORA_FILE_READER_OK")) {
+                throw new AssertionError("FileReader text and ProgressEvent checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            if (!lastScheduledPageText.contains("AURORA_ABORT_SIGNAL_OK")) {
+                throw new AssertionError("AbortSignal event, reason or timeout checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and ProgressEvent lifecycle");
+            result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
+            phase("file-reader-complete");
+
             boolean textEncodingPassed = false;
             boolean fileApiPassed = false;
             String guestApiResultText = "";
@@ -242,7 +282,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "@font-face{font-family:'Aurora CSS Font';src:url('/test-font.ttf');font-weight:400}"
                     + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
                     + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
-                    + "<p id=guest-font-status>pending</p><script>"
+                    + "<p id=guest-font-status>pending</p><script>document.getElementById('guest-font-status').textContent='GUEST_SCRIPT_STARTED';"
                     + "let textEncodingOk=false,textEncodingError='';try{"
                     + "const textEncoder=new TextEncoder(),textDecoder=new TextDecoder('UTF8');"
                     + "const textBytes=textEncoder.encode('Aurora 🚀'),textStream=new TextDecoder();"
@@ -269,20 +309,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&cryptoView.some((value,index)=>value!==cryptoAgain[index])"
                     + "&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cryptoUuid)"
                     + "&&cryptoDataViewError==='TypeError'&&cryptoFloatError==='TypeError'&&cryptoQuotaError==='QuotaExceededError';"
-                    + "const fileReaderPromise=new Promise(resolve=>{const reader=new FileReader(),events=[];"
-                    + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader?'start':'bad-start'));"
-                    + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
-                    + "reader.addEventListener('load',event=>events.push(reader.result==='Aurora 🚀'&&event.target===reader?'load':'bad-load'));"
-                    + "reader.addEventListener('loadend',event=>resolve(reader instanceof EventTarget&&reader.readyState===FileReader.DONE"
-                    + "&&reader.error===null&&events.join('|')==='start|progress|load'&&event instanceof ProgressEvent));"
-                    + "reader.readAsText(new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'}));});"
                     + "const face=new FontFace('Aurora Guest Font','url(/test-font.ttf)',{weight:'400'});"
                     + "const localFace=new FontFace('Aurora Local Alias','local(\\\"sans-serif\\\")',{weight:'400'});"
                     + "const fontEvents=[];let readySettled=false;"
-                    + "document.fonts.addEventListener('loading',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.fonts.ready.then(()=>{readySettled=true})},{once:true});"
-                    + "document.fonts.addEventListener('loadingdone',event=>fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length));"
+                    + "document.fonts.addEventListener('loading',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.getElementById('guest-font-status').textContent='GUEST_FONT_LOADING';document.fonts.ready.then(()=>{readySettled=true})},{once:true});"
+                    + "document.fonts.addEventListener('loadingdone',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.getElementById('guest-font-status').textContent='GUEST_FONT_LOADING_DONE'});"
                     + "document.fonts.add(face);document.fonts.add(localFace);"
-                    + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\"),crypto.subtle.digest('SHA-256',new Uint8Array([97,98,99])),fileReaderPromise]).then(([guest,aliases,digestBytes,fileReaderOk])=>{"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_FONT_REQUESTS_STARTED';"
+                    + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\"),crypto.subtle.digest('SHA-256',new Uint8Array([97,98,99]))]).then(([guest,aliases,digestBytes])=>{"
                     + "const cryptoDigestHex=Array.from(new Uint8Array(digestBytes),value=>value.toString(16).padStart(2,'0')).join('');"
                     + "const cryptoDigestOk=cryptoDigestHex==='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';"
                     + "const loaded=guest[0],local=aliases[0];"
@@ -342,14 +376,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
                     + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved&&cssSheetMediaOk"
-                    + "&&replaceSyncOk&&replaceAsyncOk&&cryptoOk&&cryptoDigestOk&&fileReaderOk?"
-                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_MEDIA_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK|AURORA_FILE_READER_OK'"
+                    + "&&replaceSyncOk&&replaceAsyncOk&&cryptoOk&&cryptoDigestOk?"
+                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_MEDIA_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK'"
                     + "+(textEncodingOk?'|AURORA_TEXT_ENCODING_OK':'|AURORA_TEXT_ENCODING_FAIL:'+textEncodingError)"
                     + "+(fileApiOk?'|AURORA_FILE_API_OK':'|AURORA_FILE_API_FAIL:'+fileApiError)"
                     + ":'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status"
                     + "+':cssom='+cssomOk+'/'+cssomTextOk+':disabled='+cssSheetDisabledOk+':selector='+cssSelectorOk"
                     + "+':keyframes='+cssKeyframesOk+'/'+cssKeyframesRemoved+':media='+cssSheetMediaOk"
-                    + "+':replace='+replaceSyncOk+'/'+replaceAsyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk+':fileReader='+fileReaderOk"
+                    + "+':replace='+replaceSyncOk+'/'+replaceAsyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
                     + "+':textEncoding='+textEncodingOk+':textError='+textEncodingError+':file='+fileApiOk+':fileError='+fileApiError"
                     + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
@@ -407,10 +441,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")
                     || !lastScheduledPageText.contains("AURORA_CRYPTO_DIGEST_OK")) {
                 throw new AssertionError("Web Crypto random, UUID or SHA-256 checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_FILE_READER_OK")) {
-                throw new AssertionError("FileReader text read or ProgressEvent lifecycle failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
             result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM sheet/rule mutation");

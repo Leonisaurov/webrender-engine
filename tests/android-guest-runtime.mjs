@@ -955,7 +955,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'fetch', 'XMLHttpRequest', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1814,6 +1814,38 @@ runtime.evalScript(`(() => {
 assert.equal(vm.runInContext('fileReaderScheduledAbort', context), 'abort|end:2:true',
   'FileReader abort cancels a scheduled task and clears the result');
 assert.equal(scheduledTimers.size, 0, 'FileReader abort removes its pending Android scheduler timer');
+
+runtime.evalScript(`(() => {
+  const controller = new AbortController(); const reason = new DOMException('cancelled', 'AbortError'); const events = [];
+  controller.signal.addEventListener('abort', event => events.push(
+    (event instanceof Event) + ':' + (event.target === controller.signal) + ':' + controller.signal.aborted));
+  controller.signal.onabort = event => events.push('handler:' + (event.target === controller.signal));
+  controller.abort(reason); controller.abort(new Error('ignored'));
+  let thrownReason = null; try { controller.signal.throwIfAborted(); } catch (error) { thrownReason = error; }
+  const left = new AbortController(), right = new AbortController(); const combined = AbortSignal.any([left.signal, right.signal]);
+  let combinedEvents = 0; combined.addEventListener('abort', () => combinedEvents++);
+  right.abort(reason); left.abort();
+  const alreadyAborted = AbortSignal.abort('done');
+  let invalidIterableError = ''; try { AbortSignal.any([{}]); } catch (error) { invalidIterableError = error.name; }
+  let illegalConstructorError = ''; try { new AbortSignal(); } catch (error) { illegalConstructorError = error.name; }
+  globalThis.abortSignalResult = [controller.signal instanceof EventTarget, controller.signal.reason === reason,
+    thrownReason === reason, events.join('|'), combined.aborted, combined.reason === reason, combinedEvents,
+    alreadyAborted.aborted, alreadyAborted.reason, invalidIterableError, illegalConstructorError,
+    Object.prototype.toString.call(controller.signal)].join(':');
+  globalThis.abortTimeoutSignal = AbortSignal.timeout(7);
+})()`);
+assert.equal(vm.runInContext('abortSignalResult', context),
+  'true:true:true:handler:true|true:true:true:true:true:1:true:done:TypeError:TypeError:[object AbortSignal]',
+  'AbortSignal is an EventTarget and supports abort reasons, any(), and illegal-constructor checks');
+assert.equal(vm.runInContext('abortTimeoutSignal.aborted', context), false);
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+assert.equal(vm.runInContext('abortTimeoutSignal.aborted + ":" + abortTimeoutSignal.reason.name', context), 'true:TimeoutError',
+  'AbortSignal.timeout dispatches a bounded TimeoutError through the Android scheduler');
+assert.equal(scheduledTimers.size, 0);
 
 runtime.evalScript(`location.href = '/next?x=1';`);
 assert.equal(engine.lastNavigation, 'https://aurora.test/next?x=1');
