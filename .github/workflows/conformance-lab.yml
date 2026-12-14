@@ -25,7 +25,7 @@ jobs:
           bun-version: '1.2.22'
       - run: bun install --frozen-lockfile
       - run: npm run build
-      - run: node --test conformance-lab/selftest.mjs
+      - run: node --test conformance-lab/selftest.mjs conformance-lab/visual-parity.test.mjs
       - name: Run isolated lab
         shell: bash
         run: |
@@ -40,6 +40,9 @@ jobs:
       - name: Enforce D8e conformance baseline
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/gate.mjs conformance-lab/baselines/D8e-gate.json lab-results/report.json lab-results/gate.json
+      - name: Cross-engine visual parity diagnostics
+        if: ${{ always() && matrix.mode == 'authored' }}
+        run: node conformance-lab/visual-parity.mjs lab-results lab-visual-parity
       - name: Export self-contained report
         if: always()
         run: |
@@ -60,6 +63,7 @@ jobs:
             lab-fs/
             lab-resume/
             lab-lifecycle/
+            lab-visual-parity/
             lab-server.log
             lab-fixture-server.log
           if-no-files-found: warn

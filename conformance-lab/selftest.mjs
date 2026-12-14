@@ -422,3 +422,10 @@ test('exact-ID selection rejects omitted, duplicate and mixed selectors',()=>{
  assert.throws(()=>selectCases(cases,['--id='+ids[0],'--category=wpt']),/cannot be combined/);
  assert.throws(()=>selectCases(cases,['--id=control-wrong-oracle']),/Unknown or inactive/);
 });
+
+import {svgClipCases} from './svg-clip-cases.mjs';
+test('SVG clipping probes use different independent sentinel expectations for hidden and visible',()=>{
+ assert.equal(svgClipCases.length,3);
+ assert.deepEqual(svgClipCases[0].samples,svgClipCases[1].samples);
+ assert.notDeepEqual(svgClipCases[1].samples,svgClipCases[2].samples);
+});
