@@ -411,3 +411,14 @@ test('D13 reviewed dynamic reftest retains original helpers, reference and readi
  assert.equal(c.waitState.ids.length,4);assert.ok(c.html.includes('waitForAtLeastOneFrame().then(takeScreenshot)'));
  assert.equal(c.referenceSource.path,'svg/painting/svg-percent-stroke-width-viewbox-update-ref.html');
 });
+
+test('exact-ID selection rejects omitted, duplicate and mixed selectors',()=>{
+ const ids=['wpt-storage-length','wpt-svg-viewbox-dynamic-stroke'];
+ const s=selectCases(cases,['--id='+ids.join(',')]);
+ assert.deepEqual(s.ids,['control-wrong-oracle',...ids]);
+ assert.deepEqual(s.exactIds,ids);
+ assert.throws(()=>selectCases(cases,['--id=unknown']),/Unknown or inactive/);
+ assert.throws(()=>selectCases(cases,['--id='+ids[0]+','+ids[0]]),/duplicate/);
+ assert.throws(()=>selectCases(cases,['--id='+ids[0],'--category=wpt']),/cannot be combined/);
+ assert.throws(()=>selectCases(cases,['--id=control-wrong-oracle']),/Unknown or inactive/);
+});

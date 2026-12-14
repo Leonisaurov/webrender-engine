@@ -17,6 +17,7 @@ case "$mode" in
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
  apps) LAB_OUT=lab-results node conformance-lab/run.mjs --category=local-app ;;
+ dynamic-wpt) LAB_OUT=lab-results node conformance-lab/run.mjs --id=wpt-storage-length,wpt-storage-removeitem,wpt-storage-getitem,wpt-storage-key,wpt-svg-viewbox-dynamic-stroke ;;
  scale-0|scale-1|scale-2) LAB_OUT=lab-results node conformance-lab/run.mjs --category=test262 --shard="${mode#scale-}/3" ;;
  resume)
    set +e

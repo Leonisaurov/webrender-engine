@@ -122,7 +122,7 @@ if(!legacy){
  // Only the explicitly reviewed official reftest helper paths may be staged
  // at the HTTP root; never copy arbitrary fixture-controlled root paths.
  const roots=new Map(),allowedRoots=new Set(['common/rendering-utils.js','common/reftest-wait.js']);
- for(const t of cases)for(const [name,content] of Object.entries(t.rootResources??{})){
+ for(const t of cases.filter(c=>!selectionIds||selectionIds.has(c.id)))for(const [name,content] of Object.entries(t.rootResources??{})){
   if(!allowedRoots.has(name)||typeof content!=='string')throw Error('Unreviewed root resource '+name);
   if(roots.has(name)&&roots.get(name)!==content)throw Error('Conflicting root resource '+name);
   roots.set(name,content);
