@@ -994,7 +994,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'IdleDeadline', 'requestIdleCallback', 'cancelIdleCallback', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -2333,6 +2333,28 @@ assert.equal(engine.lastReplacedStyleSheet, engine.styleSheets[0],
   'CSSStyleSheet replacement routes to the Aurora engine stylesheet');
 assert.equal(engine.lastInvalidation, 'style',
   'CSSStyleSheet replacement invalidates Aurora styles and layout');
+
+runtime.evalScript(`
+  globalThis.idleDeadlineResult = 'pending';
+  let cancelledIdleRan = false;
+  const cancelledIdle = requestIdleCallback(() => { cancelledIdleRan = true; });
+  cancelIdleCallback(cancelledIdle);
+  requestIdleCallback(deadline => {
+    let illegalConstructorRejected = false;
+    try { new IdleDeadline(); } catch (error) { illegalConstructorRejected = error instanceof TypeError; }
+    globalThis.idleDeadlineResult = [deadline instanceof IdleDeadline, Object.prototype.toString.call(deadline),
+      deadline.didTimeout, Math.round(deadline.timeRemaining()), typeof deadline.timeRemaining,
+      cancelledIdleRan, illegalConstructorRejected].join('|');
+  }, { timeout: 250 });
+`);
+const idleFrameId = [...scheduledFrames.keys()].at(-1);
+assert.notEqual(idleFrameId, undefined, 'requestIdleCallback queues a frame-bounded idle callback');
+const idleFrame = scheduledFrames.get(idleFrameId);
+scheduledFrames.delete(idleFrameId);
+idleFrame(100);
+assert.equal(vm.runInContext('idleDeadlineResult', context),
+  'true|[object IdleDeadline]|false|50|function|false|true',
+  'requestIdleCallback supplies a branded deadline, cancellation and idle budget');
 
 const rejectedPrivateRead = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'node.get', id: card.uid, key: '_engine' })));
 assert.match(rejectedPrivateRead.__auroraError, /Unsupported Aurora node property/);
