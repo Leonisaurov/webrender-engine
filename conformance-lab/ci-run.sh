@@ -4,7 +4,7 @@ mode="${1:-authored}"
 node scripts/serve.mjs --port 3000 --dir dist > lab-server.log 2>&1 &
 server=$!
 fixture=0
-if [[ "$mode" = authored || "$mode" = apps ]]; then
+if [[ "$mode" = authored || "$mode" = apps || "$mode" = apps-guarded ]]; then
  node conformance-lab/fixture-server.mjs > lab-fixture-server.log 2>&1 & fixture=$!
  for i in {1..30}; do curl -fsS http://127.0.0.1:3001/ready >/dev/null && break; sleep 1; done
  curl -fsS http://127.0.0.1:3001/ready >/dev/null
@@ -46,7 +46,7 @@ case "$mode" in
    node conformance-lab/stress-summary.mjs lab-stress || result=1
    exit "$result"
    ;;
- filesystem)
+ filesystem|apps-guarded)
    # Refuse to allow /tmp without a private tmpfs mount. The runner home
    # canary is outside the workspace, not a real secret.
    test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
@@ -57,13 +57,18 @@ case "$mode" in
    readonly_canary="$PWD/lab-fs-readonly-canary.txt"
    printf 'outside canary' > "$canary"
    printf 'workspace canary' > "$readonly_canary"
-   trap 'kill "$server" 2>/dev/null || true; rm -f "$canary" "$readonly_canary"; rm -rf "$guarddir"' EXIT
+   trap 'kill "$server" 2>/dev/null || true; if [[ "$fixture" != 0 ]]; then kill "$fixture" 2>/dev/null || true; fi; rm -f "$canary" "$readonly_canary"; rm -rf "$guarddir"' EXIT
    cc -O2 -Wall -Wextra -o "$guarddir/fs-guard" conformance-lab/fs-guard.c
    "$guarddir/fs-guard" "$PWD" "$PWD/lab-fs" "$guarddir" node conformance-lab/fs-control.mjs "$canary" "$readonly_canary" "$PWD/lab-fs/control.txt" | tee lab-fs/control.log
    test "$(cat "$canary")" = 'outside canary'
    test "$(cat "$readonly_canary")" = 'workspace canary'
    export LAB_FS_GUARD="$guarddir/fs-guard"
-   LAB_OUT=lab-fs/run node conformance-lab/run.mjs --smoke
+   if [[ "$mode" = apps-guarded ]]; then
+     "$guarddir/fs-guard" "$PWD" "$PWD/lab-fs" "$guarddir" node conformance-lab/namespace-control.mjs | tee lab-fs/namespace.log
+     LAB_OUT=lab-fs/run node conformance-lab/run.mjs --category=local-app
+   else
+     LAB_OUT=lab-fs/run node conformance-lab/run.mjs --smoke
+   fi
    node -e 'const d=require("./lab-fs/run/report.json");if(!d.meta.filesystem.landlock||!d.meta.filesystem.privateTmp||d.results.some(r=>r.executed&&r.status==="blocked"))process.exit(1)'
    ;;
  graph-repeat)

@@ -1,0 +1,15 @@
+import {readFileSync,readdirSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {networkInterfaces} from 'node:os';
+const interfaces=Object.keys(networkInterfaces()).sort();
+assert.deepEqual(interfaces,['lo']);
+const routes=readFileSync('/proc/net/route','utf8').trim().split('\n').slice(1);
+assert.ok(routes.every(row=>row.split(/\s+/)[0]==='lo'),'non-loopback route');
+const status=readFileSync('/proc/self/status','utf8');
+assert.match(status,/^NoNewPrivs:\s+1$/m);
+const nsPid=status.match(/^NSpid:\s+(.+)$/m)?.[1];
+assert.ok(nsPid,'missing PID namespace evidence');
+const mount=readFileSync('/proc/self/mountinfo','utf8').split('\n').find(row=>row.split(' ')[4]==='/tmp');
+assert.ok(mount?.includes(' - tmpfs '),'private tmpfs required');
+const r=await fetch('http://127.0.0.1:3001/ready');assert.equal(r.status,200);assert.deepEqual(await r.json(),{ready:true});
+console.log(JSON.stringify({interfaces,routes,noNewPrivs:true,nsPid,tmpfs:mount,loopbackFixture:true,scope:'worker control only; not a hostile-site sandbox'}));

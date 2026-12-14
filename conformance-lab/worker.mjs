@@ -367,6 +367,21 @@ try{
   const expected=t.referenceOnly?reference.value:t.control?t.wrongExpected:t.expected;
   Object.assign(result,{reference,actual,expected,status:!referenceValid?'blocked':!actual.error&&equal(actual.value,expected)&&(!t.control?equal(actual.value,reference.value):true)?'passed':'failed'});
  }
+ if(t.afterVisual){
+  const a=await captureAur(aur);
+  await ref.send('Page.bringToFront');
+  await ref.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const b=PNG.sync.read(await ref.screenshot());
+  const {changed,diff}=exactDiff(a,b);
+  const sample=(p,x,y)=>[...p.data.subarray((y*p.width+x)*4,(y*p.width+x)*4+4)];
+  const samples=t.afterVisual.samples.map(([x,y,expected])=>({x,y,expected,actual:sample(a,x,y),reference:sample(b,x,y)}));
+  const refValid=samples.every(s=>equal(s.reference,s.expected)),actualValid=samples.every(s=>equal(s.actual,s.expected))&&changed===0;
+  result.probeStatus=result.status;
+  result.afterVisual={samples,changed,pixels:a.width*a.height,referenceValid:refValid,actualValid};
+  result.paths={actual:savePNG('aurora',a),reference:savePNG('chromium',b),diff:savePNG('diff',diff)};
+  if(!refValid){result.status='blocked';result.blockKind='infrastructure';result.reason='dynamic visual reference did not satisfy independent samples';}
+  else if(result.status==='passed'&&!actualValid)result.status='failed';
+ }
  if(process.env.LAB_MEASURE==='1'&&result.status==='passed'&&['es-map','css-selector','layout-grid'].includes(id)){
   const iterations=id==='es-map'?1000:200;
   const expected=JSON.stringify(t.expected);

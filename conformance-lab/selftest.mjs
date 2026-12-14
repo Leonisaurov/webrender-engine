@@ -362,3 +362,11 @@ test('D8e gate inventory is pinned to all original evaluated case fingerprints',
  const rows=cases.filter(t=>ids.has(t.id)).map(t=>({id:t.id,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
  assert.equal(rows.length,134);assert.equal(fingerprintDigest(rows),b.fingerprintsSha256);
 });
+
+import {platformCases} from './platform-cases.mjs';
+test('platform probes have unique IDs, valid guest expressions and explicit independent visual samples',()=>{
+ assert.equal(platformCases.length,11);
+ assert.equal(new Set(platformCases.map(c=>c.id)).size,11);
+ for(const c of platformCases){assert.equal(c.suite,'local-app');new Function('return ('+c.expression+')');assert.notEqual(c.expected,undefined);}
+ const visual=platformCases.find(c=>c.afterVisual);assert.equal(visual.afterVisual.samples.length,3);
+});

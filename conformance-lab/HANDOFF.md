@@ -98,3 +98,6 @@ Permanent D8e gate projection from verified artifact 16727295741, SHA256 550d295
 
 ## Source snapshot export
 Dedicated source-snapshot CI job creates git archive of the exact checked-out HEAD (tracked sources only, no Git history, dependencies, secrets or untracked outputs), ZIP integrity test, COMMIT, TREE and SHA256SUMS. Download aurora-source-snapshot artifact, verify the inner archive before storing. Archive is a recovery snapshot, not a claim of completed conformance. Does not touch other branches.
+
+## D12a candidate — platform semantics and guarded apps
+D11a full CI 49238384738 17/17, artifact 16727554307; gate passed, 134 historical and 142 active. Add 11 independent authored probes without altering existing cases: Storage object independence/length/key, URLSearchParams, History, successful form controls, validation, FormData, real IndexedDB transaction, microtask ordering, Response consumption, SVG attribute mutation with independent pixel samples and exact differential capture. Add apps-guarded CI: all local-app cases under existing Landlock, private tmpfs, verified loopback-only namespace and NoNewPrivs control. Not hostile-site isolation (Chromium CDP launcher still disables browser sandbox, broad system read access). Existing reference/infra policy retained; known guest failures recorded as failures, no automatic baseline update. CI required.

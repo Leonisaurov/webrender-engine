@@ -1,5 +1,6 @@
 import {upstreamCases} from './upstream.mjs';
 import {localAppCases} from './local-app-cases.mjs';
+import {platformCases} from './platform-cases.mjs';
 // Authored fixtures; not imported WPT/Test262. Guest expression is identical in both engines.
 const doc=(body='',css='')=>'<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:white}'+css+'</style></head><body>'+body+'</body></html>';
 const c=(id,spec,module,html,expression,expected,extra={})=>({id,spec,module,html,expression,expected,...extra});
@@ -43,6 +44,7 @@ export const cases=[
  graphFixture,
  ...upstreamCases,
  ...localAppCases,
+ ...platformCases,
  {id:'test262-unreviewed',spec:'Test262',module:'external',skip:'omitted',reason:'Remaining upstream tests require broader metadata, host hooks and security review; not in selected denominator'},
  {id:'wpt-multi-origin',spec:'WPT',module:'external',skip:'omitted',reason:'Multi-origin infrastructure deliberately out of scope for D1'},
  {id:'es-module-graph',spec:'ECMAScript',module:'js/modules',skip:'unsupported',reason:'Reported by main runtime source: evalModule delegates to evalScript; not an executed probe'}
