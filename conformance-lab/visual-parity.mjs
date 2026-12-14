@@ -55,7 +55,7 @@ export function auditVisual(dir,report,out){
     const {diff,...metrics}=pixelParity(a.png,b.png);
     const diffName=row.id+'-'+pair.label+'-cross.png';
     writeFileSync(join(out,diffName),PNG.sync.write(diff));
-    pairs.push({id:row.id,module:row.module,suite:row.suite,status:row.status,control:row.control===true||row.spec==='LAB'||row.suite==='wpt-infra',pair:pair.label,actual:pair.actual,reference:pair.reference,actualSha256:a.sha256,referenceSha256:b.sha256,diff:diffName,...metrics});
+    pairs.push({id:row.id,module:row.module,suite:row.suite,status:row.status,control:row.control===true||row.spec==='LAB'||row.suite==='wpt-infra',pair:pair.label,actual:pair.actual,reference:pair.reference,actualSha256:a.sha256,referenceSha256:b.sha256,actualPixelSha256:sha(a.png.data),referencePixelSha256:sha(b.png.data),diff:diffName,...metrics});
    }
   }catch(e){issues.push({id:row.id,error:String(e)})}
  }

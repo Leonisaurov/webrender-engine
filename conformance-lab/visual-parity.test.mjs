@@ -17,3 +17,15 @@ test('pixel parity counts exact differences and independent magnitude thresholds
  assert.equal(pixelParity(a,a).changed,0);
  assert.throws(()=>pixelParity(a,new PNG({width:3,height:2})),/dimensions/);
 });
+
+import {compareVisualBaseline} from './visual-gate.mjs';
+test('visual gate separates real regressions from changed native reference and missing evidence',()=>{
+ const b={schema:1,pairs:[{id:'a',pair:'main',width:2,height:2,referencePixelSha256:'same'}]};
+ const p={...b.pairs[0],changed:0,actualPixelSha256:'same',status:'passed'};
+ const run=rows=>compareVisualBaseline(b,{schema:1,pairs:rows,issues:[]});
+ assert.equal(run([p]).passed,true);
+ assert.equal(run([{...p,changed:1,actualPixelSha256:'different'}]).issues[0].category,'visual-regression');
+ assert.equal(run([{...p,referencePixelSha256:'different'}]).issues[0].category,'reference-review');
+ assert.equal(run([]).issues[0].category,'missing-evidence');
+ assert.throws(()=>run([p,p]),/Duplicate/);
+});

@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "provenance": {
+    "commit": "d7e5fa53f3992565cec1246deaa7fbe01d31345d",
+    "ci": "49282393750",
+    "artifact": 16749447961,
+    "archiveSha256": "a8a91a3cc7289d28df9297a3c732adff7a2a2ec4e27d9709473b3af34cd77231",
+    "rawReportSha256": "cc6906771fe9bd02fc4dbba03a9ef343507fd27d999093ed9a369e8b5a251ce3",
+    "engineBase": "a08db2cf246e96a9b46f7dce81d098df64317be2",
+    "node": "v22.23.5",
+    "chrome": "Chrome/158.0.8127.88",
+    "externalRevisions": {
+      "test262": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "wpt": "8012f0149b10b811e6b1b881361cdeeefffb1a5e"
+    }
+  },
+  "method": "Only passing, non-control pairs with exact equality in the verified D13c full run. Digest is decoded RGBA, not PNG container bytes. Do not rebaseline automatically.",
+  "pairs": [
+    {
+      "id": "paint-svg",
+      "pair": "main",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "df51c129c05322ce839f69979fbb88b8de84cfe0bf451f4be617f24fccd53816"
+    },
+    {
+      "id": "stress-relayout-grid",
+      "pair": "Step0",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "106d2ebfb38cc3e323ca1e36d58fda2ff33ec9e250519b818a422a9b4e6d6ca7"
+    },
+    {
+      "id": "stress-relayout-grid",
+      "pair": "Step1",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "98d1351783f67334657173a77c9401794c9180adc1bce4fe3e83e3f2ae7a5ac3"
+    },
+    {
+      "id": "stress-relayout-grid",
+      "pair": "Step11",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "3d708d6da72f001504634f430e4e317bdd7b2e3eb836f6cf36e628e1a5fd5cc1"
+    },
+    {
+      "id": "stress-relayout-grid",
+      "pair": "Step23",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "3d708d6da72f001504634f430e4e317bdd7b2e3eb836f6cf36e628e1a5fd5cc1"
+    },
+    {
+      "id": "stress-relayout-flex",
+      "pair": "Step0",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "106d2ebfb38cc3e323ca1e36d58fda2ff33ec9e250519b818a422a9b4e6d6ca7"
+    },
+    {
+      "id": "stress-relayout-flex",
+      "pair": "Step1",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "98d1351783f67334657173a77c9401794c9180adc1bce4fe3e83e3f2ae7a5ac3"
+    },
+    {
+      "id": "stress-relayout-flex",
+      "pair": "Step11",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "3d708d6da72f001504634f430e4e317bdd7b2e3eb836f6cf36e628e1a5fd5cc1"
+    },
+    {
+      "id": "stress-relayout-flex",
+      "pair": "Step23",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "3d708d6da72f001504634f430e4e317bdd7b2e3eb836f6cf36e628e1a5fd5cc1"
+    },
+    {
+      "id": "wpt-grid-fractional-fr",
+      "pair": "Test",
+      "width": 800,
+      "height": 600,
+      "referencePixelSha256": "50875dd2361cb63f86193ab7c8de44c4cae84790e1a568af4ec63ff348bd42d3"
+    },
+    {
+      "id": "wpt-grid-fractional-fr",
+      "pair": "Ref",
+      "width": 800,
+      "height": 600,
+      "referencePixelSha256": "50875dd2361cb63f86193ab7c8de44c4cae84790e1a568af4ec63ff348bd42d3"
+    },
+    {
+      "id": "wpt-flex-nested-center",
+      "pair": "Test",
+      "width": 800,
+      "height": 600,
+      "referencePixelSha256": "1c41c69afc0aa23d645bf83025514fe570d2d3dd943cb04760eafb23bb5e3548"
+    },
+    {
+      "id": "wpt-flex-nested-center",
+      "pair": "Ref0",
+      "width": 800,
+      "height": 600,
+      "referencePixelSha256": "1c41c69afc0aa23d645bf83025514fe570d2d3dd943cb04760eafb23bb5e3548"
+    },
+    {
+      "id": "wpt-grid-auto-fill-orthogonal",
+      "pair": "Test",
+      "width": 800,
+      "height": 600,
+      "referencePixelSha256": "9b6a6e0f9fc3fb8fb3fb2dced97a797e9afae2d3d061edc9c633dd776bdf6ae3"
+    },
+    {
+      "id": "wpt-grid-auto-fill-orthogonal",
+      "pair": "Ref0",
+      "width": 800,
+      "height": 600,
+      "referencePixelSha256": "9b6a6e0f9fc3fb8fb3fb2dced97a797e9afae2d3d061edc9c633dd776bdf6ae3"
+    },
+    {
+      "id": "app2-svg-dynamic-rect",
+      "pair": "main",
+      "width": 320,
+      "height": 200,
+      "referencePixelSha256": "e87ceb1d10f0f8d72d263e6c23380f9d4ef7a939054398d0f9ad5a8f90f651cf"
+    }
+  ]
+}

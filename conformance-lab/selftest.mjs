@@ -429,3 +429,13 @@ test('SVG clipping probes use different independent sentinel expectations for hi
  assert.deepEqual(svgClipCases[0].samples,svgClipCases[1].samples);
  assert.notDeepEqual(svgClipCases[1].samples,svgClipCases[2].samples);
 });
+
+test('D13c expanded baseline preserves D8e cases and exact fixture fingerprints',async()=>{
+ const {readFileSync}=await import('node:fs'),{createHash}=await import('node:crypto');
+ const read=name=>JSON.parse(readFileSync(new URL('./baselines/'+name,import.meta.url),'utf8'));
+ const old=read('D8e-gate.json'),b=read('D13c-gate.json');
+ const ids=new Set(Object.values(b.groups).flat());assert.equal(ids.size,160);
+ for(const [state,group] of Object.entries(old.groups))assert.ok(group.every(id=>b.groups[state].includes(id)));
+ const rows=cases.filter(t=>ids.has(t.id)).map(t=>({id:t.id,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
+ assert.equal(rows.length,160);assert.equal(fingerprintDigest(rows),b.fingerprintsSha256);
+});
