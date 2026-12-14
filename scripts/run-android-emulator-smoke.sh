@@ -119,7 +119,7 @@ timeout --foreground 240s adb shell am instrument -w -r \
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_CSS_FONT_OK, AURORA_GUEST_FONT_OK, and AURORA_LOCAL_FONT_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: crypto=AURORA_CRYPTO_OK SecureRandom, getRandomValues and randomUUID" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: crypto=AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pointerEvents=AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script" "$output_dir/instrumentation.log"

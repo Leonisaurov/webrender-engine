@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { build } from 'esbuild';
 
@@ -161,6 +162,7 @@ const fetchBridge = {
 const fakeFonts = new Map();
 const fakeFontPollCounts = new Map();
 const cryptoRandomLengths = [];
+const cryptoDigestCalls = [];
 let nextCryptoByte = 0;
 const cryptoBridge = {
   randomBytes(length) {
@@ -168,6 +170,12 @@ const cryptoBridge = {
     const bytes = Buffer.alloc(length);
     for (let index = 0; index < length; index++) bytes[index] = nextCryptoByte++ & 255;
     return bytes.toString('base64');
+  },
+  digest(algorithm, base64Input) {
+    cryptoDigestCalls.push({ algorithm, encodedLength: base64Input.length });
+    return createHash(algorithm.toLowerCase().replace('-', ''))
+      .update(Buffer.from(base64Input, 'base64'))
+      .digest('base64');
   },
 };
 let synchronousFontLoads = 0;
@@ -251,10 +259,45 @@ assert.deepEqual(cryptoResult.slice(7), ['TypeError', 'TypeError', 'QuotaExceede
   'getRandomValues rejects DataView, floating views and oversized requests, while accepting empty arrays');
 assert.deepEqual(cryptoRandomLengths, [5, 16],
   'guest cryptographic requests use the native secure random bridge and skip zero length arrays');
+runtime.evalScript(`
+  const digestBuffer = new Uint8Array([0, 97, 98, 99, 0]);
+  Promise.all([
+    crypto.subtle.digest({ name: 'sHa-256' }, new DataView(digestBuffer.buffer, 1, 3)),
+    crypto.subtle.digest('SHA-1', new Uint8Array([97, 98, 99]).buffer),
+    crypto.subtle.digest('SHA-512', new Uint8Array(0)),
+    crypto.subtle.digest('SHA-256', new Uint8Array(20_000)),
+    crypto.subtle.digest('MD5', new Uint8Array(0)).then(() => 'missing-error', error => error.name),
+  ]).then(([sha256, sha1, sha512, chunkedSha256, unsupported]) => {
+    const toHex = buffer => Array.from(new Uint8Array(buffer), value => value.toString(16).padStart(2, '0')).join('');
+    globalThis.cryptoDigestResult = [toHex(sha256), toHex(sha1), toHex(sha512), toHex(chunkedSha256), unsupported,
+      Object.prototype.toString.call(crypto.subtle), [...digestBuffer].join(',')].join('|');
+  });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.ok('cryptoDigestResult' in context,
+  `guest SubtleCrypto digest script failed: ${JSON.stringify(runtimeErrors)}`);
+const cryptoDigestResult = vm.runInContext('cryptoDigestResult', context).split('|');
+assert.equal(cryptoDigestResult[0], 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  'SubtleCrypto.digest supports algorithm objects and DataView byte offsets');
+assert.equal(cryptoDigestResult[1], 'a9993e364706816aba3e25717850c26c9cd0d89d',
+  'SubtleCrypto.digest supports ArrayBuffer input and SHA-1');
+assert.equal(cryptoDigestResult[2], createHash('sha512').digest('hex'),
+  'SubtleCrypto.digest supports SHA-512 and empty buffers');
+assert.equal(cryptoDigestResult[3], createHash('sha256').update(Buffer.alloc(20_000)).digest('hex'),
+  'SubtleCrypto digest transfer chunks larger BufferSource values without corrupting base64 boundaries');
+assert.deepEqual(cryptoDigestResult.slice(4), ['NotSupportedError', '[object SubtleCrypto]', '0,97,98,99,0'],
+  'SubtleCrypto rejects unsupported algorithms, identifies itself, and leaves input unchanged');
+assert.deepEqual(cryptoDigestCalls.map(call => call.algorithm), ['SHA-256', 'SHA-1', 'SHA-512', 'SHA-256'],
+  'SubtleCrypto sends only allowlisted digest algorithms to its secure platform provider');
 engine.currentUrl = 'http://example.invalid/page';
-runtime.evalScript(`globalThis.insecureCryptoResult = [isSecureContext, typeof crypto.randomUUID].join('|');`);
-assert.equal(vm.runInContext('insecureCryptoResult', context), 'false|undefined',
-  'randomUUID is exposed only to secure origins');
+runtime.evalScript(`globalThis.insecureCryptoResult = [isSecureContext, typeof crypto.randomUUID, typeof crypto.subtle].join('|');`);
+assert.equal(vm.runInContext('insecureCryptoResult', context), 'false|undefined|undefined',
+  'secure-only Web Crypto methods are absent on ordinary HTTP origins');
+const deniedInsecureDigest = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({
+  op: 'crypto.digest.start', algorithm: 'SHA-256', length: 0,
+})));
+assert.equal(deniedInsecureDigest.__auroraErrorName, 'SecurityError',
+  'the host bridge enforces Web Crypto secure-context restrictions even for direct guest RPC calls');
 engine.currentUrl = 'http://127.0.0.1:4174/page';
 runtime.evalScript(`globalThis.loopbackCryptoResult = [isSecureContext, typeof crypto.randomUUID].join('|');`);
 assert.equal(vm.runInContext('loopbackCryptoResult', context), 'true|function',

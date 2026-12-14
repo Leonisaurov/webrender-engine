@@ -12,6 +12,8 @@
 #define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
 #define AURORA_MAX_TEXT_RESPONSE_BYTES 512
 #define AURORA_MAX_CRYPTO_RANDOM_BYTES 24576
+#define AURORA_MAX_CRYPTO_DIGEST_INPUT_BYTES (512 * 1024)
+#define AURORA_MAX_CRYPTO_DIGEST_BASE64_BYTES 699052
 #define AURORA_MAX_TEXT_MEASURE_CALLS_PER_EVALUATION 8192
 #define AURORA_MAX_CANVAS_READ_REQUEST_BYTES (1024 * 1024)
 #define AURORA_MAX_CANVAS_READ_RESPONSE_BYTES (60 * 1024)
@@ -52,6 +54,7 @@ struct AuroraRuntime {
     jmethodID resource_cancel_method;
     jmethodID text_measure_method;
     jmethodID crypto_random_method;
+    jmethodID crypto_digest_method;
     jmethodID canvas_read_method;
     jmethodID request_frame_method;
     jmethodID cancel_frame_method;
@@ -464,6 +467,64 @@ static JSValue native_crypto_random(JSContext *context, JSValueConst this_value,
     if (response_length != expected_length || response_length > 32768) {
         free(response);
         return JS_ThrowInternalError(context, "Android secure random provider returned an invalid byte count");
+    }
+    JSValue result = JS_NewStringLen(context, response, response_length);
+    free(response);
+    return result;
+}
+
+/* Web Crypto digest input is bounded and decoded by Android's MessageDigest provider. */
+static JSValue native_crypto_digest(JSContext *context, JSValueConst this_value,
+                                    int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->crypto_digest_method == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android secure digest bridge is unavailable");
+    }
+    if (argc != 2 || !JS_IsString(argv[0]) || !JS_IsString(argv[1])) {
+        return JS_ThrowTypeError(context, "Android secure digest expects an algorithm and base64 input");
+    }
+    size_t algorithm_length = 0;
+    size_t input_length = 0;
+    const char *algorithm = JS_ToCStringLen2(context, &algorithm_length, argv[0], 0);
+    const char *input = JS_ToCStringLen2(context, &input_length, argv[1], 0);
+    if (algorithm == NULL || input == NULL) {
+        if (algorithm != NULL) JS_FreeCString(context, algorithm);
+        if (input != NULL) JS_FreeCString(context, input);
+        return JS_EXCEPTION;
+    }
+    if (algorithm_length == 0 || algorithm_length > 16 || input_length > AURORA_MAX_CRYPTO_DIGEST_BASE64_BYTES) {
+        JS_FreeCString(context, algorithm);
+        JS_FreeCString(context, input);
+        return JS_ThrowRangeError(context, "Android secure digest input exceeds the 512 KiB limit");
+    }
+    JNIEnv *env = state->current_env;
+    jstring java_algorithm = utf8_to_java_string(env, algorithm, algorithm_length);
+    jstring java_input = utf8_to_java_string(env, input, input_length);
+    JS_FreeCString(context, algorithm);
+    JS_FreeCString(context, input);
+    if (java_algorithm == NULL || java_input == NULL) {
+        if (java_algorithm != NULL) (*env)->DeleteLocalRef(env, java_algorithm);
+        if (java_input != NULL) (*env)->DeleteLocalRef(env, java_input);
+        return JS_ThrowInternalError(context, "Unable to pass secure digest data to Android");
+    }
+    jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
+        env, state->runtime_class, state->crypto_digest_method, java_algorithm, java_input);
+    (*env)->DeleteLocalRef(env, java_algorithm);
+    (*env)->DeleteLocalRef(env, java_input);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
+        return JS_ThrowInternalError(context, "Android MessageDigest provider failed");
+    }
+    if (java_response == NULL) return JS_ThrowInternalError(context, "Android MessageDigest provider returned no digest");
+    size_t response_length = 0;
+    char *response = java_string_to_utf8(env, java_response, &response_length);
+    (*env)->DeleteLocalRef(env, java_response);
+    if (response == NULL || response_length > 128) {
+        free(response);
+        return JS_ThrowInternalError(context, "Android MessageDigest provider returned an invalid digest");
     }
     JSValue result = JS_NewStringLen(context, response, response_length);
     free(response);
@@ -1052,6 +1113,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "measureTextMetrics", "(Ljava/lang/String;)Ljava/lang/String;");
     jmethodID crypto_random_method = (*env)->GetStaticMethodID(
         env, type, "randomBytesBase64", "(I)Ljava/lang/String;");
+    jmethodID crypto_digest_method = (*env)->GetStaticMethodID(
+        env, type, "digestBase64", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     jmethodID canvas_read_method = (*env)->GetStaticMethodID(
         env, type, "readCanvasPixels", "(Ljava/lang/String;DDIIDD)Ljava/lang/String;");
     jmethodID request_frame_method = (*env)->GetStaticMethodID(
@@ -1063,7 +1126,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
         env, type, "cancelTimerFromNative", "(JI)V");
     if (resource_request_method == NULL || resource_start_method == NULL || resource_poll_method == NULL ||
-        resource_cancel_method == NULL || text_measure_method == NULL || crypto_random_method == NULL || canvas_read_method == NULL || request_frame_method == NULL ||
+        resource_cancel_method == NULL || text_measure_method == NULL || crypto_random_method == NULL || crypto_digest_method == NULL || canvas_read_method == NULL || request_frame_method == NULL ||
         cancel_frame_method == NULL || schedule_timer_method == NULL || cancel_timer_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
@@ -1084,6 +1147,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     state->resource_cancel_method = resource_cancel_method;
     state->text_measure_method = text_measure_method;
     state->crypto_random_method = crypto_random_method;
+    state->crypto_digest_method = crypto_digest_method;
     state->canvas_read_method = canvas_read_method;
     state->request_frame_method = request_frame_method;
     state->cancel_frame_method = cancel_frame_method;
@@ -1131,6 +1195,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                      "__auroraNativeTextMeasure", 1);
     JSValue crypto_random_function = JS_NewCFunction(state->context, native_crypto_random,
                                                        "__auroraNativeCryptoRandom", 1);
+    JSValue crypto_digest_function = JS_NewCFunction(state->context, native_crypto_digest,
+                                                       "__auroraNativeCryptoDigest", 2);
     JSValue canvas_read_function = JS_NewCFunction(state->context, native_canvas_read,
                                                     "__auroraNativeCanvasRead", 7);
     JSValue request_frame_function = JS_NewCFunction(state->context, native_request_frame,
@@ -1159,6 +1225,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         JS_IsException(crypto_random_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCryptoRandom",
                                   crypto_random_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(crypto_digest_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCryptoDigest",
+                                  crypto_digest_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(canvas_read_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCanvasRead",
                                   canvas_read_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||

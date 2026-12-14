@@ -47,7 +47,11 @@ type AndroidFetchBridge = {
   poll(id: number): NetworkResponse | { __auroraError: string } | null;
   cancel(id: number): void;
 };
-type AndroidCryptoBridge = { randomBytes(length: number): string };
+type AndroidCryptoBridge = {
+  randomBytes(length: number): string;
+  digest(algorithm: string, base64Input: string): string;
+};
+type AndroidCryptoDigestTransfer = { algorithm: string; expectedBytes: number; receivedBytes: number; chunks: string[] };
 type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
   requestBodyBase64: string; expectedRequestLength: number; expectedRequestEncodedLength: number;
@@ -73,6 +77,9 @@ const MAX_STORAGE_CHARS = 5 * 1024 * 1024;
 const MAX_FETCH_BODY_BYTES = 512 * 1024;
 const MAX_FETCH_BODY_BASE64_CHARS = Math.ceil(MAX_FETCH_BODY_BYTES / 3) * 4;
 const MAX_CRYPTO_RANDOM_BYTES = 24_576;
+const MAX_CRYPTO_DIGEST_BYTES = 512 * 1024;
+const MAX_CRYPTO_DIGEST_CHUNK_BYTES = 8_190;
+const CRYPTO_DIGEST_ALGORITHMS = new Set(['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']);
 const MAX_FETCHES = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
 const MAX_FETCH_REQUEST_CHUNK_CHARS = 1_500;
@@ -582,7 +589,9 @@ const BOOTSTRAP = [
   '  const integerTypedArrayTags = new Set(["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "BigInt64Array", "BigUint64Array"]);',
   '  const getRandomValues = view => { if (!ArrayBuffer.isView(view) || !typedArrayTagGetter || !integerTypedArrayTags.has(typedArrayTagGetter.call(view))) throw new TypeError("Crypto.getRandomValues requires an integer TypedArray"); if (view.byteLength > 65536) throw new DOMException("The requested byte length exceeds 65,536 bytes", "QuotaExceededError"); const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength); for (let offset = 0; offset < bytes.length; offset += 24576) { const length = Math.min(bytes.length - offset, 24576); const encoded = rpc({ op: "crypto.randomBytes", length }); const random = decodeBase64(encoded); if (random.length !== length) throw new Error("Android secure random source returned the wrong byte count"); bytes.set(random, offset); } return view; };',
   '  const randomUUID = () => { if (!secureContext()) throw new DOMException("Crypto.randomUUID requires a secure context", "SecurityError"); const bytes = getRandomValues(new Uint8Array(16)); bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128; const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")); return hex.slice(0, 4).join("") + "-" + hex.slice(4, 6).join("") + "-" + hex.slice(6, 8).join("") + "-" + hex.slice(8, 10).join("") + "-" + hex.slice(10).join(""); };',
-  '  const cryptoObject = {}; Object.defineProperty(cryptoObject, Symbol.toStringTag, { value: "Crypto" }); Object.defineProperties(cryptoObject, { getRandomValues: { value: getRandomValues }, randomUUID: { get: () => secureContext() ? randomUUID : undefined } }); Object.freeze(cryptoObject); globalThis.crypto = cryptoObject; Object.defineProperty(globalThis, "isSecureContext", { configurable: true, enumerable: true, get: secureContext });',
+  '  const subtleDigest = (algorithm, data) => { try { const rawName = typeof algorithm === "string" ? algorithm : algorithm && typeof algorithm === "object" ? algorithm.name : ""; const name = String(rawName).toUpperCase(); if (!["SHA-1", "SHA-256", "SHA-384", "SHA-512"].includes(name)) throw new DOMException("Unsupported Web Crypto digest algorithm", "NotSupportedError"); let bytes; if (data instanceof ArrayBuffer) bytes = new Uint8Array(data.slice(0)); else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(); else throw new TypeError("SubtleCrypto.digest requires a BufferSource"); if (bytes.byteLength > 524288) throw new DOMException("Android Web Crypto digest input exceeds 512 KiB", "OperationError"); const id = rpc({ op: "crypto.digest.start", algorithm: name, length: bytes.byteLength }); try { for (let offset = 0; offset < bytes.length; offset += 8190) { const end = Math.min(bytes.length, offset + 8190); const chunk = bytes.subarray(offset, end); rpc({ op: "crypto.digest.chunk", id, offset, length: chunk.length, data: encodeBase64(chunk) }); } const result = decodeBase64(rpc({ op: "crypto.digest.finish", id })); return Promise.resolve(result.buffer); } catch (error) { try { rpc({ op: "crypto.digest.release", id }); } catch {} throw error; } } catch (error) { return Promise.reject(error); } };',
+  '  const cryptoSubtle = Object.freeze({ digest: subtleDigest, get [Symbol.toStringTag]() { return "SubtleCrypto"; } });',
+  '  const cryptoObject = {}; Object.defineProperty(cryptoObject, Symbol.toStringTag, { value: "Crypto" }); Object.defineProperties(cryptoObject, { getRandomValues: { value: getRandomValues }, randomUUID: { get: () => secureContext() ? randomUUID : undefined }, subtle: { get: () => secureContext() ? cryptoSubtle : undefined } }); Object.freeze(cryptoObject); globalThis.crypto = cryptoObject; Object.defineProperty(globalThis, "isSecureContext", { configurable: true, enumerable: true, get: secureContext });',
   '  const encodeBase64 = bytes => { let encoded = ""; for (let start = 0; start < bytes.length; start += 3072) { const end = Math.min(bytes.length, start + 3072); let chunk = ""; for (let index = start; index < end; index += 3) { const first = bytes[index] & 255, hasSecond = index + 1 < end, hasThird = index + 2 < end, second = hasSecond ? bytes[index + 1] & 255 : 0, third = hasThird ? bytes[index + 2] & 255 : 0; chunk += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[first >> 2] + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((first & 3) << 4) | (second >> 4)] + (hasSecond ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[third & 63] : "="); } encoded += chunk; } return encoded; };',
   '  const bytesFromBodyPart = (part, limit = 524288) => { if (part == null) return new Uint8Array(0); if (typeof part === "string") return encodeUtf8Limited(part, limit); if (part instanceof Blob) { const bytes = blobBytes.get(part); if (bytes.length > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return bytes; } if (part instanceof ArrayBuffer) { if (part.byteLength > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return new Uint8Array(part.slice(0)); } if (ArrayBuffer.isView(part)) { if (part.byteLength > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return new Uint8Array(part.buffer, part.byteOffset, part.byteLength).slice(); } return encodeUtf8Limited(String(part), limit); };',
   '  class Blob {',
@@ -813,6 +822,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number }> = [];
   private nextListenerId = 1;
   private nextFetchId = 1;
+  private nextCryptoDigestId = 1;
   private nextEventId = 1;
   private nextMediaId = 1;
   private nextGradientId = 1;
@@ -826,6 +836,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private documentTitle = '';
   private readonly sessionStorage = new Map<string, string>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
+  private readonly cryptoDigestTransfers = new Map<number, AndroidCryptoDigestTransfer>();
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
   private readonly origin: string;
@@ -937,6 +948,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       try { this.fetchBridge?.cancel(request.nativeId); } catch { /* Request cancellation is best effort during page teardown. */ }
     }
     this.fetchRequests.clear();
+    this.cryptoDigestTransfers.clear();
     this.canvasPixelTransfers.clear();
     this.queuedGuestCalls.length = 0;
     this.nodeById.clear();
@@ -1185,6 +1197,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
         }
         return encoded;
       }
+      case 'crypto.digest.start': return this.cryptoDigestStart(request);
+      case 'crypto.digest.chunk': return this.cryptoDigestChunk(request);
+      case 'crypto.digest.finish': return this.cryptoDigestFinish(request.id);
+      case 'crypto.digest.release': return this.cryptoDigestTransfers.delete(Number(request.id));
       case 'selection.textOffset': return this.selectionTextOffset(request);
       case 'selection.paintRange': return this.selectionPaintRange(request);
       case 'matrix.parse': return this.parseMatrix(request.input);
@@ -2782,6 +2798,70 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return this.navigate(browserHistory.entries[index]);
   }
 
+  private cryptoDigestStart(request: Record<string, any>): number {
+    const algorithm = boundedString(request.algorithm, 16).toUpperCase();
+    const length = request.length;
+    if (!this.isSecureContext()) {
+      throw Object.assign(new Error('Web Crypto subtle requires a secure context'), { name: 'SecurityError' });
+    }
+    if (!CRYPTO_DIGEST_ALGORITHMS.has(algorithm)) {
+      throw Object.assign(new Error('Unsupported Web Crypto digest algorithm'), { name: 'NotSupportedError' });
+    }
+    if (!this.cryptoBridge) throw new Error('Android secure digest provider is unavailable');
+    if (!Number.isSafeInteger(length) || length < 0 || length > MAX_CRYPTO_DIGEST_BYTES) {
+      throw Object.assign(new Error('Android Web Crypto digest input exceeds 512 KiB'), { name: 'OperationError' });
+    }
+    if (this.cryptoDigestTransfers.size >= 4) throw new Error('Android Web Crypto digest transfer limit reached');
+    const id = this.nextCryptoDigestId++;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android Web Crypto digest identifiers are exhausted');
+    this.cryptoDigestTransfers.set(id, { algorithm, expectedBytes: length, receivedBytes: 0, chunks: [] });
+    return id;
+  }
+
+  private cryptoDigestChunk(request: Record<string, any>): boolean {
+    const id = Number(request.id);
+    const transfer = this.cryptoDigestTransfers.get(id);
+    const offset = request.offset;
+    const length = request.length;
+    const data = boundedString(request.data, Math.ceil(MAX_CRYPTO_DIGEST_CHUNK_BYTES / 3) * 4);
+    const expectedLength = Number.isSafeInteger(length) && length > 0
+      ? Math.ceil(length / 3) * 4 : -1;
+    if (!transfer || !Number.isSafeInteger(offset) || offset !== transfer.receivedBytes ||
+        !Number.isSafeInteger(length) || length < 1 || length > MAX_CRYPTO_DIGEST_CHUNK_BYTES ||
+        offset + length > transfer.expectedBytes || data.length !== expectedLength ||
+        (offset + length < transfer.expectedBytes && (length % 3 !== 0 || data.endsWith('='))) ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) {
+      throw new Error('Invalid Android Web Crypto digest data range');
+    }
+    transfer.chunks.push(data);
+    transfer.receivedBytes += length;
+    return true;
+  }
+
+  private cryptoDigestFinish(rawId: unknown): string {
+    const id = Number(rawId);
+    const transfer = this.cryptoDigestTransfers.get(id);
+    if (!transfer || transfer.receivedBytes !== transfer.expectedBytes) {
+      throw new Error('Android Web Crypto digest data is incomplete');
+    }
+    const encodedInput = transfer.chunks.join('');
+    if (encodedInput.length !== Math.ceil(transfer.expectedBytes / 3) * 4) {
+      this.cryptoDigestTransfers.delete(id);
+      throw new Error('Android Web Crypto digest encoding is incomplete');
+    }
+    try {
+      const encoded = this.cryptoBridge!.digest(transfer.algorithm, encodedInput);
+      const outputBytes = transfer.algorithm === 'SHA-1' ? 20 : transfer.algorithm === 'SHA-256' ? 32 : transfer.algorithm === 'SHA-384' ? 48 : 64;
+      if (typeof encoded !== 'string' || encoded.length !== Math.ceil(outputBytes / 3) * 4 ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+        throw new Error('Android secure digest provider returned invalid bytes');
+      }
+      return encoded;
+    } finally {
+      this.cryptoDigestTransfers.delete(id);
+    }
+  }
+
   private fetchStart(request: Record<string, any>): number {
     if (!this.fetchBridge) throw new Error('Android page fetch is unavailable');
     if (this.fetchRequests.size >= MAX_FETCHES) throw new Error('Android page fetch limit reached');
@@ -3016,6 +3096,18 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       origin: authority ? protocol + '//' + host : 'null', protocol, host, hostname, port,
       pathname: path, search: match[4] ? '?' + match[4] : '', hash: match[5] ? '#' + match[5] : '',
     };
+  }
+
+  private isSecureContext(): boolean {
+    const parts = this.urlParts(this.engine.currentUrl || 'about:blank');
+    const protocol = parts.protocol.toLowerCase();
+    const host = parts.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (protocol === 'https:' || protocol === 'wss:') return true;
+    if (protocol !== 'http:') return false;
+    if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return true;
+    const octets = host.split('.');
+    return octets.length === 4 && Number(octets[0]) === 127 &&
+      octets.every(octet => /^\d{1,3}$/.test(octet) && Number(octet) <= 255);
   }
 
   private originFor(input: string): string {

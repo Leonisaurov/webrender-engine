@@ -256,7 +256,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "document.fonts.addEventListener('loading',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.fonts.ready.then(()=>{readySettled=true})},{once:true});"
                     + "document.fonts.addEventListener('loadingdone',event=>fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length));"
                     + "document.fonts.add(face);document.fonts.add(localFace);"
-                    + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\")]).then(([guest,aliases])=>{"
+                    + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\"),crypto.subtle.digest('SHA-256',new Uint8Array([97,98,99]))]).then(([guest,aliases,digestBytes])=>{"
+                    + "const cryptoDigestHex=Array.from(new Uint8Array(digestBytes),value=>value.toString(16).padStart(2,'0')).join('');"
+                    + "const cryptoDigestOk=cryptoDigestHex==='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';"
                     + "const loaded=guest[0],local=aliases[0];"
                     + "const sheet=document.styleSheets.item(0);const cssomIndex=sheet.insertRule('#guest-font-status { color: purple; }',0);"
                     + "const cssomRule=sheet.cssRules.item(cssomIndex);cssomRule.style.setProperty('background-color','red','important');"
@@ -273,7 +275,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "&&cssomOk&&cssomTextOk&&cryptoOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CRYPTO_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':crypto='+cryptoOk}).catch(error=>{"
+                    + "&&cssomOk&&cssomTextOk&&cryptoOk&&cryptoDigestOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':crypto='+cryptoOk+':digest='+cryptoDigestOk}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -298,12 +300,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("CSSStyleSheet.insertRule/deleteRule failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
-            if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")) {
-                throw new AssertionError("Web Crypto secure random or UUID checks failed in Android QuickJS: "
+            if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")
+                    || !lastScheduledPageText.contains("AURORA_CRYPTO_DIGEST_OK")) {
+                throw new AssertionError("Web Crypto random, UUID or SHA-256 checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
             result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM mutation");
-            result.putString("crypto", "AURORA_CRYPTO_OK SecureRandom, getRandomValues and randomUUID");
+            result.putString("crypto", "AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest");
             phase("web-font-complete");
 
             phase("page-fetch-start");

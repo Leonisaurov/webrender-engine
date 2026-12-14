@@ -24,6 +24,7 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -71,6 +72,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_WEB_FONT_CACHE_BYTES = 6 * 1024 * 1024;
     private static final int MAX_WEB_FONT_CACHE_ENTRIES = 16;
     private static final int MAX_CRYPTO_RANDOM_BYTES = 24_576;
+    private static final int MAX_CRYPTO_DIGEST_BYTES = 512 * 1024;
+    private static final int MAX_CRYPTO_DIGEST_BASE64_CHARS = 699_052;
     private static final int MAX_TEXT_REQUEST_CHARS = 16 * 1024;
     private static final int MAX_TEXT_RUN_CHARS = 4_096;
     private static final int MAX_TEXT_CACHE_ENTRIES = 512;
@@ -561,6 +564,42 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             return Base64.encodeToString(bytes, Base64.NO_WRAP);
         } finally {
             Arrays.fill(bytes, (byte) 0);
+        }
+    }
+
+    /** Computes a bounded page digest with Android's platform MessageDigest provider. */
+    private static String digestBase64(String algorithm, String encodedInput) {
+        if (algorithm == null || encodedInput == null || encodedInput.length() > MAX_CRYPTO_DIGEST_BASE64_CHARS ||
+                !("SHA-1".equals(algorithm) || "SHA-256".equals(algorithm) ||
+                        "SHA-384".equals(algorithm) || "SHA-512".equals(algorithm)) ||
+                !encodedInput.matches("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")) {
+            throw new IllegalArgumentException("Android Web Crypto digest request is invalid");
+        }
+        final byte[] input;
+        try {
+            input = Base64.decode(encodedInput, Base64.NO_WRAP);
+        } catch (IllegalArgumentException invalidBase64) {
+            throw new IllegalArgumentException("Android Web Crypto digest data has invalid encoding", invalidBase64);
+        }
+        if (input.length > MAX_CRYPTO_DIGEST_BYTES ||
+                !Base64.encodeToString(input, Base64.NO_WRAP).equals(encodedInput)) {
+            Arrays.fill(input, (byte) 0);
+            throw new IllegalArgumentException("Android Web Crypto digest data exceeds 512 KiB or is noncanonical");
+        }
+        try {
+            final byte[] output;
+            try {
+                output = MessageDigest.getInstance(algorithm).digest(input);
+            } catch (NoSuchAlgorithmException unavailable) {
+                throw new IllegalArgumentException("Android does not provide " + algorithm, unavailable);
+            }
+            try {
+                return Base64.encodeToString(output, Base64.NO_WRAP);
+            } finally {
+                Arrays.fill(output, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(input, (byte) 0);
         }
     }
 
