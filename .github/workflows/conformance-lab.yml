@@ -116,3 +116,38 @@ jobs:
           path: lab-source/
           retention-days: 7
           if-no-files-found: error
+
+  offline-kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.22'
+      - run: bun install --frozen-lockfile
+      - run: npm run build
+      - name: Export offline build kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p lab-offline
+          git rev-parse HEAD > lab-offline/COMMIT
+          node --version > lab-offline/NODE
+          uname -sm > lab-offline/PLATFORM
+          bun --version > lab-offline/BUN
+          sha256sum bun.lock package.json > lab-offline/LOCKSUMS
+          tar -czf lab-offline/linux-build-kit.tar.gz node_modules dist
+          (cd lab-offline && sha256sum linux-build-kit.tar.gz > SHA256SUMS)
+          tar -tzf lab-offline/linux-build-kit.tar.gz >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-offline-build-kit
+          path: lab-offline/
+          retention-days: 7
+          if-no-files-found: error

@@ -370,3 +370,15 @@ test('platform probes have unique IDs, valid guest expressions and explicit inde
  for(const c of platformCases){assert.equal(c.suite,'local-app');new Function('return ('+c.expression+')');assert.notEqual(c.expected,undefined);}
  const visual=platformCases.find(c=>c.afterVisual);assert.equal(visual.afterVisual.samples.length,3);
 });
+
+import {guestNavigationCases,navigationExpectation,navigationVerdict} from './guest-navigation-cases.mjs';
+test('guest navigation oracle distinguishes same/cross origin state and host-only navigation',()=>{
+ const [same,cross]=guestNavigationCases.map(t=>navigationExpectation(t,'http://127.0.0.1:3000'));
+ assert.equal(same.values[2],'persisted');assert.equal(cross.values[2],null);
+ assert.equal(cross.origin,'http://localhost:3000');
+ const ref={targetObserved:true,url:cross.url,values:cross.values};
+ assert.equal(navigationVerdict(ref,ref,cross).status,'passed');
+ assert.equal(navigationVerdict(ref,{...ref,values:['string','A','persisted',same.origin,same.path]},cross).status,'failed');
+ assert.equal(navigationVerdict(ref,{...ref,targetObserved:false},cross).status,'failed');
+ assert.equal(navigationVerdict({...ref,values:null},ref,cross).blockKind,'infrastructure');
+});

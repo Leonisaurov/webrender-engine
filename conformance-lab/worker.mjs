@@ -1,4 +1,5 @@
 import {harnessVerdict} from './wpt-harness-policy.mjs';
+import {navigationExpectation,navigationVerdict} from './guest-navigation-cases.mjs';
 import pw from '../tests/cdp.mjs';
 import {cases} from './cases.mjs';
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -183,6 +184,40 @@ try{
   const reference=await safe(()=>readResult(code=>ref.evaluate(code)));
   const actual=await safe(()=>readResult(code=>aurEval(aur,code)));
   Object.assign(result,{reference,actual,...harnessVerdict(reference,actual,t.expectedSubtests)});
+ }else if(t.kind==='guest-navigation'){
+  const expected=navigationExpectation(t,base);
+  // Seed the old realm, then navigate only through the actual guest location API.
+  // A cross-origin destination is a distinct loopback hostname, not an external site.
+  const seed='(()=>{globalThis.__labPrevious="old-realm";localStorage.setItem("lab-nav-key","persisted");return [document.getElementById("page").textContent,globalThis.__labPrevious]})()';
+  const trigger='(()=>{setTimeout(()=>location.assign('+JSON.stringify(expected.url)+'),20);return true})()';
+  const inspect='JSON.stringify(typeof globalThis.__labNext==="undefined"?null:globalThis.__labNext)';
+  async function probe(side){
+   const page=side==='actual'?aur:ref;
+   const evalFn=code=>side==='actual'?aurEval(page,code):page.evaluate(code);
+   const result={targetObserved:false,url:null,values:null};
+   try{
+    const initial=await evalFn('JSON.stringify('+seed+')');
+    result.initial=JSON.parse(initial);
+    if(JSON.stringify(result.initial)!==JSON.stringify(['A','old-realm']))throw Error('initial guest realm setup failed');
+    result.triggered=await evalFn(trigger);
+    if(result.triggered!==true)throw Error('navigation scheduling failed');
+    for(let i=0;i<120;i++){
+     try{
+      const state=side==='actual'?await page.evaluate(()=>({url:window.__ENGINE__?.currentUrl,ready:window.__ENGINE__?.ready,hostDocument:window.__ENGINE__?.document?.getElementById('page')?.textContent})):await page.evaluate(()=>({url:location.href,ready:document.readyState==='complete',hostDocument:document.getElementById('page')?.textContent}));
+      Object.assign(result,state);
+      if(state.url===expected.url&&state.ready&&state.hostDocument==='B'){
+       result.targetObserved=true;
+       try{result.values=JSON.parse(await evalFn(inspect))}catch(e){result.inspectError=String(e)}
+       if(result.values!==null)break;
+      }
+     }catch(e){result.pollError=String(e)}
+     await new Promise(r=>setTimeout(r,50));
+    }
+   }catch(e){result.error=String(e)}
+   return result;
+  }
+  const reference=await probe('reference'),actual=await probe('actual');
+  Object.assign(result,{reference,actual,expected,...navigationVerdict(reference,actual,expected)});
  }else if(t.kind==='mutation-stress'){
   const frames=[],paths={},actualTimes=[],referenceTimes=[];
   await ref.send('Page.bringToFront');
