@@ -170,6 +170,15 @@ const source = `
   assert(not requiredControl.required and not requiredControl:hasAttribute("required")
     and requiredControl:checkValidity(),
     "clearing Element.required removes the attribute")
+  local hiddenControl = document:createElement("div")
+  assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"),
+    "Element.hidden defaults to false when the attribute is absent")
+  hiddenControl.hidden = true
+  assert(hiddenControl.hidden and hiddenControl:hasAttribute("hidden") and hiddenControl:getAttribute("hidden") == "",
+    "setting Element.hidden adds the boolean attribute")
+  hiddenControl.hidden = false
+  assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"),
+    "clearing Element.hidden removes the boolean attribute")
   local commentParent = document:createElement("div")
   local comment = document:createComment("oculto")
   commentParent:appendChild(comment)

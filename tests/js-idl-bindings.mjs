@@ -312,6 +312,13 @@ try {
       assertGuest(startsOptional && rejectsEmptyRequired && acceptsFilledRequired &&
         !requiredControl.required && !requiredControl.hasAttribute('required') && requiredControl.checkValidity(),
       'Element.required reflects its attribute and basic constraint validation');
+      const hiddenControl = document.createElement('div');
+      const hiddenStartsFalse = !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden');
+      hiddenControl.hidden = true;
+      const hiddenSetsAttribute = hiddenControl.hidden && hiddenControl.getAttribute('hidden') === '';
+      hiddenControl.hidden = false;
+      assertGuest(hiddenStartsFalse && hiddenSetsAttribute && !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden'),
+        'Element.hidden reflects and mutates its boolean attribute');
       svgRoot.appendChild(svgCircle);
       const fragment = document.createDocumentFragment();
       const fragmentWidget = document.createElementNS(null, 'custom-widget');

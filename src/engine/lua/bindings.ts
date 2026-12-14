@@ -440,6 +440,12 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.disabled = !!args[0];
     else return target.disabled;
   },
+  'Element.hidden': (target, args, context) => {
+    if (args.length) {
+      target.hidden = !!args[0];
+      context.engine.invalidate('layout');
+    } else return target.hidden;
+  },
   'Element.required': (target, args) => {
     if (args.length) target.required = !!args[0];
     else return target.required;

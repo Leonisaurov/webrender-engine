@@ -808,6 +808,12 @@ const source = `
   assert(not dynamicScript.async and not dynamicScript:hasAttribute("async"))
   dynamicScript.async = true
   assert(dynamicScript.async and dynamicScript:hasAttribute("async"))
+  local hiddenControl = document:createElement("div")
+  assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"))
+  hiddenControl.hidden = true
+  assert(hiddenControl.hidden and hiddenControl:hasAttribute("hidden") and hiddenControl:getAttribute("hidden") == "")
+  hiddenControl.hidden = false
+  assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"))
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
