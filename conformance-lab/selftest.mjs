@@ -462,7 +462,7 @@ test('D14 Test262 promises, fromEntries and flatMap preserve strict variants and
 import {interactionCases} from './interaction-cases.mjs';
 import {commands,deliveryExpected,inputVerdict} from './interaction-policy.mjs';
 test('device input plans are bounded, genuine CDP commands and use no guest dispatch',()=>{
- assert.equal(interactionCases.length,8);
+ assert.equal(interactionCases.length,13);
  for(const c of interactionCases){
   assert.equal(c.kind,'device-input');
   assert.ok(c.actions.every(a=>a.type==='key'||a.x>=0&&a.x<320&&a.y>=0&&a.y<200));
@@ -489,4 +489,15 @@ test('fractional canvas offset uses delivered coordinates, not intended point or
  assert.equal(inputVerdict(actual,native,expected,actions,'single-click-bubble').status,'passed');
  assert.equal(inputVerdict({...actual,value:expected},native,expected,actions,'single-click-bubble').status,'failed');
  assert.equal(inputVerdict({...actual,value:[actual.value[0]]},native,expected,actions,'single-click-bubble').status,'failed');
+});
+
+test('trusted wheel delivery retains delta, order and explicit pixel mode',()=>{
+ const actions=[{type:'wheel',x:60,y:60,dy:120},{type:'click',x:60,y:75}];
+ assert.deepEqual(commands(actions[0],{x:60,y:60}),[{method:'Input.dispatchMouseEvent',params:{type:'mouseWheel',x:60,y:60,deltaX:0,deltaY:120}}]);
+ assert.throws(()=>commands({...actions[0],dy:999},actions[0]),/invalid wheel/);
+ const trace=deliveryExpected(actions).map(([type,key])=>({type,key,trusted:true,targetOK:true,pointOK:true,...(type==='wheel'?{deltaX:0,deltaY:120,deltaMode:0}:{})}));
+ const r={trace,transportComplete:true,value:[120,1]};
+ assert.equal(inputVerdict(r,r,[120,1],actions).status,'passed');
+ const altered={...r,trace:[{...trace[0],deltaY:121},...trace.slice(1)]};
+ assert.equal(inputVerdict(altered,r,[120,1],actions).blockKind,'infrastructure');
 });

@@ -2,6 +2,11 @@
 const keySpec={a:{key:'a',code:'KeyA',virtual:65,text:'a'},b:{key:'b',code:'KeyB',virtual:66,text:'b'},x:{key:'x',code:'KeyX',virtual:88,text:'x'},y:{key:'y',code:'KeyY',virtual:89,text:'y'},Backspace:{key:'Backspace',code:'Backspace',virtual:8},' ':{key:' ',code:'Space',virtual:32,text:' '}};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function commands(action,point){
+ if(action.type==='wheel'){
+  const {x,y}=point;
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isInteger(action.dy)||action.dy===0||Math.abs(action.dy)>240)throw Error('invalid wheel input');
+  return [{method:'Input.dispatchMouseEvent',params:{type:'mouseWheel',x,y,deltaX:0,deltaY:action.dy}}];
+ }
  if(action.type==='click'){
   const {x,y}=point;
   if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('invalid input point');
@@ -11,7 +16,7 @@ export function commands(action,point){
  const k=keySpec[action.key],common={key:k.key,code:k.code,windowsVirtualKeyCode:k.virtual,nativeVirtualKeyCode:k.virtual};
  return [{method:'Input.dispatchKeyEvent',params:{type:k.text?'keyDown':'rawKeyDown',...common,...(k.text?{text:k.text,unmodifiedText:k.text}:{})}},{method:'Input.dispatchKeyEvent',params:{type:'keyUp',...common}}];
 }
-export function deliveryExpected(actions){return actions.flatMap(a=>a.type==='click'?[['mousedown',null],['mouseup',null]]:[['keydown',a.key],['keyup',a.key]]);}
+export function deliveryExpected(actions){return actions.flatMap(a=>a.type==='click'?[['mousedown',null],['mouseup',null]]:a.type==='wheel'?[['wheel',null]]:[['keydown',a.key],['keyup',a.key]]);}
 // CDP receives floating coordinates but trusted host MouseEvent may expose
 // integer CSS pixels. Use the actual mouseup and measured canvas transform;
 // retain the independent intended-coordinate native oracle.
@@ -22,7 +27,8 @@ export function projectedClick(actual){
 }
 export function inputVerdict(actual,reference,expected,actions,coordinatePolicy){
 
- const valid=r=>r?.transportComplete===true&&Array.isArray(r.trace)&&same(r.trace.map(e=>[e.type,e.key]),deliveryExpected(actions))&&r.trace.every(e=>e.trusted===true&&e.pointOK===true);
+ const expectedWheel=actions.filter(a=>a.type==='wheel').map(a=>[0,a.dy,0]);
+ const valid=r=>r?.transportComplete===true&&Array.isArray(r.trace)&&same(r.trace.map(e=>[e.type,e.key]),deliveryExpected(actions))&&r.trace.every(e=>e.trusted===true&&e.pointOK===true)&&same(r.trace.filter(e=>e.type==='wheel').map(e=>[e.deltaX,e.deltaY,e.deltaMode]),expectedWheel);
  const native=valid(reference)&&same(reference.value,expected),transport=valid(actual);
  let mappedExpected=expected,coordinateEvidence=null,valuesMatch=same(actual?.value,expected);
  if(coordinatePolicy!==undefined){
@@ -51,20 +57,20 @@ export async function driveInput(page,t,side,evalGuest){
  if(mapping.dpr!==1||mapping.canvasWidth!==w||mapping.canvasHeight!==h||mapping.width<=0||mapping.height<=0)throw Error('unexpected device input mapping '+JSON.stringify(mapping));
  await page.evaluate(side=>{
   const log=[];globalThis.__labHostInputTrace=log;
-  for(const type of ['mousedown','mouseup','keydown','keyup'])document.addEventListener(type,e=>log.push({type:e.type,key:e.key??null,trusted:e.isTrusted,targetOK:side==='actual'?e.target===window.__ENGINE__.canvas:true,x:e.clientX??null,y:e.clientY??null}),true);
+  for(const type of ['mousedown','mouseup','keydown','keyup','wheel'])document.addEventListener(type,e=>log.push({type:e.type,key:e.key??null,trusted:e.isTrusted,targetOK:side==='actual'?e.target===window.__ENGINE__.canvas:true,x:e.clientX??null,y:e.clientY??null,...(type==='wheel'?{deltaX:e.deltaX,deltaY:e.deltaY,deltaMode:e.deltaMode}:{})}),{capture:true,passive:true});
  },side);
  let error=null;
  try{
   for(const a of t.actions){
    let point;
-   if(a.type==='click'){
+   if(a.type==='click'||a.type==='wheel'){
     if(a.x<0||a.x>=w||a.y<0||a.y>=h)throw Error('point outside logical viewport');
     point={x:mapping.left+a.x*mapping.width/w,y:mapping.top+a.y*mapping.height/h};
     if(side==='actual'&&!await page.evaluate(({x,y})=>document.elementFromPoint(x,y)===window.__ENGINE__.canvas,point))throw Error('host canvas obstructed');
-    points.push(point,point);
+    points.push(point);if(a.type==='click')points.push(point);
    }else points.push(null,null);
    for(const c of commands(a,point)){await page.send(c.method,c.params);sent.push(c);}
-   await page.waitForTimeout(150);
+   await page.waitForTimeout(a.type==='wheel'?650:150);
   }
  }catch(e){error=String(e)}
  const host=await page.evaluate(()=>globalThis.__labHostInputTrace);
@@ -74,5 +80,5 @@ export async function driveInput(page,t,side,evalGuest){
  }
  let value=null,guestError=null;
  try{value=JSON.parse(await evalGuest('JSON.stringify(typeof globalThis.__labInputRead==="function"?globalThis.__labInputRead():null)'))}catch(e){guestError=String(e)}
- return {mapping,sent,trace,value,guestError,error,transportComplete:!error&&sent.length===t.actions.reduce((n,a)=>n+(a.type==='click'?3:2),0)};
+ return {mapping,sent,trace,value,guestError,error,transportComplete:!error&&sent.length===t.actions.reduce((n,a)=>n+(a.type==='click'?3:a.type==='wheel'?1:2),0)};
 }

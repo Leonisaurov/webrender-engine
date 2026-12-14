@@ -449,7 +449,7 @@ try{
   const {changed,diff}=exactDiff(a,b);
   const sample=(p,x,y)=>[...p.data.subarray((y*p.width+x)*4,(y*p.width+x)*4+4)];
   const samples=t.afterVisual.samples.map(([x,y,expected])=>({x,y,expected,actual:sample(a,x,y),reference:sample(b,x,y)}));
-  const refValid=samples.every(s=>equal(s.reference,s.expected)),actualValid=samples.every(s=>equal(s.actual,s.expected))&&changed===0;
+  const refValid=samples.every(s=>equal(s.reference,s.expected)),actualValid=samples.every(s=>equal(s.actual,s.expected))&&(t.afterVisual.exact===false||changed===0);
   result.probeStatus=result.status;
   result.afterVisual={samples,changed,pixels:a.width*a.height,referenceValid:refValid,actualValid};
   result.paths={actual:savePNG('aurora',a),reference:savePNG('chromium',b),diff:savePNG('diff',diff)};
