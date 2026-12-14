@@ -284,6 +284,21 @@ const source = `
   assert(requiredControl.required and requiredControl:hasAttribute("required")
     and not requiredControl:checkValidity(),
     "Element.required adds the required attribute and rejects an empty control")
+  local invalidEventCount = 0
+  local invalidEventMetadataOk = true
+  requiredControl:addEventListener("invalid", function(event)
+    invalidEventCount = invalidEventCount + 1
+    invalidEventMetadataOk = invalidEventMetadataOk and event.type == "invalid"
+      and event.target == requiredControl and event.currentTarget == requiredControl
+      and event.eventPhase == 2 and not event.bubbles and event.cancelable
+    event:preventDefault()
+    invalidEventMetadataOk = invalidEventMetadataOk and event.defaultPrevented
+  end)
+  local checkValidityDispatchesInvalid = not requiredControl:checkValidity() and invalidEventCount == 1
+  local reportValidityDispatchesInvalid = not requiredControl:reportValidity() and invalidEventCount == 2
+  assert(checkValidityDispatchesInvalid and reportValidityDispatchesInvalid and invalidEventMetadataOk
+    and not requiredControl.validity.valid,
+    "checkValidity and reportValidity emit cancelable non-bubbling invalid without changing validity")
   requiredControl.value = "ready"
   assert(requiredControl:checkValidity(), "a non-empty required control is valid")
   requiredControl.required = false
@@ -310,6 +325,12 @@ const source = `
   disabledRequired.disabled = true
   assert(not disabledRequired.willValidate and disabledRequired.validity.valid and not disabledRequired.validity.valueMissing,
     "disabled controls expose no active validation flags")
+  disabledRequired:setCustomValidity("disabled error")
+  local barredInvalidEvents = 0
+  disabledRequired:addEventListener("invalid", function() barredInvalidEvents = barredInvalidEvents + 1 end)
+  assert(disabledRequired:checkValidity() and disabledRequired:reportValidity() and barredInvalidEvents == 0
+    and disabledRequired.validity.customError,
+    "disabled controls bypass both validation methods without emitting invalid")
   for _, inputType in ipairs({ "hidden", "button", "reset", "image" }) do
     local barredInput = document:createElement("input")
     barredInput.type = inputType
@@ -340,8 +361,11 @@ const source = `
   local hiddenCustomError = document:createElement("input")
   hiddenCustomError.type = "hidden"
   hiddenCustomError:setCustomValidity("hidden error")
+  local hiddenInvalidEvents = 0
+  hiddenCustomError:addEventListener("invalid", function() hiddenInvalidEvents = hiddenInvalidEvents + 1 end)
   assert(not hiddenCustomError.willValidate and hiddenCustomError.validity.customError
     and not hiddenCustomError.validity.valid and hiddenCustomError:checkValidity()
+    and hiddenCustomError:reportValidity() and hiddenInvalidEvents == 0
     and hiddenCustomError.validationMessage == "",
     "barred controls retain customError while checkValidity bypasses them")
   requiredControl.readOnly = false

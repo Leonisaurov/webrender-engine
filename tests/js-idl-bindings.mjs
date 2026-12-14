@@ -506,6 +506,23 @@ try {
       requiredControl.required = true;
       const rejectsEmptyRequired = requiredControl.required && requiredControl.hasAttribute('required') &&
         !requiredControl.checkValidity();
+      const invalidEvents = [];
+      requiredControl.addEventListener('invalid', (event) => {
+        invalidEvents.push({
+          type: event.type,
+          target: event.target === requiredControl,
+          currentTarget: event.currentTarget === requiredControl,
+          phase: event.eventPhase,
+          bubbles: event.bubbles,
+          cancelable: event.cancelable,
+        });
+        event.preventDefault();
+      });
+      const checkValidityDispatchesInvalid = !requiredControl.checkValidity() && invalidEvents.length === 1;
+      const reportValidityDispatchesInvalid = !requiredControl.reportValidity() && invalidEvents.length === 2;
+      const invalidEventsHaveExpectedMetadata = invalidEvents.length === 2 && invalidEvents.every((event) =>
+        event.type === 'invalid' && event.target && event.currentTarget && event.phase === 2 &&
+        !event.bubbles && event.cancelable);
       const invalidValidity = requiredControl.validity;
       const invalidValidityDescriptor = Object.getOwnPropertyDescriptor(invalidValidity, 'valueMissing');
       invalidValidity.valueMissing = false;
@@ -529,13 +546,20 @@ try {
         requiredControl.checkValidity() && requiredControl.validity.valid &&
         !requiredControl.validity.valueMissing && !invalidValidity.valid && invalidValidity.valueMissing;
       requiredControl.readOnly = false;
-      assertGuest(exposesInvalidValidity && readonlyExemptsRequired && !requiredControl.readOnly &&
+      assertGuest(checkValidityDispatchesInvalid && reportValidityDispatchesInvalid &&
+        invalidEventsHaveExpectedMetadata && exposesInvalidValidity && readonlyExemptsRequired && !requiredControl.readOnly &&
         !requiredControl.hasAttribute('readonly') && !requiredControl.checkValidity(),
-      'ValidityState exposes readonly snapshots and readonly controls are valid');
+      'checkValidity and reportValidity dispatch cancelable non-bubbling invalid events; ValidityState snapshots are readonly');
       const disabledRequired = document.createElement('input');
       disabledRequired.required = true;
       disabledRequired.disabled = true;
-      assertGuest(!disabledRequired.willValidate && disabledRequired.validity.valid && !disabledRequired.validity.valueMissing,
+      let barredInvalidEvents = 0;
+      disabledRequired.setCustomValidity('disabled error');
+      disabledRequired.addEventListener('invalid', () => barredInvalidEvents++);
+      const barredDoesNotDispatchInvalid = disabledRequired.checkValidity() && disabledRequired.reportValidity() &&
+        barredInvalidEvents === 0;
+      assertGuest(!disabledRequired.willValidate && disabledRequired.validity.customError &&
+        !disabledRequired.validity.valid && !disabledRequired.validity.valueMissing && barredDoesNotDispatchInvalid,
         'disabled controls expose no active validation flags');
       const barredInputTypes = ['hidden', 'button', 'reset', 'image'].map((type) => {
         const input = document.createElement('input');
@@ -566,9 +590,11 @@ try {
       const hiddenCustomError = document.createElement('input');
       hiddenCustomError.type = 'hidden';
       hiddenCustomError.setCustomValidity('hidden error');
+      let hiddenInvalidEvents = 0;
+      hiddenCustomError.addEventListener('invalid', () => hiddenInvalidEvents++);
       assertGuest(!hiddenCustomError.willValidate && hiddenCustomError.validity.customError &&
         !hiddenCustomError.validity.valid && hiddenCustomError.checkValidity() &&
-        hiddenCustomError.validationMessage === '',
+        hiddenCustomError.reportValidity() && hiddenInvalidEvents === 0 && hiddenCustomError.validationMessage === '',
       'barred controls retain customError while checkValidity bypasses them');
       const namespacedAttributes = document.createElementNS('http://www.w3.org/2000/svg', 'svg:use');
       const xlinkNamespace = 'http://www.w3.org/1999/xlink';
