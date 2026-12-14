@@ -252,34 +252,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
-            phase("module-graph-start");
-            runtime.evaluateAwaitingPromise(
-                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/modules.html')",
-                    "load-static-module-fixture.js", 20_000);
-            String modulePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
-                    "paint-static-module-fixture.js", 20_000);
-            String moduleText = displayListText(modulePage);
-            String moduleErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
-                    "read-module-errors.js", 2_000);
-            String moduleDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
-                    "read-module-diagnostics.js", 2_000);
-            boolean modulesPassed = moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") &&
-                    moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") &&
-                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js") &&
-                    moduleText.contains("AURORA_MODULE_TLA_OK Aurora") &&
-                    moduleText.contains("AURORA_MODULE_SIMPLE_OK") &&
-                    moduleText.contains("AURORA_MODULE_INLINE_OK");
-            if (!modulesPassed) {
-                String failure = "Module fixture failed: " + moduleText + "; page errors=" + moduleErrors
-                        + "; diagnostics=" + moduleDiagnostics;
-                deferredFailures.add(failure);
-                result.putString("modules", "AURORA_MODULE_GRAPH_FAIL " + failure);
-                phase("module-graph-failed");
-            } else {
-                result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, dynamic import namespace, top-level await, standalone and inline modules");
-                phase("module-graph-complete");
-            }
-
             phase("local-storage-start");
             String storageWriteHtml = "<!doctype html><html><body><p id=storage-write-result>pending</p><script>"
                     + "let localWrite='',sessionWrite='';"
@@ -1091,6 +1063,37 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("image", imageResult);
             phase("image-complete");
 
+            // Module evaluation is still under investigation. Keep it after the other API
+            // probes so an unresolved module graph cannot hide storage, input, image, or PSS
+            // results from the emulator run.
+            phase("module-graph-start");
+            runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/modules.html')",
+                    "load-static-module-fixture.js", 20_000);
+            String modulePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
+                    "paint-static-module-fixture.js", 20_000);
+            String moduleText = displayListText(modulePage);
+            String moduleErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                    "read-module-errors.js", 2_000);
+            String moduleDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                    "read-module-diagnostics.js", 2_000);
+            boolean modulesPassed = moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") &&
+                    moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") &&
+                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js") &&
+                    moduleText.contains("AURORA_MODULE_TLA_OK Aurora") &&
+                    moduleText.contains("AURORA_MODULE_SIMPLE_OK") &&
+                    moduleText.contains("AURORA_MODULE_INLINE_OK");
+            if (!modulesPassed) {
+                String failure = "Module fixture failed: " + moduleText + "; page errors=" + moduleErrors
+                        + "; diagnostics=" + moduleDiagnostics;
+                deferredFailures.add(failure);
+                result.putString("modules", "AURORA_MODULE_GRAPH_FAIL " + failure);
+                phase("module-graph-failed");
+            } else {
+                result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, dynamic import namespace, top-level await, standalone and inline modules");
+                phase("module-graph-complete");
+            }
+
             if (!textEncodingPassed) {
                 throw new AssertionError("TextEncoder/TextDecoder UTF-8 checks failed in Android QuickJS: "
                         + guestApiResultText);
@@ -1414,15 +1417,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
         runOnMainSync(() -> {
             dispatchMultiTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 0,
                     new int[] { 0 }, new float[] { 50f }, new float[] { 90f });
-            dispatchMultiTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_POINTER_DOWN, 1,
+            SystemClock.sleep(20);
+            dispatchMultiTouch(surface, downTime, downTime + 20, MotionEvent.ACTION_POINTER_DOWN, 1,
                     new int[] { 0, 1 }, new float[] { 50f, 120f }, new float[] { 90f, 90f });
-            dispatchMultiTouch(surface, downTime, downTime + 2, MotionEvent.ACTION_MOVE, 0,
+            SystemClock.sleep(20);
+            dispatchMultiTouch(surface, downTime, downTime + 40, MotionEvent.ACTION_MOVE, 0,
                     new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
-            dispatchMultiTouch(surface, downTime, downTime + 3, MotionEvent.ACTION_POINTER_UP, 1,
+            SystemClock.sleep(20);
+            dispatchMultiTouch(surface, downTime, downTime + 60, MotionEvent.ACTION_POINTER_UP, 1,
                     new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
-            dispatchMultiTouch(surface, downTime, downTime + 4, MotionEvent.ACTION_MOVE, 0,
+            SystemClock.sleep(20);
+            dispatchMultiTouch(surface, downTime, downTime + 80, MotionEvent.ACTION_MOVE, 0,
                     new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
-            dispatchMultiTouch(surface, downTime, downTime + 5, MotionEvent.ACTION_UP, 0,
+            SystemClock.sleep(20);
+            dispatchMultiTouch(surface, downTime, downTime + 100, MotionEvent.ACTION_UP, 0,
                     new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
         });
     }
