@@ -394,6 +394,35 @@ assert.equal(engine.lastInvalidation, 'style',
 assert.equal(vm.runInContext('document.styleSheets.item(0).cssRules.item(1).name', context), 'fade',
   'deleting an inserted CSS rule restores the following live CSSRuleList entry');
 runtime.evalScript(`
+  {
+    const sheet = document.styleSheets.item(0);
+    const index = sheet.insertRule('@keyframes editable { from { opacity: 0; } to { opacity: 1; } }', 0);
+    const keyframes = sheet.cssRules.item(index);
+    const initialLength = keyframes.cssRules.length;
+    keyframes.appendRule('50% { opacity: 0.5; }');
+    const found = keyframes.findRule('50%');
+    const appended = keyframes.cssRules.item(2);
+    const foundResult = [found === appended, found.keyText, found.style.opacity,
+      found.parentRule === keyframes, keyframes.cssRules.length, 'appendRule' in keyframes,
+      'findRule' in keyframes, 'deleteRule' in keyframes].join(':');
+    let syntaxError = '';
+    try { keyframes.appendRule('110% { opacity: 0.25; }'); } catch (error) { syntaxError = error.name; }
+    let missingArgumentError = '';
+    try { keyframes.appendRule(); } catch (error) { missingArgumentError = error.name; }
+    keyframes.deleteRule('50%');
+    const deleteResult = [keyframes.cssRules.length, keyframes.findRule('50%'),
+      keyframes.findRule('bogus'), syntaxError, missingArgumentError].join(':');
+    sheet.deleteRule(index);
+    globalThis.cssomKeyframesResult = [initialLength, foundResult, deleteResult,
+      sheet.cssRules.length].join('|');
+  }
+`);
+assert.ok('cssomKeyframesResult' in context,
+  `CSSKeyframesRule mutation script failed: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('cssomKeyframesResult', context),
+  '2|true:50%:0.5:true:3:true:true:true|2:::SyntaxError:TypeError|2',
+  'CSSKeyframesRule append/find/delete exposes stable CSSKeyframeRule objects and rejects invalid frame input');
+runtime.evalScript(`
   const orderParent = document.createElement('div');
   const beforeNode = document.createElement('span');
   beforeNode.id = 'node-before';

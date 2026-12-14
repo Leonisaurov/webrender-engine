@@ -165,7 +165,7 @@ const BOOTSTRAP = [
   '  function makeCssList(id, kind) { const cacheKey = kind + ":" + (id ?? 0); if (cssLists.has(cacheKey)) return cssLists.get(cacheKey); const Class = kind === "styleSheets" ? CSSStyleSheetList : CSSRuleList; const target = Object.create(Class.prototype); const length = () => rpc({ op: "cssom.list.get", id: id ?? 0, kind, key: "length" }); const item = index => rpc({ op: "cssom.list.item", id: id ?? 0, kind, index: Number(index) }); Object.defineProperties(target, { length: { get: length }, item: { value(index) { const n = collectionIndex(index); return n < length() ? item(n) : null; } }, [Symbol.iterator]: { value: function* () { for (let i = 0, n = length(); i < n; i++) yield item(i); } } }); const list = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length() ? item(Number(key)) : undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length(); return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: length() }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < length() ? { configurable: true, enumerable: true, value: item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); cssLists.set(cacheKey, list); return list; }',
   '  function cssSheetList() { return makeCssList(0, "styleSheets"); }',
   '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule") return (...args) => rpc({ op: "cssom.sheet.call", id, method: String(key), args }); if (key === "replace" || key === "replaceSync") return () => { throw new DOMException("Android Aurora does not support stylesheet replacement", "NotSupportedError"); }; if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "ownerNode" || key === "parentStyleSheet" || key === "title" || key === "disabled") return key === "disabled" ? false : null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key) { if (key === "disabled") return false; return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
-  '  function cssRule(id, kind) { if (cssRules.has(id)) return cssRules.get(id); const types = { style: CSSStyleRule, import: CSSImportRule, fontFace: CSSFontFaceRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, unknown: CSSRule }; const Class = types[kind] ?? CSSRule; const target = Object.create(Class.prototype); Object.defineProperty(target, "__auroraCssRuleId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssRuleId") return id; if (key === "style" && ["style", "fontFace", "keyframe"].includes(kind)) return cssRuleStyle(id); if (key === "cssRules" && kind === "keyframes") return makeCssList(id, "frames"); if (key === "parentRule") return rpc({ op: "cssom.object.get", id, key: "parentRule" }); if (key === "parentStyleSheet") return rpc({ op: "cssom.object.get", id, key: "parentStyleSheet" }); if (key === Symbol.toStringTag) return ({ style: "CSSStyleRule", import: "CSSImportRule", fontFace: "CSSFontFaceRule", keyframes: "CSSKeyframesRule", keyframe: "CSSKeyframeRule" })[kind] ?? "CSSRule"; if (key === "then") return undefined; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set() { return false; }, has(_object, key) { return ["type", "cssText", "parentRule", "parentStyleSheet", "selectorText", "style", "href", "name", "keyText", "cssRules"].includes(String(key)); } }); cssRules.set(id, proxy); return proxy; }',
+  '  function cssRule(id, kind) { if (cssRules.has(id)) return cssRules.get(id); const types = { style: CSSStyleRule, import: CSSImportRule, fontFace: CSSFontFaceRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, unknown: CSSRule }; const Class = types[kind] ?? CSSRule; const target = Object.create(Class.prototype); Object.defineProperty(target, "__auroraCssRuleId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssRuleId") return id; if (key === "style" && ["style", "fontFace", "keyframe"].includes(kind)) return cssRuleStyle(id); if (key === "cssRules" && kind === "keyframes") return makeCssList(id, "frames"); if (kind === "keyframes" && ["appendRule", "deleteRule", "findRule"].includes(String(key))) return (...args) => rpc({ op: "cssom.keyframes.call", id, method: String(key), args }); if (key === "parentRule") return rpc({ op: "cssom.object.get", id, key: "parentRule" }); if (key === "parentStyleSheet") return rpc({ op: "cssom.object.get", id, key: "parentStyleSheet" }); if (key === Symbol.toStringTag) return ({ style: "CSSStyleRule", import: "CSSImportRule", fontFace: "CSSFontFaceRule", keyframes: "CSSKeyframesRule", keyframe: "CSSKeyframeRule" })[kind] ?? "CSSRule"; if (key === "then") return undefined; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set() { return false; }, has(_object, key) { return ["type", "cssText", "parentRule", "parentStyleSheet", "selectorText", "style", "href", "name", "keyText", "cssRules"].includes(String(key)) || kind === "keyframes" && ["appendRule", "deleteRule", "findRule"].includes(String(key)); } }); cssRules.set(id, proxy); return proxy; }',
   '  function cssRuleStyle(id) {',
   '    if (cssStyles.has(id)) return cssStyles.get(id);',
   '    const call = (method, args = []) => rpc({ op: "cssom.ruleStyle.call", id, method, args });',
@@ -1217,6 +1217,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'cssom.list.get': return this.cssomListGet(request);
       case 'cssom.list.item': return this.cssomListItem(request);
       case 'cssom.sheet.call': return this.cssomSheetCall(request);
+      case 'cssom.keyframes.call': return this.cssomKeyframesCall(request);
       case 'cssom.object.get': return this.cssomObjectGet(request);
       case 'cssom.ruleStyle.get': return this.cssomRuleStyleGet(request);
       case 'cssom.ruleStyle.call': return this.cssomRuleStyleCall(request);
@@ -1452,6 +1453,66 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (key === 'keyText' && kind === 'keyframe') return `${Number(value.offset) * 100}%`;
     if (key === 'cssText') return this.cssRuleText(value, kind);
     throw new Error('Unsupported Aurora CSSRule property');
+  }
+
+  private keyframeOffsets(rawSelector: unknown): number[] {
+    const source = boundedString(rawSelector, 256).toLowerCase();
+    const offsets: number[] = [];
+    for (const rawPart of source.split(',')) {
+      const part = rawPart.trim();
+      if (part === 'from') offsets.push(0);
+      else if (part === 'to') offsets.push(1);
+      else if (/^[-+]?(?:\d+\.?\d*|\.\d+)%$/.test(part)) {
+        const percentage = Number(part.slice(0, -1));
+        if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) return [];
+        offsets.push(percentage / 100);
+      } else {
+        return [];
+      }
+    }
+    return offsets.length > 0 ? [...new Set(offsets)] : [];
+  }
+
+  private cssomKeyframesCall(request: Record<string, any>): any {
+    const id = Number(request.id);
+    const object = this.cssObjects.get(id);
+    const args = request.args;
+    const method = request.method;
+    if (!Number.isSafeInteger(id) || object?.kind !== 'keyframes' || !Array.isArray(args)) {
+      throw new Error('Invalid Aurora CSSKeyframesRule operation');
+    }
+    if (args.length === 0) throw new TypeError(`CSSKeyframesRule.${String(method)} requires a keyframe rule or key`);
+    const frames = object.value.frames;
+    if (!Array.isArray(frames)) throw new Error('Aurora keyframes rule has no mutable frame list');
+    if (method === 'appendRule') {
+      const source = boundedString(args[0]);
+      const parsed = parseStylesheet(`@keyframes __aurora-keyframes-probe { ${source} }`, object.sheet?.url ?? null);
+      const parsedRule: any = parsed.rules[0];
+      if (parsed.rules.length !== 1 || !Array.isArray(parsedRule?.frames) || parsedRule.frames.length === 0
+          || parsedRule.frames.some((frame: any) => !Number.isFinite(frame.offset) || frame.offset < 0 || frame.offset > 1)) {
+        throw Object.assign(new SyntaxError('CSSKeyframesRule.appendRule expects one valid keyframe rule'), { name: 'SyntaxError' });
+      }
+      frames.push(...parsedRule.frames);
+      this.engine.invalidate('style');
+      return undefined;
+    }
+    const offsets = this.keyframeOffsets(args[0]);
+    if (method === 'findRule') {
+      if (offsets.length === 0) return null;
+      const frame = frames.find((candidate: any) => offsets.includes(Number(candidate.offset)));
+      return frame ? { __auroraCssRule: this.rememberCssObject(frame, 'keyframe', object.sheet, object.value), kind: 'keyframe' } : null;
+    }
+    if (method === 'deleteRule') {
+      if (offsets.length === 0) return undefined;
+      const remove = new Set(offsets);
+      const remaining = frames.filter((candidate: any) => !remove.has(Number(candidate.offset)));
+      if (remaining.length !== frames.length) {
+        frames.splice(0, frames.length, ...remaining);
+        this.engine.invalidate('style');
+      }
+      return undefined;
+    }
+    throw new Error('Unsupported Aurora CSSKeyframesRule operation');
   }
 
   private cssRuleText(rule: any, kind: string): string {
