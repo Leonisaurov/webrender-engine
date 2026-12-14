@@ -557,6 +557,16 @@ function Window:requestAnimationFrame(callback) end
 ---@return nil
 function Window:cancelAnimationFrame(id) end
 
+---@param x? number
+---@param y? number
+---@return nil
+function Window:scrollTo(x, y) end
+
+---@param x? number
+---@param y? number
+---@return nil
+function Window:scrollBy(x, y) end
+
 ---@class Console
 local Console = {}
 

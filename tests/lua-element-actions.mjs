@@ -57,6 +57,12 @@ try {
         "root and body scroll offsets use the Engine scroll position: "
           .. tostring(root.scrollTop) .. "/" .. tostring(root.scrollLeft) .. "/"
           .. tostring(document.body.scrollTop) .. "/" .. tostring(document.body.scrollLeft))
+      window:scrollTo(50, 70)
+      assert(window.scrollX == 50 and window.scrollY == 70,
+        "Window.scrollTo sets root scroll coordinates from Lua")
+      window:scrollBy(20, -10)
+      assert(window.scrollX == 70 and window.scrollY == 60,
+        "Window.scrollBy adds relative root scroll coordinates from Lua")
       local clipport = document:getElementById("clipport")
       clipport.scrollTop = 40
       clipport.scrollLeft = 60

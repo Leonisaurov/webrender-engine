@@ -727,6 +727,20 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.clearInterval': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
   'Window.requestAnimationFrame': (_target, args, context) => context.scheduleRaf(args[0] as LuaValue),
   'Window.cancelAnimationFrame': (_target, args, context) => context.cancelRaf(Number(args[0] ?? 0)),
+  'Window.scrollTo': (_target, args, context) => {
+    const current = context.engine.rootScroll;
+    context.engine.setRootScroll(
+      args[0] == null ? current.x : Number(args[0]),
+      args[1] == null ? current.y : Number(args[1]),
+    );
+  },
+  'Window.scrollBy': (_target, args, context) => {
+    const current = context.engine.rootScroll;
+    context.engine.setRootScroll(
+      current.x + Number(args[0] ?? 0),
+      current.y + Number(args[1] ?? 0),
+    );
+  },
 
   'Console.log': (_target, args, context) => context.writeConsole('log', args as LuaValue[]),
   'Console.info': (_target, args, context) => context.writeConsole('info', args as LuaValue[]),

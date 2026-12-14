@@ -345,6 +345,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('clearInterval', 'Window.clearInterval', 'void', arg('id', 'long')),
       op('requestAnimationFrame', 'Window.requestAnimationFrame', 'long', arg('callback', 'Function')),
       op('cancelAnimationFrame', 'Window.cancelAnimationFrame', 'void', arg('id', 'long')),
+      op('scrollTo', 'Window.scrollTo', 'void', arg('x', 'double', true), arg('y', 'double', true)),
+      op('scrollBy', 'Window.scrollBy', 'void', arg('x', 'double', true), arg('y', 'double', true)),
     ],
   },
   {
