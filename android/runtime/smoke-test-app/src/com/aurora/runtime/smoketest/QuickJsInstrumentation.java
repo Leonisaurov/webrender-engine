@@ -49,6 +49,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
+            phase("native-storage-bridge-start");
+            String nativeStorageProbe = runtime.evaluate(
+                    "(()=>{const origin='http://127.0.0.1:4174',key='aurora-native-storage-probe',value='native-ok';"
+                            + "const call=(operation,extra={})=>__auroraNativeResourceRequest(JSON.stringify({operation,origin,...extra}),'storage','GET');"
+                            + "const write=call('set',{key,value}),loaded=call('load',{offset:0}),entries=JSON.parse(loaded.body).entries;"
+                            + "const remove=call('remove',{key});return write.status===200&&loaded.status===200"
+                            + "&&entries.some(entry=>entry[0]===key&&entry[1]===value)&&remove.status===200"
+                            + "?'AURORA_NATIVE_STORAGE_OK':'AURORA_NATIVE_STORAGE_FAIL'})()",
+                    "native-storage-bridge.js", 2_000);
+            if (!"AURORA_NATIVE_STORAGE_OK".equals(nativeStorageProbe)) {
+                throw new AssertionError("Native localStorage bridge failed: " + nativeStorageProbe);
+            }
+            result.putString("nativeStorage", nativeStorageProbe);
+            phase("native-storage-bridge-complete");
             ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentSkipListMap<>();
             ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentSkipListMap<>();
             runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
@@ -236,20 +250,28 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
             phase("local-storage-start");
-            String storageWriteHtml = "<!doctype html><html><body><script>"
-                    + "localStorage.setItem('aurora-api35-storage-probe','persisted');"
-                    + "sessionStorage.setItem('aurora-api35-session-probe','same-tab');"
+            String storageWriteHtml = "<!doctype html><html><body><p id=storage-write-result>pending</p><script>"
+                    + "let localWrite='',sessionWrite='';"
+                    + "try{localStorage.setItem('aurora-api35-storage-probe','persisted');localWrite='OK'}"
+                    + "catch(error){localWrite=error.name+':'+error.message}"
+                    + "try{sessionStorage.setItem('aurora-api35-session-probe','same-tab');sessionWrite='OK'}"
+                    + "catch(error){sessionWrite=error.name+':'+error.message}"
+                    + "document.getElementById('storage-write-result').textContent='local='+localWrite+'|session='+sessionWrite;"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageWriteHtml)
+            String storageWritePage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageWriteHtml)
                             + ",320,600,'http://127.0.0.1:4174/storage-write.html')",
                     "load-storage-write-fixture.js", 20_000);
+            if (!displayListContainsText(storageWritePage, "local=OK|session=OK")) {
+                throw new AssertionError("Android storage write failed: " + displayListText(storageWritePage));
+            }
             String storageReadHtml = "<!doctype html><html><body><p id=storage-result>pending</p><script>"
-                    + "const persisted=localStorage.getItem('aurora-api35-storage-probe')==='persisted'"
-                    + "&&sessionStorage.getItem('aurora-api35-session-probe')==='same-tab';"
-                    + "localStorage.removeItem('aurora-api35-storage-probe');"
-                    + "sessionStorage.removeItem('aurora-api35-session-probe');"
-                    + "document.getElementById('storage-result').textContent=persisted?"
-                    + "'AURORA_LOCAL_STORAGE_PERSISTENCE_OK':'AURORA_LOCAL_STORAGE_PERSISTENCE_FAIL';"
+                    + "let localRead='',sessionRead='';"
+                    + "try{localRead=localStorage.getItem('aurora-api35-storage-probe')==='persisted'?'OK':'missing';localStorage.removeItem('aurora-api35-storage-probe')}"
+                    + "catch(error){localRead=error.name+':'+error.message}"
+                    + "try{sessionRead=sessionStorage.getItem('aurora-api35-session-probe')==='same-tab'?'OK':'missing';sessionStorage.removeItem('aurora-api35-session-probe')}"
+                    + "catch(error){sessionRead=error.name+':'+error.message}"
+                    + "document.getElementById('storage-result').textContent=localRead==='OK'&&sessionRead==='OK'?"
+                    + "'AURORA_LOCAL_STORAGE_PERSISTENCE_OK':'AURORA_LOCAL_STORAGE_PERSISTENCE_FAIL local='+localRead+'|session='+sessionRead;"
                     + "</script></body></html>";
             String storageReadPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageReadHtml)
                             + ",320,600,'http://127.0.0.1:4174/storage-read.html')",
@@ -284,7 +306,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
                     + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
-                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,imageDecodeDone=false,imageDecodeOk=false,imageBitmapBlobDone=false,imageBitmapBlobOk=false,idleDone=false,idleOk=false;try{const offscreen=new OffscreenCanvas(8,6),offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const bitmap=offscreen.transferToImageBitmap(),bitmapOk=bitmap instanceof ImageBitmap&&Object.prototype.toString.call(bitmap)==='[object ImageBitmap]'&&bitmap.width===10&&bitmap.height===6;offscreenContext.fillRect(3,3,1,1);const target=document.createElement('canvas'),targetContext=target.getContext('2d');targetContext.drawImage(bitmap,4,5);targetContext.drawImage(offscreen,14,15);bitmap.close();offscreenOk=bitmapOk&&offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext instanceof OffscreenCanvasRenderingContext2D&&Object.prototype.toString.call(offscreenContext)==='[object OffscreenCanvasRenderingContext2D]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!imageDecodeDone||!imageBitmapBlobDone||!idleDone||!intersectionDone||!rootIntersectionDone)return;"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,offscreenBlobDone=false,offscreenBlobOk=false,imageDecodeDone=false,imageDecodeOk=false,imageBitmapBlobDone=false,imageBitmapBlobOk=false,idleDone=false,idleOk=false;try{const offscreen=new OffscreenCanvas(8,6),offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const bitmap=offscreen.transferToImageBitmap(),bitmapOk=bitmap instanceof ImageBitmap&&Object.prototype.toString.call(bitmap)==='[object ImageBitmap]'&&bitmap.width===10&&bitmap.height===6;offscreenContext.fillRect(3,3,1,1);const target=document.createElement('canvas'),targetContext=target.getContext('2d');targetContext.drawImage(bitmap,4,5);targetContext.drawImage(offscreen,14,15);bitmap.close();offscreenOk=bitmapOk&&offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext instanceof OffscreenCanvasRenderingContext2D&&Object.prototype.toString.call(offscreenContext)==='[object OffscreenCanvasRenderingContext2D]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!offscreenBlobDone||!imageDecodeDone||!imageBitmapBlobDone||!idleDone||!intersectionDone||!rootIntersectionDone)return;"
                     + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
                     + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
                     + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
@@ -297,8 +319,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const idleMarker=idleOk?'AURORA_IDLE_CALLBACK_OK':'AURORA_IDLE_CALLBACK_FAIL';"
                     + "const beaconMarker=sendBeaconOk?'AURORA_SEND_BEACON_OK':'AURORA_SEND_BEACON_FAIL';"
                     + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+idleMarker+'|'+beaconMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(intersectionOk&&rootIntersectionOk?'AURORA_INTERSECTION_OBSERVER_OK':'AURORA_INTERSECTION_OBSERVER_FAIL')+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk&&imageBitmapBlobOk&&blobImageOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')};"
-                    + "let imageBitmapOk=false,blobImageOk=false,blobUrlOk=false,sendBeaconOk=false;requestIdleCallback(deadline=>{idleDone=true;idleOk=deadline instanceof IdleDeadline&&Object.prototype.toString.call(deadline)==='[object IdleDeadline]'&&!deadline.didTimeout&&deadline.timeRemaining()>=0;complete()});"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+idleMarker+'|'+beaconMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(intersectionOk&&rootIntersectionOk?'AURORA_INTERSECTION_OBSERVER_OK':'AURORA_INTERSECTION_OBSERVER_FAIL')+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(offscreenBlobOk?'AURORA_OFFSCREEN_CANVAS_BLOB_OK':'AURORA_OFFSCREEN_CANVAS_BLOB_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk&&imageBitmapBlobOk&&blobImageOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')};"
+                    + "let imageBitmapOk=false,blobImageOk=false,blobUrlOk=false,sendBeaconOk=false;offscreen.convertToBlob().then(async blob=>{try{const signature=[...new Uint8Array(await blob.slice(0,8).arrayBuffer())].join(',');const encoded=await createImageBitmap(blob);offscreenBlobOk=blob instanceof Blob&&blob.type==='image/png'&&blob.size>0&&signature==='137,80,78,71,13,10,26,10'&&encoded.width===10&&encoded.height===6;encoded.close()}catch(error){}offscreenBlobDone=true;complete()},()=>{offscreenBlobDone=true;complete()});requestIdleCallback(deadline=>{idleDone=true;idleOk=deadline instanceof IdleDeadline&&Object.prototype.toString.call(deadline)==='[object IdleDeadline]'&&!deadline.didTimeout&&deadline.timeRemaining()>=0;complete()});"
                     + "sendBeaconOk=navigator.sendBeacon('/api','api35-beacon')&&!navigator.sendBeacon('/api','x'.repeat(65537));"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
@@ -409,6 +431,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             if (!lastScheduledPageText.contains("AURORA_OFFSCREEN_CANVAS_OK")) {
                 throw new AssertionError("OffscreenCanvas bridge checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            if (!lastScheduledPageText.contains("AURORA_OFFSCREEN_CANVAS_BLOB_OK")) {
+                throw new AssertionError("OffscreenCanvas.convertToBlob PNG output failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_IMAGE_DECODE_OK")) {

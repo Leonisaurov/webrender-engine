@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import vm from 'node:vm';
 import { build } from 'esbuild';
 
@@ -341,7 +342,12 @@ runtime = new AndroidGuestScriptRuntime(
   () => { disposedNativeRuntime = true; },
   scheduler,
   fetchBridge,
-  (...args) => { canvasReadbackCalls.push(args); return '/wAA/w=='; },
+  (...args) => {
+    canvasReadbackCalls.push(args);
+    const pixels = Buffer.alloc(args[3] * args[4] * 4);
+    for (let offset = 0; offset < pixels.length; offset += 4) pixels.set([255, 0, 0, 255], offset);
+    return pixels.toString('base64');
+  },
   fontBridge,
   cryptoBridge,
   nativeTextDecoderBridge,
@@ -1621,6 +1627,7 @@ runtime.evalScript(`
   globalThis.offscreenImageBitmapResult = 'pending';
   globalThis.offscreenCanvasResult = (() => {
     const offscreen = new OffscreenCanvas(8, 6);
+    globalThis.offscreenInstance = offscreen;
     const offscreenContext = offscreen.getContext('2d');
     offscreenContext.fillStyle = '#ff0000';
     offscreenContext.fillRect(0, 0, 8, 6);
@@ -1640,6 +1647,7 @@ runtime.evalScript(`
       created.close();
     }, error => { globalThis.offscreenImageBitmapResult = 'error:' + error.name; });
     offscreenContext.fillRect(3, 3, 1, 1);
+    globalThis.offscreenPngBlobPromise = offscreen.convertToBlob();
     destination.drawImage(bitmap, 10, 11);
     let closedDrawError = '';
     const closeReturn = bitmap.close();
@@ -1652,6 +1660,28 @@ assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object Of
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('offscreenImageBitmapResult', context), 'true|10|6',
   'createImageBitmap snapshots an OffscreenCanvas display list');
+const offscreenBlob = await vm.runInContext('offscreenPngBlobPromise', context);
+assert.equal(offscreenBlob.type, 'image/png', 'OffscreenCanvas.convertToBlob creates a PNG Blob');
+assert.ok(offscreenBlob.size > 32, 'OffscreenCanvas PNG output contains encoded image data');
+const offscreenPngBytes = new Uint8Array(await offscreenBlob.arrayBuffer());
+assert.equal([...offscreenPngBytes.subarray(0, 8)].join(','), '137,80,78,71,13,10,26,10',
+  'OffscreenCanvas PNG output has the PNG signature');
+const offscreenPngData = [];
+for (let offset = 8; offset + 12 <= offscreenPngBytes.length;) {
+  const length = new DataView(offscreenPngBytes.buffer, offscreenPngBytes.byteOffset + offset, 4).getUint32(0, false);
+  const type = String.fromCharCode(...offscreenPngBytes.subarray(offset + 4, offset + 8));
+  if (type === 'IDAT') offscreenPngData.push(Buffer.from(offscreenPngBytes.subarray(offset + 8, offset + 8 + length)));
+  offset += 12 + length;
+  if (type === 'IEND') break;
+}
+const offscreenPngPixels = inflateSync(Buffer.concat(offscreenPngData));
+assert.equal(offscreenPngPixels.length, (10 * 4 + 1) * 6, 'OffscreenCanvas PNG stores its requested dimensions');
+assert.deepEqual([...offscreenPngPixels.subarray(0, 5)], [0, 255, 0, 0, 255],
+  'OffscreenCanvas PNG data decodes to the native readback RGBA pixels');
+await assert.rejects(vm.runInContext('(() => { offscreenInstance.width=91; offscreenInstance.height=91; return offscreenInstance.convertToBlob(); })()', context),
+  error => error.name === 'QuotaExceededError', 'OffscreenCanvas PNG conversion enforces its pixel budget');
+await assert.rejects(vm.runInContext('(() => { offscreenInstance.width=0; return offscreenInstance.convertToBlob(); })()', context),
+  error => error.name === 'IndexSizeError', 'OffscreenCanvas PNG conversion rejects zero dimensions');
 const offscreenDraws = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).filter(command => command.op === 'image' && command.commands);
 assert.equal(offscreenDraws.length, 2, 'OffscreenCanvas and ImageBitmap display lists can be drawn into a page canvas');
 assert.ok(offscreenDraws[0].commands.some(command => command.op === 'rect'),
