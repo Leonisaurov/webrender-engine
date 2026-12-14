@@ -70,15 +70,64 @@ try{
  };
  if(t.kind==='test262'){
   const marker='__AURORA_TEST262_COMPLETED__';
+  const strictPrefix=t.strict?'"use strict";\n':'';
+  const rawRef=async code=>{
+   const r=await ref.send('Runtime.evaluate',{expression:code,awaitPromise:false,returnByValue:true});
+   return {value:r.result?.value,error:r.exceptionDetails?{name:r.exceptionDetails.exception?.className,description:r.exceptionDetails.exception?.description??r.exceptionDetails.text}:null};
+  };
+  const rawAur=async code=>aur.evaluate(code=>{
+   const rt=window.__ENGINE__.scriptRuntime,prev=rt.onError;let err=null;
+   rt.onError=(e)=>{err={name:e?.name??null,description:String(e?.message??e)}};
+   try{return {value:rt.evalScript(code,'test262-original.js'),error:err}}finally{rt.onError=prev}
+  },code);
+  const detailed=async evalRaw=>{
+   if(t.async){
+    const setup=await evalRaw('globalThis.__labPrint=[];globalThis.print=function(msg){__labPrint.push(String(msg));};'+JSON.stringify(marker));
+    if(setup.value!==marker||setup.error)return {harness:false,error:setup.error};
+   }
+   for(const h of t.harness){
+    const r=await evalRaw(h+'\n;'+JSON.stringify(marker));
+    if(r.value!==marker||r.error)return {harness:false,error:r.error};
+   }
+   const code=strictPrefix+t.code+(t.negative?'':'\n;'+JSON.stringify(marker));
+   const run=await evalRaw(code);
+   if(t.negative)return {harness:true,completed:run.error?.name===t.negative.type,error:run.error,negative:t.negative};
+   if(run.value!==marker||run.error)return {harness:true,completed:false,error:run.error};
+   if(!t.async)return {harness:true,completed:true};
+   for(let i=0;i<150;i++){
+    const poll=await evalRaw('JSON.stringify(globalThis.__labPrint)');
+    if(poll.error)return {harness:true,completed:false,error:poll.error};
+    const messages=JSON.parse(poll.value);
+    if(messages.length)return {harness:true,completed:messages.length===1&&messages[0]==='Test262:AsyncTestComplete',messages};
+    await new Promise(r=>setTimeout(r,20));
+   }
+   return {harness:true,completed:false,error:{name:'Timeout',description:'$DONE not observed'}};
+  };
   const evalSuite=async evalFn=>{
    for(const h of t.harness){if(await evalFn(h+'\n;'+JSON.stringify(marker))!==marker)return {harness:false};}
    const code=(t.strict?'"use strict";\n':'')+t.code+'\n;'+JSON.stringify(marker);
    const run=await safe(()=>evalFn(code));
    return {harness:true,completed:run.value===marker,error:run.error};
   };
-  const reference=await safe(()=>evalSuite(code=>ref.evaluate(code)));
-  const actual=await safe(()=>evalSuite(code=>aurEval(aur,code)));
+  const advanced=!!(t.negative||t.async||t.features?.length);
+  const reference=await safe(()=>advanced?detailed(rawRef):evalSuite(code=>ref.evaluate(code)));
+  const actual=await safe(()=>advanced?detailed(rawAur):evalSuite(code=>aurEval(aur,code)));
   Object.assign(result,{strict:t.strict,reference,actual,status:!reference.value?.completed||!actual.value?.harness?'blocked':actual.value.completed?'passed':'failed'});
+ }else if(t.kind==='testharness'){
+  const readResult=async evalFn=>{
+   for(let i=0;i<80;i++){
+    const raw=await evalFn('typeof globalThis.__labWptResult==="string"?globalThis.__labWptResult:""');
+    if(raw)return JSON.parse(raw);
+    await new Promise(r=>setTimeout(r,50));
+   }
+   throw Error('testharness completion callback not observed');
+  };
+  const reference=await safe(()=>readResult(code=>ref.evaluate(code)));
+  const actual=await safe(()=>readResult(code=>aurEval(aur,code)));
+  const valid=v=>v?.status===0&&Array.isArray(v.tests)&&v.tests.length===t.expectedSubtests&&new Set(v.tests.map(x=>x.name)).size===v.tests.length;
+  const refValid=valid(reference.value)&&reference.value.tests.every(x=>x.status===0);
+  const actualValid=valid(actual.value)&&JSON.stringify(actual.value.tests.map(x=>x.name))===JSON.stringify(reference.value?.tests?.map(x=>x.name));
+  Object.assign(result,{reference,actual,status:!refValid||!actualValid?'blocked':actual.value.tests.every(x=>x.status===0)?'passed':'failed'});
  }else if(t.kind==='reftest'){
   const refUrl=base+'/lab-fixtures/'+t.referenceFixture;
   const nr=await browser.newPage({viewport,deviceScaleFactor:1});
@@ -90,7 +139,7 @@ try{
   if(refIdentity.url!==refUrl||refIdentity.viewport.width!==viewport.width||refIdentity.viewport.height!==viewport.height||refIdentity.dpr!==1)throw Error('reference engine identity mismatch');
   const at=await captureAur(aur),ab=await captureAur(ar),ct=PNG.sync.read(await ref.screenshot()),cb=PNG.sync.read(await nr.screenshot());
   const ad=exactDiff(at,ab),cd=exactDiff(ct,cb);
-  const green=p=>{const i=((p.height-5)*p.width+p.width-5)*4;return [0,128,0,255].every((v,j)=>p.data[i+j]===v)};
+  const green=p=>{const s=t.sentinel??{x:p.width-5,y:p.height-5,rgba:[0,128,0,255]};const i=(s.y*p.width+s.x)*4;return s.rgba.every((v,j)=>p.data[i+j]===v)};
   const paths={auroraTest:savePNG('aurora-test',at),auroraRef:savePNG('aurora-reference',ab),auroraDiff:savePNG('aurora-diff',ad.diff),chromiumTest:savePNG('chromium-test',ct),chromiumRef:savePNG('chromium-reference',cb),chromiumDiff:savePNG('chromium-diff',cd.diff)};
   const referenceValid=cd.changed===0&&green(ct)&&green(cb);
   Object.assign(result,{paths,auroraChanged:ad.changed,chromiumChanged:cd.changed,pixels:viewport.width*viewport.height,status:!referenceValid?'blocked':ad.changed===0&&green(at)&&green(ab)?'passed':'failed',referenceIdentity:refIdentity});
