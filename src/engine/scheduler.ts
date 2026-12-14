@@ -1,0 +1,184 @@
+/**
+ * Enqueue a callback on the host platform's microtask queue.
+ *
+ * This fallback is kept for platform-core users that are not owned by an
+ * Engine. Engine-owned work should use PlatformMicrotaskQueue so independent
+ * documents have independent queues and lifecycle guards.
+ */
+export function enqueuePlatformMicrotask(callback: () => void): void {
+  void Promise.resolve().then(callback);
+}
+
+export interface PlatformMicrotaskOptions {
+  /** Runtime or Engine that owns the callback. cancelOwner() releases it. */
+  owner?: object;
+  /** Called when a callback is discarded before it can run. */
+  onDiscard?: () => void;
+  /** Additional lifetime check, for example the owning document generation. */
+  isCurrent?: () => boolean;
+}
+
+interface QueuedPlatformMicrotask extends PlatformMicrotaskOptions {
+  callback: () => void;
+  generation: number;
+}
+
+export interface PlatformMicrotaskQueueOptions {
+  maxCallbacksPerDrain?: number;
+  maxDrainMs?: number;
+  now?: () => number;
+}
+
+/**
+ * A FIFO microtask queue owned by one Engine.
+ *
+ * It drains on the host microtask queue, but yields to a timer after a bounded
+ * batch so callbacks that continually enqueue more work cannot starve input,
+ * paint, or timers. Runtime owners and document generations make pending VM
+ * callbacks inert and release their retained handles on disposal/navigation.
+ */
+export class PlatformMicrotaskQueue {
+  private entries: QueuedPlatformMicrotask[] = [];
+  private generation = 0;
+  private scheduled = false;
+  private scheduleTicket = 0;
+  private draining = false;
+  private disposed = false;
+  private yieldTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly maxCallbacksPerDrain: number;
+  private readonly maxDrainMs: number;
+  private readonly now: () => number;
+
+  constructor(options: PlatformMicrotaskQueueOptions = {}) {
+    this.maxCallbacksPerDrain = Math.max(1, Math.trunc(options.maxCallbacksPerDrain ?? 1024));
+    this.maxDrainMs = Math.max(0, options.maxDrainMs ?? 8);
+    this.now = options.now ?? (() => globalThis.performance?.now?.() ?? Date.now());
+  }
+
+  get pendingCount(): number {
+    return this.entries.length;
+  }
+
+  enqueue(callback: () => void, options: PlatformMicrotaskOptions = {}): boolean {
+    if (this.disposed) {
+      this.discard({ callback, generation: this.generation, ...options });
+      return false;
+    }
+    this.entries.push({ callback, generation: this.generation, ...options });
+    if (!this.draining) this.schedule(false);
+    return true;
+  }
+
+  /** Discard only the callbacks retained by one runtime. */
+  cancelOwner(owner: object): void {
+    if (this.entries.length === 0) {
+      if (!this.draining) this.invalidateWakeup();
+      return;
+    }
+    const pending = this.entries;
+    this.entries = [];
+    const retained: QueuedPlatformMicrotask[] = [];
+    for (const entry of pending) {
+      if (entry.owner === owner) this.discard(entry);
+      else retained.push(entry);
+    }
+    this.entries = [...retained, ...this.entries];
+    if (this.entries.length === 0) this.invalidateWakeup();
+    else this.schedule(false);
+  }
+
+  /** Invalidate every queued callback from the previous document. */
+  advanceGeneration(): void {
+    this.generation++;
+    this.invalidateWakeup();
+    this.discardAll();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.invalidateWakeup();
+    this.discardAll();
+  }
+
+  private schedule(yieldToTask: boolean): void {
+    if (this.disposed || this.scheduled || this.draining || this.entries.length === 0) return;
+    this.scheduled = true;
+    const ticket = ++this.scheduleTicket;
+    if (yieldToTask) {
+      this.yieldTimer = setTimeout(() => {
+        if (ticket !== this.scheduleTicket) return;
+        this.yieldTimer = null;
+        this.scheduled = false;
+        this.drain();
+      }, 0);
+    } else {
+      void Promise.resolve().then(() => {
+        if (ticket !== this.scheduleTicket) return;
+        this.scheduled = false;
+        this.drain();
+      });
+    }
+  }
+
+  private drain(): void {
+    if (this.disposed || this.draining) return;
+    const started = this.now();
+    let processed = 0;
+    this.draining = true;
+    try {
+      while (this.entries.length > 0 && processed < this.maxCallbacksPerDrain) {
+        if (processed > 0 && this.now() - started >= this.maxDrainMs) break;
+        const entry = this.entries.shift()!;
+        processed++;
+        let isCurrent = entry.generation === this.generation;
+        if (isCurrent && entry.isCurrent) {
+          try {
+            isCurrent = entry.isCurrent();
+          } catch (error) {
+            this.discard(entry);
+            void Promise.resolve().then(() => { throw error; });
+            continue;
+          }
+        }
+        if (!isCurrent) {
+          this.discard(entry);
+          continue;
+        }
+        try {
+          entry.callback();
+        } catch (error) {
+          // Keep draining later callbacks. Match the host microtask behavior by
+          // surfacing an unhandled callback error on a separate microtask.
+          void Promise.resolve().then(() => { throw error; });
+        }
+      }
+    } finally {
+      this.draining = false;
+    }
+    if (this.entries.length > 0) {
+      // Always yield after reaching either drain limit; another host
+      // microtask here could still starve rendering under a self-feeding queue.
+      this.schedule(true);
+    }
+  }
+
+  private discardAll(): void {
+    const pending = this.entries;
+    this.entries = [];
+    for (const entry of pending) this.discard(entry);
+  }
+
+  private invalidateWakeup(): void {
+    this.scheduleTicket++;
+    this.scheduled = false;
+    if (this.yieldTimer !== null) {
+      clearTimeout(this.yieldTimer);
+      this.yieldTimer = null;
+    }
+  }
+
+  private discard(entry: QueuedPlatformMicrotask): void {
+    try { entry.onDiscard?.(); } catch { /* Cleanup must not block other entries. */ }
+  }
+}

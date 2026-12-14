@@ -25,6 +25,7 @@ await cp('src/ui/app.css', `${outDir}/assets/app.css`);
 // Documento objetivo y recursos (mismos archivos que abre un navegador)
 if (existsSync('public/target')) await cp('public/target', `${outDir}/target`, { recursive: true });
 if (existsSync('public/target-sites')) await cp('public/target-sites', `${outDir}/target-sites`, { recursive: true });
+if (existsSync('public/lua-wasm')) await cp('public/lua-wasm', `${outDir}/lua-wasm`, { recursive: true });
 
 // Runtime JS aislado (QuickJS)
 await mkdir(`${outDir}/engine-wasm`, { recursive: true });

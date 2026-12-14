@@ -1,8 +1,8 @@
 // InputController — conecta los eventos reales del canvas anfitrión con el
-// motor: hover, click, teclado, foco, edición de texto, rueda para scroll y
+// motor: hover, click, teclado, foco, edición de texto, eventos wheel y scroll, y
 // acciones por defecto (labels, checkboxes, enlaces, submit).
 
-import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { Element, ELEMENT_NODE, getAssociatedFormControls, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
@@ -177,12 +177,24 @@ export class InputController {
 
     this.on(canvas, 'wheel', (e: WheelEvent) => {
       const p = toDoc(e);
-      const deltaMode = e.deltaMode;
-      let dy = e.deltaY;
-      let dx = e.deltaX;
-      if (deltaMode === 1) { dy *= 33; dx *= 33; } // líneas → px aprox
-      else if (deltaMode === 2) { dy *= 100; dx *= 100; }
-      this.engine.scrollAt(p.clientX, p.clientY, dx, dy);
+      const ownerDocument = this.engine.document;
+      const target = this.hit(p)?.element ?? ownerDocument?.documentElement ?? null;
+      const event = new EngineEvent('wheel', {
+        clientX: p.clientX, clientY: p.clientY,
+        pageX: p.docX, pageY: p.docY,
+        deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode,
+        bubbles: true, cancelable: true,
+      });
+      const notPrevented = target ? dispatchEvent(target, event) : !event.defaultPrevented;
+      // Listener callbacks may navigate synchronously; never apply an old page's
+      // default scroll to its replacement document.
+      if (notPrevented && this.engine.document === ownerDocument) {
+        let dx = e.deltaX;
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) { dy *= 33; dx *= 33; } // líneas → px aprox
+        else if (e.deltaMode === 2) { dy *= 100; dx *= 100; }
+        this.engine.scrollAt(p.clientX, p.clientY, dx, dy);
+      }
       e.preventDefault();
     }, { passive: false });
 
@@ -193,7 +205,8 @@ export class InputController {
         bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
-      const notPrevented = focused ? dispatchEvent(focused, ev) : true;
+      const notPrevented = focused ? dispatchEvent(focused, ev) : !ev.defaultPrevented;
+      if (!notPrevented) e.preventDefault();
       if (e.key === 'Escape' || e.key === 'Esc') {
         const openModal = (this.engine.document?.querySelectorAll('dialog') ?? [])
           .filter((dialog: Element) => dialog.hasAttribute('open') && dialog._state.modal)
@@ -237,10 +250,11 @@ export class InputController {
       const ev = new EngineEvent('keyup', {
         key: e.key, code: e.code,
         altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
-        bubbles: true,
+        bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       if (focused) dispatchEvent(focused, ev);
+      if (ev.defaultPrevented) e.preventDefault();
     });
 
     // mantener foco en el canvas para recibir teclado
@@ -252,11 +266,13 @@ export class InputController {
   }
 
   private handleTextInput(input: Element, e: KeyboardEvent, keyNotPrevented: boolean) {
-    void keyNotPrevented;
+    if (!keyNotPrevented) return;
     const isMultiline = input.tagName === 'textarea';
     let value = input.value ?? '';
     let caret = (input as any)._caret ?? value.length;
     let changed = false;
+    let inputType = '';
+    let data: string | null = null;
 
     const moveCaret = (delta: number) => {
       caret = Math.max(0, Math.min(value.length, caret + delta));
@@ -267,11 +283,13 @@ export class InputController {
         value = value.slice(0, caret - 1) + value.slice(caret);
         caret--;
         changed = true;
+        inputType = 'deleteContentBackward';
       }
     } else if (e.key === 'Delete') {
       if (caret < value.length) {
         value = value.slice(0, caret) + value.slice(caret + 1);
         changed = true;
+        inputType = 'deleteContentForward';
       }
     } else if (e.key === 'ArrowLeft') {
       moveCaret(-1);
@@ -286,11 +304,16 @@ export class InputController {
         value = value.slice(0, caret) + '\n' + value.slice(caret);
         caret++;
         changed = true;
+        inputType = 'insertLineBreak';
+        data = '\n';
       } else {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = form.querySelector('button[type=submit], input[type=submit]');
+          const submitBtn = getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+            .find(control => control.tagName === 'button'
+              ? !control.getAttribute('type') || control.getAttribute('type') === 'submit'
+              : control.tagName === 'input' && control.type === 'submit');
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
@@ -302,13 +325,22 @@ export class InputController {
       value = value.slice(0, caret) + e.key + value.slice(caret);
       caret++;
       changed = true;
+      inputType = 'insertText';
+      data = e.key;
     }
 
-    (input as any)._caret = caret;
     if (changed) {
-      input.value = value;
-      const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
-      dispatchEvent(input, inputEv);
+      const beforeInputEv = new EngineEvent('beforeinput', {
+        data, inputType, bubbles: true, cancelable: true,
+      });
+      if (dispatchEvent(input, beforeInputEv)) {
+        (input as any)._caret = caret;
+        input._setValueFromUserInput(value);
+        const inputEv = new EngineEvent('input', { data, inputType, bubbles: true, cancelable: false });
+        dispatchEvent(input, inputEv);
+      }
+    } else {
+      (input as any)._caret = caret;
     }
     this.engine.requestPaint();
   }
@@ -376,11 +408,7 @@ export class InputController {
         this.submitFormOf(el);
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
-        if (form) {
-          const ev = new EngineEvent('reset', { bubbles: true });
-          const ok = dispatchEvent(form, ev);
-          if (ok) this.resetForm(form);
-        }
+        if (form) form.reset();
       }
       return;
     }
@@ -395,7 +423,11 @@ export class InputController {
       const name = input.getAttribute('name');
       const scope: Element = form ?? this.engine.document?.documentElement;
       if (name && scope) {
-        for (const other of scope.querySelectorAll(`input[type=radio][name="${name}"]`)) {
+        const radios = form
+          ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+            .filter(other => other.tagName === 'input' && other.type === 'radio' && other.getAttribute('name') === name)
+          : scope.querySelectorAll(`input[type=radio][name="${name}"]`);
+        for (const other of radios) {
           if (other !== input) {
             other.checked = false;
             const changeEv = new EngineEvent('change', { bubbles: true });
@@ -416,9 +448,7 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
-    let p = el.parentElement;
-    while (p && p.tagName !== 'form') p = p.parentElement;
-    return p;
+    return el.form;
   }
 
   private submitFormOf(el: Element) {
@@ -430,10 +460,11 @@ export class InputController {
     // validación nativa si el form la pide
     if (!form.hasAttribute('novalidate')) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
+      for (const input of getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)) {
+        if (!['input', 'textarea', 'select'].includes(input.tagName)) continue;
         if (!input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
-          const invalidEv = new EngineEvent('invalid', {});
+          const invalidEv = new EngineEvent('invalid', { bubbles: false, cancelable: true });
           dispatchEvent(input, invalidEv);
         }
       }
@@ -443,17 +474,6 @@ export class InputController {
       }
     }
     this.engine.console?.log?.('[form] submit cancelado: no hay navegación en el motor', 'info');
-  }
-
-  private resetForm(form: Element) {
-    for (const input of form.querySelectorAll('input, textarea')) {
-      input.value = input.getAttribute('value') ?? '';
-      if (input.type === 'checkbox' || input.type === 'radio') {
-        input.checked = input.hasAttribute('checked');
-      }
-    }
-    this.engine.invalidate('layout');
-    this.engine.requestPaint();
   }
 
   private setActiveChain(el: Element, active: boolean) {

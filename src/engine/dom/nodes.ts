@@ -3,9 +3,18 @@
 // al motor (invalidación de render, estado de pseudo-clases, listeners).
 
 
-import { matchesSelector, parseSelectorList } from '../css/matcher';
+import {
+  chargeSelectorMatchBudget,
+  matchesSelector,
+  parseSelectorList,
+  type SelectorMatchBudget,
+} from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
+import { EngineEvent, dispatchEvent } from '../events/events';
+import { notifyCspMetaAttributeChanged, notifyCspMetaSubtreeInserted } from '../scripting/content-security-policy';
+import { MAX_DOM_NODE_SEQUENCE_LENGTH, MAX_DOM_TRAVERSAL_NODES } from './limits';
+export { MAX_DOM_NODE_SEQUENCE_LENGTH, MAX_DOM_TRAVERSAL_NODES } from './limits';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -13,9 +22,40 @@ export const COMMENT_NODE = 8;
 export const DOCUMENT_NODE = 9;
 export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
+export const MAX_DOM_NORMALIZE_TEXT_BYTES = 5 * 1024 * 1024;
+export const MAX_DOM_EQUALITY_STRING_BYTES = 5 * 1024 * 1024;
+export const MAX_DOM_CLONE_STRING_BYTES = 5 * 1024 * 1024;
+
+const FORM_ASSOCIATED_CONTROL_TAGS = new Set(['input', 'select', 'textarea', 'button']);
+const FORM_DATA_CONTROL_TAGS = new Set(['input', 'select', 'textarea']);
+
+/** UTF-8 length without allocating an encoded copy; null means the cap was exceeded. */
+export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index++;
+      } else bytes += 3;
+    } else bytes += 3;
+    if (bytes > maximumBytes) return null;
+  }
+  return bytes;
+}
 
 let uidCounter = 1;
 export function nextUid(): number { return uidCounter++; }
+
+function assertSequenceCapacity<T>(values: T[], maxResults?: number): void {
+  if (maxResults !== undefined && values.length >= maxResults) {
+    throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Hooks para romper dependencias circulares (parser CSS/HTML ↔ DOM)
@@ -23,7 +63,9 @@ export function nextUid(): number { return uidCounter++; }
 export interface DomHooks {
   parseHtmlIntoElement(el: Element, html: string): void;
   serializeElementChildren(el: Element): string;
+  serializeElementChildrenBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string;
   serializeElement(el: Element): string;
+  serializeElementBounded(el: Element, maxVisitedNodes: number, maxBytes: number): string;
   parseFragment(html: string, ownerDoc: Document): DocumentFragment;
 }
 export const domHooks: Partial<DomHooks> = {};
@@ -57,6 +99,28 @@ export class DomNode {
   }
 
   // --- Estructura básica ---
+  get nodeName(): string {
+    switch (this.nodeType) {
+      case ELEMENT_NODE: return String((this as any).tagName ?? '');
+      case TEXT_NODE: return '#text';
+      case COMMENT_NODE: return '#comment';
+      case DOCUMENT_NODE: return '#document';
+      case DOCUMENT_TYPE_NODE: return String((this as any).name ?? '');
+      case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+      default: return '';
+    }
+  }
+  get nodeValue(): string | null {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      return (this as unknown as Text | Comment).data;
+    }
+    return null;
+  }
+  set nodeValue(value: string | null) {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      (this as unknown as Text | Comment).data = value ?? '';
+    }
+  }
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
   get parentElement(): Element | null {
@@ -94,6 +158,49 @@ export class DomNode {
   }
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
+    if (node instanceof DocumentFragment) {
+      if ((node as DomNode) === (this as DomNode)) {
+        throw new Error('HierarchyRequestError: a DocumentFragment cannot contain itself');
+      }
+      if (node.childNodes.length > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM DocumentFragment insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+      }
+      const insertedNodes = node.childNodes.slice();
+      if (insertedNodes.length === 0) return node;
+
+      const adoptionOrder: DomNode[] = [];
+      const pending = insertedNodes.slice();
+      while (pending.length > 0) {
+        const current = pending.pop()!;
+        if (adoptionOrder.length >= MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`DOM DocumentFragment insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+        }
+        adoptionOrder.push(current);
+        for (const child of current.childNodes) pending.push(child);
+      }
+
+      const insertionIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
+      const previousSibling = insertionIndex > 0 ? this.childNodes[insertionIndex - 1] : null;
+      const nextSibling = insertionIndex < this.childNodes.length ? this.childNodes[insertionIndex] : null;
+      const ownerDocument = this.ownerDocument ?? (this as any);
+      node.childNodes.length = 0;
+      node._elChildren = null;
+      for (const child of insertedNodes) child.parentNode = this;
+      for (const adopted of adoptionOrder) adopted.ownerDocument = ownerDocument;
+      this.childNodes.splice(insertionIndex, 0, ...insertedNodes);
+      this._elChildren = null;
+      for (const child of insertedNodes) notifyCspMetaSubtreeInserted(child);
+      queueMutationRecord({
+        type: 'childList', target: node, addedNodes: [], removedNodes: insertedNodes,
+        previousSibling: null, nextSibling: null,
+      });
+      queueMutationRecord({
+        type: 'childList', target: this, addedNodes: insertedNodes, removedNodes: [],
+        previousSibling, nextSibling,
+      });
+      for (const child of insertedNodes) this._invalidateSubtree(child);
+      return node;
+    }
     if (node.parentNode) node.parentNode.removeChild(node);
     const requestedIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
     const previousSibling = requestedIndex > 0 ? this.childNodes[requestedIndex - 1] : null;
@@ -110,6 +217,7 @@ export class DomNode {
     adopt(node);
     this.childNodes.splice(requestedIndex, 0, node);
     this._elChildren = null;
+    notifyCspMetaSubtreeInserted(node);
     queueMutationRecord({ type: 'childList', target: this, addedNodes: [node], removedNodes: [], previousSibling, nextSibling });
     this._invalidateSubtree(node);
     return node;
@@ -136,20 +244,37 @@ export class DomNode {
     if (this.parentNode) this.parentNode.removeChild(this);
   }
 
-  contains(node: DomNode | null): boolean {
+  contains(node: DomNode | null, maxVisitedNodes?: number): boolean {
     let n: DomNode | null = node;
+    let visited = 0;
     while (n) {
+      if (maxVisitedNodes !== undefined && visited >= maxVisitedNodes) {
+        throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+      }
+      visited++;
       if (n === this) return true;
       n = n.parentNode;
     }
     return false;
   }
 
-  /** Recorre en profundidad (preorden) todos los descendientes. */
-  *descendants(): Generator<DomNode> {
-    for (const child of this.childNodes) {
+  /** Recorre en profundidad (preorden) los descendientes, opcionalmente acotados. */
+  *descendants(maxNodes?: number, limitLabel = maxNodes): Generator<DomNode> {
+    const stack: Array<{ parent: DomNode; index: number }> = [{ parent: this, index: 0 }];
+    let visited = 0;
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.index >= frame.parent.childNodes.length) {
+        stack.pop();
+        continue;
+      }
+      const child = frame.parent.childNodes[frame.index++];
+      if (maxNodes !== undefined && visited >= maxNodes) {
+        throw new Error(`DOM traversal exceeds the ${limitLabel}-node limit`);
+      }
+      visited++;
       yield child;
-      yield* child.descendants();
+      stack.push({ parent: child, index: 0 });
     }
   }
 
@@ -198,13 +323,36 @@ export class DomNode {
 
   // --- textContent ---
   get textContent(): string {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      return String((this as any).data ?? '');
+    }
     let out = '';
     for (const d of this.descendants()) {
       if (d.nodeType === TEXT_NODE) out += (d as Text).data;
-      else if (d.nodeType === COMMENT_NODE) out += (d as Comment).data;
     }
-    if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
     return out;
+  }
+  textContentBounded(maxVisitedNodes: number, maxBytes: number): string {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      const value = String((this as any).data ?? '');
+      if (measureUtf8BytesAtMost(value, maxBytes) === null) {
+        throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
+      }
+      return value;
+    }
+    const parts: string[] = [];
+    let totalBytes = 0;
+    for (const node of this.descendants(maxVisitedNodes, maxVisitedNodes)) {
+      if (node.nodeType !== TEXT_NODE) continue;
+      const value = String((node as any).data ?? '');
+      const bytes = measureUtf8BytesAtMost(value, maxBytes - totalBytes);
+      if (bytes === null) {
+        throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
+      }
+      totalBytes += bytes;
+      parts.push(value);
+    }
+    return parts.join('');
   }
   set textContent(value: string) {
     if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
@@ -252,6 +400,511 @@ export class DomNode {
     }
   }
 
+  /** True when this node's root is its owner Document. */
+  get isConnected(): boolean {
+    let root: DomNode = this;
+    while (root.parentNode) root = root.parentNode;
+    return root.nodeType === DOCUMENT_NODE;
+  }
+
+  /** Returns the topmost ancestor in this node's tree. */
+  getRootNode(): DomNode {
+    let root: DomNode = this;
+    while (root.parentNode) root = root.parentNode;
+    return root;
+  }
+
+  /**
+   * Remove empty Text descendants and merge adjacent Text siblings. Preflight
+   * the whole subtree first so the traversal and combined text stay bounded
+   * and an overflow cannot leave a partially normalized tree.
+   */
+  normalize(): void {
+    let visitedNodes = 0;
+    let textBytes = 0;
+    const preflight: Array<{ parent: DomNode; index: number }> = [{ parent: this, index: 0 }];
+    while (preflight.length > 0) {
+      const frame = preflight[preflight.length - 1];
+      if (frame.index >= frame.parent.childNodes.length) {
+        preflight.pop();
+        continue;
+      }
+      const child = frame.parent.childNodes[frame.index++];
+      if (++visitedNodes > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM normalize exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node traversal limit`);
+      }
+      if (child.nodeType === TEXT_NODE) {
+        const bytes = measureUtf8BytesAtMost(
+          (child as Text).data,
+          MAX_DOM_NORMALIZE_TEXT_BYTES - textBytes,
+        );
+        if (bytes === null) {
+          throw new Error(`DOM normalize exceeds the ${MAX_DOM_NORMALIZE_TEXT_BYTES}-byte text limit`);
+        }
+        textBytes += bytes;
+      }
+      if (child.childNodes.length > 0) preflight.push({ parent: child, index: 0 });
+    }
+
+    type NormalizeOperation =
+      | { kind: 'remove'; parent: DomNode; node: DomNode; previousSibling: DomNode | null; nextSibling: DomNode | null }
+      | { kind: 'data'; node: Text; oldValue: string; newValue: string };
+    interface NormalizeParentPlan {
+      parent: DomNode;
+      nextChildren: DomNode[];
+      removedChildren: DomNode[];
+    }
+    interface NormalizeFrame extends NormalizeParentPlan {
+      index: number;
+      changed: boolean;
+    }
+
+    const operations: NormalizeOperation[] = [];
+    const plans: NormalizeParentPlan[] = [];
+    const makeFrame = (parent: DomNode): NormalizeFrame => ({
+      parent,
+      nextChildren: [],
+      removedChildren: [],
+      index: 0,
+      changed: false,
+    });
+    const frames: NormalizeFrame[] = [makeFrame(this)];
+
+    // Build all edits iteratively, in descendant order, without changing the
+    // live child arrays. This keeps observer order deterministic and atomic.
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1];
+      const snapshot = frame.parent.childNodes;
+      if (frame.index >= snapshot.length) {
+        frames.pop();
+        if (frame.changed) plans.push(frame);
+        continue;
+      }
+
+      const child = snapshot[frame.index];
+      if (child.nodeType === TEXT_NODE) {
+        const text = child as Text;
+        if (text.data.length === 0) {
+          const nextSibling = snapshot[frame.index + 1] ?? null;
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: text,
+            previousSibling: frame.nextChildren[frame.nextChildren.length - 1] ?? null,
+            nextSibling,
+          });
+          frame.removedChildren.push(text);
+          frame.changed = true;
+          frame.index++;
+          continue;
+        }
+
+        frame.nextChildren.push(text);
+        const oldValue = text.data;
+        const textParts = [oldValue];
+        const emptyTextRemovals: Array<{ node: Text; index: number; previousSibling: DomNode }> = [];
+        const nonEmptyTextRemovals: Array<{ node: Text; index: number }> = [];
+        let previousLiveSibling: DomNode = text;
+        let endIndex = frame.index + 1;
+        while (endIndex < snapshot.length && snapshot[endIndex].nodeType === TEXT_NODE) {
+          const sibling = snapshot[endIndex] as Text;
+          if (sibling.data.length === 0) {
+            emptyTextRemovals.push({ node: sibling, index: endIndex, previousSibling: previousLiveSibling });
+          } else {
+            textParts.push(sibling.data);
+            nonEmptyTextRemovals.push({ node: sibling, index: endIndex });
+            previousLiveSibling = sibling;
+          }
+          endIndex++;
+        }
+
+        // Empty Text nodes disappear as encountered. Merge the remaining
+        // non-empty run once, then remove its siblings from left to right.
+        for (const removal of emptyTextRemovals) {
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: removal.node,
+            previousSibling: removal.previousSibling,
+            nextSibling: snapshot[removal.index + 1] ?? null,
+          });
+          frame.removedChildren.push(removal.node);
+        }
+        const newValue = textParts.length === 1 ? oldValue : textParts.join('');
+        if (newValue !== oldValue) operations.push({ kind: 'data', node: text, oldValue, newValue });
+        for (let index = 0; index < nonEmptyTextRemovals.length; index++) {
+          const removal = nonEmptyTextRemovals[index];
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: removal.node,
+            previousSibling: text,
+            nextSibling: nonEmptyTextRemovals[index + 1]?.node ?? snapshot[endIndex] ?? null,
+          });
+          frame.removedChildren.push(removal.node);
+        }
+        if (emptyTextRemovals.length > 0 || nonEmptyTextRemovals.length > 0) frame.changed = true;
+        frame.index = endIndex;
+        continue;
+      }
+
+      frame.nextChildren.push(child);
+      frame.index++;
+      if (child.childNodes.length > 0) frames.push(makeFrame(child));
+    }
+
+    if (operations.length === 0) return;
+
+    // Queue records against the original tree so subtree observers still see
+    // characterData changes on Text nodes that are removed by normalization.
+    for (const operation of operations) {
+      if (operation.kind === 'remove') {
+        queueMutationRecord({
+          type: 'childList', target: operation.parent, removedNodes: [operation.node],
+          previousSibling: operation.previousSibling, nextSibling: operation.nextSibling,
+        });
+      } else {
+        queueMutationRecord({ type: 'characterData', target: operation.node, oldValue: operation.oldValue });
+      }
+    }
+
+    for (const operation of operations) {
+      if (operation.kind === 'data') operation.node._setDataForNormalize(operation.newValue);
+    }
+
+    let engine = this._engine;
+    for (let ancestor = this.parentNode; !engine && ancestor; ancestor = ancestor.parentNode) {
+      engine = ancestor._engine;
+    }
+    for (const plan of plans) {
+      for (const removed of plan.removedChildren) removed.parentNode = null;
+      const childNodes = plan.parent.childNodes;
+      childNodes.length = plan.nextChildren.length;
+      for (let index = 0; index < plan.nextChildren.length; index++) {
+        childNodes[index] = plan.nextChildren[index];
+      }
+      plan.parent._elChildren = null;
+      engine?.invalidate?.('layout');
+    }
+  }
+
+  /**
+   * Compare the structure represented by Aurora's current DOM node model.
+   * Each subtree is preflighted before any names, data, or attribute strings
+   * are compared; the shared walk budget counts nodes plus attributes.
+   */
+  isEqualNode(otherNode: DomNode | null): boolean {
+    if (!otherNode) return false;
+    if (otherNode === this) return true;
+
+    interface NodeFrame {
+      node: DomNode;
+      childIndex: number;
+      entered: boolean;
+    }
+    const nodeName = (node: DomNode): string => {
+      switch (node.nodeType) {
+        case ELEMENT_NODE: return (node as Element).nodeName;
+        case TEXT_NODE: return '#text';
+        case COMMENT_NODE: return '#comment';
+        case DOCUMENT_NODE: return '#document';
+        case DOCUMENT_TYPE_NODE: return (node as DocumentType).name;
+        case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+        default: return '';
+      }
+    };
+    const preflight = (root: DomNode): number => {
+      let visitedNodes = 0;
+      let workItems = 0;
+      let stringBytes = 0;
+      const chargeItem = (): void => {
+        if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-item work limit`);
+        }
+      };
+      const measureString = (value: string): void => {
+        const bytes = measureUtf8BytesAtMost(value, MAX_DOM_EQUALITY_STRING_BYTES - stringBytes);
+        if (bytes === null) {
+          throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_EQUALITY_STRING_BYTES}-byte UTF-8 string limit`);
+        }
+        stringBytes += bytes;
+      };
+      const stack: NodeFrame[] = [{ node: root, childIndex: 0, entered: false }];
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        if (!frame.entered) {
+          frame.entered = true;
+          visitedNodes++;
+          chargeItem();
+          const current = frame.node;
+          switch (current.nodeType) {
+            case ELEMENT_NODE: {
+              const element = current as Element;
+              measureString(nodeName(current));
+              measureString(element.tagName);
+              if (element.namespaceURI !== null) measureString(element.namespaceURI);
+              for (const [name, value] of element._attrs) {
+                chargeItem();
+                measureString(name);
+                measureString(value);
+                const namespace = element._attributeNamespaces.get(name);
+                if (namespace) measureString(namespace);
+              }
+              break;
+            }
+            case TEXT_NODE:
+              measureString(nodeName(current));
+              measureString((current as Text).data);
+              break;
+            case COMMENT_NODE:
+              measureString(nodeName(current));
+              measureString((current as Comment).data);
+              break;
+            case DOCUMENT_TYPE_NODE:
+              measureString(nodeName(current));
+              break;
+            case DOCUMENT_NODE:
+            case DOCUMENT_FRAGMENT_NODE:
+              measureString(nodeName(current));
+              break;
+            default:
+              break;
+          }
+        }
+        if (frame.childIndex < frame.node.childNodes.length) {
+          const child = frame.node.childNodes[frame.childIndex++];
+          stack.push({ node: child, childIndex: 0, entered: false });
+        } else {
+          stack.pop();
+        }
+      }
+      return visitedNodes;
+    };
+
+    // Check both full subtrees and all compared string data before doing any
+    // structural equality work. A limit failure therefore cannot return a
+    // misleading partial comparison result.
+    const leftNodeCount = preflight(this);
+    const rightNodeCount = preflight(otherNode);
+    if (leftNodeCount !== rightNodeCount) return false;
+
+    const equalAttributes = (left: Element, right: Element): boolean => {
+      if (left._attrs.size !== right._attrs.size) return false;
+      const localName = (qualifiedName: string): string => {
+        const colon = qualifiedName.indexOf(':');
+        return colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+      };
+      const rightAttributes = new Map<string | null, Map<string, Map<string, number>>>();
+      for (const [qualifiedName, value] of right._attrs) {
+        const namespace = right._attributeNamespaces.get(qualifiedName) ?? null;
+        let byLocalName = rightAttributes.get(namespace);
+        if (!byLocalName) {
+          byLocalName = new Map();
+          rightAttributes.set(namespace, byLocalName);
+        }
+        const name = localName(qualifiedName);
+        let byValue = byLocalName.get(name);
+        if (!byValue) {
+          byValue = new Map();
+          byLocalName.set(name, byValue);
+        }
+        byValue.set(value, (byValue.get(value) ?? 0) + 1);
+      }
+      for (const [qualifiedName, value] of left._attrs) {
+        const namespace = left._attributeNamespaces.get(qualifiedName) ?? null;
+        const byValue = rightAttributes.get(namespace)?.get(localName(qualifiedName));
+        const count = byValue?.get(value) ?? 0;
+        if (count === 0) return false;
+        if (count === 1) byValue!.delete(value);
+        else byValue!.set(value, count - 1);
+      }
+      return true;
+    };
+    const equalNodeFields = (left: DomNode, right: DomNode): boolean => {
+      if (left.nodeType !== right.nodeType || nodeName(left) !== nodeName(right)) return false;
+      switch (left.nodeType) {
+        case ELEMENT_NODE: {
+          const leftElement = left as Element;
+          const rightElement = right as Element;
+          return leftElement.tagName === rightElement.tagName &&
+            leftElement.namespaceURI === rightElement.namespaceURI &&
+            equalAttributes(leftElement, rightElement);
+        }
+        case TEXT_NODE:
+          return (left as Text).data === (right as Text).data;
+        case COMMENT_NODE:
+          return (left as Comment).data === (right as Comment).data;
+        case DOCUMENT_TYPE_NODE:
+          return (left as DocumentType).name === (right as DocumentType).name;
+        case DOCUMENT_NODE:
+        case DOCUMENT_FRAGMENT_NODE:
+          return true;
+        default:
+          // Aurora does not currently model the remaining WHATWG Node types.
+          return false;
+      }
+    };
+
+    const pairs: Array<[DomNode, DomNode]> = [[this, otherNode]];
+    let comparedNodes = 0;
+    while (pairs.length > 0) {
+      const [left, right] = pairs.pop()!;
+      if (++comparedNodes > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node comparison limit`);
+      }
+      if (left === right) continue;
+      if (!equalNodeFields(left, right) || left.childNodes.length !== right.childNodes.length) return false;
+      for (let index = left.childNodes.length - 1; index >= 0; index--) {
+        pairs.push([left.childNodes[index], right.childNodes[index]]);
+      }
+    }
+    return true;
+  }
+
+  /** Clone a represented DOM subtree without mutating or observing either tree. */
+  cloneNode(deep = false): DomNode {
+    let workItems = 0;
+    let stringBytes = 0;
+    const chargeWorkItems = (count: number): void => {
+      if (workItems + count > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM cloneNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-item work limit`);
+      }
+      workItems += count;
+    };
+    const measureString = (value: string): void => {
+      const bytes = measureUtf8BytesAtMost(value, MAX_DOM_CLONE_STRING_BYTES - stringBytes);
+      if (bytes === null) {
+        throw new Error(`DOM cloneNode exceeds the ${MAX_DOM_CLONE_STRING_BYTES}-byte UTF-8 clone data limit`);
+      }
+      stringBytes += bytes;
+    };
+    const preflightNode = (node: DomNode): void => {
+      chargeWorkItems(1);
+      switch (node.nodeType) {
+        case ELEMENT_NODE: {
+          const element = node as Element;
+          const styleLength = element.style && typeof element.style.length === 'number' ? element.style.length : 0;
+          chargeWorkItems(element._attrs.size + element.classList.length + styleLength);
+          measureString(element.tagName);
+          if (element.namespaceURI !== null) measureString(element.namespaceURI);
+          for (const [name, value] of element._attrs) {
+            measureString(name);
+            measureString(value);
+            const namespace = element._attributeNamespaces.get(name);
+            if (namespace !== null && namespace !== undefined) measureString(namespace);
+          }
+          for (const token of element.classList) measureString(token);
+          if (element.style && typeof element.style.entries === 'function') {
+            for (const [name, value] of element.style.entries() as Array<[string, string]>) {
+              measureString(name);
+              measureString(value);
+            }
+          }
+          if (element._value !== null) measureString(element._value);
+          break;
+        }
+        case TEXT_NODE:
+          measureString((node as Text).data);
+          break;
+        case COMMENT_NODE:
+          measureString((node as Comment).data);
+          break;
+        case DOCUMENT_TYPE_NODE:
+          measureString((node as DocumentType).name);
+          break;
+        case DOCUMENT_NODE: {
+          const document = node as Document;
+          measureString(document._title);
+          measureString(document.compatMode);
+          measureString(document.readyState);
+          break;
+        }
+        case DOCUMENT_FRAGMENT_NODE:
+          break;
+        default:
+          throw new Error(`NotSupportedError: DOM cloneNode does not support node type ${node.nodeType}`);
+      }
+    };
+
+    // Check the complete requested copy before allocating clones so quota
+    // failures cannot leave partly copied subtrees or side effects. The work
+    // count includes nodes, attributes, class tokens, and inline declarations.
+    const preflight: Array<{ node: DomNode; childIndex: number; entered: boolean }> = [
+      { node: this, childIndex: 0, entered: false },
+    ];
+    while (preflight.length > 0) {
+      const frame = preflight[preflight.length - 1];
+      if (!frame.entered) {
+        frame.entered = true;
+        preflightNode(frame.node);
+      }
+      if (deep && frame.childIndex < frame.node.childNodes.length) {
+        const child = frame.node.childNodes[frame.childIndex++];
+        preflight.push({ node: child, childIndex: 0, entered: false });
+      } else {
+        preflight.pop();
+      }
+    }
+
+    const shallowClone = (source: DomNode): DomNode => {
+      switch (source.nodeType) {
+        case ELEMENT_NODE:
+          return (source as Element).cloneShallowForNode();
+        case TEXT_NODE: {
+          const clone = new Text('');
+          clone._setDataForClone((source as Text).data);
+          return clone;
+        }
+        case COMMENT_NODE: {
+          const clone = new Comment('');
+          clone._setDataForClone((source as Comment).data);
+          return clone;
+        }
+        case DOCUMENT_TYPE_NODE:
+          return new DocumentType((source as DocumentType).name);
+        case DOCUMENT_NODE: {
+          const document = source as Document;
+          const clone = new Document();
+          clone._title = document._title;
+          clone.compatMode = document.compatMode;
+          clone.readyState = document.readyState;
+          return clone;
+        }
+        case DOCUMENT_FRAGMENT_NODE:
+          return new DocumentFragment(source.ownerDocument);
+        default:
+          throw new Error(`NotSupportedError: DOM cloneNode does not support node type ${source.nodeType}`);
+      }
+    };
+
+    const clone = shallowClone(this);
+    const clonedOwnerDocument = this instanceof Document ? clone as Document : this.ownerDocument;
+    clone.ownerDocument = this instanceof Document ? clone as Document : clonedOwnerDocument;
+    const sourceToClone = new Map<DomNode, DomNode>([[this, clone]]);
+    if (deep) {
+      const pending: Array<{ source: DomNode; clone: DomNode; childIndex: number }> = [
+        { source: this, clone, childIndex: 0 },
+      ];
+      while (pending.length > 0) {
+        const frame = pending[pending.length - 1];
+        if (frame.childIndex >= frame.source.childNodes.length) {
+          pending.pop();
+          continue;
+        }
+        const sourceChild = frame.source.childNodes[frame.childIndex++];
+        const childClone = shallowClone(sourceChild);
+        childClone.parentNode = frame.clone;
+        childClone.ownerDocument = childClone instanceof Document ? childClone : clonedOwnerDocument;
+        frame.clone.childNodes.push(childClone);
+        sourceToClone.set(sourceChild, childClone);
+        pending.push({ source: sourceChild, clone: childClone, childIndex: 0 });
+      }
+    }
+    for (const [source, childClone] of sourceToClone) {
+      if (!(source instanceof Document) || !(childClone instanceof Document)) continue;
+      childClone.documentElement = source.documentElement
+        ? sourceToClone.get(source.documentElement) as Element | undefined ?? null
+        : null;
+      childClone.head = source.head ? sourceToClone.get(source.head) as Element | undefined ?? null : null;
+      childClone.body = source.body ? sourceToClone.get(source.body) as Element | undefined ?? null : null;
+    }
+    return clone;
+  }
+
   // --- Listeners ---
   addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
     if (!this._listeners) this._listeners = new Map();
@@ -289,6 +942,10 @@ export class Text extends DomNode {
       this._invalidateTextOnly(previous, next);
     }
   }
+  /** @internal Update data after normalize queued its records and before one parent-level layout invalidation. */
+  _setDataForNormalize(value: string): void { this._data = value; }
+  /** @internal Initialize a clone without creating mutation records. */
+  _setDataForClone(value: string): void { this._data = value; }
   get textContent(): string { return this.data; }
   set textContent(v: string) {
     this.data = v;
@@ -309,6 +966,8 @@ export class Comment extends DomNode {
     this._data = next;
     if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
   }
+  /** @internal Initialize a clone without creating mutation records. */
+  _setDataForClone(value: string): void { this._data = value; }
 }
 
 export class DocumentType extends DomNode {
@@ -397,6 +1056,26 @@ export class ClassList {
 // ---------------------------------------------------------------------------
 // Element
 // ---------------------------------------------------------------------------
+export interface ValidityStateSnapshot {
+  valid: boolean;
+  valueMissing: boolean;
+  typeMismatch: boolean;
+  patternMismatch: boolean;
+  tooLong: boolean;
+  tooShort: boolean;
+  stepMismatch: boolean;
+  rangeUnderflow: boolean;
+  rangeOverflow: boolean;
+  badInput: boolean;
+  customError: boolean;
+}
+
+function parseValidFloatingPointNumber(value: string): number | null {
+  if (!/^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   private _namespaceURIOverride: string | null | undefined;
@@ -404,6 +1083,9 @@ export class Element extends DomNode {
   tagName: string;
   _attrs: Map<string, string>;
   _settingStyleAttribute = false;
+  _scriptAsync = false;
+  /** @internal Script elements parsed from HTML fragments must remain inert. */
+  _scriptAlreadyStarted = false;
   classList: ClassList;
   style: any; // InlineStyleDeclaration (css/styledecl.ts) — evita import circular
   // Estado del motor
@@ -414,6 +1096,8 @@ export class Element extends DomNode {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
+  private _valueWasChangedByUser = false;
+  private _customValidityMessage = '';
   _svgTree: any = null; // árbol SVG parseado para <svg> inline
   _loadedImage: any = null; // Image del host cargada
   _imageFailed = false;
@@ -431,6 +1115,17 @@ export class Element extends DomNode {
   }
 
   get localName(): string { return this.tagName; }
+  /** Dynamic classic scripts default to async; false opts into insertion order. */
+  get async(): boolean { return this.tagName === 'script' && (this._scriptAsync || this.hasAttribute('async')); }
+  set async(value: boolean) {
+    this._scriptAsync = !!value;
+    if (this.tagName !== 'script') return;
+    if (this._scriptAsync) {
+      if (!this.hasAttribute('async')) this.setAttribute('async', '');
+    } else if (this.hasAttribute('async')) {
+      this.removeAttribute('async');
+    }
+  }
   get nodeName(): string { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.tagName.toUpperCase() : this.tagName; }
   get namespaceURI(): string | null {
     if (this._namespaceURIOverride !== undefined) return this._namespaceURIOverride;
@@ -463,16 +1158,37 @@ export class Element extends DomNode {
     this._onAttrsChanged(norm, { oldValue });
   }
   setAttributeNS(ns: string | null, name: string, value: string): void {
+    const namespace = ns || null;
     const norm = this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name;
-    const oldValue = this._attrs.get(norm) ?? null;
-    if ((!ns || ns === 'http://www.w3.org/1999/xhtml') && norm.toLowerCase() === 'style' && this.style) {
+    const localName = (qualifiedName: string) => {
+      const colon = qualifiedName.indexOf(':');
+      return colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+    };
+    const requestedLocalName = localName(norm);
+    const matchesLocalName = (candidate: string) => this.namespaceURI === 'http://www.w3.org/1999/xhtml'
+      ? candidate.toLowerCase() === requestedLocalName.toLowerCase()
+      : candidate === requestedLocalName;
+    let existingName: string | undefined;
+    for (const qualifiedName of this._attrs.keys()) {
+      const attributeNamespace = this._attributeNamespaces.get(qualifiedName) ?? null;
+      if (attributeNamespace === namespace && matchesLocalName(localName(qualifiedName))) {
+        existingName = qualifiedName;
+        break;
+      }
+    }
+    const oldValue = existingName === undefined ? null : this._attrs.get(existingName) ?? null;
+    if (existingName !== undefined && existingName !== norm) {
+      this._attrs.delete(existingName);
+      this._attributeNamespaces.delete(existingName);
+    }
+    if ((!namespace || namespace === 'http://www.w3.org/1999/xhtml') && norm.toLowerCase() === 'style' && this.style) {
       this._settingStyleAttribute = true;
       try { (this.style as any).cssText = String(value); } catch { /* decl inválida */ }
       this._settingStyleAttribute = false;
     }
     this._attrs.set(norm, String(value));
-    this._attributeNamespaces.set(norm, ns || null);
-    this._onAttrsChanged(norm, { oldValue }, ns || null);
+    this._attributeNamespaces.set(norm, namespace);
+    this._onAttrsChanged(norm, { oldValue }, namespace);
   }
   removeAttribute(name: string): void {
     const norm = this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name;
@@ -576,6 +1292,7 @@ export class Element extends DomNode {
   _onAttrsChanged(name?: string, mutation?: { oldValue: string | null }, attributeNamespace: string | null = null): void {
     const unprefixed = !!name && !name.includes(':');
     const localName = name?.includes(':') ? name.slice(name.indexOf(':') + 1) : name;
+    if (name) notifyCspMetaAttributeChanged(this, name);
     if (name && mutation) {
       queueMutationRecord({ type: 'attributes', target: this, attributeName: name, attributeNamespace, oldValue: mutation.oldValue });
     }
@@ -599,6 +1316,9 @@ export class Element extends DomNode {
       }
     }
     if (!engine) engine = (this.ownerDocument as any)?._engine;
+    if (name && localName && localName.toLowerCase().startsWith('on') && localName.length > 2) {
+      (engine as any)?.scriptRuntime?.syncInlineEventAttribute?.(this, name);
+    }
     // Muchos atributos no participan en la cascada (href, src, alt, data-*,
     // aria-*, title…). Con un selector de atributo [attr] sí pueden hacerlo, así
     // que solo se evita la recascada cuando NINGUNA regla usa ese atributo.
@@ -692,8 +1412,18 @@ export class Element extends DomNode {
   get innerHTML(): string {
     return domHooks.serializeElementChildren?.(this) ?? '';
   }
+  innerHTMLBounded(maxVisitedNodes: number, maxBytes: number): string {
+    const serialize = domHooks.serializeElementChildrenBounded;
+    if (!serialize) throw new Error('Bounded HTML serialization is unavailable');
+    return serialize(this, maxVisitedNodes, maxBytes);
+  }
   get outerHTML(): string {
     return domHooks.serializeElement?.(this) ?? '';
+  }
+  outerHTMLBounded(maxVisitedNodes: number, maxBytes: number): string {
+    const serialize = domHooks.serializeElementBounded;
+    if (!serialize) throw new Error('Bounded HTML serialization is unavailable');
+    return serialize(this, maxVisitedNodes, maxBytes);
   }
   set outerHTML(html: string) {
     const frag = domHooks.parseFragment?.(html, this.ownerDocument!);
@@ -718,11 +1448,19 @@ export class Element extends DomNode {
   get value(): string {
     if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
     if (this.tagName === 'select') return this._value ?? '';
+    if (this.tagName === 'textarea') return this._value ?? this.textContent;
     return this._value ?? this.getAttribute('value') ?? '';
   }
   set value(v: string) {
     this._value = String(v);
+    this._valueWasChangedByUser = false;
     // el value no participa en la cascada (solo en el layout del control)
+    if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
+  }
+  /** @internal Record a value edit produced by the host input controller. */
+  _setValueFromUserInput(value: string): void {
+    this._value = String(value);
+    this._valueWasChangedByUser = true;
     if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
   }
   get checked(): boolean {
@@ -731,8 +1469,27 @@ export class Element extends DomNode {
   }
   set checked(v: boolean) {
     this._state.checked = !!v;
+    if (v && this.tagName === 'input' && this.type.toLowerCase() === 'radio') {
+      this.uncheckRadioGroup();
+    }
     // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
     this._onAttrsChanged();
+  }
+  private uncheckRadioGroup(): void {
+    const name = this.getAttribute('name') ?? '';
+    if (!name) return;
+    const form = this.form;
+    const root = this.getRootNode();
+    const candidates: Iterable<DomNode> = form
+      ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+      : root.descendants(MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES);
+    for (const candidateNode of candidates) {
+      if (!(candidateNode instanceof Element) || candidateNode === this
+        || candidateNode.tagName !== 'input' || candidateNode.type.toLowerCase() !== 'radio'
+        || candidateNode.getAttribute('name') !== name || candidateNode.form !== form || !candidateNode.checked) continue;
+      candidateNode._state.checked = false;
+      candidateNode._onAttrsChanged();
+    }
   }
   get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
   set disabled(v: boolean) { this._state.disabled = !!v; this._onAttrsChanged(); }
@@ -743,102 +1500,267 @@ export class Element extends DomNode {
   get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
-
-  /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
-  checkValidity(): boolean {
-    const type = this.tagName === 'textarea' ? 'text' : this.type;
-    const v = this.value ?? '';
-    if (this.disabled || this.readOnly) return true;
-    if (this.required && v.trim() === '') return false;
-    if (v !== '') {
-      if (this.hasAttribute('pattern')) {
-        const re = new RegExp('^(?:' + this.getAttribute('pattern') + ')$');
-        if (!re.test(v)) return false;
+  get minLength(): number {
+    const attribute = this.getAttribute('minlength');
+    if (attribute === null || !/^\s*\+?\d/.test(attribute)) return -1;
+    const parsed = parseInt(attribute, 10);
+    return parsed >= 0 && parsed <= 0x7fffffff ? parsed : -1;
+  }
+  get defaultValue(): string {
+    if (this.tagName === 'input') return this.getAttribute('value') ?? '';
+    if (this.tagName === 'textarea') return this.textContent;
+    return '';
+  }
+  set defaultValue(value: string) {
+    const next = String(value);
+    if (this.tagName === 'input') this.setAttribute('value', next);
+    else if (this.tagName === 'textarea') this.textContent = next;
+  }
+  get defaultChecked(): boolean { return this.tagName === 'input' && this.hasAttribute('checked'); }
+  set defaultChecked(value: boolean) {
+    if (this.tagName !== 'input') return;
+    if (value) {
+      this.setAttribute('checked', '');
+      if (this._state.checked === undefined && this.type.toLowerCase() === 'radio') {
+        this.uncheckRadioGroup();
       }
-      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return false;
-      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) return false;
-      if (type === 'number') {
-        const n = parseFloat(v);
-        if (isNaN(n)) return false;
-        const min = this.getAttribute('min'), max = this.getAttribute('max');
-        if (min !== null && n < parseFloat(min)) return false;
-        if (max !== null && n > parseFloat(max)) return false;
-      }
-      const ml = this.maxLength;
-      if (ml >= 0 && v.length > ml) return false;
+    }
+    else this.removeAttribute('checked');
+  }
+  get willValidate(): boolean {
+    if (!['input', 'select', 'textarea', 'button'].includes(this.tagName) || this.disabled) return false;
+    if ((this.tagName === 'input' || this.tagName === 'textarea') && this.readOnly) return false;
+    if (this.tagName === 'input' && ['hidden', 'button', 'reset', 'image'].includes(this.type.toLowerCase())) {
+      return false;
     }
     return true;
   }
-  get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
+  get validationMessage(): string {
+    return this.willValidate ? this._customValidityMessage : '';
+  }
+
+  setCustomValidity(message: string): void {
+    const next = String(message);
+    if (next === this._customValidityMessage) return;
+    this._customValidityMessage = next;
+    this._onAttrsChanged();
+  }
+
+  get validity(): ValidityStateSnapshot {
+    const flags = {
+      valueMissing: false,
+      typeMismatch: false,
+      patternMismatch: false,
+      tooLong: false,
+      tooShort: false,
+      stepMismatch: false,
+      rangeUnderflow: false,
+      rangeOverflow: false,
+      badInput: false,
+      customError: this._customValidityMessage !== '',
+    };
+    if (!this.willValidate) return { valid: !flags.customError, ...flags };
+
+    const type = (this.tagName === 'textarea' ? 'text' : this.type).toLowerCase();
+    const v = this.value ?? '';
+    if (this.required && v.trim() === '') flags.valueMissing = true;
+    if (v !== '') {
+      if (this.hasAttribute('pattern')) {
+        const re = new RegExp('^(?:' + this.getAttribute('pattern') + ')$');
+        if (!re.test(v)) flags.patternMismatch = true;
+      }
+      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) flags.typeMismatch = true;
+      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) flags.typeMismatch = true;
+      const supportsLengthConstraints = this.tagName === 'textarea'
+        || (this.tagName === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password'].includes(type));
+      const minLength = supportsLengthConstraints ? this.minLength : -1;
+      if (this._valueWasChangedByUser && minLength >= 0 && v.length < minLength) flags.tooShort = true;
+      const maxLength = supportsLengthConstraints ? this.maxLength : -1;
+      if (this._valueWasChangedByUser && maxLength >= 0 && v.length > maxLength) flags.tooLong = true;
+      if (type === 'number') {
+        const parsedNumber = parseValidFloatingPointNumber(v);
+        const n = parsedNumber ?? NaN;
+        if (parsedNumber === null) flags.badInput = true;
+        const min = this.getAttribute('min'), max = this.getAttribute('max');
+        const parsedMin = min === null ? null : parseValidFloatingPointNumber(min);
+        const parsedMax = max === null ? null : parseValidFloatingPointNumber(max);
+        if (parsedNumber !== null && parsedMin !== null && n < parsedMin) flags.rangeUnderflow = true;
+        if (parsedNumber !== null && parsedMax !== null && n > parsedMax) flags.rangeOverflow = true;
+        if (parsedNumber !== null) {
+          const stepAttribute = this.getAttribute('step');
+          if (stepAttribute !== 'any') {
+            const parsedStep = stepAttribute === null ? null : parseValidFloatingPointNumber(stepAttribute);
+            const step = parsedStep !== null && parsedStep > 0 ? parsedStep : 1;
+            const valueAttribute = this.getAttribute('value');
+            const parsedValueAttribute = valueAttribute === null
+              ? null
+              : parseValidFloatingPointNumber(valueAttribute);
+            const base = parsedMin ?? parsedValueAttribute ?? 0;
+            const quotient = (n - base) / step;
+            if (Number.isFinite(quotient)) {
+              const nearestInteger = Math.round(quotient);
+              const precisionTolerance = Number.EPSILON * 8 * Math.max(1, Math.abs(quotient));
+              if (Math.abs(quotient - nearestInteger) > precisionTolerance) flags.stepMismatch = true;
+            }
+          }
+        }
+      }
+    }
+    return { valid: !Object.values(flags).some(Boolean), ...flags };
+  }
+
+  show(): void {
+    if (this.tagName !== 'dialog' || this.hasAttribute('open')) return;
+    this.setAttribute('open', '');
+  }
+
+  /** Validación básica de formularios (required, pattern, type, min/max/length y step). */
+  checkValidity(): boolean {
+    if (!this.willValidate) return true;
+    return this.validity.valid;
+  }
 
   get form(): Element | null {
+    if (this.tagName === 'option') {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      return select?.form ?? null;
+    }
+    if (!FORM_ASSOCIATED_CONTROL_TAGS.has(this.tagName)) return null;
+    const explicitFormId = this.getAttribute('form');
+    if (explicitFormId !== null) {
+      if (!explicitFormId) return null;
+      const root = this.getRootNode();
+      if (root.nodeType === ELEMENT_NODE && (root as Element).tagName === 'form'
+        && (root as Element).id === explicitFormId) return root as Element;
+      for (const node of root.descendants(MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES)) {
+        if (node.nodeType !== ELEMENT_NODE) continue;
+        const candidate = node as Element;
+        if (candidate.tagName === 'form' && candidate.id === explicitFormId) return candidate;
+      }
+      return null;
+    }
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
   }
 
+  getFormElements(
+    maxResults = MAX_DOM_NODE_SEQUENCE_LENGTH,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
+    if (this.tagName !== 'form') return [];
+    const result: Element[] = [];
+    for (const control of getAssociatedFormControls(this, maxVisitedNodes)) {
+      if (control.tagName === 'option') continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(control);
+    }
+    return result;
+  }
+
   /** reset() — restaura los campos del formulario a sus valores iniciales.
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
-    const fields = this.tagName === 'form'
-      ? this.querySelectorAll('input,select,textarea')
-      : [this];
-    for (const field of fields) {
-      field._value = field.getAttribute('value') ?? '';
-      field._state.checked = field.hasAttribute('checked');
-      field._onAttrsChanged?.();
+    if (this.tagName === 'form') {
+      const event = new EngineEvent('reset', { bubbles: true, cancelable: true });
+      if (!dispatchEvent(this, event)) return;
     }
-    this._engine?.invalidate('style');
+    const fields = this.tagName === 'form'
+      ? getAssociatedFormControls(this, MAX_DOM_TRAVERSAL_NODES)
+        .filter((field) => FORM_DATA_CONTROL_TAGS.has(field.tagName))
+      : [this];
+    const defaultCheckedRadios = new Map<string, Element>();
+    for (const field of fields) {
+      field._value = null;
+      field._valueWasChangedByUser = false;
+      field._state.checked = undefined;
+      field._onAttrsChanged?.();
+      if (this.tagName === 'form' && field.tagName === 'input' && field.type.toLowerCase() === 'radio'
+        && field.checked) {
+        const name = field.getAttribute('name') ?? '';
+        if (name) {
+          const previouslyChecked = defaultCheckedRadios.get(name);
+          if (previouslyChecked) {
+            previouslyChecked._state.checked = false;
+            previouslyChecked._onAttrsChanged();
+          }
+          defaultCheckedRadios.set(name, field);
+        }
+      }
+    }
+    const engine = this._engine ?? this.ownerDocument?._engine;
+    engine?.invalidate('layout');
+    engine?.requestPaint();
   }
 
   // --- Selección y coincidencia (delegado al matcher CSS) ---
-  matches(selector: string): boolean {
-    return matchesSelector(this, selector);
+  matches(selector: string, budget?: SelectorMatchBudget): boolean {
+    return matchesSelector(this, selector, undefined, this, undefined, budget);
   }
-  closest(selector: string): Element | null {
+  closest(selector: string, budget?: SelectorMatchBudget): Element | null {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     let el: Element | null = this;
     while (el) {
-      if (matchesSelector(el, selector)) return el;
+      chargeSelectorMatchBudget(budget);
+      if (matchesSelector(el, selector, undefined, this, undefined, budget)) return el;
       el = el.parentElement;
     }
     return null;
   }
-  querySelector(selector: string): Element | null {
-    return this.querySelectorAll(selector)[0] ?? null;
+  querySelector(
+    selector: string,
+    maxVisitedNodes?: number,
+    limitLabel = maxVisitedNodes,
+    budget?: SelectorMatchBudget,
+  ): Element | null {
+    chargeSelectorMatchBudget(budget, selector.length);
+    const ast = parseSelectorList(selector);
+    if (!ast) return null;
+    const root = this as DomNode;
+    for (const node of root.descendants(maxVisitedNodes, limitLabel)) {
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element, undefined, budget)) {
+        return node as Element;
+      }
+    }
+    return null;
   }
-  querySelectorAll(selector: string): Element[] {
+  querySelectorAll(
+    selector: string,
+    maxResults?: number,
+    maxVisitedNodes?: number,
+    limitLabel = maxVisitedNodes,
+    budget?: SelectorMatchBudget,
+  ): Element[] {
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return [];
     const out: Element[] = [];
     const root = this as DomNode;
-    const visit = (node: DomNode) => {
-      for (const child of node.childNodes) {
-        if (child.nodeType === ELEMENT_NODE) {
-          const c = child as Element;
-          // el propio root no se incluye; los descendientes sí
-          if (c !== root && matchesSelector(c, selector, ast, root as Element)) out.push(c);
-          visit(c);
-        }
+    for (const node of root.descendants(maxVisitedNodes, limitLabel)) {
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType === ELEMENT_NODE && matchesSelector(node as Element, selector, ast, root as Element, undefined, budget)) {
+        assertSequenceCapacity(out, maxResults);
+        out.push(node as Element);
       }
-    };
-    visit(root);
+    }
     return out;
   }
 
-  cloneNode(deep = false): DomNode {
+  /** @internal Create the shallow element state for the iterative Node clone. */
+  cloneShallowForNode(): Element {
     const clone = new Element(this.tagName, this.namespace);
     clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
+    clone._scriptAlreadyStarted = this._scriptAlreadyStarted;
     (clone.classList as any)._set = new Set((this.classList as any)._set);
     if (this.style) clone.style = this.style.cloneFor(clone);
-    if (!deep) return clone;
-    for (const child of this.childNodes) {
-      if (child.nodeType === TEXT_NODE) clone.appendChild(new Text((child as Text).data));
-      else if (child.nodeType === COMMENT_NODE) clone.appendChild(new Comment((child as Comment).data));
-      else if (child.nodeType === ELEMENT_NODE) clone.appendChild((child as Element).cloneNode(true));
-    }
+    clone._value = this._value;
+    clone._valueWasChangedByUser = this._valueWasChangedByUser;
+    clone._state.checked = this._state.checked;
+    clone._state.disabled = this._state.disabled;
     return clone;
   }
 
@@ -855,7 +1777,10 @@ export class Element extends DomNode {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
   }
   after(...nodes: (DomNode | string)[]): void {
-    for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this.nextSibling);
+    const parent = this.parentNode;
+    if (!parent) return;
+    const reference = this.nextSibling;
+    for (const n of nodes) parent.insertBefore(typeof n === 'string' ? new Text(n) : n, reference);
   }
   replaceWith(...nodes: (DomNode | string)[]): void {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
@@ -880,23 +1805,110 @@ export class Element extends DomNode {
     }
     return element;
   }
-  /** getRootNode() — raíz del árbol (documento o fragmento). */
-  getRootNode(): DomNode {
-    let root: DomNode = this;
-    while (root.parentNode) root = root.parentNode;
-    return root;
-  }
-  /** isConnected — el nodo pertenece al documento. */
-  get isConnected(): boolean {
-    return this.getRootNode().nodeType === DOCUMENT_NODE;
-  }
-
   focus(_options?: any): void { this._engine?.requestFocus(this); }
   blur(): void { this._engine?.requestFocus(null); }
   click(): void {
     const engine = (this as any)._engine ?? (this.ownerDocument as any)?._engine;
     engine?.events?.synthesizeClick(this);
   }
+}
+
+/** Validate variadic Element child/sibling insertion values before any mutation. */
+export function prepareElementChildNodes(target: Element, values: readonly unknown[]): DomNode[] {
+  const targetAncestors = new Set<DomNode>();
+  for (let current: DomNode | null = target; current; current = current.parentNode) {
+    if (targetAncestors.has(current)) {
+      throw new Error('HierarchyRequestError: cyclic parent chain');
+    }
+    targetAncestors.add(current);
+  }
+
+  const prepared: DomNode[] = [];
+  let workItems = 0;
+  for (const value of values) {
+    const node = typeof value === 'string' ? new Text(value) : value;
+    if (!(node instanceof DomNode)) {
+      throw new Error('expected Node userdata or string');
+    }
+
+    // A fragment contributes its children, not the fragment node itself.
+    // Validate every candidate and subtree before the caller mutates the DOM.
+    const roots = node instanceof DocumentFragment ? node.childNodes : [node];
+    const pending = roots.slice();
+    const visited = new Set<DomNode>();
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (visited.has(current)) throw new Error('HierarchyRequestError: cyclic child tree');
+      visited.add(current);
+      if (targetAncestors.has(current)) {
+        throw new Error('HierarchyRequestError: a node cannot contain one of its ancestors');
+      }
+      if (!(current instanceof Element || current instanceof Text || current instanceof Comment)) {
+        throw new Error('HierarchyRequestError: only Element, Text, Comment, and DocumentFragment children are supported');
+      }
+      if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM child insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node preflight limit`);
+      }
+      for (const child of current.childNodes) pending.push(child);
+    }
+    prepared.push(node);
+  }
+  return prepared;
+}
+
+/** Return form-associated controls in tree order, including external controls
+ * whose `form` attribute names this form. Work is bounded by maxVisitedNodes. */
+export function getAssociatedFormControls(
+  form: Element,
+  maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+): Element[] {
+  if (form.tagName !== 'form') return [];
+  const root = form.getRootNode();
+  const firstFormById = new Map<string, Element>();
+  const rootForm = root.nodeType === ELEMENT_NODE && (root as Element).tagName === 'form'
+    ? root as Element
+    : null;
+  if (rootForm?.id) firstFormById.set(rootForm.id, rootForm);
+
+  const candidates: Array<{ control: Element; ancestorForm: Element | null; explicitFormId: string | null }> = [];
+  const stack: Array<{ node: DomNode; ancestorForm: Element | null; childIndex: number }> = [
+    { node: root, ancestorForm: rootForm, childIndex: 0 },
+  ];
+  let visited = 0;
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.childIndex >= frame.node.childNodes.length) {
+      stack.pop();
+      continue;
+    }
+    if (visited >= maxVisitedNodes) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    visited++;
+    const node = frame.node.childNodes[frame.childIndex++]!;
+    let descendantForm = frame.ancestorForm;
+    if (node.nodeType === ELEMENT_NODE) {
+      const element = node as Element;
+      if (element.tagName === 'form') {
+        if (element.id && !firstFormById.has(element.id)) firstFormById.set(element.id, element);
+        descendantForm = element;
+      }
+      if (FORM_ASSOCIATED_CONTROL_TAGS.has(element.tagName)) {
+        candidates.push({
+          control: element,
+          ancestorForm: frame.ancestorForm,
+          explicitFormId: element.getAttribute('form'),
+        });
+      }
+    }
+    stack.push({ node, ancestorForm: descendantForm, childIndex: 0 });
+  }
+
+  return candidates
+    .filter(({ control, ancestorForm, explicitFormId }) => explicitFormId === null
+      ? ancestorForm === form
+      : explicitFormId !== '' && explicitFormId === form.id && firstFormById.get(explicitFormId) === form)
+    .map(({ control }) => control);
 }
 
 // ---------------------------------------------------------------------------
@@ -922,6 +1934,9 @@ export class Document extends DomNode {
     const ns = namespace ?? (lower === 'svg' || lower.startsWith('svg:') ? 'svg' : 'html');
     const el = elementWithStyle(ns === 'svg' ? tag : lower, ns);
     if (ns === 'svg' && tag.includes(':')) el.tagName = tag.split(':')[1];
+    // DOM-created classic scripts start with the async force flag set. The
+    // HTML parser constructs its elements directly and keeps parser semantics.
+    if (ns === 'html' && lower === 'script') el._scriptAsync = true;
     el.ownerDocument = this;
     return el;
   }
@@ -936,13 +1951,21 @@ export class Document extends DomNode {
     el.ownerDocument = this;
     return el;
   }
-  createTextNode(data: string): Text { return new Text(data); }
-  createComment(data: string): Comment { return new Comment(data); }
+  createTextNode(data: string): Text {
+    const text = new Text(data);
+    text.ownerDocument = this;
+    return text;
+  }
+  createComment(data: string): Comment {
+    const comment = new Comment(data);
+    comment.ownerDocument = this;
+    return comment;
+  }
   createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
   createEvent(): any { return {}; }
 
-  getElementById(id: string): Element | null {
-    for (const d of this.descendants()) {
+  getElementById(id: string, maxVisitedNodes?: number): Element | null {
+    for (const d of this.descendants(maxVisitedNodes)) {
       if (d.nodeType === ELEMENT_NODE && (d as Element).getAttribute('id') === id) return d as Element;
     }
     return null;
@@ -976,24 +1999,81 @@ export class Document extends DomNode {
       docY: clientY + scroll.y,
     }) ?? []).map((hit: { element: Element }) => hit.element);
   }
-  getElementsByTagName(tag: string): Element[] {
+  getElementsByTagName(tag: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
     const lower = tag.toLowerCase();
-    return [...this.descendants()].filter(n =>
-      n.nodeType === ELEMENT_NODE && (lower === '*' || (n as Element).tagName === lower)) as Element[];
+    const result: Element[] = [];
+    for (const node of this.descendants(maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || (lower !== '*' && (node as Element).tagName !== lower)) continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(node as Element);
+    }
+    return result;
   }
-  getElementsByClassName(cls: string): Element[] {
+  getElementsByName(name: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
+    const result: Element[] = [];
+    for (const node of this.descendants(maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || (node as Element).getAttribute('name') !== name) continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(node as Element);
+    }
+    return result;
+  }
+  getElementsByClassName(cls: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
     const tokens = cls.split(/\s+/).filter(Boolean);
-    return [...this.descendants()].filter(n =>
-      n.nodeType === ELEMENT_NODE && tokens.every(t => (n as Element).classList.contains(t))) as Element[];
+    const result: Element[] = [];
+    for (const node of this.descendants(maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || !tokens.every(token => (node as Element).classList.contains(token))) continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(node as Element);
+    }
+    return result;
   }
-  querySelector(selector: string): Element | null { return this.querySelectorAll(selector)[0] ?? null; }
-  querySelectorAll(selector: string): Element[] {
+  querySelector(
+    selector: string,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element | null {
+    const root = this.documentElement;
+    if (!root) return null;
+    chargeSelectorMatchBudget(budget, selector.length);
+    const ast = parseSelectorList(selector);
+    if (!ast) return null;
+    if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    chargeSelectorMatchBudget(budget);
+    if (matchesSelector(root, selector, ast, root, undefined, budget)) return root;
+    const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
+    return root.querySelector(selector, remainingNodes, maxVisitedNodes, budget);
+  }
+  querySelectorAll(
+    selector: string,
+    maxResults?: number,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element[] {
     const root = this.documentElement;
     if (!root) return [];
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return [];
-    const matches = matchesSelector(root, selector, ast, root) ? [root] : [];
-    return matches.concat(root.querySelectorAll(selector));
+    if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    const results: Element[] = [];
+    chargeSelectorMatchBudget(budget);
+    if (matchesSelector(root, selector, ast, root, undefined, budget)) {
+      assertSequenceCapacity(results, maxResults);
+      results.push(root);
+    }
+    const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
+    for (const node of root.descendants(remainingNodes, maxVisitedNodes)) {
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType !== ELEMENT_NODE || !matchesSelector(node as Element, selector, ast, root, undefined, budget)) continue;
+      assertSequenceCapacity(results, maxResults);
+      results.push(node as Element);
+    }
+    return results;
   }
 
   get scripts(): Element[] { return this.getElementsByTagName('script'); }
