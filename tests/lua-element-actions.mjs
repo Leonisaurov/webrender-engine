@@ -47,6 +47,12 @@ try {
         "Element scroll and client dimensions expose the laid out viewport and content sizes")
       scrollport.scrollTop = 40
       scrollport.scrollLeft = 60
+      scrollport:scrollTo(0, 0)
+      assert(scrollport.scrollTop == 0 and scrollport.scrollLeft == 0,
+        "Element.scrollTo resets both nested scroll axes")
+      scrollport:scrollBy(60, 40)
+      assert(scrollport.scrollTop == 40 and scrollport.scrollLeft == 60,
+        "Element.scrollBy adds numeric deltas on both axes")
       assert(scrollport.scrollTop == 40 and scrollport.scrollLeft == 60,
         "Element scroll offsets read back the values set from Lua")
       local root = document.documentElement

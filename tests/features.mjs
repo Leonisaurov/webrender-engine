@@ -2347,7 +2347,11 @@ const check = (name, ok, info = '') => {
     const scrollValues = JSON.parse(engine.scriptRuntime.evalScript(`(() => {
       const scrollport = document.getElementById('nested-sticky-scrollport');
       scrollport.scrollLeft = 60; scrollport.scrollTop = 40;
-      return JSON.stringify([scrollport.scrollLeft, scrollport.scrollTop]);
+      const initial = [scrollport.scrollLeft, scrollport.scrollTop];
+      scrollport.scrollTo(0, 0);
+      const reset = [scrollport.scrollLeft, scrollport.scrollTop];
+      scrollport.scrollBy(60, 40);
+      return JSON.stringify([initial, reset, scrollport.scrollLeft, scrollport.scrollTop]);
     })()`));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const scrollBox = scrollport._primaryBox;
@@ -2361,7 +2365,7 @@ const check = (name, ok, info = '') => {
     return { scrollValues, localPosition };
   });
   check('position:sticky sigue left/top del scrollport anidado después de scrollLeft/scrollTop',
-    JSON.stringify(result.scrollValues) === '[60,40]' && JSON.stringify(result.localPosition) === '[8,9]',
+    JSON.stringify(result.scrollValues) === '[[60,40],[0,0],60,40]' && JSON.stringify(result.localPosition) === '[8,9]',
     JSON.stringify(result));
 }
 

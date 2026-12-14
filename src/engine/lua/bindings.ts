@@ -536,6 +536,24 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     const block = args.length && args[0] !== undefined ? (args[0] ? 'start' : 'end') : 'start';
     context.engine.scrollElementIntoView(target, { block, inline: 'nearest', behavior: 'auto' });
   },
+  'Element.scrollTo': (target, args, context) => {
+    const box = target._primaryBox;
+    if (!box?.scroll) return;
+    context.engine.setElementScroll(
+      target,
+      args[0] == null ? box.scroll.x : Number(args[0]),
+      args[1] == null ? box.scroll.y : Number(args[1]),
+    );
+  },
+  'Element.scrollBy': (target, args, context) => {
+    const box = target._primaryBox;
+    if (!box?.scroll) return;
+    context.engine.setElementScroll(
+      target,
+      box.scroll.x + Number(args[0] ?? 0),
+      box.scroll.y + Number(args[1] ?? 0),
+    );
+  },
   'Element.click': (target) => target.click(),
   'Element.checkValidity': (target) => target.checkValidity(),
   'Element.insertAdjacentElement': (target, args) => target.insertAdjacentElement(

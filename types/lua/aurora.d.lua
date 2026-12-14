@@ -240,6 +240,16 @@ function Element:focus() end
 ---@return nil
 function Element:blur() end
 
+---@param x? number
+---@param y? number
+---@return nil
+function Element:scrollTo(x, y) end
+
+---@param x? number
+---@param y? number
+---@return nil
+function Element:scrollBy(x, y) end
+
 ---@param alignToTop? boolean
 ---@return nil
 function Element:scrollIntoView(alignToTop) end
