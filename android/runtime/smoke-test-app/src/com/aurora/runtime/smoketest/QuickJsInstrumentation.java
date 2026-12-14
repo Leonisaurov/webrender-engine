@@ -254,13 +254,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const cssomOk=cssomRule.selectorText==='#guest-font-status'&&removedColor==='purple'"
                     + "&&cssomRule.style.getPropertyValue('background-color')==='red'"
                     + "&&cssomRule.style.getPropertyPriority('background-color')==='important'"
-                    + "&&cssomRule.style.borderTopWidth==='2px'&&cssomRule.style.length===2;sheet.deleteRule(cssomIndex);"
+                    + "&&cssomRule.style.borderTopWidth==='2px'&&cssomRule.style.length===2;"
+                    + "cssomRule.style.cssText='color: green; font-weight: 700;';"
+                    + "const cssomTextOk=cssomRule.style.cssText==='color: green; font-weight: 700;'"
+                    + "&&cssomRule.style.length===2&&cssomRule.style.color==='green';sheet.deleteRule(cssomIndex);"
                     + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
                     + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "&&cssomOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status}).catch(error=>{"
+                    + "&&cssomOk&&cssomTextOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)

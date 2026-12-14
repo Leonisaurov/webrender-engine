@@ -173,7 +173,7 @@ const BOOTSTRAP = [
   '        if (typeof key === "string") return call("getPropertyValue", [camelToCss(key)]);',
   '        return undefined;',
   '      },',
-  '      set(_object, key, value) { if (typeof key !== "string" || ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty", "toString"].includes(key)) return false; call("setProperty", [camelToCss(key), String(value)]); return true; },',
+  '      set(_object, key, value) { if (key === "cssText") { call("setCssText", [String(value ?? "")]); return true; } if (typeof key !== "string" || ["length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty", "toString"].includes(key)) return false; call("setProperty", [camelToCss(key), String(value)]); return true; },',
   '      ownKeys() { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return Array.from({ length }, (_value, index) => String(index)); },',
   '      getOwnPropertyDescriptor(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); const index = Number(key); return index < length ? { configurable: true, enumerable: true, value: call("item", [index]), writable: false } : undefined; } return undefined; },',
   '      has(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty"].includes(String(key)); }',
@@ -1466,6 +1466,23 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
         if (String(declarations[index].prop).toLowerCase() === name) { declaration = declarations[index]; break; }
       }
       return method === 'getPropertyPriority' ? declaration?.important ? 'important' : '' : String(declaration?.value ?? '');
+    }
+    if (method === 'setCssText') {
+      if (!['style', 'keyframe'].includes(object.kind)) {
+        throw Object.assign(new Error('Android Aurora keeps @font-face declarations read-only'), { name: 'NoModificationAllowedError' });
+      }
+      const source = boundedString(arg, MAX_DOM_STRING_CHARS);
+      let nextDeclarations: any[] = [];
+      if (source.trim()) {
+        const parsed = parseStylesheet(`.aurora-cssom-probe { ${source} }`, object.sheet?.url ?? null);
+        if (parsed.rules.length > 1) return undefined;
+        const candidate: any = parsed.rules[0];
+        nextDeclarations = (candidate?.declarations ?? []).filter((declaration: any) =>
+          supportsEngineDeclaration(String(declaration.prop), String(declaration.value)));
+      }
+      object.value.declarations = nextDeclarations;
+      this.engine.invalidate('style');
+      return undefined;
     }
     if (method === 'setProperty' || method === 'removeProperty') {
       if (!['style', 'keyframe'].includes(object.kind)) {

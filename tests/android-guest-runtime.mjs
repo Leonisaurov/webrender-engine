@@ -271,6 +271,9 @@ runtime.evalScript(`
     const styleMutationResult = [removedColor, insertedRule.style.getPropertyValue('background-color'),
       insertedRule.style.getPropertyPriority('background-color'), insertedRule.style.borderTopWidth,
       insertedRule.style.length, insertedRule.style.item(0), insertedRule.style.item(1)].join(':');
+    insertedRule.style.cssText = 'color: green; font-weight: 700;';
+    const cssTextMutationResult = [insertedRule.style.cssText, insertedRule.style.length,
+      insertedRule.style.color, insertedRule.style.fontWeight].join(':');
     let importError = '';
     let rangeError = '';
     let syntaxError = '';
@@ -286,13 +289,13 @@ runtime.evalScript(`
     globalThis.cssomMutationResult = [insertedIndex, insertedRule instanceof CSSStyleRule,
       insertedRule.selectorText, initialColor, lengthAfterInsert,
       sheet.cssRules.length, sheet.cssRules.item(1) === originalKeyframes, importError, rangeError,
-      syntaxError, styleMutationResult, insertedKeyframesResult, sheet.cssRules.length].join('|');
+      syntaxError, styleMutationResult, cssTextMutationResult, insertedKeyframesResult, sheet.cssRules.length].join('|');
   }
 `);
 assert.ok('cssomMutationResult' in context,
   `CSSStyleSheet mutation script failed: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('cssomMutationResult', context),
-  '1|true|.injected|purple|3|2|true|NotSupportedError|IndexSizeError|SyntaxError|purple:red:important:2px:2:background-color:border-top-width|true:pulse:2:true|2',
+  '1|true|.injected|purple|3|2|true|NotSupportedError|IndexSizeError|SyntaxError|purple:red:important:2px:2:background-color:border-top-width|color: green; font-weight: 700;:2:green:700|true:pulse:2:true|2',
   'CSSStyleSheet.insertRule/deleteRule update Aurora rules, invalidate styles, and validate unsupported imports and indexes');
 assert.equal(engine.lastInvalidation, 'style',
   'CSSStyleSheet rule edits invalidate Aurora style and layout state');
