@@ -399,6 +399,11 @@ try {
         'Element.hidden reflects and mutates its boolean attribute');
       assertGuest(typeof dialog.open === 'boolean' && dialog.open === false,
         'HTMLDialogElement.open is present and initially false');
+      assertGuest(typeof dialog.returnValue === 'string' && dialog.returnValue === '',
+        'HTMLDialogElement.returnValue is present and initially empty');
+      dialog.returnValue = 'manual';
+      assertGuest(dialog.returnValue === 'manual', 'HTMLDialogElement.returnValue is writable');
+      dialog.returnValue = '';
       dialog.open = true;
       const dialogOpenReflects = dialog.open && dialog.hasAttribute('open');
       dialog.open = false;

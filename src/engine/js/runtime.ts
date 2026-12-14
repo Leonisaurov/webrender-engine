@@ -1739,7 +1739,10 @@ export class ScriptRuntime {
           node.removeAttribute('open');
           node._state.modal = false;
           this.engine.invalidate('style');
-          dispatchEvent(node, new EngineEvent('close', { bubbles: false, cancelable: false }));
+          this.engine.scheduleTimeout(
+            () => dispatchEvent(node, new EngineEvent('close', { bubbles: false, cancelable: false })),
+            0,
+          );
         }
         return ctx.undefined;
       });

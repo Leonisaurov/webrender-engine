@@ -563,6 +563,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
       context.engine.invalidate('style');
     } else return target.hasAttribute('open');
   },
+  'Element.returnValue': (target, args) => {
+    if (target.tagName !== 'dialog') {
+      if (!args.length) return '';
+      return;
+    }
+    if (args.length) target._state.returnValue = String(args[0]);
+    else return target._state.returnValue ?? '';
+  },
   'Element.getAttribute': (target, args) => target.getAttribute(String(args[0] ?? '')),
   'Element.getAttributeNames': (target) => target.getAttributeNames(),
   'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
@@ -578,7 +586,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     target.removeAttribute('open');
     target._state.modal = false;
     context.engine.invalidate('style');
-    context.dispatchEvent(target, new EngineEvent('close', { bubbles: false, cancelable: false }));
+    context.engine.scheduleTimeout(
+      () => context.dispatchEvent(target, new EngineEvent('close', { bubbles: false, cancelable: false })),
+      0,
+    );
   },
   'Element.focus': (target, _args, context) => context.engine.requestFocus(target),
   'Element.blur': (target, _args, context) => {

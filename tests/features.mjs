@@ -5105,7 +5105,9 @@ const check = (name, ok, info = '') => {
 
 // --- HTMLDialogElement ---------------------------------------------------
 {
-  await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
+  await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    engine.scriptRuntime.evalScript(`
     globalThis.__dialogProbe = {};
     var probeDialog = document.createElement('dialog');
     probeDialog.id = 'css-backdrop-probe';
@@ -5121,10 +5123,14 @@ const check = (name, ok, info = '') => {
     probeDialog.show();
     __dialogProbe.nonModal = [probeDialog.open, probeDialog.matches(':modal'), getComputedStyle(probeDialog).display];
     probeDialog.close();
+    `);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    engine.scriptRuntime.evalScript(`
     dialogEvents.length = 0;
     probeDialog.showModal();
     __dialogProbe.modal = [probeDialog.open, probeDialog.matches(':modal'), getComputedStyle(probeDialog).display];
-  `));
+    `);
+  });
 
   const backdrop = await page.evaluate(() => {
     const engine = window.__ENGINE__, dialog = engine.document.getElementById('css-backdrop-probe');
@@ -5147,20 +5153,25 @@ const check = (name, ok, info = '') => {
       backdropHit, style: style?.get('background-color'), modal, hasRule };
   });
 
-  const sendEscape = () => page.evaluate(() => {
+  const sendEscape = () => page.evaluate(async () => {
+    const engine = window.__ENGINE__;
     document.querySelector('canvas')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    return window.__ENGINE__.scriptRuntime.evalScript(`
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return engine.scriptRuntime.evalScript(`
       JSON.stringify([probeDialog.open, probeDialog.matches(':modal'), dialogEvents.slice()])
     `);
   });
   const vetoed = JSON.parse(await sendEscape());
   await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('vetoDialogCancel = false'));
   const closed = JSON.parse(await sendEscape());
-  const returned = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`
-    probeDialog.showModal();
-    probeDialog.close('accepted');
-    JSON.stringify([probeDialog.returnValue, probeDialog.open, probeDialog.matches(':modal'), dialogEvents.slice()])
-  `)));
+  const returned = JSON.parse(await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    engine.scriptRuntime.evalScript(`probeDialog.showModal(); probeDialog.close('accepted');`);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return engine.scriptRuntime.evalScript(
+      `JSON.stringify([probeDialog.returnValue, probeDialog.open, probeDialog.matches(':modal'), dialogEvents.slice()])`
+    );
+  }));
   const showModes = JSON.parse(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(
     `JSON.stringify([...__dialogProbe.nonModal, ...__dialogProbe.modal])`
   )));

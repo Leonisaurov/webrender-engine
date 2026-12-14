@@ -151,6 +151,7 @@ assert.throws(() => new LuaFormDataFacade(Array.from({ length: 1366 }, (_, index
 const timers = new Map<number, () => void>();
 const errors: unknown[] = [];
 let nextTimer = 1;
+let lastScheduledTimeout = 0;
 const engineStorage = new EngineStorage('https://aurora.test/bindings.html');
 const engine: any = {
   currentUrl: 'https://aurora.test/bindings.html',
@@ -178,6 +179,7 @@ const engine: any = {
   reloadDocument() { this.reloads++; },
   scheduleTimeout(callback: () => void) {
     const id = nextTimer++;
+    lastScheduledTimeout = id;
     timers.set(id, callback);
     return id;
   },
@@ -861,24 +863,29 @@ const source = `
   assert(dynamicScript.async and dynamicScript:hasAttribute("async"))
   local dialog = document:createElement("dialog")
   assert(not dialog.open and not dialog:hasAttribute("open"))
+  assert(dialog.returnValue == "")
+  dialog.returnValue = "manual"
+  assert(dialog.returnValue == "manual")
   dialog.open = true
   assert(dialog.open and dialog:hasAttribute("open") and dialog:getAttribute("open") == "")
   dialog.open = false
   assert(not dialog.open and not dialog:hasAttribute("open"))
   dialog:show()
-  local closed = 0
+  dialogCloseEvents = 0
   dialog:addEventListener("close", function(event)
     assert(not event.bubbles and not event.cancelable)
-    closed = closed + 1
+    dialogCloseEvents = dialogCloseEvents + 1
   end)
   dialog:close("accepted")
-  assert(not dialog.open and closed == 1)
+  assert(not dialog.open and dialogCloseEvents == 0 and dialog.returnValue == "accepted")
   dialog:close("ignored")
-  assert(closed == 1)
+  assert(dialogCloseEvents == 0 and dialog.returnValue == "accepted")
   local nonDialogOpen = document:createElement("div")
   nonDialogOpen.open = true
   assert(not nonDialogOpen.open and not nonDialogOpen:hasAttribute("open"))
   nonDialogOpen:close("ignored")
+  nonDialogOpen.returnValue = "ignored"
+  assert(nonDialogOpen.returnValue == "")
   local hiddenControl = document:createElement("div")
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"))
   hiddenControl.hidden = true
@@ -899,6 +906,13 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
+const closeEventTimer = lastScheduledTimeout;
+const closeEventCallback = timers.get(closeEventTimer);
+assert.ok(closeEventCallback, 'dialog close queues its event as a task');
+timers.delete(closeEventTimer);
+closeEventCallback();
+assert.equal(await runtime.execute('assert(dialogCloseEvents == 1)', 'lua-dialog-close-event-task.lua'), true,
+  errors.map(String).join('\n'));
 assert.deepEqual(elementFromPointCalls, [{ clientX: 5, clientY: 6, docX: 17, docY: 40 }],
   'Document.elementFromPoint forwards viewport coordinates and root scroll to the shared hit tester');
 assert.equal(errors.length, 0, errors.map(String).join('\n'));

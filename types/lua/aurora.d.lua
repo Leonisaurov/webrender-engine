@@ -187,6 +187,7 @@ local DocumentFragment = {}
 ---@field required boolean
 ---@field async boolean
 ---@field open boolean
+---@field returnValue string
 ---@field form Element|nil (read-only)
 local Element = {}
 
