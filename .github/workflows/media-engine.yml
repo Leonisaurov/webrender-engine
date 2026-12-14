@@ -33,6 +33,7 @@ jobs:
           trap 'kill "$server" || true' EXIT
           for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep .25; done
           node tests/media-m1.mjs
+          node tests/media-lifecycle.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

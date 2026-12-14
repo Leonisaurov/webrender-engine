@@ -1,0 +1,55 @@
+import pw from './cdp.mjs';
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+const base=process.env.BASE_URL||'http://127.0.0.1:3000',out=process.env.MEDIA_OUT||'tests/media-results';
+await mkdir(out,{recursive:true});
+const browser=await pw.chromium.launch({args:['--autoplay-policy=no-user-gesture-required','--no-proxy-server']});
+const results=[];
+let page;
+const check=(name,condition,detail)=>{results.push({name,pass:!!condition,detail});assert.ok(condition,name+': '+JSON.stringify(detail));};
+try {
+ page=await browser.newPage({viewport:{width:1100,height:850}});
+ await page.goto(base+'/?doc='+encodeURIComponent('/target/media-test/index.html')+'&vw=600&vh=480');
+ await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document.getElementById('v')?._mediaSession?.media.readyState>=2);
+ const guest=code=>page.evaluate(c=>window.__ENGINE__.scriptRuntime.evalScript(c),code);
+ const read=code=>guest('JSON.stringify('+code+')').then(JSON.parse);
+ const wait=fn=>page.waitForFunction(fn,null,{timeout:20000});
+ await guest("var fallback=document.createElement('video');fallback.setAttribute('id','fallback');fallback.setAttribute('preload','none');fallback.innerHTML='<source id=\"unsupported\" type=\"video/unsupported\" src=\"clip.webm\"><source id=\"missing\" src=\"missing.webm\"><source id=\"corrupt\" type=\"video/webm\" src=\"corrupt.webm\"><source id=\"good\" src=\"clip.webm\" type=\"video/webm\">';var failures=[];for(var source of fallback.children)source.addEventListener('error',function(e){failures.push(e.target.id)});fallback.muted=true;document.body.appendChild(fallback);");
+ await wait(()=>window.__ENGINE__.document.getElementById('fallback')?._mediaSession);
+ let s=await read("({network:fallback.networkState,ready:fallback.readyState,src:fallback.currentSrc})");
+ check('preload none does not download',s.ready===0&&s.network===0&&s.src==='',s);
+ await guest("var fallbackResult='pending';void fallback.play().then(function(){fallbackResult='resolved'},function(e){fallbackResult=e.name});");
+ await wait(()=>window.__ENGINE__.document.getElementById('fallback')._mediaSession.media.currentTime>.1);
+ s=await read("({result:fallbackResult,errors:failures,src:fallback.currentSrc,error:fallback.error})");
+ check('source fallback after unsupported type, HTTP and decoder failures',s.result==='resolved'&&s.src.endsWith('/clip.webm')&&s.error===null&&['unsupported','missing','corrupt'].every(x=>s.errors.includes(x)),s);
+ const replaced=await page.evaluate(()=>{const e=window.__ENGINE__,node=e.document.getElementById('fallback'),old=node._mediaSession.media;e.scriptRuntime.evalScript("fallback.volume=.42;fallback.playbackRate=1.5;fallback.muted=true;fallback.src='clip.mp4';");return {oldSrc:old.src,oldPaused:old.paused};});
+ check('old source released on replacement',replaced.oldSrc===''&&replaced.oldPaused,replaced);
+ // Set preload explicitly so the new resource starts without play().
+ await guest("fallback.setAttribute('preload','auto');fallback.load();");
+ await wait(()=>window.__ENGINE__.document.getElementById('fallback')._mediaSession.media.readyState>=2);
+ s=await read("({src:fallback.src,selected:fallback.currentSrc,volume:fallback.volume,rate:fallback.playbackRate,muted:fallback.muted,paused:fallback.paused,time:fallback.currentTime})");
+ check('src reflection and persisted playback settings',s.src.endsWith('/clip.mp4')&&s.selected===s.src&&Math.abs(s.volume-.42)<.001&&s.rate===1.5&&s.muted&&s.paused&&s.time===0,s);
+ await guest("var cancelled=document.createElement('audio');cancelled.setAttribute('id','cancelled');cancelled.setAttribute('preload','none');cancelled.src='tone.wav';document.body.appendChild(cancelled);var cancelResult='pending';void cancelled.play().then(function(){cancelResult='resolved'},function(e){cancelResult=e.name});cancelled.pause();");
+ await wait(()=>window.__ENGINE__.document.getElementById('cancelled')._mediaSession.media.readyState>=1);
+ s=await read("({result:cancelResult,paused:cancelled.paused,time:cancelled.currentTime})");check('pause cancels a pending play',s.result==='AbortError'&&s.paused&&s.time===0,s);
+ await guest("var invalid=document.createElement('video');invalid.setAttribute('id','invalid');invalid.src='corrupt.webm';var badEvents=0,badPlay='pending';invalid.addEventListener('error',function(){badEvents++});document.body.appendChild(invalid);void invalid.play().then(function(){badPlay='resolved'},function(e){badPlay=e.name});");
+ await wait(()=>window.__ENGINE__.document.getElementById('invalid')?._mediaSession?.failed);
+ await page.waitForTimeout(100);
+ s=await read("({result:badPlay,events:badEvents,error:invalid.error,network:invalid.networkState,ready:invalid.readyState,paused:invalid.paused})");
+ check('invalid direct src has real rejected play and media error',s.result==='NotSupportedError'&&s.events===1&&s.error?.code===4&&s.network===3&&s.ready===0&&s.paused,s);
+ const removed=await page.evaluate(()=>{const e=window.__ENGINE__,n=e.document.getElementById('fallback'),old=n._mediaSession.media;window.__removedMedia=old;const count=e.media.size;n.remove();return count;});
+ await wait(()=>!window.__ENGINE__.document.getElementById('fallback')&&window.__removedMedia.src==='');
+ s=await page.evaluate(()=>({count:window.__ENGINE__.media.size,paused:window.__removedMedia.paused,src:window.__removedMedia.src}));check('removed player releases decoder and slot',s.count===removed-1&&s.paused&&s.src==='',s);
+ await guest("cancelled.remove();invalid.remove();v.setAttribute('style','display:block;width:320px;height:180px;transform-origin:0 0;transform:translate(80px,25px) scale(.75)');v.volume=.2;v.muted=false;");
+ await page.waitForTimeout(200);
+ const pt=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('v')._primaryBox,r=e.canvas.getBoundingClientRect();const x=b.contentX+80+249*.75,y=b.contentY+25+167*.75;return {x:r.left+x*r.width/e.viewport.width,y:r.top+y*r.height/e.viewport.height};});
+ await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...pt,button:'left',clickCount:1});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...pt,button:'left',clickCount:1});
+ s=await read("({volume:v.volume,muted:v.muted})");check('transformed canvas control uses inverse hit coordinates',Math.abs(s.volume-.5)<.07&&!s.muted,s);
+ await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowUp',code:'ArrowUp',windowsVirtualKeyCode:38});await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowUp',code:'ArrowUp',windowsVirtualKeyCode:38});
+ s=await read("({volume:v.volume,muted:v.muted})");check('focused canvas media keyboard volume',Math.abs(s.volume-.6)<.07&&!s.muted,s);
+ const limit=await page.evaluate(async()=>{const e=window.__ENGINE__;for(let i=0;i<12;i++){const n=e.document.createElement('audio');n.setAttribute('preload','none');e.document.body.appendChild(n);e.media.get(n);}await new Promise(r=>setTimeout(r,200));return e.media.size;});
+ check('simultaneous session ceiling',limit===8,limit);
+ const final=await page.evaluate(async()=>{const e=window.__ENGINE__;await e.loadDocument('<p>clean</p>',location.origin+'/clean');return {sessions:e.media.size};});check('navigation releases all sessions',final.sessions===0,final);
+ console.log(JSON.stringify(results,null,2));
+} catch(e){console.error(e);if(page){const detail=await page.evaluate(()=>{const e=window.__ENGINE__;return {status:e?.status,logs:e?.consoleEntries?.slice(-15),sessions:e?.media?.size,players:['v','fallback','cancelled','invalid'].map(id=>{const n=e?.document?.getElementById(id),s=n?._mediaSession;return {id,src:s?.currentSrc,error:s?.error,ready:s?.media.readyState,network:s?.networkState,paused:s?.media.paused}})};}).catch(x=>String(x));console.error(JSON.stringify(detail));await writeFile(out+'/lifecycle-diagnostic.json',JSON.stringify(detail,null,2));}throw e;}
+finally{await writeFile(out+'/lifecycle.json',JSON.stringify(results,null,2));await browser.close().catch(e=>console.warn(e.message));}
