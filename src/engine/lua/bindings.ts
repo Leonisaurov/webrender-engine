@@ -914,6 +914,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
 
   'Event.type': (target) => target.type,
   'Event.target': (target) => target.target,
+  'Event.srcElement': (target) => target.srcElement,
   'Event.currentTarget': (target) => target.currentTarget,
   'Event.eventPhase': (target) => target.eventPhase,
   'Event.bubbles': (target) => target.bubbles,

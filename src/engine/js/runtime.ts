@@ -3283,6 +3283,7 @@ export class ScriptRuntime {
           this.__auroraStopped = false;
           this.__auroraImmediateStopped = false;
         }
+        get srcElement() { return this.target; }
         preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
         stopPropagation() { this.__auroraStopped = true; }
         stopImmediatePropagation() { this.__auroraStopped = true; this.__auroraImmediateStopped = true; }

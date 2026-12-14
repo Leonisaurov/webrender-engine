@@ -766,14 +766,17 @@ assert.equal(await runtime.execute(`
   target:addEventListener("lua-event", function(event)
     local path = event:composedPath()
     savedComposedPath = path
-    targetSawEvent = event.target == target and event.currentTarget == target and event.eventPhase == 2 and
+    targetSawEvent = event.target == target and event.srcElement == target and
+      event.currentTarget == target and event.eventPhase == 2 and
       #path == 2 and path[1] == target and path[2] == parent
     event:preventDefault()
   end)
   local domEvent = Event("lua-event", { bubbles = true, cancelable = true })
+  assert(domEvent.srcElement == nil, "srcElement aliases the unset target before dispatch")
   assert(target:dispatchEvent(domEvent) == false)
   assert(targetSawEvent and parentSawBubble and domEvent.defaultPrevented)
-  assert(domEvent.target == target and domEvent.currentTarget == nil and domEvent.eventPhase == 0)
+  assert(domEvent.target == target and domEvent.srcElement == target and
+    domEvent.currentTarget == nil and domEvent.eventPhase == 0)
   parent:removeChild(target)
   assert(#savedComposedPath == 2 and savedComposedPath[1] == target and savedComposedPath[2] == parent,
     "the returned composedPath list is a stable snapshot after tree changes")
@@ -816,13 +819,15 @@ assert.equal(await runtime.execute(`
   local crossRuntime = Event("lua-window", { cancelable = true })
   local windowSawEvent = false
   window:addEventListener("lua-window", function(event)
-    windowSawEvent = event.target == window and event.currentTarget == window and event.eventPhase == 2
+    windowSawEvent = event.target == window and event.srcElement == window and
+      event.currentTarget == window and event.eventPhase == 2
     assert(event.defaultPrevented, "QuickJS cancellation is visible to Lua")
     local path = event:composedPath()
     assert(#path == 1 and path[1] == window, "Window composedPath contains its EventTarget")
   end)
   assert(window:dispatchEvent(crossRuntime) == false)
-  assert(windowSawEvent and crossRuntime.target == window and crossRuntime.currentTarget == nil and crossRuntime.eventPhase == 0)
+  assert(windowSawEvent and crossRuntime.target == window and crossRuntime.srcElement == window and
+    crossRuntime.currentTarget == nil and crossRuntime.eventPhase == 0)
 `, 'lua-window-dispatch-cross-runtime.lua'), true, errors.map((e) => String((e as Error)?.message ?? e)).join('\n'));
 assert.equal(quickJsWindowDispatches, 1, 'Lua window dispatch forwards the same EngineEvent to QuickJS');
 delete engine.scriptRuntime;

@@ -241,6 +241,8 @@ try {
       const expected = ${JSON.stringify(members)};
       const missing = [];
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
+      assertGuest(event.srcElement === null && event.srcElement === event.target,
+        'Event.srcElement aliases a null target before dispatch');
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
       const firstPerformanceTime = window.performance.now();

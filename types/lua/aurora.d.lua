@@ -656,6 +656,7 @@ function Performance:now() end
 ---@class Event
 ---@field type string (read-only)
 ---@field target EventTarget|nil (read-only)
+---@field srcElement EventTarget|nil (read-only)
 ---@field currentTarget EventTarget|nil (read-only)
 ---@field eventPhase integer (read-only)
 ---@field bubbles boolean (read-only)
