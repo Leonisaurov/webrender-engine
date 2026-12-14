@@ -1257,10 +1257,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String filename, String pageText) throws Exception {
         String pageErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
                 filename + "-errors.js", 2_000);
+        if (pageErrors.length() > 1_500) {
+            pageErrors = "..." + pageErrors.substring(pageErrors.length() - 1_500);
+        }
         String diagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
                 filename + "-diagnostics.js", 2_000);
-        return description + "; page text=" + pageText + "; page errors=" + pageErrors
+        String details = description + "; page text=" + pageText + "; page errors=" + pageErrors
                 + "; diagnostics=" + diagnostics;
+        phase("guest-probe-failure " + details);
+        return details;
     }
 
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
@@ -1273,9 +1278,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
             String marker, String initialDisplayList) throws Exception {
         lastScheduledPageText = initialDisplayList == null ? "" : displayListText(initialDisplayList);
+        int idleAttempts = 0;
         for (int attempt = 0; attempt < 1_200; attempt++) {
+            boolean callbackProcessed = false;
             Integer timerId = timers.keySet().stream().findFirst().orElse(null);
             if (timerId != null) {
+                callbackProcessed = true;
                 Boolean repeat = timers.get(timerId);
                 if (Boolean.FALSE.equals(repeat)) timers.remove(timerId);
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
@@ -1287,6 +1295,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             Integer frameId = frames.keySet().stream().findFirst().orElse(null);
             if (frameId != null) {
+                callbackProcessed = true;
                 frames.remove(frameId);
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + frameId + ","
                                 + System.currentTimeMillis() + ")",
@@ -1296,6 +1305,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 if (displayListContainsText(displayList, marker) ||
                         marker.endsWith("_OK") && displayListContainsText(displayList, marker.replace("_OK", "_FAIL"))) return true;
             }
+            idleAttempts = callbackProcessed ? 0 : idleAttempts + 1;
+            if (idleAttempts >= 120) return false;
             SystemClock.sleep(25);
         }
         return false;
