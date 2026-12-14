@@ -180,6 +180,7 @@ const fontBridge = {
     const polls = (fakeFontPollCounts.get(id) ?? 0) + 1;
     fakeFontPollCounts.set(id, polls);
     if (polls === 1) return null;
+    if (face.family === 'Broken Aurora') { face.status = 'error'; return face.status; }
     face.status = 'loaded';
     return face.status;
   },
@@ -1107,6 +1108,17 @@ assert.equal(resetCanvasNode._androidCanvasRecorder.commands.length, 0,
   'CanvasRenderingContext2D.reset clears the actual Android display list');
 runtime.evalScript(`
   globalThis.fontApiResult = 'pending';
+  globalThis.fontApiEvents = [];
+  globalThis.fontReadyStatus = 'pending';
+  document.fonts.addEventListener('loading', event => {
+    globalThis.fontApiEvents.push([event.type, event instanceof FontFaceSetLoadEvent,
+      Object.prototype.toString.call(event), event.target === document.fonts, event.fontfaces.length,
+      document.fonts.status].join(':'));
+    document.fonts.ready.then(() => { globalThis.fontReadyStatus = document.fonts.status; });
+  }, { once: true });
+  document.fonts.onloadingdone = event => globalThis.fontApiEvents.push([
+    event.type, event instanceof FontFaceSetLoadEvent, event.target === document.fonts,
+    event.fontfaces.length, Object.isFrozen(event.fontfaces), document.fonts.status].join(':'));
   const guestFont = new FontFace('Aurora Guest', 'local("sans-serif")', { weight: '500', style: 'italic' });
   document.fonts.add(guestFont);
   const addedWhileUnloaded = document.fonts.has(guestFont) && guestFont.status === 'unloaded';
@@ -1135,6 +1147,37 @@ assert.equal(synchronousFontLoads, 0,
   'document.fonts.add/load do not block on synchronous font networking');
 assert.equal([...fakeFonts.values()].some(face => face.registered), false,
   'removing a guest FontFace releases the active registration');
+assert.equal(vm.runInContext('fontApiEvents.join("|")', context),
+  'loading:true:[object FontFaceSetLoadEvent]:true:0:loading|loadingdone:true:true:1:true:loaded',
+  'document.fonts dispatches loading and loadingdone FontFaceSetLoadEvents with their font faces');
+assert.equal(vm.runInContext('fontReadyStatus', context), 'loaded',
+  'document.fonts.ready resolves after the pending face load completes');
+runtime.evalScript(`
+  globalThis.fontErrorEvents = [];
+  globalThis.fontLoadRejected = false;
+  const brokenFont = new FontFace('Broken Aurora', 'local("sans-serif")');
+  document.fonts.add(brokenFont);
+  document.fonts.addEventListener('loadingdone', event => globalThis.fontErrorEvents.push(
+    [event.type, event.fontfaces.length].join(':')));
+  document.fonts.addEventListener('loadingerror', event => globalThis.fontErrorEvents.push(
+    [event.type, event instanceof FontFaceSetLoadEvent, event.fontfaces[0] === brokenFont].join(':')));
+  document.fonts.load('16px "Broken Aurora"').catch(() => { globalThis.fontLoadRejected = true; });
+`);
+for (let attempt = 0; attempt < 4 && !vm.runInContext('fontLoadRejected', context); attempt++) {
+  await new Promise(resolve => setImmediate(resolve));
+  const scheduled = [...scheduledTimers.entries()].at(-1);
+  if (!scheduled) break;
+  scheduledTimers.delete(scheduled[0]);
+  scheduled[1]();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('fontLoadRejected', context), true,
+  'FontFaceSet.load rejects when its native font request fails');
+assert.equal(vm.runInContext('fontErrorEvents.join("|")', context),
+  'loadingdone:0|loadingerror:true:true',
+  'document.fonts dispatches loadingerror with the failed FontFace');
+assert.equal(vm.runInContext('document.fonts.status', context), 'loaded',
+  'document.fonts returns to loaded status after a failed face settles');
 runtime.evalScript(`
   globalThis.dynamicImageResult = 'pending';
   const dynamicImage = new Image(12, 6);

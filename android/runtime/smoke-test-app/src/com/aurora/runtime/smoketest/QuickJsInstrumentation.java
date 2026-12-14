@@ -242,12 +242,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "<p id=guest-font-status>pending</p><script>"
                     + "const face=new FontFace('Aurora Guest Font','url(/test-font.ttf)',{weight:'400'});"
                     + "const localFace=new FontFace('Aurora Local Alias','local(\\\"sans-serif\\\")',{weight:'400'});"
-                    + "Promise.all([face.load(),localFace.load()]).then(([loaded,local])=>{"
-                    + "document.fonts.add(loaded);document.fonts.add(local);"
+                    + "const fontEvents=[];let readySettled=false;"
+                    + "document.fonts.addEventListener('loading',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.fonts.ready.then(()=>{readySettled=true})},{once:true});"
+                    + "document.fonts.addEventListener('loadingdone',event=>fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length));"
+                    + "document.fonts.add(face);document.fonts.add(localFace);"
+                    + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\")]).then(([guest,aliases])=>{"
+                    + "const loaded=guest[0],local=aliases[0];"
                     + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
                     + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
-                    + "?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK':'GUEST_FONT_API_FAIL'}).catch(error=>{"
+                    + "&&document.fonts.status==='loaded'&&readySettled"
+                    + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
+                    + "?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK':'GUEST_FONT_API_FAIL:'+fontEvents.join('|')}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -264,7 +270,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || !fontPage.contains("AURORA_CSS_FONT_OK")) {
                 throw new AssertionError("Android CSS, guest FontFace or local() did not register the Typeface");
             }
-            result.putString("webFont", "AURORA_CSS_FONT_OK, AURORA_GUEST_FONT_OK, and AURORA_LOCAL_FONT_OK");
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_FONT_EVENTS_OK")) {
+                throw new AssertionError("FontFaceSet events or ready settlement failed in Android QuickJS");
+            }
+            result.putString("webFont", "AURORA_CSS_FONT_OK, guest/local FontFace, and FontFaceSet events");
             phase("web-font-complete");
 
             phase("page-fetch-start");
