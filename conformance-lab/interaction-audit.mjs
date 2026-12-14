@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {commands,inputVerdict} from './interaction-policy.mjs';
+import {commands,dragPlan,inputVerdict} from './interaction-policy.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const requireOK=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -17,6 +17,10 @@ function transport(t,side){
  requireOK(m&&m.dpr===1&&m.canvasWidth===w&&m.canvasHeight===h&&[m.left,m.top,m.width,m.height].every(Number.isFinite)&&m.width>0&&m.height>0,'invalid canvas mapping');
  const sent=[],points=[];
  for(const a of t.actions){
+  if(a.type==='drag'){
+   const plan=dragPlan(a,(x,y)=>{requireOK(Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<w&&y>=0&&y<h,'drag outside viewport');return {x:m.left+x*m.width/w,y:m.top+y*m.height/h};});
+   sent.push(...plan.sent);points.push(...plan.points);continue;
+  }
   const pointer=a.type==='click'||a.type==='wheel';
   const p=pointer?{x:m.left+a.x*m.width/w,y:m.top+a.y*m.height/h}:null;
   sent.push(...commands(a,p));

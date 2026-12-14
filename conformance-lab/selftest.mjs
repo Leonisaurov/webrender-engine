@@ -460,14 +460,14 @@ test('D14 Test262 promises, fromEntries and flatMap preserve strict variants and
 });
 
 import {interactionCases} from './interaction-cases.mjs';
-import {commands,deliveryExpected,inputVerdict} from './interaction-policy.mjs';
+import {commands,deliveryExpected,inputVerdict,dragPlan} from './interaction-policy.mjs';
 test('device input plans are bounded, genuine CDP commands and use no guest dispatch',()=>{
- assert.equal(interactionCases.length,19);
+ assert.equal(interactionCases.length,22);
  for(const c of interactionCases){
   assert.equal(c.kind,'device-input');
   assert.ok(c.actions.every(a=>a.type==='key'||a.x>=0&&a.x<320&&a.y>=0&&a.y<200));
   assert.doesNotMatch(c.html,/dispatchEvent|\.value\s*=/);
-  for(const a of c.actions)assert.ok(commands(a,a).every(c=>c.method.startsWith('Input.dispatch')));
+  for(const a of c.actions)assert.ok((a.type==='drag'?dragPlan(a,(x,y)=>({x,y})).sent:commands(a,a)).every(c=>c.method.startsWith('Input.dispatch')));
  }
  assert.throws(()=>commands({type:'key',key:'unknown'}),/unreviewed/);
 });
@@ -512,4 +512,15 @@ test('keyboard navigation modifiers cannot silently become character input',()=>
  const r={transportComplete:true,trace,value:['one']};
  assert.equal(inputVerdict(r,r,['one'],actions).status,'passed');
  assert.equal(inputVerdict({...r,trace:trace.map(e=>({...e,modifiers:0}))},r,['one'],actions).blockKind,'infrastructure');
+});
+
+test('drag delivery preserves held button, bounded sequence and mouse release',()=>{
+ const a={type:'drag',x:20,y:30,points:[[60,30],[90,30]]},p=dragPlan(a,(x,y)=>({x,y}));
+ assert.deepEqual(p.sent.map(c=>[c.params.type,c.params.buttons]),[['mouseMoved',0],['mousePressed',1],['mouseMoved',1],['mouseMoved',1],['mouseReleased',0]]);
+ assert.equal(p.points.length,4);
+ assert.throws(()=>dragPlan({...a,points:[]},(x,y)=>({x,y})),/invalid drag/);
+ const trace=deliveryExpected([a]).map(([type,key],i)=>({type,key,trusted:true,targetOK:true,pointOK:true,buttons:i===3?0:1}));
+ const r={transportComplete:true,trace,value:['done']};
+ assert.equal(inputVerdict(r,r,['done'],[a]).status,'passed');
+ assert.equal(inputVerdict({...r,trace:trace.map(e=>({...e,buttons:0}))},r,['done'],[a]).blockKind,'infrastructure');
 });
