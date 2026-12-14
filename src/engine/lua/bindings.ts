@@ -108,7 +108,7 @@ function boundedElementChildren(node: DomNode): Element[] {
   return result;
 }
 
-function boundedElementChild(node: Element, fromEnd: boolean): Element | null {
+function boundedElementChild(node: DomNode, fromEnd: boolean): Element | null {
   const children = node.childNodes;
   let index = fromEnd ? children.length - 1 : 0;
   let visited = 0;
@@ -475,6 +475,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Document.createDocumentFragment': (target) => target.createDocumentFragment(),
   'Document.createTextNode': (target, args) => target.createTextNode(String(args[0] ?? '')),
   'Document.createComment': (target, args) => target.createComment(String(args[0] ?? '')),
+
+  'DocumentFragment.children': (target) => boundedElementChildren(target),
+  'DocumentFragment.firstElementChild': (target) => boundedElementChild(target, false),
+  'DocumentFragment.lastElementChild': (target) => boundedElementChild(target, true),
 
   'Element.tagName': (target) => target.tagName,
   'Element.localName': (target) => target.localName,

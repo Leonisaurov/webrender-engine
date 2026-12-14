@@ -296,6 +296,30 @@ try {
       assertGuest(siblingParent.firstElementChild === leftSibling && siblingParent.lastElementChild === rightSibling &&
         element.firstElementChild === null && element.lastElementChild === null,
         'Element firstElementChild and lastElementChild skip non-elements and return null for empty children');
+      const fragmentChildrenFixture = document.createDocumentFragment();
+      if (fragmentChildrenFixture.children.length !== 0 || fragmentChildrenFixture.firstElementChild !== null ||
+          fragmentChildrenFixture.lastElementChild !== null) throw new Error('Empty DocumentFragment children mismatch');
+      const fragmentFirstElement = document.createElement('i');
+      const fragmentTextGap = document.createTextNode('gap');
+      const fragmentCommentGap = document.createComment('gap');
+      const fragmentLastElement = document.createElement('b');
+      fragmentChildrenFixture.appendChild(fragmentFirstElement);
+      fragmentChildrenFixture.appendChild(fragmentTextGap);
+      fragmentChildrenFixture.appendChild(fragmentCommentGap);
+      fragmentChildrenFixture.appendChild(fragmentLastElement);
+      const fragmentChildrenSnapshot = fragmentChildrenFixture.children;
+      if (fragmentChildrenSnapshot.length !== 2 || fragmentChildrenSnapshot[0] !== fragmentFirstElement ||
+          fragmentChildrenSnapshot[1] !== fragmentLastElement ||
+          fragmentChildrenFixture.firstElementChild !== fragmentFirstElement ||
+          fragmentChildrenFixture.lastElementChild !== fragmentLastElement) {
+        throw new Error('DocumentFragment element children identity/order mismatch');
+      }
+      fragmentChildrenFixture.removeChild(fragmentFirstElement);
+      if (fragmentChildrenSnapshot.length !== 2 || fragmentChildrenFixture.children.length !== 1 ||
+          fragmentChildrenFixture.firstElementChild !== fragmentLastElement ||
+          fragmentChildrenFixture.lastElementChild !== fragmentLastElement) {
+        throw new Error('DocumentFragment children mutation/snapshot mismatch');
+      }
       const svgNamespace = 'http://www.w3.org/2000/svg';
       const svgRoot = document.createElementNS(svgNamespace, 'svg');
       const svgCircle = document.createElementNS(svgNamespace, 'circle');

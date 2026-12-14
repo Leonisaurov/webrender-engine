@@ -132,7 +132,13 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
   },
   {
-    name: 'DocumentFragment', inherits: 'Node', attributes: [], operations: [],
+    name: 'DocumentFragment', inherits: 'Node',
+    attributes: [
+      attr('children', 'sequence<Element>', 'DocumentFragment.children'),
+      attr('firstElementChild', 'Element?', 'DocumentFragment.firstElementChild'),
+      attr('lastElementChild', 'Element?', 'DocumentFragment.lastElementChild'),
+    ],
+    operations: [],
   },
   {
     name: 'DOMRectReadOnly',

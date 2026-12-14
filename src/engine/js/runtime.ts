@@ -1258,6 +1258,7 @@ export class ScriptRuntime {
     const ctx = this.ctx!;
     const isElement = node.nodeType === 1;
     const isDocument = node.nodeType === 9;
+    const isDocumentFragment = node.nodeType === 11;
     const boundedStringGetter = (read: () => string) => () => ctx.newString(read());
     const domString = (value: QuickJSHandle | undefined, operation: string) =>
       this.boundedDomStrings([value], operation)[0]!;
@@ -1335,7 +1336,7 @@ export class ScriptRuntime {
     refProp('childNodes', () => node.childNodes);
     refProp('isConnected', () => (typeof node.isConnected === 'boolean' ? node.isConnected : undefined));
     refProp('ownerDocument', () => isDocument ? null : node.ownerDocument);
-    if (isElement) {
+    if (isElement || isDocumentFragment) {
       refProp('firstElementChild', () => this.boundedElementChild(node));
       refProp('lastElementChild', () => this.boundedElementChild(node, true));
       refProp('children', () => this.boundedElementChildren(node));

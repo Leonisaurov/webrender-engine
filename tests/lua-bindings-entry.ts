@@ -503,6 +503,29 @@ const source = `
   assert(siblingParent.firstElementChild == leftSibling and siblingParent.lastElementChild == rightSibling)
   local emptyChildren = document:createElement("div")
   assert(emptyChildren.firstElementChild == nil and emptyChildren.lastElementChild == nil)
+  local fragmentChildrenFixture = document:createDocumentFragment()
+  assert(#fragmentChildrenFixture.children == 0 and fragmentChildrenFixture.firstElementChild == nil
+    and fragmentChildrenFixture.lastElementChild == nil,
+    "an empty DocumentFragment has empty element children and nil endpoints")
+  local fragmentFirstElement = document:createElement("i")
+  local fragmentTextGap = document:createTextNode("gap")
+  local fragmentCommentGap = document:createComment("gap")
+  local fragmentLastElement = document:createElement("b")
+  fragmentChildrenFixture:appendChild(fragmentFirstElement)
+  fragmentChildrenFixture:appendChild(fragmentTextGap)
+  fragmentChildrenFixture:appendChild(fragmentCommentGap)
+  fragmentChildrenFixture:appendChild(fragmentLastElement)
+  local fragmentChildrenSnapshot = fragmentChildrenFixture.children
+  assert(#fragmentChildrenSnapshot == 2 and fragmentChildrenSnapshot[1] == fragmentFirstElement
+    and fragmentChildrenSnapshot[2] == fragmentLastElement
+    and fragmentChildrenFixture.firstElementChild == fragmentFirstElement
+    and fragmentChildrenFixture.lastElementChild == fragmentLastElement,
+    "DocumentFragment element children preserve identity and skip Text and Comment nodes")
+  fragmentChildrenFixture:removeChild(fragmentFirstElement)
+  assert(#fragmentChildrenSnapshot == 2 and #fragmentChildrenFixture.children == 1
+    and fragmentChildrenFixture.firstElementChild == fragmentLastElement
+    and fragmentChildrenFixture.lastElementChild == fragmentLastElement,
+    "DocumentFragment children is a snapshot and subsequent reads reflect mutation")
   document.body:appendChild(section)
 
   local svgNamespace = "http://www.w3.org/2000/svg"

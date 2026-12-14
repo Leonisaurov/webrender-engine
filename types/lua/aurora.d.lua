@@ -178,6 +178,9 @@ function Document:createComment(data) end
 function Document:createDocumentFragment() end
 
 ---@class DocumentFragment: Node
+---@field children Element[] (read-only)
+---@field firstElementChild Element|nil (read-only)
+---@field lastElementChild Element|nil (read-only)
 local DocumentFragment = {}
 
 ---@class DOMRectReadOnly
