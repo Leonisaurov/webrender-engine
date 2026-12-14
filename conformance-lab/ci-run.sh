@@ -10,6 +10,32 @@ case "$mode" in
  legacy) node conformance-lab/run.mjs --legacy ;;
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
+ stress)
+   result=0
+   for i in 1 2 3; do LAB_OUT="lab-stress/round-$i" node conformance-lab/run.mjs --stress || result=1; done
+   node conformance-lab/stress-summary.mjs lab-stress || result=1
+   exit "$result"
+   ;;
+ filesystem)
+   # Refuse to allow /tmp without a private tmpfs mount. The runner home
+   # canary is outside the workspace, not a real secret.
+   test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
+   export LAB_PRIVATE_TMP=1
+   mkdir -p lab-fs
+   guarddir=$(mktemp -d /tmp/aurora-guard.XXXXXX)
+   canary=$(mktemp "$HOME/aurora-lab-canary.XXXXXX")
+   readonly_canary="$PWD/lab-fs-readonly-canary.txt"
+   printf 'outside canary' > "$canary"
+   printf 'workspace canary' > "$readonly_canary"
+   trap 'kill "$server" 2>/dev/null || true; rm -f "$canary" "$readonly_canary"; rm -rf "$guarddir"' EXIT
+   cc -O2 -Wall -Wextra -o "$guarddir/fs-guard" conformance-lab/fs-guard.c
+   "$guarddir/fs-guard" "$PWD" "$PWD/lab-fs" "$guarddir" node conformance-lab/fs-control.mjs "$canary" "$readonly_canary" "$PWD/lab-fs/control.txt" | tee lab-fs/control.log
+   test "$(cat "$canary")" = 'outside canary'
+   test "$(cat "$readonly_canary")" = 'workspace canary'
+   export LAB_FS_GUARD="$guarddir/fs-guard"
+   LAB_OUT=lab-fs/run node conformance-lab/run.mjs --smoke
+   node -e 'const d=require("./lab-fs/run/report.json");if(!d.meta.filesystem.landlock||!d.meta.filesystem.privateTmp||d.results.some(r=>r.executed&&r.status==="blocked"))process.exit(1)'
+   ;;
  graph-repeat)
    result=0
    for i in 1 2 3; do LAB_OUT="lab-graph-repeat/round-$i" node conformance-lab/run.mjs --graph || result=1; done

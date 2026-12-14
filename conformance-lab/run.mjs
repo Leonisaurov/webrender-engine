@@ -7,6 +7,7 @@ import {performance} from 'node:perf_hooks';
 import {tmpdir,release,arch,cpus} from 'node:os';
 import {createHash} from 'node:crypto';
 import {reportHTML} from './report.mjs';
+import {sampleTree,summarizeMemory} from './memory.mjs';
 const base='http://127.0.0.1:3000';
 const legacy=process.argv.includes('--legacy');
 const smoke=process.argv.includes('--smoke');
@@ -28,7 +29,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D4 smoke selection':'D4 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D4 smoke selection':'D4 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -61,16 +62,24 @@ function run(cmd,args,id,ms){
   const fd=openSync(join(out,id+'.log'),'w');const start=performance.now();
   const profileRoot=mkdtempSync(join(tmpdir(),'aurora-lab-case-'));
   const pidfile=join(out,id+'.chrome-pids');writeFileSync(pidfile,'');
-  const proc=spawn(cmd,args,{stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:profileRoot,XDG_CONFIG_HOME:join(profileRoot,'config'),XDG_CACHE_HOME:join(profileRoot,'cache'),XDG_DATA_HOME:join(profileRoot,'data'),LAB_MEASURE:perf?'1':'0',BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile,TMPDIR:profileRoot},detached:true});closeSync(fd);
+  const guard=process.env.LAB_FS_GUARD;
+  const launch=guard&&!legacy?guard:cmd;
+  const launchArgs=guard&&!legacy?[resolve('.'),out,profileRoot,cmd,...args]:args;
+  const proc=spawn(launch,launchArgs,{stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:profileRoot,XDG_CONFIG_HOME:join(profileRoot,'config'),XDG_CACHE_HOME:join(profileRoot,'cache'),XDG_DATA_HOME:join(profileRoot,'data'),LAB_MEASURE:perf?'1':'0',BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile,TMPDIR:profileRoot},detached:true});closeSync(fd);
+  const memorySamples=[];
+  const track=id.startsWith('stress-relayout-');
+  const takeSample=()=>{try{if(proc.pid)memorySamples.push({atMs:Math.round(performance.now()-start),...sampleTree(proc.pid)})}catch(e){console.error('memory sample',String(e))}};
+  const sampler=track?setInterval(takeSample,250):null;
+  if(track)takeSample();
   let timedOut=false; const timer=setTimeout(()=>{timedOut=true;killRecorded(pidfile);try{killTree(proc.pid)}catch{proc.kill('SIGKILL')}},ms);
   let spawnError;
   proc.on('error',e=>{spawnError=String(e)});
   proc.on('close',(code,signal)=>{
-   clearTimeout(timer);
+   clearTimeout(timer);if(sampler)clearInterval(sampler);
    const remainingGroupsKilled=killRecorded(pidfile);
    let profileCleanupError;
    try{rmSync(profileRoot,{recursive:true,force:true,maxRetries:12,retryDelay:100})}catch(e){profileCleanupError=String(e)}
-   finish({code,signal,timedOut,error:spawnError,remainingGroupsKilled,profileCleanupError,profileRootRemoved:!existsSync(profileRoot),durationMs:Math.round(performance.now()-start)});
+   finish({code,signal,timedOut,error:spawnError,remainingGroupsKilled,profileCleanupError,profileRootRemoved:!existsSync(profileRoot),...(track?{memory:summarizeMemory(memorySamples)}:{}),durationMs:Math.round(performance.now()-start)});
   });
  });
 }
@@ -133,6 +142,6 @@ if(!legacy){
  const control=results.find(r=>r.control);
  const genuine=control?.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3;
  if(!genuine||!results.some(r=>!r.control&&r.status==='passed')||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
- if(stress&&results.filter(r=>stressIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
+ if(stress&&results.filter(r=>stressIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'||(r.id.startsWith('stress-')&&!r.process?.memory?.completeRssSamples)))process.exitCode=1;
  if(graph&&results.filter(r=>graphIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
 }

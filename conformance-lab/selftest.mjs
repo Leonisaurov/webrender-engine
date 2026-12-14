@@ -92,3 +92,11 @@ test('module negatives are pristine and gated on positive module semantics; stre
  assert.equal(stress.length,2);
  for(const c of stress){assert.equal(c.steps,24);assert.equal(c.captureSteps.length,4)}
 });
+
+test('memory accounting follows descendants and never fabricates unreadable PSS',async()=>{
+ const {treeMembers,summarizeMemory,sampleTree}=await import('./memory.mjs');
+ assert.deepEqual(treeMembers(1,new Map([[5,3],[3,1],[6,2],[2,0]])),[1,3,5]);
+ const a=summarizeMemory([{processes:2,rssRead:2,pssRead:1,rssKiB:100,pssKiB:null},{processes:3,rssRead:2,pssRead:2,rssKiB:400,pssKiB:null},{processes:2,rssRead:2,pssRead:2,rssKiB:120,pssKiB:90}]);
+ assert.equal(a.peakSampledRssKiB,120);assert.equal(a.peakSampledPssKiB,90);assert.equal(a.completePssSamples,1);
+ const own=sampleTree(process.pid);assert.ok(own.processes>=1&&own.rssRead>=1&&own.rssKiB>0);
+});

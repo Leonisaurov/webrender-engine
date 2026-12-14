@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [smoke, authored, legacy, performance, graph-repeat]
+        mode: [smoke, authored, legacy, performance, graph-repeat, stress, filesystem]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,7 @@ jobs:
           test -x "$CHROMIUM_PATH"
           "$CHROMIUM_PATH" --version
           # Run browser and static server together with only loopback networking.
-          sudo unshare --net --pid --fork --mount-proc -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" GITHUB_RUN_ID="$5" LAB_REQUIRE_ISOLATION=1 bash conformance-lab/ci-run.sh "$6"' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH" "$GITHUB_RUN_ID" "${{ matrix.mode }}"
+          sudo unshare --mount --net --pid --fork --mount-proc -- bash -c 'mount --make-rprivate /; if [ "$6" = filesystem ]; then mount -t tmpfs -o mode=1777,nosuid,nodev,size=1G tmpfs /tmp; fi; ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" GITHUB_RUN_ID="$5" LAB_REQUIRE_ISOLATION=1 bash conformance-lab/ci-run.sh "$6"' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH" "$GITHUB_RUN_ID" "${{ matrix.mode }}"
       - name: Compare committed D2.2 baseline
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/compare.mjs conformance-lab/baselines/D2.2.json lab-results/report.json lab-results/regressions.json
@@ -51,5 +51,7 @@ jobs:
             lab-baseline/
             lab-performance/
             lab-graph-repeat/
+            lab-stress/
+            lab-fs/
             lab-server.log
           if-no-files-found: warn
