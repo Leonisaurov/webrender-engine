@@ -152,7 +152,7 @@ for(const suffix of ['001','002']){
 for(const suffix of ['003','005']){
  const path='css/css-flexbox/flexbox-writing-mode-'+suffix+'.html',refPath='css/css-flexbox/flexbox-writing-mode-'+suffix+'-ref.html';
  const a=source('wpt',path),b=source('wpt',refPath);
- upstreamCases.push({id:'wpt-flex-vertical-'+suffix,spec:'WPT',module:'layout/flexbox',suite:'wpt',kind:'reftest',html:a.text,referenceHTML:b.text,fixture:'upstream/wpt/'+path,referenceFixture:'upstream/wpt/'+refPath,source:a.entry,referenceSource:b.entry,viewport:{width:800,height:600},sentinel:{x:25,y:25,rgba:suffix==='003'?[0,255,255,255]:[0,0,0,255]},foreground:true});
+ upstreamCases.push({id:'wpt-flex-vertical-'+suffix,spec:'WPT',module:'layout/flexbox',suite:'wpt',kind:'reftest',html:a.text,referenceHTML:b.text,fixture:'upstream/wpt/'+path,referenceFixture:'upstream/wpt/'+refPath,source:a.entry,referenceSource:b.entry,viewport:{width:800,height:600},sentinel:{x:15,y:15,rgba:suffix==='003'?[0,255,255,255]:[0,0,0,255]},foreground:true});
 }
 const safeGrid=source('wpt','css/css-grid/alignment/grid-self-alignment-safe-overflow.html');
 upstreamCases.push({id:'wpt-grid-safe-overflow',spec:'WPT',module:'layout/grid',suite:'wpt',kind:'testharness',html:safeGrid.text,fixture:'upstream/wpt/'+safeGrid.entry.path,source:safeGrid.entry,expectedSubtests:6});

@@ -23,7 +23,7 @@ try{
   if(result.identity.url!==fixture||result.identity.viewport.width!==320||result.identity.viewport.height!==200||result.identity.dpr!==1||!result.identity.quickjs)throw Error('engine identity mismatch');
  }
  await page.send('Page.bringToFront');
- const count=600,batchSize=30;
+ const count=600,batchSize=25;
  for(let begin=0;begin<count;begin+=batchSize){
   phase='batch '+begin;
   const batch=await page.evaluate(({begin,batchSize,side})=>{
@@ -43,7 +43,7 @@ try{
    return {begin,count:batchSize,correct,firstFailure,ms:performance.now()-start};
   },{begin,batchSize,side});
   result.batches.push(batch);
-  if([0,120,270,420,570].includes(begin)){
+  if([0,100,225,350,475,575].includes(begin)){
    phase='capture '+begin;
    const i=begin+batchSize-1,w=120+40*(i%3);
    let p;
@@ -63,7 +63,7 @@ try{
     const k=(y*p.width+x)*4;if(expected.some((v,j)=>p.data[k+j]!==v))changed++;
    }
    const name=id+'-step-'+i+'.png';writeFileSync(join(out,name),PNG.sync.write(p));result.paths['step'+i]=name;
-   result.captures.push({step:i,changed,pixels:p.width*p.height,path:name});
+   result.captures.push({step:i,width:w,color,changed,pixels:p.width*p.height,path:name});
   }
   save();
   // Spread samples across batches, allowing the scheduler to settle. Not a speed test.
@@ -71,7 +71,7 @@ try{
  }
  const geometry=result.batches.reduce((n,b)=>n+b.correct,0);
  result.geometry={correct:geometry,total:count};
- result.status=geometry===count&&result.captures.length===5&&result.captures.every(c=>c.changed===0)?'passed':'failed';
+ result.status=geometry===count&&result.captures.length===6&&result.captures.every(c=>c.changed===0)?'passed':'failed';
  phase='complete';
 }catch(e){Object.assign(result,{status:'blocked',error:String(e)})}
 finally{save();if(browser)try{await browser.close()}catch(e){result.cleanupError=String(e);save()}}
