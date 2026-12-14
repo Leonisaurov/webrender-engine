@@ -154,8 +154,11 @@ para blur; las combinaciones complejas de efectos siguen parciales
 los márgenes superior e inferior atraviesan cadenas de bloques anidados, y las
 cadenas de bloques vacíos mantienen un único grupo colapsado; `absolute`/
 `fixed`, bordes, padding, overflow y BFC separan el colapso donde corresponde.
-La interacción completa con clearance, floats y fragmentación aún requiere más
-cobertura ·
+`clear:left/right/both` y `inline-start` con dirección LTR/RTL comparan el borde
+del float y la caja completa tras márgenes positivos/negativos, floats en ambos
+lados y descendientes dentro del mismo contexto (`test:css-clearance-margins`).
+La interacción restante con floats, clearance vertical y fragmentación aún es
+parcial ·
 ✅ Bloques anónimos para contenido mixto · ✅ Inline: composición de líneas,
 half-leading, alineación (left/center/right), text-indent, white-space
 (normal/pre/pre-wrap/nowrap/pre-line), decoraciones heredadas · ✅
@@ -196,9 +199,14 @@ y `vertical-lr`, las posiciones de pistas asignadas explícitamente y por
 auto-placement mapean columnas al eje inline y filas al bloque, incluidos gaps,
 spans, dirección RTL, distribución de pistas y alineación lógica de items con
 `self-start`/`self-end` según la escritura propia del item y overflow
-`safe`/`unsafe` (`test:css-grid-vertical-writing`). El dimensionado
-intrínseco y porcentual de pistas, stretch, baseline, subgrid y las contribuciones
-de items entre ejes verticales siguen parciales. Con escritura horizontal,
+`safe`/`unsafe`. Las pistas `fr`, porcentuales y los gaps porcentuales usan el
+tamaño del eje correspondiente si está definido (`test:css-grid-vertical-writing`).
+El stretch por defecto en ambos ejes y el stretch explícito en un eje para items
+de escritura horizontal están cubiertos; `height:auto` suma las pistas de
+columna para las combinaciones medidas. El dimensionado intrínseco, porcentajes
+con ejes indefinidos, stretch con escritura vertical, baseline, subgrid y las
+contribuciones de items entre ejes verticales siguen parciales.
+Con escritura horizontal,
 `direction:rtl` ordena las columnas y el auto-placement desde el borde inline
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes
 normativos, conserva las pistas implícitas creadas por líneas negativas y

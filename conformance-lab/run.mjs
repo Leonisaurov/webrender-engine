@@ -1,9 +1,10 @@
 import {cases} from './cases.mjs';
-import {manifest} from './upstream.mjs';
+import {manifest,harnessResources} from './upstream.mjs';
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,openSync,closeSync,renameSync,unlinkSync} from 'node:fs';
+import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,openSync,closeSync,renameSync,unlinkSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {performance} from 'node:perf_hooks';
+import {tmpdir,release,arch,cpus} from 'node:os';
 import {createHash} from 'node:crypto';
 import {reportHTML} from './report.mjs';
 const base='http://127.0.0.1:3000';
@@ -21,7 +22,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':smoke?'D1.3 smoke selection':'D1.3 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':smoke?'D2 smoke selection':'D2 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -49,11 +50,19 @@ function killRecorded(path){
 function run(cmd,args,id,ms){
  return new Promise(finish=>{
   const fd=openSync(join(out,id+'.log'),'w');const start=performance.now();
+  const profileRoot=mkdtempSync(join(tmpdir(),'aurora-lab-case-'));
   const pidfile=join(out,id+'.chrome-pids');writeFileSync(pidfile,'');
-  const proc=spawn(cmd,args,{stdio:['ignore',fd,fd],env:{...process.env,BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile},detached:true});closeSync(fd);
+  const proc=spawn(cmd,args,{stdio:['ignore',fd,fd],env:{...process.env,BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile,TMPDIR:profileRoot},detached:true});closeSync(fd);
   let timedOut=false; const timer=setTimeout(()=>{timedOut=true;killRecorded(pidfile);try{killTree(proc.pid)}catch{proc.kill('SIGKILL')}},ms);
-  proc.on('error',e=>{clearTimeout(timer);finish({error:String(e),durationMs:performance.now()-start})});
-  proc.on('close',(code,signal)=>{clearTimeout(timer);finish({code,signal,timedOut,remainingGroupsKilled:killRecorded(pidfile),durationMs:Math.round(performance.now()-start)})});
+  let spawnError;
+  proc.on('error',e=>{spawnError=String(e)});
+  proc.on('close',(code,signal)=>{
+   clearTimeout(timer);
+   const remainingGroupsKilled=killRecorded(pidfile);
+   let profileCleanupError;
+   try{rmSync(profileRoot,{recursive:true,force:true,maxRetries:12,retryDelay:100})}catch(e){profileCleanupError=String(e)}
+   finish({code,signal,timedOut,error:spawnError,remainingGroupsKilled,profileCleanupError,profileRootRemoved:!existsSync(profileRoot),durationMs:Math.round(performance.now()-start)});
+  });
  });
 }
 save();
@@ -63,9 +72,14 @@ if(!realChrome)throw Error('Chromium executable missing');
 if(!existsSync('dist/index.html'))throw Error('Run npm run build first');
 if(!(await fetch(base+'/').then(r=>r.ok).catch(()=>false)))throw Error('Start npm run serve on port 3000');
 if(!legacy){
+ mkdirSync('dist/resources',{recursive:true});
+ for(const [name,code] of Object.entries(harnessResources))writeFileSync(join('dist/resources',name),code);
  mkdirSync('dist/lab-fixtures',{recursive:true});
  for(const t of cases)if(t.html){for(const [name,html] of [[t.fixture||t.id+'.html',t.html],[t.referenceFixture,t.referenceHTML]])if(name&&html){const p=join('dist/lab-fixtures',name);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,html)}}
 }
+const watchdog=await run(process.execPath,['-e','setInterval(()=>{},1000)'],'watchdog-control',250);
+meta.watchdog=watchdog;save();
+if(!watchdog.timedOut||watchdog.signal!=='SIGKILL'||!watchdog.profileRootRemoved)throw Error('Watchdog control failed');
 for(const [i,t] of suites.entries()){
  if(t.skip)continue;
  if(smoke&&!smokeIds.has(t.id))continue;
@@ -74,7 +88,7 @@ for(const [i,t] of suites.entries()){
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
  if(legacy&&existsSync(t.report))unlinkSync(t.report);
- const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?90000:45000);
+ const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?120000:45000);
  if(!r||typeof r!=='object'||!Number.isFinite(r.durationMs))throw Error('Invalid subprocess supervisor result for '+t.id);
  let observed={status:'blocked'};
  if(!legacy&&existsSync(path))observed=JSON.parse(readFileSync(path,'utf8'));
@@ -97,5 +111,5 @@ for(const [i,t] of suites.entries()){
 if(!legacy){
  const control=results.find(r=>r.control);
  const genuine=control?.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3;
- if(!genuine||!results.some(r=>!r.control&&r.status==='passed'))process.exitCode=1;
+ if(!genuine||!results.some(r=>!r.control&&r.status==='passed')||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
 }
