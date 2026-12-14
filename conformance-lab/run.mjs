@@ -143,7 +143,7 @@ for(const [i,t] of suites.entries()){
    }catch(e){observed={status:'blocked',reason:String(e),rawReport:t.id+'.json'}}
   }
  }
- if(r.timedOut||r.error||(!legacy&&r.code!==0))observed={...observed,status:'blocked',reason:r.timedOut?'wall-clock timeout':r.error||'worker nonzero exit'};
+ if(r.timedOut||r.error||(!legacy&&r.code!==0))observed={...observed,status:'blocked',blockKind:'infrastructure',reason:r.timedOut?'wall-clock timeout':r.error||'worker nonzero exit'};
  results[i]={...results[i],...observed,executed:true,process:r,log:t.id+'.log'};
  console.log(t.id,results[i].status,r.durationMs+'ms',observed.error??observed.reason??'');
  save();

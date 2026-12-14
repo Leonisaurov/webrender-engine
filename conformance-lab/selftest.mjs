@@ -166,3 +166,26 @@ test('D7 shards partition selected cases, retain control, and do not modify fixt
  assert.throws(()=>selectCases(cases,['--typo']),/Unknown/);
  assert.throws(()=>selectCases(cases,['--limit=1','--limit=2']),/Duplicate/);
 });
+
+import {aggregateShards,aggregateHTML} from './aggregate.mjs';
+test('D7 aggregation verifies complete partition, provenance and fingerprints',()=>{
+ const meta={commit:'commit',ci:'run',engineBase:'base',externalRevisions:{test262:'rev'},node:'v22',network:{loopbackOnly:true}};
+ const control={id:'control-wrong-oracle',executed:true,control:true,status:'failed',actual:{value:2},reference:{value:2},expected:3,process:{profileRootRemoved:true}};
+ const row=id=>({id,suite:'test262',executed:true,status:'passed',fingerprint:id,process:{profileRootRemoved:true}});
+ const full={meta,results:[control,...['a','b','c','d'].map(row)]};
+ const shards=[0,1,2].map(index=>{
+  const rows=full.results.slice(1).filter((_,i)=>i%3===index);
+  return {meta:{...meta,selection:{category:'test262',shard:{index,total:3},limit:null,eligible:4,ids:[control.id,...rows.map(r=>r.id)]}},results:[control,...rows]};
+ });
+ const d=aggregateShards(full,shards);
+ assert.equal(d.executed,4);assert.equal(d.counts.passed,4);assert.equal(d.controls.length,3);
+ assert.match(aggregateHTML(d),/4\/4 executed/);
+ const broken=structuredClone(shards);broken[0].results[1].fingerprint='stale';
+ assert.throws(()=>aggregateShards(full,broken),/fingerprint mismatch/);
+ const missing=structuredClone(shards);missing[1].results.pop();
+ assert.throws(()=>aggregateShards(full,missing),/missing or incomplete/);
+ const drift=structuredClone(shards);drift[2].results[1].status='failed';
+ assert.equal(aggregateShards(full,drift).disagreements.length,1);
+ const wrong=structuredClone(shards);wrong[0].meta.commit='other';
+ assert.throws(()=>aggregateShards(full,wrong),/provenance mismatch/);
+});

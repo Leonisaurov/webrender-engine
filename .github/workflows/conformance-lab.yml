@@ -57,3 +57,31 @@ jobs:
             lab-fs/
             lab-server.log
           if-no-files-found: warn
+
+  aggregate:
+    needs: lab
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: conformance-scale-*
+          path: lab-aggregate/shards
+      - uses: actions/download-artifact@v4
+        with:
+          name: conformance-authored
+          path: ${{ runner.temp }}/full
+      - run: node conformance-lab/aggregate.mjs lab-aggregate "$RUNNER_TEMP/full/lab-results/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conformance-aggregate
+          path: lab-aggregate/
+          if-no-files-found: error

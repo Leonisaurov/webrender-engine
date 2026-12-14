@@ -62,3 +62,6 @@ CLI --category=test262 --shard=0/3 (zero-based) --limit=N, no special mode combi
 
 ## D7d candidate
 Four original pinned WPT single-window documents (Event.type, empty Event.type, Element.closest null selectors, Node.isSameNode), 16 expected additional harness subtests, no new executable resources beyond existing official harness. 22 WPT files, 57 Test262 variants; no engine changes. CI required.
+
+## D7e candidate
+Aggregate CI job downloads three independent shard artifacts and full authored report; verifies commit, run, engine, pinned revisions, Node version, isolation, wrong-oracle controls, exact partition, no extra executions, case fingerprint and terminal result. Retains individual rows, shard reports and evidence; reports full/shard disagreement and infrastructure blocks as CI failure. Does not compare timings across runner hardware. Subprocess timeouts/exit failures explicitly override capability-block classification. No arbitrary upstream execution, general manifest discovery or in-shard resume yet. CI required.
