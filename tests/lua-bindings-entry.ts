@@ -859,6 +859,15 @@ const source = `
   assert(not dynamicScript.async and not dynamicScript:hasAttribute("async"))
   dynamicScript.async = true
   assert(dynamicScript.async and dynamicScript:hasAttribute("async"))
+  local dialog = document:createElement("dialog")
+  assert(not dialog.open and not dialog:hasAttribute("open"))
+  dialog.open = true
+  assert(dialog.open and dialog:hasAttribute("open") and dialog:getAttribute("open") == "")
+  dialog.open = false
+  assert(not dialog.open and not dialog:hasAttribute("open"))
+  local nonDialogOpen = document:createElement("div")
+  nonDialogOpen.open = true
+  assert(not nonDialogOpen.open and not nonDialogOpen:hasAttribute("open"))
   local hiddenControl = document:createElement("div")
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"))
   hiddenControl.hidden = true

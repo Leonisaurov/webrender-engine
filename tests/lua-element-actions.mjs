@@ -32,12 +32,16 @@ try {
 
         local result = document:getElementById("result")
         local dialog = document:getElementById("lua-dialog")
-        assert(dialog and not dialog:hasAttribute("open"), "dialog starts closed")
+        assert(dialog and not dialog.open and not dialog:hasAttribute("open"), "dialog starts closed")
+        dialog.open = true
+        assert(dialog.open and dialog:hasAttribute("open"), "Element.open opens a dialog and reflects its boolean attribute")
+        dialog.open = false
+        assert(not dialog.open and not dialog:hasAttribute("open"), "Element.open closes a dialog and removes its attribute")
         dialog:show()
-        assert(dialog:hasAttribute("open") and not dialog:matches(":modal"),
+        assert(dialog.open and dialog:hasAttribute("open") and not dialog:matches(":modal"),
           "Element.show opens a dialog without making it modal")
         dialog:show()
-        assert(dialog:hasAttribute("open") and not dialog:matches(":modal"),
+        assert(dialog.open and dialog:hasAttribute("open") and not dialog:matches(":modal"),
           "Element.show leaves an already-open dialog non-modal")
         document:getElementById("choice"):addEventListener("click", function()
           result:setAttribute("data-click-event", "yes")

@@ -194,6 +194,7 @@ try {
       const element = document.createElement('div');
       const input = document.createElement('input');
       const scriptElement = document.createElement('script');
+      const dialog = document.createElement('dialog');
       const siblingParent = document.createElement('div');
       const leftSibling = document.createElement('i');
       const textGap = document.createTextNode('gap');
@@ -217,7 +218,7 @@ try {
         Node: [element],
         Document: [document],
         DocumentFragment: [surfaceFragment],
-        Element: [element, input, scriptElement],
+        Element: [element, input, scriptElement, dialog],
         DOMTokenList: [element.classList],
         CSSStyleDeclaration: [element.style],
         Storage: [localStorage],
@@ -396,6 +397,13 @@ try {
       hiddenControl.hidden = false;
       assertGuest(hiddenStartsFalse && hiddenSetsAttribute && !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden'),
         'Element.hidden reflects and mutates its boolean attribute');
+      assertGuest(typeof dialog.open === 'boolean' && dialog.open === false,
+        'HTMLDialogElement.open is present and initially false');
+      dialog.open = true;
+      const dialogOpenReflects = dialog.open && dialog.hasAttribute('open');
+      dialog.open = false;
+      assertGuest(dialogOpenReflects && !dialog.open && !dialog.hasAttribute('open'),
+        'HTMLDialogElement.open reflects and mutates its boolean attribute');
       const focusA = document.createElement('button');
       const focusB = document.createElement('button');
       document.body.append(focusA, focusB);

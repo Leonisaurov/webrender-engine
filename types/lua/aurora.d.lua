@@ -186,6 +186,7 @@ local DocumentFragment = {}
 ---@field validity ValidityState (read-only)
 ---@field required boolean
 ---@field async boolean
+---@field open boolean
 ---@field form Element|nil (read-only)
 local Element = {}
 

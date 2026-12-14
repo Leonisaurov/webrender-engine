@@ -552,6 +552,17 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.async = !!args[0];
     else return target.async;
   },
+  'Element.open': (target, args, context) => {
+    if (target.tagName !== 'dialog') {
+      if (!args.length) return false;
+      return;
+    }
+    if (args.length) {
+      if (args[0]) target.setAttribute('open', '');
+      else target.removeAttribute('open');
+      context.engine.invalidate('style');
+    } else return target.hasAttribute('open');
+  },
   'Element.getAttribute': (target, args) => target.getAttribute(String(args[0] ?? '')),
   'Element.getAttributeNames': (target) => target.getAttributeNames(),
   'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
