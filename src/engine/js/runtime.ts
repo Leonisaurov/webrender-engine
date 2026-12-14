@@ -2046,12 +2046,13 @@ export class ScriptRuntime {
       def('readOnly', () => node.readOnly ? ctx.true : ctx.false, (v) => { node.readOnly = this.toBoolean(v); });
       def('required', () => node.required ? ctx.true : ctx.false, (v) => { node.required = this.toBoolean(v); });
       def('maxLength', () => ctx.newNumber(node.maxLength));
+      def('minLength', () => ctx.newNumber(node.minLength));
       def('form', () => node.form ? this.wrapNode(node.form) : ctx.null);
       def('validity', () => {
         const vo = ctx.newObject();
         const snapshot = node.validity;
         for (const name of [
-          'valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+          'valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort',
           'stepMismatch', 'rangeUnderflow', 'rangeOverflow', 'badInput', 'customError', 'valid',
         ] as const) {
           ctx.defineProp(vo, name, {

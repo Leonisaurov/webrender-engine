@@ -311,7 +311,8 @@ const source = `
   requiredControl.required = true
   local invalidValidity = requiredControl.validity
   assert(not invalidValidity.valid and invalidValidity.valueMissing and not invalidValidity.typeMismatch
-    and not invalidValidity.patternMismatch and not invalidValidity.tooLong and not invalidValidity.stepMismatch
+    and not invalidValidity.patternMismatch and not invalidValidity.tooLong and not invalidValidity.tooShort
+    and not invalidValidity.stepMismatch
     and not invalidValidity.rangeUnderflow
     and not invalidValidity.rangeOverflow and not invalidValidity.badInput and not invalidValidity.customError,
     "ValidityState reports valueMissing for an empty required control and keeps other flags false")
@@ -323,6 +324,14 @@ const source = `
   local validityWriteOk = pcall(function() invalidValidity.valueMissing = false end)
   assert(not validityWriteOk and invalidValidity.valueMissing,
     "ValidityState snapshot flags are read-only in Lua")
+  local tooShortScriptValue = document:createElement("input")
+  tooShortScriptValue.type = "text"
+  tooShortScriptValue:setAttribute("minlength", "3")
+  tooShortScriptValue.value = "ab"
+  local minLengthWriteOk = pcall(function() tooShortScriptValue.minLength = 4 end)
+  assert(not minLengthWriteOk and tooShortScriptValue.minLength == 3
+    and not tooShortScriptValue.validity.tooShort,
+    "minLength reflects its attribute and scripted short values do not set tooShort")
   local disabledRequired = document:createElement("input")
   disabledRequired.required = true
   disabledRequired.disabled = true

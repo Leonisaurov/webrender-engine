@@ -1062,6 +1062,7 @@ export interface ValidityStateSnapshot {
   typeMismatch: boolean;
   patternMismatch: boolean;
   tooLong: boolean;
+  tooShort: boolean;
   stepMismatch: boolean;
   rangeUnderflow: boolean;
   rangeOverflow: boolean;
@@ -1095,6 +1096,7 @@ export class Element extends DomNode {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
+  private _valueWasChangedByUser = false;
   private _customValidityMessage = '';
   _svgTree: any = null; // árbol SVG parseado para <svg> inline
   _loadedImage: any = null; // Image del host cargada
@@ -1451,7 +1453,14 @@ export class Element extends DomNode {
   }
   set value(v: string) {
     this._value = String(v);
+    this._valueWasChangedByUser = false;
     // el value no participa en la cascada (solo en el layout del control)
+    if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
+  }
+  /** @internal Record a value edit produced by the host input controller. */
+  _setValueFromUserInput(value: string): void {
+    this._value = String(value);
+    this._valueWasChangedByUser = true;
     if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
   }
   get checked(): boolean {
@@ -1491,6 +1500,12 @@ export class Element extends DomNode {
   get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
+  get minLength(): number {
+    const attribute = this.getAttribute('minlength');
+    if (attribute === null || !/^\s*\+?\d/.test(attribute)) return -1;
+    const parsed = parseInt(attribute, 10);
+    return parsed >= 0 && parsed <= 0x7fffffff ? parsed : -1;
+  }
   get defaultValue(): string {
     if (this.tagName === 'input') return this.getAttribute('value') ?? '';
     if (this.tagName === 'textarea') return this.textContent;
@@ -1537,6 +1552,7 @@ export class Element extends DomNode {
       typeMismatch: false,
       patternMismatch: false,
       tooLong: false,
+      tooShort: false,
       stepMismatch: false,
       rangeUnderflow: false,
       rangeOverflow: false,
@@ -1545,7 +1561,7 @@ export class Element extends DomNode {
     };
     if (!this.willValidate) return { valid: !flags.customError, ...flags };
 
-    const type = this.tagName === 'textarea' ? 'text' : this.type;
+    const type = (this.tagName === 'textarea' ? 'text' : this.type).toLowerCase();
     const v = this.value ?? '';
     if (this.required && v.trim() === '') flags.valueMissing = true;
     if (v !== '') {
@@ -1555,6 +1571,10 @@ export class Element extends DomNode {
       }
       if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) flags.typeMismatch = true;
       if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) flags.typeMismatch = true;
+      const supportsLengthConstraints = this.tagName === 'textarea'
+        || (this.tagName === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password'].includes(type));
+      const minLength = supportsLengthConstraints ? this.minLength : -1;
+      if (this._valueWasChangedByUser && minLength >= 0 && v.length < minLength) flags.tooShort = true;
       if (type === 'number') {
         const parsedNumber = parseValidFloatingPointNumber(v);
         const n = parsedNumber ?? NaN;
@@ -1594,7 +1614,7 @@ export class Element extends DomNode {
     this.setAttribute('open', '');
   }
 
-  /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
+  /** Validación básica de formularios (required, pattern, type, min/max/length y step). */
   checkValidity(): boolean {
     if (!this.willValidate) return true;
     return this.validity.valid;
@@ -1653,6 +1673,7 @@ export class Element extends DomNode {
     const defaultCheckedRadios = new Map<string, Element>();
     for (const field of fields) {
       field._value = null;
+      field._valueWasChangedByUser = false;
       field._state.checked = undefined;
       field._onAttrsChanged?.();
       if (this.tagName === 'form' && field.tagName === 'input' && field.type.toLowerCase() === 'radio'
@@ -1737,6 +1758,7 @@ export class Element extends DomNode {
     (clone.classList as any)._set = new Set((this.classList as any)._set);
     if (this.style) clone.style = this.style.cloneFor(clone);
     clone._value = this._value;
+    clone._valueWasChangedByUser = this._valueWasChangedByUser;
     clone._state.checked = this._state.checked;
     clone._state.disabled = this._state.disabled;
     return clone;

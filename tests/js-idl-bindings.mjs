@@ -528,7 +528,7 @@ try {
       invalidValidity.valueMissing = false;
       const exposesInvalidValidity = invalidValidity.valid === false && invalidValidity.valueMissing === true &&
         invalidValidity.typeMismatch === false && invalidValidity.patternMismatch === false &&
-        invalidValidity.tooLong === false && invalidValidity.stepMismatch === false &&
+        invalidValidity.tooLong === false && invalidValidity.tooShort === false && invalidValidity.stepMismatch === false &&
         invalidValidity.rangeUnderflow === false &&
         invalidValidity.rangeOverflow === false && invalidValidity.badInput === false &&
         invalidValidity.customError === false &&
@@ -632,6 +632,15 @@ try {
       patternValidity.setAttribute('pattern', '[0-9]+');
       patternValidity.value = 'abc';
       const reportsPatternMismatch = patternValidity.validity.patternMismatch && !patternValidity.validity.valid;
+      const tooShortScriptValue = document.createElement('input');
+      tooShortScriptValue.type = 'text';
+      tooShortScriptValue.setAttribute('minlength', '3');
+      tooShortScriptValue.value = 'ab';
+      const minLengthDescriptor = Object.getOwnPropertyDescriptor(tooShortScriptValue, 'minLength');
+      tooShortScriptValue.minLength = 4;
+      const scriptedShortValueDoesNotMismatch = tooShortScriptValue.minLength === 3 &&
+        minLengthDescriptor?.set === undefined &&
+        !tooShortScriptValue.validity.tooShort;
       const numberValidity = document.createElement('input');
       numberValidity.type = 'number';
       numberValidity.value = 'abc';
@@ -663,7 +672,7 @@ try {
       const tooLongValidity = document.createElement('input');
       tooLongValidity.setAttribute('maxlength', '2');
       tooLongValidity.value = 'long';
-      assertGuest(reportsTypeMismatch && reportsPatternMismatch && reportsBadInput && reportsDefaultStepMismatch &&
+      assertGuest(reportsTypeMismatch && reportsPatternMismatch && scriptedShortValueDoesNotMismatch && reportsBadInput && reportsDefaultStepMismatch &&
         anyStepDisablesMismatch && acceptsAlignedDecimalStep && reportsDecimalStepMismatch && invalidStepUsesDefault &&
         usesValueAttributeAsStepBase && reportsRangeUnderflow && reportsRangeOverflow && tooLongValidity.validity.tooLong,
       'ValidityState reports all supported validation failure flags');

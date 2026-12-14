@@ -448,9 +448,18 @@ const clickAt = async (docX, docY) => {
     input.setAttribute('style', 'position:fixed;left:20px;top:20px;width:160px;height:24px;z-index:2147483647');
     const textarea = e.document.createElement('textarea');
     textarea.id = 'input-event-textarea-probe';
+    textarea.setAttribute('minlength', '4');
     textarea.value = 'xy';
     textarea._caret = 1;
-    e.document.body.append(input, textarea);
+    const minLengthForm = e.document.createElement('form');
+    minLengthForm.id = 'min-length-form-probe';
+    const minLengthInput = e.document.createElement('input');
+    minLengthInput.id = 'min-length-input-probe';
+    minLengthInput.type = 'text';
+    minLengthInput.setAttribute('minlength', '3');
+    minLengthInput.setAttribute('value', 'abc');
+    minLengthForm.appendChild(minLengthInput);
+    e.document.body.append(input, textarea, minLengthForm);
     e.invalidate('style');
     e.flushLayout();
     e.requestFocus(input);
@@ -502,7 +511,7 @@ const clickAt = async (docX, docY) => {
       end)
       textarea:addEventListener('input', function(event)
         textarea:setAttribute('data-lua-textarea-summary', event.inputType .. '|'
-          .. tostring(event.data == '\\n'))
+          .. tostring(event.data == '\\n') .. '|' .. tostring(textarea.validity.tooShort))
       end)
     `, 'input-event-editing.lua');
 
@@ -532,21 +541,66 @@ const clickAt = async (docX, docY) => {
     const afterCanceledQuickJsBeforeInput = input.value;
     hostPrevented.push(dispatchKey('L'));
     const afterCanceledLuaBeforeInput = input.value;
+    const tooShortBeforeEdit = JSON.parse(e.scriptRuntime.evalScript(
+      'JSON.stringify([document.getElementById("min-length-input-probe").minLength,' +
+      'document.getElementById("min-length-input-probe").validity.tooShort])'));
+    const luaProgrammaticShortValue = await e.runLuaScript(`
+      local input = document:getElementById('min-length-input-probe')
+      input.value = 'ab'
+      assert(input.minLength == 3 and not input.validity.tooShort,
+        'script-set values below minlength do not set tooShort')
+    `, 'minlength-programmatic-value.lua');
+    const afterLuaShortValue = JSON.parse(e.scriptRuntime.evalScript(
+      'JSON.stringify([document.getElementById("min-length-input-probe").value,' +
+      'document.getElementById("min-length-input-probe").validity.tooShort])'));
+    minLengthInput.value = 'abc';
+    e.requestFocus(minLengthInput);
+    minLengthInput._caret = 3;
+    dispatchKey('Backspace');
+    const afterUserShortValue = JSON.parse(e.scriptRuntime.evalScript(
+      'JSON.stringify([document.getElementById("min-length-input-probe").value,' +
+      'document.getElementById("min-length-input-probe").validity.tooShort])'));
+    const luaUserShortValue = await e.runLuaScript(`
+      local input = document:getElementById('min-length-input-probe')
+      assert(input.value == 'ab' and input.validity.tooShort,
+        'user input below minlength is exposed to Lua')
+    `, 'minlength-user-value.lua');
+    const luaClearedUserShortValue = await e.runLuaScript(`
+      local input = document:getElementById('min-length-input-probe')
+      input.value = 'ab'
+      assert(not input.validity.tooShort,
+        'a script assignment clears the user-edited tooShort state')
+    `, 'minlength-script-reset.lua');
+    const afterScriptShortValue = JSON.parse(e.scriptRuntime.evalScript(
+      'JSON.stringify(document.getElementById("min-length-input-probe").validity.tooShort)'));
+    minLengthInput.value = 'abc';
+    minLengthInput._caret = 3;
+    dispatchKey('Backspace');
+    e.scriptRuntime.evalScript('document.getElementById("min-length-form-probe").reset()');
+    const afterFormReset = JSON.parse(e.scriptRuntime.evalScript(
+      'JSON.stringify([document.getElementById("min-length-input-probe").value,' +
+      'document.getElementById("min-length-input-probe").validity.tooShort])'));
     const samples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventSamples)'));
     const beforeSamples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputBeforeSamples)'));
     const eventOrder = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventOrder)'));
     const luaInputSummary = input.getAttribute('data-lua-input-summary');
     const luaTextareaSummary = textarea.getAttribute('data-lua-textarea-summary');
+    const textareaTooShortAfterUserEdit = textarea.validity.tooShort;
     const luaBeforeInputCanceled = input.getAttribute('data-lua-beforeinput-canceled');
     e.requestFocus(null);
     input.remove();
     textarea.remove();
+    minLengthForm.remove();
     e.invalidate('dom');
     return {
       luaReady, hostPrevented, afterBackspace, afterDelete, afterInsert,
       afterLineBreak, afterCanceledKeydown, afterCanceledQuickJsBeforeInput,
       afterCanceledLuaBeforeInput, samples, beforeSamples, eventOrder,
       luaInputSummary, luaTextareaSummary, luaBeforeInputCanceled,
+      textareaTooShortAfterUserEdit,
+      tooShortBeforeEdit, luaProgrammaticShortValue, afterLuaShortValue,
+      afterUserShortValue, luaUserShortValue, luaClearedUserShortValue,
+      afterScriptShortValue, afterFormReset,
     };
   });
   const metadataOkay = textInput.samples?.length === 4 &&
@@ -574,9 +628,16 @@ const clickAt = async (docX, docY) => {
     textInput.afterLineBreak === 'x\ny' && textInput.afterCanceledKeydown === 'aZ' &&
     textInput.afterCanceledQuickJsBeforeInput === 'aZ' && textInput.afterCanceledLuaBeforeInput === 'aZ' &&
     metadataOkay && beforeInputMetadataOkay && eventOrderOkay &&
-    textInput.luaInputSummary === '3|insertText|Z|2' && textInput.luaTextareaSummary === 'insertLineBreak|true' &&
+    textInput.luaInputSummary === '3|insertText|Z|2' && textInput.luaTextareaSummary === 'insertLineBreak|true|true' &&
+    textInput.textareaTooShortAfterUserEdit === true &&
     textInput.luaBeforeInputCanceled === 'true',
     JSON.stringify(textInput));
+  check('validity: minlength distingue edición de usuario y valor de script',
+    textInput.tooShortBeforeEdit?.join('|') === '3|false' && textInput.luaProgrammaticShortValue &&
+    textInput.afterLuaShortValue?.join('|') === 'ab|false' &&
+    textInput.afterUserShortValue?.join('|') === 'ab|true' && textInput.luaUserShortValue &&
+    textInput.luaClearedUserShortValue && textInput.afterScriptShortValue === false &&
+    textInput.afterFormReset?.join('|') === 'abc|false', JSON.stringify(textInput));
 }
 
 import { writeFileSync } from 'node:fs';

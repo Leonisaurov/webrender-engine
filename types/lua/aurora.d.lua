@@ -235,6 +235,7 @@ function DOMRectReadOnly:toJSON() end
 ---@field readOnly boolean
 ---@field hidden boolean
 ---@field maxLength integer (read-only)
+---@field minLength integer (read-only)
 ---@field willValidate boolean (read-only)
 ---@field scrollTop number
 ---@field scrollLeft number
@@ -643,6 +644,7 @@ function FormDataObject:set(name, value) end
 ---@field typeMismatch boolean (read-only)
 ---@field patternMismatch boolean (read-only)
 ---@field tooLong boolean (read-only)
+---@field tooShort boolean (read-only)
 ---@field stepMismatch boolean (read-only)
 ---@field rangeUnderflow boolean (read-only)
 ---@field rangeOverflow boolean (read-only)

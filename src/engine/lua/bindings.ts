@@ -603,6 +603,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'ValidityState.typeMismatch': (target) => (target as LuaValidityStateFacade).snapshot.typeMismatch,
   'ValidityState.patternMismatch': (target) => (target as LuaValidityStateFacade).snapshot.patternMismatch,
   'ValidityState.tooLong': (target) => (target as LuaValidityStateFacade).snapshot.tooLong,
+  'ValidityState.tooShort': (target) => (target as LuaValidityStateFacade).snapshot.tooShort,
   'ValidityState.stepMismatch': (target) => (target as LuaValidityStateFacade).snapshot.stepMismatch,
   'ValidityState.rangeUnderflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeUnderflow,
   'ValidityState.rangeOverflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeOverflow,
@@ -651,6 +652,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     } else return target.hidden;
   },
   'Element.maxLength': (target) => target.maxLength,
+  'Element.minLength': (target) => target.minLength,
   'Element.willValidate': (target) => target.willValidate,
   'Element.scrollTop': (target, args, context) => {
     const engine = context.engine;
