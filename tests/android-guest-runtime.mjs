@@ -1951,6 +1951,55 @@ assert.equal(await vm.runInContext('blobReadableStreamPromise', context), '65536
   'Blob stream chunks, queued close state, bytes() copies and ReadableStream.from consume bounded data');
 assert.equal(await vm.runInContext('responseBodyStreamPromise', context), 'true|65,66|true|true|TypeError|67,68|true',
   'Response.body streams bytes and bytes() consumes the body for bodyUsed and clone');
+runtime.evalScript(`globalThis.teeStreamPromise = (async () => {
+  const source = ReadableStream.from([new Uint8Array([65, 66]), new Uint8Array([67])]);
+  const [left, right] = source.tee(), leftReader = left.getReader(), rightReader = right.getReader();
+  const leftFirst = await leftReader.read(), rightFirst = await rightReader.read();
+  const leftSecond = await leftReader.read(), rightSecond = await rightReader.read();
+  const leftDone = await leftReader.read(), rightDone = await rightReader.read();
+  leftReader.releaseLock(); rightReader.releaseLock();
+  return [leftFirst.value.join(','), rightFirst.value.join(','), leftFirst.value === rightFirst.value,
+    leftSecond.value.join(','), rightSecond.value.join(','), leftDone.done, rightDone.done, source.locked].join('|');
+})();
+globalThis.teeCancelPromise = (async () => {
+  let cancelReason = '';
+  const source = new ReadableStream({ pull(controller) { controller.enqueue('item'); }, cancel(reason) { cancelReason = reason.join(','); } });
+  const [left, right] = source.tee(), leftReader = left.getReader();
+  const rightCancel = right.cancel('right'), item = await leftReader.read(), leftCancel = leftReader.cancel('left');
+  await Promise.all([leftCancel, rightCancel]); leftReader.releaseLock();
+  return [item.value, cancelReason, source.locked].join('|');
+})();
+globalThis.teeLimitPromise = (async () => {
+  const source = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(524289)); } });
+  const [fast] = source.tee(), reader = fast.getReader();
+  const first = await reader.read(); let errorName = '';
+  try { await reader.read(); } catch (error) { errorName = error.name; }
+  return [first.value.length, errorName].join('|');
+})().catch(error => 'outer:' + error.name);`);
+runtime.evalScript(`globalThis.byteTeePromise = (async () => {
+  const source = new ReadableStream({ type: 'bytes', start(controller) { controller.enqueue(new Uint8Array([9, 8])); controller.close(); } });
+  const [left, right] = source.tee(), leftReader = left.getReader(), rightReader = right.getReader();
+  const leftValue = await leftReader.read(), rightValue = await rightReader.read();
+  leftReader.releaseLock(); rightReader.releaseLock();
+  return [leftValue.value.join(','), rightValue.value.join(','), leftValue.value !== rightValue.value].join('|');
+})();`);
+runtime.evalScript(`globalThis.teeErrorPromise = (async () => {
+  const source = new ReadableStream({ pull(controller) { controller.error(new TypeError('source failed')); } });
+  const [left, right] = source.tee(), leftReader = left.getReader(), rightReader = right.getReader();
+  const results = await Promise.all([leftReader.read().then(() => '', error => error.name), rightReader.read().then(() => '', error => error.name)]);
+  leftReader.releaseLock(); rightReader.releaseLock();
+  return [results.join(','), source.locked].join('|');
+})();`);
+assert.equal(await vm.runInContext('teeStreamPromise', context), '65,66|65,66|true|67|67|true|true|false',
+  'ReadableStream.tee duplicates chunks, propagates close, locks the source, then releases it');
+assert.equal(await vm.runInContext('teeCancelPromise', context), 'item|left,right|false',
+  'ReadableStream.tee waits for both branch cancellations before cancelling the source');
+assert.equal(await vm.runInContext('teeLimitPromise', context), '524289|RangeError',
+  'ReadableStream.tee allows a pending consumer and errors when a slow branch would buffer over 512 KiB');
+assert.equal(await vm.runInContext('byteTeePromise', context), '9,8|9,8|true',
+  'ReadableStream.tee copies Uint8Array chunks for byte streams');
+assert.equal(await vm.runInContext('teeErrorPromise', context), 'TypeError,TypeError|false',
+  'ReadableStream.tee propagates source errors to both branches and releases the source');
 runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
   const request = new Request('/upload', { method: 'POST', body: 'request body' });
   const clone = request.clone(), reader = request.body.getReader();
