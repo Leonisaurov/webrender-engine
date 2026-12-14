@@ -1,0 +1,63 @@
+name: Sync Aurora main into Android browser
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-android-browser-from-main
+  cancel-in-progress: false
+
+jobs:
+  sync-feature-branch:
+    name: Merge main into feat/android-browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out complete history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Merge main into Android browser branch
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main feat/android-browser
+          git checkout --force --track origin/feat/android-browser
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "feat/android-browser already contains origin/main"
+            exit 0
+          fi
+
+          if ! git merge --no-edit origin/main; then
+            conflicts="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+            git merge --abort
+            echo "Could not merge main into feat/android-browser. Resolve conflicts in: ${conflicts}" >&2
+            exit 1
+          fi
+
+          if git push origin HEAD:refs/heads/feat/android-browser; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Push to feat/android-browser was rejected; check branch protection and Actions write access." >&2
+            exit 1
+          fi
+
+      - name: Run Android CI against the synchronized branch
+        if: steps.sync.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run android-runtime-smoke.yml --ref feat/android-browser
