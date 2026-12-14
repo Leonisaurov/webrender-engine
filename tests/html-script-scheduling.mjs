@@ -717,28 +717,41 @@ try {
         return {
           ok: true,
           url: requestUrl.href,
-          text: async () => '<!doctype html><p id="relative-navigation">loaded</p>',
+          text: async () => `<!doctype html><body><p id="relative-navigation">loaded</p>
+            <script>window.addEventListener('popstate', event => document.body.setAttribute('data-js-popstate', String(event.state)))</script>
+            <script type="text/lua">window:addEventListener("popstate", function(event) document.body:setAttribute("data-lua-popstate", tostring(event.state)) end)</script>
+          </body>`,
         };
       };
       await engine.loadUrl('/relative-navigation.html');
       const relativeNavigationHasVirtualOrigin = engine.currentUrl === relativeNavigationUrl
         && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+      engine.scriptRuntime?.evalScript("history.pushState('restored-state', '', '#history-state')", 'history-state.js');
+      const historyUrlWithState = new URL('#history-state', relativeNavigationUrl).href;
       const historyLengthBeforeTraversal = engine.sessionHistory.length;
       await engine.loadUrl('/history-navigation-next.html');
       const historyForwardUrl = engine.currentUrl;
       const historyStackGrew = engine.sessionHistory.length === historyLengthBeforeTraversal + 1;
       const historyBackStarted = await engine.runLuaScript('window.history:back()', 'history-back.lua');
-      for (let attempt = 0; attempt < 40 && (engine.currentUrl !== relativeNavigationUrl || !engine.ready); attempt++) {
+      const hasRestoredPopState = () => engine.document.body?.getAttribute('data-js-popstate') === 'restored-state'
+        && engine.document.body?.getAttribute('data-lua-popstate') === 'restored-state';
+      for (let attempt = 0; attempt < 80
+        && (engine.currentUrl !== historyUrlWithState || !engine.ready || !hasRestoredPopState()); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 5));
       }
-      const historyBackLoadedPreviousDocument = engine.currentUrl === relativeNavigationUrl
-        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+      const historyBackLoadedPreviousDocument = engine.currentUrl === historyUrlWithState
+        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded'
+        && hasRestoredPopState();
       engine.scriptRuntime?.evalScript('history.forward()');
-      for (let attempt = 0; attempt < 40 && (engine.currentUrl !== historyForwardUrl || !engine.ready); attempt++) {
+      const hasEmptyPopState = () => engine.document.body?.getAttribute('data-js-popstate') === 'null'
+        && engine.document.body?.getAttribute('data-lua-popstate') === 'nil';
+      for (let attempt = 0; attempt < 80
+        && (engine.currentUrl !== historyForwardUrl || !engine.ready || !hasEmptyPopState()); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 5));
       }
       const historyForwardLoadedNextDocument = engine.currentUrl === historyForwardUrl
-        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded'
+        && hasEmptyPopState();
       const historyTraversalPreservedLength = engine.sessionHistory.length === historyLengthBeforeTraversal + 1;
       const cspSources = new Map([
         ['/csp-self.js', `document.getElementById('csp-marker').setAttribute('data-self-js', 'ran')`],

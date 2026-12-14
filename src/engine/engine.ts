@@ -17,7 +17,7 @@ import { installReplacedLayout } from './layout/replaced';
 import { Box, findBox } from './layout/box';
 import { PaintEngine } from './paint/painter';
 import { InputController } from './events/input';
-import { EngineEvent, dispatchEvent } from './events/events';
+import { EngineEvent, EnginePopStateEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
@@ -981,6 +981,9 @@ export class RenderEngine {
     historyNavigation: HistoryNavigation = { kind: 'none' },
   ): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
+    const traversedHistoryState = historyNavigation.kind === 'traverse'
+      ? this.sessionHistory.stateAt(historyNavigation.index)
+      : null;
     // A navigation request is not a new document until its response is
     // accepted here. Keep the active document's queued microtasks alive when
     // a speculative load fails or loses a race.
@@ -1626,8 +1629,17 @@ export class RenderEngine {
       loadedDocument.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(loadedDocument, loadEvent);
-      this.scriptRuntime?.fireWindowEvent(loadEvent);
-      this.luaRuntime?.dispatchWindowEvent(loadEvent);
+      const jsRuntimeAtLoad = this.scriptRuntime;
+      const luaRuntimeAtLoad = this.luaRuntime;
+      jsRuntimeAtLoad?.fireWindowEvent(loadEvent);
+      luaRuntimeAtLoad?.dispatchWindowEvent(loadEvent);
+      if (historyNavigation.kind === 'traverse' && isCurrentDocument()) {
+        const popStateEvent = new EnginePopStateEvent('popstate', { state: traversedHistoryState });
+        jsRuntimeAtLoad?.fireWindowEvent(popStateEvent);
+        if (!popStateEvent.immediateStopped && isCurrentDocument()) {
+          luaRuntimeAtLoad?.dispatchWindowEvent(popStateEvent);
+        }
+      }
       this.emit('resources-loaded', null);
     });
 

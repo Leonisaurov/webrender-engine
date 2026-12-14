@@ -31,6 +31,10 @@ export class EngineSessionHistory {
     return this.entries[this.currentIndex]?.state ?? null;
   }
 
+  stateAt(index: number): string | null {
+    return this.entries[index]?.state ?? null;
+  }
+
   validateNavigationUrl(url: string): void {
     if (utf8Bytes(url) > MAX_SESSION_HISTORY_URL_BYTES) {
       throw new TypeError(`History URL exceeds the ${MAX_SESSION_HISTORY_URL_BYTES}-byte limit`);

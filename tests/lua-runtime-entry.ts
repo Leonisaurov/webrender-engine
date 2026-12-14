@@ -837,6 +837,13 @@ assert.equal(await runtime.execute(`
     "Navigator is available as a global and a Window member")
   assert(navigator:sendBeacon("/metrics") == 0,
     "Navigator.sendBeacon is explicitly non-operational")
+  local syntheticPopState = PopStateEvent("popstate", { state = "synthetic-state" })
+  local syntheticPopStateSeen = false
+  window:addEventListener("popstate", function(event)
+    syntheticPopStateSeen = event.state == "synthetic-state" and not event.bubbles and not event.cancelable
+  end, { once = true })
+  assert(window:dispatchEvent(syntheticPopState) and syntheticPopStateSeen,
+    "Lua PopStateEvent dispatch shares its state with the window listener")
   local history = window.history
   local initialHistoryLength = history.length
   history:pushState("first", "title", "/app/history-first")

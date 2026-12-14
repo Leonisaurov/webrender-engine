@@ -106,6 +106,19 @@ export class EngineEvent {
   get srcElement(): any { return this.target; }
 }
 
+/** Session-history traversal event; Aurora currently preserves text or null. */
+export class EnginePopStateEvent extends EngineEvent {
+  readonly state: string | null;
+
+  constructor(type = 'popstate', init: { bubbles?: boolean; cancelable?: boolean; state?: string | null } = {}) {
+    super(type, {
+      bubbles: init.bubbles ?? false,
+      cancelable: init.cancelable ?? false,
+    });
+    this.state = init.state ?? null;
+  }
+}
+
 /** Construye la ruta de captura/bubbling desde target hasta la raíz. */
 function eventPath(target: DomNode): any[] {
   const path: any[] = [];

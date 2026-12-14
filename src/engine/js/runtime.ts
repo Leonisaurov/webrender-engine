@@ -13,7 +13,7 @@ import {
   newQuickJSWASMModuleFromVariant, newVariant, QuickJSContext, QuickJSRuntime as QJSRuntime,
   QuickJSHandle, Scope, shouldInterruptAfterDeadline, type ExecutePendingJobsResult,
 } from 'quickjs-emscripten-core';
-import { EngineEvent, dispatchEvent } from '../events/events';
+import { EngineEvent, EnginePopStateEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import {
@@ -2361,6 +2361,12 @@ export class ScriptRuntime {
     }
     this.setPropD(obj, 'data', ev.data === null || ev.data === undefined ? ctx.null : ctx.newString(ev.data));
     this.setPropD(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
+    if (ev instanceof EnginePopStateEvent) {
+      ctx.defineProp(obj, 'state', {
+        get: () => ev.state === null ? ctx.null : ctx.newString(ev.state),
+        set: undefined, enumerable: true, configurable: true,
+      });
+    }
     this.setPropD(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
     ctx.setProp(obj, 'isTrusted', ctx.false);
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
@@ -2439,7 +2445,27 @@ export class ScriptRuntime {
       h.dispose();
       return value;
     };
-    const ev = new EngineEvent(type, { bubbles: readBool('bubbles'), cancelable: readBool('cancelable') });
+    const bubbles = readBool('bubbles');
+    const cancelable = readBool('cancelable');
+    const stateHandle = ctx.getProp(wrapper, 'state');
+    let stateType = 'undefined';
+    let stateIsNull = false;
+    let isPopStateEvent = false;
+    let state: string | null = null;
+    try {
+      stateType = ctx.typeof(stateHandle);
+      stateIsNull = stateType === 'object' && ctx.dump(stateHandle) === null;
+      isPopStateEvent = stateType === 'string' || stateIsNull;
+      state = stateType === 'string' ? ctx.getString(stateHandle) : null;
+    } finally {
+      stateHandle.dispose();
+    }
+    if (stateType !== 'undefined' && !isPopStateEvent) {
+      throw new TypeError('Aurora PopStateEvent state supports only strings and null');
+    }
+    const ev = isPopStateEvent
+      ? new EnginePopStateEvent(type, { bubbles, cancelable, state })
+      : new EngineEvent(type, { bubbles, cancelable });
     ev.defaultPrevented = readBool('defaultPrevented');
     ev.propagationStopped = readBool('__auroraStopped');
     ev.immediateStopped = readBool('__auroraImmediateStopped');
@@ -3410,6 +3436,18 @@ export class ScriptRuntime {
           this.initEvent(type, bubbles, cancelable); this.detail = detail;
         }
       }
+      class PopStateEvent extends Event {
+        constructor(type, init = {}) {
+          super(type, init);
+          const state = init.state ?? null;
+          if (state !== null && typeof state !== 'string') throw new TypeError('Aurora PopStateEvent state supports only strings and null');
+          Object.defineProperty(this, 'state', { value: state, enumerable: true, configurable: false, writable: false });
+          this.key = ''; this.code = ''; this.repeat = false;
+          for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) this[key] = false;
+          for (const key of ['clientX','clientY','pageX','pageY','button','buttons','deltaX','deltaY','deltaMode']) this[key] = 0;
+          this.data = null; this.inputType = ''; this.detail = 0; this.relatedTarget = null;
+        }
+      }
       class InputEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.inputType = init.inputType ?? ''; this.isComposing = Boolean(init.isComposing); } }
       class FocusEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.relatedTarget = init.relatedTarget ?? null; } }
       class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }
@@ -3428,7 +3466,7 @@ export class ScriptRuntime {
           this.detail = Number(init.detail ?? 0); this.relatedTarget = init.relatedTarget ?? null;
         }
       }
-      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });
+      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, PopStateEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });
       globalThis.__auroraCreateMediaQueryEvent = (type, init) => new MediaQueryListEvent(type, init);
       globalThis.__auroraCreateLegacyEvent = function(kind) {
         const name = String(kind).toLowerCase();

@@ -7,6 +7,8 @@
 ---@class EventInit
 ---@field bubbles? boolean
 ---@field cancelable? boolean
+---@class PopStateEventInit: EventInit
+---@field state? string|nil
 ---@class KeyboardEventInit: EventInit
 ---@field key? string
 ---@field code? string
@@ -575,6 +577,10 @@ local Navigator = {}
 ---@return any
 function Navigator:sendBeacon(url, data) end
 
+---@class PopStateEvent: Event
+---@field state string|nil (read-only)
+local PopStateEvent = {}
+
 ---@class URL
 ---@field href string
 ---@field origin string (read-only)
@@ -931,6 +937,9 @@ WheelEvent = nil
 
 ---@type fun(type: string, inputEventInitDict?: InputEventInit): Event
 InputEvent = nil
+
+---@type fun(type: string, popStateEventInitDict?: PopStateEventInit): PopStateEvent
+PopStateEvent = nil
 
 ---@type AuroraTask
 task = nil

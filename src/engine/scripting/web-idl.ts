@@ -8,7 +8,7 @@ export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
-  | 'MediaQueryListEvent' | 'History' | 'Navigator'
+  | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMRectReadOnly>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -338,6 +338,11 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ], operations: [
       op('sendBeacon', 'Navigator.sendBeacon', 'any', arg('url', 'DOMString'), arg('data', 'DOMString?', true)),
     ],
+  },
+  {
+    name: 'PopStateEvent', inherits: 'Event', attributes: [
+      attr('state', 'DOMString?', 'PopStateEvent.state'),
+    ], operations: [],
   },
   {
     name: 'URL', attributes: [

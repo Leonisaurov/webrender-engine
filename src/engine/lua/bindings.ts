@@ -7,7 +7,7 @@ import {
   MAX_DOM_SELECTOR_RESULTS,
 } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
-import { EngineEvent } from '../events/events';
+import { EngineEvent, EnginePopStateEvent } from '../events/events';
 import { StorageArea } from '../scripting/storage';
 import {
   formDataEntryByteLength,
@@ -393,6 +393,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaFormDataFacade) return findInterface('FormData');
   if (value instanceof LuaURLFacade) return findInterface('URL');
+  if (value instanceof EnginePopStateEvent) return findInterface('PopStateEvent');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
   if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
@@ -1017,6 +1018,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Event.inputType': (target) => target.inputType,
   'Event.detail': (target) => target.detail ?? 0,
   'Event.relatedTarget': (target) => target.relatedTarget,
+  'PopStateEvent.state': (target) => (target as EnginePopStateEvent).state,
   'Event.preventDefault': (target) => target.preventDefault(),
   'Event.stopPropagation': (target) => target.stopPropagation(),
   'Event.stopImmediatePropagation': (target) => target.stopImmediatePropagation(),

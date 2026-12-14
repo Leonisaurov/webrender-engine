@@ -231,6 +231,7 @@ try {
         Location: [location],
         History: [window.history],
         Navigator: [navigator],
+        PopStateEvent: [new PopStateEvent('popstate', { state: 'synthetic-state' })],
         URL: [new URL('https://aurora.test/path?x=1#h')],
         URLSearchParams: [new URLSearchParams('x=1')],
         FormData: [new FormData()],
@@ -276,6 +277,11 @@ try {
         navigator.language === 'es' && navigator.languages.length === 1 && navigator.languages[0] === 'es' &&
         navigator.platform === 'AuroraSandbox' && navigator.sendBeacon('/metrics') === 0,
       'Navigator fields and the unsupported sendBeacon result match the shared facade');
+      const syntheticPopState = new PopStateEvent('popstate', { state: 'synthetic-state' });
+      assertGuest(syntheticPopState.state === 'synthetic-state' && !syntheticPopState.bubbles && !syntheticPopState.cancelable,
+        'PopStateEvent exposes text state with non-bubbling defaults');
+      assertGuest(Object.getOwnPropertyDescriptor(syntheticPopState, 'state')?.writable === false,
+        'PopStateEvent state is readonly');
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
       const firstPerformanceTime = window.performance.now();

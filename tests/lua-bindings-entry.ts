@@ -22,7 +22,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'DOMRectReadOnly', 'DOMStringMap',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'MediaQueryList', 'MediaQueryListEvent', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
-  'History', 'Navigator',
+  'History', 'Navigator', 'PopStateEvent',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
@@ -48,6 +48,7 @@ const expectedParents: Record<string, string | undefined> = {
   Location: undefined,
   History: undefined,
   Navigator: undefined,
+  PopStateEvent: 'Event',
   URL: undefined,
   URLSearchParams: undefined,
   FormData: undefined,
@@ -948,6 +949,9 @@ const source = `
     "Navigator exposes the shared QuickJS-compatible readonly fields")
   assert(navigator:sendBeacon("/metrics") == 0,
     "Navigator.sendBeacon remains a documented no-op")
+  local popState = PopStateEvent("popstate", { state = "from-lua" })
+  assert(popState.state == "from-lua" and not popState.bubbles and not popState.cancelable,
+    "PopStateEvent exposes bounded state and non-bubbling defaults")
 
   local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
   assert(parsed.href == "https://aurora.test/next?q=two#anchor")
