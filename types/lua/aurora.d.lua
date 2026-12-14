@@ -7,6 +7,14 @@
 ---@class EventInit
 ---@field bubbles? boolean
 ---@field cancelable? boolean
+---@class KeyboardEventInit: EventInit
+---@field key? string
+---@field code? string
+---@field repeat? boolean
+---@field altKey? boolean
+---@field ctrlKey? boolean
+---@field shiftKey? boolean
+---@field metaKey? boolean
 ---@class MutationObserverOptions
 ---@field childList? boolean
 ---@field attributes? boolean
@@ -524,6 +532,11 @@ function Performance:now() end
 ---@field defaultPrevented boolean (read-only)
 ---@field key string (read-only)
 ---@field code string (read-only)
+---@field repeat boolean (read-only)
+---@field altKey boolean (read-only)
+---@field ctrlKey boolean (read-only)
+---@field shiftKey boolean (read-only)
+---@field metaKey boolean (read-only)
 ---@field clientX number (read-only)
 ---@field clientY number (read-only)
 local Event = {}
@@ -690,6 +703,9 @@ FormData = nil
 
 ---@type fun(type: string, eventInitDict?: EventInit): Event
 Event = nil
+
+---@type fun(type: string, keyboardEventInitDict?: KeyboardEventInit): Event
+KeyboardEvent = nil
 
 ---@type AuroraTask
 task = nil

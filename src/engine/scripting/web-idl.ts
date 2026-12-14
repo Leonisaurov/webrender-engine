@@ -316,6 +316,9 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('bubbles', 'boolean', 'Event.bubbles'), attr('cancelable', 'boolean', 'Event.cancelable'),
       attr('defaultPrevented', 'boolean', 'Event.defaultPrevented'), attr('key', 'DOMString', 'Event.key'),
       attr('code', 'DOMString', 'Event.code'),
+      attr('repeat', 'boolean', 'Event.repeat'), attr('altKey', 'boolean', 'Event.altKey'),
+      attr('ctrlKey', 'boolean', 'Event.ctrlKey'), attr('shiftKey', 'boolean', 'Event.shiftKey'),
+      attr('metaKey', 'boolean', 'Event.metaKey'),
       attr('clientX', 'double', 'Event.clientX'), attr('clientY', 'double', 'Event.clientY'),
     ],
     operations: [

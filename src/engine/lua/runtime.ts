@@ -195,6 +195,7 @@ const OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR = -1015;
 const OP_GLOBAL_FORM_DATA_CONSTRUCTOR = -1016;
 const OP_GLOBAL_EVENT_CONSTRUCTOR = -1017;
 const OP_GLOBAL_QUEUE_MICROTASK = -1018;
+const OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR = -1019;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -783,6 +784,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('URLSearchParams', OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR);
     this.registerGlobal('FormData', OP_GLOBAL_FORM_DATA_CONSTRUCTOR);
     this.registerGlobal('Event', OP_GLOBAL_EVENT_CONSTRUCTOR);
+    this.registerGlobal('KeyboardEvent', OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -865,6 +867,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR) return this.dispatchCreateURLSearchParams(state);
         if (operationId === OP_GLOBAL_FORM_DATA_CONSTRUCTOR) return this.dispatchCreateFormData(state);
         if (operationId === OP_GLOBAL_EVENT_CONSTRUCTOR) return this.dispatchCreateEvent(state);
+        if (operationId === OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR) return this.dispatchCreateKeyboardEvent(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -1162,6 +1165,46 @@ export class LuaScriptRuntime implements LuaBindingContext {
     // the script-facing Event constructor follows the Web EventInit defaults.
     event.bubbles = bubbles;
     event.cancelable = cancelable;
+    this.pushHostValue(state, event);
+    return 1;
+  }
+
+  private dispatchCreateKeyboardEvent(state: number): number {
+    const module = this.module!;
+    if (module._lua_gettop(state) < 1) throw new Error("bad argument #1 to 'KeyboardEvent' (string expected)");
+    const type = String(this.readLuaArgument(state, 1, 'DOMString'));
+    const top = module._lua_gettop(state);
+    const optionsIndex = 2;
+    const init: Record<string, unknown> = {
+      bubbles: false, cancelable: false, key: '', code: '', repeat: false,
+      altKey: false, ctrlKey: false, shiftKey: false, metaKey: false,
+    };
+    if (top >= optionsIndex && module._lua_type(state, optionsIndex) !== LUA_TNIL) {
+      if (module._lua_type(state, optionsIndex) !== LUA_TTABLE) {
+        throw new Error("bad argument #2 to 'KeyboardEvent' (KeyboardEventInit table expected)");
+      }
+      const readField = (name: string, type: 'DOMString' | 'boolean'): unknown => {
+        module._lua_settop(state, top);
+        try {
+          this.pushLuaString(state, name);
+          module._lua_rawget(state, optionsIndex);
+          return module._lua_type(state, top + 1) === LUA_TNIL
+            ? init[name]
+            : this.readLuaArgument(state, top + 1, type);
+        } finally {
+          module._lua_settop(state, top);
+        }
+      };
+      for (const name of ['bubbles', 'cancelable', 'repeat', 'altKey', 'ctrlKey', 'shiftKey', 'metaKey']) {
+        init[name] = readField(name, 'boolean');
+      }
+      for (const name of ['key', 'code']) init[name] = readField(name, 'DOMString');
+    }
+    const event = new EngineEvent(type, init);
+    // Synthetic Event constructors use EventInit's false defaults even when
+    // the event type normally bubbles or is cancelable in the Engine.
+    event.bubbles = init.bubbles as boolean;
+    event.cancelable = init.cancelable as boolean;
     this.pushHostValue(state, event);
     return 1;
   }

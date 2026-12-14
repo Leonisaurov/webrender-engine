@@ -434,7 +434,28 @@ assert.equal(button.textContent, 'clicked');
 assert.equal(await runtime.execute(`
   local defaultEvent = Event("custom")
   assert(defaultEvent.type == "custom" and not defaultEvent.bubbles and not defaultEvent.cancelable)
+  assert(defaultEvent.key == "" and defaultEvent.code == "" and not defaultEvent["repeat"]
+    and not defaultEvent.altKey and not defaultEvent.ctrlKey and not defaultEvent.shiftKey and not defaultEvent.metaKey)
   assert(defaultEvent.target == nil and defaultEvent.currentTarget == nil)
+  local defaultKeyboard = KeyboardEvent("keydown")
+  assert(not defaultKeyboard.bubbles and not defaultKeyboard.cancelable and defaultKeyboard.key == ""
+    and defaultKeyboard.code == "" and not defaultKeyboard["repeat"] and not defaultKeyboard.altKey)
+  local keyboard = KeyboardEvent("lua-keyboard", {
+    bubbles = true, cancelable = true, key = "A", code = "KeyA", ["repeat"] = true,
+    altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
+  })
+  assert(keyboard.bubbles and keyboard.cancelable and keyboard.key == "A" and keyboard.code == "KeyA"
+    and keyboard["repeat"] and keyboard.altKey and keyboard.ctrlKey and keyboard.shiftKey and keyboard.metaKey)
+  local keyboardSeen = false
+  local keyboardTarget = document:createElement("button")
+  keyboardTarget:addEventListener("lua-keyboard", function(event)
+    keyboardSeen = event.target == keyboardTarget and event.currentTarget == keyboardTarget
+      and event.eventPhase == 2 and event.key == "A" and event.code == "KeyA"
+      and event["repeat"] and event.altKey and event.ctrlKey and event.shiftKey and event.metaKey
+    event:preventDefault()
+  end, { once = true })
+  assert(keyboardTarget:dispatchEvent(keyboard) == false and keyboardSeen and keyboard.defaultPrevented)
+  assert(keyboard.target == keyboardTarget and keyboard.currentTarget == nil and keyboard.eventPhase == 0)
   local parent = document:createElement("div")
   local target = document:createElement("button")
   parent:appendChild(target)

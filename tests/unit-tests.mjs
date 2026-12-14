@@ -1973,6 +1973,44 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `dispatch result=${allowed}; Lua observed=${seen}` };
   });
+  test('eventos: KeyboardEvent de Lua conserva sus campos en QuickJS y Lua', async () => {
+    E.scriptRuntime.evalScript(`
+      globalThis.__luaKeyboardEventFields = null;
+      document.body.addEventListener('lua-keyboard-constructor', event => {
+        globalThis.__luaKeyboardEventFields = JSON.stringify([
+          event.type, event.bubbles, event.cancelable, event.key, event.code, event.repeat,
+          event.altKey, event.ctrlKey, event.shiftKey, event.metaKey,
+          event.target === document.body, event.currentTarget === document.body, event.eventPhase,
+        ]);
+        event.preventDefault();
+      }, { once: true });
+    `);
+    const runtimeReady = await E.runLuaScript(`
+      local body = document.body
+      local luaSawFields = false
+      body:addEventListener('lua-keyboard-constructor', function(event)
+        luaSawFields = event.key == 'A' and event.code == 'KeyA' and event['repeat']
+          and event.altKey and event.ctrlKey and event.shiftKey and event.metaKey
+          and event.defaultPrevented
+      end, { once = true })
+      local event = KeyboardEvent('lua-keyboard-constructor', {
+        bubbles = true, cancelable = true, key = 'A', code = 'KeyA', ['repeat'] = true,
+        altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
+      })
+      local allowed = body:dispatchEvent(event)
+      body:setAttribute('data-lua-keyboard-check', tostring(luaSawFields) .. '|'
+        .. tostring(event.defaultPrevented) .. '|' .. tostring(not allowed))
+    `, 'lua-keyboard-event-constructor.lua');
+    if (!runtimeReady) return { ok: false, info: 'Lua runtime did not initialize' };
+    const quickJsObserved = E.scriptRuntime.evalScript('globalThis.__luaKeyboardEventFields');
+    const luaObserved = E.document.body.getAttribute('data-lua-keyboard-check');
+    return quickJsObserved === JSON.stringify([
+      'lua-keyboard-constructor', true, true, 'A', 'KeyA', true, true, true, true, true,
+      true, true, 2,
+    ]) && luaObserved === 'true|true|true'
+      ? true
+      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua=${luaObserved}` };
+  });
   test('eventos: hover cambia estilos', () => {
     const link = E.document.querySelector('.nav-link');
     link._state.hover = true;
