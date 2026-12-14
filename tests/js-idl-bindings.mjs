@@ -563,6 +563,23 @@ try {
       assertGuest(namedControl.name === 'js-name' && namedControl.hasAttribute('name') &&
         namedData.get('js-name') === 'Ada',
       'Element.name reflects the name attribute and supplies the FormData key');
+      const namesHost = document.createElement('div');
+      const firstNamed = document.createElement('input');
+      const wrongCaseNamed = document.createElement('input');
+      const secondNamed = document.createElement('button');
+      firstNamed.setAttribute('name', 'aurora-js-query-name');
+      wrongCaseNamed.setAttribute('name', 'Aurora-js-query-name');
+      secondNamed.setAttribute('name', 'aurora-js-query-name');
+      namesHost.appendChild(firstNamed);
+      namesHost.appendChild(wrongCaseNamed);
+      namesHost.appendChild(secondNamed);
+      document.body.appendChild(namesHost);
+      const namedSnapshot = document.getElementsByName('aurora-js-query-name');
+      firstNamed.setAttribute('name', 'changed-query-name');
+      const currentNamed = document.getElementsByName('aurora-js-query-name');
+      assertGuest(namedSnapshot.length === 2 && namedSnapshot[0] === firstNamed && namedSnapshot[1] === secondNamed &&
+        currentNamed.length === 1 && currentNamed[0] === secondNamed,
+      'Document.getElementsByName matches exact values in tree order and returns a stable snapshot');
       const typedControl = document.createElement('input');
       const inputTypeDefaultsToText = typedControl.type === 'text';
       typedControl.type = 'email';

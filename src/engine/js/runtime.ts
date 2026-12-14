@@ -1430,6 +1430,11 @@ export class ScriptRuntime {
           domString(args[0], 'Document.getElementsByTagName'), MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES,
         ));
       });
+      method('getElementsByName', (...args) => {
+        return this.wrapNodeList(node.getElementsByName(
+          domString(args[0], 'Document.getElementsByName'), MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES,
+        ));
+      });
       method('createElement', (...args) => {
         const tag = domString(args[0], 'Document.createElement');
         const el = node.createElement(tag);

@@ -156,6 +156,23 @@ const source = `
   assert(#formsSnapshot == 2 and formsSnapshot[1] == firstForm
     and #currentForms == 1 and currentForms[1] == secondForm,
     "Document.forms returns a stable snapshot after later DOM changes")
+  local namesHost = document:createElement("div")
+  local firstNamed = document:createElement("input")
+  local wrongCaseNamed = document:createElement("input")
+  local secondNamed = document:createElement("button")
+  firstNamed:setAttribute("name", "aurora-query-name")
+  wrongCaseNamed:setAttribute("name", "Aurora-query-name")
+  secondNamed:setAttribute("name", "aurora-query-name")
+  namesHost:append(firstNamed, wrongCaseNamed, secondNamed)
+  document.body:appendChild(namesHost)
+  local namedSnapshot = document:getElementsByName("aurora-query-name")
+  assert(#namedSnapshot == 2 and namedSnapshot[1] == firstNamed and namedSnapshot[2] == secondNamed,
+    "Document.getElementsByName matches exact values in tree order")
+  firstNamed:setAttribute("name", "changed-name")
+  local currentNamed = document:getElementsByName("aurora-query-name")
+  assert(#namedSnapshot == 2 and namedSnapshot[1] == firstNamed and #currentNamed == 1
+    and currentNamed[1] == secondNamed,
+    "Document.getElementsByName returns a snapshot unaffected by later mutations")
   local assetsHost = document:createElement("div")
   local firstImage = document:createElement("img")
   local secondImage = document:createElement("img")

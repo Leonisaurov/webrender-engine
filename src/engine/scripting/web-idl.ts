@@ -120,6 +120,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     operations: [
       op('getElementById', 'Document.getElementById', 'Element?', arg('id', 'DOMString')),
       op('getElementsByTagName', 'Document.getElementsByTagName', 'sequence<Element>', arg('qualifiedName', 'DOMString')),
+      op('getElementsByName', 'Document.getElementsByName', 'sequence<Element>', arg('elementName', 'DOMString')),
       op('getElementsByClassName', 'Document.getElementsByClassName', 'sequence<Element>', arg('classNames', 'DOMString')),
       op('querySelector', 'Document.querySelector', 'Element?', arg('selector', 'DOMString')),
       op('querySelectorAll', 'Document.querySelectorAll', 'sequence<Element>', arg('selector', 'DOMString')),

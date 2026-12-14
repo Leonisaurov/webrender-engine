@@ -136,6 +136,10 @@ function Document:getElementById(id) end
 ---@return Element[]
 function Document:getElementsByTagName(qualifiedName) end
 
+---@param elementName string
+---@return Element[]
+function Document:getElementsByName(elementName) end
+
 ---@param classNames string
 ---@return Element[]
 function Document:getElementsByClassName(classNames) end

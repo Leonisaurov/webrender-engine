@@ -422,6 +422,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Document.getElementsByTagName': (target, args) => target.getElementsByTagName(
     String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
   ),
+  'Document.getElementsByName': (target, args) => target.getElementsByName(
+    String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
   'Document.getElementsByClassName': (target, args) => target.getElementsByClassName(
     String(args[0] ?? ''), MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
   ),

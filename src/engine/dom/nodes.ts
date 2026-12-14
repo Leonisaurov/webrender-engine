@@ -1882,6 +1882,15 @@ export class Document extends DomNode {
     }
     return result;
   }
+  getElementsByName(name: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
+    const result: Element[] = [];
+    for (const node of this.descendants(maxVisitedNodes)) {
+      if (node.nodeType !== ELEMENT_NODE || (node as Element).getAttribute('name') !== name) continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(node as Element);
+    }
+    return result;
+  }
   getElementsByClassName(cls: string, maxResults?: number, maxVisitedNodes?: number): Element[] {
     const tokens = cls.split(/\s+/).filter(Boolean);
     const result: Element[] = [];
