@@ -235,6 +235,19 @@ const nativeTextDecoderBridge = {
   },
   release(id) { nativeTextDecoderStates.delete(id); },
 };
+const imageDecodeCalls = [];
+const imageDecodeBridge = {
+  start(url, contentType, dataBase64, length) {
+    imageDecodeCalls.push({ url, contentType, bytes: Buffer.from(dataBase64, 'base64'), length });
+    return 900 + imageDecodeCalls.length;
+  },
+  poll(id) {
+    assert.equal(id, 900 + imageDecodeCalls.length, 'Blob image decoding polls its asynchronous Android request');
+    return { status: 200, statusText: 'OK', url: imageDecodeCalls.at(-1).url, redirected: false, type: 'basic', headers: {},
+      body: JSON.stringify({ id: 'd'.repeat(64), width: 16, height: 8 }) };
+  },
+  cancel(id) { imageDecodeCalls.push({ cancelled: id }); },
+};
 let synchronousFontLoads = 0;
 let nextFakeFontId = 1;
 const fontBridge = {
@@ -285,6 +298,7 @@ runtime = new AndroidGuestScriptRuntime(
   fontBridge,
   cryptoBridge,
   nativeTextDecoderBridge,
+  imageDecodeBridge,
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
@@ -1739,6 +1753,29 @@ assert.equal(vm.runInContext('imageBitmapCreationResult', context), 'true|[objec
   'createImageBitmap snapshots loaded images, canvas and bitmap sources, signed crops, bounded resizing and close');
 assert.equal(vm.runInContext('imageBitmapInvalidResult', context), 'TypeError|InvalidStateError|RangeError|NotSupportedError|RangeError',
   'createImageBitmap rejects unsupported sources/options, unavailable images, empty crops and oversized output');
+runtime.evalScript(`
+  globalThis.blobImageBitmapPromise = createImageBitmap(new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' }))
+    .then(bitmap => {
+      document.querySelector('canvas').getContext('2d').drawImage(bitmap, 70, 10);
+      const result = [bitmap instanceof ImageBitmap, bitmap.width, bitmap.height, Object.prototype.toString.call(bitmap)].join('|');
+      bitmap.close(); return result;
+    });
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let round = 0; round < 3 && scheduledTimers.size; round++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.equal(await vm.runInContext('blobImageBitmapPromise', context), 'true|16|8|[object ImageBitmap]',
+  'createImageBitmap decodes Blob raster bytes asynchronously through Android and exposes an ImageBitmap');
+assert.deepEqual(imageDecodeCalls[0], {
+  url: 'blob:https://aurora.test/android-image-1', contentType: 'image/png',
+  bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8,
+}, 'Blob image decode transfers only bounded bytes and the MIME type to Android');
+assert.ok(JSON.stringify(pageCanvas._androidCanvasRecorder.toJSON()).includes('d'.repeat(64)),
+  'Blob-created ImageBitmap draws through its native raster image reference');
 runtime.evalScript(`
   globalThis.imageBitmapBudgetResult = 'pending';
   (async () => {

@@ -66,6 +66,14 @@ const nativeTextDecoderBridge = typeof nativeTextDecoderCanonicalize === 'functi
       release: (id: number) => { nativeTextDecoderRelease.call(host, id); },
     }
   : undefined;
+const androidImageDecodeBridge = {
+  start(url: string, contentType: string, dataBase64: string, length: number): number {
+    const options = JSON.stringify({ headers: {}, hasBody: true, bodyLength: length, bodyBase64: dataBase64, redirect: 'follow' });
+    return nativeResourceStart(url, `image-data|${encodeURIComponent(contentType)}`, 'GET', options) as number;
+  },
+  poll(id: number) { return nativeResourcePoll.call(host, id); },
+  cancel(id: number) { nativeResourceCancel.call(host, id); },
+};
 delete host.__auroraNativeRequestFrame;
 delete host.__auroraNativeCancelFrame;
 delete host.__auroraNativeScheduleTimer;
@@ -364,6 +372,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
         }
       : undefined,
     nativeTextDecoderBridge,
+    androidImageDecodeBridge,
   );
   activeGuestRuntime = runtime;
   return runtime;

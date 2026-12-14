@@ -59,9 +59,18 @@ type AndroidTextDecoderBridge = {
     data: string, length: number, stream: boolean): string;
   release(id: number): void;
 };
+type AndroidImageDecodeBridge = {
+  start(url: string, contentType: string, dataBase64: string, length: number): number;
+  poll(id: number): NetworkResponse | { __auroraError: string } | null;
+  cancel(id: number): void;
+};
 type AndroidCryptoDigestTransfer = { algorithm: string; expectedBytes: number; receivedBytes: number; chunks: string[] };
 type AndroidTextDecoderRecord = { label: string; fatal: boolean; ignoreBOM: boolean; decoder: TextDecoder };
 type AndroidHtmlParseTransfer = { expectedChars: number; receivedChars: number; chunks: string[] };
+type AndroidImageDecodeTransfer = {
+  expectedLength: number; receivedLength: number; contentType: string; key: string;
+  chunks: string[]; nativeId?: number;
+};
 type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
   requestBodyBase64: string; expectedRequestLength: number; expectedRequestEncodedLength: number;
@@ -97,6 +106,9 @@ const MAX_CRYPTO_DIGEST_CHUNK_BYTES = 8_190;
 const MAX_TEXT_DECODER_BYTES = 512 * 1024;
 const MAX_TEXT_DECODER_CHUNK_BYTES = 8_190;
 const MAX_TEXT_DECODERS = 64;
+const MAX_IMAGE_DECODE_BYTES = 512 * 1024;
+const MAX_IMAGE_DECODE_CHUNK_BYTES = 8_190;
+const MAX_IMAGE_DECODE_TRANSFERS = 2;
 let nextNativeTextDecoderId = 1;
 const CRYPTO_DIGEST_ALGORITHMS = new Set(['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']);
 const MAX_FETCHES = 4;
@@ -109,6 +121,7 @@ const COMPUTED_STYLE_PROPERTY_NAMES = [...new Set([
 ])];
 const localStorageByOrigin = new Map<string, Map<string, string>>();
 const browserHistory: { entries: string[]; index: number; states: Array<string | null> } = { entries: [], index: -1, states: [] };
+let nextAndroidImageDecodeKey = 1;
 
 const BOOTSTRAP = [
   '(() => {',
@@ -313,8 +326,9 @@ const BOOTSTRAP = [
   '  const releaseImageBitmapCanvas = canvas => { const id = canvas.__auroraNodeId; canvasContexts.delete(id); nodeCache.delete(id); rpc({ op: "canvas.release", id }); };',
   '  class ImageBitmap { constructor(token, canvas) { if (token !== imageBitmapToken) throw new TypeError("Illegal constructor"); const pixels = canvas.width * canvas.height; if (imageBitmapCount >= 8 || imageBitmapPixelCount + pixels > 1250000) throw new RangeError("Android pages are limited to 8 active ImageBitmap objects and 1.25 million aggregate pixels"); imageBitmapCount++; imageBitmapPixelCount += pixels; Object.defineProperties(this, { width: { value: canvas.width, enumerable: true }, height: { value: canvas.height, enumerable: true } }); imageBitmapState.set(this, { canvas, closed: false, pixels }); } close() { const state = imageBitmapState.get(this); if (!state || state.closed) return; state.closed = true; imageBitmapCount = Math.max(0, imageBitmapCount - 1); imageBitmapPixelCount = Math.max(0, imageBitmapPixelCount - state.pixels); releaseImageBitmapCanvas(state.canvas); state.canvas = null; } get [Symbol.toStringTag]() { return "ImageBitmap"; } }',
   '  const imageBitmapToken = {}; Object.defineProperty(ImageBitmap.prototype, Symbol.toStringTag, { value: "ImageBitmap" }); globalThis.ImageBitmap = ImageBitmap;',
-  '  function imageBitmapSourceSize(source) { if (imageBitmapState.has(source)) { const state = imageBitmapState.get(source); if (state.closed || !state.canvas) throw new DOMException("The ImageBitmap is closed", "InvalidStateError"); return [state.canvas.width, state.canvas.height]; } if (source instanceof OffscreenCanvas) return [source.width, source.height]; if (source instanceof HTMLImageElement) { if (!source.complete || source.naturalWidth < 1 || source.naturalHeight < 1) throw new DOMException("The image is not available", "InvalidStateError"); return [source.naturalWidth, source.naturalHeight]; } if (source instanceof HTMLCanvasElement) return [source.width, source.height]; throw new TypeError("createImageBitmap requires an image, canvas, OffscreenCanvas, or ImageBitmap"); }',
-  '  function createImageBitmap(source, ...args) { return Promise.resolve().then(() => { if (![0, 1, 4, 5].includes(args.length)) throw new TypeError("Unsupported createImageBitmap overload"); const [sourceWidth, sourceHeight] = imageBitmapSourceSize(source); if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth * sourceHeight > 1250000) throw new DOMException("The image source exceeds Android bitmap bounds", "InvalidStateError"); let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight, options = {}; if (args.length === 1) options = args[0]; else if (args.length === 4 || args.length === 5) { [sx, sy, sw, sh] = args.slice(0, 4).map(value => Math.trunc(Number(value))); if (![sx, sy, sw, sh].every(Number.isFinite) || sw === 0 || sh === 0) throw new RangeError("The createImageBitmap source rectangle is invalid"); if (sw < 0) { sx += sw; sw = -sw; } if (sh < 0) { sy += sh; sh = -sh; } if (args.length === 5) options = args[4]; } if (options == null) options = {}; if (typeof options !== "object") throw new TypeError("createImageBitmap options must be an object"); const orientation = String(options.imageOrientation ?? "from-image"), premultiply = String(options.premultiplyAlpha ?? "default"), colorSpace = String(options.colorSpaceConversion ?? "default"), quality = String(options.resizeQuality ?? "low"); if (!["from-image", "flipY"].includes(orientation) || !["default", "premultiply"].includes(premultiply) || colorSpace !== "default" || !["low", "medium", "high"].includes(quality)) throw new DOMException("Requested createImageBitmap options are unsupported", "NotSupportedError"); let width = sw, height = sh; const resizeWidth = options.resizeWidth === undefined ? undefined : Math.trunc(Number(options.resizeWidth)), resizeHeight = options.resizeHeight === undefined ? undefined : Math.trunc(Number(options.resizeHeight)); if (resizeWidth !== undefined || resizeHeight !== undefined) { if (resizeWidth !== undefined && (!Number.isFinite(resizeWidth) || resizeWidth < 1 || resizeWidth > 16384) || resizeHeight !== undefined && (!Number.isFinite(resizeHeight) || resizeHeight < 1 || resizeHeight > 16384)) throw new RangeError("The requested ImageBitmap size is invalid"); width = resizeWidth ?? Math.max(1, Math.round(sw * resizeHeight / sh)); height = resizeHeight ?? Math.max(1, Math.round(sh * resizeWidth / sw)); } if (width > 16384 || height > 16384 || width * height > 1250000) throw new RangeError("Android ImageBitmap dimensions exceed the supported bounds"); const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height; try { const context = canvas.getContext("2d"); context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality; if (orientation === "flipY") { context.translate(0, height); context.scale(1, -1); } if (sx === 0 && sy === 0 && sw === sourceWidth && sh === sourceHeight) context.drawImage(source, 0, 0, width, height); else context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height); return new ImageBitmap(imageBitmapToken, canvas); } catch (error) { releaseImageBitmapCanvas(canvas); throw error; } }); } globalThis.createImageBitmap = createImageBitmap;',
+  '  function imageBitmapSourceSize(source) { if (imageBitmapState.has(source)) { const state = imageBitmapState.get(source); if (state.closed || !state.canvas) throw new DOMException("The ImageBitmap is closed", "InvalidStateError"); return [state.canvas.width, state.canvas.height]; } if (source instanceof OffscreenCanvas) return [source.width, source.height]; if (source instanceof HTMLImageElement) { if (!source.complete || source.naturalWidth < 1 || source.naturalHeight < 1) throw new DOMException("The image is not available", "InvalidStateError"); return [source.naturalWidth, source.naturalHeight]; } if (source instanceof HTMLCanvasElement) return [source.width, source.height]; if (source && typeof source.__auroraAndroidImageId === "string") return [Number(source.naturalWidth), Number(source.naturalHeight)]; throw new TypeError("createImageBitmap requires a Blob, image, canvas, OffscreenCanvas, or ImageBitmap"); }',
+  '  function decodeImageBlob(blob) { const bytes = blobBytes.get(blob); if (!bytes || bytes.length < 1 || bytes.length > 524288) return Promise.reject(new DOMException("The Blob is empty or exceeds Android image decode bounds", "InvalidStateError")); return new Promise((resolve, reject) => { let id; let settled = false; const release = () => { if (id !== undefined) { try { rpc({ op: "image.decode.release", id }); } catch {} id = undefined; } }; try { id = rpc({ op: "image.decode.begin", length: bytes.length, contentType: blob.type }); for (let offset = 0; offset < bytes.length; offset += 8190) { const chunk = bytes.subarray(offset, Math.min(bytes.length, offset + 8190)); rpc({ op: "image.decode.chunk", id, offset, length: chunk.length, data: encodeBase64(chunk) }); } rpc({ op: "image.decode.finish", id }); let attempts = 0; const poll = () => { if (settled) return; try { const result = rpc({ op: "image.decode.poll", id }); if (result === null) { if (++attempts > 1200) throw new Error("Android Blob image decode timed out"); setTimeout(poll, 16); return; } settled = true; release(); if (!result || typeof result.id !== "string" || !Number.isFinite(result.width) || !Number.isFinite(result.height)) throw new DOMException("Android could not decode the Blob image", "InvalidStateError"); resolve({ __auroraAndroidImageId: result.id, naturalWidth: Number(result.width), naturalHeight: Number(result.height), width: Number(result.width), height: Number(result.height) }); } catch (error) { settled = true; release(); reject(error); } }; setTimeout(poll, 0); } catch (error) { settled = true; release(); reject(error); } }); }',
+  '  function createImageBitmap(source, ...args) { return Promise.resolve().then(() => source instanceof Blob ? decodeImageBlob(source) : source).then(sourceImage => { if (![0, 1, 4, 5].includes(args.length)) throw new TypeError("Unsupported createImageBitmap overload"); const [sourceWidth, sourceHeight] = imageBitmapSourceSize(sourceImage); if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth * sourceHeight > 1250000) throw new DOMException("The image source exceeds Android bitmap bounds", "InvalidStateError"); let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight, options = {}; if (args.length === 1) options = args[0]; else if (args.length === 4 || args.length === 5) { [sx, sy, sw, sh] = args.slice(0, 4).map(value => Math.trunc(Number(value))); if (![sx, sy, sw, sh].every(Number.isFinite) || sw === 0 || sh === 0) throw new RangeError("The createImageBitmap source rectangle is invalid"); if (sw < 0) { sx += sw; sw = -sw; } if (sh < 0) { sy += sh; sh = -sh; } if (args.length === 5) options = args[4]; } if (options == null) options = {}; if (typeof options !== "object") throw new TypeError("createImageBitmap options must be an object"); const orientation = String(options.imageOrientation ?? "from-image"), premultiply = String(options.premultiplyAlpha ?? "default"), colorSpace = String(options.colorSpaceConversion ?? "default"), quality = String(options.resizeQuality ?? "low"); if (!["from-image", "flipY"].includes(orientation) || !["default", "premultiply"].includes(premultiply) || colorSpace !== "default" || !["low", "medium", "high"].includes(quality)) throw new DOMException("Requested createImageBitmap options are unsupported", "NotSupportedError"); let width = sw, height = sh; const resizeWidth = options.resizeWidth === undefined ? undefined : Math.trunc(Number(options.resizeWidth)), resizeHeight = options.resizeHeight === undefined ? undefined : Math.trunc(Number(options.resizeHeight)); if (resizeWidth !== undefined || resizeHeight !== undefined) { if (resizeWidth !== undefined && (!Number.isFinite(resizeWidth) || resizeWidth < 1 || resizeWidth > 16384) || resizeHeight !== undefined && (!Number.isFinite(resizeHeight) || resizeHeight < 1 || resizeHeight > 16384)) throw new RangeError("The requested ImageBitmap size is invalid"); width = resizeWidth ?? Math.max(1, Math.round(sw * resizeHeight / sh)); height = resizeHeight ?? Math.max(1, Math.round(sh * resizeWidth / sw)); } if (width > 16384 || height > 16384 || width * height > 1250000) throw new RangeError("Android ImageBitmap dimensions exceed the supported bounds"); const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height; try { const context = canvas.getContext("2d"); context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality; if (orientation === "flipY") { context.translate(0, height); context.scale(1, -1); } if (sx === 0 && sy === 0 && sw === sourceWidth && sh === sourceHeight) context.drawImage(sourceImage, 0, 0, width, height); else context.drawImage(sourceImage, sx, sy, sw, sh, 0, 0, width, height); return new ImageBitmap(imageBitmapToken, canvas); } catch (error) { releaseImageBitmapCanvas(canvas); throw error; } }); } globalThis.createImageBitmap = createImageBitmap;',
   '  Object.defineProperty(OffscreenCanvas.prototype, "transferToImageBitmap", { configurable: true, writable: true, value: function() { const state = offscreenCanvasState.get(this), width = this.width, height = this.height; const snapshot = document.createElement("canvas"); snapshot.width = width; snapshot.height = height; try { snapshot.getContext("2d").drawImage(state.canvas, 0, 0); const bitmap = new ImageBitmap(imageBitmapToken, snapshot); state.canvas.width = width; return bitmap; } catch (error) { releaseImageBitmapCanvas(snapshot); throw error; } } });',
   '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(CanvasGradient.prototype); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => { rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); }; canvasGradients.set(id, gradient); return gradient; }',
   '  function canvasPattern(id) { if (canvasPatterns.has(id)) return canvasPatterns.get(id); const pattern = Object.create(CanvasPattern.prototype); Object.defineProperty(pattern, "__auroraPatternId", { value: id }); pattern.setTransform = transform => { const source = transform == null ? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 } : transform; const keys = ["a", "b", "c", "d", "e", "f"], aliases = ["m11", "m12", "m21", "m22", "m41", "m42"]; const matrix = Object.fromEntries(keys.map((key, index) => [key, Number(source[key] ?? source[aliases[index]] ?? [1, 0, 0, 1, 0, 0][index])])); rpc({ op: "canvas.patternTransform", id, transform: encode(matrix) }); }; canvasPatterns.set(id, pattern); return pattern; }',
@@ -983,9 +997,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly textDecoders = new Map<number, AndroidTextDecoderRecord>();
   private readonly activeNativeTextDecoders = new Set<number>();
   private readonly htmlParseTransfers = new Map<number, AndroidHtmlParseTransfer>();
+  private readonly imageDecodeTransfers = new Map<number, AndroidImageDecodeTransfer>();
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
   private readonly origin: string;
+  private nextImageDecodeId = 1;
 
   constructor(
     private readonly engine: RenderEngine,
@@ -997,6 +1013,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     fontBridge?: AndroidFontBridge,
     private readonly cryptoBridge?: AndroidCryptoBridge,
     private readonly textDecoderBridge?: AndroidTextDecoderBridge,
+    private readonly imageDecodeBridge?: AndroidImageDecodeBridge,
   ) {
     this.fontBridge = fontBridge;
     this.origin = this.originFor(this.engine.currentUrl);
@@ -1102,6 +1119,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.activeNativeTextDecoders.clear();
     this.textDecoders.clear();
     this.htmlParseTransfers.clear();
+    for (const transfer of this.imageDecodeTransfers.values()) {
+      if (transfer.nativeId !== undefined) {
+        try { this.imageDecodeBridge?.cancel(transfer.nativeId); } catch { /* Image decode teardown is best effort. */ }
+      }
+      transfer.chunks.length = 0;
+    }
+    this.imageDecodeTransfers.clear();
     this.canvasPixelTransfers.clear();
     this.queuedGuestCalls.length = 0;
     this.nodeById.clear();
@@ -1364,6 +1388,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'html.parse.release': return this.htmlParseTransfers.delete(Number(request.id));
       case 'selection.textOffset': return this.selectionTextOffset(request);
       case 'selection.paintRange': return this.selectionPaintRange(request);
+      case 'image.decode.begin': return this.imageDecodeBegin(request);
+      case 'image.decode.chunk': return this.imageDecodeChunk(request);
+      case 'image.decode.finish': return this.imageDecodeFinish(request.id);
+      case 'image.decode.poll': return this.imageDecodePoll(request.id);
+      case 'image.decode.release': return this.imageDecodeRelease(request.id);
       case 'matrix.parse': return this.parseMatrix(request.input);
       case 'css.supports': return this.cssSupports(request.args);
       case 'css.registerProperty': return this.cssRegisterProperty(request.options);
@@ -3373,6 +3402,100 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return true;
   }
 
+  private imageDecodeBegin(request: Record<string, any>): number {
+    const length = request.length;
+    if (!this.imageDecodeBridge || !Number.isSafeInteger(length) || length < 1 || length > MAX_IMAGE_DECODE_BYTES) {
+      throw Object.assign(new RangeError('Android Blob image decode is unavailable or exceeds the 512 KiB input limit'), { name: 'QuotaExceededError' });
+    }
+    if (this.imageDecodeTransfers.size >= MAX_IMAGE_DECODE_TRANSFERS) {
+      throw Object.assign(new RangeError('Android page image decode transfer limit reached'), { name: 'QuotaExceededError' });
+    }
+    const id = this.nextImageDecodeId++;
+    const keyId = nextAndroidImageDecodeKey++;
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(keyId) || keyId <= 0) {
+      throw new Error('Android image decode identifiers are exhausted');
+    }
+    const contentType = boundedString(request.contentType ?? '', 256).toLowerCase();
+    if (contentType.includes('svg')) throw Object.assign(new Error('Android Blob image decode does not support SVG'), { name: 'NotSupportedError' });
+    const key = `blob:${this.origin}/android-image-${keyId}`;
+    this.imageDecodeTransfers.set(id, { expectedLength: length, receivedLength: 0, contentType, key, chunks: [] });
+    return id;
+  }
+
+  private imageDecodeChunk(request: Record<string, any>): boolean {
+    const id = Number(request.id);
+    const transfer = this.imageDecodeTransfers.get(id);
+    const offset = Number(request.offset), length = Number(request.length);
+    const data = boundedString(request.data, Math.ceil(MAX_IMAGE_DECODE_CHUNK_BYTES / 3) * 4);
+    const nextLength = transfer ? transfer.receivedLength + length : -1;
+    if (!transfer || transfer.nativeId !== undefined || !Number.isSafeInteger(offset) || offset !== transfer.receivedLength ||
+        !Number.isSafeInteger(length) || length < 1 || length > MAX_IMAGE_DECODE_CHUNK_BYTES || nextLength > transfer.expectedLength ||
+        data.length !== Math.ceil(length / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data) ||
+        (nextLength < transfer.expectedLength && data.includes('='))) {
+      throw new Error('Invalid Android Blob image data range');
+    }
+    transfer.chunks.push(data);
+    transfer.receivedLength = nextLength;
+    return true;
+  }
+
+  private imageDecodeFinish(rawId: unknown): boolean {
+    const id = Number(rawId);
+    const transfer = this.imageDecodeTransfers.get(id);
+    if (!transfer || transfer.nativeId !== undefined || transfer.receivedLength !== transfer.expectedLength) {
+      throw new Error('Android Blob image data is incomplete');
+    }
+    const dataBase64 = transfer.chunks.join('');
+    if (dataBase64.length !== Math.ceil(transfer.expectedLength / 3) * 4 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(dataBase64)) {
+      this.imageDecodeTransfers.delete(id);
+      throw new Error('Android Blob image data has invalid Base64 encoding');
+    }
+    try {
+      const nativeId = this.imageDecodeBridge!.start(transfer.key, transfer.contentType, dataBase64, transfer.expectedLength);
+      if (!Number.isSafeInteger(nativeId) || nativeId <= 0) throw new Error('Android returned an invalid image decode identifier');
+      transfer.nativeId = nativeId;
+      transfer.chunks = [];
+      return true;
+    } catch (error) {
+      this.imageDecodeTransfers.delete(id);
+      throw error;
+    }
+  }
+
+  private imageDecodePoll(rawId: unknown): Record<string, any> | null {
+    const id = Number(rawId);
+    const transfer = this.imageDecodeTransfers.get(id);
+    if (!transfer || transfer.nativeId === undefined || !this.imageDecodeBridge) throw new Error('Android Blob image decode identifier is unknown or expired');
+    const response = this.imageDecodeBridge.poll(transfer.nativeId);
+    if (response === null) return null;
+    this.imageDecodeTransfers.delete(id);
+    if (isRecord(response) && typeof response.__auroraError === 'string') throw new Error(boundedString(response.__auroraError, 512));
+    if (!isRecord(response) || response.status < 200 || response.status >= 300 || typeof response.body !== 'string') {
+      throw new Error('Android could not decode the Blob image');
+    }
+    let descriptor: any;
+    try { descriptor = JSON.parse(response.body); } catch { throw new Error('Android returned an invalid Blob image descriptor'); }
+    if (!isRecord(descriptor) || typeof descriptor.id !== 'string' || !/^[0-9a-f]{64}$/.test(descriptor.id) ||
+        !Number.isSafeInteger(descriptor.width) || descriptor.width < 1 || !Number.isSafeInteger(descriptor.height) || descriptor.height < 1 ||
+        descriptor.width * descriptor.height > 1_250_000) {
+      throw new Error('Android returned an invalid Blob image descriptor');
+    }
+    return descriptor;
+  }
+
+  private imageDecodeRelease(rawId: unknown): boolean {
+    const id = Number(rawId);
+    const transfer = this.imageDecodeTransfers.get(id);
+    if (!transfer) return false;
+    this.imageDecodeTransfers.delete(id);
+    if (transfer.nativeId !== undefined) {
+      try { this.imageDecodeBridge?.cancel(transfer.nativeId); } catch { /* Page teardown cancellation is best effort. */ }
+    }
+    transfer.chunks.length = 0;
+    return true;
+  }
+
   private fetchStart(request: Record<string, any>): number {
     if (!this.fetchBridge) throw new Error('Android page fetch is unavailable');
     if (this.fetchRequests.size >= MAX_FETCHES) throw new Error('Android page fetch limit reached');
@@ -3742,6 +3865,7 @@ export function createAndroidGuestRuntime(
   fontBridge?: AndroidFontBridge,
   cryptoBridge?: AndroidCryptoBridge,
   textDecoderBridge?: AndroidTextDecoderBridge,
+  imageDecodeBridge?: AndroidImageDecodeBridge,
 ): AndroidGuestScriptRuntime {
-  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge, textDecoderBridge);
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge, textDecoderBridge, imageDecodeBridge);
 }

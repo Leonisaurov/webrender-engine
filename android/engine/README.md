@@ -109,6 +109,10 @@ quality values. `putImageData()` transfers bounded RGBA pixel buffers through
 the display list with a 512 KiB aggregate pixel limit. `getImageData()` draws a
 bounded region into a short-lived native bitmap and returns row-major sRGB
 RGBA bytes; reads are limited to 8,192 pixels and 64 calls per evaluation.
+Page `createImageBitmap()` also accepts raster `Blob`s up to 512 KiB, transfers
+their encoded bytes through a chunked bounded RPC, and decodes them on Android's
+resource worker before creating a native image reference. SVG Blob decoding and
+larger encoded inputs remain unsupported.
 Pixels outside the canvas are transparent. Until image origin/CORS provenance
 is wired into the bridge, any raster image conservatively taints its canvas and
 blocks readback, including same-origin images. `drop-shadow()` and advanced

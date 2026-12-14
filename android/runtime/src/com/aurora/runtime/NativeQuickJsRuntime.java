@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -824,6 +825,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
                                           Map<String, String> requestHeaders, byte[] requestBodyBytes,
                                           String requestOrigin, boolean manualRedirect) throws Exception {
+        if (destination != null && destination.startsWith("image-data|")) {
+            return decodeBlobImage(rawUrl, destination, method, requestBodyBytes);
+        }
         if (destination == null || destination.length() > 1024) throw new IOException("Android resource destination exceeds its limit");
         boolean removeFont = destination.startsWith("font-remove|");
         boolean localFont = destination.startsWith("font-local|");
@@ -1030,6 +1034,49 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
     }
 
+    private static String decodeBlobImage(String rawUrl, String destination, String method,
+                                          byte[] encodedBytes) throws Exception {
+        if (method == null || !"GET".equalsIgnoreCase(method) || encodedBytes == null ||
+                encodedBytes.length < 1 || encodedBytes.length > MAX_PAGE_FETCH_BODY_BYTES ||
+                rawUrl == null || rawUrl.length() > 512 ||
+                !rawUrl.matches("blob:(?:https?://[^/\\s]{1,320}/|null/)[A-Za-z0-9_-]{1,128}")) {
+            if (encodedBytes != null) Arrays.fill(encodedBytes, (byte) 0);
+            throw new IOException("Invalid Android Blob image decode request");
+        }
+        String encodedType = destination.substring("image-data|".length());
+        final String contentType;
+        try {
+            contentType = URLDecoder.decode(encodedType, "UTF-8").toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException invalidType) {
+            Arrays.fill(encodedBytes, (byte) 0);
+            throw new IOException("Invalid Android Blob image MIME type", invalidType);
+        }
+        boolean hasControl = false;
+        for (int index = 0; index < contentType.length(); index++) {
+            if (Character.isISOControl(contentType.charAt(index))) { hasControl = true; break; }
+        }
+        if (contentType.length() > 256 || contentType.indexOf('|') >= 0 || hasControl) {
+            Arrays.fill(encodedBytes, (byte) 0);
+            throw new IOException("Android Blob image byte metadata does not match its payload");
+        }
+        try {
+            String image = storeRasterImage(rawUrl, encodedBytes, contentType);
+            JSONObject response = new JSONObject();
+            response.put("status", HttpURLConnection.HTTP_OK);
+            response.put("statusText", "OK");
+            response.put("url", rawUrl);
+            response.put("redirected", false);
+            response.put("type", "basic");
+            JSONObject headers = new JSONObject();
+            headers.put("content-type", "application/x-aurora-image-reference");
+            response.put("headers", headers);
+            response.put("body", image);
+            return response.toString();
+        } finally {
+            Arrays.fill(encodedBytes, (byte) 0);
+        }
+    }
+
     private static String originOf(String rawUrl) throws Exception {
         return originOf(normalizeHttpUri(rawUrl));
     }
@@ -1118,7 +1165,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                                                  String destination, String method, String optionsJson) throws Exception {
         boolean fontRequest = destination != null &&
                 (destination.startsWith("font|") || destination.startsWith("font-local|"));
-        if (runtimeHandle == 0 || (!"fetch".equals(destination) && !fontRequest)) {
+        boolean imageDataRequest = destination != null && destination.startsWith("image-data|");
+        if (runtimeHandle == 0 || (!"fetch".equals(destination) && !fontRequest && !imageDataRequest)) {
             throw new IOException("Android asynchronous page resource is unavailable");
         }
         if (optionsJson == null || optionsJson.length() > MAX_PAGE_FETCH_OPTIONS_CHARS) throw new IOException("Android page fetch request metadata exceeds its bounded limit");
@@ -1179,7 +1227,19 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (fontRequest && (!"GET".equals(requestMethod) || hasRequestBody || !headers.isEmpty() || manualRedirect)) {
             throw new IOException("Android web-font requests only support header-free GET");
         }
-        URI url = normalizeHttpUri(rawUrl);
+        if (imageDataRequest && (!"GET".equals(requestMethod) || !hasRequestBody || !headers.isEmpty() || manualRedirect)) {
+            throw new IOException("Android Blob image decode only supports a bounded body and header-free GET");
+        }
+        String requestUrl;
+        if (imageDataRequest) {
+            if (rawUrl == null || rawUrl.length() > 512 ||
+                    !rawUrl.matches("blob:(?:https?://[^/\\s]{1,320}/|null/)[A-Za-z0-9_-]{1,128}")) {
+                throw new IOException("Invalid Android Blob image URL");
+            }
+            requestUrl = rawUrl;
+        } else {
+            requestUrl = normalizeHttpUri(rawUrl).toASCIIString();
+        }
         if (PAGE_RESOURCE_REQUESTS.size() >= 8) throw new IOException("Android global page fetch limit reached");
         int active = 0;
         for (PageResourceRequest request : PAGE_RESOURCE_REQUESTS.values()) {
@@ -1188,7 +1248,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (active >= 4) throw new IOException("Android page fetch limit reached");
         long id = NEXT_PAGE_REQUEST_ID.getAndIncrement();
         if (id <= 0) throw new IOException("Android page fetch identifiers are exhausted");
-        PageResourceRequest request = new PageResourceRequest(runtimeHandle, url.toASCIIString());
+        PageResourceRequest request = new PageResourceRequest(runtimeHandle, requestUrl);
         PAGE_RESOURCE_REQUESTS.put(id, request);
         try {
             request.future = PAGE_RESOURCE_EXECUTOR.submit(() -> {
