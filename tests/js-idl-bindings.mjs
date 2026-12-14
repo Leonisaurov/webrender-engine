@@ -388,6 +388,25 @@ try {
         siblingAtomicParent.firstChild === siblingAtomicTarget && siblingAtomicTarget.nextSibling === siblingAtomicTail &&
         invalidSiblingNode.parentNode === null,
         'Element.before and after reject invalid later nodes before moving earlier arguments');
+      let earlierVariadicOperationsAtomic = true;
+      try { siblingAtomicTarget.append('ignored', document); } catch { /* Expected preflight rejection. */ }
+      if (siblingAtomicParent.childNodes.length !== 2 || siblingAtomicTarget.nextSibling !== siblingAtomicTail) {
+        earlierVariadicOperationsAtomic = false;
+      }
+      try { siblingAtomicTarget.prepend('ignored', document); } catch { /* Expected preflight rejection. */ }
+      if (siblingAtomicParent.childNodes.length !== 2 || siblingAtomicTarget.nextSibling !== siblingAtomicTail) {
+        earlierVariadicOperationsAtomic = false;
+      }
+      try { siblingAtomicTarget.replaceChildren('ignored', document); } catch { /* Expected preflight rejection. */ }
+      if (siblingAtomicParent.childNodes.length !== 2 || siblingAtomicTarget.nextSibling !== siblingAtomicTail) {
+        earlierVariadicOperationsAtomic = false;
+      }
+      try { siblingAtomicTarget.replaceWith('ignored', document); } catch { /* Expected preflight rejection. */ }
+      if (siblingAtomicParent.childNodes.length !== 2 || siblingAtomicTarget.nextSibling !== siblingAtomicTail) {
+        earlierVariadicOperationsAtomic = false;
+      }
+      assertGuest(earlierVariadicOperationsAtomic,
+        'QuickJS child/replacement variadic operations preflight invalid nodes before mutation');
       let variadicOverflowRejected = false;
       try { siblingAtomicTarget.after(...Array.from({ length: 4097 }, () => 'x')); }
       catch (error) { variadicOverflowRejected = String(error.message).includes('argument limit'); }

@@ -1685,7 +1685,8 @@ export class ScriptRuntime {
         const parsedNodes = args.map((arg) => this.argToNode(arg));
         const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.append', args.length);
         let nextString = 0;
-        node.append(...parsedNodes.map((parsed) => parsed ?? strings[nextString++]!));
+        const values = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        node.append(...prepareElementChildNodes(node, values));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
@@ -1696,7 +1697,8 @@ export class ScriptRuntime {
         const parsedNodes = args.map((arg) => this.argToNode(arg));
         const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.prepend', args.length);
         let nextString = 0;
-        const nodes = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        const values = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        const nodes = prepareElementChildNodes(node, values);
         node.prepend(...nodes);
         this.engine.invalidate('layout');
         return ctx.undefined;
@@ -1731,7 +1733,8 @@ export class ScriptRuntime {
         const parsedNodes = args.map((arg) => this.argToNode(arg));
         const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.replaceWith', args.length);
         let nextString = 0;
-        const nodes = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        const values = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        const nodes = prepareElementChildNodes(node, values);
         node.replaceWith(...nodes);
         this.engine.invalidate('layout');
         return ctx.undefined;
@@ -1759,7 +1762,8 @@ export class ScriptRuntime {
         const parsedNodes = args.map((arg) => this.argToNode(arg));
         const strings = this.boundedDomStrings(args.filter((_, index) => parsedNodes[index] === null), 'Element.replaceChildren', args.length);
         let nextString = 0;
-        const nodes = parsedNodes.map((parsed) => parsed ?? strings[nextString++]);
+        const values = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        const nodes = prepareElementChildNodes(node, values);
         if (typeof node.replaceChildren === 'function') node.replaceChildren(...nodes);
         this.engine.invalidate('dom');
         return ctx.undefined;
