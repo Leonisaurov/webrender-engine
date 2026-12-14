@@ -2542,6 +2542,50 @@ const results = await page.evaluate(async () => {
     E.events.synthesizeClick(out);
     return bothRuntimes && sameDom && out.textContent === 'Lua event';
   });
+  await test('polyglot: dataset Lua refleja atributos y conserva el Proxy dinámico QuickJS', async () => {
+    E.pageScripting = { javascript: true, lua: true };
+    await E.loadDocument(`<!doctype html><html><body><div id="dataset-target"></div>
+      <script>
+        const target = document.getElementById('dataset-target');
+        target.dataset.userId = 'created-by-js';
+        target.dataset.get = 'a real data-get key';
+      </script>
+      <script type="text/lua">
+        local target = document:getElementById("dataset-target")
+        local dataset = target.dataset
+        assert(dataset == target.dataset and dataset:get("userId") == "created-by-js")
+        assert(dataset:get("get") == "a real data-get key" and dataset:get("missing") == nil)
+        local observer = MutationObserver(function() end)
+        observer:observe(target, { attributes = true, attributeOldValue = true })
+        dataset:set("fromLua", "shared-value")
+        local records = observer:takeRecords()
+        assert(#records == 1 and records[1].attributeName == "data-from-lua")
+        local snapshot = dataset:keys()
+        local count = #snapshot
+        dataset:set("addedLater", "snapshot")
+        assert(#snapshot == count and #dataset:keys() == count + 1)
+        assert(dataset:delete("addedLater") and not dataset:delete("missing"))
+        assert(dataset:has("fromLua"))
+        observer:disconnect()
+      </script>
+      <script>
+        (() => {
+          const target = document.getElementById('dataset-target');
+          target.setAttribute('data-dataset-report', JSON.stringify({
+            fromLua: target.dataset.fromLua,
+            existingKey: target.dataset.get,
+            keys: Object.keys(target.dataset).sort(),
+          }));
+        })();
+      </script>
+    </body></html>`, 'https://aurora.test/polyglot-dataset');
+    const target = E.document.getElementById('dataset-target');
+    const report = JSON.parse(target?.getAttribute('data-dataset-report') ?? 'null');
+    return E.scriptRuntime !== null && E.luaRuntime !== null
+      && report?.fromLua === 'shared-value'
+      && report?.existingKey === 'a real data-get key'
+      && JSON.stringify(report?.keys) === JSON.stringify(['fromLua', 'get', 'userId']);
+  });
   await test('polyglot: los globals de JavaScript y Lua permanecen aislados con DOM compartido', async () => {
     E.pageScripting = { javascript: true, lua: true };
     await E.loadDocument(`<!doctype html><html><body>

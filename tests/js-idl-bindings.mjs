@@ -31,7 +31,7 @@ function membersFor(name) {
   const operations = new Set();
   for (const iface of chain) {
     for (const attribute of iface.attributes) attributes.add(attribute.name);
-    for (const operation of iface.operations) operations.add(operation.name);
+    for (const operation of iface.operations) if (!operation.luaOnly) operations.add(operation.name);
   }
   return { attributes: [...attributes], operations: [...operations] };
 }
@@ -221,6 +221,7 @@ try {
         DOMRectReadOnly: [element.getBoundingClientRect()],
         Element: [element, input, scriptElement, dialog],
         DOMTokenList: [element.classList],
+        DOMStringMap: [element.dataset],
         CSSStyleDeclaration: [element.style],
         Storage: [localStorage],
         Location: [location],

@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
+  | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMRectReadOnly>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -33,6 +33,8 @@ export interface WebIDLOperation {
   arguments: readonly WebIDLArgument[];
   returns: WebIDLTypeName;
   implementation: string;
+  /** Lua-only convenience APIs for host facades that cannot expose dynamic fields. */
+  luaOnly?: boolean;
 }
 
 export interface WebIDLInterface {
@@ -176,6 +178,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('innerText', 'DOMString', 'Element.innerText', 'Element.innerText'),
       attr('outerHTML', 'DOMString', 'Element.outerHTML'),
       attr('classList', 'DOMTokenList', 'Element.classList'),
+      attr('dataset', 'DOMStringMap', 'Element.dataset'),
       attr('style', 'CSSStyleDeclaration', 'Element.style'),
       attr('value', 'DOMString', 'Element.value', 'Element.value'),
       attr('checked', 'boolean', 'Element.checked', 'Element.checked'),
@@ -247,6 +250,17 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('insertAdjacentHTML', 'Element.insertAdjacentHTML', 'void',
         arg('position', 'DOMString'), arg('html', 'DOMString')),
       op('reset', 'Element.reset', 'void'),
+    ],
+  },
+  {
+    name: 'DOMStringMap',
+    attributes: [],
+    operations: [
+      { ...op('get', 'DOMStringMap.get', 'DOMString?', arg('key', 'DOMString')), luaOnly: true },
+      { ...op('set', 'DOMStringMap.set', 'void', arg('key', 'DOMString'), arg('value', 'DOMString')), luaOnly: true },
+      { ...op('has', 'DOMStringMap.has', 'boolean', arg('key', 'DOMString')), luaOnly: true },
+      { ...op('delete', 'DOMStringMap.delete', 'boolean', arg('key', 'DOMString')), luaOnly: true },
+      { ...op('keys', 'DOMStringMap.keys', 'sequence<DOMString>'), luaOnly: true },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import {
   ClassList, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES,
-  prepareElementChildNodes, type ValidityStateSnapshot,
+  measureUtf8BytesAtMost, prepareElementChildNodes, type ValidityStateSnapshot,
 } from '../dom/nodes';
 import {
   createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
@@ -160,6 +160,71 @@ function boundedSearchParamsEntries(params: URLSearchParams): Array<[string, str
   return result;
 }
 
+function datasetAttributeName(key: string): string {
+  return `data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+}
+
+function datasetPropertyName(attributeName: string): string {
+  return attributeName.slice(5).replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
+
+export class LuaDOMStringMapFacade {
+  constructor(readonly element: Element) {}
+
+  get(key: string): string | undefined {
+    return this.element.getAttribute(datasetAttributeName(key)) ?? undefined;
+  }
+
+  set(key: string, value: string): void {
+    this.element.setAttribute(datasetAttributeName(key), value);
+  }
+
+  has(key: string): boolean {
+    return this.element.hasAttribute(datasetAttributeName(key));
+  }
+
+  delete(key: string): boolean {
+    const attributeName = datasetAttributeName(key);
+    const existed = this.element.hasAttribute(attributeName);
+    this.element.removeAttribute(attributeName);
+    return existed;
+  }
+
+  keys(): string[] {
+    const keys: string[] = [];
+    let visited = 0;
+    let keyBytes = 0;
+    for (const attributeName of this.element._attrs.keys()) {
+      if (visited >= MAX_LUA_DOM_TRAVERSAL_NODES) {
+        throw new Error(`Lua DOMStringMap key scan exceeds the ${MAX_LUA_DOM_TRAVERSAL_NODES}-attribute limit`);
+      }
+      visited++;
+      if (!attributeName.startsWith('data-')) continue;
+      if (keys.length >= MAX_LUA_HOST_SEQUENCE_LENGTH) {
+        throw new Error(`Lua DOMStringMap exceeds the ${MAX_LUA_HOST_SEQUENCE_LENGTH}-key limit`);
+      }
+      const rawKey = attributeName.slice(5);
+      const measuredBytes = measureUtf8BytesAtMost(rawKey, MAX_LUA_HOST_STRING_BYTES - keyBytes);
+      if (measuredBytes === null) {
+        throw new Error(`Lua DOMStringMap keys exceed the ${MAX_LUA_HOST_STRING_BYTES}-byte limit`);
+      }
+      keyBytes += measuredBytes;
+      keys.push(datasetPropertyName(attributeName));
+    }
+    return keys;
+  }
+}
+
+const luaDatasetFacades = new WeakMap<Element, LuaDOMStringMapFacade>();
+function luaDOMStringMapFor(element: Element): LuaDOMStringMapFacade {
+  let facade = luaDatasetFacades.get(element);
+  if (!facade) {
+    facade = new LuaDOMStringMapFacade(element);
+    luaDatasetFacades.set(element, facade);
+  }
+  return facade;
+}
+
 export class LuaFormDataFacade {
   readonly entries: FormDataEntry[];
   private usedBytes = 0;
@@ -290,6 +355,7 @@ export class LuaDOMRectJSONSnapshot {
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
+  if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
   if (value instanceof Element) return findInterface('Element');
   if (value instanceof ClassList) return findInterface('DOMTokenList');
   if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
@@ -465,6 +531,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.name = String(args[0] ?? '');
     else return target.name;
   },
+  'Element.dataset': (target) => luaDOMStringMapFor(target),
   'Element.defaultValue': (target, args) => {
     if (args.length) target.defaultValue = String(args[0] ?? '');
     else return target.defaultValue;
@@ -761,6 +828,11 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'DOMTokenList.toggle': (target, args) => args[1] === undefined
     ? target.toggle(String(args[0] ?? '')) : target.toggle(String(args[0] ?? ''), !!args[1]),
   'DOMTokenList.replace': (target, args) => target.replace(String(args[0] ?? ''), String(args[1] ?? '')),
+  'DOMStringMap.get': (target, args) => target.get(String(args[0] ?? '')),
+  'DOMStringMap.set': (target, args) => target.set(String(args[0] ?? ''), String(args[1] ?? '')),
+  'DOMStringMap.has': (target, args) => target.has(String(args[0] ?? '')),
+  'DOMStringMap.delete': (target, args) => target.delete(String(args[0] ?? '')),
+  'DOMStringMap.keys': (target) => target.keys(),
 
   'CSSStyleDeclaration.cssText': (target, args) => {
     if (args.length) target.cssText = String(args[0] ?? '');

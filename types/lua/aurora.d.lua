@@ -220,6 +220,7 @@ function DOMRectReadOnly:toJSON() end
 ---@field innerText string
 ---@field outerHTML string (read-only)
 ---@field classList DOMTokenList (read-only)
+---@field dataset DOMStringMap (read-only)
 ---@field style CSSStyleDeclaration (read-only)
 ---@field value string
 ---@field checked boolean
@@ -399,6 +400,29 @@ function Element:insertAdjacentHTML(position, html) end
 
 ---@return nil
 function Element:reset() end
+
+---@class DOMStringMap
+local DOMStringMap = {}
+
+---@param key string
+---@return string|nil
+function DOMStringMap:get(key) end
+
+---@param key string
+---@param value string
+---@return nil
+function DOMStringMap:set(key, value) end
+
+---@param key string
+---@return boolean
+function DOMStringMap:has(key) end
+
+---@param key string
+---@return boolean
+function DOMStringMap:delete(key) end
+
+---@return string[]
+function DOMStringMap:keys() end
 
 ---@class DOMTokenList
 ---@field value string

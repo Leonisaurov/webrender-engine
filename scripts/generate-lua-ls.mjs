@@ -47,6 +47,7 @@ const baseTypes = {
   EventTarget: 'EventTarget',
   Document: 'Document',
   DOMTokenList: 'DOMTokenList',
+  DOMStringMap: 'DOMStringMap',
   CSSStyleDeclaration: 'CSSStyleDeclaration',
   Storage: 'Storage',
   Location: 'Location',

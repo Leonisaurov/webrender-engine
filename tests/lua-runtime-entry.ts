@@ -217,6 +217,31 @@ const source = `
   assert(#scriptsSnapshot == 2 and scriptsSnapshot[1] == firstScript
     and #currentScripts == 1 and currentScripts[1] == secondScript,
     "Document.scripts remains a snapshot after later DOM changes")
+  local datasetHost = document:createElement("div")
+  datasetHost:setAttribute("data-user-id", "Ada")
+  document.body:appendChild(datasetHost)
+  local dataset = datasetHost.dataset
+  assert(dataset == datasetHost.dataset and dataset:get("userId") == "Ada"
+    and dataset:get("missing") == nil and dataset:has("userId"),
+    "Element.dataset is a stable live facade with camelCase lookup and nil for absent keys")
+  local datasetObserver = MutationObserver(function() end)
+  datasetObserver:observe(datasetHost, { attributes = true, attributeOldValue = true })
+  dataset:set("luaValue", "visible")
+  local datasetRecords = datasetObserver:takeRecords()
+  assert(datasetHost:getAttribute("data-lua-value") == "visible" and #datasetRecords == 1
+    and datasetRecords[1].attributeName == "data-lua-value" and datasetRecords[1].oldValue == nil,
+    "DOMStringMap writes data-* attributes through MutationObserver")
+  local datasetSnapshot = dataset:keys()
+  assert(#datasetSnapshot == 2 and datasetSnapshot[1] == "userId" and datasetSnapshot[2] == "luaValue",
+    "DOMStringMap.keys returns data-* keys in attribute order")
+  datasetHost:setAttribute("data-added-after-snapshot", "live")
+  assert(#datasetSnapshot == 2 and dataset:get("addedAfterSnapshot") == "live"
+    and #dataset:keys() == 3,
+    "DOMStringMap reads external mutations while keys snapshots remain stable")
+  assert(dataset:delete("addedAfterSnapshot") and not dataset:has("addedAfterSnapshot")
+    and not dataset:delete("missing"),
+    "DOMStringMap.delete removes an existing key and reports absent keys")
+  datasetObserver:disconnect()
   local formOwner = document:createElement("form")
   formOwner.id = "lua-associated-form"
   local formContainer = document:createElement("section")

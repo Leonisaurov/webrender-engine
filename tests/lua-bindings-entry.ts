@@ -10,14 +10,15 @@ import { innerTextFor } from '../src/engine/layout/inner-text';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
 import {
-  inheritedAttributes, inheritedOperations, LuaFormDataFacade, MAX_LUA_HOST_SEQUENCE_LENGTH, WEB_API_IMPLEMENTATIONS,
+  inheritedAttributes, inheritedOperations, LuaDOMStringMapFacade, LuaFormDataFacade,
+  MAX_LUA_HOST_SEQUENCE_LENGTH, WEB_API_IMPLEMENTATIONS,
 } from '../src/engine/lua/bindings';
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
-  'DOMRectReadOnly',
+  'DOMRectReadOnly', 'DOMStringMap',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
@@ -34,6 +35,7 @@ const expectedParents: Record<string, string | undefined> = {
   DocumentFragment: 'Node',
   DOMRectReadOnly: undefined,
   Element: 'Node',
+  DOMStringMap: undefined,
   DOMTokenList: undefined,
   CSSStyleDeclaration: undefined,
   Storage: undefined,
@@ -141,6 +143,35 @@ assert.deepEqual([...Object.keys(WEB_API_IMPLEMENTATIONS)].sort(), [...declaredI
   'each Lua binding implementation is declared once in AURORA_WEB_IDL');
 
 const boundedFormData = new LuaFormDataFacade();
+const datasetFixture = elementWithStyle('div');
+datasetFixture.setAttribute('data-user-id', 'Ada');
+const datasetFacade = new LuaDOMStringMapFacade(datasetFixture);
+assert.equal(datasetFacade.get('userId'), 'Ada');
+assert.equal(datasetFacade.has('userId'), true);
+datasetFacade.set('luaValue', 'shared');
+assert.equal(datasetFixture.getAttribute('data-lua-value'), 'shared');
+assert.deepEqual(datasetFacade.keys(), ['userId', 'luaValue']);
+assert.equal(datasetFacade.delete('luaValue'), true);
+assert.equal(datasetFacade.delete('missing'), false);
+const datasetKeysOverflow = elementWithStyle('div');
+for (let index = 0; index <= MAX_LUA_HOST_SEQUENCE_LENGTH; index++) {
+  datasetKeysOverflow._attrs.set(`data-key-${index}`, 'v');
+}
+assert.throws(() => new LuaDOMStringMapFacade(datasetKeysOverflow).keys(), /4096-key limit/);
+datasetKeysOverflow._attrs.delete(`data-key-${MAX_LUA_HOST_SEQUENCE_LENGTH}`);
+assert.equal(new LuaDOMStringMapFacade(datasetKeysOverflow).keys().length, MAX_LUA_HOST_SEQUENCE_LENGTH);
+const datasetAttributeScanOverflow = elementWithStyle('div');
+for (let index = 0; index <= MAX_DOM_TRAVERSAL_NODES; index++) {
+  datasetAttributeScanOverflow._attrs.set(`aria-${index}`, 'v');
+}
+assert.throws(() => new LuaDOMStringMapFacade(datasetAttributeScanOverflow).keys(), /65536-attribute limit/);
+datasetAttributeScanOverflow._attrs.delete(`aria-${MAX_DOM_TRAVERSAL_NODES}`);
+assert.deepEqual(new LuaDOMStringMapFacade(datasetAttributeScanOverflow).keys(), []);
+const datasetKeyBytesBoundary = elementWithStyle('div');
+datasetKeyBytesBoundary._attrs.set(`data-${'x'.repeat(5 * 1024 * 1024)}`, 'v');
+assert.equal(new LuaDOMStringMapFacade(datasetKeyBytesBoundary).keys()[0]?.length, 5 * 1024 * 1024);
+datasetKeyBytesBoundary._attrs.set('data-extra', 'v');
+assert.throws(() => new LuaDOMStringMapFacade(datasetKeyBytesBoundary).keys(), /5242880-byte limit/);
 for (let index = 0; index < 4096; index++) boundedFormData.append('k', 'v');
 assert.throws(() => boundedFormData.append('k', 'overflow'), /4096-entry limit/);
 assert.throws(() => new LuaFormDataFacade([['large', 'x'.repeat(4 * 1024 * 1024 + 1)]]), /4194304-byte limit/);
