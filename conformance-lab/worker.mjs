@@ -111,8 +111,8 @@ try{
  }else{
   const reference=await safe(()=>runProbe(code=>ref.evaluate(code)));
   const actual=await safe(()=>runProbe(code=>aur.evaluate(code=>window.__ENGINE__.scriptRuntime.evalScript(code,'conformance-lab.js'),code)));
-  const referenceValid=!reference.error&&equal(reference.value,t.expected);
-  const expected=t.control?t.wrongExpected:t.expected;
+  const referenceValid=!reference.error&&(t.referenceOnly?Array.isArray(reference.value)&&reference.value.length===3&&reference.value[1]?.[0]===100&&equal(reference.value[0],reference.value[2]):equal(reference.value,t.expected));
+  const expected=t.referenceOnly?reference.value:t.control?t.wrongExpected:t.expected;
   Object.assign(result,{reference,actual,expected,status:!referenceValid?'blocked':!actual.error&&equal(actual.value,expected)&&(!t.control?equal(actual.value,reference.value):true)?'passed':'failed'});
  }
  }catch(e){

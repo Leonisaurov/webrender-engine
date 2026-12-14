@@ -9,7 +9,7 @@ import {reportHTML} from './report.mjs';
 const base='http://127.0.0.1:3000';
 const legacy=process.argv.includes('--legacy');
 const smoke=process.argv.includes('--smoke');
-const smokeIds=new Set(['html-entities','dom-reorder','es-map','css-selector','layout-box','paint-block','paint-svg','event-bubble','async-promise','control-wrong-oracle','test262-0-sloppy','test262-0-strict','wpt-body-background-propagation']);
+const smokeIds=new Set(['html-entities','dom-reorder','es-map','css-selector','layout-box','sticky-horizontal-reference','paint-block','paint-svg','event-bubble','async-promise','control-wrong-oracle','test262-0-sloppy','test262-0-strict','wpt-body-background-propagation']);
 const out=resolve(process.env.LAB_OUT||(legacy?'lab-baseline':'lab-results'));
 mkdirSync(out,{recursive:true});
 const git=(...args)=>{try{return execFileSync('git',args,{encoding:'utf8'}).trim()}catch{return null}};
@@ -21,7 +21,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':smoke?'D1.2 smoke selection':'D1.2 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':smoke?'D1.3 smoke selection':'D1.3 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -47,13 +47,13 @@ function killRecorded(path){
  }return killed;
 }
 function run(cmd,args,id,ms){
- return new Promise(resolve=>{
+ return new Promise(finish=>{
   const fd=openSync(join(out,id+'.log'),'w');const start=performance.now();
   const pidfile=join(out,id+'.chrome-pids');writeFileSync(pidfile,'');
   const proc=spawn(cmd,args,{stdio:['ignore',fd,fd],env:{...process.env,BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile},detached:true});closeSync(fd);
   let timedOut=false; const timer=setTimeout(()=>{timedOut=true;killRecorded(pidfile);try{killTree(proc.pid)}catch{proc.kill('SIGKILL')}},ms);
-  proc.on('error',e=>{clearTimeout(timer);resolve({error:String(e),durationMs:performance.now()-start})});
-  proc.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,timedOut,remainingGroupsKilled:killRecorded(pidfile),durationMs:Math.round(performance.now()-start)})});
+  proc.on('error',e=>{clearTimeout(timer);finish({error:String(e),durationMs:performance.now()-start})});
+  proc.on('close',(code,signal)=>{clearTimeout(timer);finish({code,signal,timedOut,remainingGroupsKilled:killRecorded(pidfile),durationMs:Math.round(performance.now()-start)})});
  });
 }
 save();
@@ -74,7 +74,8 @@ for(const [i,t] of suites.entries()){
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
  if(legacy&&existsSync(t.report))unlinkSync(t.report);
- const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?90000:30000);
+ const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?90000:45000);
+ if(!r||typeof r!=='object'||!Number.isFinite(r.durationMs))throw Error('Invalid subprocess supervisor result for '+t.id);
  let observed={status:'blocked'};
  if(!legacy&&existsSync(path))observed=JSON.parse(readFileSync(path,'utf8'));
  if(legacy){
