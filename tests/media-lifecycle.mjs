@@ -22,13 +22,14 @@ try {
  await wait(()=>window.__ENGINE__.document.getElementById('fallback')._mediaSession.media.currentTime>.1);
  s=await read("({result:fallbackResult,errors:failures,src:fallback.currentSrc,error:fallback.error})");
  check('source fallback after unsupported type, HTTP and decoder failures',s.result==='resolved'&&s.src.endsWith('/clip.webm')&&s.error===null&&['unsupported','missing','corrupt'].every(x=>s.errors.includes(x)),s);
- const replaced=await page.evaluate(()=>{const e=window.__ENGINE__,node=e.document.getElementById('fallback'),old=node._mediaSession.media;e.scriptRuntime.evalScript("fallback.volume=.42;fallback.playbackRate=1.5;fallback.muted=true;fallback.src='clip.mp4';");return {oldSrc:old.src,oldPaused:old.paused};});
+ const replaced=await page.evaluate(()=>{const e=window.__ENGINE__,node=e.document.getElementById('fallback'),old=node._mediaSession.media;e.scriptRuntime.evalScript("fallback.volume=.42;fallback.defaultPlaybackRate=1.25;fallback.playbackRate=1.5;fallback.muted=true;fallback.src='clip.mp4';");return {oldSrc:old.src,oldPaused:old.paused};});
  check('old source released on replacement',replaced.oldSrc===''&&replaced.oldPaused,replaced);
  // Set preload explicitly so the new resource starts without play().
  await guest("fallback.setAttribute('preload','auto');fallback.load();");
  await wait(()=>window.__ENGINE__.document.getElementById('fallback')._mediaSession.media.readyState>=2);
- s=await read("({src:fallback.src,selected:fallback.currentSrc,volume:fallback.volume,rate:fallback.playbackRate,muted:fallback.muted,paused:fallback.paused,time:fallback.currentTime})");
- check('src reflection and persisted playback settings',s.src.endsWith('/clip.mp4')&&s.selected===s.src&&Math.abs(s.volume-.42)<.001&&s.rate===1.5&&s.muted&&s.paused&&s.time===0,s);
+ s=await read("({src:fallback.src,selected:fallback.currentSrc,volume:fallback.volume,rate:fallback.playbackRate,defaultRate:fallback.defaultPlaybackRate,muted:fallback.muted,paused:fallback.paused,time:fallback.currentTime})");
+ check('src reflection and defaultPlaybackRate reset',s.src.endsWith('/clip.mp4')&&s.selected===s.src&&Math.abs(s.volume-.42)<.001&&s.rate===1.25&&s.defaultRate===1.25&&s.muted&&s.paused&&s.time===0,s);
+ let ranges=await read("(()=>{var r=fallback.seekable,invalid='';try{r.end(999)}catch(e){invalid=e.name}return {len:r.length,invalid,network:fallback.NETWORK_NO_SOURCE,ready:fallback.HAVE_ENOUGH_DATA}})()");check('HTMLMediaElement TimeRanges and constants',ranges.len>0&&ranges.invalid==='IndexSizeError'&&ranges.network===3&&ranges.ready===4,ranges);
  await guest("var cancelled=document.createElement('audio');cancelled.setAttribute('id','cancelled');cancelled.setAttribute('preload','none');cancelled.src='tone.wav';document.body.appendChild(cancelled);var cancelResult='pending';void cancelled.play().then(function(){cancelResult='resolved'},function(e){cancelResult=e.name});cancelled.pause();");
  await wait(()=>window.__ENGINE__.document.getElementById('cancelled')._mediaSession.media.readyState>=1);
  s=await read("({result:cancelResult,paused:cancelled.paused,time:cancelled.currentTime})");check('pause cancels a pending play',s.result==='AbortError'&&s.paused&&s.time===0,s);

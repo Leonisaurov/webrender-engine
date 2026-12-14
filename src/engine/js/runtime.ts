@@ -948,21 +948,28 @@ export class ScriptRuntime {
     if (node.nodeType === 1 && ['video','audio'].includes(node.tagName)) {
       const session = () => this.engine.media.get(node);
       const media = () => session()?.media;
-      for (const name of ['currentTime','volume','playbackRate'] as const) def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'currentTime' ? 0 : 1)), v => { const m=media(); if(m) m[name]=ctx.getNumber(v); });
+      for (const name of ['currentTime','volume','playbackRate','defaultPlaybackRate'] as const) def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'currentTime' ? 0 : 1)), v => { const m=media(); if(m) m[name]=ctx.getNumber(v); });
       for (const name of ['duration','readyState'] as const) def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'duration' ? NaN : 0)));
       def('networkState', () => ctx.newNumber(session()?.networkState ?? 0));
       def('error', () => { const e=session()?.error; if(!e)return ctx.null; const o=ctx.newObject(); this.setPropD(o,'code',ctx.newNumber(e.code)); this.setPropD(o,'message',ctx.newString(e.message)); return o; });
       for (const name of ['paused','ended','seeking'] as const) def(name, () => (media()?.[name] ?? name==='paused') ? ctx.true : ctx.false);
       for (const name of ['muted','loop','autoplay'] as const) def(name, () => (media()?.[name] ?? node.hasAttribute(name)) ? ctx.true : ctx.false, v => { const m=media(); if(m) m[name]=this.toBoolean(v); if(name!=='muted') { if(this.toBoolean(v)) node.setAttribute(name,''); else node.removeAttribute(name); } });
       for (const name of ['src','preload','poster'] as const) def(name, () => { const raw=node.getAttribute(name) ?? ''; return ctx.newString(raw && name!=='preload' ? this.engine.resources.resolveUrl(raw,this.engine.baseUrl) : raw); }, v => { node.setAttribute(name,ctx.getString(v)); if(name==='src') session(); });
+      def('defaultMuted',()=>node.hasAttribute('muted')?ctx.true:ctx.false,v=>{if(this.toBoolean(v))node.setAttribute('muted','');else node.removeAttribute('muted');const m=media();if(m)m.defaultMuted=this.toBoolean(v);});
       def('currentSrc', () => ctx.newString(session()?.currentSrc ?? ''));
       def('videoWidth', () => ctx.newNumber(session()?.width ?? 0)); def('videoHeight', () => ctx.newNumber(session()?.height ?? 0));
       def('controls', () => node.hasAttribute('controls') ? ctx.true : ctx.false, v => { if(this.toBoolean(v)) node.setAttribute('controls',''); else node.removeAttribute('controls'); });
       for(const name of ['buffered','seekable','played'] as const) def(name, () => {
-        const ranges=media()?.[name], o=ctx.newObject(); this.setPropD(o,'length',ctx.newNumber(ranges?.length ?? 0));
-        for(const method of ['start','end'] as const) this.setPropD(o,method,ctx.newFunction(method,i=>ctx.newNumber(ranges?.[method](ctx.getNumber(i)) ?? NaN)));
+        const ranges=media()?.[name], values=ranges?Array.from({length:ranges.length},(_,i)=>[ranges.start(i),ranges.end(i)]):[], o=ctx.newObject();
+        this.setPropD(o,'length',ctx.newNumber(values.length));
+        for(const [method,side] of [['start',0],['end',1]] as const)this.setPropD(o,method,ctx.newFunction(method,i=>{
+          const index=ctx.getNumber(i)>>>0;
+          if(index>=values.length){const error=ctx.newError('TimeRanges index out of bounds');this.setPropD(error,'name',ctx.newString('IndexSizeError'));return {error};}
+          return ctx.newNumber(values[index][side]);
+        }));
         return o;
       });
+      for(const [key,value] of Object.entries({NETWORK_EMPTY:0,NETWORK_IDLE:1,NETWORK_LOADING:2,NETWORK_NO_SOURCE:3,HAVE_NOTHING:0,HAVE_METADATA:1,HAVE_CURRENT_DATA:2,HAVE_FUTURE_DATA:3,HAVE_ENOUGH_DATA:4}))this.setPropD(obj,key,ctx.newNumber(value));
       this.setPropD(obj,'pause',ctx.newFunction('pause',()=>{session()?.pause();}));
       this.setPropD(obj,'load',ctx.newFunction('load',()=>{void this.engine.media.get(node,true)?.load().catch(()=>{});}));
       this.setPropD(obj,'canPlayType',ctx.newFunction('canPlayType',t=>ctx.newString(media()?.canPlayType(ctx.getString(t)) ?? '')));

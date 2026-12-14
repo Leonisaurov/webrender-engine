@@ -1,9 +1,9 @@
 // Host-only decoding/audio. The native element is never attached to the UI.
 export interface MediaPlayback {
   src: string;
-  currentTime: number; duration: number; playbackRate: number; volume: number;
+  currentTime: number; duration: number; playbackRate: number; defaultPlaybackRate: number; volume: number;
   paused: boolean; ended: boolean; seeking: boolean; readyState: number; networkState: number;
-  muted: boolean; loop: boolean; autoplay: boolean;
+  muted: boolean; defaultMuted: boolean; loop: boolean; autoplay: boolean;
   buffered: TimeRanges; seekable: TimeRanges; played: TimeRanges;
   readonly error?: { code: number; message: string } | null;
   play(): Promise<void>; pause(): void; canPlayType(type: string): string;
@@ -49,9 +49,11 @@ export class BrowserMediaBackend implements MediaBackend {
   async load(url: string, signal: AbortSignal) {
     // M1 is a bounded, credential-free, same-origin file backend, not streaming.
     if (new URL(url).origin !== location.origin || !/^https?:/.test(url)) throw new Error('Media origin not allowed');
-    const res = await fetch(url, { signal, credentials: 'omit', redirect: 'error', mode: 'same-origin' });
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+    const res = await fetch(url, { signal:requestSignal, credentials: 'omit', redirect: 'error', mode: 'same-origin' });
     if (!res.ok || !res.body) throw new Error('Media HTTP ' + res.status);
     const limit = 32 * 1024 * 1024;
+    if(Number(res.headers.get('content-length'))>limit) { await res.body.cancel(); throw new DOMException('Media exceeds 32 MiB','QuotaExceededError'); }
     const reader = res.body.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let size = 0;
@@ -101,8 +103,7 @@ export class BrowserMediaBackend implements MediaBackend {
   }
   private releaseSource() {
     this.media.pause();
-    this.media.removeAttribute('src');
-    this.media.load();
+    if(this.media.hasAttribute('src')) { this.media.removeAttribute('src'); this.media.load(); }
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = '';
   }

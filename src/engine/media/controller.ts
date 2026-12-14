@@ -30,6 +30,7 @@ export class MediaSession {
       this.backend.media.addEventListener(name, listener);
       this.listeners.push([name, listener]);
     }
+    this.media.defaultMuted = node.hasAttribute('muted');
     this.media.muted = node.hasAttribute('muted');
     this.media.loop = node.hasAttribute('loop');
     this.media.autoplay = node.hasAttribute('autoplay');
@@ -83,6 +84,9 @@ export class MediaSession {
   }
   pause() { this.playEpoch++; this.media.pause(); }
   tick() {
+    const attrMuted=this.node.hasAttribute('muted');
+    if(this.media.defaultMuted!==attrMuted)this.media.defaultMuted=attrMuted;
+    if(!this.pending && (this.node.getAttribute('preload')!=='none'||this.media.autoplay))void this.load().catch(()=>{});
     const time = this.media.currentTime;
     if (this.frame && time !== this.lastTime) { this.lastTime = time; this.engine.requestPaint(); }
   }
@@ -103,9 +107,9 @@ export class MediaController {
     if (!node.isConnected || node.ownerDocument !== this.engine.document || !['audio','video'].includes(node.tagName)) return null;
     const signature = JSON.stringify([node.getAttribute('src'), ...node.children.filter(n => n.tagName === 'source').map(n => [n.getAttribute('src'), n.getAttribute('type')])]);
     let session = this.sessions.get(node);
-    let settings: { volume: number; muted: boolean; playbackRate: number } | undefined;
+    let settings: { volume: number; muted: boolean; defaultPlaybackRate: number; playbackRate: number } | undefined;
     if (session && (reset || session.signature !== signature)) {
-      settings = { volume: session.media.volume, muted: session.media.muted, playbackRate: session.media.playbackRate };
+      settings = { volume: session.media.volume, muted: session.media.muted, defaultPlaybackRate: session.media.defaultPlaybackRate, playbackRate: session.media.defaultPlaybackRate };
       this.remove(node); session = undefined;
     }
     if (!session && this.sessions.size < 8) {
