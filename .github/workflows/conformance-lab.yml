@@ -5,7 +5,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   lab:
     runs-on: ubuntu-24.04
@@ -13,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [smoke, authored, legacy]
+        mode: [smoke, authored, legacy, performance]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,19 +34,9 @@ jobs:
           "$CHROMIUM_PATH" --version
           # Run browser and static server together with only loopback networking.
           sudo unshare --net --pid --fork --mount-proc -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" GITHUB_RUN_ID="$5" LAB_REQUIRE_ISOLATION=1 bash conformance-lab/ci-run.sh "$6"' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH" "$GITHUB_RUN_ID" "${{ matrix.mode }}"
-      - name: Retrieve verified D1.3 baseline
+      - name: Compare committed D2.2 baseline
         if: ${{ always() && matrix.mode == 'authored' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: conformance-authored
-          run-id: 49198332316
-          github-token: ${{ github.token }}
-          path: prior-baseline
-      - name: Compare verified baseline
-        if: ${{ always() && matrix.mode == 'authored' }}
-        run: |
-          node -e 'const d=require("./prior-baseline/lab-results/report.json"); if(d.meta.commit!=="c84d38be33d022b484c1e840c948cab49659bdfa"||d.meta.ci!=="49198332316") process.exit(1)'
-          node conformance-lab/compare.mjs prior-baseline/lab-results/report.json lab-results/report.json lab-results/regressions.json
+        run: node conformance-lab/compare.mjs conformance-lab/baselines/D2.2.json lab-results/report.json lab-results/regressions.json
       - name: Export self-contained report
         if: always()
         run: |
@@ -60,5 +49,6 @@ jobs:
           path: |
             lab-results/
             lab-baseline/
+            lab-performance/
             lab-server.log
           if-no-files-found: warn

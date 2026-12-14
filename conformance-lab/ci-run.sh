@@ -10,5 +10,9 @@ case "$mode" in
  legacy) node conformance-lab/run.mjs --legacy ;;
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
+ performance)
+   for i in 1 2 3; do LAB_OUT="lab-performance/round-$i" node conformance-lab/run.mjs --perf; done
+   node conformance-lab/performance.mjs lab-performance
+   ;;
  *) exit 2 ;;
 esac

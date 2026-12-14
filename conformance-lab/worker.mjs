@@ -178,6 +178,26 @@ try{
   const expected=t.referenceOnly?reference.value:t.control?t.wrongExpected:t.expected;
   Object.assign(result,{reference,actual,expected,status:!referenceValid?'blocked':!actual.error&&equal(actual.value,expected)&&(!t.control?equal(actual.value,reference.value):true)?'passed':'failed'});
  }
+ if(process.env.LAB_MEASURE==='1'&&result.status==='passed'&&['es-map','css-selector','layout-grid'].includes(id)){
+  const iterations=id==='es-map'?1000:200;
+  const expected=JSON.stringify(t.expected);
+  const code='(()=>{let count=0;for(let i=0;i<'+iterations+';i++){if(JSON.stringify(('+t.expression+'))==='+JSON.stringify(expected)+')count++;}return count})()';
+  const measure=async(page,aurora)=>page.evaluate(({code,aurora})=>{
+   const start=performance.now();
+   const count=aurora?window.__ENGINE__.scriptRuntime.evalScript(code,'lab-perf.js'):(0,eval)(code);
+   return {ms:performance.now()-start,count};
+  },{code,aurora});
+  try{
+   const warmup={actual:await measure(aur,true),reference:await measure(ref,false)};
+   const actual=[],reference=[];
+   for(let i=0;i<5;i++){
+    if(i%2){reference.push(await measure(ref,false));actual.push(await measure(aur,true))}
+    else{actual.push(await measure(aur,true));reference.push(await measure(ref,false))}
+   }
+   const all=[warmup.actual,warmup.reference,...actual,...reference];
+   result.measurement={iterations,warmup,actual,reference,valid:all.every(x=>x.count===iterations&&Number.isFinite(x.ms)&&x.ms>=0),scope:'warm repeated query/eval including guest bridge; no CDP or startup time'};
+  }catch(e){result.measurement={valid:false,error:String(e)}}
+ }
  }catch(e){
  Object.assign(result,{status:'blocked',phase,error:String(e)});
  if(aur){try{const state=await Promise.race([aur.evaluate(()=>({href:location.href,ready:document.readyState,engine:window.__ENGINE__?{status:window.__ENGINE__.status,ready:window.__ENGINE__.ready,loadError:window.__ENGINE__.loadError}:null,body:document.body?.innerText?.slice(0,500)})),new Promise(resolve=>setTimeout(()=>resolve({timeout:true}),1000))]);result.bootState=state}catch(err){result.diagnosticError=String(err)}}

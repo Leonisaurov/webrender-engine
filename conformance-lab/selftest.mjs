@@ -57,3 +57,12 @@ test('module variants have exact dependencies and never use classic probe',()=>{
  }
  assert.equal(cases.filter(c=>c.variant==='window').length,1);
 });
+
+test('permanent baseline records all original fingerprints',async()=>{
+ const {readFileSync}=await import('node:fs');const {createHash}=await import('node:crypto');
+ const b=JSON.parse(readFileSync(new URL('./baselines/D2.2.json',import.meta.url)));
+ assert.equal(b.results.length,48);
+ assert.equal(b.results.filter(r=>r.status==='passed').length,34);
+ assert.equal(b.results.filter(r=>r.status==='failed'&&!r.control).length,10);
+ for(const row of b.results){const c=cases.find(c=>c.id===row.id);assert.ok(c,row.id);assert.equal(createHash('sha256').update(JSON.stringify(c)).digest('hex'),row.fingerprint,row.id)}
+});
