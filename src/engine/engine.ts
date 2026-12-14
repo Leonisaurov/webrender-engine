@@ -1,4 +1,3 @@
-import { MediaController } from './media/controller';
 // RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
 // elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
 // Es la API que consume la interfaz del renderizador (Página A).
@@ -24,6 +23,7 @@ import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
+import { MediaController } from './media/controller';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
