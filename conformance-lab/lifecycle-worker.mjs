@@ -20,19 +20,26 @@ try{
  if(side==='aurora'){
   await navigate(base+'/?vw=320&vh=200&doc='+encodeURIComponent(url(0)));
   await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
- }
+ }else await navigate(url(0));
  await page.send('Page.bringToFront');
  for(const [index,n] of lifecycleSizes.entries()){
   const target=url(n)+'?cycle='+index;
   phase='navigation '+index;
+  const token='previous-document-'+index;
+  const markerSet=await page.evaluate(({side,token})=>{
+   const code='globalThis.__labLifecycleMarker='+JSON.stringify(token)+';String(globalThis.__labLifecycleMarker)';
+   return side==='aurora'?window.__ENGINE__.scriptRuntime.evalScript(code,'lifecycle-marker.js'):(0,eval)(code);
+  },{side,token});
+  if(markerSet!==token)throw Error('failed to seed previous-document marker');
   const t0=performance.now();
+  let identity=null;
   if(side==='aurora'){
-   const identity=await page.evaluate(async target=>{
-    const e=window.__ENGINE__,old=e.scriptRuntime;
+   identity=await page.evaluate(async target=>{
+    const e=window.__ENGINE__,old=e.scriptRuntime,oldDocument=e.document;
     e.loadError=null;await e.loadUrl(target);e.flushLayout();e.paint();
-    return {ready:e.ready,url:e.currentUrl,error:e.loadError,viewport:e.viewport,dpr:e.dpr,newRuntime:!!e.scriptRuntime&&e.scriptRuntime!==old};
+    return {ready:e.ready,url:e.currentUrl,error:e.loadError,viewport:e.viewport,dpr:e.dpr,runtimePresent:!!e.scriptRuntime,runtimeReused:!!e.scriptRuntime&&e.scriptRuntime===old,newDocument:!!e.document&&e.document!==oldDocument};
    },target);
-   if(!identity.ready||identity.url!==target||identity.error||!identity.newRuntime||identity.dpr!==1||identity.viewport.width!==320||identity.viewport.height!==200)throw Error('navigation identity '+JSON.stringify(identity));
+   if(!identity.ready||identity.url!==target||identity.error||!identity.runtimePresent||!identity.newDocument||identity.dpr!==1||identity.viewport.width!==320||identity.viewport.height!==200)throw Error('navigation identity '+JSON.stringify(identity));
   }else await navigate(target);
   const loadMs=performance.now()-t0;
   phase='query and mutation '+index;
@@ -40,6 +47,7 @@ try{
    const e=side==='aurora'?window.__ENGINE__:null;
    const run=code=>e?e.scriptRuntime.evalScript(code,'lifecycle.js'):(0,eval)(code);
    const measure=fn=>{const t=performance.now(),value=fn();return {value,ms:performance.now()-t}};
+   const oldMarker=run('typeof globalThis.__labLifecycleMarker === "undefined" ? "absent" : String(globalThis.__labLifecycleMarker)');
    const before=measure(()=>run(geometryCode));
    const mutation=measure(()=>run(mutationCode));
    const layout=measure(()=>{if(e)e.flushLayout();return run(geometryCode)});
@@ -52,13 +60,14 @@ try{
    if(e&&typeof rt?.vm?.computeMemoryUsage==='function'){
     let h;try{h=rt.vm.computeMemoryUsage();const raw=rt.ctx.dump(h);internals.quickJSMemory=Object.fromEntries(Object.entries(raw??{}).filter(([,v])=>typeof v==='number'&&Number.isFinite(v)))}catch(err){internals.quickJSMemoryError=String(err)}finally{h?.dispose?.()}
    }
-   return {before,mutation,layout,paint,internals,hostHeapBytes:performance.memory?.usedJSHeapSize??null};
+   return {oldMarker,before,mutation,layout,paint,internals,hostHeapBytes:performance.memory?.usedJSHeapSize??null};
   },{side,geometryCode,mutationCode});
   const parse=x=>{try{return JSON.parse(x.value)}catch{return null}};
   const before=parse(measured.before),after=parse(measured.layout),mutated=parse(measured.mutation);
   const expected={count:n,first:n?'0':null,last:n?String(n-1):null,height:40};
   const check=(a,w)=>a&&Object.keys(expected).every(k=>a[k]===expected[k])&&Math.abs(a.width-w)<=.5;
-  const correct=!!(check(before,160)&&check(after,200)&&mutated?.count===Math.ceil(n/100));
+  const domCorrect=!!(check(before,160)&&check(after,200)&&mutated?.count===Math.ceil(n/100));
+  const realmFresh=measured.oldMarker==='absent',correct=domCorrect&&realmFresh;
   // Full screenshot is retained at the large and empty checkpoints; only use
   // analytic solid-color sentinels, not text rasterization or scrollbars.
   let visual=null;
@@ -74,11 +83,11 @@ try{
    visual={path:name,samples,correct:samples.every(s=>JSON.stringify(s.actual)===JSON.stringify(s.expected))};
   }
   await pause(150);
-  result.cycles.push({index,n,loadMs,before,after,mutated,expected,correct,visual,measurements:{queryMs:measured.before.ms,mutationMs:measured.mutation.ms,layoutAndQueryMs:measured.layout.ms,explicitPaintMs:measured.paint},internals:measured.internals,hostHeapBytes:measured.hostHeapBytes,memory:sampleTree(process.pid)});
+  result.cycles.push({index,n,loadMs,identity,previousRealmMarker:measured.oldMarker,realmFresh,domCorrect,before,after,mutated,expected,correct,visual,measurements:{queryMs:measured.before.ms,mutationMs:measured.mutation.ms,layoutAndQueryMs:measured.layout.ms,explicitPaintMs:measured.paint},internals:measured.internals,hostHeapBytes:measured.hostHeapBytes,memory:sampleTree(process.pid)});
   save();
  }
  const empty=result.cycles.filter(c=>c.n===0);
- result.summary={navigationMs:distribution(result.cycles.map(c=>c.loadMs)),perSize:Object.fromEntries([0,100,1000,3000].map(n=>[n,distribution(result.cycles.filter(c=>c.n===n).map(c=>c.loadMs))])),emptyPssKiB:trend(empty.map(c=>c.memory.pssKiB)),emptyHostHeapBytes:trend(empty.map(c=>c.hostHeapBytes)),emptyQuickJSBytes:trend(empty.map(c=>c.internals?.quickJSMemory?.memory_used_size)),correctCycles:result.cycles.filter(c=>c.correct&&(!c.visual||c.visual.correct)).length};
+ result.summary={navigationMs:distribution(result.cycles.map(c=>c.loadMs)),perSize:Object.fromEntries([0,100,1000,3000].map(n=>[n,distribution(result.cycles.filter(c=>c.n===n).map(c=>c.loadMs))])),emptyPssKiB:trend(empty.map(c=>c.memory.pssKiB)),emptyHostHeapBytes:trend(empty.map(c=>c.hostHeapBytes)),emptyQuickJSBytes:trend(empty.map(c=>c.internals?.quickJSMemory?.memory_used_size)),realmFreshCycles:result.cycles.filter(c=>c.realmFresh).length,domCorrectCycles:result.cycles.filter(c=>c.domCorrect).length,runtimeReuseCycles:result.cycles.filter(c=>c.identity?.runtimeReused).length,correctCycles:result.cycles.filter(c=>c.correct&&(!c.visual||c.visual.correct)).length};
  result.status=result.summary.correctCycles===lifecycleSizes.length?'passed':'failed';phase='complete';
 }catch(e){result.error=String(e)}
 finally{save();if(browser)try{await browser.close()}catch(e){result.cleanupError=String(e);result.status='blocked';save()}}

@@ -1,5 +1,5 @@
 export const lifecycleSizes=[100,1000,3000,0,100,1000,3000,0,100,1000,3000,0];
-export const lifecycleCases=['aurora','chromium'].map(side=>({id:'lifecycle-'+side,spec:'LAB',module:'stability/navigation',kind:'lifecycle',side,sizes:lifecycleSizes}));
+export const lifecycleCases=['aurora','chromium'].map(side=>({id:'lifecycle-'+side,spec:'LAB',module:'stability/navigation',kind:'lifecycle',side,sizes:lifecycleSizes,oracleVersion:2}));
 export function lifecycleHTML(n){
  if(![0,100,1000,3000].includes(n))throw Error('unexpected lifecycle fixture size');
  return '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#fff}#stage{width:160px;height:40px;background:#00aa00}#stage.changed{width:200px;background:#0000ff}#nodes{width:160px}#nodes>i{display:block;height:1px;width:1px}</style><div id="stage"></div><div id="nodes">'+Array.from({length:n},(_,i)=>'<i data-index="'+i+'"></i>').join('')+'</div>';
