@@ -458,3 +458,26 @@ test('D14 Test262 promises, fromEntries and flatMap preserve strict variants and
  assert.equal(strict.length,1);assert.equal(strict[0].strict,true);
  assert.equal(selected.filter(c=>c.harness.length===3&&!c.async).length,7);
 });
+
+import {interactionCases} from './interaction-cases.mjs';
+import {commands,deliveryExpected,inputVerdict} from './interaction-policy.mjs';
+test('device input plans are bounded, genuine CDP commands and use no guest dispatch',()=>{
+ assert.equal(interactionCases.length,5);
+ for(const c of interactionCases){
+  assert.equal(c.kind,'device-input');
+  assert.ok(c.actions.every(a=>a.type==='key'||a.x>=0&&a.x<320&&a.y>=0&&a.y<200));
+  assert.doesNotMatch(c.html,/dispatchEvent|\.value\s*=/);
+  for(const a of c.actions)assert.ok(commands(a,a).every(c=>c.method.startsWith('Input.dispatch')));
+ }
+ assert.throws(()=>commands({type:'key',key:'unknown'}),/unreviewed/);
+});
+test('device input oracle separates trusted delivery from guest failures and native drift',()=>{
+ const actions=[{type:'click',x:1,y:2},{type:'key',key:'a'}],expected=['a'];
+ const trace=deliveryExpected(actions).map(([type,key])=>({type,key,trusted:true,targetOK:true,pointOK:true}));
+ const r={transportComplete:true,trace,value:expected};
+ assert.equal(inputVerdict(r,r,expected,actions).status,'passed');
+ assert.equal(inputVerdict({...r,value:['wrong']},r,expected,actions).status,'failed');
+ assert.equal(inputVerdict({...r,trace:trace.map(e=>({...e,targetOK:false}))},r,expected,actions).status,'failed');
+ assert.equal(inputVerdict({...r,trace:trace.slice(1)},r,expected,actions).blockKind,'infrastructure');
+ assert.equal(inputVerdict(r,{...r,value:['wrong']},expected,actions).blockKind,'infrastructure');
+});
