@@ -41,6 +41,7 @@ if (typeof nativeTextDecoderCanonicalize === 'function') delete host.__auroraNat
 if (typeof nativeTextDecoderDecode === 'function') delete host.__auroraNativeTextDecoderDecode;
 if (typeof nativeTextDecoderRelease === 'function') delete host.__auroraNativeTextDecoderRelease;
 let invalidateActiveTextBackend: () => void = () => {};
+let moduleScriptRequests = 0;
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
 if (typeof nativeGuestEval === 'function') delete host.__auroraNativeGuestEval;
@@ -538,6 +539,7 @@ const networkBackend: NetworkBackend = {
       throw new Error('Android resource bridge supports header-free GET requests only');
     }
     if (request.signal?.aborted) throw new Error('Android resource request was cancelled');
+    if (request.destination === 'module') moduleScriptRequests++;
     if (request.destination === 'fetch') {
       throw new Error('Page JavaScript networking is not available in the Android runtime');
     }
@@ -735,10 +737,48 @@ function scheduledCallbackFailure(error: unknown): Error {
   return new Error(`Android scheduler callback threw ${name}: ${message}${stack ? `\n${stack}` : ''}`);
 }
 
+function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = true): string {
+  if (!activeRecorder) throw new Error('No Aurora page is loaded');
+  if (!['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].includes(type)) {
+    throw new TypeError('Unsupported Android pointer event');
+  }
+  if (!Array.isArray(pointerEvents) || pointerEvents.length > 10) {
+    throw new TypeError('Android pointer event batch is invalid');
+  }
+  activeRecorder.resetCommands();
+  try {
+    for (const value of pointerEvents) {
+      if (!value || typeof value !== 'object') throw new TypeError('Android pointer sample is invalid');
+      const sample = value as Record<string, unknown>;
+      const pointerId = Number(sample.pointerId);
+      const clientX = Number(sample.clientX);
+      const clientY = Number(sample.clientY);
+      if (!Number.isSafeInteger(pointerId) || pointerId < 1 ||
+          !Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+        throw new TypeError('Android pointer coordinates or identifier are invalid');
+      }
+      const pointerType = sample.pointerType === 'pen' ? 'pen' : 'touch';
+      activeRecorder.dispatchHostEvent(type, {
+        clientX, clientY, screenX: Number(sample.screenX) || 0, screenY: Number(sample.screenY) || 0,
+        pointerId, pointerType, isPrimary: !!sample.isPrimary,
+        width: Math.max(1, Number(sample.width) || 1), height: Math.max(1, Number(sample.height) || 1),
+        pressure: Math.max(0, Math.min(1, Number(sample.pressure) || 0)),
+        button: Number(sample.button ?? (type === 'pointerup' || type === 'pointercancel' ? -1 : 0)),
+        buttons: Math.max(0, Math.min(1, Number(sample.buttons) || 0)),
+        cancelable: type !== 'pointercancel',
+      });
+    }
+  } catch (error: any) {
+    throw new Error(`Android pointer event dispatch failed: ${error?.message ?? String(error)}`);
+  }
+  return repaint ? repaintActivePage('pointer') : '';
+}
+
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
     let loadPhase = 'page reset';
     clearActivePage();
+    moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
     invalidateActiveTextBackend = () => textBackend.invalidateCache();
@@ -810,36 +850,41 @@ host.AuroraAndroid = Object.freeze({
       .slice(-16)
       .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096));
   },
-  scrollAt(x: number, y: number, deltaX: number, deltaY: number, dispatchWheel = true): string {
+  getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number } {
+    const scripts = activeEngine?.document?.getElementsByTagName('script') ?? [];
+    const modules = scripts.filter(script => (script.getAttribute('type') ?? '').trim().toLowerCase() === 'module');
+    return {
+      scriptTags: scripts.length,
+      moduleTags: modules.length,
+      externalModuleTags: modules.filter(script => !!script.getAttribute('src')).length,
+      moduleRequests: moduleScriptRequests,
+      scriptEvaluations: activeEngine?.scriptEvaluations ?? 0,
+      moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
+    };
+  },
+  scrollAt(x: number, y: number, deltaX: number, deltaY: number, dispatchWheel = true,
+           pointerMoves: unknown[] = []): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
-    activeRecorder.resetCommands();
-    try {
-      activeRecorder.dispatchHostEvent('pointermove', {
-        clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true,
-        width: 1, height: 1, pressure: 0.5, buttons: 1,
-      });
-      if (dispatchWheel) {
-        activeRecorder.dispatchHostEvent('wheel', {
-          clientX: x, clientY: y, deltaX, deltaY, deltaMode: 0, cancelable: true,
-        });
-      }
-    } catch (error: any) {
-      throw new Error(`Android scroll event dispatch failed: ${error?.message ?? String(error)}`);
-    }
+    if (!Array.isArray(pointerMoves) || pointerMoves.length > 10) throw new TypeError('Android pointer move batch is invalid');
+    if (pointerMoves.length > 0) dispatchPointerInputs('pointermove', pointerMoves, false);
+    else dispatchPointerInputs('pointermove', [{
+      clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true,
+      width: 1, height: 1, pressure: 0.5, button: 0, buttons: 1,
+    }], false);
+    if (dispatchWheel) activeRecorder.dispatchHostEvent('wheel', {
+      clientX: x, clientY: y, deltaX, deltaY, deltaMode: 0, cancelable: true,
+    });
     return repaintActivePage('scroll');
   },
   pointerEvent(type: string, x: number, y: number, buttons: number): string {
-    if (!activeRecorder) throw new Error('No Aurora page is loaded');
-    if (!['pointerdown', 'pointerup', 'pointercancel'].includes(type)) {
-      throw new TypeError('Unsupported Android pointer event');
-    }
-    activeRecorder.resetCommands();
-    activeRecorder.dispatchHostEvent(type, {
+    return dispatchPointerInputs(type, [{
       clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true,
       width: 1, height: 1, pressure: buttons ? 0.5 : 0,
       button: 0, buttons, cancelable: type !== 'pointercancel',
-    });
-    return repaintActivePage('pointer');
+    }]);
+  },
+  pointerEvents(type: string, pointerEvents: unknown): string {
+    return dispatchPointerInputs(type, pointerEvents);
   },
   setViewport(width: number, height: number): string {
     if (!activeRecorder || !activeEngine) throw new Error('No Aurora page is loaded');

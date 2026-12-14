@@ -33,6 +33,8 @@ import android.text.InputType;
 import com.aurora.runtime.NativeQuickJsRuntime;
 
 import org.json.JSONException;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Native Android Canvas surface for Aurora-compatible JSON display-list batches. */
 public final class AuroraSurfaceView extends View {
@@ -42,8 +44,9 @@ public final class AuroraSurfaceView extends View {
 
     public interface InputListener {
         void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx,
-                      boolean dispatchWheel);
-        void onPointerEvent(String type, float xCssPx, float yCssPx, int buttons);
+                      boolean dispatchWheel, String pointerMovesJson);
+        void onPointerEvent(String type, float xCssPx, float yCssPx, int buttons,
+                            String pointerEventsJson);
         void onTap(float xCssPx, float yCssPx);
         void onCommitText(String text);
         void onSetComposingText(String text);
@@ -64,6 +67,8 @@ public final class AuroraSurfaceView extends View {
     private float lastX;
     private float lastY;
     private boolean touchMoved;
+    private boolean multiTouchGesture;
+    private int primaryTouchId = -1;
     private volatile boolean textInputEditable;
     private volatile boolean textInputMultiline;
     private volatile String textInputType = "text";
@@ -320,41 +325,114 @@ public final class AuroraSurfaceView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         InputListener listener = inputListener;
         if (listener == null) return super.onTouchEvent(event);
-        float x = event.getX();
-        float y = event.getY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = lastX = x;
-                downY = lastY = y;
+                int downIndex = event.getActionIndex();
+                primaryTouchId = event.getPointerId(downIndex);
+                multiTouchGesture = false;
+                downX = lastX = event.getX(downIndex);
+                downY = lastY = event.getY(downIndex);
                 touchMoved = false;
-                listener.onPointerEvent("pointerdown", x / density, y / density, 1);
+                listener.onPointerEvent("pointerdown", downX / density, downY / density, 1,
+                        pointerBatchJson(event, new int[] { downIndex }, new int[] { 1 }));
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                int addedIndex = event.getActionIndex();
+                multiTouchGesture = true;
+                listener.onPointerEvent("pointerdown", event.getX(addedIndex) / density,
+                        event.getY(addedIndex) / density, 1,
+                        pointerBatchJson(event, new int[] { addedIndex }, new int[] { 1 }));
+                return true;
             case MotionEvent.ACTION_MOVE:
+                int primaryIndex = primaryTouchId < 0 ? 0 : event.findPointerIndex(primaryTouchId);
+                if (primaryIndex < 0) primaryIndex = 0;
+                float x = event.getX(primaryIndex);
+                float y = event.getY(primaryIndex);
                 if (!touchMoved && Math.hypot(x - downX, y - downY) > touchSlop) touchMoved = true;
                 listener.onScroll(x / density, y / density,
                         touchMoved ? (lastX - x) / density : 0,
-                        touchMoved ? (lastY - y) / density : 0, touchMoved);
+                        touchMoved ? (lastY - y) / density : 0, touchMoved,
+                        pointerBatchJson(event, allPointerIndexes(event), activePointerButtons(event)));
                 lastX = x;
                 lastY = y;
                 return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                int liftedIndex = event.getActionIndex();
+                listener.onPointerEvent("pointerup", event.getX(liftedIndex) / density,
+                        event.getY(liftedIndex) / density, 0,
+                        pointerBatchJson(event, new int[] { liftedIndex }, new int[] { 0 }));
+                return true;
             case MotionEvent.ACTION_UP:
-                listener.onPointerEvent("pointerup", x / density, y / density, 0);
-                if (!touchMoved && Math.hypot(x - downX, y - downY) <= touchSlop) {
-                    listener.onTap(x / density, y / density);
+                int upIndex = event.getActionIndex();
+                float upX = event.getX(upIndex);
+                float upY = event.getY(upIndex);
+                listener.onPointerEvent("pointerup", upX / density, upY / density, 0,
+                        pointerBatchJson(event, new int[] { upIndex }, new int[] { 0 }));
+                if (!touchMoved && !multiTouchGesture && Math.hypot(upX - downX, upY - downY) <= touchSlop) {
+                    listener.onTap(upX / density, upY / density);
                     performClick();
                 }
                 touchMoved = false;
+                primaryTouchId = -1;
+                multiTouchGesture = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                listener.onPointerEvent("pointercancel", x / density, y / density, 0);
+                listener.onPointerEvent("pointercancel", event.getX() / density, event.getY() / density, 0,
+                        pointerBatchJson(event, allPointerIndexes(event), zeroPointerButtons(event)));
                 touchMoved = false;
+                primaryTouchId = -1;
+                multiTouchGesture = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 return true;
             default:
                 return true;
         }
+    }
+
+    private int[] allPointerIndexes(MotionEvent event) {
+        int[] indexes = new int[event.getPointerCount()];
+        for (int i = 0; i < indexes.length; i++) indexes[i] = i;
+        return indexes;
+    }
+
+    private int[] activePointerButtons(MotionEvent event) {
+        int[] buttons = new int[event.getPointerCount()];
+        for (int i = 0; i < buttons.length; i++) buttons[i] = 1;
+        return buttons;
+    }
+
+    private int[] zeroPointerButtons(MotionEvent event) {
+        return new int[event.getPointerCount()];
+    }
+
+    private String pointerBatchJson(MotionEvent event, int[] indexes, int[] buttons) {
+        JSONArray events = new JSONArray();
+        int[] screenLocation = new int[2];
+        getLocationOnScreen(screenLocation);
+        for (int i = 0; i < indexes.length; i++) {
+            int index = indexes[i];
+            JSONObject pointer = new JSONObject();
+            try {
+                pointer.put("clientX", event.getX(index) / density);
+                pointer.put("clientY", event.getY(index) / density);
+                pointer.put("screenX", (screenLocation[0] + event.getX(index)) / density);
+                pointer.put("screenY", (screenLocation[1] + event.getY(index)) / density);
+                pointer.put("pointerId", event.getPointerId(index) + 1);
+                pointer.put("pointerType", "touch");
+                pointer.put("isPrimary", event.getPointerId(index) == primaryTouchId);
+                pointer.put("width", Math.max(1f, event.getTouchMajor(index) / density));
+                pointer.put("height", Math.max(1f, event.getTouchMinor(index) / density));
+                pointer.put("pressure", Math.max(0f, Math.min(1f, event.getPressure(index))));
+                pointer.put("button", 0);
+                pointer.put("buttons", buttons[i]);
+            } catch (JSONException invalidPointer) {
+                throw new IllegalStateException("Could not encode Android touch input", invalidPointer);
+            }
+            events.put(pointer);
+        }
+        return events.toString();
     }
 
     @Override

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aurora multi-touch fixture</title>
+  <style>
+    body { margin: 0; font: 14px sans-serif; }
+    #touch-target { position: absolute; left: 20px; top: 40px; width: 210px; height: 130px; background: #eef; }
+    #touch-result { position: fixed; left: 0; top: 0; z-index: 2; color: #000; background: #fff; }
+  </style>
+</head>
+<body>
+  <p id="touch-result">AURORA_MULTI_TOUCH_PENDING</p>
+  <div id="touch-target"></div>
+  <script>
+    (() => {
+      const target = document.getElementById('touch-target');
+      const result = document.getElementById('touch-result');
+      const pointerDown = new Set();
+      const pointerMoved = new Set();
+      const pointerUp = new Set();
+      let primaryId = 0;
+      let secondId = 0;
+      let twoTouchesStarted = false;
+      let twoTouchesMoved = false;
+      let secondaryEndedWithPrimaryActive = false;
+      let allTouchesEnded = false;
+      const validTouchList = list => list instanceof TouchList &&
+        Array.from(list).every(touch => touch instanceof Touch && touch.target === target);
+      target.addEventListener('pointerdown', event => {
+        if (!(event instanceof PointerEvent) || event.pointerType !== 'touch') return;
+        pointerDown.add(event.pointerId);
+        if (event.isPrimary) primaryId = event.pointerId;
+        else secondId = event.pointerId;
+      });
+      target.addEventListener('pointermove', event => {
+        if (pointerDown.has(event.pointerId) && event.clientX > 60) pointerMoved.add(event.pointerId);
+      });
+      target.addEventListener('pointerup', event => pointerUp.add(event.pointerId));
+      target.addEventListener('touchstart', event => {
+        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) return;
+        if (event.touches.length === 2 && event.changedTouches.length === 1) twoTouchesStarted = true;
+      });
+      target.addEventListener('touchmove', event => {
+        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) return;
+        const ids = new Set(Array.from(event.touches, touch => touch.identifier));
+        if (event.touches.length === 2 && ids.has(primaryId) && ids.has(secondId)) twoTouchesMoved = true;
+      });
+      target.addEventListener('touchend', event => {
+        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) return;
+        if (event.touches.length === 1 && event.changedTouches[0]?.identifier === secondId) {
+          secondaryEndedWithPrimaryActive = true;
+        }
+        if (event.touches.length === 0 && event.changedTouches[0]?.identifier === primaryId) allTouchesEnded = true;
+        if (primaryId && secondId && twoTouchesStarted && twoTouchesMoved &&
+            secondaryEndedWithPrimaryActive && allTouchesEnded &&
+            pointerDown.has(primaryId) && pointerDown.has(secondId) &&
+            pointerMoved.has(primaryId) && pointerMoved.has(secondId) &&
+            pointerUp.has(primaryId) && pointerUp.has(secondId)) {
+          result.textContent = 'AURORA_MULTI_TOUCH_OK pointer and touch lists preserve both contacts';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -487,6 +487,8 @@ export class RenderEngine {
   readonly textBackend: TextBackend;
   readonly scriptRuntimeFactory: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
   scriptRuntime: EngineScriptRuntime | null = null;
+  scriptEvaluations = 0;
+  moduleScriptEvaluations = 0;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -890,6 +892,8 @@ export class RenderEngine {
   ): Promise<void> {
     this.ready = false;
     this.currentUrl = url;
+    this.scriptEvaluations = 0;
+    this.moduleScriptEvaluations = 0;
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };
     this.rootLastScrollDirection = 'none';
@@ -1065,7 +1069,9 @@ export class RenderEngine {
 
   runScript(code: string, filename: string, isModule: boolean) {
     if (!this.scriptRuntime) return;
+    this.scriptEvaluations++;
     if (isModule) {
+      this.moduleScriptEvaluations++;
       this.scriptRuntime.evalModule(code, filename);
     } else {
       this.scriptRuntime.evalScript(code, filename);

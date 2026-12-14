@@ -128,17 +128,18 @@ public final class MainActivity extends Activity {
         surfaceView.setInputListener(new AuroraSurfaceView.InputListener() {
             @Override
             public void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx,
-                                 boolean dispatchWheel) {
+                                 boolean dispatchWheel, String pointerMovesJson) {
                 if (pageLoader != null) {
                     pageLoader.scrollAt(xCssPx, yCssPx, deltaXCssPx, deltaYCssPx,
-                            dispatchWheel, scrollCallback());
+                            dispatchWheel, pointerMovesJson, scrollCallback());
                 }
             }
 
             @Override
-            public void onPointerEvent(String type, float xCssPx, float yCssPx, int buttons) {
+            public void onPointerEvent(String type, float xCssPx, float yCssPx, int buttons,
+                                       String pointerEventsJson) {
                 if (pageLoader != null) {
-                    pageLoader.pointerEvent(type, xCssPx, yCssPx, buttons, pointerCallback());
+                    pageLoader.pointerEvents(type, pointerEventsJson, pointerCallback());
                 }
             }
 

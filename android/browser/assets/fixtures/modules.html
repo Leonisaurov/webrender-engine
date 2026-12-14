@@ -9,8 +9,10 @@
   <p id="dynamic-import-result">AURORA_DYNAMIC_IMPORT_PENDING</p>
   <p id="top-level-await-result">AURORA_MODULE_TLA_PENDING</p>
   <p id="simple-module-result">AURORA_MODULE_SIMPLE_PENDING</p>
+  <p id="inline-module-result">AURORA_MODULE_INLINE_PENDING</p>
   <script type="module" src="/module-entry.js"></script>
   <script type="module" src="/module-tla.js"></script>
   <script type="module" src="/module-simple.js"></script>
+  <script type="module">document.getElementById("inline-module-result").textContent = "AURORA_MODULE_INLINE_OK";</script>
 </body>
 </html>

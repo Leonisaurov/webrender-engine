@@ -2524,6 +2524,33 @@ assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidBridgeInput',
   'pointerup|true|1|touch|true|1|1|0',
   'touchend|true|0|1|true',
 ], 'native Canvas input traverses Aurora and reaches isolated Android page PointerEvent and TouchEvent listeners');
+for (const [type, pointerId, clientX, isPrimary, pressure, buttons] of [
+  ['pointerdown', 1, 12, true, 0.5, 1],
+  ['pointerdown', 2, 40, false, 0.5, 1],
+  ['pointermove', 1, 18, true, 0.5, 1],
+  ['pointermove', 2, 46, false, 0.5, 1],
+  ['pointerup', 2, 46, false, 0, 0],
+  ['pointerup', 1, 18, true, 0, 0],
+]) {
+  androidInputSurface.dispatchHostEvent(type, {
+    clientX, clientY: 20, pointerId, pointerType: 'touch', isPrimary,
+    width: 1, height: 1, pressure, button: 0, buttons, cancelable: true,
+  });
+}
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('androidBridgeInput.slice(6)', context))), [
+  'pointerdown|true|1|touch|true|1|1|0.5',
+  'touchstart|true|1|1|true',
+  'pointerdown|true|2|touch|false|1|1|0.5',
+  'touchstart|true|2|2|true',
+  'pointermove|true|1|touch|true|1|1|0.5',
+  'touchmove|true|2|1|true',
+  'pointermove|true|2|touch|false|1|1|0.5',
+  'touchmove|true|2|2|true',
+  'pointerup|true|2|touch|false|1|1|0',
+  'touchend|true|1|2|true',
+  'pointerup|true|1|touch|true|1|1|0',
+  'touchend|true|0|1|true',
+], 'Aurora preserves both active contacts, primary state, touch lists and per-pointer end events');
 androidInputController.detach();
 
 runtime.evalScript(`(() => {

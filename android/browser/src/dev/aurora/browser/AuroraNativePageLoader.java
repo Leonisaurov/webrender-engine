@@ -62,12 +62,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private boolean pendingScrollInput;
     private long pendingScrollGeneration;
     private Callback pendingScrollCallback;
-    private float pendingPointerX;
-    private float pendingPointerY;
-    private int pendingPointerButtons;
-    private String pendingPointerType;
-    private long pendingPointerGeneration;
-    private Callback pendingPointerCallback;
+    private String pendingScrollPointerMovesJson = "[]";
     private boolean scrollDrainQueued;
     private float pendingViewportWidth;
     private float pendingViewportHeight;
@@ -100,33 +95,21 @@ final class AuroraNativePageLoader implements AutoCloseable {
         final float deltaY;
         final boolean dispatchWheel;
         final boolean hasScroll;
-        final String pointerType;
-        final float pointerX;
-        final float pointerY;
-        final int pointerButtons;
+        final String pointerMovesJson;
         final long generation;
         final Callback callback;
-        final Callback scrollCallback;
-        final Callback pointerCallback;
 
         ScrollInput(float x, float y, float deltaX, float deltaY, boolean dispatchWheel,
-                    boolean hasScroll, String pointerType, float pointerX, float pointerY,
-                    int pointerButtons, long generation, Callback callback,
-                    Callback scrollCallback, Callback pointerCallback) {
+                    boolean hasScroll, String pointerMovesJson, long generation, Callback callback) {
             this.x = x;
             this.y = y;
             this.deltaX = deltaX;
             this.deltaY = deltaY;
             this.dispatchWheel = dispatchWheel;
             this.hasScroll = hasScroll;
-            this.pointerType = pointerType;
-            this.pointerX = pointerX;
-            this.pointerY = pointerY;
-            this.pointerButtons = pointerButtons;
+            this.pointerMovesJson = pointerMovesJson;
             this.generation = generation;
             this.callback = callback;
-            this.scrollCallback = scrollCallback;
-            this.pointerCallback = pointerCallback;
         }
     }
 
@@ -163,8 +146,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             pendingScrollDeltaX = 0;
             pendingScrollDeltaY = 0;
             pendingScrollInput = false;
-            pendingPointerType = null;
-            pendingPointerCallback = null;
+            pendingScrollPointerMovesJson = "[]";
             scrollDrainQueued = false;
         }
         synchronized (viewportLock) {
@@ -201,8 +183,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
         });
     }
 
-    void scrollAt(float x, float y, float deltaX, float deltaY, boolean dispatchWheel, Callback callback) {
+    void scrollAt(float x, float y, float deltaX, float deltaY, boolean dispatchWheel,
+                  String pointerMovesJson, Callback callback) {
         if (closed.get()) return;
+        if (pointerMovesJson != null && pointerMovesJson.length() > 8_192) {
+            callback.onError("Android pointer move batch exceeds its limit");
+            return;
+        }
         boolean scheduleDrain = false;
         synchronized (scrollLock) {
             pendingScrollInput = true;
@@ -213,6 +200,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             pendingScrollDispatchWheel |= dispatchWheel;
             pendingScrollGeneration = pageGeneration.get();
             pendingScrollCallback = callback;
+            pendingScrollPointerMovesJson = pointerMovesJson == null ? "[]" : pointerMovesJson;
             if (!scrollDrainQueued) {
                 scrollDrainQueued = true;
                 scheduleDrain = true;
@@ -226,8 +214,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     pendingScrollDeltaY = 0;
                     pendingScrollDispatchWheel = false;
                     pendingScrollInput = false;
-                    pendingPointerType = null;
-                    pendingPointerCallback = null;
+                    pendingScrollPointerMovesJson = "[]";
                     scrollDrainQueued = false;
                 }
             }
@@ -239,43 +226,17 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 + finiteJsCoordinate(y) + ")", "android-tap.js", true, callback);
     }
 
-    void pointerEvent(String type, float x, float y, int buttons, Callback callback) {
+    void pointerEvents(String type, String pointerEventsJson, Callback callback) {
         if (!("pointerdown".equals(type) || "pointerup".equals(type) || "pointercancel".equals(type))) {
             callback.onError("Unsupported Android pointer event");
             return;
         }
-        if ("pointerdown".equals(type)) {
-            evaluateInput("AuroraAndroid.pointerEvent(" + JSONObject.quote(type) + ","
-                    + finiteJsCoordinate(x) + "," + finiteJsCoordinate(y) + ","
-                    + Math.max(0, Math.min(1, buttons)) + ")", "android-pointer.js", false, callback);
+        if (pointerEventsJson == null || pointerEventsJson.length() > 8_192) {
+            callback.onError("Android pointer event batch exceeds its limit");
             return;
         }
-        if (closed.get()) return;
-        boolean scheduleDrain = false;
-        synchronized (scrollLock) {
-            pendingPointerType = type;
-            pendingPointerX = x;
-            pendingPointerY = y;
-            pendingPointerButtons = Math.max(0, Math.min(1, buttons));
-            pendingPointerGeneration = pageGeneration.get();
-            pendingPointerCallback = callback;
-            if (!scrollDrainQueued) {
-                scrollDrainQueued = true;
-                scheduleDrain = true;
-            }
-        }
-        if (scheduleDrain && !executeTask(callback, this::drainScrollInput)) {
-            synchronized (scrollLock) {
-                pendingScrollCallback = null;
-                pendingScrollDeltaX = 0;
-                pendingScrollDeltaY = 0;
-                pendingScrollDispatchWheel = false;
-                pendingScrollInput = false;
-                pendingPointerType = null;
-                pendingPointerCallback = null;
-                scrollDrainQueued = false;
-            }
-        }
+        evaluateInput("AuroraAndroid.pointerEvents(" + JSONObject.quote(type) + ",JSON.parse("
+                + JSONObject.quote(pointerEventsJson) + "))", "android-pointer.js", false, callback);
     }
 
     void commitText(String text, Callback callback) {
@@ -331,10 +292,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private void drainScrollInput() {
         ScrollInput input;
         synchronized (scrollLock) {
-            if (closed.get() || pendingScrollCallback == null && pendingPointerCallback == null) {
+            if (closed.get() || pendingScrollCallback == null) {
                 pendingScrollCallback = null;
-                pendingPointerType = null;
-                pendingPointerCallback = null;
+                pendingScrollPointerMovesJson = "[]";
                 pendingScrollDeltaX = 0;
                 pendingScrollDeltaY = 0;
                 pendingScrollDispatchWheel = false;
@@ -344,18 +304,14 @@ final class AuroraNativePageLoader implements AutoCloseable {
             }
             input = new ScrollInput(pendingScrollX, pendingScrollY,
                     pendingScrollDeltaX, pendingScrollDeltaY,
-                    pendingScrollDispatchWheel, pendingScrollInput, pendingPointerType,
-                    pendingPointerX, pendingPointerY, pendingPointerButtons,
-                    pendingPointerCallback != null ? pendingPointerGeneration : pendingScrollGeneration,
-                    pendingPointerCallback != null ? pendingPointerCallback : pendingScrollCallback,
-                    pendingScrollCallback, pendingPointerCallback);
+                    pendingScrollDispatchWheel, pendingScrollInput, pendingScrollPointerMovesJson,
+                    pendingScrollGeneration, pendingScrollCallback);
             pendingScrollCallback = null;
             pendingScrollDeltaX = 0;
             pendingScrollDeltaY = 0;
             pendingScrollDispatchWheel = false;
             pendingScrollInput = false;
-            pendingPointerType = null;
-            pendingPointerCallback = null;
+            pendingScrollPointerMovesJson = "[]";
         }
         if (input.generation == pageGeneration.get() && runtime != null && pageLoaded) {
             try {
@@ -363,28 +319,17 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if (input.hasScroll) {
                     expression.append("AuroraAndroid.scrollAt(").append(finiteJsCoordinate(input.x)).append(',')
                             .append(finiteJsCoordinate(input.y)).append(',').append(finiteJsCoordinate(input.deltaX)).append(',')
-                            .append(finiteJsCoordinate(input.deltaY)).append(',').append(input.dispatchWheel).append(')');
-                }
-                if (input.pointerType != null) {
-                    if (expression.length() > 0) expression.append(';');
-                    expression.append("AuroraAndroid.pointerEvent(").append(JSONObject.quote(input.pointerType)).append(',')
-                            .append(finiteJsCoordinate(input.pointerX)).append(',').append(finiteJsCoordinate(input.pointerY)).append(',')
-                            .append(input.pointerButtons).append(')');
+                            .append(finiteJsCoordinate(input.deltaY)).append(',').append(input.dispatchWheel)
+                            .append(",JSON.parse(").append(JSONObject.quote(input.pointerMovesJson)).append("))");
                 }
                 String result = runtime.evaluate(expression.toString(), "android-scroll.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(input.callback)) return;
                 DisplayList displayList = DisplayList.parse(result);
-                if (input.scrollCallback != null) input.scrollCallback.onDisplayList(displayList);
-                if (input.pointerCallback != null && input.pointerCallback != input.scrollCallback) {
-                    input.pointerCallback.onDisplayList(displayList);
-                }
+                input.callback.onDisplayList(displayList);
                 if (input.dispatchWheel) scrollFrameCount.incrementAndGet();
             } catch (Exception | LinkageError error) {
                 String message = withMemoryDiagnostic("android-scroll.js", error);
-                if (input.scrollCallback != null) input.scrollCallback.onError(message);
-                if (input.pointerCallback != null && input.pointerCallback != input.scrollCallback) {
-                    input.pointerCallback.onError(message);
-                }
+                input.callback.onError(message);
             }
         }
         rescheduleScrollDrainIfNeeded();
@@ -424,10 +369,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private void rescheduleScrollDrainIfNeeded() {
         Callback callback;
         synchronized (scrollLock) {
-            if (closed.get() || pendingScrollCallback == null && pendingPointerCallback == null) {
+            if (closed.get() || pendingScrollCallback == null) {
                 pendingScrollCallback = null;
-                pendingPointerType = null;
-                pendingPointerCallback = null;
+                pendingScrollPointerMovesJson = "[]";
                 pendingScrollDeltaX = 0;
                 pendingScrollDeltaY = 0;
                 pendingScrollDispatchWheel = false;
@@ -435,13 +379,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 scrollDrainQueued = false;
                 return;
             }
-            callback = pendingPointerCallback != null ? pendingPointerCallback : pendingScrollCallback;
+            callback = pendingScrollCallback;
         }
         if (!executeTask(callback, this::drainScrollInput)) {
             synchronized (scrollLock) {
                 pendingScrollCallback = null;
-                pendingPointerType = null;
-                pendingPointerCallback = null;
+                pendingScrollPointerMovesJson = "[]";
                 pendingScrollDeltaX = 0;
                 pendingScrollDeltaY = 0;
                 pendingScrollDispatchWheel = false;
@@ -811,8 +754,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         runtimeThread.getQueue().clear();
         synchronized (scrollLock) {
             pendingScrollCallback = null;
-            pendingPointerType = null;
-            pendingPointerCallback = null;
+            pendingScrollPointerMovesJson = "[]";
             pendingScrollDeltaX = 0;
             pendingScrollDeltaY = 0;
             pendingScrollDispatchWheel = false;

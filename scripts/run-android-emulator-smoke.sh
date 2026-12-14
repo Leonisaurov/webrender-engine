@@ -80,6 +80,7 @@ curl --fail --silent http://127.0.0.1:4174/modules.html | grep -Fq 'type="module
 curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'module-api.js'
 curl --fail --silent http://127.0.0.1:4174/module-tla.js | grep -Fq 'await Promise.resolve'
 curl --fail --silent http://127.0.0.1:4174/module-simple.js | grep -Fq 'AURORA_MODULE_SIMPLE_OK'
+curl --fail --silent http://127.0.0.1:4174/modules.html | grep -Fq 'AURORA_MODULE_INLINE_OK'
 curl --fail --silent http://127.0.0.1:4174/module-api.js | grep -Fq 'module-helper.js'
 curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'import.meta.url'
 curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'AURORA_DYNAMIC_IMPORT_OK'
@@ -95,6 +96,7 @@ curl --fail --silent http://127.0.0.1:4174/fetch.json | grep -Fq AURORA_PAGE_FET
 curl --fail --silent -X POST --data 'smoke-body' http://127.0.0.1:4174/echo | grep -Fq 'POST_OK:smoke-body'
 curl --fail --silent -D - http://127.0.0.1:4174/cors.json -o /dev/null | grep -Fiq 'Access-Control-Allow-Origin: *'
 curl --fail --silent http://127.0.0.1:4174/touch-stress.html | grep -Fq STRESS_ROW_0899
+curl --fail --silent http://127.0.0.1:4174/multi-touch.html | grep -Fq AURORA_MULTI_TOUCH_PENDING
 timeout 30s adb reverse tcp:4174 tcp:4174
 timeout 30s adb reverse tcp:4175 tcp:4175
 adb reverse --list > "$output_dir/adb-reverse.txt"
@@ -143,6 +145,7 @@ grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pointerEvents=AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pointerCapture=AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: multiTouch=AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: touchEvents=AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"

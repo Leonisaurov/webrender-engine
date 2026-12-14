@@ -31,6 +31,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
@@ -47,6 +49,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
         super.onStart();
         phase("start");
         Bundle result = new Bundle();
+        List<String> deferredFailures = new ArrayList<>();
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
             phase("native-storage-bridge-start");
@@ -258,16 +261,24 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String moduleText = displayListText(modulePage);
             String moduleErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
                     "read-module-errors.js", 2_000);
-            if (!moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") ||
-                    !moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") ||
-                    !moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js") ||
-                    !moduleText.contains("AURORA_MODULE_TLA_OK Aurora") ||
-                    !moduleText.contains("AURORA_MODULE_SIMPLE_OK")) {
-                throw new AssertionError("Same-origin static and dynamic module graph did not execute in dependency order: "
-                        + moduleText + "; page errors=" + moduleErrors);
+            String moduleDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                    "read-module-diagnostics.js", 2_000);
+            boolean modulesPassed = moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") &&
+                    moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") &&
+                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js") &&
+                    moduleText.contains("AURORA_MODULE_TLA_OK Aurora") &&
+                    moduleText.contains("AURORA_MODULE_SIMPLE_OK") &&
+                    moduleText.contains("AURORA_MODULE_INLINE_OK");
+            if (!modulesPassed) {
+                String failure = "Module fixture failed: " + moduleText + "; page errors=" + moduleErrors
+                        + "; diagnostics=" + moduleDiagnostics;
+                deferredFailures.add(failure);
+                result.putString("modules", "AURORA_MODULE_GRAPH_FAIL " + failure);
+                phase("module-graph-failed");
+            } else {
+                result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, dynamic import namespace, top-level await, standalone and inline modules");
+                phase("module-graph-complete");
             }
-            result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, import.meta.url, dynamic import namespace, top-level await and a standalone module");
-            phase("module-graph-complete");
 
             phase("local-storage-start");
             String storageWriteHtml = "<!doctype html><html><body><p id=storage-write-result>pending</p><script>"
@@ -915,6 +926,23 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("animation", "AURORA_CSS_ANIMATION_OK intermediate=" + intermediateOpacity
                     + " later=" + previousOpacity + " final=" + finalOpacity);
 
+            phase("multi-touch-navigation-start");
+            String multiTouchUrl = "http://127.0.0.1:4174/multi-touch.html";
+            runOnMainSync(() -> {
+                address.setText(multiTouchUrl);
+                load.performClick();
+            });
+            activityStatus = waitForStatus(status, "Aurora rendered " + multiTouchUrl, 120);
+            assertEquals("Aurora rendered " + multiTouchUrl, activityStatus);
+            phase("multi-touch-page-loaded");
+            dispatchMultiTouchSequence(surface);
+            if (!waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_OK", 30)) {
+                throw new AssertionError("Android second contact did not reach Aurora pointer and touch lists: "
+                        + surfaceTextSummary(surface));
+            }
+            result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists");
+            phase("multi-touch-complete");
+
             phase("touch-stress-navigation-start");
             String stressUrl = "http://127.0.0.1:4174/touch-stress.html";
             runOnMainSync(() -> {
@@ -983,8 +1011,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("memory", "AURORA_MEMORY_STRESS PSS=" + pssKb
                     + " KiB QuickJS=" + quickJsMemory + "\n" + memorySummary(processMeminfo));
             if (pssKb > 96 * 1024) {
-                throw new AssertionError("Android browser exceeded the 96 MiB touch-stress PSS ceiling: "
-                        + pssKb + " KiB; QuickJS=" + quickJsMemory + "; " + memorySummary(processMeminfo));
+                String failure = "Android browser exceeded the 96 MiB touch-stress PSS ceiling: "
+                        + pssKb + " KiB; QuickJS=" + quickJsMemory + "; " + memorySummary(processMeminfo);
+                deferredFailures.add(failure);
+                result.putString("memoryLimit", "AURORA_MEMORY_LIMIT_FAIL " + failure);
+            } else {
+                result.putString("memoryLimit", "AURORA_MEMORY_LIMIT_OK PSS=" + pssKb + " KiB");
             }
             phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb
                     + " quickjs=" + quickJsMemory);
@@ -1066,6 +1098,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!fileApiPassed) {
                 throw new AssertionError("File/FormData metadata checks failed in Android QuickJS: "
                         + guestApiResultText);
+            }
+            if (!deferredFailures.isEmpty()) {
+                String failures = String.join(" | ", deferredFailures);
+                result.putString("deferredFailures", failures);
+                throw new AssertionError("Completed remaining API probes with deferred failures: " + failures);
             }
 
             result.putString("result", "QUICKJS_INSTRUMENTATION_OK");
@@ -1370,6 +1407,56 @@ public final class QuickJsInstrumentation extends Instrumentation {
             dispatchTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_MOVE, endX, y);
             dispatchTouch(surface, downTime, downTime + 2, MotionEvent.ACTION_UP, endX, y);
         });
+    }
+
+    private void dispatchMultiTouchSequence(View surface) {
+        long downTime = SystemClock.uptimeMillis();
+        runOnMainSync(() -> {
+            dispatchMultiTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 0,
+                    new int[] { 0 }, new float[] { 50f }, new float[] { 90f });
+            dispatchMultiTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_POINTER_DOWN, 1,
+                    new int[] { 0, 1 }, new float[] { 50f, 120f }, new float[] { 90f, 90f });
+            dispatchMultiTouch(surface, downTime, downTime + 2, MotionEvent.ACTION_MOVE, 0,
+                    new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
+            dispatchMultiTouch(surface, downTime, downTime + 3, MotionEvent.ACTION_POINTER_UP, 1,
+                    new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
+            dispatchMultiTouch(surface, downTime, downTime + 4, MotionEvent.ACTION_MOVE, 0,
+                    new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
+            dispatchMultiTouch(surface, downTime, downTime + 5, MotionEvent.ACTION_UP, 0,
+                    new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
+        });
+    }
+
+    private static void dispatchMultiTouch(View surface, long downTime, long eventTime, int action,
+                                           int actionIndex, int[] pointerIds, float[] xs, float[] ys) {
+        MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[pointerIds.length];
+        MotionEvent.PointerCoords[] coordinates = new MotionEvent.PointerCoords[pointerIds.length];
+        for (int index = 0; index < pointerIds.length; index++) {
+            MotionEvent.PointerProperties property = new MotionEvent.PointerProperties();
+            property.id = pointerIds[index];
+            property.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            properties[index] = property;
+            MotionEvent.PointerCoords coordinate = new MotionEvent.PointerCoords();
+            coordinate.x = xs[index];
+            coordinate.y = ys[index];
+            coordinate.pressure = 0.5f;
+            coordinate.size = 0.1f;
+            coordinate.touchMajor = 12f;
+            coordinate.touchMinor = 10f;
+            coordinates[index] = coordinate;
+        }
+        int encodedAction = action;
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            encodedAction |= actionIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        }
+        MotionEvent event = MotionEvent.obtain(downTime, eventTime, encodedAction,
+                pointerIds.length, properties, coordinates, 0, 0, 1f, 1f, 0, 0,
+                android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
+        try {
+            surface.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
     }
 
     private static void dispatchTouch(View surface, long downTime, long eventTime,
