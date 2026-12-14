@@ -331,15 +331,24 @@ runtime.evalScript(`(() => {
   const exactDestination = new Uint8Array(5);
   const exactWrite = encoder.encodeInto('A😀B', exactDestination);
   const decoder = new TextDecoder('UTF8');
+  const windowsDecoder = new TextDecoder('iso-8859-1');
+  const utf16leDecoder = new TextDecoder('utf-16le');
+  const utf16beDecoder = new TextDecoder('utf-16be');
   const decoderView = new DataView(new Uint8Array([0, 0xC3, 0xA9, 0]).buffer, 1, 2);
   const streamDecoder = new TextDecoder();
   const firstChunk = streamDecoder.decode(new Uint8Array([0xF0, 0x9F]), { stream: true });
   const secondChunk = streamDecoder.decode(new Uint8Array([0x98, 0x80]));
-  let fatalError = '', encoderDestinationError = '', decoderSourceError = '', unsupportedEncodingError = '';
+  const utf16StreamDecoder = new TextDecoder('utf-16le');
+  const utf16FirstChunk = utf16StreamDecoder.decode(new Uint8Array([65]), { stream: true });
+  const utf16SecondChunk = utf16StreamDecoder.decode(new Uint8Array([0]));
+  const boundaryBytes = new Uint8Array(8193); boundaryBytes.fill(65); boundaryBytes.set([0xF0, 0x9F, 0x98, 0x80], 8189);
+  const boundaryDecoded = new TextDecoder().decode(boundaryBytes);
+  let fatalError = '', encoderDestinationError = '', decoderSourceError = '', unsupportedEncodingError = '', decoderLimitError = '';
   try { new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xFF])); } catch (error) { fatalError = error.name; }
   try { encoder.encodeInto('text', new Uint8ClampedArray(4)); } catch (error) { encoderDestinationError = error.name; }
   try { decoder.decode('not bytes'); } catch (error) { decoderSourceError = error.name; }
-  try { new TextDecoder('utf-16le'); } catch (error) { unsupportedEncodingError = error.name; }
+  try { new TextDecoder('not-an-encoding'); } catch (error) { unsupportedEncodingError = error.name; }
+  try { new TextDecoder().decode(new Uint8Array(524289)); } catch (error) { decoderLimitError = error.name; }
   globalThis.textEncodingResult = [encoder.encoding, Object.prototype.toString.call(encoder),
     [...encoded].join(','), shortWrite.read + ',' + shortWrite.written + ':' + [...shortDestination].join(','),
     exactWrite.read + ',' + exactWrite.written + ':' + [...exactDestination].join(','),
@@ -348,15 +357,20 @@ runtime.evalScript(`(() => {
     new TextDecoder().decode(new Uint8Array([0xEF, 0xBB, 0xBF, 65])),
     new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xEF, 0xBB, 0xBF, 65])),
     new TextDecoder().decode(new Uint8Array([0xE0, 0x80, 0x80])),
-    fatalError, encoderDestinationError, decoderSourceError, unsupportedEncodingError].join('|');
+    fatalError, encoderDestinationError, decoderSourceError, unsupportedEncodingError,
+    windowsDecoder.encoding, windowsDecoder.decode(new Uint8Array([128])),
+    utf16leDecoder.encoding + ':' + utf16leDecoder.decode(new Uint8Array([65, 0])),
+    utf16beDecoder.encoding + ':' + utf16beDecoder.decode(new Uint8Array([0, 65])),
+    utf16FirstChunk, utf16SecondChunk, boundaryDecoded.length + ':' + boundaryDecoded.endsWith('😀'), decoderLimitError].join('|');
 })();`);
 assert.ok('textEncodingResult' in context,
   `guest TextEncoder/TextDecoder script failed: ${JSON.stringify(runtimeErrors)}`);
 assert.deepEqual(vm.runInContext('textEncodingResult', context).split('|'), [
   'utf-8', '[object TextEncoder]', '65,195,169,240,159,152,128,239,191,189', '1,1:65,0,0,0',
   '3,5:65,240,159,152,128', 'utf-8', 'false', 'false', '[object TextDecoder]', 'Aé😀', 'é', '', '😀', 'A',
-  '\uFEFFA', '���', 'TypeError', 'TypeError', 'TypeError', 'RangeError',
-], 'TextEncoder/TextDecoder support UTF-8, bounded encodeInto, BOM policy, fatal errors and chunked decoding');
+  '\uFEFFA', '���', 'TypeError', 'TypeError', 'TypeError', 'RangeError', 'windows-1252', '€',
+  'utf-16le:A', 'utf-16be:A', '', 'A', '8191:true', 'TypeError',
+], 'TextEncoder/TextDecoder support WHATWG encodings, bounded input, BOM policy, fatal errors and streamed chunks');
 runtime.evalScript(`(() => {
   const file = new File(['hello'], 'résumé.txt', { type: 'text/plain', lastModified: 123 });
   const fields = new FormData(); fields.append('upload', file); fields.set('latest', file);

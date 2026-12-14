@@ -54,6 +54,7 @@ type AndroidCryptoBridge = {
   digest(algorithm: string, base64Input: string): string;
 };
 type AndroidCryptoDigestTransfer = { algorithm: string; expectedBytes: number; receivedBytes: number; chunks: string[] };
+type AndroidTextDecoderRecord = { label: string; fatal: boolean; ignoreBOM: boolean; decoder: TextDecoder };
 type AndroidHtmlParseTransfer = { expectedChars: number; receivedChars: number; chunks: string[] };
 type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
@@ -87,6 +88,9 @@ const MAX_FETCH_BODY_BASE64_CHARS = Math.ceil(MAX_FETCH_BODY_BYTES / 3) * 4;
 const MAX_CRYPTO_RANDOM_BYTES = 24_576;
 const MAX_CRYPTO_DIGEST_BYTES = 512 * 1024;
 const MAX_CRYPTO_DIGEST_CHUNK_BYTES = 8_190;
+const MAX_TEXT_DECODER_BYTES = 512 * 1024;
+const MAX_TEXT_DECODER_CHUNK_BYTES = 8_190;
+const MAX_TEXT_DECODERS = 64;
 const CRYPTO_DIGEST_ALGORITHMS = new Set(['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']);
 const MAX_FETCHES = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
@@ -603,8 +607,7 @@ const BOOTSTRAP = [
   '    }',
   '    flush(); return output;',
   '  };',
-  '  class TextEncoder { get encoding() { return "utf-8"; } encode(input = "") { return encodeUtf8(String(input)); } encodeInto(input, destination) { if (!(destination instanceof Uint8Array)) throw new TypeError("TextEncoder.encodeInto requires a Uint8Array destination"); const source = String(input), target = destination; let read = 0, written = 0; for (const character of source) { const bytes = encodeUtf8(character); if (written + bytes.length > target.length) break; target.set(bytes, written); written += bytes.length; read += character.length; } return { read, written }; } } Object.defineProperty(TextEncoder.prototype, Symbol.toStringTag, { value: "TextEncoder" });',
-  '  class TextDecoder { constructor(label = "utf-8", options = {}) { const name = String(label).trim().toLowerCase().replace(/_/g, "-"); if (!["utf-8", "utf8", "unicode-1-1-utf-8"].includes(name)) throw new RangeError("Android TextDecoder supports UTF-8 only"); this._fatal = !!options?.fatal; this._ignoreBOM = !!options?.ignoreBOM; this._pending = new Uint8Array(0); this._bomSeen = false; } get encoding() { return "utf-8"; } get fatal() { return this._fatal; } get ignoreBOM() { return this._ignoreBOM; } decode(input, options = {}) { let source; if (input === undefined) source = new Uint8Array(0); else if (input instanceof ArrayBuffer) source = new Uint8Array(input); else if (ArrayBuffer.isView(input)) source = new Uint8Array(input.buffer, input.byteOffset, input.byteLength); else throw new TypeError("TextDecoder.decode requires a BufferSource"); const stream = !!options?.stream; if (this._pending.length + source.length > 524288) throw new TypeError("Android TextDecoder input exceeds 512 KiB"); const bytes = new Uint8Array(this._pending.length + source.length); bytes.set(this._pending); bytes.set(source, this._pending.length); this._pending = new Uint8Array(0); let output = ""; const emit = code => { if (!this._bomSeen) { this._bomSeen = true; if (code === 0xFEFF && !this._ignoreBOM) return; } output += String.fromCodePoint(code); }; const fail = consumed => { if (this._fatal) throw new TypeError("The encoded data was not valid UTF-8"); output += "\\uFFFD"; return consumed; }; try { for (let index = 0; index < bytes.length;) { const first = bytes[index]; if (first < 0x80) { emit(first); index++; continue; } const count = first >= 0xC2 && first <= 0xDF ? 2 : first >= 0xE0 && first <= 0xEF ? 3 : first >= 0xF0 && first <= 0xF4 ? 4 : 0; if (!count) { index += fail(1); continue; } let code = first & (count === 2 ? 0x1F : count === 3 ? 0x0F : 0x07), valid = true, available = Math.min(count - 1, bytes.length - index - 1); for (let offset = 1; offset <= available; offset++) { const next = bytes[index + offset]; const constrained = offset === 1 && (first === 0xE0 && next < 0xA0 || first === 0xED && next >= 0xA0 || first === 0xF0 && next < 0x90 || first === 0xF4 && next > 0x8F); if ((next & 0xC0) !== 0x80 || constrained) { valid = false; index += fail(offset); break; } code = (code << 6) | (next & 0x3F); } if (!valid) continue; if (available < count - 1) { if (stream) { this._pending = bytes.slice(index); break; } index += fail(bytes.length - index); continue; } emit(code); index += count; } return output; } finally { if (!stream) { this._pending = new Uint8Array(0); this._bomSeen = false; } } } } Object.defineProperty(TextDecoder.prototype, Symbol.toStringTag, { value: "TextDecoder" }); globalThis.TextEncoder = TextEncoder; globalThis.TextDecoder = TextDecoder;',
+  '  class TextEncoder { get encoding() { return "utf-8"; } encode(input = "") { return encodeUtf8(String(input)); } encodeInto(input, destination) { if (!(destination instanceof Uint8Array)) throw new TypeError("TextEncoder.encodeInto requires a Uint8Array destination"); const source = String(input), target = destination; let read = 0, written = 0; for (const character of source) { const bytes = encodeUtf8(character); if (written + bytes.length > target.length) break; target.set(bytes, written); written += bytes.length; read += character.length; } return { read, written }; } } Object.defineProperty(TextEncoder.prototype, Symbol.toStringTag, { value: "TextEncoder" }); globalThis.TextEncoder = TextEncoder; let TextDecoder;',
   '  const decodeBase64 = input => { const text = String(input); if (text.length % 4 !== 0) throw new TypeError("Invalid binary response encoding"); const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0; const bytes = new Uint8Array(text.length / 4 * 3 - padding); let output = 0; for (let index = 0; index < text.length; index += 4) { const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index]), b = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 1]), c = text[index + 2] === "=" ? 0 : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 2]), d = text[index + 3] === "=" ? 0 : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 3]); if (a < 0 || b < 0 || c < 0 || d < 0) throw new TypeError("Invalid binary response encoding"); const value = (a << 18) | (b << 12) | (c << 6) | d; if (output < bytes.length) bytes[output++] = value >> 16; if (output < bytes.length) bytes[output++] = value >> 8; if (output < bytes.length) bytes[output++] = value; } return bytes; };',
   '  const secureContext = () => { const protocol = String(location.protocol).toLowerCase(), host = String(location.hostname).toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, ""); if (protocol === "https:" || protocol === "wss:") return true; if (protocol !== "http:") return false; if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return true; const parts = host.split("."); return parts.length === 4 && Number(parts[0]) === 127 && parts.every(part => /^\\d{1,3}$/.test(part) && Number(part) <= 255); };',
   '  const typedArrayTagGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get;',
@@ -615,6 +618,8 @@ const BOOTSTRAP = [
   '  const cryptoSubtle = Object.freeze({ digest: subtleDigest, get [Symbol.toStringTag]() { return "SubtleCrypto"; } });',
   '  const cryptoObject = {}; Object.defineProperty(cryptoObject, Symbol.toStringTag, { value: "Crypto" }); Object.defineProperties(cryptoObject, { getRandomValues: { value: getRandomValues }, randomUUID: { get: () => secureContext() ? randomUUID : undefined }, subtle: { get: () => secureContext() ? cryptoSubtle : undefined } }); Object.freeze(cryptoObject); globalThis.crypto = cryptoObject; Object.defineProperty(globalThis, "isSecureContext", { configurable: true, enumerable: true, get: secureContext });',
   '  const encodeBase64 = bytes => { let encoded = ""; for (let start = 0; start < bytes.length; start += 3072) { const end = Math.min(bytes.length, start + 3072); let chunk = ""; for (let index = start; index < end; index += 3) { const first = bytes[index] & 255, hasSecond = index + 1 < end, hasThird = index + 2 < end, second = hasSecond ? bytes[index + 1] & 255 : 0, third = hasThird ? bytes[index + 2] & 255 : 0; chunk += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[first >> 2] + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((first & 3) << 4) | (second >> 4)] + (hasSecond ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[third & 63] : "="); } encoded += chunk; } return encoded; };',
+  '  TextDecoder = class TextDecoder { constructor(label = "utf-8", options = {}) { const encodingLabel = String(label), fatal = !!options?.fatal, ignoreBOM = !!options?.ignoreBOM, created = rpc({ op: "text.decoder.create", label: encodingLabel, fatal, ignoreBOM }); this._id = created.id; this._label = encodingLabel; this._encoding = created.encoding; this._fatal = fatal; this._ignoreBOM = ignoreBOM; } get encoding() { return this._encoding; } get fatal() { return this._fatal; } get ignoreBOM() { return this._ignoreBOM; } decode(input, options = {}) { let source; if (input === undefined) source = new Uint8Array(0); else if (input instanceof ArrayBuffer) { if (input.byteLength > 524288) throw new TypeError("Android TextDecoder input exceeds 512 KiB"); source = new Uint8Array(input.slice(0)); } else if (ArrayBuffer.isView(input)) { if (input.byteLength > 524288) throw new TypeError("Android TextDecoder input exceeds 512 KiB"); source = new Uint8Array(input.buffer, input.byteOffset, input.byteLength).slice(); } else throw new TypeError("TextDecoder.decode requires a BufferSource"); const stream = !!options?.stream, output = []; if (!source.length) return rpc({ op: "text.decoder.decode", id: this._id, label: this._label, fatal: this._fatal, ignoreBOM: this._ignoreBOM, stream, length: 0, data: "" }); for (let offset = 0; offset < source.length; offset += 8190) { const end = Math.min(source.length, offset + 8190), chunk = source.subarray(offset, end); output.push(rpc({ op: "text.decoder.decode", id: this._id, label: this._label, fatal: this._fatal, ignoreBOM: this._ignoreBOM, stream: stream || end < source.length, length: chunk.length, data: encodeBase64(chunk) })); } return output.join(""); } };',
+  'Object.defineProperty(TextDecoder.prototype, Symbol.toStringTag, { value: "TextDecoder" }); globalThis.TextDecoder = TextDecoder;',
   '  const bytesFromBodyPart = (part, limit = 524288) => { if (part == null) return new Uint8Array(0); if (typeof part === "string") return encodeUtf8Limited(part, limit); if (part instanceof Blob) { const bytes = blobBytes.get(part); if (bytes.length > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return bytes; } if (part instanceof ArrayBuffer) { if (part.byteLength > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return new Uint8Array(part.slice(0)); } if (ArrayBuffer.isView(part)) { if (part.byteLength > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return new Uint8Array(part.buffer, part.byteOffset, part.byteLength).slice(); } return encodeUtf8Limited(String(part), limit); };',
   '  class Blob {',
   '    constructor(parts = [], options = {}) { const chunks = []; let length = 0; for (const part of parts) { const chunk = bytesFromBodyPart(part, 524288 - length); chunks.push(chunk); length += chunk.length; } const bytes = new Uint8Array(length); let offset = 0; for (const part of chunks) { bytes.set(part, offset); offset += part.length; } blobBytes.set(this, bytes); let type = String(options.type ?? "").toLowerCase(); if (/[^\\x20-\\x7E]/.test(type)) type = ""; Object.defineProperties(this, { size: { value: length, enumerable: true }, type: { value: type, enumerable: true } }); }',
@@ -800,6 +805,36 @@ function boundedString(value: unknown, limit = MAX_DOM_STRING_CHARS): string {
   return result;
 }
 
+function decodeTextDecoderChunk(value: unknown, expectedBytes: number): Uint8Array {
+  const encoded = boundedString(value, Math.ceil(MAX_TEXT_DECODER_CHUNK_BYTES / 3) * 4);
+  if (encoded.length !== Math.ceil(expectedBytes / 3) * 4 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    throw new TypeError('Invalid Android TextDecoder byte encoding');
+  }
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes = new Uint8Array(expectedBytes);
+  let output = 0;
+  for (let index = 0; index < encoded.length; index += 4) {
+    const first = alphabet.indexOf(encoded[index]);
+    const second = alphabet.indexOf(encoded[index + 1]);
+    const thirdCharacter = encoded[index + 2];
+    const fourthCharacter = encoded[index + 3];
+    const third = thirdCharacter === '=' ? 0 : alphabet.indexOf(thirdCharacter);
+    const fourth = fourthCharacter === '=' ? 0 : alphabet.indexOf(fourthCharacter);
+    if (first < 0 || second < 0 || third < 0 || fourth < 0 ||
+        (thirdCharacter === '=' && fourthCharacter !== '=') ||
+        (index + 4 < encoded.length && (thirdCharacter === '=' || fourthCharacter === '='))) {
+      throw new TypeError('Invalid Android TextDecoder byte encoding');
+    }
+    const word = (first << 18) | (second << 12) | (third << 6) | fourth;
+    if (output < expectedBytes) bytes[output++] = (word >> 16) & 255;
+    if (output < expectedBytes && thirdCharacter !== '=') bytes[output++] = (word >> 8) & 255;
+    if (output < expectedBytes && fourthCharacter !== '=') bytes[output++] = word & 255;
+  }
+  if (output !== expectedBytes) throw new TypeError('Invalid Android TextDecoder byte length');
+  return bytes;
+}
+
 function isDomNode(value: any): boolean {
   return !!value && typeof value === 'object' && Number.isSafeInteger(value.uid) &&
     Number.isInteger(value.nodeType) && Array.isArray(value.childNodes);
@@ -867,6 +902,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nextListenerId = 1;
   private nextFetchId = 1;
   private nextCryptoDigestId = 1;
+  private nextTextDecoderId = 1;
   private nextHtmlParseTransferId = 1;
   private nextEventId = 1;
   private nextMediaId = 1;
@@ -882,6 +918,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly sessionStorage = new Map<string, string>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
   private readonly cryptoDigestTransfers = new Map<number, AndroidCryptoDigestTransfer>();
+  private readonly textDecoders = new Map<number, AndroidTextDecoderRecord>();
   private readonly htmlParseTransfers = new Map<number, AndroidHtmlParseTransfer>();
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
@@ -995,6 +1032,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     this.fetchRequests.clear();
     this.cryptoDigestTransfers.clear();
+    this.textDecoders.clear();
     this.htmlParseTransfers.clear();
     this.canvasPixelTransfers.clear();
     this.queuedGuestCalls.length = 0;
@@ -1248,6 +1286,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'crypto.digest.chunk': return this.cryptoDigestChunk(request);
       case 'crypto.digest.finish': return this.cryptoDigestFinish(request.id);
       case 'crypto.digest.release': return this.cryptoDigestTransfers.delete(Number(request.id));
+      case 'text.decoder.create': return this.textDecoderCreate(request);
+      case 'text.decoder.decode': return this.textDecoderDecode(request);
+      case 'text.decoder.release': return this.textDecoders.delete(Number(request.id));
       case 'html.parse.begin': return this.htmlParseBegin(request.length);
       case 'html.parse.chunk': return this.htmlParseChunk(request.id, request.chunk);
       case 'html.parse.finish': return this.htmlParseFinish(request.id);
@@ -3160,6 +3201,58 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return encoded;
     } finally {
       this.cryptoDigestTransfers.delete(id);
+    }
+  }
+
+  private textDecoderCreate(request: Record<string, any>): { id: number; encoding: string } {
+    if (typeof request.label !== 'string' || request.label.length > 128) {
+      throw new RangeError('Unsupported TextDecoder encoding label');
+    }
+    const label = request.label;
+    if (typeof request.fatal !== 'boolean' || typeof request.ignoreBOM !== 'boolean') {
+      throw new TypeError('Invalid Android TextDecoder options');
+    }
+    const decoder = new TextDecoder(label, { fatal: request.fatal, ignoreBOM: request.ignoreBOM });
+    const id = this.nextTextDecoderId++;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android TextDecoder identifiers are exhausted');
+    return { id, encoding: decoder.encoding };
+  }
+
+  private textDecoderDecode(request: Record<string, any>): string {
+    const id = request.id;
+    const label = boundedString(request.label, 128);
+    const length = request.length;
+    const stream = request.stream;
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof request.fatal !== 'boolean' ||
+        typeof request.ignoreBOM !== 'boolean' || typeof stream !== 'boolean' ||
+        !Number.isSafeInteger(length) || length < 0 ||
+        length > Math.min(MAX_TEXT_DECODER_BYTES, MAX_TEXT_DECODER_CHUNK_BYTES)) {
+      throw new TypeError('Invalid Android TextDecoder input');
+    }
+    const bytes = decodeTextDecoderChunk(request.data, length);
+    let record = this.textDecoders.get(id);
+    if (record && (record.label !== label || record.fatal !== request.fatal || record.ignoreBOM !== request.ignoreBOM)) {
+      throw new TypeError('Android TextDecoder stream options changed');
+    }
+    if (!record) {
+      if (stream && this.textDecoders.size >= MAX_TEXT_DECODERS) {
+        throw Object.assign(new Error('Android TextDecoder stream limit reached'), { name: 'QuotaExceededError' });
+      }
+      record = {
+        label,
+        fatal: request.fatal,
+        ignoreBOM: request.ignoreBOM,
+        decoder: new TextDecoder(label, { fatal: request.fatal, ignoreBOM: request.ignoreBOM }),
+      };
+    }
+    try {
+      const output = record.decoder.decode(bytes, { stream });
+      if (stream) this.textDecoders.set(id, record);
+      else this.textDecoders.delete(id);
+      return output;
+    } catch (error) {
+      this.textDecoders.delete(id);
+      throw error;
     }
   }
 
