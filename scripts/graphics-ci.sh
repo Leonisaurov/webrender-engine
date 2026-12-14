@@ -17,4 +17,5 @@ GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 100s node tests/graphics-canvas
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 100s node tests/graphics-webgl.mjs 2>&1 | tee artifacts/graphics-e1/gl-test.log || status=1
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 120s node tests/graphics-damage.mjs 2>&1 | tee artifacts/graphics-e1/damage-test.log || status=1
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 60s node tests/graphics-compositor-browser.mjs 2>&1 | tee artifacts/graphics-e1/compositor-test.log || status=1
+GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 120s node tests/graphics-webgpu.mjs 2>&1 | tee artifacts/graphics-e1/gpu-test.log || status=1
 exit "$status"

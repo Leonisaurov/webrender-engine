@@ -1,3 +1,4 @@
+import { installWebGPU } from '../graphics/webgpu';
 import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
 import { supportsCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
@@ -59,8 +60,10 @@ export class ScriptRuntime {
   ctx: QuickJSContext | null = null;
   engine: any;
   private graphics = new CanvasRegistry();
+  private gpuBridge:ReturnType<typeof installWebGPU>=null;
   resetGraphics() { this.graphics.clear(); }
   get graphicsStats() { return this.graphics.stats; }
+  get webgpuStats() { return this.graphics.gpu.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -110,6 +113,7 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    this.gpuBridge?.dispose();
     this.resetGraphics();
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
@@ -336,7 +340,7 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
-    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id));
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id),this.gpuBridge?.canvasFactory);
     if (node.tagName === 'img') {
       for (const key of ['naturalWidth', 'naturalHeight']) ctx.defineProp(obj, key, { get: () => ctx.newNumber(node._loadedImage?.[key] ?? 0), enumerable: true });
       ctx.defineProp(obj, 'complete', { get: () => node._loadedImage?.complete || node._imageFailed || !node.getAttribute('src') ? ctx.true : ctx.false, enumerable: true });
@@ -1902,6 +1906,7 @@ export class ScriptRuntime {
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
     ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
     setProp(global, 'navigator', nav);
+    this.gpuBridge = installWebGPU(ctx,this.graphics.gpu,()=>this.pumpJobs());
 
     });
     step('console', () => {

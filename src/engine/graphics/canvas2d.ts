@@ -2,6 +2,7 @@
 // RPC method/property vocabulary follows Android's canvas.call/get/set bridge.
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { GLSession, glSurface, registerGL, unregisterGL } from './webgl.ts';
+import { GPURegistry, gpuSurface } from './webgpu.ts';
 
 const METHODS = new Set('save restore beginPath closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo clip fill stroke isPointInPath isPointInStroke fillRect clearRect strokeRect fillText strokeText translate scale rotate transform setTransform resetTransform getTransform setLineDash getLineDash measureText createLinearGradient createRadialGradient createConicGradient createPattern drawImage getImageData putImageData'.split(' '));
 const PROPS = new Set('fillStyle strokeStyle font textAlign textBaseline direction lineWidth lineCap lineJoin miterLimit lineDashOffset globalAlpha globalCompositeOperation imageSmoothingEnabled imageSmoothingQuality shadowBlur shadowColor shadowOffsetX shadowOffsetY'.split(' '));
@@ -24,17 +25,19 @@ function requestCanvasPaint(engine:any,node:Node){if(typeof engine.requestCanvas
 function scalar(v: unknown): boolean { return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e7 || typeof v === 'string' && v.length <= 8192 || typeof v === 'boolean' || v === null; }
 function argsSafe(args: unknown[]): boolean { return args.length <= 16 && args.every(v => scalar(v) || Array.isArray(v) && v.length <= 128 && v.every(scalar)); }
 export function pageCanvasSurface(node: object): HTMLCanvasElement | undefined {
-  const s = surfaces.get(node) ?? glSurface(node);
+  const s = surfaces.get(node) ?? glSurface(node) ?? gpuSurface(node);
   // Never paint a stale bitmap if attributes changed outside the guest bridge.
   return s && s.canvas.width === dimension(s.node, 'width') && s.canvas.height === dimension(s.node, 'height') ? s.canvas : undefined;
 }
 
 export class CanvasRegistry {
+  readonly gpu = new GPURegistry();
+  private gpuEntries = new Map<number, NonNullable<ReturnType<GPURegistry['openCanvas']>>>();
   private entries = new Map<number, Surface>();
   private glEntries = new Map<number, GLSession>();
   private patternPixels = 0;
-  get stats() { return { contexts: this.entries.size + this.glEntries.size, pixels: [...this.entries.values(), ...this.glEntries.values()].reduce((n, s) => n + s.canvas.width * s.canvas.height, 0) }; }
-  clear() { for (const s of this.entries.values()) { surfaces.delete(s.node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); } this.entries.clear(); for (const gl of this.glEntries.values()) { unregisterGL(gl.node); gl.destroy(); } this.glEntries.clear(); this.patternPixels = 0; }
+  get stats() { return { contexts: this.entries.size + this.glEntries.size + this.gpuEntries.size, pixels: [...this.entries.values(), ...this.glEntries.values(), ...this.gpuEntries.values()].reduce((n, s) => n + s.canvas.width * s.canvas.height, 0) }; }
+  clear() { this.gpu.clear(); this.gpuEntries.clear(); for (const s of this.entries.values()) { surfaces.delete(s.node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); } this.entries.clear(); for (const gl of this.glEntries.values()) { unregisterGL(gl.node); gl.destroy(); } this.glEntries.clear(); this.patternPixels = 0; }
   private check(w: number, h: number, old = 0) { bounds(w, h); if (this.stats.pixels + this.patternPixels - old + w * h > TOTAL_PIXELS) throw new RangeError('Canvas document pixel budget exceeded'); }
   private resize(s: Surface, w: number, h: number, force = false) {
     if (!force && s.canvas.width === w && s.canvas.height === h) return;
@@ -44,6 +47,7 @@ export class CanvasRegistry {
   }
   attributesChanged(node: Node, name: string) {
     if (node.tagName !== 'canvas' || !/^(width|height)$/i.test(name)) return;
+    const gpu=this.gpuEntries.get(node.uid);if(gpu){try{const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h,gpu.canvas.width*gpu.canvas.height);this.gpu.resizeCanvas(gpu,w,h);}catch{this.gpu.resizeCanvas(gpu,0,0);}return;}
     const gl = this.glEntries.get(node.uid); if (gl) { try { const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h,gl.canvas.width*gl.canvas.height);gl.resize(w,h); }catch{gl.resize(0,0);}return; }
     const s = this.entries.get(node.uid); if (!s) return;
     try { this.resize(s, dimension(node, 'width'), dimension(node, 'height'), true); }
@@ -62,6 +66,7 @@ export class CanvasRegistry {
   }
   private source(id: unknown, engine: any, lookup?: (id: number) => Node | undefined): CanvasImageSource {
     if (!Number.isSafeInteger(id)) throw new TypeError('Invalid image source');
+    const gpu=this.gpuEntries.get(id as number);if(gpu&&gpu.node.ownerDocument===engine.document)return gpu.canvas;
     const gl = this.glEntries.get(id as number); if(gl && gl.node.ownerDocument === engine.document)return gl.canvas;
     let source = this.entries.get(id as number);
     if (source && source.node.ownerDocument === engine.document) {
@@ -102,12 +107,13 @@ export class CanvasRegistry {
     if (q.op === 'resize') {
       if (q.key !== 'width' && q.key !== 'height') throw new TypeError('Invalid dimension');
       const n = Number(q.value), w = q.key === 'width' ? n : dimension(node, 'width'), h = q.key === 'height' ? n : dimension(node, 'height');
-      const s = this.entries.get(node.uid),gl=this.glEntries.get(node.uid); const old=s??gl; this.check(w,h,old?old.canvas.width*old.canvas.height:0);
-      node.setAttribute(q.key, String(n)); if (s) this.resize(s, w, h, true); if(gl)gl.resize(w,h); engine.invalidate('layout'); return;
+      const s = this.entries.get(node.uid),gl=this.glEntries.get(node.uid); const gpu=this.gpuEntries.get(node.uid);const old=s??gl??gpu; this.check(w,h,old?old.canvas.width*old.canvas.height:0);
+      node.setAttribute(q.key, String(n)); if (s) this.resize(s, w, h, true); if(gl)gl.resize(w,h); if(gpu)this.gpu.resizeCanvas(gpu,w,h); engine.invalidate('layout'); return;
     }
     if (q.op === 'release') { const s = this.entries.get(node.uid); if (s) { surfaces.delete(node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); this.entries.delete(node.uid); requestCanvasPaint(engine,node); } return; }
+    if(q.op==='gpuOpen'){if(this.entries.has(node.uid)||this.glEntries.has(node.uid))return null;const previous=this.gpuEntries.get(node.uid);if(previous)return previous.id;if(this.stats.contexts>=MAX_CONTEXTS||this.gpuEntries.size>=2)throw new RangeError('WebGPU canvas budget');const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h);const gpu=this.gpu.openCanvas(node,w,h,()=>requestCanvasPaint(engine,node));if(!gpu)return null;this.gpuEntries.set(node.uid,gpu);return gpu.id;}
     if (q.op === 'glOpen') {
-      if(this.entries.has(node.uid)||!['webgl','webgl2'].includes(q.mode))return null;
+      if(this.entries.has(node.uid)||this.gpuEntries.has(node.uid)||!['webgl','webgl2'].includes(q.mode))return null;
       const existing=this.glEntries.get(node.uid);if(existing)return existing.mode===q.mode?existing.describe():null;
       if(this.glEntries.size>=4||this.stats.contexts>=MAX_CONTEXTS)throw new RangeError('WebGL context budget');
       const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h);
@@ -123,7 +129,8 @@ export class CanvasRegistry {
       return gl.call(q.method,q.args);
     }
     if(q.op==='export'&&gl){if(gl.canvas.width*gl.canvas.height>MAX_READ)throw new RangeError('Canvas export budget exceeded');return gl.canvas.toDataURL('image/png');}
-    if (q.op === 'open') { if(gl)return false; this.open(node); requestCanvasPaint(engine,node); return true; }
+    if(q.op==='export'&&this.gpuEntries.has(node.uid)){const c=this.gpuEntries.get(node.uid)!.canvas;if(c.width*c.height>MAX_READ)throw new RangeError('Canvas export budget exceeded');return c.toDataURL('image/png');}
+    if (q.op === 'open') { if(gl||this.gpuEntries.has(node.uid))return false; this.open(node); requestCanvasPaint(engine,node); return true; }
     const s = this.entries.get(node.uid); if (!s) throw new Error('Canvas context is not active');
     this.resize(s, dimension(node, 'width'), dimension(node, 'height'));
     const second = Math.floor(performance.now() / 1000); if (s.second !== second) { s.second = second; s.ops = 0; }
@@ -249,14 +256,14 @@ const GUEST = `(function() {
     return gl;
   }
   Object.assign(globalThis,{Path2D,ImageData,OffscreenCanvas,ImageBitmap,createImageBitmap:(source,...args)=>Promise.resolve().then(()=>snapshot(source,args))});
-  return function(canvas, send, methods, props) {
+  return function(canvas, send, methods, props, gpuFactory) {
     const rpc = q => { const r = JSON.parse(send(JSON.stringify(q))); if (r.error) { const E = r.error === 'RangeError' ? RangeError : r.error === 'TypeError' ? TypeError : Error; const e = new E(r.message); e.name = r.error; throw e; } return r.value; };
     const gradients = new Map(), gradientIds = new WeakMap();
     function gradient(id,pattern) { if (!gradients.has(id)) { const g = pattern?{setTransform(m={}){rpc({op:'patternTransform',id,matrix:[m.a??m.m11??1,m.b??m.m12??0,m.c??m.m21??0,m.d??m.m22??1,m.e??m.m41??0,m.f??m.m42??0].map(Number)});}}:{ addColorStop(offset,color) { rpc({op:'stop',id,offset:Number(offset),color:String(color)}); } }; gradients.set(id,g); gradientIds.set(g,id); } return gradients.get(id); }
     let context,mode;
     release.set(canvas,()=>rpc({op:'release'}));
     for (const key of ['width','height']) Object.defineProperty(canvas,key,{enumerable:true,get(){return rpc({op:'size',key});},set(value){rpc({op:'resize',key,value:Number(value) >>> 0});}});
-    canvas.getContext = function(type,options) { type=String(type);if(type==='experimental-webgl')type='webgl';if(context)return type===mode?context:null;if(type==='webgl'||type==='webgl2'){const desc=rpc({op:'glOpen',mode:type,options});if(!desc)return null;mode=type;context=createGL(canvas,rpc,desc);return context;}if(type!=='2d'||!rpc({op:'open'}))return null; mode='2d';context = {}; Object.defineProperty(context,'canvas',{get(){return owners.get(canvas)??canvas;}});
+    canvas.getContext = function(type,options) { type=String(type);if(type==='experimental-webgl')type='webgl';if(context)return type===mode?context:null;if(type==='webgpu'){if(typeof gpuFactory!=='function')return null;const ref=rpc({op:'gpuOpen'});if(!ref)return null;mode=type;context=gpuFactory(canvas,ref);return context;}if(type==='webgl'||type==='webgl2'){const desc=rpc({op:'glOpen',mode:type,options});if(!desc)return null;mode=type;context=createGL(canvas,rpc,desc);return context;}if(type!=='2d'||!rpc({op:'open'}))return null; mode='2d';context = {}; Object.defineProperty(context,'canvas',{get(){return owners.get(canvas)??canvas;}});
       for(const key of props.split(' ')) Object.defineProperty(context,key,{enumerable:true,get(){const v=rpc({op:'get',key});return v && v.gradient ? gradient(v.gradient,v.pattern) : v;},set(value){rpc({op:'set',key,value:gradientIds.has(value)?{gradient:gradientIds.get(value)}:value});}});
       for(const method of methods.split(' ')) context[method]=function(...args){if(method==='drawImage'||method==='createPattern') args[0]=sourceCanvas(args[0])?.__uid__; if(paths.has(args[0]))args[0]=paths.get(args[0]); if(method==='putImageData'){const p=args[0]; if(!(p instanceof ImageData)||p.data.length>524288) throw new TypeError('Invalid ImageData'); args[0]={width:p.width,height:p.height,data:Array.from(p.data)};} const v=rpc({op:'call',method,args}); if(method==='getImageData') return new ImageData(new Uint8ClampedArray(v.data),v.width,v.height); return v && v.gradient ? gradient(v.gradient,v.pattern) : v;};
       context.createImageData=function(w,h){if(w instanceof ImageData){h=w.height;w=w.width;}return new ImageData(Math.abs(Math.trunc(Number(w))),Math.abs(Math.trunc(Number(h))));}; return context;
@@ -270,11 +277,11 @@ export function installCanvasGlobals(ctx: QuickJSContext) {
   // Non-writable factory is guest-only and cannot access any capability not explicitly supplied.
   ctx.defineProp(ctx.global, '__auroraCanvasFactory', { value: factory, configurable: false, enumerable: false }); factory.dispose();
 }
-export function bindPageCanvas(ctx: QuickJSContext, obj: QuickJSHandle, node: Node, engine: any, registry: CanvasRegistry, lookup?: (id: number) => Node | undefined) {
+export function bindPageCanvas(ctx: QuickJSContext, obj: QuickJSHandle, node: Node, engine: any, registry: CanvasRegistry, lookup?: (id: number) => Node | undefined, gpuFactory?:QuickJSHandle) {
   let factory = ctx.getProp(ctx.global, '__auroraCanvasFactory');
   if (ctx.typeof(factory) !== 'function') { factory.dispose(); installCanvasGlobals(ctx); factory = ctx.getProp(ctx.global, '__auroraCanvasFactory'); }
   const send = ctx.newFunction('canvasRPC', arg => ctx.newString(registry.rpc(node, engine, ctx.getString(arg), lookup)));
   const methods = ctx.newString([...METHODS].join(' ')), props = ctx.newString([...PROPS].join(' '));
-  try { ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [obj, send, methods, props])).dispose(); }
+  try { ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [obj, send, methods, props, gpuFactory??ctx.undefined])).dispose(); }
   finally { factory.dispose(); send.dispose(); methods.dispose(); props.dispose(); }
 }
