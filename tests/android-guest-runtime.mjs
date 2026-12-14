@@ -1716,6 +1716,24 @@ assert.equal(vm.runInContext('imageBitmapCreationResult', context), 'true|[objec
   'createImageBitmap snapshots loaded images, canvas and bitmap sources, signed crops, bounded resizing and close');
 assert.equal(vm.runInContext('imageBitmapInvalidResult', context), 'TypeError|InvalidStateError|RangeError|NotSupportedError|RangeError',
   'createImageBitmap rejects unsupported sources/options, unavailable images, empty crops and oversized output');
+runtime.evalScript(`
+  globalThis.imageBitmapBudgetResult = 'pending';
+  (async () => {
+    const source = document.createElement('canvas'); source.width = 1; source.height = 1;
+    const results = await Promise.all(Array.from({ length: 9 }, () =>
+      createImageBitmap(source).then(bitmap => bitmap, error => error.name)));
+    const active = results.filter(value => value instanceof ImageBitmap);
+    const rejected = results.filter(value => typeof value === 'string').length;
+    active.forEach(bitmap => bitmap.close());
+    const replacement = await createImageBitmap(source); replacement.close();
+    globalThis.imageBitmapBudgetResult = [active.length, rejected, true].join('|');
+  })().catch(error => { globalThis.imageBitmapBudgetResult = 'error:' + error.name; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+await new Promise(resolve => setImmediate(resolve));
+const bitmapBudget = vm.runInContext('imageBitmapBudgetResult', context).split('|');
+assert.ok(Number(bitmapBudget[0]) > 0 && Number(bitmapBudget[0]) <= 8 && Number(bitmapBudget[1]) > 0 && bitmapBudget[2] === 'true',
+  'ImageBitmap and canvas context limits bound live recorders and release capacity on close');
 assert.equal(vm.runInContext('canvasPatternTag', context), '[object CanvasPattern]', 'CanvasPattern is branded in the isolated page runtime');
 assert.equal(vm.runInContext('canvasPatternInstance', context), true, 'CanvasPattern supports instanceof in the guest realm');
 assert.equal(vm.runInContext('canvasPatternTransformReturn', context), undefined, 'CanvasPattern.setTransform preserves its undefined return');
