@@ -112,6 +112,34 @@ const source = `
   assert(textGap.previousElementSibling == leftSibling and textGap.nextElementSibling == middleSibling)
   assert(middleSibling.previousElementSibling == leftSibling and middleSibling.nextElementSibling == rightSibling)
   assert(rightSibling.previousElementSibling == middleSibling and rightSibling.nextElementSibling == nil)
+  local namespacedAttributes = document:createElementNS("http://www.w3.org/2000/svg", "svg:use")
+  local xlinkNamespace = "http://www.w3.org/1999/xlink"
+  local otherNamespace = "urn:other-attributes"
+  local namespaceObserver = MutationObserver(function() end)
+  namespaceObserver:observe(namespacedAttributes, { attributes = true, attributeOldValue = true })
+  namespacedAttributes:setAttributeNS(xlinkNamespace, "xlink:href", "#first")
+  namespacedAttributes:setAttributeNS(xlinkNamespace, "other:href", "#second")
+  namespacedAttributes:setAttributeNS(otherNamespace, "alt:href", "#other")
+  namespacedAttributes:setAttributeNS(nil, "href", "#plain")
+  assert(namespacedAttributes:getAttributeNS(xlinkNamespace, "href") == "#second"
+    and not namespacedAttributes:hasAttribute("xlink:href")
+    and namespacedAttributes:getAttribute("other:href") == "#second",
+    "setting an existing namespace/local name replaces its qualified prefix")
+  assert(namespacedAttributes:getAttributeNS(otherNamespace, "href") == "#other"
+    and namespacedAttributes:getAttributeNS(nil, "href") == "#plain"
+    and namespacedAttributes:hasAttributeNS(nil, "href"),
+    "attributes with a shared local name remain distinct across namespaces")
+  namespacedAttributes:removeAttributeNS(xlinkNamespace, "href")
+  assert(namespacedAttributes:getAttributeNS(xlinkNamespace, "href") == nil
+    and namespacedAttributes:getAttributeNS(otherNamespace, "href") == "#other"
+    and namespacedAttributes:getAttributeNS(nil, "href") == "#plain",
+    "removeAttributeNS removes only the matching namespace and local name")
+  local namespaceRecords = namespaceObserver:takeRecords()
+  assert(#namespaceRecords == 5 and namespaceRecords[1].attributeName == "xlink:href"
+    and namespaceRecords[2].attributeName == "other:href" and namespaceRecords[2].oldValue == "#first"
+    and namespaceRecords[2].attributeNamespace == xlinkNamespace
+    and namespaceRecords[5].attributeName == "other:href",
+    "namespace attribute changes preserve MutationObserver records")
   assert(siblings.firstElementChild == leftSibling and siblings.lastElementChild == rightSibling)
   local emptyChildren = document:createElement("div")
   assert(emptyChildren.firstElementChild == nil and emptyChildren.lastElementChild == nil)

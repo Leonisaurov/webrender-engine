@@ -243,6 +243,11 @@ local Element = {}
 ---@return string|nil
 function Element:getAttribute(name) end
 
+---@param namespace string|nil
+---@param localName string
+---@return string|nil
+function Element:getAttributeNS(namespace, localName) end
+
 ---@return string[]
 function Element:getAttributeNames() end
 
@@ -251,13 +256,29 @@ function Element:getAttributeNames() end
 ---@return nil
 function Element:setAttribute(name, value) end
 
+---@param namespace string|nil
+---@param qualifiedName string
+---@param value string
+---@return nil
+function Element:setAttributeNS(namespace, qualifiedName, value) end
+
 ---@param name string
 ---@return boolean
 function Element:hasAttribute(name) end
 
+---@param namespace string|nil
+---@param localName string
+---@return boolean
+function Element:hasAttributeNS(namespace, localName) end
+
 ---@param name string
 ---@return nil
 function Element:removeAttribute(name) end
+
+---@param namespace string|nil
+---@param localName string
+---@return nil
+function Element:removeAttributeNS(namespace, localName) end
 
 ---@param name string
 ---@param force? boolean

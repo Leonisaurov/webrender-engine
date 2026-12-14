@@ -1149,16 +1149,37 @@ export class Element extends DomNode {
     this._onAttrsChanged(norm, { oldValue });
   }
   setAttributeNS(ns: string | null, name: string, value: string): void {
+    const namespace = ns || null;
     const norm = this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name;
-    const oldValue = this._attrs.get(norm) ?? null;
-    if ((!ns || ns === 'http://www.w3.org/1999/xhtml') && norm.toLowerCase() === 'style' && this.style) {
+    const localName = (qualifiedName: string) => {
+      const colon = qualifiedName.indexOf(':');
+      return colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+    };
+    const requestedLocalName = localName(norm);
+    const matchesLocalName = (candidate: string) => this.namespaceURI === 'http://www.w3.org/1999/xhtml'
+      ? candidate.toLowerCase() === requestedLocalName.toLowerCase()
+      : candidate === requestedLocalName;
+    let existingName: string | undefined;
+    for (const qualifiedName of this._attrs.keys()) {
+      const attributeNamespace = this._attributeNamespaces.get(qualifiedName) ?? null;
+      if (attributeNamespace === namespace && matchesLocalName(localName(qualifiedName))) {
+        existingName = qualifiedName;
+        break;
+      }
+    }
+    const oldValue = existingName === undefined ? null : this._attrs.get(existingName) ?? null;
+    if (existingName !== undefined && existingName !== norm) {
+      this._attrs.delete(existingName);
+      this._attributeNamespaces.delete(existingName);
+    }
+    if ((!namespace || namespace === 'http://www.w3.org/1999/xhtml') && norm.toLowerCase() === 'style' && this.style) {
       this._settingStyleAttribute = true;
       try { (this.style as any).cssText = String(value); } catch { /* decl inválida */ }
       this._settingStyleAttribute = false;
     }
     this._attrs.set(norm, String(value));
-    this._attributeNamespaces.set(norm, ns || null);
-    this._onAttrsChanged(norm, { oldValue }, ns || null);
+    this._attributeNamespaces.set(norm, namespace);
+    this._onAttrsChanged(norm, { oldValue }, namespace);
   }
   removeAttribute(name: string): void {
     const norm = this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? name.toLowerCase() : name;

@@ -491,6 +491,33 @@ try {
         customValidityControl.checkValidity() && customValidityControl.validationMessage === '';
       assertGuest(reportsCustomError && clearsCustomError && disabledCustomError,
         'setCustomValidity reports and clears customError, preserves snapshots, and honors disabled validation');
+      const namespacedAttributes = document.createElementNS('http://www.w3.org/2000/svg', 'svg:use');
+      const xlinkNamespace = 'http://www.w3.org/1999/xlink';
+      const otherNamespace = 'urn:other-attributes';
+      const namespacedObserver = new MutationObserver(() => {});
+      namespacedObserver.observe(namespacedAttributes, { attributes: true, attributeOldValue: true });
+      namespacedAttributes.setAttributeNS(xlinkNamespace, 'xlink:href', '#first');
+      namespacedAttributes.setAttributeNS(xlinkNamespace, 'other:href', '#second');
+      namespacedAttributes.setAttributeNS(otherNamespace, 'alt:href', '#other');
+      namespacedAttributes.setAttributeNS(null, 'href', '#plain');
+      const replacedNamespacePrefix = namespacedAttributes.getAttributeNS(xlinkNamespace, 'href') === '#second' &&
+        !namespacedAttributes.hasAttribute('xlink:href') && namespacedAttributes.getAttribute('other:href') === '#second';
+      const distinctNamespaces = namespacedAttributes.getAttributeNS(otherNamespace, 'href') === '#other' &&
+        namespacedAttributes.getAttributeNS(null, 'href') === '#plain' &&
+        namespacedAttributes.hasAttributeNS(null, 'href');
+      namespacedAttributes.removeAttributeNS(xlinkNamespace, 'href');
+      const namespaceRemovalIsScoped = namespacedAttributes.getAttributeNS(xlinkNamespace, 'href') === null &&
+        namespacedAttributes.getAttributeNS(otherNamespace, 'href') === '#other' &&
+        namespacedAttributes.getAttributeNS(null, 'href') === '#plain';
+      const namespaceMutationRecords = namespacedObserver.takeRecords();
+      const namespaceMutationObserved = namespaceMutationRecords.length === 5 &&
+        namespaceMutationRecords[0].attributeName === 'xlink:href' &&
+        namespaceMutationRecords[1].attributeName === 'other:href' &&
+        namespaceMutationRecords[1].oldValue === '#first' &&
+        namespaceMutationRecords[1].attributeNamespace === xlinkNamespace &&
+        namespaceMutationRecords[4].attributeName === 'other:href';
+      assertGuest(replacedNamespacePrefix && distinctNamespaces && namespaceRemovalIsScoped && namespaceMutationObserved,
+        'namespace attribute bindings replace prefix aliases, isolate namespaces, and report mutation records');
       const emailValidity = document.createElement('input');
       emailValidity.type = 'email';
       emailValidity.value = 'not-an-email';

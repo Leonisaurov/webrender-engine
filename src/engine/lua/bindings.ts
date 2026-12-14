@@ -633,10 +633,22 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     else return target._state.returnValue ?? '';
   },
   'Element.getAttribute': (target, args) => target.getAttribute(String(args[0] ?? '')),
+  'Element.getAttributeNS': (target, args) => target.getAttributeNS(
+    args[0] == null ? null : String(args[0]), String(args[1] ?? ''),
+  ),
   'Element.getAttributeNames': (target) => target.getAttributeNames(),
   'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
+  'Element.setAttributeNS': (target, args) => target.setAttributeNS(
+    args[0] == null ? null : String(args[0]), String(args[1] ?? ''), String(args[2] ?? ''),
+  ),
   'Element.hasAttribute': (target, args) => target.hasAttribute(String(args[0] ?? '')),
+  'Element.hasAttributeNS': (target, args) => target.hasAttributeNS(
+    args[0] == null ? null : String(args[0]), String(args[1] ?? ''),
+  ),
   'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),
+  'Element.removeAttributeNS': (target, args) => target.removeAttributeNS(
+    args[0] == null ? null : String(args[0]), String(args[1] ?? ''),
+  ),
   'Element.toggleAttribute': (target, args) => args[1] !== undefined
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.remove': (target) => target.remove(),

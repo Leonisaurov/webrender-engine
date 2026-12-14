@@ -1564,14 +1564,56 @@ export class ScriptRuntime {
         const v = node.getAttribute(name);
         return v === null ? ctx.null : ctx.newString(v);
       });
+      method('getAttributeNS', (...args) => {
+        if (args.length < 2) throw new TypeError('getAttributeNS requires namespace and localName');
+        const namespaceIsNull = ctx.eq(args[0]!, ctx.null);
+        const values = this.boundedDomStrings(
+          namespaceIsNull ? [args[1]] : [args[0], args[1]], 'Element.getAttributeNS',
+        );
+        const value = node.getAttributeNS(namespaceIsNull ? null : values[0]!, values[namespaceIsNull ? 0 : 1]!);
+        return value === null ? ctx.null : ctx.newString(value);
+      });
       method('setAttribute', (...args) => {
         const [name, value] = this.boundedDomStrings(args, 'Element.setAttribute');
         node.setAttribute(name!, value!);
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
+      method('setAttributeNS', (...args) => {
+        if (args.length < 3) throw new TypeError('setAttributeNS requires namespace, qualifiedName, and value');
+        const namespaceIsNull = ctx.eq(args[0]!, ctx.null);
+        const values = this.boundedDomStrings(
+          namespaceIsNull ? [args[1], args[2]] : [args[0], args[1], args[2]], 'Element.setAttributeNS',
+        );
+        node.setAttributeNS(
+          namespaceIsNull ? null : values[0]!,
+          values[namespaceIsNull ? 0 : 1]!,
+          values[namespaceIsNull ? 1 : 2]!,
+        );
+        this.engine.invalidate('layout');
+        return ctx.undefined;
+      });
       method('removeAttribute', (...args) => {
         node.removeAttribute(domString(args[0], 'Element.removeAttribute'));
+        this.engine.invalidate('layout');
+        return ctx.undefined;
+      });
+      method('hasAttributeNS', (...args) => {
+        if (args.length < 2) throw new TypeError('hasAttributeNS requires namespace and localName');
+        const namespaceIsNull = ctx.eq(args[0]!, ctx.null);
+        const values = this.boundedDomStrings(
+          namespaceIsNull ? [args[1]] : [args[0], args[1]], 'Element.hasAttributeNS',
+        );
+        return node.hasAttributeNS(namespaceIsNull ? null : values[0]!, values[namespaceIsNull ? 0 : 1]!)
+          ? ctx.true : ctx.false;
+      });
+      method('removeAttributeNS', (...args) => {
+        if (args.length < 2) throw new TypeError('removeAttributeNS requires namespace and localName');
+        const namespaceIsNull = ctx.eq(args[0]!, ctx.null);
+        const values = this.boundedDomStrings(
+          namespaceIsNull ? [args[1]] : [args[0], args[1]], 'Element.removeAttributeNS',
+        );
+        node.removeAttributeNS(namespaceIsNull ? null : values[0]!, values[namespaceIsNull ? 0 : 1]!);
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
