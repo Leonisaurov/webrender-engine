@@ -1613,6 +1613,7 @@ assert.equal(vm.runInContext('document.fonts.status', context), 'loaded',
   'document.fonts returns to loaded status after a failed face settles');
 runtime.evalScript(`
   globalThis.dynamicImageResult = 'pending';
+  globalThis.dynamicImageDecodeResult = 'pending';
   const dynamicImage = new Image(12, 6);
   dynamicImage.onload = () => {
     globalThis.dynamicImageResult = [dynamicImage instanceof Image, dynamicImage.complete, dynamicImage.naturalWidth, dynamicImage.naturalHeight, dynamicImage.width, dynamicImage.currentSrc].join('|');
@@ -1626,9 +1627,20 @@ runtime.evalScript(`
     globalThis.canvasPatternTag = Object.prototype.toString.call(pattern);
   };
   dynamicImage.src = '/pixel.png';
+  dynamicImage.decode().then(value => { globalThis.dynamicImageDecodeResult = [dynamicImage instanceof HTMLImageElement,
+    dynamicImage.complete, dynamicImage.naturalWidth > 0, value === undefined].join('|'); },
+    error => { globalThis.dynamicImageDecodeResult = 'error:' + error.name; });
+  const emptyImage = new Image();
+  emptyImage.decode().catch(error => { globalThis.emptyImageDecodeResult = error.name; });
+  const brokenImage = new Image(); brokenImage.src = 'http://[';
+  brokenImage.decode().catch(error => { globalThis.brokenImageDecodeResult = error.name; });
 `);
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('dynamicImageResult', context), 'true|true|16|8|12|https://aurora.test/pixel.png', 'the Aurora image loader accepts page-created images and delivers their load event');
+assert.equal(vm.runInContext('dynamicImageDecodeResult', context), 'true|true|true|true',
+  'HTMLImageElement.decode resolves after a loaded image can be decoded');
+assert.equal(vm.runInContext('emptyImageDecodeResult + "|" + brokenImageDecodeResult', context), 'EncodingError|EncodingError',
+  'HTMLImageElement.decode rejects images with no source or a failed source');
 assert.equal(vm.runInContext('canvasPatternTag', context), '[object CanvasPattern]', 'CanvasPattern is branded in the isolated page runtime');
 assert.equal(vm.runInContext('canvasPatternInstance', context), true, 'CanvasPattern supports instanceof in the guest realm');
 assert.equal(vm.runInContext('canvasPatternTransformReturn', context), undefined, 'CanvasPattern.setTransform preserves its undefined return');

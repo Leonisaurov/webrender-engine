@@ -245,7 +245,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
                     + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
-                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false;try{const offscreen=new OffscreenCanvas(8,6),offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const target=document.createElement('canvas');target.getContext('2d').drawImage(offscreen,4,5);offscreenOk=offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}const complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone)return;"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,imageDecodeDone=false,imageDecodeOk=false;try{const offscreen=new OffscreenCanvas(8,6),offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const target=document.createElement('canvas');target.getContext('2d').drawImage(offscreen,4,5);offscreenOk=offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}const complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!imageDecodeDone)return;"
                     + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
                     + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
                     + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
@@ -256,7 +256,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
                     + "const decoderMarker=decoderOk?'AURORA_TEXT_DECODER_OK':'AURORA_TEXT_DECODER_FAIL';"
                     + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')};"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')};"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
                     + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
@@ -311,6 +311,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&pipeValues.join('|')==='7|closed'&&!pipeSource.locked&&!pipeDestination.locked"
                     + "&&transformedValue.value===42&&transformedEnd.done;streamDone=true;complete()})()"
                     + ".catch(()=>{streamDone=true;streamOk=false;complete()});"
+                    + "const decodedImage=new Image();decodedImage.src='/pixel.png';decodedImage.decode().then(()=>{imageDecodeDone=true;imageDecodeOk=decodedImage instanceof HTMLImageElement&&decodedImage.complete&&decodedImage.naturalWidth>0&&decodedImage.naturalHeight>0;complete()},()=>{imageDecodeDone=true;complete()});"
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
                     + "reader.readAsText(file);</script></body></html>";
@@ -349,6 +350,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("OffscreenCanvas bridge checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_IMAGE_DECODE_OK")) {
+                throw new AssertionError("HTMLImageElement.decode checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
             result.putString("textDecoder", "AURORA_TEXT_DECODER_OK windows-1252 and UTF-16 encoding labels");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
@@ -356,6 +361,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("domParser", "AURORA_DOM_PARSER_OK detached HTMLDocument and node queries");
             result.putString("readableStream", "AURORA_READABLE_STREAM_OK Request/Blob/Response body streams and bytes()");
             result.putString("offscreenCanvas", "AURORA_OFFSCREEN_CANVAS_OK detached 2D context and drawImage transfer");
+            result.putString("imageDecode", "AURORA_IMAGE_DECODE_OK asynchronous image completion and natural dimensions");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
