@@ -59,12 +59,74 @@ export class DomNode {
   // --- Estructura básica ---
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+  get nodeName(): string {
+    switch (this.nodeType) {
+      case DOCUMENT_NODE: return '#document';
+      case DOCUMENT_TYPE_NODE: return String((this as unknown as DocumentType).name ?? '');
+      case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+      case TEXT_NODE: return '#text';
+      case COMMENT_NODE: return '#comment';
+      default: return '';
+    }
+  }
+  get nodeValue(): string | null {
+    return this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE
+      ? String((this as unknown as { data: string }).data)
+      : null;
+  }
+  set nodeValue(value: string | null) {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      (this as unknown as { data: string }).data = value == null ? '' : String(value);
+    }
+  }
   get parentElement(): Element | null {
     const parent = this.parentNode;
     return parent?.nodeType === ELEMENT_NODE ? parent as Element : null;
   }
   hasChildNodes(): boolean { return this.childNodes.length > 0; }
   indexOfChild(node: DomNode): number { return this.childNodes.indexOf(node); }
+
+  cloneNode(deep = false): DomNode {
+    let clone: DomNode;
+    switch (this.nodeType) {
+      case DOCUMENT_NODE: {
+        const source = this as unknown as Document;
+        const document = new Document();
+        document.compatMode = source.compatMode;
+        document._title = source._title;
+        document.readyState = source.readyState;
+        document._location = source._location;
+        clone = document;
+        break;
+      }
+      case DOCUMENT_TYPE_NODE:
+        clone = new DocumentType(String((this as unknown as DocumentType).name ?? ''));
+        break;
+      case DOCUMENT_FRAGMENT_NODE:
+        clone = new DocumentFragment(this.ownerDocument);
+        break;
+      case TEXT_NODE:
+        clone = new Text(String((this as unknown as Text).data ?? ''));
+        break;
+      case COMMENT_NODE:
+        clone = new Comment(String((this as unknown as Comment).data ?? ''));
+        break;
+      default:
+        clone = new DomNode(this.nodeType);
+    }
+    if (clone.nodeType !== DOCUMENT_NODE) clone.ownerDocument = this.ownerDocument;
+    if (deep) {
+      for (const child of this.childNodes) clone.appendChild(child.cloneNode(true));
+    }
+    if (clone.nodeType === DOCUMENT_NODE) {
+      const document = clone as Document;
+      const root = document.childNodes.find(child => child.nodeType === ELEMENT_NODE) as Element | undefined;
+      document.documentElement = root ?? null;
+      document.head = root?.children.find(child => child.tagName === 'head') ?? null;
+      document.body = root?.children.find(child => child.tagName === 'body') ?? null;
+    }
+    return clone;
+  }
 
   get previousSibling(): DomNode | null {
     if (!this.parentNode) return null;
@@ -94,6 +156,12 @@ export class DomNode {
   }
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
+    // A DocumentFragment is a temporary container: its children move into the
+    // receiving tree in order, and the fragment itself never becomes a child.
+    if (node.nodeType === DOCUMENT_FRAGMENT_NODE) {
+      for (const child of [...node.childNodes]) this.insertBefore(child, ref);
+      return node;
+    }
     if (node.parentNode) node.parentNode.removeChild(node);
     const requestedIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
     const previousSibling = requestedIndex > 0 ? this.childNodes[requestedIndex - 1] : null;
@@ -143,6 +211,140 @@ export class DomNode {
       n = n.parentNode;
     }
     return false;
+  }
+
+  isSameNode(otherNode: DomNode | null): boolean {
+    return this === otherNode;
+  }
+
+  isEqualNode(otherNode: DomNode | null): boolean {
+    if (this === otherNode) return true;
+    if (!otherNode || this.nodeType !== otherNode.nodeType || this.nodeName !== otherNode.nodeName ||
+        this.nodeValue !== otherNode.nodeValue || this.childNodes.length !== otherNode.childNodes.length) return false;
+    if (this.nodeType === ELEMENT_NODE) {
+      const left = this as unknown as Element;
+      const right = otherNode as Element;
+      if (left.namespaceURI !== right.namespaceURI || left.localName !== right.localName ||
+          left._attrs.size !== right._attrs.size) return false;
+      for (const [name, value] of left._attrs) {
+        if (right._attrs.get(name) !== value ||
+            (right._attributeNamespaces.get(name) ?? null) !== (left._attributeNamespaces.get(name) ?? null)) return false;
+      }
+    }
+    return this.childNodes.every((child, index) => child.isEqualNode(otherNode.childNodes[index]));
+  }
+
+  /** DOM Node.compareDocumentPosition() bit flags for nodes in Aurora's tree. */
+  compareDocumentPosition(otherNode: DomNode): number {
+    if (!(otherNode instanceof DomNode)) throw new TypeError('compareDocumentPosition requires a Node');
+    if (this === otherNode) return 0;
+    const root = (node: DomNode): DomNode => {
+      let current = node;
+      while (current.parentNode) current = current.parentNode;
+      return current;
+    };
+    const DISCONNECTED = 1, PRECEDING = 2, FOLLOWING = 4, CONTAINS = 8, CONTAINED_BY = 16,
+      IMPLEMENTATION_SPECIFIC = 32;
+    if (root(this) !== root(otherNode)) {
+      return DISCONNECTED | IMPLEMENTATION_SPECIFIC | (this.uid < otherNode.uid ? FOLLOWING : PRECEDING);
+    }
+    const containsNode = (ancestor: DomNode, node: DomNode): boolean => {
+      let current: DomNode | null = node.parentNode;
+      while (current) {
+        if (current === ancestor) return true;
+        current = current.parentNode;
+      }
+      return false;
+    };
+    if (containsNode(this, otherNode)) return FOLLOWING | CONTAINED_BY;
+    if (containsNode(otherNode, this)) return PRECEDING | CONTAINS;
+    const path = (node: DomNode): DomNode[] => {
+      const nodes: DomNode[] = [];
+      let current: DomNode | null = node;
+      while (current) { nodes.push(current); current = current.parentNode; }
+      return nodes.reverse();
+    };
+    const leftPath = path(this), rightPath = path(otherNode);
+    let index = 0;
+    while (index < leftPath.length && leftPath[index] === rightPath[index]) index++;
+    const leftIndex = leftPath[index - 1].indexOfChild(leftPath[index]);
+    const rightIndex = rightPath[index - 1].indexOfChild(rightPath[index]);
+    return leftIndex < rightIndex ? FOLLOWING : PRECEDING;
+  }
+
+  lookupNamespaceURI(prefix: string | null): string | null {
+    const requestedPrefix = prefix == null || prefix === '' ? null : String(prefix);
+    if (requestedPrefix === 'xml') return 'http://www.w3.org/XML/1998/namespace';
+    if (requestedPrefix === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+    let element: Element | null = this.nodeType === ELEMENT_NODE
+      ? this as unknown as Element
+      : this.nodeType === DOCUMENT_NODE
+        ? (this as unknown as Document).documentElement
+        : this.parentElement;
+    while (element) {
+      const declarationName = requestedPrefix === null ? 'xmlns' : `xmlns:${requestedPrefix}`;
+      const declaration = element.getAttribute(declarationName);
+      if (declaration !== null) return declaration || null;
+      if ((element.prefix ?? null) === requestedPrefix) return element.namespaceURI;
+      element = element.parentElement;
+    }
+    return null;
+  }
+
+  lookupPrefix(namespace: string | null): string | null {
+    if (!namespace) return null;
+    const requestedNamespace = String(namespace);
+    if (requestedNamespace === 'http://www.w3.org/XML/1998/namespace') return 'xml';
+    if (requestedNamespace === 'http://www.w3.org/2000/xmlns/') return 'xmlns';
+    let element: Element | null = this.nodeType === ELEMENT_NODE
+      ? this as unknown as Element
+      : this.nodeType === DOCUMENT_NODE
+        ? (this as unknown as Document).documentElement
+        : this.parentElement;
+    while (element) {
+      for (const name of element.getAttributeNames()) {
+        if (!name.startsWith('xmlns:') || element.getAttribute(name) !== requestedNamespace) continue;
+        const prefix = name.slice(6);
+        if (prefix && element.lookupNamespaceURI(prefix) === requestedNamespace) return prefix;
+      }
+      const prefix = element.prefix;
+      if (prefix && element.namespaceURI === requestedNamespace && element.lookupNamespaceURI(prefix) === requestedNamespace) {
+        return prefix;
+      }
+      element = element.parentElement;
+    }
+    return null;
+  }
+
+  isDefaultNamespace(namespace: string | null): boolean {
+    return this.lookupNamespaceURI(null) === (namespace == null || namespace === '' ? null : String(namespace));
+  }
+
+  /**
+   * Merge adjacent text nodes and remove empty text nodes throughout this
+   * subtree. Keep the mutations on the normal DOM path so layout invalidation
+   * and MutationObserver records stay consistent with other tree edits.
+   */
+  normalize(): void {
+    let previousText: Text | null = null;
+    for (const child of [...this.childNodes]) {
+      if (child.nodeType === TEXT_NODE) {
+        const text = child as Text;
+        if (!text.data) {
+          this.removeChild(text);
+          continue;
+        }
+        if (previousText) {
+          previousText.data += text.data;
+          this.removeChild(text);
+          continue;
+        }
+        previousText = text;
+        continue;
+      }
+      previousText = null;
+      child.normalize();
+    }
   }
 
   /** Recorre en profundidad (preorden) todos los descendientes. */
@@ -201,9 +403,10 @@ export class DomNode {
     let out = '';
     for (const d of this.descendants()) {
       if (d.nodeType === TEXT_NODE) out += (d as Text).data;
-      else if (d.nodeType === COMMENT_NODE) out += (d as Comment).data;
     }
-    if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      out = (this as unknown as { data: string }).data;
+    }
     return out;
   }
   set textContent(value: string) {
@@ -273,10 +476,10 @@ export class DomNode {
   }
 }
 
-export class Text extends DomNode {
+abstract class CharacterData extends DomNode {
   private _data = '';
-  constructor(data: string) {
-    super(TEXT_NODE);
+  protected constructor(nodeType: number, data: string) {
+    super(nodeType);
     this.data = data;
   }
   get data(): string { return this._data; }
@@ -286,29 +489,70 @@ export class Text extends DomNode {
     this._data = next;
     if (previous !== next) {
       queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
-      this._invalidateTextOnly(previous, next);
+      if (this.nodeType === TEXT_NODE) this._invalidateTextOnly(previous, next);
     }
   }
-  get textContent(): string { return this.data; }
-  set textContent(v: string) {
-    this.data = v;
+  get length(): number { return this.data.length; }
+  substringData(offset: number, count: number): string {
+    const start = this.checkedOffset(offset);
+    return this.data.slice(start, start + this.checkedCount(count));
   }
-  get wholeText(): string { return this.data; }
+  appendData(data: string): void { this.data += String(data); }
+  deleteData(offset: number, count: number): void {
+    const start = this.checkedOffset(offset);
+    const length = this.checkedCount(count);
+    this.data = this.data.slice(0, start) + this.data.slice(start + length);
+  }
+  insertData(offset: number, data: string): void {
+    const start = this.checkedOffset(offset);
+    this.data = this.data.slice(0, start) + String(data) + this.data.slice(start);
+  }
+  replaceData(offset: number, count: number, data: string): void {
+    const start = this.checkedOffset(offset);
+    const length = this.checkedCount(count);
+    this.data = this.data.slice(0, start) + String(data) + this.data.slice(start + length);
+  }
+  protected checkedOffset(rawOffset: number): number {
+    const offset = Number(rawOffset);
+    if (!Number.isInteger(offset) || offset < 0 || offset > this.data.length) {
+      throw new RangeError('IndexSizeError: character data offset is outside the node');
+    }
+    return offset;
+  }
+  private checkedCount(rawCount: number): number {
+    const count = Number(rawCount);
+    if (!Number.isInteger(count) || count < 0) {
+      throw new RangeError('IndexSizeError: character data count must be a non-negative integer');
+    }
+    return count;
+  }
 }
 
-export class Comment extends DomNode {
-  private _data = '';
-  constructor(data: string) {
-    super(COMMENT_NODE);
-    this.data = data;
+export class Text extends CharacterData {
+  constructor(data: string) { super(TEXT_NODE, data); }
+  get wholeText(): string {
+    const siblings = this.parentNode?.childNodes;
+    if (!siblings) return this.data;
+    const index = siblings.indexOf(this);
+    if (index < 0) return this.data;
+    let start = index;
+    let end = index;
+    while (start > 0 && siblings[start - 1].nodeType === TEXT_NODE) start--;
+    while (end + 1 < siblings.length && siblings[end + 1].nodeType === TEXT_NODE) end++;
+    return siblings.slice(start, end + 1).map(node => (node as Text).data).join('');
   }
-  get data(): string { return this._data; }
-  set data(value: string) {
-    const next = String(value);
-    const previous = this._data;
-    this._data = next;
-    if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
+  splitText(offset: number): Text {
+    const splitAt = this.checkedOffset(offset);
+    const remainder = new Text(this.data.slice(splitAt));
+    remainder.ownerDocument = this.ownerDocument;
+    this.data = this.data.slice(0, splitAt);
+    this.parentNode?.insertBefore(remainder, this.nextSibling);
+    return remainder;
   }
+}
+
+export class Comment extends CharacterData {
+  constructor(data: string) { super(COMMENT_NODE, data); }
 }
 
 export class DocumentType extends DomNode {
@@ -400,6 +644,7 @@ export class ClassList {
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   private _namespaceURIOverride: string | null | undefined;
+  private _prefixOverride: string | null | undefined;
   _attributeNamespaces = new Map<string, string | null>();
   tagName: string;
   _attrs: Map<string, string>;
@@ -410,7 +655,7 @@ export class Element extends DomNode {
   _computedStyle: any = undefined;
   _boxes: any = undefined;
   _cascadeDirty?: boolean;
-  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
+  _state: { hover: boolean; active: boolean; focus: boolean; checked: boolean | undefined; selected?: boolean; indeterminate?: boolean; disabled: boolean | undefined; modal?: boolean; modalOrder?: number; returnValue?: string } = {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
@@ -430,8 +675,19 @@ export class Element extends DomNode {
     this.style = null;
   }
 
-  get localName(): string { return this.tagName; }
-  get nodeName(): string { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.tagName.toUpperCase() : this.tagName; }
+  get localName(): string {
+    const colon = this.tagName.indexOf(':');
+    return colon < 0 ? this.tagName : this.tagName.slice(colon + 1);
+  }
+  get prefix(): string | null {
+    if (this._prefixOverride !== undefined) return this._prefixOverride;
+    const colon = this.tagName.indexOf(':');
+    return colon < 0 ? null : this.tagName.slice(0, colon);
+  }
+  get nodeName(): string {
+    const qualifiedName = this.prefix ? `${this.prefix}:${this.localName}` : this.localName;
+    return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? qualifiedName.toUpperCase() : qualifiedName;
+  }
   get namespaceURI(): string | null {
     if (this._namespaceURIOverride !== undefined) return this._namespaceURIOverride;
     if (this.namespace === 'svg') return 'http://www.w3.org/2000/svg';
@@ -439,6 +695,7 @@ export class Element extends DomNode {
     return 'http://www.w3.org/1999/xhtml';
   }
   _setNamespaceURI(value: string | null): void { this._namespaceURIOverride = value; }
+  _setNamespacePrefix(value: string | null): void { this._prefixOverride = value; }
 
   // --- Atributos ---
   getAttribute(name: string): string | null {
@@ -715,13 +972,49 @@ export class Element extends DomNode {
   set type(v: string) { this.setAttribute('type', v); }
   get name(): string { return this.getAttribute('name') ?? ''; }
   set name(v: string) { this.setAttribute('name', v); }
+  get defaultValue(): string {
+    if (this.tagName === 'textarea') return this.textContent ?? '';
+    return this.getAttribute('value') ?? '';
+  }
+  set defaultValue(v: string) {
+    const value = String(v);
+    if (this.tagName === 'textarea') this.textContent = value;
+    else this.setAttribute('value', value);
+  }
   get value(): string {
-    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
-    if (this.tagName === 'select') return this._value ?? '';
+    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this._value ?? this.getAttribute('value') ?? 'on';
+    if (this.tagName === 'select') {
+      const options = this.querySelectorAll('option');
+      const selected = options.filter(option => option.selected && !option.disabled);
+      const option = this.multiple ? selected[0] : selected[selected.length - 1];
+      if (!option) return '';
+      return option.value;
+    }
+    if (this.tagName === 'option') {
+      return this.getAttribute('value') ?? (this.textContent ?? '').trim().replace(/\s+/g, ' ');
+    }
+    if (this.tagName === 'textarea') return this._value ?? this.textContent ?? '';
     return this._value ?? this.getAttribute('value') ?? '';
   }
   set value(v: string) {
-    this._value = String(v);
+    const value = String(v);
+    if (this.tagName === 'select') {
+      const options = this.querySelectorAll('option');
+      let matched = false;
+      for (const option of options) {
+        const selected = !matched && option.value === value;
+        option._state.selected = selected;
+        if (selected) matched = true;
+      }
+      this._value = null;
+    } else if (this.tagName === 'option') {
+      this.setAttribute('value', value);
+    } else if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) {
+      this.setAttribute('value', value);
+      this._value = null;
+    } else {
+      this._value = value;
+    }
     // el value no participa en la cascada (solo en el layout del control)
     if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
   }
@@ -733,6 +1026,73 @@ export class Element extends DomNode {
     this._state.checked = !!v;
     // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
     this._onAttrsChanged();
+  }
+  get defaultChecked(): boolean { return this.hasAttribute('checked'); }
+  set defaultChecked(v: boolean) {
+    if (v) this.setAttribute('checked', '');
+    else this.removeAttribute('checked');
+  }
+  get indeterminate(): boolean { return this.tagName === 'input' && this._state.indeterminate === true; }
+  set indeterminate(v: boolean) {
+    if (this.tagName !== 'input') return;
+    this._state.indeterminate = !!v;
+    this._onAttrsChanged();
+  }
+  get selected(): boolean {
+    if (this._state.selected !== undefined) return this._state.selected;
+    if (this.tagName !== 'option') return this.hasAttribute('selected');
+    if (this.hasAttribute('selected')) return true;
+    let select = this.parentElement;
+    while (select && select.tagName !== 'select') select = select.parentElement;
+    if (!select || select.multiple) return false;
+    const options = select.querySelectorAll('option');
+    const marked = options.filter(option => option._state.selected ?? option.hasAttribute('selected'));
+    if (marked.length) return marked[marked.length - 1] === this;
+    return options.find(option => !option.disabled) === this;
+  }
+  set selected(v: boolean) {
+    const selected = !!v;
+    if (this.tagName === 'option' && selected) {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      if (select && !select.multiple) {
+        for (const option of select.querySelectorAll('option')) {
+          if (option !== this) option._state.selected = false;
+        }
+      }
+    }
+    this._state.selected = selected;
+    this._onAttrsChanged();
+  }
+  get defaultSelected(): boolean { return this.hasAttribute('selected'); }
+  set defaultSelected(v: boolean) {
+    if (v) this.setAttribute('selected', '');
+    else this.removeAttribute('selected');
+  }
+  get multiple(): boolean { return this.hasAttribute('multiple'); }
+  set multiple(v: boolean) {
+    if (v) this.setAttribute('multiple', '');
+    else this.removeAttribute('multiple');
+  }
+  get selectedIndex(): number {
+    if (this.tagName !== 'select') return -1;
+    return this.querySelectorAll('option').findIndex(option => option.selected);
+  }
+  set selectedIndex(value: number) {
+    if (this.tagName !== 'select') return;
+    const index = Math.trunc(Number(value));
+    const options = this.querySelectorAll('option');
+    for (let optionIndex = 0; optionIndex < options.length; optionIndex++) {
+      options[optionIndex]._state.selected = optionIndex === index;
+    }
+    this._value = null;
+    this._engine?.invalidate('style');
+  }
+  get index(): number {
+    if (this.tagName !== 'option') return -1;
+    let select = this.parentElement;
+    while (select && select.tagName !== 'select') select = select.parentElement;
+    return select ? select.querySelectorAll('option').indexOf(this) : -1;
   }
   get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
   set disabled(v: boolean) { this._state.disabled = !!v; this._onAttrsChanged(); }
@@ -772,6 +1132,16 @@ export class Element extends DomNode {
   get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
 
   get form(): Element | null {
+    if (this.tagName === 'option') {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      return select?.form ?? null;
+    }
+    const formId = this.getAttribute('form');
+    if (formId !== null) {
+      const owner = this.ownerDocument?.getElementById(formId) ?? null;
+      return owner?.tagName === 'form' ? owner : null;
+    }
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
@@ -781,11 +1151,24 @@ export class Element extends DomNode {
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
     const fields = this.tagName === 'form'
-      ? this.querySelectorAll('input,select,textarea')
+      ? [...new Set([
+        ...(this.ownerDocument?.querySelectorAll('input,select,textarea') ?? []),
+        ...this.querySelectorAll('input,select,textarea'),
+      ])].filter((field: any) => field.form === this)
       : [this];
     for (const field of fields) {
-      field._value = field.getAttribute('value') ?? '';
+      field._value = null;
       field._state.checked = field.hasAttribute('checked');
+      field._state.indeterminate = false;
+      if (field.tagName === 'select') {
+        const options = field.querySelectorAll('option');
+        if (field.multiple) {
+          for (const option of options) option._state.selected = undefined;
+        } else {
+          const selectedDefault = options.filter(option => option.hasAttribute('selected')).at(-1);
+          for (const option of options) option._state.selected = selectedDefault ? option === selectedDefault : undefined;
+        }
+      }
       field._onAttrsChanged?.();
     }
     this._engine?.invalidate('style');
@@ -826,9 +1209,24 @@ export class Element extends DomNode {
     return out;
   }
 
+  getElementsByTagName(tag: string): Element[] {
+    const lower = String(tag).toLowerCase();
+    return [...this.descendants()].filter(node => node.nodeType === ELEMENT_NODE &&
+      (lower === '*' || (node as Element).tagName === lower)) as Element[];
+  }
+
+  getElementsByClassName(classNames: string): Element[] {
+    const tokens = String(classNames).split(/\s+/).filter(Boolean);
+    return [...this.descendants()].filter(node => node.nodeType === ELEMENT_NODE &&
+      tokens.every(token => (node as Element).classList.contains(token))) as Element[];
+  }
+
   cloneNode(deep = false): DomNode {
     const clone = new Element(this.tagName, this.namespace);
+    clone.ownerDocument = this.ownerDocument;
     clone._namespaceURIOverride = this._namespaceURIOverride;
+    clone._prefixOverride = this._prefixOverride;
+    clone._state = { ...this._state };
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);
@@ -927,17 +1325,19 @@ export class Document extends DomNode {
   }
   createElementNS(ns: string | null, qualifiedName: string): Element {
     const localName = qualifiedName.includes(':') ? qualifiedName.slice(qualifiedName.indexOf(':') + 1) : qualifiedName;
+    const prefix = qualifiedName.includes(':') ? qualifiedName.slice(0, qualifiedName.indexOf(':')) : null;
     const namespace = ns === 'http://www.w3.org/2000/svg' ? 'svg'
       : ns === 'http://www.w3.org/1998/Math/MathML' ? 'math'
         : ns === 'http://www.w3.org/1999/xhtml' ? 'html' : 'html';
     const el = elementWithStyle(namespace === 'html' && ns && ns !== 'http://www.w3.org/1999/xhtml' ? localName :
       namespace === 'html' ? localName.toLowerCase() : localName, namespace);
     el._setNamespaceURI(ns);
+    el._setNamespacePrefix(prefix);
     el.ownerDocument = this;
     return el;
   }
-  createTextNode(data: string): Text { return new Text(data); }
-  createComment(data: string): Comment { return new Comment(data); }
+  createTextNode(data: string): Text { const node = new Text(data); node.ownerDocument = this; return node; }
+  createComment(data: string): Comment { const node = new Comment(data); node.ownerDocument = this; return node; }
   createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
   createEvent(): any { return {}; }
 

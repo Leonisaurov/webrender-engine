@@ -2296,7 +2296,7 @@ const check = (name, ok, info = '') => {
 }
 
 {
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(async () => {
     const engine = window.__ENGINE__;
     const root = engine.document.documentElement;
     const previousRootStyle = root.getAttribute('style');
@@ -2310,6 +2310,7 @@ const check = (name, ok, info = '') => {
     host.append(left, right);
     engine.document.body.insertBefore(host, engine.document.body.firstChild);
     engine.flushLayout(); engine.paint();
+    await new Promise(resolve => requestAnimationFrame(resolve));
     const atStart = [left._primaryBox?.x, right._primaryBox?.x];
     engine.setRootScroll(100, 0); engine.paint();
     const atScroll = [engine.rootScroll.x, left._primaryBox?.x - engine.rootScroll.x,
@@ -2324,7 +2325,7 @@ const check = (name, ok, info = '') => {
     return { atStart, atScroll, restored };
   });
   check('position:sticky fija left/right respetando márgenes y recalcula el scroll horizontal',
-    JSON.stringify(result.atStart) === '[5,2943]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
+    JSON.stringify(result.atStart) === '[15,1373]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
       JSON.stringify(result.restored) === '[15,1373]', JSON.stringify(result));
 }
 

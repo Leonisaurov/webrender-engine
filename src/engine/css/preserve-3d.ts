@@ -19,4 +19,3 @@ export function hasPreserved3DContext(box: any): boolean {
     (style.overflowY === 'visible' || style.overflowY === 'clip') &&
     !style.hasContainment('paint');
 }
-

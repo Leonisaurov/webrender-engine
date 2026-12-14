@@ -6,13 +6,32 @@ import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
+type ActiveTouchPoint = {
+  identifier: number;
+  target: Element;
+  screenX: number;
+  screenY: number;
+  clientX: number;
+  clientY: number;
+  pageX: number;
+  pageY: number;
+  radiusX: number;
+  radiusY: number;
+  rotationAngle: number;
+  force: number;
+};
+
 export class InputController {
+  private static readonly MAX_GET_FORM_ENTRIES = 1024;
+  private static readonly MAX_GET_FORM_URL_LENGTH = 65_536;
+
   canvas: HTMLCanvasElement;
   engine: any;
   hoverElement: Element | null = null;
   downElement: Element | null = null;
   downPoint = { x: 0, y: 0 };
   lastPoint = { x: 0, y: 0 };
+  private readonly activeTouchPoints = new Map<number, ActiveTouchPoint>();
   private _detach: Array<() => void> = [];
   private resizeOutsideDetach: Array<() => void> = [];
   private resizeDrag: {
@@ -33,6 +52,130 @@ export class InputController {
     this.stopResizeOutsideTracking();
   }
 
+  private focusedTextControl(): Element | null {
+    const focused = this.engine.focusedElement as Element | null;
+    if (!focused || (focused.tagName !== 'input' && focused.tagName !== 'textarea')
+        || focused.disabled || focused.readOnly) return null;
+    if (focused.tagName === 'input' && !['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(focused.type)) {
+      return null;
+    }
+    return focused;
+  }
+
+  private selectionFor(input: Element): { start: number; end: number } {
+    const value = input.value ?? '';
+    const state = input as any;
+    const caret = Math.max(0, Math.min(value.length, Number.isFinite(state._caret) ? state._caret : value.length));
+    const start = Math.max(0, Math.min(value.length, Number.isFinite(state._selectionStart) ? state._selectionStart : caret));
+    const end = Math.max(start, Math.min(value.length, Number.isFinite(state._selectionEnd) ? state._selectionEnd : caret));
+    return { start, end };
+  }
+
+  private dispatchBeforeInput(input: Element, data: string | null, inputType: string): boolean {
+    return dispatchEvent(input, new EngineEvent('beforeinput', {
+      data, inputType, bubbles: true, cancelable: true,
+    }));
+  }
+
+  private dispatchInput(input: Element, data: string | null, inputType: string): void {
+    dispatchEvent(input, new EngineEvent('input', {
+      data, inputType, bubbles: true, cancelable: false,
+    }));
+  }
+
+  /** Applies committed text received from the host IME to the focused control. */
+  commitText(text: string): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const value = input.value ?? '';
+    const selection = this.selectionFor(input);
+    const state = input as any;
+    const hasComposition = Number.isFinite(state._compositionStart) && Number.isFinite(state._compositionEnd);
+    const start = hasComposition ? state._compositionStart : selection.start;
+    const end = hasComposition ? state._compositionEnd : selection.end;
+    const inserted = String(text);
+    if (!this.dispatchBeforeInput(input, inserted, 'insertText')) return false;
+    const maxLength = input.maxLength;
+    const available = maxLength >= 0 ? Math.max(0, maxLength - (value.length - (end - start))) : inserted.length;
+    const accepted = inserted.slice(0, available);
+    input.value = value.slice(0, start) + accepted + value.slice(end);
+    const caret = start + accepted.length;
+    (input as any)._caret = caret;
+    (input as any)._selectionStart = caret;
+    (input as any)._selectionEnd = caret;
+    delete (input as any)._compositionStart;
+    delete (input as any)._compositionEnd;
+    this.dispatchInput(input, accepted, 'insertText');
+    this.engine.requestPaint();
+    return true;
+  }
+
+  /** Replaces the current IME composing span without duplicating intermediate text. */
+  setComposingText(text: string): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const value = input.value ?? '';
+    const state = input as any;
+    const hasComposition = Number.isFinite(state._compositionStart) && Number.isFinite(state._compositionEnd);
+    const selection = this.selectionFor(input);
+    const start = hasComposition ? state._compositionStart : selection.start;
+    const end = hasComposition ? state._compositionEnd : selection.end;
+    const inserted = String(text);
+    if (!this.dispatchBeforeInput(input, inserted, 'insertCompositionText')) return false;
+    const maxLength = input.maxLength;
+    const available = maxLength >= 0 ? Math.max(0, maxLength - (value.length - (end - start))) : inserted.length;
+    const accepted = inserted.slice(0, available);
+    input.value = value.slice(0, start) + accepted + value.slice(end);
+    const caret = start + accepted.length;
+    state._compositionStart = start;
+    state._compositionEnd = caret;
+    state._caret = caret;
+    state._selectionStart = caret;
+    state._selectionEnd = caret;
+    this.dispatchInput(input, accepted, 'insertCompositionText');
+    this.engine.requestPaint();
+    return true;
+  }
+
+  finishComposingText(): void {
+    const input = this.focusedTextControl();
+    if (!input) return;
+    delete (input as any)._compositionStart;
+    delete (input as any)._compositionEnd;
+  }
+
+  deleteSurroundingText(beforeLength: number, afterLength: number): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const value = input.value ?? '';
+    const { start, end } = this.selectionFor(input);
+    const from = Math.max(0, start - Math.max(0, Math.floor(beforeLength)));
+    const to = Math.min(value.length, end + Math.max(0, Math.floor(afterLength)));
+    if (from === to) return true;
+    if (!this.dispatchBeforeInput(input, null, beforeLength > 0 ? 'deleteContentBackward' : 'deleteContentForward')) return false;
+    input.value = value.slice(0, from) + value.slice(to);
+    (input as any)._caret = from;
+    (input as any)._selectionStart = from;
+    (input as any)._selectionEnd = from;
+    delete (input as any)._compositionStart;
+    delete (input as any)._compositionEnd;
+    this.dispatchInput(input, null, beforeLength > 0 ? 'deleteContentBackward' : 'deleteContentForward');
+    this.engine.requestPaint();
+    return true;
+  }
+
+  setSelection(start: number, end: number): boolean {
+    const input = this.focusedTextControl();
+    if (!input) return false;
+    const length = (input.value ?? '').length;
+    const selectionStart = Math.max(0, Math.min(length, Math.floor(start)));
+    const selectionEnd = Math.max(selectionStart, Math.min(length, Math.floor(end)));
+    (input as any)._selectionStart = selectionStart;
+    (input as any)._selectionEnd = selectionEnd;
+    (input as any)._caret = selectionEnd;
+    return true;
+  }
+
   private on(target: any, type: string, fn: (e: any) => void, opts?: any) {
     target.addEventListener(type, fn, opts);
     this._detach.push(() => target.removeEventListener(type, fn, opts));
@@ -48,6 +191,63 @@ export class InputController {
       const scroll = this.engine.rootScroll;
       return { clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y };
     };
+
+    const dispatchPointer = (type: string, e: any) => {
+      const p = toDoc(e);
+      const hit = this.hit(p);
+      const target = hit?.element ?? this.engine.document?.documentElement ?? null;
+      if (!target) return;
+      const accepted = dispatchEvent(target, new EngineEvent(type, {
+        clientX: p.clientX, clientY: p.clientY,
+        pageX: p.docX, pageY: p.docY,
+        pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+        width: e.width, height: e.height, pressure: e.pressure,
+        tangentialPressure: e.tangentialPressure, tiltX: e.tiltX, tiltY: e.tiltY, twist: e.twist,
+        button: e.button, buttons: e.buttons,
+        altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
+        bubbles: true, cancelable: type === 'pointerdown' || type === 'pointerup',
+      }));
+      if (!accepted) e.preventDefault?.();
+
+      if (e.pointerType !== 'touch' || !Number.isSafeInteger(e.pointerId) || e.pointerId < 0) return;
+      const identifier = Number(e.pointerId);
+      const previous = this.activeTouchPoints.get(identifier);
+      if (type !== 'pointerdown' && !previous) return;
+      const touchTarget = previous?.target ?? target;
+      const touch: ActiveTouchPoint = {
+        identifier,
+        target: touchTarget,
+        screenX: Number(e.screenX) || 0,
+        screenY: Number(e.screenY) || 0,
+        clientX: p.clientX,
+        clientY: p.clientY,
+        pageX: p.docX,
+        pageY: p.docY,
+        radiusX: Math.max(0, Number(e.width) || 1) / 2,
+        radiusY: Math.max(0, Number(e.height) || 1) / 2,
+        rotationAngle: Number(e.twist) || 0,
+        force: Math.max(0, Math.min(1, Number(e.pressure) || 0)),
+      };
+      const touchType = type === 'pointerdown' ? 'touchstart'
+        : type === 'pointermove' ? 'touchmove'
+          : type === 'pointerup' ? 'touchend' : 'touchcancel';
+      if (type === 'pointerdown' || type === 'pointermove') this.activeTouchPoints.set(identifier, touch);
+      else this.activeTouchPoints.delete(identifier);
+      const touches = [...this.activeTouchPoints.values()];
+      const touchAccepted = dispatchEvent(touchTarget, new EngineEvent(touchType, {
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        touches,
+        targetTouches: touches.filter(item => item.target === touchTarget),
+        changedTouches: [touch],
+        bubbles: true,
+        cancelable: true,
+      }));
+      if (!touchAccepted) e.preventDefault?.();
+    };
+
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      this.on(canvas, type, event => dispatchPointer(type, event));
+    }
 
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);
@@ -247,7 +447,10 @@ export class InputController {
     canvas.tabIndex = 0;
     canvas.style.outline = 'none';
     this.on(canvas, 'mousedown', () => {
-      setTimeout(() => canvas.focus(), 0);
+      // Android's headless canvas host may not provide browser timers. It can
+      // focus synchronously there; browser hosts retain the deferred focus.
+      if (typeof setTimeout === 'function') setTimeout(() => canvas.focus(), 0);
+      else canvas.focus();
     });
   }
 
@@ -255,34 +458,45 @@ export class InputController {
     void keyNotPrevented;
     const isMultiline = input.tagName === 'textarea';
     let value = input.value ?? '';
-    let caret = (input as any)._caret ?? value.length;
+    const selection = this.selectionFor(input);
+    let start = selection.start;
+    let end = selection.end;
+    let caret = end;
     let changed = false;
-
-    const moveCaret = (delta: number) => {
-      caret = Math.max(0, Math.min(value.length, caret + delta));
-    };
+    let inputType = 'insertText';
 
     if (e.key === 'Backspace') {
-      if (caret > 0) {
+      inputType = 'deleteContentBackward';
+      if (start !== end) {
+        value = value.slice(0, start) + value.slice(end);
+        caret = start;
+        changed = true;
+      } else if (caret > 0) {
         value = value.slice(0, caret - 1) + value.slice(caret);
         caret--;
         changed = true;
       }
     } else if (e.key === 'Delete') {
-      if (caret < value.length) {
+      inputType = 'deleteContentForward';
+      if (start !== end) {
+        value = value.slice(0, start) + value.slice(end);
+        caret = start;
+        changed = true;
+      } else if (caret < value.length) {
         value = value.slice(0, caret) + value.slice(caret + 1);
         changed = true;
       }
     } else if (e.key === 'ArrowLeft') {
-      moveCaret(-1);
+      caret = start === end ? Math.max(0, caret - 1) : start;
     } else if (e.key === 'ArrowRight') {
-      moveCaret(1);
+      caret = start === end ? Math.min(value.length, caret + 1) : end;
     } else if (e.key === 'Home') {
       caret = 0;
     } else if (e.key === 'End') {
       caret = value.length;
     } else if (e.key === 'Enter') {
       if (isMultiline) {
+        inputType = 'insertLineBreak';
         value = value.slice(0, caret) + '\n' + value.slice(caret);
         caret++;
         changed = true;
@@ -290,7 +504,10 @@ export class InputController {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = form.querySelector('button[type=submit], input[type=submit]');
+          const submitBtn = form.querySelectorAll('button, input').find(control =>
+            !control.disabled && (control.tagName === 'button'
+              ? !control.getAttribute('type') || control.getAttribute('type')?.toLowerCase() === 'submit'
+              : control.type.toLowerCase() === 'submit'));
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
@@ -299,16 +516,27 @@ export class InputController {
         }
       }
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      value = value.slice(0, caret) + e.key + value.slice(caret);
-      caret++;
+      const maxLength = input.maxLength;
+      if (maxLength >= 0 && value.length - (end - start) >= maxLength) {
+        (input as any)._caret = caret;
+        (input as any)._selectionStart = caret;
+        (input as any)._selectionEnd = caret;
+        this.engine.requestPaint();
+        return;
+      }
+      const accepted = maxLength >= 0 ? e.key.slice(0, Math.max(0, maxLength - (value.length - (end - start)))) : e.key;
+      if (start !== end) value = value.slice(0, start) + accepted + value.slice(end);
+      else value = value.slice(0, caret) + accepted + value.slice(caret);
+      caret = start + accepted.length;
       changed = true;
     }
 
     (input as any)._caret = caret;
+    (input as any)._selectionStart = caret;
+    (input as any)._selectionEnd = caret;
     if (changed) {
       input.value = value;
-      const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
-      dispatchEvent(input, inputEv);
+      this.dispatchInput(input, e.key.length === 1 ? e.key : null, inputType);
     }
     this.engine.requestPaint();
   }
@@ -331,6 +559,8 @@ export class InputController {
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
     void p;
     const tag = el.tagName;
+    const inputType = tag === 'input' ? el.type.toLowerCase() : '';
+    if (el.disabled && (tag === 'button' || tag === 'input' && ['button', 'submit', 'reset'].includes(inputType))) return;
     if (tag === 'a') {
       const href = el.getAttribute('href') ?? '';
       if (href.startsWith('#')) {
@@ -358,11 +588,11 @@ export class InputController {
       }
       return;
     }
-    if (tag === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
+    if (tag === 'input' && (inputType === 'checkbox' || inputType === 'radio')) {
       this.activateCheckable(el);
       return;
     }
-    if (tag === 'input' && ['text', 'email', 'password', 'search', 'tel', 'url', 'number'].includes(el.type)) {
+    if (tag === 'input' && ['text', 'email', 'password', 'search', 'tel', 'url', 'number'].includes(inputType)) {
       this.engine.requestFocus(el);
       return;
     }
@@ -370,11 +600,12 @@ export class InputController {
       this.engine.requestFocus(el);
       return;
     }
-    if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
+    if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(inputType))) {
       // submit/reset implícitos
-      if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el);
-      } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
+      const buttonType = (el.getAttribute('type') ?? (tag === 'button' ? 'submit' : inputType)).toLowerCase();
+      if (buttonType === 'submit') {
+        this.submitFormOf(el, el);
+      } else if (buttonType === 'reset') {
         const form = this.closestForm(el);
         if (form) {
           const ev = new EngineEvent('reset', { bubbles: true });
@@ -416,22 +647,54 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
-    let p = el.parentElement;
-    while (p && p.tagName !== 'form') p = p.parentElement;
-    return p;
+    const form = el.form;
+    return form?.tagName === 'form' ? form : null;
   }
 
-  private submitFormOf(el: Element) {
-    const form = this.closestForm(el);
+  private formControls(form: Element, selector: string): Element[] {
+    const document = form.ownerDocument ?? this.engine.document;
+    const candidates = [
+      ...document.querySelectorAll(selector),
+      ...form.querySelectorAll(selector),
+    ];
+    return [...new Set(candidates)].filter(control => control.form === form);
+  }
+
+  requestSubmit(form: Element, submitter: Element | null = null): void {
+    if (form?.tagName !== 'form') throw new TypeError('requestSubmit requires a form element');
+    if (submitter) {
+      const tag = submitter.tagName;
+      const type = String(submitter.getAttribute('type') ?? (tag === 'button' ? 'submit' : 'text')).toLowerCase();
+      const isSubmitter = (tag === 'button' && type === 'submit') ||
+        (tag === 'input' && (type === 'submit' || type === 'image'));
+      if (!isSubmitter || this.closestForm(submitter) !== form) {
+        const error = new Error('The submitter must be a submit button owned by this form');
+        error.name = 'InvalidStateError';
+        throw error;
+      }
+    }
+    this.submitFormOf(form, submitter);
+  }
+
+  submit(form: Element): void {
+    if (form?.tagName !== 'form') throw new TypeError('submit requires a form element');
+    this.submitFormOf(form, null, { dispatchSubmit: false, validate: false });
+  }
+
+  private submitFormOf(
+    el: Element,
+    submitter: Element | null = null,
+    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+  ) {
+    const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
-    const ev = new EngineEvent('submit', { bubbles: true, cancelable: true });
-    const notPrevented = dispatchEvent(form, ev);
-    if (!notPrevented) return;
+    if (submitter && this.closestForm(submitter) !== form) submitter = null;
     // validación nativa si el form la pide
-    if (!form.hasAttribute('novalidate')) {
+    const skipValidation = form.hasAttribute('novalidate') || !!submitter?.hasAttribute('formnovalidate');
+    if (options.validate !== false && !skipValidation) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
-        if (!input.checkValidity()) {
+      for (const input of this.formControls(form, 'input, textarea, select')) {
+        if (!this.isDisabledFormControl(input) && !input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
           const invalidEv = new EngineEvent('invalid', {});
           dispatchEvent(input, invalidEv);
@@ -442,11 +705,163 @@ export class InputController {
         return;
       }
     }
-    this.engine.console?.log?.('[form] submit cancelado: no hay navegación en el motor', 'info');
+    if (options.dispatchSubmit !== false) {
+      const ev = new EngineEvent('submit', { bubbles: true, cancelable: true, submitter });
+      if (!dispatchEvent(form, ev)) return;
+    }
+
+    const rawMethod = submitter?.hasAttribute('formmethod')
+      ? submitter.getAttribute('formmethod')
+      : form.getAttribute('method');
+    const method = (rawMethod ?? 'get').trim().toLowerCase() || 'get';
+    if (method !== 'get') {
+      this.engine.log?.(`[form] método ${method.toUpperCase()} no soportado; solo se admite GET`, 'warn', 'engine');
+      return;
+    }
+
+    const rawAction = submitter?.hasAttribute('formaction')
+      ? submitter.getAttribute('formaction')
+      : form.getAttribute('action');
+    const action = rawAction
+      ? this.engine.resources.resolveUrl(rawAction, this.engine.currentUrl)
+      : this.engine.currentUrl;
+    const entries = this.formEntries(form, submitter);
+    if (!entries) {
+      this.engine.log?.('[form] se excedió el límite de controles del envío GET', 'warn', 'engine');
+      return;
+    }
+    const target = this.appendFormQuery(action || this.engine.currentUrl || '', entries);
+    if (!target) {
+      this.engine.log?.('[form] la URL de envío GET excede 64 KiB', 'warn', 'engine');
+      return;
+    }
+    this.engine.navigate(target);
+  }
+
+  private isDisabledFormControl(control: Element): boolean {
+    if (control.disabled) return true;
+    let parent = control.parentElement;
+    while (parent) {
+      if (parent.tagName === 'fieldset' && parent.disabled) {
+        const firstLegend = parent.children.find(child => child.tagName === 'legend');
+        if (!firstLegend?.contains(control)) return true;
+      }
+      parent = parent.parentElement;
+    }
+    return false;
+  }
+
+  private optionValue(option: Element): string {
+    const value = option.getAttribute('value');
+    return value === null ? (option.textContent ?? '').trim().replace(/\s+/g, ' ') : value;
+  }
+
+  private selectValues(select: Element, maxValues: number): string[] | null {
+    const options = select.querySelectorAll('option');
+    const isDisabledOption = (option: Element) => {
+      if (option.disabled) return true;
+      let parent = option.parentElement;
+      while (parent && parent !== select) {
+        if ((parent.tagName === 'optgroup' || parent.tagName === 'select') && parent.disabled) return true;
+        parent = parent.parentElement;
+      }
+      return false;
+    };
+    const selected: Element[] = [];
+    for (const option of options) {
+      if (option.selected && !isDisabledOption(option)) {
+        selected.push(option);
+        if (selected.length > maxValues) return null;
+      }
+    }
+    if (select.hasAttribute('multiple')) {
+      if (selected.length) return selected.map(option => this.optionValue(option));
+      const currentValue = (select as any)._value;
+      if (currentValue !== null && currentValue !== undefined) return [String(currentValue)];
+      return [];
+    }
+    if (selected.length) return [this.optionValue(selected[selected.length - 1])];
+    const currentValue = (select as any)._value;
+    if (currentValue !== null && currentValue !== undefined) return [String(currentValue)];
+    const firstAvailable = options.find(option => !isDisabledOption(option));
+    return firstAvailable ? [this.optionValue(firstAvailable)] : [];
+  }
+
+  private formEntries(form: Element, submitter: Element | null): Array<[string, string]> | null {
+    const entries: Array<[string, string]> = [];
+    const append = (name: string, value: string): boolean => {
+      if (entries.length >= InputController.MAX_GET_FORM_ENTRIES) return false;
+      entries.push([name, value]);
+      return true;
+    };
+    for (const control of this.formControls(form, 'input, textarea, select, button')) {
+      const name = control.getAttribute('name') ?? '';
+      if (!name || this.isDisabledFormControl(control)) continue;
+      if (control.tagName === 'button') {
+        const type = (control.getAttribute('type') ?? 'submit').toLowerCase();
+        if (control !== submitter || type !== 'submit') continue;
+        if (!append(name, control.getAttribute('value') ?? '')) return null;
+        continue;
+      }
+      if (control.tagName === 'select') {
+        const values = this.selectValues(control, InputController.MAX_GET_FORM_ENTRIES - entries.length);
+        if (!values) return null;
+        for (const value of values) if (!append(name, value)) return null;
+        continue;
+      }
+      if (control.tagName === 'textarea') {
+        if (!append(name, String(control.value ?? '').replace(/\r\n|\r|\n/g, '\r\n'))) return null;
+        continue;
+      }
+      const type = control.type.toLowerCase();
+      if (type === 'submit') {
+        if (control === submitter && !append(name, control.getAttribute('value') ?? '')) return null;
+        continue;
+      }
+      if (['button', 'reset', 'image', 'file'].includes(type)) continue;
+      if ((type === 'checkbox' || type === 'radio') && !control.checked) continue;
+      if (!append(name, String(control.value ?? ''))) return null;
+    }
+    return entries;
+  }
+
+  private encodeFormComponent(value: string): string | null {
+    if (value.length > InputController.MAX_GET_FORM_URL_LENGTH) return null;
+    const wellFormed = Array.from(value, character => {
+      const codePoint = character.codePointAt(0)!;
+      return codePoint >= 0xd800 && codePoint <= 0xdfff ? '\ufffd' : character;
+    }).join('');
+    const encoded = encodeURIComponent(wellFormed)
+      .replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
+      .replace(/%20/g, '+');
+    return encoded.length <= InputController.MAX_GET_FORM_URL_LENGTH ? encoded : null;
+  }
+
+  private appendFormQuery(action: string, entries: Array<[string, string]>): string {
+    const hashAt = action.indexOf('#');
+    const fragment = hashAt < 0 ? '' : action.slice(hashAt);
+    const head = hashAt < 0 ? action : action.slice(0, hashAt);
+    if (head.length + fragment.length > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+    if (!entries.length) return action;
+    const queryAt = head.indexOf('?');
+    const existing = queryAt < 0 ? '' : head.slice(queryAt + 1);
+    const prefix = queryAt < 0 ? `${head}?` : `${head}${existing && !existing.endsWith('&') ? '&' : ''}`;
+    let totalLength = prefix.length + fragment.length;
+    const parts: string[] = [];
+    for (const [name, value] of entries) {
+      const encodedName = this.encodeFormComponent(name);
+      const encodedValue = this.encodeFormComponent(value);
+      if (encodedName === null || encodedValue === null) return '';
+      const part = `${encodedName}=${encodedValue}`;
+      totalLength += part.length + (parts.length ? 1 : 0);
+      if (totalLength > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+      parts.push(part);
+    }
+    return `${prefix}${parts.join('&')}${fragment}`;
   }
 
   private resetForm(form: Element) {
-    for (const input of form.querySelectorAll('input, textarea')) {
+    for (const input of this.formControls(form, 'input, textarea')) {
       input.value = input.getAttribute('value') ?? '';
       if (input.type === 'checkbox' || input.type === 'radio') {
         input.checked = input.hasAttribute('checked');

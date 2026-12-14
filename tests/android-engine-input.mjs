@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+
+const androidPageRuntimeStub = {
+  name: 'android-page-runtime-boundary',
+  setup(builder) {
+    builder.onResolve({ filter: /^\.\/js\/runtime$/ }, args => ({
+      path: args.path,
+      namespace: 'android-page-runtime',
+      pluginData: { resolveDir: args.resolveDir },
+    }));
+    builder.onLoad({ filter: /.*/, namespace: 'android-page-runtime' }, () => ({
+      contents: `export class ScriptRuntime { static async create() { throw new Error('Page scripts disabled in this test'); } }`,
+      loader: 'js',
+    }));
+  },
+};
+
+const bundle = await build({
+  entryPoints: ['android/engine/entry.ts'],
+  bundle: true,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2020',
+  write: false,
+  logLevel: 'silent',
+  plugins: [androidPageRuntimeStub],
+});
+
+const nativeRequests = [];
+const nativeFrames = new Map();
+const nativeTimers = new Map();
+globalThis.__auroraNativeRequestFrame = id => nativeFrames.set(id, true);
+globalThis.__auroraNativeCancelFrame = id => nativeFrames.delete(id);
+globalThis.__auroraNativeScheduleTimer = (id, delayMs, repeat) => nativeTimers.set(id, { delayMs, repeat });
+globalThis.__auroraNativeCancelTimer = id => nativeTimers.delete(id);
+// Android entry requires the asynchronous page-request bridge even when this
+// renderer-only suite replaces the guest JavaScript runtime.
+globalThis.__auroraNativeResourceStart = () => -1;
+globalThis.__auroraNativeResourcePoll = () => null;
+globalThis.__auroraNativeResourceCancel = () => {};
+globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
+  nativeRequests.push({ url, destination, method });
+  if (url === 'http://redirect.example/start') {
+    return {
+      status: 200, statusText: 'OK', url: 'https://redirect.example/final',
+      redirected: true, type: 'basic', headers: { 'content-type': 'text/html' },
+      body: '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/after-redirect.css"></head><body>Redirected page</body></html>',
+    };
+  }
+  if (url === 'https://downgrade.example/start') {
+    throw new Error('HTTPS to HTTP redirects are blocked');
+  }
+  if (url === 'https://images.example/pixel.png') {
+    return {
+      status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+      headers: { 'content-type': 'image/png' },
+      body: JSON.stringify({ id: 'a'.repeat(64), width: 4, height: 3 }),
+    };
+  }
+  return {
+    status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+    headers: { 'content-type': 'text/css' }, body: 'body { color: #123456; }',
+  };
+};
+// Match the Android production environment: page scripting is exposed, even
+// when a particular document has no executable scripts and needs no guest.
+globalThis.__auroraNativeGuestEval = () => 'null';
+globalThis.__auroraNativeGuestDispose = () => {};
+globalThis.__auroraNativeTextMeasure = requestJson => {
+  const request = JSON.parse(requestJson);
+  const size = request.size;
+  if (request.kind === 'font') {
+    const digit = size * 0.54;
+    return JSON.stringify({ ascent: size * 0.8, descent: size * 0.2,
+      lineHeight: size * 1.2, xHeight: size * 0.5,
+      tabularDigitAdvance: digit, digitWidths: Array(10).fill(digit) });
+  }
+  const widthOf = character => /\s/.test(character) ? size * 0.29
+    : /[ilI.,'`!:;|]/.test(character) ? size * 0.29
+      : /[MW@#%&]/.test(character) ? size * 0.86
+        : /[\u2e80-\u9fff\uf900-\ufaff]/.test(character) ? size
+          : size * (request.weight >= 600 ? 0.59 : 0.54);
+  const text = Array.from(request.text);
+  const width = text.reduce((sum, character) => sum + widthOf(character), 0)
+    + Math.max(0, text.length - 1) * request.letterSpacing;
+  return JSON.stringify({ width });
+};
+const bundleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
+await import(bundleUrl);
+
+const html = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  a { display:block; height:40px; padding:4px; }
+  #probe { margin-top:180px; height:36px; }
+  #spacer { height:620px; }
+  #target { height:36px; background:#f00; }
+</style></head><body>
+  <a id="jump" href="https://aurora.test/#target">Jump to target</a>
+  <div id="probe">Scroll probe</div>
+  <div id="spacer"></div>
+  <div id="target">Destination</div>
+</body></html>`;
+
+const initialJson = await globalThis.AuroraAndroid.load(html, 320, 480, 'https://aurora.test/');
+const initial = JSON.parse(initialJson);
+for (const [type, buttons] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 0]]) {
+  const pointerDisplayList = JSON.parse(globalThis.AuroraAndroid.pointerEvent(type, 24, 24, buttons));
+  assert.ok(Array.isArray(pointerDisplayList), `${type} is forwarded through the Android touch bridge`);
+}
+const textY = (commands, text) => {
+  const command = commands.find(item => item.op === 'text' && item.text.includes(text));
+  assert.ok(command, `expected a text command containing ${text}`);
+  const transform = command.transform ?? [1, 0, 0, 1, 0, 0];
+  return transform[1] * command.x + transform[3] * command.y + transform[5];
+};
+const parseTapResult = response => {
+  const separator = response.indexOf('\n');
+  assert.ok(separator >= 0, 'tap response has a bounded navigation header');
+  const navigation = JSON.parse(response.slice(0, separator));
+  const displayList = response.slice(separator + 1);
+  return { navigation, displayList: displayList ? JSON.parse(displayList) : [] };
+};
+const renderedAlpha = (commands, color, inheritedAlpha = 1) => {
+  for (const command of commands) {
+    const alpha = inheritedAlpha * (Number.isFinite(command.alpha) ? command.alpha : 1);
+    if (command.op === 'rect' && command.color === color) return alpha;
+    if (command.op === 'image' && command.commands) {
+      const nested = renderedAlpha(command.commands, color, alpha);
+      if (nested !== null) return nested;
+    }
+  }
+  return null;
+};
+const targetBeforeScroll = textY(initial, 'probe');
+
+const pointerMoveOnly = JSON.parse(globalThis.AuroraAndroid.scrollAt(80, 120, 0, 0, false));
+assert.equal(textY(pointerMoveOnly, 'probe'), targetBeforeScroll,
+  'a coalesced pointer move before touch slop must not scroll the page');
+
+const scrollCommands = JSON.parse(globalThis.AuroraAndroid.scrollAt(80, 120, 0, 80));
+const targetAfterScroll = textY(scrollCommands, 'probe');
+assert.ok(targetAfterScroll < targetBeforeScroll - 50,
+  `wheel input should move page content upward (${targetBeforeScroll} -> ${targetAfterScroll})`);
+
+const responsiveHtml = `<!doctype html><html><head><style>
+  @media (max-width: 200px) { #probe { font-size: 12px; color: #ff0000; } }
+</style></head><body><div id="probe">Viewport probe</div></body></html>`;
+const wideViewport = JSON.parse(await globalThis.AuroraAndroid.load(
+  responsiveHtml, 320, 480, 'https://aurora.test/viewport'));
+assert.equal(wideViewport.find(command => command.op === 'text' && command.text.includes('Viewport')).fontSize,
+  16, 'initial viewport uses the wide media query');
+const narrowViewport = JSON.parse(globalThis.AuroraAndroid.setViewport(180, 240));
+const narrowText = narrowViewport.find(command => command.op === 'text' && command.text.includes('Viewport'));
+assert.equal(narrowText.fontSize, 12, 'resizing updates responsive layout');
+assert.equal(narrowText.color.replaceAll(' ', ''), 'rgb(255,0,0)',
+  'resizing reapplies media-query styles');
+
+await globalThis.AuroraAndroid.load(html, 320, 480, 'https://aurora.test/');
+const samePageResult = parseTapResult(globalThis.AuroraAndroid.tapAt(20, 20));
+assert.equal(samePageResult.navigation, null, 'fragment taps stay in the current page');
+assert.ok(textY(samePageResult.displayList, 'Destination') < 480,
+  'fragment tap scrolls its target into view');
+
+const externalHtml = '<!doctype html><html><body><a style="display:block;height:60px" href="http://links.example/path">External</a></body></html>';
+await globalThis.AuroraAndroid.load(externalHtml, 320, 480, 'https://aurora.test/start');
+const externalResult = parseTapResult(globalThis.AuroraAndroid.tapAt(12, 20));
+assert.equal(externalResult.navigation, 'http://links.example/path',
+  'external HTTP(S) navigation is returned to the Java callback instead of fetched in QuickJS');
+
+const pathClipHtml = `<!doctype html><html><body>
+  <a style="display:block;width:80px;height:80px;clip-path:path('M 0 0 L 24 0 L 24 80 L 0 80 Z')"
+    href="https://aurora.test/path-inside">Path clip target</a>
+</body></html>`;
+await globalThis.AuroraAndroid.load(pathClipHtml, 320, 480, 'https://aurora.test/path-clip');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(48, 24)).navigation, null,
+  'CSS path() hit-testing excludes points outside its SVG Path2D');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(12, 24)).navigation,
+  'https://aurora.test/path-inside', 'CSS path() hit-testing accepts points inside its SVG Path2D');
+
+const formHtml = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  #send-form { position:absolute; left:12px; top:12px; width:140px; height:40px; display:block; }
+</style></head><body>
+  <form action="https://aurora.test/search?existing=a%20b#results">
+    <input type="text" name="q" value="hello world &amp; 100%">
+    <input type="checkbox" name="flag" value="on" checked>
+    <input type="checkbox" name="ignored" value="unchecked">
+    <input type="text" name="disabled" value="ignored" disabled>
+    <input type="radio" name="mode" value="first" checked>
+    <input type="radio" name="mode" value="second">
+    <fieldset disabled><input name="fieldsetDisabled" value="ignored"><legend><input name="legendEnabled" value="included"></legend></fieldset>
+    <textarea name="note">one\ntwo</textarea>
+    <button id="send-form" type="submit" name="send" value="go">Search</button>
+    <button type="submit" name="other" value="not-clicked" style="display:none">Other</button>
+    <button type="submit" name="disabledSubmit" value="ignored" disabled style="display:none">Disabled</button>
+  </form>
+</body></html>`;
+await globalThis.AuroraAndroid.load(formHtml, 320, 480, 'https://aurora.test/forms');
+const formResult = parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24));
+assert.equal(formResult.navigation,
+  'https://aurora.test/search?existing=a%20b&q=hello+world+%26+100%25&flag=on&mode=first&legendEnabled=included&note=one%0D%0Atwo&send=go#results',
+  'valid GET forms navigate through the Android callback with only successful controls serialized');
+
+const invalidFormHtml = '<!doctype html><html><body><form action="/result"><input name="required" required><button id="invalid-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button></form></body></html>';
+await globalThis.AuroraAndroid.load(invalidFormHtml, 320, 480, 'https://aurora.test/forms');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
+  'constraint validation prevents invalid form navigation in the Android bridge');
+
+const postFormHtml = '<!doctype html><html><body><form method="post" action="/result"><input name="q" value="hello"><button id="post-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button></form></body></html>';
+await globalThis.AuroraAndroid.load(postFormHtml, 320, 480, 'https://aurora.test/forms');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
+  'unsupported POST forms do not navigate or imply a GET request');
+
+const oversizedFormHtml = `<!doctype html><html><body><form action="/result">
+  <input style="display:none" name="large" value="${'x'.repeat(65_537)}">
+  <button id="oversized-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button>
+</form></body></html>`;
+await globalThis.AuroraAndroid.load(oversizedFormHtml, 320, 480, 'https://aurora.test/forms');
+assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
+  'GET form URLs above the 64 KiB cap do not cross the Android JNI navigation boundary');
+
+const imeHtml = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  #ime-field { position:absolute; left:12px; top:12px; width:220px; height:36px; font-size:16px; }
+  #ime-area { position:absolute; left:12px; top:64px; width:220px; height:80px; }
+</style></head><body><input id="ime-field" type="text"><textarea id="ime-area"></textarea></body></html>`;
+await globalThis.AuroraAndroid.load(imeHtml, 320, 480, 'https://aurora.test/ime');
+const imeTap = parseTapResult(globalThis.AuroraAndroid.tapAt(32, 28));
+assert.equal(imeTap.navigation, null, 'focusing a form control does not navigate');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).editable, true,
+  'a focused text input is reported to Android as an editable text target');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).inputType, 'text',
+  'focused input type is provided to the Android IME');
+globalThis.AuroraAndroid.setComposingText('au');
+globalThis.AuroraAndroid.setComposingText('aur');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'aur',
+  'repeated IME composing updates replace the existing composition');
+globalThis.AuroraAndroid.commitText('Aurora 🌌');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'Aurora 🌌',
+  'committing text replaces the composing span and preserves Unicode');
+globalThis.AuroraAndroid.setTextSelection(1, 4);
+globalThis.AuroraAndroid.commitText('X');
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'AXra 🌌',
+  'IME selection and replacement update the engine control');
+globalThis.AuroraAndroid.deleteSurroundingText(1, 0);
+assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).value, 'Ara 🌌',
+  'IME deletion removes text before the caret');
+const finalImeCommands = JSON.parse(globalThis.AuroraAndroid.commitText(' done'));
+assert.equal(finalImeCommands.filter(command => command.op === 'text' && command.text.includes('A donera 🌌')).length, 1,
+  'committed form text is present once in Aurora’s freshly repainted native display list');
+
+const rasterImageCommands = JSON.parse(await globalThis.AuroraAndroid.load(
+  '<!doctype html><html><body><img src="https://images.example/pixel.png" style="width:32px;height:24px"></body></html>',
+  320, 480, 'https://aurora.test/image',
+));
+assert.deepEqual(nativeRequests.filter(request => request.url === 'https://images.example/pixel.png')
+  .map(request => request.destination), ['image'], 'raster resources use the Android image decoder destination');
+const rasterImage = rasterImageCommands.find(command => command.op === 'image');
+assert.equal(rasterImage.imageId, 'a'.repeat(64), 'native raster image handles cross the display-list boundary by ID');
+assert.equal(rasterImage.canvasWidth, 4, 'native raster image intrinsic dimensions reach Aurora layout and paint');
+
+nativeRequests.length = 0;
+const mixedHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/mixed.css"></head><body>Secure page</body></html>';
+await globalThis.AuroraAndroid.load(mixedHtml, 320, 480, 'https://secure.example/page');
+assert.equal(nativeRequests.length, 0, 'HTTPS pages must not request cleartext HTTP subresources');
+
+const httpHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/page.css"></head><body>HTTP page</body></html>';
+await globalThis.AuroraAndroid.load(httpHtml, 320, 480, 'http://plain.example/page');
+assert.deepEqual(nativeRequests.map(request => request.url), ['http://resources.example/page.css'],
+  'HTTP pages may request HTTP resources through the native backend');
+
+const stressHtml = `<!doctype html><html><head><style>
+  body { margin: 0; font: 14px sans-serif; }
+  .row { height: 28px; border-bottom: 1px solid #bbb; }
+</style></head><body><script>document.addEventListener('pointerdown', () => {});</script>${Array.from({ length: 900 }, (_, index) =>
+  `<div class="row">STRESS_ROW_${String(index).padStart(4, '0')}</div>`).join('')}</body></html>`;
+const stressBefore = JSON.parse(await globalThis.AuroraAndroid.load(
+  stressHtml, 320, 480, 'https://aurora.test/touch-stress'));
+const stressAfter = JSON.parse(globalThis.AuroraAndroid.scrollAt(160, 300, 0, 160));
+assert.ok(textY(stressAfter, 'STRESS_ROW_0010') < textY(stressBefore, 'STRESS_ROW_0010'),
+  'scrolling a large static page must not trigger a redundant full recascade');
+
+const animationHtml = `<!doctype html><html><head><style>
+  html,body { margin:0; padding:0; }
+  #animated { width:40px; height:40px; background:#000000; opacity:0;
+    animation: aurora-fade 1000ms linear 1 forwards; }
+  @keyframes aurora-fade { from { opacity:0; } to { opacity:1; } }
+</style></head><body><div id="animated"></div></body></html>`;
+const animationStart = Date.now();
+await globalThis.AuroraAndroid.load(animationHtml, 320, 480, 'https://aurora.test/animation');
+assert.equal(nativeFrames.size, 1, 'Aurora asks Android for one initial animation frame');
+const frameId = nativeFrames.keys().next().value;
+nativeFrames.delete(frameId);
+const middleAnimationFrame = JSON.parse(globalThis.AuroraAndroid.runScheduledFrame(frameId, animationStart + 500));
+const middleOpacity = renderedAlpha(middleAnimationFrame, 'rgb(0, 0, 0)');
+assert.ok(middleOpacity !== null && middleOpacity > 0 && middleOpacity < 1,
+  'Android frame delivery advances CSS keyframes and records the intermediate opacity');
+assert.equal(nativeFrames.size, 1, 'an active CSS animation requests its next Android frame');
+const finalFrameId = nativeFrames.keys().next().value;
+nativeFrames.delete(finalFrameId);
+const finalAnimationFrame = JSON.parse(globalThis.AuroraAndroid.runScheduledFrame(finalFrameId, animationStart + 3000));
+assert.equal(renderedAlpha(finalAnimationFrame, 'rgb(0, 0, 0)'), 1,
+  'a completed CSS animation paints its filled final frame');
+assert.equal(nativeFrames.size, 0, 'the frame loop stops when the animation has finished');
+
+nativeRequests.length = 0;
+await globalThis.AuroraAndroid.load(null, 320, 480, 'http://redirect.example/start');
+assert.deepEqual(nativeRequests.map(request => request.url), ['http://redirect.example/start'],
+  'HTTP to HTTPS redirect uses the final HTTPS URL as the document initiator and blocks HTTP subresources');
+
+await assert.rejects(
+  globalThis.AuroraAndroid.load(null, 320, 480, 'https://downgrade.example/start'),
+  /HTTPS to HTTP redirects are blocked/,
+  'HTTPS to HTTP redirect failures are surfaced before loading a downgraded document',
+);
+
+globalThis.AuroraAndroid.close();
+console.log('Android engine input: viewport scroll, fragment tap, and Java navigation callback passed');

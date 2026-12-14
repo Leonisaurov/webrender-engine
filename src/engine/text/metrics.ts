@@ -33,6 +33,22 @@ export interface FontMetrics {
   xHeight: number;
 }
 
+/** Platform supplied font measurements consumed by Aurora's layout and painter. */
+export interface TextBackend {
+  /** Measures a run using this platform's font shaping and CSS font features. */
+  measureText(text: string, style: FontStyle): number;
+  /** Returns glyph metrics and the platform's normal line height for a font. */
+  fontMetrics(style: FontStyle): FontMetrics;
+  /** Advance used for every digit when `font-variant-numeric: tabular-nums` applies. */
+  tabularDigitAdvance(style: FontStyle): number;
+  /** Platform line-box measurement, or null when unavailable. */
+  inlineLineAdvance(parent: FontStyle, child: FontStyle, parentLineHeight: number, childLineHeight: number): number | null;
+  /** Platform baseline and descent for a CSS line strut, or null when unavailable. */
+  lineStrutMetrics(style: FontStyle, lineHeight: number): { ascent: number; descent: number } | null;
+  /** Platform superscript/subscript baseline alignment. */
+  alignedBaselineShift(parent: FontStyle, child: FontStyle, align: 'super' | 'sub'): number;
+}
+
 export interface TextRun {
   text: string;
   style: FontStyle;
@@ -120,7 +136,7 @@ export function invalidateTextMetrics(): void {
 }
 
 /** Advance CSS de un dígito tabular en la misma fuente usada por el documento. */
-export function tabularDigitAdvance(style: FontStyle): number {
+function tabularDigitAdvanceWeb(style: FontStyle): number {
   const key = fontCacheKey(style);
   const cached = tabularDigitCache.get(key);
   if (cached !== undefined) return cached;
@@ -149,7 +165,7 @@ export function tabularDigitAdvance(style: FontStyle): number {
 }
 
 /** Mide el ancho de un texto con un estilo dado (px). */
-export function measureText(text: string, style: FontStyle): number {
+function measureTextWeb(text: string, style: FontStyle): number {
   if (text === '') return 0;
   const key = `${fontCacheKey(style)}|${style.letterSpacing ?? 0}|${style.fontVariantNumeric ?? 'normal'}|${text}`;
   const cached = measureCache.get(key);
@@ -174,7 +190,7 @@ export function measureText(text: string, style: FontStyle): number {
   if (style.fontVariantNumeric?.includes('tabular-nums') && /\d/.test(text)) {
     const letterSpacing = style.letterSpacing ?? 0;
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
-    const digitWidth = tabularDigitAdvance(style);
+    const digitWidth = tabularDigitAdvanceWeb(style);
     const naturalDigitWidth = '0123456789'.split('').map(digit => ctx.measureText(digit).width);
     for (const digit of text.match(/\d/g) ?? []) {
       width += digitWidth - naturalDigitWidth[digit.charCodeAt(0) - 48];
@@ -243,7 +259,7 @@ const inlineLineAdvanceCache = new Map<string, number>();
 /** Measure the host browser's used line advance for an inline font inside a
  * block strut. Some fallback font pairs overflow the nominal line-height by
  * a fractional pixel; the error accumulates in multiline content such as pre. */
-export function inlineLineAdvance(parent: FontStyle, child: FontStyle, parentLineHeight: number, childLineHeight: number): number | null {
+function inlineLineAdvanceWeb(parent: FontStyle, child: FontStyle, parentLineHeight: number, childLineHeight: number): number | null {
   const key = `${fontString(parent)}|${parentLineHeight}|${fontString(child)}|${childLineHeight}`;
   const cached = inlineLineAdvanceCache.get(key);
   if (cached !== undefined) return cached;
@@ -281,7 +297,7 @@ export function inlineLineAdvance(parent: FontStyle, child: FontStyle, parentLin
 /** Measure the actual baseline position and descent of a CSS line strut. Canvas
  * font bounds plus half-leading can differ from the browser's inline baseline,
  * which matters when an atomic inline extends below the text strut. */
-export function lineStrutMetrics(style: FontStyle, lineHeight: number): { ascent: number; descent: number } | null {
+function lineStrutMetricsWeb(style: FontStyle, lineHeight: number): { ascent: number; descent: number } | null {
   const key = `${fontString(style)}|${style.letterSpacing ?? 0}|${lineHeight}`;
   const cached = lineStrutMetricsCache.get(key);
   if (cached) return cached;
@@ -325,12 +341,12 @@ function normalLineHeight(style: FontStyle, fallback: number): number {
  * CSS leaves the exact keyword offset to the user agent, so measuring a tiny
  * offscreen line gives more faithful results than a fixed em multiplier.
  */
-export function alignedBaselineShift(parent: FontStyle, child: FontStyle, align: 'super' | 'sub'): number {
+function alignedBaselineShiftWeb(parent: FontStyle, child: FontStyle, align: 'super' | 'sub'): number {
   const key = `${fontString(parent)}|${fontString(child)}|${align}`;
   const cached = alignedLineHeightCache.get(key);
   if (cached !== undefined) return cached;
-  const parentMetrics = fontMetrics(parent);
-  const childMetrics = fontMetrics(child);
+  const parentMetrics = fontMetricsWeb(parent);
+  const childMetrics = fontMetricsWeb(child);
   const parentLeading = (parentMetrics.lineHeight - parentMetrics.ascent - parentMetrics.descent) / 2;
   const childLeading = (childMetrics.lineHeight - childMetrics.ascent - childMetrics.descent) / 2;
   const parentAscent = parentMetrics.ascent + parentLeading;
@@ -347,7 +363,7 @@ export function alignedBaselineShift(parent: FontStyle, child: FontStyle, align:
 }
 
 /** Métricas de fuente (ascent/descent/lineHeight normal). */
-export function fontMetrics(style: FontStyle): FontMetrics {
+function fontMetricsWeb(style: FontStyle): FontMetrics {
   const key = fontCacheKey(style);
   const cached = metricsCache.get(key);
   if (cached) return cached;
@@ -372,6 +388,73 @@ export function fontMetrics(style: FontStyle): FontMetrics {
   if (metricsCache.size > 2000) metricsCache.clear();
   metricsCache.set(key, result);
   return result;
+}
+
+/** Creates an adapter backed by the browser's Canvas and DOM font metrics. */
+export function createWebTextBackend(): TextBackend {
+  return Object.freeze({
+    measureText: measureTextWeb,
+    fontMetrics: fontMetricsWeb,
+    tabularDigitAdvance: tabularDigitAdvanceWeb,
+    inlineLineAdvance: inlineLineAdvanceWeb,
+    lineStrutMetrics: lineStrutMetricsWeb,
+    alignedBaselineShift: alignedBaselineShiftWeb,
+  });
+}
+
+// Compatibility adapter for existing callers that use the metrics functions
+// without supplying a platform backend. RenderEngine instances create and
+// carry their own adapter or injected backend.
+const defaultTextBackend = createWebTextBackend();
+const textBackendIds = new WeakMap<TextBackend, number>();
+let nextTextBackendId = 1;
+
+function textBackendId(backend: TextBackend): number {
+  let id = textBackendIds.get(backend);
+  if (id === undefined) {
+    id = nextTextBackendId++;
+    textBackendIds.set(backend, id);
+  }
+  return id;
+}
+
+export function measureText(text: string, style: FontStyle, backend: TextBackend = defaultTextBackend): number {
+  return backend.measureText(text, style);
+}
+
+export function tabularDigitAdvance(style: FontStyle, backend: TextBackend = defaultTextBackend): number {
+  return backend.tabularDigitAdvance(style);
+}
+
+export function fontMetrics(style: FontStyle, backend: TextBackend = defaultTextBackend): FontMetrics {
+  return backend.fontMetrics(style);
+}
+
+export function inlineLineAdvance(
+  parent: FontStyle,
+  child: FontStyle,
+  parentLineHeight: number,
+  childLineHeight: number,
+  backend: TextBackend = defaultTextBackend,
+): number | null {
+  return backend.inlineLineAdvance(parent, child, parentLineHeight, childLineHeight);
+}
+
+export function lineStrutMetrics(
+  style: FontStyle,
+  lineHeight: number,
+  backend: TextBackend = defaultTextBackend,
+): { ascent: number; descent: number } | null {
+  return backend.lineStrutMetrics(style, lineHeight);
+}
+
+export function alignedBaselineShift(
+  parent: FontStyle,
+  child: FontStyle,
+  align: 'super' | 'sub',
+  backend: TextBackend = defaultTextBackend,
+): number {
+  return backend.alignedBaselineShift(parent, child, align);
 }
 
 // ---------------------------------------------------------------------------
@@ -402,32 +485,37 @@ export interface Word {
 }
 
 /** Divide un texto en palabras medibles según white-space.
- *  Con caché: la segmentación depende solo de (texto, fuente, white-space) —
+ *  Con caché: la segmentación depende del backend, texto, fuente y white-space —
  *  nunca del ancho disponible — así los re-layouts reutilizan las palabras
  *  (y sus medidas) sin re-partir ni re-medir. Los Word son inmutables durante
  *  layoutLines (solo se leen), así que compartir objetos es seguro. */
 const segmentCache = new Map<string, Word[]>();
 
-export function segmentText(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
+export function segmentText(
+  text: string,
+  style: FontStyle,
+  mode: WhiteSpaceMode,
+  backend: TextBackend = defaultTextBackend,
+): Word[] {
   const ls = style.letterSpacing ?? 0;
   const ws = style.wordSpacing ?? 0;
-  const key = `${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontStretch ?? 'normal'}|${style.fontKerning ?? 'auto'}|${style.fontVariantCaps ?? 'normal'}|${style.textRendering ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${style.writingMode ?? 'horizontal-tb'}|${style.textOrientation ?? 'mixed'}|${text}`;
+  const key = `${textBackendId(backend)}|${mode}|${style.family}|${style.size}|${style.weight}|${style.style}|${style.fontStretch ?? 'normal'}|${style.fontKerning ?? 'auto'}|${style.fontVariantCaps ?? 'normal'}|${style.textRendering ?? 'auto'}|${ls}|${ws}|${style.fontVariantNumeric ?? 'normal'}|${style.wordBreak ?? 'normal'}|${style.overflowWrap ?? 'normal'}|${style.lineBreak ?? 'auto'}|${style.writingMode ?? 'horizontal-tb'}|${style.textOrientation ?? 'mixed'}|${text}`;
   const hit = segmentCache.get(key);
   if (hit) return hit;
-  const words = segmentTextUncached(text, style, mode);
+  const words = segmentTextUncached(text, style, mode, backend);
   if (segmentCache.size > 6000) segmentCache.clear();
   segmentCache.set(key, words);
   return words;
 }
 
-function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMode): Word[] {
+function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMode, backend: TextBackend): Word[] {
   const words: Word[] = [];
   const widthOfText = (value: string) => {
     const verticalUpright = /^(?:vertical|sideways)-(?:rl|lr)$/.test(style.writingMode ?? '') &&
       style.textOrientation === 'upright';
     const advance = verticalUpright
       ? graphemesOf(value).length * style.size + Math.max(0, graphemesOf(value).length - 1) * (style.letterSpacing ?? 0)
-      : measureText(value, style);
+      : measureText(value, style, backend);
     return advance + (style.wordSpacing ?? 0) * (value.match(/ /g)?.length ?? 0);
   };
   const pushWord = (t: string, spaceBefore: number, breakAfter: boolean) => {
@@ -511,7 +599,9 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
           if (mode === 'pre-line' && preLineSpacePending) continue;
           const preservedSpaces = mode === 'pre-wrap' || mode === 'preserve-spaces';
           const spaceCount = ch === '\t' && preservedSpaces ? 2 : 1;
-          const w = (preservedSpaces ? measureText(ch === '\t' ? '  ' : ' ', style) : measureText(' ', style)) + (style.wordSpacing ?? 0) * spaceCount;
+          const w = (preservedSpaces
+            ? measureText(ch === '\t' ? '  ' : ' ', style, backend)
+            : measureText(' ', style, backend)) + (style.wordSpacing ?? 0) * spaceCount;
           spaceBefore += w;
           if (mode === 'pre-line') preLineSpacePending = true;
         }
@@ -537,7 +627,7 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
   const collapsed = text.replace(/[ \t\n\r]+/g, ' ');
   let i = 0;
   const n = collapsed.length;
-  const spaceWidth = measureText(' ', style) + (style.wordSpacing ?? 0);
+  const spaceWidth = measureText(' ', style, backend) + (style.wordSpacing ?? 0);
   while (i < n) {
     if (collapsed[i] === ' ') {
       // espacio
@@ -782,6 +872,8 @@ export interface LineLayoutOptions {
   strutMetrics?: { ascent: number; descent: number } | null;
   suppressInlineReplacedStrut?: boolean;
   /** Omit the replaced-image strut when the inline run ends before a block. */
+  /** Platform text measurements for this render engine. */
+  textBackend?: TextBackend;
 }
 
 interface BalanceGroup {
@@ -937,6 +1029,7 @@ function plannedBreakStarts(items: LayoutItemInput[], maxWidth: number, style: '
  * Algoritmo: greedy por palabras; atomics son indivisibles.
  */
 export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): LineResult[] {
+  const textBackend = opts.textBackend ?? defaultTextBackend;
   const lines: LineResult[] = [];
   let current: Array<PositionedLineItem> = [];
   let x = 0;
@@ -978,7 +1071,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
       }
       const firstLetter = (it as any).firstLetter as InlineFirstLetter | undefined;
       if (firstLetter) {
-        const fm = fontMetrics(firstLetter.style);
+        const fm = fontMetrics(firstLetter.style, textBackend);
         const firstLh = firstLetter.lineHeight ?? fm.lineHeight;
         const firstLeading = firstLh - fm.ascent - fm.descent;
         const firstAscent = fm.ascent + firstLeading / 2;
@@ -1003,7 +1096,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
       item.kind === 'text' && !!item.style && item.style.size < opts.strutStyle!.size - 0.01);
     const measuredInlineTextLine = current.some(item => item.kind === 'text' && !!(item as any).useMeasuredStrut);
     if (opts.strutStyle && (atomicWithStrutLine || smallerTextOnlyLine || measuredInlineTextLine)) {
-      const strut = fontMetrics(opts.strutStyle);
+      const strut = fontMetrics(opts.strutStyle, textBackend);
       const targetHeight = opts.strutLineHeight ?? strut.lineHeight;
       const leading = targetHeight - strut.ascent - strut.descent;
       const hasMeasuredAtomicStrut = atomicWithStrutLine && current.some(item => !!(item as any).useMeasuredStrut);
@@ -1115,7 +1208,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
 
   const pushEmptyLine = (source: LayoutItemInput) => {
     const style = source.style ?? { family: 'sans-serif', size: 16, weight: 400, style: 'normal', letterSpacing: null };
-    const fm = fontMetrics(style);
+    const fm = fontMetrics(style, textBackend);
     current.push({
       kind: 'text',
       word: { text: '', width: 0, spaceBefore: 0, spaceAfter: 0, breakAfter: false },
@@ -1153,7 +1246,7 @@ export function layoutLines(items: LayoutItemInput[], opts: LineLayoutOptions): 
     if (item.kind === 'text') {
       const word = item.word!;
       const style = item.style!;
-      const fm = fontMetrics(style);
+      const fm = fontMetrics(style, textBackend);
       if (word.text === '\n') {
         hardBreak(item);
         continue;

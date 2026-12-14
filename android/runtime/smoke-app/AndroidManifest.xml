@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.aurora.runtime.smoke">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
+    <application
+        android:allowBackup="false"
+        android:label="Aurora QuickJS runtime smoke"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name="com.aurora.runtime.smoke.RuntimeSmokeActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
