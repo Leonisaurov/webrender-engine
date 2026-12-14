@@ -240,6 +240,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
                     + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
                     + "<p id=guest-font-status>pending</p><script>"
+                    + "const textEncoder=new TextEncoder(),textDecoder=new TextDecoder('UTF8');"
+                    + "const textBytes=textEncoder.encode('Aurora 🚀'),textStream=new TextDecoder();"
+                    + "let textFatalError='';try{new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array([255]))}catch(error){textFatalError=error.name}"
+                    + "const textEncodingOk=textEncoder.encoding==='utf-8'&&textDecoder.decode(textBytes)==='Aurora 🚀'"
+                    + "&&textEncoder.encodeInto('A😀B',new Uint8Array(4)).read===1"
+                    + "&&textStream.decode(new Uint8Array([240,159]),{stream:true})===''"
+                    + "&&textStream.decode(new Uint8Array([152,128]))==='😀'"
+                    + "&&new TextDecoder().decode(new Uint8Array([239,187,191,65]))==='A'&&textFatalError==='TypeError';"
                     + "const cryptoView=new Uint8Array(24).subarray(4,20);const cryptoResult=crypto.getRandomValues(cryptoView);"
                     + "const cryptoAgain=crypto.getRandomValues(new Uint8Array(16));const cryptoUuid=crypto.randomUUID();"
                     + "let cryptoDataViewError='',cryptoFloatError='',cryptoQuotaError='';"
@@ -315,10 +323,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
+                    + "&&textEncodingOk"
                     + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved&&cssSheetMediaOk"
                     + "&&replaceSyncOk&&replaceAsyncOk&&cryptoOk&&cryptoDigestOk?"
-                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_MEDIA_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK'"
-                    + ":'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':replace='+replaceSyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
+                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_TEXT_ENCODING_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_MEDIA_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK'"
+                    + ":'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status"
+                    + "+':cssom='+cssomOk+'/'+cssomTextOk+':disabled='+cssSheetDisabledOk+':selector='+cssSelectorOk"
+                    + "+':keyframes='+cssKeyframesOk+'/'+cssKeyframesRemoved+':media='+cssSheetMediaOk"
+                    + "+':replace='+replaceSyncOk+'/'+replaceAsyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk+':textEncoding='+textEncodingOk"
                     + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
@@ -339,6 +351,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             if (!lastScheduledPageText.contains("AURORA_FONT_EVENTS_OK")) {
                 throw new AssertionError("FontFaceSet events or ready settlement failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            if (!lastScheduledPageText.contains("AURORA_TEXT_ENCODING_OK")) {
+                throw new AssertionError("TextEncoder/TextDecoder UTF-8 checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_CSSOM_MUTATION_OK")) {

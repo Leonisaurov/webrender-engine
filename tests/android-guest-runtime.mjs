@@ -323,6 +323,40 @@ assert.deepEqual(cryptoDigestResult.slice(4), ['NotSupportedError', '[object Sub
   'SubtleCrypto rejects unsupported algorithms, identifies itself, and leaves input unchanged');
 assert.deepEqual(cryptoDigestCalls.map(call => call.algorithm), ['SHA-256', 'SHA-1', 'SHA-512', 'SHA-256'],
   'SubtleCrypto sends only allowlisted digest algorithms to its secure platform provider');
+runtime.evalScript(`(() => {
+  const encoder = new TextEncoder();
+  const encoded = encoder.encode('Aé😀' + String.fromCharCode(0xD800));
+  const shortDestination = new Uint8Array(4);
+  const shortWrite = encoder.encodeInto('A😀B', shortDestination);
+  const exactDestination = new Uint8Array(5);
+  const exactWrite = encoder.encodeInto('A😀B', exactDestination);
+  const decoder = new TextDecoder('UTF8');
+  const decoderView = new DataView(new Uint8Array([0, 0xC3, 0xA9, 0]).buffer, 1, 2);
+  const streamDecoder = new TextDecoder();
+  const firstChunk = streamDecoder.decode(new Uint8Array([0xF0, 0x9F]), { stream: true });
+  const secondChunk = streamDecoder.decode(new Uint8Array([0x98, 0x80]));
+  let fatalError = '', encoderDestinationError = '', decoderSourceError = '', unsupportedEncodingError = '';
+  try { new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xFF])); } catch (error) { fatalError = error.name; }
+  try { encoder.encodeInto('text', new Uint8ClampedArray(4)); } catch (error) { encoderDestinationError = error.name; }
+  try { decoder.decode('not bytes'); } catch (error) { decoderSourceError = error.name; }
+  try { new TextDecoder('utf-16le'); } catch (error) { unsupportedEncodingError = error.name; }
+  globalThis.textEncodingResult = [encoder.encoding, Object.prototype.toString.call(encoder),
+    [...encoded].join(','), shortWrite.read + ',' + shortWrite.written + ':' + [...shortDestination].join(','),
+    exactWrite.read + ',' + exactWrite.written + ':' + [...exactDestination].join(','),
+    decoder.encoding, decoder.fatal, decoder.ignoreBOM, Object.prototype.toString.call(decoder),
+    decoder.decode(encoded.slice(0, 7)), decoder.decode(decoderView), firstChunk, secondChunk,
+    new TextDecoder().decode(new Uint8Array([0xEF, 0xBB, 0xBF, 65])),
+    new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xEF, 0xBB, 0xBF, 65])),
+    new TextDecoder().decode(new Uint8Array([0xE0, 0x80, 0x80])),
+    fatalError, encoderDestinationError, decoderSourceError, unsupportedEncodingError].join('|');
+})();`);
+assert.ok('textEncodingResult' in context,
+  `guest TextEncoder/TextDecoder script failed: ${JSON.stringify(runtimeErrors)}`);
+assert.deepEqual(vm.runInContext('textEncodingResult', context).split('|'), [
+  'utf-8', '[object TextEncoder]', '65,195,169,240,159,152,128,239,191,189', '1,1:65,0,0,0',
+  '3,5:65,240,159,152,128', 'utf-8', 'false', 'false', '[object TextDecoder]', 'Aé😀', 'é', '', '😀', 'A',
+  '\uFEFFA', '���', 'TypeError', 'TypeError', 'TypeError', 'RangeError',
+], 'TextEncoder/TextDecoder support UTF-8, bounded encodeInto, BOM policy, fatal errors and chunked decoding');
 engine.currentUrl = 'http://example.invalid/page';
 runtime.evalScript(`globalThis.insecureCryptoResult = [isSecureContext, typeof crypto.randomUUID, typeof crypto.subtle].join('|');`);
 assert.equal(vm.runInContext('insecureCryptoResult', context), 'false|undefined|undefined',
@@ -910,7 +944,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
