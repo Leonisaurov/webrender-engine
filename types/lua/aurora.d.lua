@@ -118,6 +118,8 @@ function Node:normalize() end
 ---@field doctype Node|nil (read-only)
 ---@field compatMode string (read-only)
 ---@field forms Element[] (read-only)
+---@field images Element[] (read-only)
+---@field scripts Element[] (read-only)
 ---@field head Element|nil (read-only)
 ---@field body Element|nil (read-only)
 ---@field activeElement Element|nil (read-only)

@@ -128,6 +128,29 @@ const source = `
   assert(#formsSnapshot == 2 and formsSnapshot[1] == firstForm
     and #currentForms == 1 and currentForms[1] == secondForm,
     "Document.forms returns a stable snapshot after later DOM changes")
+  local assetsHost = document:createElement("div")
+  local firstImage = document:createElement("img")
+  local secondImage = document:createElement("img")
+  local firstScript = document:createElement("script")
+  local secondScript = document:createElement("script")
+  assetsHost:append(firstImage, secondImage, firstScript, secondScript)
+  document.body:appendChild(assetsHost)
+  local imagesSnapshot = document.images
+  local scriptsSnapshot = document.scripts
+  assert(#imagesSnapshot == 2 and imagesSnapshot[1] == firstImage and imagesSnapshot[2] == secondImage,
+    "Document.images returns matching elements in tree order")
+  assert(#scriptsSnapshot == 2 and scriptsSnapshot[1] == firstScript and scriptsSnapshot[2] == secondScript,
+    "Document.scripts returns matching elements in tree order")
+  assetsHost:removeChild(firstImage)
+  assetsHost:removeChild(firstScript)
+  local currentImages = document.images
+  local currentScripts = document.scripts
+  assert(#imagesSnapshot == 2 and imagesSnapshot[1] == firstImage
+    and #currentImages == 1 and currentImages[1] == secondImage,
+    "Document.images remains a snapshot after later DOM changes")
+  assert(#scriptsSnapshot == 2 and scriptsSnapshot[1] == firstScript
+    and #currentScripts == 1 and currentScripts[1] == secondScript,
+    "Document.scripts remains a snapshot after later DOM changes")
   local formOwner = document:createElement("form")
   formOwner.id = "lua-associated-form"
   local formContainer = document:createElement("section")

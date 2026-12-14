@@ -386,6 +386,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     'form', MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
     createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
   ),
+  'Document.images': (target) => target.querySelectorAll(
+    'img', MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
+  ),
+  'Document.scripts': (target) => target.querySelectorAll(
+    'script', MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+    createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK),
+  ),
   'Document.head': (target) => target.head,
   'Document.body': (target) => target.body,
   'Document.activeElement': (target) => target.activeElement,

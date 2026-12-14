@@ -921,6 +921,16 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
+const imageSequenceLimitHost = document.createElement('div');
+for (let index = 0; index <= MAX_LUA_HOST_SEQUENCE_LENGTH; index++) {
+  imageSequenceLimitHost.appendChild(document.createElement('img'));
+}
+body.appendChild(imageSequenceLimitHost);
+assert.equal(await runtime.execute(`
+  local ok, err = pcall(function() return document.images end)
+  assert(not ok and tostring(err):find("${MAX_LUA_HOST_SEQUENCE_LENGTH}-item sequence limit", 1, true))
+`, 'lua-document-images-sequence-limit.lua'), true, errors.map(String).join('\n'));
+body.removeChild(imageSequenceLimitHost);
 const closeEventTimer = lastScheduledTimeout;
 const closeEventCallback = timers.get(closeEventTimer);
 assert.ok(closeEventCallback, 'dialog close queues its event as a task');
