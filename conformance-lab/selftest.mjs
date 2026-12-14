@@ -334,3 +334,31 @@ test('D10 fixture server only serves reviewed routes and validates bounded reque
   assert.equal(localAppCases.length,8);assert.equal(new Set(localAppCases.map(c=>c.id)).size,8);
  }finally{await new Promise(r=>server.close(r))}
 });
+
+import {evaluateGate,fingerprintDigest} from './gate.mjs';
+test('D11 gate fails regressions, changed fixtures, missing execution and changed oracle',async()=>{
+ const {createHash}=await import('node:crypto');
+ const hash=t=>createHash('sha256').update(JSON.stringify(t)).digest('hex');
+ const inventory=[{id:'control-wrong-oracle',control:true},{id:'pass'},{id:'known-failure'},{id:'new'}];
+ const result=(t,status,extra={})=>({id:t.id,executed:true,status,fingerprint:hash(t),chrome:'Chrome/test',process:{profileRootRemoved:true},...extra});
+ const rows=[result(inventory[0],'failed',{actual:{value:2},reference:{value:2},expected:3}),result(inventory[1],'passed'),result(inventory[2],'failed'),result(inventory[3],'failed')];
+ const meta={commit:'commit',dirty:'',node:'node',externalRevisions:{},network:{loopbackOnly:true},watchdog:{timedOut:true,signal:'SIGKILL',profileRootRemoved:true}};
+ const baseline={schema:1,provenance:{node:'node',chrome:'Chrome/test',externalRevisions:{}},groups:{passed:['pass'],failed:['known-failure']},fingerprintsSha256:fingerprintDigest(rows.slice(1,3))};
+ const run=rows=>evaluateGate(baseline,{meta,results:rows},inventory,'commit');
+ assert.equal(run(rows).passed,true);
+ const mutate=(i,extra)=>rows.map((r,j)=>i===j?{...r,...extra}:r);
+ assert.ok(run(mutate(1,{status:'failed'})).issues.some(i=>i.category==='regression'));
+ assert.ok(run(mutate(1,{fingerprint:'other'})).issues.some(i=>i.category==='fixture-review'));
+ assert.ok(run(mutate(3,{status:'blocked',blockKind:'infrastructure'})).issues.some(i=>i.category==='infrastructure'));
+ assert.ok(run(mutate(2,{executed:false})).issues.some(i=>i.category==='coverage-loss'));
+ assert.ok(run(mutate(1,{chrome:'Chrome/new'})).issues.some(i=>i.category==='environment-review'));
+});
+test('D8e gate inventory is pinned to all original evaluated case fingerprints',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {createHash}=await import('node:crypto');
+ const b=JSON.parse(readFileSync(new URL('./baselines/D8e-gate.json',import.meta.url),'utf8'));
+ const ids=new Set(Object.values(b.groups).flat());
+ assert.equal(ids.size,134);
+ const rows=cases.filter(t=>ids.has(t.id)).map(t=>({id:t.id,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
+ assert.equal(rows.length,134);assert.equal(fingerprintDigest(rows),b.fingerprintsSha256);
+});

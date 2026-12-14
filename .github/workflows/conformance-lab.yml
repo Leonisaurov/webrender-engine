@@ -37,6 +37,9 @@ jobs:
       - name: Compare committed D4.1 baseline
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/compare.mjs conformance-lab/baselines/D4.1.json lab-results/report.json lab-results/regressions.json
+      - name: Enforce D8e conformance baseline
+        if: ${{ always() && matrix.mode == 'authored' }}
+        run: node conformance-lab/gate.mjs conformance-lab/baselines/D8e-gate.json lab-results/report.json lab-results/gate.json
       - name: Export self-contained report
         if: always()
         run: |
