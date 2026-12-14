@@ -4,6 +4,7 @@ import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
 import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-runtime';
+import { androidHttpOrigin } from './http-origin';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 
@@ -540,9 +541,12 @@ const networkBackend: NetworkBackend = {
     if (request.destination === 'fetch') {
       throw new Error('Page JavaScript networking is not available in the Android runtime');
     }
-    if (request.destination === 'module' && request.initiatorUrl &&
-        new URL(request.url).origin !== new URL(request.initiatorUrl).origin) {
-      throw new Error('Cross-origin Android module scripts are blocked');
+    if (request.destination === 'module' && request.initiatorUrl) {
+      const requestOrigin = androidHttpOrigin(request.url);
+      const initiatorOrigin = androidHttpOrigin(request.initiatorUrl);
+      if (!requestOrigin || requestOrigin !== initiatorOrigin) {
+        throw new Error('Cross-origin Android module scripts are blocked');
+      }
     }
     if (request.destination !== 'document' &&
         /^https:/i.test(request.initiatorUrl ?? '') && /^http:/i.test(request.url)) {

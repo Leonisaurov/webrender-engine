@@ -260,11 +260,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "read-module-errors.js", 2_000);
             if (!moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") ||
                     !moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") ||
-                    !moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js")) {
+                    !moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js") ||
+                    !moduleText.contains("AURORA_MODULE_TLA_OK Aurora")) {
                 throw new AssertionError("Same-origin static and dynamic module graph did not execute in dependency order: "
                         + moduleText + "; page errors=" + moduleErrors);
             }
-            result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, import.meta.url, dynamic import namespace");
+            result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, import.meta.url, dynamic import namespace and top-level await");
             phase("module-graph-complete");
 
             phase("local-storage-start");
