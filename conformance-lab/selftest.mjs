@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,63);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,37);
- assert.equal(manifest.files.length,122);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,43);
+ assert.equal(manifest.files.length,128);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,12);
@@ -55,7 +55,7 @@ test('module variants have exact dependencies and never use classic probe',()=>{
   assert.match(c.html,/<script type="module"/);
   assert.equal(Object.values(c.resources).filter(v=>v.includes('globalThis.__labModuleResult="complete"')).length,1);
  }
- assert.equal(cases.filter(c=>c.variant==='window').length,7);
+ assert.equal(cases.filter(c=>c.variant==='window').length,9);
 });
 
 test('permanent baseline records all original fingerprints',async()=>{
@@ -438,4 +438,14 @@ test('D13c expanded baseline preserves D8e cases and exact fixture fingerprints'
  for(const [state,group] of Object.entries(old.groups))assert.ok(group.every(id=>b.groups[state].includes(id)));
  const rows=cases.filter(t=>ids.has(t.id)).map(t=>({id:t.id,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
  assert.equal(rows.length,160);assert.equal(fingerprintDigest(rows),b.fingerprintsSha256);
+});
+
+test('D14 window microtask metadata is explicitly reviewed, worker remains unexecuted',()=>{
+ const path='html/webappapis/microtask-queuing/queue-microtask.any.js',c=cases.find(t=>t.id==='wpt-queue-microtask-window');
+ assert.equal(c.variant,'window');assert.equal(c.expectedSubtests,5);assert.equal(c.source.path,path);
+ const entry=c.source,text=c.resources['upstream/wpt/'+path];
+ assert.match(text,/META: global=window,worker/);
+ assert.throws(()=>reviewedWindowCase(['bad','other.any.js',5,'js/jobs'],{text,entry}),/Unreviewed WPT META/);
+ assert.throws(()=>reviewedWindowCase(['bad',path,5,'js/jobs'],{text:text.replace('window,worker','worker'),entry}),/Unreviewed WPT META/);
+ assert.equal(cases.filter(t=>t.source?.path===path).length,1);
 });

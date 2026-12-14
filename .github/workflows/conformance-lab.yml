@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [smoke, authored, legacy, performance, graph-repeat, stress, filesystem, endurance, infra, scale-0, scale-1, scale-2, resume, lifecycle, apps, apps-guarded, dynamic-wpt]
+        mode: [smoke, authored, legacy, performance, graph-repeat, stress, filesystem, endurance, infra, scale-0, scale-1, scale-2, resume, lifecycle, apps, apps-guarded, dynamic-wpt, platform-wpt]
     steps:
       - uses: actions/checkout@v4
         with:

@@ -858,6 +858,48 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "webstorage/storage_key.window.js",
       "blob": "723f6563d783f000cab0174c36d4f89274286495"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/semantics/forms/the-input-element/input-checkvalidity.html",
+      "blob": "b336204fccd3223272f9e7f695c310fb755e91b0"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/semantics/forms/the-input-element/input-setcustomvalidity.html",
+      "blob": "accb24d8f9564f97e12bf4784162ff3cd00f35af"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/semantics/forms/the-input-element/input-value-dirty-flag.html",
+      "blob": "5a344c5628ab947dc01b8993fea31bace312ac36"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/events/EventTarget-dispatchEvent-returnvalue.html",
+      "blob": "c4466e0d6cdada90be82a95a208c1ee025cfb96a"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/events/Event-dispatch-listener-order.window.js",
+      "blob": "a01a472872b9278267814a0d317e87ee0e290786"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/webappapis/microtask-queuing/queue-microtask.any.js",
+      "blob": "e67765fade3bc64883782ffde985c915444832be"
     }
   ]
 }

@@ -16,6 +16,7 @@ export function reviewedWindowCase([id,path,count,module],source){
  const seen=new Set();
  for(const match of source.text.matchAll(/^\s*\/\/\s*META:\s*([^=\r\n]+)=(.*)$/gm)){
   const key=match[1].trim(),value=match[2].trim();
+  if(key==='global'&&path==='html/webappapis/microtask-queuing/queue-microtask.any.js'&&value==='window,worker'&&!seen.has(key)){seen.add(key);continue;}
   if(key!=='title'||seen.has(key)||!value)throw Error('Unreviewed WPT META '+key+' '+path);
   seen.add(key);title=value;
  }

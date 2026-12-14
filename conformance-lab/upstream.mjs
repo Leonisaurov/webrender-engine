@@ -432,3 +432,43 @@ for(const row of [
  const rootResources=Object.fromEntries(deps.map(d=>[d.entry.path,d.text]));
  upstreamCases.push({id:'wpt-svg-viewbox-dynamic-stroke',spec:'WPT',module:'svg/dynamic',suite:'wpt',kind:'reftest-wait-reviewed',html:a.text,fixture:'upstream/wpt/'+path,source:a.entry,referenceHTML:b.text,referenceFixture:'upstream/wpt/'+refPath,referenceSource:b.entry,rootResources,dependencySources:deps.map(d=>d.entry),waitState:{ids:['svgPolyRoot','svgPolyWithCalcStrokeWidthRoot','svgCircleRoot','svgRectRoot'],viewBox:'40 40 20 20'},viewport:{width:800,height:600},foreground:true});
 }
+
+// D14a original forms, event and window microtask tests. Worker variant not executed.
+for(const row of [
+  [
+    "wpt-input-checkvalidity",
+    "html/semantics/forms/the-input-element/input-checkvalidity.html",
+    1,
+    "html/forms"
+  ],
+  [
+    "wpt-input-customvalidity",
+    "html/semantics/forms/the-input-element/input-setcustomvalidity.html",
+    1,
+    "html/forms"
+  ],
+  [
+    "wpt-input-dirty-flag",
+    "html/semantics/forms/the-input-element/input-value-dirty-flag.html",
+    5,
+    "html/forms"
+  ],
+  [
+    "wpt-event-dispatch-returnvalue",
+    "dom/events/EventTarget-dispatchEvent-returnvalue.html",
+    2,
+    "dom/events"
+  ],
+  [
+    "wpt-event-shadow-order",
+    "dom/events/Event-dispatch-listener-order.window.js",
+    1,
+    "dom/events"
+  ],
+  [
+    "wpt-queue-microtask-window",
+    "html/webappapis/microtask-queuing/queue-microtask.any.js",
+    5,
+    "js/jobs"
+  ]
+])upstreamCases.push(reviewedWindowCase(row,source('wpt',row[1])));
