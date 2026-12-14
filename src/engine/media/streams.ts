@@ -62,7 +62,7 @@ export class MediaStreamRegistry {
     if(!rec||!entry||entry.parent!==id)throw new DOMException('Unknown SourceBuffer','NotFoundError');
     rec.source.removeSourceBuffer(entry.buffer);
     for(const fn of entry.cleanup)fn();
-    rec.buffers.delete(bid);rec.buffers.delete(bid);
+    rec.buffers.delete(bid);this.buffers.delete(bid);
   }
   private list(rec:SourceRecord,active:boolean) {
     const list=active?rec.source.activeSourceBuffers:rec.source.sourceBuffers;

@@ -14,8 +14,8 @@ try {
  const guest=code=>page.evaluate(c=>window.__ENGINE__.scriptRuntime.evalScript(c),code);
  const read=code=>guest('JSON.stringify('+code+')').then(JSON.parse);
  const wait=fn=>page.waitForFunction(fn,null,{timeout:20000});
- await guest("var fallback=document.createElement('video');fallback.setAttribute('id','fallback');fallback.setAttribute('preload','none');fallback.innerHTML='<source id=\"unsupported\" type=\"video/unsupported\" src=\"clip.webm\"><source id=\"missing\" src=\"missing.webm\"><source id=\"corrupt\" type=\"video/webm\" src=\"corrupt.webm\"><source id=\"good\" src=\"clip.webm\" type=\"video/webm\">';var failures=[];for(var source of fallback.children)source.addEventListener('error',function(e){failures.push(e.target.id)});fallback.muted=true;document.body.appendChild(fallback);");
- await wait(()=>window.__ENGINE__.document.getElementById('fallback')?._mediaSession);
+ await guest("var fallback=document.createElement('video');fallback.setAttribute('id','fallback');fallback.setAttribute('preload','none');fallback.innerHTML='<source id=\"unsupported\" type=\"video/unsupported\" src=\"clip.webm\"><source id=\"missing\" src=\"missing.webm\"><source id=\"corrupt\" type=\"video/webm\" src=\"corrupt.webm\"><source id=\"good\" src=\"clip.webm\" type=\"video/webm\">';var failures=[];for(var source of fallback.children)source.addEventListener('error',function(e){failures.push(e.target.id)});document.body.appendChild(fallback);fallback.muted=true;");
+ await wait(()=>!!window.__ENGINE__.document.getElementById('fallback')?._mediaSession);
  let s=await read("({network:fallback.networkState,ready:fallback.readyState,src:fallback.currentSrc})");
  check('preload none does not download',s.ready===0&&s.network===0&&s.src==='',s);
  await guest("var fallbackResult='pending';void fallback.play().then(function(){fallbackResult='resolved'},function(e){fallbackResult=e.name});");
@@ -45,6 +45,7 @@ try {
  const pt=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('v')._primaryBox,r=e.canvas.getBoundingClientRect();const x=b.contentX+80+249*.75,y=b.contentY+25+167*.75;return {x:r.left+x*r.width/e.viewport.width,y:r.top+y*r.height/e.viewport.height};});
  await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...pt,button:'left',clickCount:1});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...pt,button:'left',clickCount:1});
  s=await read("({volume:v.volume,muted:v.muted})");check('transformed canvas control uses inverse hit coordinates',Math.abs(s.volume-.5)<.07&&!s.muted,s);
+ await page.waitForTimeout(80);
  await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowUp',code:'ArrowUp',windowsVirtualKeyCode:38});await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowUp',code:'ArrowUp',windowsVirtualKeyCode:38});
  s=await read("({volume:v.volume,muted:v.muted})");check('focused canvas media keyboard volume',Math.abs(s.volume-.6)<.07&&!s.muted,s);
  const limit=await page.evaluate(async()=>{const e=window.__ENGINE__;for(let i=0;i<12;i++){const n=e.document.createElement('audio');n.setAttribute('preload','none');e.document.body.appendChild(n);e.media.get(n);}await new Promise(r=>setTimeout(r,200));return e.media.size;});
