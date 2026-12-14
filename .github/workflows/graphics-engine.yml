@@ -8,7 +8,7 @@ permissions:
 jobs:
   graphics:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +22,7 @@ jobs:
           bun-version: '1.2.22'
       - run: bun install --frozen-lockfile
       - run: npm run typecheck && npm run build
-      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-webgl-unit.mjs
+      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-webgl-unit.mjs tests/graphics-compositor-unit.mjs
       - name: Build pinned original main
         run: |
           git worktree add --detach "$RUNNER_TEMP/graphics-base" a08db2cf246e96a9b46f7dce81d098df64317be2

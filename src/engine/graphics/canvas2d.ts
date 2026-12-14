@@ -20,6 +20,7 @@ function dimension(node: Pick<Node, 'getAttribute'>, key: 'width' | 'height'): n
 function bounds(w: number, h: number) {
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 0 || h < 0 || w > MAX_DIM || h > MAX_DIM || w * h > MAX_PIXELS) throw new RangeError('Canvas dimensions exceed Aurora limits');
 }
+function requestCanvasPaint(engine:any,node:Node){if(typeof engine.requestCanvasPaint==='function')engine.requestCanvasPaint(node);else engine.requestPaint();}
 function scalar(v: unknown): boolean { return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e7 || typeof v === 'string' && v.length <= 8192 || typeof v === 'boolean' || v === null; }
 function argsSafe(args: unknown[]): boolean { return args.length <= 16 && args.every(v => scalar(v) || Array.isArray(v) && v.length <= 128 && v.every(scalar)); }
 export function pageCanvasSurface(node: object): HTMLCanvasElement | undefined {
@@ -104,14 +105,14 @@ export class CanvasRegistry {
       const s = this.entries.get(node.uid),gl=this.glEntries.get(node.uid); const old=s??gl; this.check(w,h,old?old.canvas.width*old.canvas.height:0);
       node.setAttribute(q.key, String(n)); if (s) this.resize(s, w, h, true); if(gl)gl.resize(w,h); engine.invalidate('layout'); return;
     }
-    if (q.op === 'release') { const s = this.entries.get(node.uid); if (s) { surfaces.delete(node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); this.entries.delete(node.uid); engine.requestPaint(); } return; }
+    if (q.op === 'release') { const s = this.entries.get(node.uid); if (s) { surfaces.delete(node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); this.entries.delete(node.uid); requestCanvasPaint(engine,node); } return; }
     if (q.op === 'glOpen') {
       if(this.entries.has(node.uid)||!['webgl','webgl2'].includes(q.mode))return null;
       const existing=this.glEntries.get(node.uid);if(existing)return existing.mode===q.mode?existing.describe():null;
       if(this.glEntries.size>=4||this.stats.contexts>=MAX_CONTEXTS)throw new RangeError('WebGL context budget');
       const w=dimension(node,'width'),h=dimension(node,'height');this.check(w,h);
-      const gl=GLSession.open(node,q.mode,w,h,q.options,()=>engine.requestPaint());if(!gl)return null;
-      this.glEntries.set(node.uid,gl);registerGL(node,gl);engine.requestPaint();return gl.describe();
+      const gl=GLSession.open(node,q.mode,w,h,q.options,()=>requestCanvasPaint(engine,node));if(!gl)return null;
+      this.glEntries.set(node.uid,gl);registerGL(node,gl);requestCanvasPaint(engine,node);return gl.describe();
     }
     const gl=this.glEntries.get(node.uid);
     if(q.op==='glCall'||q.op==='glLose'||q.op==='glSize'){
@@ -122,7 +123,7 @@ export class CanvasRegistry {
       return gl.call(q.method,q.args);
     }
     if(q.op==='export'&&gl){if(gl.canvas.width*gl.canvas.height>MAX_READ)throw new RangeError('Canvas export budget exceeded');return gl.canvas.toDataURL('image/png');}
-    if (q.op === 'open') { if(gl)return false; this.open(node); engine.requestPaint(); return true; }
+    if (q.op === 'open') { if(gl)return false; this.open(node); requestCanvasPaint(engine,node); return true; }
     const s = this.entries.get(node.uid); if (!s) throw new Error('Canvas context is not active');
     this.resize(s, dimension(node, 'width'), dimension(node, 'height'));
     const second = Math.floor(performance.now() / 1000); if (s.second !== second) { s.second = second; s.ops = 0; }
@@ -152,7 +153,7 @@ export class CanvasRegistry {
     }
     if (m === 'putImageData') {
       const [p, ...rest] = a; if (!p || !Number.isInteger(p.width) || !Number.isInteger(p.height) || p.width < 1 || p.height < 1 || p.width * p.height > MAX_READ || !Array.isArray(p.data) || p.data.length !== p.width * p.height * 4 || !p.data.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)) || !argsSafe(rest) || ![2, 6].includes(rest.length)) throw new TypeError('Invalid ImageData transfer');
-      c.putImageData(new ImageData(Uint8ClampedArray.from(p.data), p.width, p.height), ...rest); engine.requestPaint(); return;
+      c.putImageData(new ImageData(Uint8ClampedArray.from(p.data), p.width, p.height), ...rest); requestCanvasPaint(engine,node); return;
     }
     if (m === 'drawImage' || m === 'createPattern') {
       const [id, ...rest] = a;
@@ -160,7 +161,7 @@ export class CanvasRegistry {
       const source = this.source(id, engine, lookup);
       if (m === 'drawImage') {
         if (![2, 4, 8].includes(rest.length)) throw new TypeError('Invalid drawImage arguments');
-        c.drawImage(source, ...rest); engine.requestPaint(); return;
+        c.drawImage(source, ...rest); requestCanvasPaint(engine,node); return;
       }
       if (rest.length !== 1 || ![null, '', 'repeat', 'repeat-x', 'repeat-y', 'no-repeat'].includes(rest[0])) throw new TypeError('Invalid pattern repetition');
       if (s.gradients.size >= 128) throw new RangeError('Canvas paint object budget exceeded');
@@ -176,7 +177,7 @@ export class CanvasRegistry {
       if (!argsSafe(rest)) throw new TypeError('Invalid path arguments');
       const path = decodePath(descriptor);
       if (m === 'clip' && ++s.clips > 4096) throw new RangeError('Canvas clip budget exceeded');
-      const result = c[m](path, ...rest); if (DRAW.has(m)) engine.requestPaint(); return result;
+      const result = c[m](path, ...rest); if (DRAW.has(m)) requestCanvasPaint(engine,node); return result;
     }
     if (!argsSafe(a)) throw new TypeError('Invalid Canvas arguments');
     if (m.startsWith('create') && m.endsWith('Gradient')) {
@@ -188,7 +189,7 @@ export class CanvasRegistry {
     if (PATH.has(m) && ++s.path > 8192) throw new RangeError('Canvas path budget exceeded');
     if (m === 'clip' && ++s.clips > 4096) throw new RangeError('Canvas clip budget exceeded');
     const v = c[m](...a);
-    if (DRAW.has(m)) engine.requestPaint();
+    if (DRAW.has(m)) requestCanvasPaint(engine,node);
     if (m === 'getTransform') return { a: v.a, b: v.b, c: v.c, d: v.d, e: v.e, f: v.f };
     if (m === 'measureText') return { width: v.width, actualBoundingBoxLeft: v.actualBoundingBoxLeft, actualBoundingBoxRight: v.actualBoundingBoxRight, actualBoundingBoxAscent: v.actualBoundingBoxAscent, actualBoundingBoxDescent: v.actualBoundingBoxDescent };
     return v;
