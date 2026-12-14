@@ -621,61 +621,57 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
                             + ",320,600,'http://127.0.0.1:4174/font.html')",
                     "load-web-font-fixture.js", 20_000);
-            if (NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) == null) {
-                throw new AssertionError("CSS @font-face did not reach Android Typeface");
-            }
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_GUEST_FONT_OK")) {
-                throw new AssertionError("Guest FontFace and document.fonts did not complete through Android: "
-                        + lastScheduledPageText);
-            }
+            boolean fontCallbacksCompleted = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
+                    scheduledTimers, "AURORA_GUEST_FONT_OK", fontPage);
             guestApiResultText = lastScheduledPageText;
             textEncodingPassed = guestApiResultText.contains("AURORA_TEXT_ENCODING_OK");
             fileApiPassed = guestApiResultText.contains("AURORA_FILE_API_OK");
-            result.putString("textEncoding", textEncodingPassed ? "AURORA_TEXT_ENCODING_OK"
-                    : "AURORA_TEXT_ENCODING_FAIL " + guestApiResultText);
-            result.putString("fileApi", fileApiPassed ? "AURORA_FILE_API_OK"
-                    : "AURORA_FILE_API_FAIL " + guestApiResultText);
-            if (NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) == null
-                    || NativeQuickJsRuntime.typefaceFor("Aurora Local Alias", 400, false) == null
-                    || !fontPage.contains("AURORA_CSS_FONT_OK")) {
-                throw new AssertionError("Android CSS, guest FontFace or local() did not register the Typeface");
+            boolean cssFontPassed = fontPage.contains("AURORA_CSS_FONT_OK")
+                    && NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) != null;
+            boolean guestFontPassed = NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) != null
+                    && NativeQuickJsRuntime.typefaceFor("Aurora Local Alias", 400, false) != null
+                    && guestApiResultText.contains("AURORA_GUEST_FONT_OK")
+                    && guestApiResultText.contains("AURORA_LOCAL_FONT_OK");
+            boolean fontEventsPassed = guestApiResultText.contains("AURORA_FONT_EVENTS_OK");
+            boolean cssomPassed = guestApiResultText.contains("AURORA_CSSOM_MUTATION_OK")
+                    && guestApiResultText.contains("AURORA_CSS_KEYFRAMES_OK")
+                    && guestApiResultText.contains("AURORA_CSSOM_RULE_SET_OK")
+                    && guestApiResultText.contains("AURORA_CSSOM_SHEET_DISABLED_OK")
+                    && guestApiResultText.contains("AURORA_CSSOM_SHEET_REPLACE_OK")
+                    && guestApiResultText.contains("AURORA_CSSOM_SHEET_MEDIA_OK");
+            boolean cryptoPassed = guestApiResultText.contains("AURORA_CRYPTO_OK")
+                    && guestApiResultText.contains("AURORA_CRYPTO_DIGEST_OK");
+            result.putString("webFont", (cssFontPassed && guestFontPassed && fontEventsPassed)
+                    ? "AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events"
+                    : "AURORA_WEB_FONT_FAIL CSS=" + cssFontPassed + " guest=" + guestFontPassed
+                            + " events=" + fontEventsPassed);
+            result.putString("cssom", cssomPassed ? "AURORA_CSSOM_OK sheet/rule mutation, media and replace"
+                    : "AURORA_CSSOM_FAIL " + markerSummary(guestApiResultText,
+                            "AURORA_CSSOM_MUTATION_OK", "AURORA_CSS_KEYFRAMES_OK",
+                            "AURORA_CSSOM_RULE_SET_OK", "AURORA_CSSOM_SHEET_DISABLED_OK",
+                            "AURORA_CSSOM_SHEET_REPLACE_OK", "AURORA_CSSOM_SHEET_MEDIA_OK"));
+            result.putString("crypto", cryptoPassed
+                    ? "AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest"
+                    : markerSummary(guestApiResultText, "AURORA_CRYPTO_OK", "AURORA_CRYPTO_DIGEST_OK"));
+            result.putString("textEncoding", markerStatus(guestApiResultText,
+                    "AURORA_TEXT_ENCODING_OK", "TextEncoder/TextDecoder UTF-8 support"));
+            result.putString("fileApi", markerStatus(guestApiResultText,
+                    "AURORA_FILE_API_OK", "File and FormData metadata"));
+            if (!fontCallbacksCompleted || !cssFontPassed || !guestFontPassed || !fontEventsPassed
+                    || !cssomPassed || !cryptoPassed || !textEncodingPassed || !fileApiPassed) {
+                String fontErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                        "read-web-font-errors.js", 2_000);
+                String fontDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                        "read-web-font-diagnostics.js", 2_000);
+                String failure = "Web Font/CSSOM/crypto fixture failed: callbacks=" + fontCallbacksCompleted
+                        + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
+                        + "; diagnostics=" + fontDiagnostics;
+                deferredFailures.add(failure);
+                result.putString("webFontDiagnostics", failure);
+                phase("web-font-failed");
+            } else {
+                phase("web-font-complete");
             }
-            if (!lastScheduledPageText.contains("AURORA_FONT_EVENTS_OK")) {
-                throw new AssertionError("FontFaceSet events or ready settlement failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CSSOM_MUTATION_OK")) {
-                throw new AssertionError("CSSStyleSheet.insertRule/deleteRule failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CSS_KEYFRAMES_OK")) {
-                throw new AssertionError("CSSKeyframesRule appendRule/findRule/deleteRule failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CSSOM_RULE_SET_OK")) {
-                throw new AssertionError("CSSStyleRule.selectorText or CSSKeyframeRule.keyText mutation failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_DISABLED_OK")) {
-                throw new AssertionError("CSSStyleSheet.disabled did not remove and restore its rules in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_REPLACE_OK")) {
-                throw new AssertionError("CSSStyleSheet.replace/replaceSync did not replace rendered Aurora styles in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_MEDIA_OK")) {
-                throw new AssertionError("CSSStyleSheet.media did not apply MediaList conditions to Aurora styles: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")
-                    || !lastScheduledPageText.contains("AURORA_CRYPTO_DIGEST_OK")) {
-                throw new AssertionError("Web Crypto random, UUID or SHA-256 checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM sheet/rule mutation");
-            result.putString("crypto", "AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest");
-            phase("web-font-complete");
 
             phase("page-fetch-start");
             String fetchHtml = "<!doctype html><html><body><p id=fetch-result>pending</p><script>"
@@ -1080,11 +1076,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
 
             if (!textEncodingPassed) {
-                throw new AssertionError("TextEncoder/TextDecoder UTF-8 checks failed in Android QuickJS: "
+                deferredFailures.add("TextEncoder/TextDecoder UTF-8 checks failed in Android QuickJS: "
                         + guestApiResultText);
             }
             if (!fileApiPassed) {
-                throw new AssertionError("File/FormData metadata checks failed in Android QuickJS: "
+                deferredFailures.add("File/FormData metadata checks failed in Android QuickJS: "
                         + guestApiResultText);
             }
             if (!deferredFailures.isEmpty()) {
@@ -1122,6 +1118,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
     private static String markerStatus(String pageText, String marker, String description) {
         return marker.replace("_OK", pageText.contains(marker) ? "_OK" : "_FAIL") + " " + description;
+    }
+
+    private static String markerSummary(String pageText, String... markers) {
+        StringBuilder summary = new StringBuilder();
+        for (String marker : markers) {
+            if (summary.length() > 0) summary.append(' ');
+            summary.append(marker.replace("_OK", pageText.contains(marker) ? "_OK" : "_FAIL"));
+        }
+        return summary.toString();
     }
 
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
