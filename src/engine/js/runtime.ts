@@ -26,6 +26,7 @@ import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { installStreamBindings } from '../media/stream-bindings';
 import { installAudioBindings } from '../media/audio-bindings';
+import { readBoundedBody } from '../media/transport';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -2636,11 +2637,11 @@ export class ScriptRuntime {
 
     });
     step('fetch-no-soportado-error-expl-', () => {
-    // Puente asíncrono con el fetch del host. El contexto del motor recibe una
-    // respuesta de texto y construye sus propios Request/Response/Headers; el
-    // navegador host sigue aplicando CORS y las reglas de red.
+    // Binary-safe transport for MSE and ordinary Fetch responses. Existing
+    // host CORS and credential rules remain in force; agent B owns network semantics.
     setProp(global, '__auroraFetchRaw', ctx.newFunction('__auroraFetchRaw', (urlHandle, initHandle) => {
       const deferred = ctx.newPromise();
+      const ownerDocument=this.engine.document;
       const rawUrl = ctx.getString(urlHandle);
       let init: any = {};
       try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }
@@ -2671,26 +2672,41 @@ export class ScriptRuntime {
         credentials: 'omit',
         redirect: init.redirect === 'manual' ? 'manual' : 'follow',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
+        signal:AbortSignal.timeout(20000),
       };
       fetch(url, requestInit).then(async response => {
-        const body = await response.text();
-        if (body.length > 16 * 1024 * 1024) throw new Error('La respuesta supera el límite de texto de 16 MiB');
-        return JSON.stringify({
-          body, status: response.status, statusText: response.statusText,
-          ok: response.ok, url: response.url || url, redirected: response.redirected,
-          type: response.type, headers: Array.from(response.headers.entries()),
-        });
-      }).then(serialized => {
-        deferred.resolve(ctx.newString(serialized));
-      }).catch((error: any) => {
-        deferred.reject(ctx.newError(error?.message || 'Error de red en fetch()'));
-      }).finally(() => {
-        deferred.settled.then(() => this.pumpJobs());
+        const bytes=await readBoundedBody(response);
+        return {bytes,meta:JSON.stringify({
+          status:response.status,statusText:response.statusText,
+          ok:response.ok,url:response.url||url,redirected:response.redirected,
+          type:response.type,headers:Array.from(response.headers.entries()),
+        })};
+      }).then(({bytes,meta})=>{
+        if(this.ctx!==ctx||!ctx.alive)return;
+        if(ownerDocument!==this.engine.document)throw new DOMException('Document navigated','AbortError');
+        const result=ctx.newObject();
+        this.setPropD(result,'meta',ctx.newString(meta));
+        this.setPropD(result,'bytes',ctx.newArrayBuffer(bytes.buffer));
+        deferred.resolve(result);result.dispose();
+      }).catch((error:any)=>{
+        if(this.ctx!==ctx||!ctx.alive)return;
+        const h=ctx.newError(error?.message||'Error de red en fetch()');
+        this.setPropD(h,'name',ctx.newString(error?.name||'Error'));
+        deferred.reject(h);h.dispose();
+      }).finally(()=>{
+        if(this.ctx===ctx&&ctx.alive)this.pumpJobs();
       });
       return deferred.handle;
     }));
+    setProp(global,'__auroraDecodeBody',ctx.newFunction('__auroraDecodeBody',h=>{
+      const data=ctx.getArrayBuffer(h);
+      try{return ctx.newString(new TextDecoder().decode(data.value))}finally{data.dispose()}
+    }));
+    setProp(global,'__auroraEncodeBody',ctx.newFunction('__auroraEncodeBody',h=>ctx.newArrayBuffer(new TextEncoder().encode(ctx.getString(h)).buffer)));
     this.evalScript(`
       (function () {
+        const decodeBody=globalThis.__auroraDecodeBody,encodeBody=globalThis.__auroraEncodeBody;
+        delete globalThis.__auroraDecodeBody;delete globalThis.__auroraEncodeBody;
         class Headers {
           constructor(init) {
             this._map = new Map();
@@ -2729,7 +2745,8 @@ export class ScriptRuntime {
         class Response {
           constructor(body, init) {
             init = init || {};
-            this._body = body == null ? '' : String(body);
+            this._bytes = body instanceof ArrayBuffer ? body.slice(0) : ArrayBuffer.isView(body) ? new Uint8Array(body.buffer,body.byteOffset,body.byteLength).slice().buffer : null;
+            this._body = this._bytes ? null : body == null ? '' : String(body);
             this.bodyUsed = false;
             this.status = init.status ?? 200;
             this.statusText = init.statusText ?? '';
@@ -2739,10 +2756,10 @@ export class ScriptRuntime {
             this.type = init.type ?? 'default';
             this.ok = this.status >= 200 && this.status < 300;
           }
-          text() { if (this.bodyUsed) return Promise.reject(new TypeError('El cuerpo ya fue leído')); this.bodyUsed = true; return Promise.resolve(this._body); }
+          text() { if (this.bodyUsed) return Promise.reject(new TypeError('El cuerpo ya fue leído')); this.bodyUsed = true; return Promise.resolve(this._bytes?decodeBody(this._bytes):this._body); }
           json() { return this.text().then(text => JSON.parse(text)); }
-          arrayBuffer() { return this.text().then(text => { const bytes = unescape(encodeURIComponent(text)); const out = new Uint8Array(bytes.length); for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i); return out.buffer; }); }
-          clone() { if (this.bodyUsed) throw new TypeError('El cuerpo ya fue leído'); return new Response(this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, redirected: this.redirected, type: this.type }); }
+          arrayBuffer() { if(this.bodyUsed)return Promise.reject(new TypeError('El cuerpo ya fue leído'));this.bodyUsed=true;return Promise.resolve(this._bytes?this._bytes.slice(0):encodeBody(this._body)); }
+          clone() { if (this.bodyUsed) throw new TypeError('El cuerpo ya fue leído'); return new Response(this._bytes??this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, redirected: this.redirected, type: this.type }); }
           static error() { return new Response('', { status: 0, type: 'error' }); }
           static redirect(url, status) { return new Response('', { status: status ?? 302, headers: { location: new URL(url, location.href).href }, type: 'default' }); }
           static json(data, init) { init = init || {}; const headers = new Headers(init.headers); if (!headers.has('content-type')) headers.set('content-type', 'application/json'); return new Response(JSON.stringify(data), { ...init, headers }); }
@@ -2755,8 +2772,8 @@ export class ScriptRuntime {
           try { request = new Request(input, init); } catch (error) { return Promise.reject(error); }
           const payload = JSON.stringify({ method: request.method, headers: Array.from(request.headers.entries()), body: request.body == null ? null : String(request.body), redirect: request.redirect, cache: request.cache });
           return __auroraFetchRaw(request.url, payload).then(raw => {
-            const data = JSON.parse(raw);
-            return new Response(data.body, { status: data.status, statusText: data.statusText, headers: data.headers, url: data.url, redirected: data.redirected, type: data.type });
+            const data = JSON.parse(raw.meta);
+            return new Response(raw.bytes, { status: data.status, statusText: data.statusText, headers: data.headers, url: data.url, redirected: data.redirected, type: data.type });
           });
         };
 
@@ -2876,19 +2893,22 @@ export class ScriptRuntime {
               this.responseURL = response.url;
               this._responseHeaders = new Map(response.headers.entries());
               this._setState(2);
-              const text = this._method === 'HEAD' ? '' : await response.text();
+              const binary=this.responseType==='arraybuffer';
+              const body=binary?await response.arrayBuffer():this._method==='HEAD'?'':await response.text();
               if (generation !== this._generation) return;
+              const text=binary?'':body, loaded=binary?body.byteLength:text.length;
               this.responseText = text;
-              if (this.responseType === 'json') {
+              if(binary)this.response=body;
+              else if (this.responseType === 'json') {
                 try { this.response = text === '' ? null : JSON.parse(text); } catch { this.response = null; }
               } else this.response = text;
               this._setState(3);
-              this._fire('progress', { loaded: text.length, total: text.length, lengthComputable: true });
+              this._fire('progress', { loaded, total:loaded, lengthComputable: true });
               this._sendFlag = false;
               if (this._timeoutTimer) clearTimeout(this._timeoutTimer);
               this._setState(4);
-              this._fire('load', { loaded: text.length, total: text.length, lengthComputable: true });
-              this._fire('loadend', { loaded: text.length, total: text.length, lengthComputable: true });
+              this._fire('load', { loaded, total:loaded, lengthComputable: true });
+              this._fire('loadend', { loaded, total:loaded, lengthComputable: true });
             }).catch(() => {
               if (generation !== this._generation) return;
               this._sendFlag = false;
