@@ -1,5 +1,22 @@
 # Traspaso: cobertura CSS
 
+## Continuación (2026-12-14)
+
+Se añadió soporte de colocación Grid en los ejes lógicos para `vertical-rl` y
+`vertical-lr`: pistas explícitas, spans, auto-placement, gaps, RTL, distribución
+de tracks y alineación de items `safe`/`unsafe`. La comparación
+`test:css-grid-vertical-writing` compara ocho layouts con Chromium; incluye
+`self-start`/`self-end` según la escritura del item y fallback seguro ante
+overflow. También pasaron las regresiones Grid RTL, complejo, intrinsic
+spans/rows y nested subgrid.
+`typecheck` y build pasaron.
+
+Esto no completa Grid vertical. Sus contribuciones intrínsecas/porcentuales,
+stretch, baseline y propagación de subgrid todavía necesitan adaptar tamaños
+físicos a los ejes lógicos. Seguir desde `COMPATIBILITY.md`; conservar el
+criterio de no marcar CSS completo mientras queden apartados parciales. No se
+ejecutó la suite total en esta continuación.
+
 Fecha: 2026-12-07. Repositorio: `Leonisaurov/webrender-engine`.
 
 ## Estado

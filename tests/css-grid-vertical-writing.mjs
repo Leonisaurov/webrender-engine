@@ -1,0 +1,132 @@
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const cases = [
+  {
+    id: 'vertical-rl-explicit-track-placement',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:5px;row-gap:7px',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:1;grid-row:2;width:10px;height:10px;justify-self:end;align-self:end',
+      'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:center;align-self:center',
+      'grid-column:1;grid-row:2;width:10px;height:10px;justify-self:left;align-self:start',
+      'grid-column:2;grid-row:1;width:10px;height:10px;justify-self:right;align-self:start',
+    ],
+  },
+  {
+    id: 'vertical-lr-spans',
+    parent: 'writing-mode:vertical-lr;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:5px;row-gap:7px',
+    children: [
+      'grid-column:1/3;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:1;grid-row:1/3;width:10px;height:10px;justify-self:end;align-self:end',
+    ],
+  },
+  {
+    id: 'vertical-rl-rtl-columns',
+    parent: 'writing-mode:vertical-rl;direction:rtl;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:5px;row-gap:7px',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:1;width:10px;height:10px;justify-self:end;align-self:end',
+    ],
+  },
+  {
+    id: 'vertical-auto-placement',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;grid-auto-flow:row;column-gap:5px;row-gap:7px',
+    children: Array.from({ length: 4 }, () => 'width:10px;height:10px;justify-self:start;align-self:start'),
+  },
+  {
+    id: 'vertical-rl-content-distribution',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:5px;row-gap:7px;justify-content:space-between;align-content:end',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:start;align-self:start',
+    ],
+  },
+  {
+    id: 'vertical-lr-centered-track-distribution',
+    parent: 'writing-mode:vertical-lr;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:5px;row-gap:7px;justify-content:end;align-content:center',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:start;align-self:start',
+    ],
+  },
+  {
+    id: 'vertical-safe-unsafe-item-overflow',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:20px 20px;grid-template-rows:20px 20px;column-gap:0;row-gap:0',
+    children: [
+      'grid-column:1;grid-row:1;width:30px;height:30px;justify-self:safe center;align-self:safe center',
+      'grid-column:2;grid-row:2;width:30px;height:30px;justify-self:unsafe center;align-self:unsafe center',
+      'grid-column:1;grid-row:2;width:30px;height:30px;justify-self:safe end;align-self:safe end',
+    ],
+  },
+  {
+    id: 'vertical-self-alignment-subject-writing-mode',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:20px 20px;grid-template-rows:20px 20px;column-gap:0;row-gap:0',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;writing-mode:vertical-rl;direction:ltr;justify-self:self-start;align-self:self-start',
+      'grid-column:1;grid-row:2;width:10px;height:10px;writing-mode:vertical-rl;direction:rtl;justify-self:self-start;align-self:self-start',
+      'grid-column:2;grid-row:1;width:10px;height:10px;writing-mode:horizontal-tb;direction:ltr;justify-self:self-start;align-self:self-start',
+      'grid-column:2;grid-row:2;width:10px;height:10px;writing-mode:horizontal-tb;direction:rtl;justify-self:self-start;align-self:self-start',
+      'grid-column:1;grid-row:2;width:10px;height:10px;writing-mode:vertical-rl;direction:rtl;justify-self:self-end;align-self:self-end',
+      'grid-column:2;grid-row:1;width:10px;height:10px;writing-mode:horizontal-tb;direction:rtl;justify-self:self-end;align-self:self-end',
+    ],
+  },
+];
+
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+try {
+  const page = await browser.newPage({ viewport: { width: 600, height: 400 } });
+  await page.goto(`${base}/?vw=600&vh=400`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const actual = await page.evaluate(cases => {
+    const engine = window.__ENGINE__, d = engine.document;
+    for (const test of cases) {
+      const parent = d.createElement('div');
+      parent.setAttribute('data-grid-vertical', test.id);
+      parent.style.cssText = `position:fixed;left:20px;top:20px;width:140px;height:120px;margin:0;padding:0;border:0;display:grid;${test.parent}`;
+      for (const declaration of test.children) {
+        const child = d.createElement('div');
+        child.style.cssText = `margin:0;padding:0;border:0;${declaration}`;
+        parent.appendChild(child);
+      }
+      d.body.appendChild(parent);
+    }
+    engine.flushLayout(); engine.paint();
+    return cases.map(test => {
+      const parent = [...d.body.children].find(node => node.getAttribute('data-grid-vertical') === test.id);
+      return { id: test.id, children: [...parent.children].map(child => {
+        const box = child._primaryBox;
+        return [box.x, box.y, box.width, box.height];
+      }) };
+    });
+  }, cases);
+
+  const reference = await browser.newPage({ viewport: { width: 600, height: 400 } });
+  await reference.goto('about:blank');
+  const expected = await reference.evaluate(cases => {
+    document.open();
+    document.write(`<!doctype html><style>html,body{margin:0}</style>${cases.map(test =>
+      `<div data-grid-vertical="${test.id}" style="position:fixed;left:20px;top:20px;width:140px;height:120px;margin:0;padding:0;border:0;display:grid;${test.parent}">${test.children.map(declaration =>
+        `<div style="margin:0;padding:0;border:0;${declaration}"></div>`).join('')}</div>`).join('')}`);
+    document.close();
+    return [...document.querySelectorAll('[data-grid-vertical]')].map(parent => ({
+      id: parent.getAttribute('data-grid-vertical'),
+      children: [...parent.children].map(child => {
+        const { x, y, width, height } = child.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    }));
+  }, cases);
+  const byId = new Map(expected.map(test => [test.id, test]));
+  const mismatches = actual.flatMap(test => test.children.flatMap((box, index) => {
+    const target = byId.get(test.id)?.children[index] ?? [];
+    return box.some((value, axis) => Math.abs(value - target[axis]) > 1)
+      ? [{ id: test.id, child: index, engine: box, chromium: target }]
+      : [];
+  }));
+  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} vertical Grid track axes and alignment match Chromium`);
+  if (mismatches.length) { console.error(JSON.stringify({ mismatches, actual, expected }, null, 2)); process.exitCode = 1; }
+} finally {
+  await browser.close();
+}

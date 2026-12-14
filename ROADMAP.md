@@ -1,5 +1,21 @@
 # ROADMAP — Etapas y objetivos
 
+## Actualización de cobertura CSS (2026-12-14)
+
+Grid ahora coloca las pistas en los ejes lógicos para `writing-mode:vertical-rl`
+y `vertical-lr`: columnas avanzan por el eje inline y filas por el de bloque.
+La comparación focalizada cubre pistas explícitas, spans, auto-placement, gaps,
+`direction:rtl`, distribución de pistas y alineación de items con overflow
+`safe`/`unsafe` contra Chromium. `test:css-grid-vertical-writing` compara ocho
+layouts, incluidos `self-start`/`self-end` según la escritura del item y la regla
+de fallback seguro ante overflow. También pasan las regresiones de Grid RTL,
+complejo, aportes intrínsecos de columnas y filas, y subgrid anidado.
+
+Esta cobertura vertical sigue parcial: el dimensionado intrínseco y porcentual,
+stretch, baseline y propagación de contribuciones por subgrid aún usan rutas que
+asumen ejes físicos horizontales. `typecheck` y build pasan. No se ejecutó la
+suite completa.
+
 ## Actualización de cobertura CSS (2026-12-07)
 
 Flexbox ya compara el overflow de `justify-content` y `align-items` en los ejes

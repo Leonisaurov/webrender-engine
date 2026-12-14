@@ -191,8 +191,14 @@ colocación por `grid-area` y sus líneas `name-start`/`name-end`, shorthand
 factores `fr` fraccionarios y congelamiento de filas flexibles por mínimos; align/justify
 items/self y content (stretch, start/end, center, space-between/around/evenly);
 `align-items`/`align-self` con primera o última baseline agrupa elementos de una
-misma fila horizontal y usa su aporte para dimensionar la pista; los ejes inline
-y writing-modes verticales siguen parciales; con escritura horizontal,
+misma fila horizontal y usa su aporte para dimensionar la pista. En `vertical-rl`
+y `vertical-lr`, las posiciones de pistas asignadas explícitamente y por
+auto-placement mapean columnas al eje inline y filas al bloque, incluidos gaps,
+spans, dirección RTL, distribución de pistas y alineación lógica de items con
+`self-start`/`self-end` según la escritura propia del item y overflow
+`safe`/`unsafe` (`test:css-grid-vertical-writing`). El dimensionado
+intrínseco y porcentual de pistas, stretch, baseline, subgrid y las contribuciones
+de items entre ejes verticales siguen parciales. Con escritura horizontal,
 `direction:rtl` ordena las columnas y el auto-placement desde el borde inline
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes
 normativos, conserva las pistas implícitas creadas por líneas negativas y

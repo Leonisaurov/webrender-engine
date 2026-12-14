@@ -251,6 +251,11 @@ export function createGridLayout(engine: LayoutEngine) {
     else if (containerW >= INTRINSIC_SENTINEL - 1) gridW = INTRINSIC_SENTINEL;
     else gridW = Math.max(0, containerW - padW - borderW);
 
+    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
+    const verticalGrid = /^(?:vertical|sideways)-/.test(writingMode);
+    const reverseInlineGrid = cs.get('direction') === 'rtl';
+    const verticalRlGrid = /^(?:vertical|sideways)-rl$/.test(writingMode);
+
     const rowGap = engine.resolveLen(cs, cs.get('row-gap'), containerW, undefined, 'x') ?? 0;
     const colGap = engine.resolveLen(cs, cs.get('column-gap'), containerW, undefined, 'x') ?? 0;
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
@@ -806,10 +811,11 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
     void fixedCols;
-    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
-    const rtlColumns = cs.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(writingMode);
-    const columnStartOffset = gridW < INTRINSIC_SENTINEL - 1
-      ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, gridW, cs.get('justify-content'), rtlColumns)
+    const rtlColumns = reverseInlineGrid && !verticalGrid;
+    const columnAvailable = verticalGrid ? gridH : gridW;
+    const columnStartOffset = columnAvailable !== null && columnAvailable < INTRINSIC_SENTINEL - 1
+      ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, columnAvailable,
+          cs.get('justify-content'), reverseInlineGrid)
       : 0;
 
     // --- Resolver filas ---
@@ -1103,15 +1109,51 @@ export function createGridLayout(engine: LayoutEngine) {
         active = active.filter(index => !frozen.includes(index));
       }
     }
-    const rowStartOffset = gridH !== null
-      ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, gridH, cs.get('align-content'))
+    const rowAvailable = verticalGrid ? gridW : gridH;
+    const rowStartOffset = rowAvailable !== null
+      ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, rowAvailable, cs.get('align-content'), verticalRlGrid)
       : 0;
 
     const cellOffsetsY: number[] = [];
-    let accY = rowStartOffset;
-    for (let i = 0; i < rowCount; i++) {
-      cellOffsetsY.push(accY);
-      accY += rowSizes[i] + (rowGaps[i] ?? 0);
+    if (verticalGrid) {
+      // Grid columns map to the parent's inline axis (Y here), while rows map
+      // to its block axis (X). Discard the horizontal column offsets used by
+      // the initial intrinsic-sizing probe and rebuild physical origins.
+      cellOffsetsX.length = 0;
+      if (verticalRlGrid) {
+        let logicalOffset = rowStartOffset;
+        for (let i = 0; i < rowCount; i++) {
+          logicalOffset += rowSizes[i];
+          cellOffsetsX.push(gridW - logicalOffset);
+          logicalOffset += rowGaps[i] ?? 0;
+        }
+      } else {
+        let accX = rowStartOffset;
+        for (let i = 0; i < rowCount; i++) {
+          cellOffsetsX.push(accX);
+          accX += rowSizes[i] + (rowGaps[i] ?? 0);
+        }
+      }
+      if (reverseInlineGrid) {
+        let logicalOffset = columnStartOffset;
+        for (let i = 0; i < colCount; i++) {
+          logicalOffset += colSizes[i];
+          cellOffsetsY.push((gridH ?? 0) - logicalOffset);
+          logicalOffset += columnGaps[i] ?? 0;
+        }
+      } else {
+        let accY = columnStartOffset;
+        for (let i = 0; i < colCount; i++) {
+          cellOffsetsY.push(accY);
+          accY += colSizes[i] + (columnGaps[i] ?? 0);
+        }
+      }
+    } else {
+      let accY = rowStartOffset;
+      for (let i = 0; i < rowCount; i++) {
+        cellOffsetsY.push(accY);
+        accY += rowSizes[i] + (rowGaps[i] ?? 0);
+      }
     }
     const gridTotalH = rowSizes.reduce((sum, size) => sum + size, 0) + rowGaps.reduce((sum, gap) => sum + gap, 0);
 
@@ -1126,6 +1168,8 @@ export function createGridLayout(engine: LayoutEngine) {
         for (let j = 0; j < item.rowSpan && r0 + j < rowCount; j++) h += rowSizes[r0 + j] + (j > 0 ? rowGaps[r0 + j - 1] ?? 0 : 0);
         return h;
       })();
+      const physicalCellW = verticalGrid ? cellH : cell.w;
+      const physicalCellH = verticalGrid ? cell.w : cellH;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const itemSubgridRows = subgridAxisForSpan(rowSizes, rowGaps, rowLineNames, item.rowStart, item.rowSpan);
       // align stretch: re-layout con la altura final de la fila (los items
@@ -1163,8 +1207,8 @@ export function createGridLayout(engine: LayoutEngine) {
         }, 0, 0, { isFormattingContextRoot: true });
         item.box = reprobe;
       }
-      const targetX = box.contentX + cell.x + item.margins.left;
-      const targetY = box.contentY + cellOffsetsY[r0] + item.margins.top;
+      const targetX = box.contentX + (verticalGrid ? cellOffsetsX[r0] ?? 0 : cell.x) + item.margins.left;
+      const targetY = box.contentY + (verticalGrid ? cellOffsetsY[c0] ?? 0 : cellOffsetsY[r0] ?? 0) + item.margins.top;
       // align/justify
       const itemOuterW = item.box!.marginBoxW;
       const itemOuterH = item.box!.marginBoxH;
@@ -1177,16 +1221,31 @@ export function createGridLayout(engine: LayoutEngine) {
       const alignMode = alignParts[alignParts.length - 1] ?? 'stretch';
       const safety = alignParts[0] === 'safe' || alignParts[0] === 'unsafe' ? alignParts[0] : null;
       const itemWritingMode = item.style.get('writing-mode') || 'horizontal-tb';
-      const itemRtl = item.style.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(itemWritingMode);
-      let physicalAlign = alignMode === 'start' ? (rtlColumns ? 'right' : 'left')
-        : alignMode === 'end' ? (rtlColumns ? 'left' : 'right')
-        : alignMode === 'self-start' ? (itemRtl ? 'right' : 'left')
-        : alignMode === 'self-end' ? (itemRtl ? 'left' : 'right')
-        : alignMode;
-      const safeOverflow = safety === 'safe' && itemOuterW > cell.w + 0.01;
-      if (safeOverflow) physicalAlign = rtlColumns ? 'right' : 'left';
-      if (alignMode === 'center' && !safeOverflow) dx = (cell.w - itemOuterW) / 2;
-      else if (physicalAlign === 'right') dx = cell.w - itemOuterW;
+      const itemDirectionRtl = item.style.get('direction') === 'rtl';
+      const itemVertical = /^(?:vertical|sideways)-/.test(itemWritingMode);
+      const itemRtl = itemDirectionRtl && !itemVertical;
+      if (verticalGrid) {
+        const safeOverflow = safety === 'safe' && itemOuterH > physicalCellH + 0.01;
+        const selfInlineStartAtEnd = itemVertical && itemDirectionRtl;
+        const startAtEnd = alignMode === 'self-start' ? selfInlineStartAtEnd
+          : alignMode === 'self-end' ? !selfInlineStartAtEnd : reverseInlineGrid;
+        if (safeOverflow) {
+          if (reverseInlineGrid) dy = physicalCellH - itemOuterH;
+        } else if (alignMode === 'center') dy = (physicalCellH - itemOuterH) / 2;
+        else if ((alignMode === 'start' && startAtEnd) || (alignMode === 'end' && !startAtEnd) ||
+          alignMode === 'right' || (alignMode === 'self-start' && startAtEnd) ||
+          (alignMode === 'self-end' && startAtEnd)) dy = physicalCellH - itemOuterH;
+      } else {
+        let physicalAlign = alignMode === 'start' ? (rtlColumns ? 'right' : 'left')
+          : alignMode === 'end' ? (rtlColumns ? 'left' : 'right')
+          : alignMode === 'self-start' ? (itemRtl ? 'right' : 'left')
+          : alignMode === 'self-end' ? (itemRtl ? 'left' : 'right')
+          : alignMode;
+        const safeOverflow = safety === 'safe' && itemOuterW > cell.w + 0.01;
+        if (safeOverflow) physicalAlign = rtlColumns ? 'right' : 'left';
+        if (alignMode === 'center' && !safeOverflow) dx = (cell.w - itemOuterW) / 2;
+        else if (physicalAlign === 'right') dx = cell.w - itemOuterW;
+      }
       const aSelf = item.style.get('align-self');
       const aAlign = aSelf === 'auto' || aSelf === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
@@ -1194,17 +1253,28 @@ export function createGridLayout(engine: LayoutEngine) {
       const blockAlignParts = aAlign.trim().toLowerCase().split(/\s+/);
       const blockAlignMode = blockAlignParts[blockAlignParts.length - 1] ?? 'stretch';
       const alignSafety = blockAlignParts[0] === 'safe' || blockAlignParts[0] === 'unsafe' ? blockAlignParts[0] : null;
-      const safeVerticalOverflow = alignSafety === 'safe' && itemOuterH > cellH + 0.01;
-      const physicalBlockAlign = blockAlignMode === 'self-start' ? 'start'
-        : blockAlignMode === 'self-end' ? 'end'
-        : blockAlignMode;
+      const blockArea = verticalGrid ? physicalCellW : cellH;
+      const blockItemSize = verticalGrid ? itemOuterW : itemOuterH;
+      const safeVerticalOverflow = alignSafety === 'safe' && blockItemSize > blockArea + 0.01;
+      const selfBlockStartAtEnd = itemVertical ? /-(?:rl)$/.test(itemWritingMode) : itemDirectionRtl;
+      const physicalBlockAlign = verticalGrid
+        ? blockAlignMode === 'start' ? (verticalRlGrid ? 'right' : 'left')
+          : blockAlignMode === 'end' ? (verticalRlGrid ? 'left' : 'right')
+          : blockAlignMode === 'self-start' ? (selfBlockStartAtEnd ? 'right' : 'left')
+          : blockAlignMode === 'self-end' ? (selfBlockStartAtEnd ? 'left' : 'right')
+          : blockAlignMode
+        : blockAlignMode === 'self-start' ? 'start' : blockAlignMode === 'self-end' ? 'end' : blockAlignMode;
       const baselineAlignment = baselineItems.get(item);
-      if (baselineAlignment?.position === 'last') {
+      if (!verticalGrid && baselineAlignment?.position === 'last') {
         dy = cellH - baselineAlignment.groupDescent - baselineAlignment.baseline - item.margins.top;
-      } else if (baselineAlignment) {
+      } else if (!verticalGrid && baselineAlignment) {
         dy = baselineAlignment.groupAscent - baselineAlignment.baseline - item.margins.top;
-      } else if (physicalBlockAlign === 'center' && !safeVerticalOverflow) dy = (cellH - itemOuterH) / 2;
+      } else if (physicalBlockAlign === 'center' && !safeVerticalOverflow) {
+        if (verticalGrid) dx = (blockArea - blockItemSize) / 2;
+        else dy = (cellH - itemOuterH) / 2;
+      } else if (physicalBlockAlign === 'right' && !safeVerticalOverflow) dx = blockArea - blockItemSize;
       else if (physicalBlockAlign === 'end' && !safeVerticalOverflow) dy = cellH - itemOuterH - item.margins.bottom;
+      else if (safeVerticalOverflow && verticalGrid && verticalRlGrid) dx = blockArea - blockItemSize;
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
       (item.element as any)._primaryBox = item.box;
       box.children.push(item.box!);
