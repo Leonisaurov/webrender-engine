@@ -1663,6 +1663,43 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `inlineFragments=${quickRects?.[2]?.length} JS=${JSON.stringify(quickRects?.slice(0,2))} Lua=${JSON.stringify(luaRects)} clientRects=${JSON.stringify(luaClientRects)}` };
   });
+  test('polyglot: Lua y QuickJS comparten innerText visible y su setter', async () => {
+    if (!await E.runLuaScript('', 'lua-inner-text-runtime-init.lua')) {
+      return { ok: false, info: 'Lua runtime did not initialize' };
+    }
+    const root = E.document.createElement('div');
+    root.id = 'lua-inner-text-probe';
+    root.setAttribute('style', 'position:fixed;left:-2000px;top:0;width:300px');
+    root.innerHTML = '<p>one <span>two</span></p><p style="display:none">hidden display</p>' +
+      '<div>three<br>four</div><p style="text-transform:uppercase">lower</p>' +
+      '<div style="visibility:hidden">hidden visibility</div><pre>  kept\nline  </pre>';
+    E.document.body.appendChild(root);
+    E.invalidate('dom'); E.flushLayout();
+    const quickText = JSON.parse(E.scriptRuntime.evalScript(
+      `JSON.stringify(document.getElementById('lua-inner-text-probe').innerText)`,
+    ) || '""');
+    let succeeded = false;
+    try {
+      succeeded = await E.runLuaScript(`
+        local root = document:getElementById('lua-inner-text-probe')
+        document.body:setAttribute('data-lua-inner-text', root.innerText)
+        local setter = document:createElement('div')
+        setter.innerText = 'assigned by Lua'
+        document.body:setAttribute('data-lua-inner-text-setter', setter.textContent)
+      `, 'lua-inner-text-shared.lua');
+    } finally {
+      root.remove(); E.invalidate('dom'); E.flushLayout();
+    }
+    const luaText = E.document.body.getAttribute('data-lua-inner-text');
+    const setterText = E.document.body.getAttribute('data-lua-inner-text-setter');
+    E.document.body.removeAttribute('data-lua-inner-text');
+    E.document.body.removeAttribute('data-lua-inner-text-setter');
+    return succeeded && luaText === quickText && setterText === 'assigned by Lua'
+      && quickText.includes('one two') && quickText.includes('three\nfour')
+      && quickText.includes('LOWER') && !quickText.includes('hidden')
+      ? true
+      : { ok: false, info: `QuickJS=${JSON.stringify(quickText)} Lua=${JSON.stringify(luaText)} setter=${setterText}` };
+  });
   test('texto/js/pintado: inline aplica padding y borde a su caja completa', () => {
     const host = E.document.createElement('div');
     const code = E.document.createElement('code');

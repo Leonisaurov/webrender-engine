@@ -27,6 +27,7 @@ import {
   viewportRectFor,
   type DOMRectReadOnlySnapshot,
 } from '../layout/client-rects';
+import { innerTextFor } from '../layout/inner-text';
 
 export interface LuaBindingContext {
   engine: any;
@@ -493,6 +494,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.innerHTML': (target, args) => {
     if (args.length) target.innerHTML = String(args[0] ?? '');
     else return target.innerHTMLBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES);
+  },
+  'Element.innerText': (target, args, context) => {
+    if (args.length) target.textContent = String(args[0] ?? '');
+    else return innerTextFor(context.engine, target, MAX_LUA_HOST_STRING_BYTES);
   },
   'Element.outerHTML': (target) => target.outerHTMLBounded(MAX_LUA_DOM_TRAVERSAL_NODES, MAX_LUA_HOST_STRING_BYTES),
   'Element.classList': (target) => target.classList,

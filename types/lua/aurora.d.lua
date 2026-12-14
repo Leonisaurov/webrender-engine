@@ -207,6 +207,7 @@ function DOMRectReadOnly:toJSON() end
 ---@field placeholder string
 ---@field className string
 ---@field innerHTML string
+---@field innerText string
 ---@field outerHTML string (read-only)
 ---@field classList DOMTokenList (read-only)
 ---@field style CSSStyleDeclaration (read-only)

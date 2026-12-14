@@ -6,6 +6,7 @@ import {
 import '../src/engine/html/parser';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
+import { innerTextFor } from '../src/engine/layout/inner-text';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
 import {
@@ -154,6 +155,7 @@ const timers = new Map<number, () => void>();
 const errors: unknown[] = [];
 let nextTimer = 1;
 let lastScheduledTimeout = 0;
+let layoutFlushCalls = 0;
 const engineStorage = new EngineStorage('https://aurora.test/bindings.html');
 const engine: any = {
   currentUrl: 'https://aurora.test/bindings.html',
@@ -162,7 +164,8 @@ const engine: any = {
   viewport: { width: 800, height: 600 },
   dpr: 2,
   rootScroll: { x: 12, y: 34 },
-  flushLayout() {},
+  flushLayout() { layoutFlushCalls++; },
+  layoutEngine: { whiteSpaceTrimRange(node: Text) { return { start: 0, end: node.data.length }; } },
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
@@ -212,6 +215,14 @@ document._engine = engine;
 engine.document = document;
 const rectTarget = document.createElement('div');
 rectTarget._primaryBox = { x: 120, y: 90, width: 30, height: 20, display: 'block' };
+const innerTextFixture = document.createElement('div');
+innerTextFixture.appendChild(document.createTextNode('Lua visible text'));
+const innerTextOutputOverflowFixture = document.createElement('div');
+innerTextOutputOverflowFixture.appendChild(document.createTextNode('xxx'));
+innerTextOutputOverflowFixture._computedStyle = new Map([['text-transform', 'full-width']]);
+assert.throws(() => innerTextFor(engine, innerTextOutputOverflowFixture, 8), /8-byte output limit/);
+const innerTextOverflowFixture = document.createElement('div');
+innerTextOverflowFixture.appendChild(document.createTextNode('x'.repeat(5 * 1024 * 1024 + 1)));
 const rectSequenceOverflow = document.createElement('span');
 const rectOverflowFragments = Array.from({ length: MAX_LUA_HOST_SEQUENCE_LENGTH + 1 }, (_, lineIndex) => ({
   element: rectSequenceOverflow, lineIndex, x: 0, y: lineIndex, width: 1, height: 1, style: null,
@@ -238,6 +249,8 @@ const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_
 const runtimeInternals = runtime as any;
 runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);
 runtimeInternals.setGlobal('rectTarget', rectTarget);
+runtimeInternals.setGlobal('innerTextFixture', innerTextFixture);
+runtimeInternals.setGlobal('innerTextOverflowFixture', innerTextOverflowFixture);
 runtimeInternals.setGlobal('rectSequenceOverflow', rectSequenceOverflow);
 const disposedDialogFixture = document.createElement('dialog');
 let disposedDialogCloseEvents = 0;
@@ -402,6 +415,9 @@ const source = `
   local localNameWriteOk = pcall(function() section.localName = "changed" end)
   assert(not localNameWriteOk and section.localName == "section",
     "Element.localName cannot be overwritten from Lua")
+  assert(innerTextFixture.innerText == "Lua visible text", "Element.innerText reads visible text through the shared layout helper")
+  innerTextFixture.innerText = "assigned by Lua"
+  assert(innerTextFixture.textContent == "assigned by Lua", "Element.innerText writes through textContent")
   assert(document.isConnected, "the Document root is connected")
   assert(document:getRootNode() == document, "the Document is its own root")
   assert(section:getRootNode() == section, "a detached Element is its own root")
@@ -964,6 +980,13 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
+layoutFlushCalls = 0;
+assert.equal(await runtime.execute(`
+  local ok, message = pcall(function() return innerTextOverflowFixture.innerText end)
+  assert(not ok and string.find(message, '5242880-byte source text limit', 1, true),
+    'oversized innerText source is rejected by the shared byte preflight')
+`, 'lua-inner-text-source-limit.lua'), true, errors.map(String).join('\n'));
+assert.equal(layoutFlushCalls, 0, 'innerText rejects oversized source text before flushing layout');
 const imageSequenceLimitHost = document.createElement('div');
 for (let index = 0; index <= MAX_LUA_HOST_SEQUENCE_LENGTH; index++) {
   imageSequenceLimitHost.appendChild(document.createElement('img'));
