@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [smoke, authored, legacy, performance, graph-repeat, stress, filesystem, endurance]
+        mode: [smoke, authored, legacy, performance, graph-repeat, stress, filesystem, endurance, infra]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,6 +53,7 @@ jobs:
             lab-graph-repeat/
             lab-stress/
             lab-endurance/
+            lab-infra/
             lab-fs/
             lab-server.log
           if-no-files-found: warn

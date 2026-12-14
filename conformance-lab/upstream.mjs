@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {parseFuzzy,links} from './reftest-policy.mjs';
+import {parseInfra} from './wpt-infra-policy.mjs';
 export const manifest=JSON.parse(readFileSync(new URL('./upstream/manifest.json',import.meta.url),'utf8'));
 function source(suite,path){
  const entry=manifest.files.find(x=>x.suite===suite&&x.path===path);
@@ -156,3 +157,32 @@ for(const suffix of ['003','005']){
 }
 const safeGrid=source('wpt','css/css-grid/alignment/grid-self-alignment-safe-overflow.html');
 upstreamCases.push({id:'wpt-grid-safe-overflow',spec:'WPT',module:'layout/grid',suite:'wpt',kind:'testharness',html:safeGrid.text,fixture:'upstream/wpt/'+safeGrid.entry.path,source:safeGrid.entry,expectedSubtests:6});
+
+const infraPrefix='infrastructure/reftest/';
+const infraCases=[
+ ...Array.from({length:8},(_,i)=>['reftest_match_and_mismatch-'+i+'.html',[2,3].includes(i)]),
+ ['green-ref.html',true],['reftest_fuzzy_1.html',true],['reftest_fuzzy_no_differences.html',true],['reftest_fuzzy_no_differences_1.html',true],
+ ['reftest_wait_0.html',true],['reftest_wait_TestRendered.html',true],
+ // Legacy chaining semantics are deliberately NOT applied by current WPT.
+ ['legacy/reftest_and_fail.html',true],['legacy/reftest_and_fail_0-ref.html',false]
+];
+for(const [name,expected] of infraCases){
+ const path=infraPrefix+name,s=source('wpt',path),refs=parseInfra(path,s.text);
+ if(!refs.length)throw Error('missing reviewed infra reference');
+ const entries=refs.map(e=>({...e,source:source('wpt',e.path).entry}));
+ const resources=Object.fromEntries([[path,s.text],...refs.map(e=>[e.path,source('wpt',e.path).text])].map(([p,h])=>['upstream/wpt/'+p,h]));
+ upstreamCases.push({id:'wpt-infra-'+name.replaceAll('/','-').replace(/\.html$/,''),spec:'LAB',module:'wpt/infrastructure',suite:'wpt-infra',kind:'wpt-infra',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,refs:entries,resources,expectedVerdict:expected,wait:name.startsWith('reftest_wait_'),viewport:{width:800,height:600}});
+}
+const phases=[
+ ['instn-named-err-not-found.js','resolution','SyntaxError',['instn-named-err-not-found-empty_FIXTURE.js'],"import { labValue } from './lab-phase-export.js'; globalThis.__labPhaseControl=(labValue===19&&this===undefined);"],
+ ['eval-export-dflt-expr-err-get-value.js','runtime','ReferenceError',[],'export default 19; globalThis.__labPhaseControl=(this===undefined);'],
+ ['eval-export-dflt-expr-err-eval.js','runtime','Test262Error',[],'export default 19; globalThis.__labPhaseControl=(this===undefined);']
+];
+for(const [name,phase,type,deps,control] of phases){
+ const s=source('test262',moduleDir+name),md=s.text.split('/*---')[1]?.split('---*/')[0];
+ if(!md||!/^flags: \[module\]$/m.test(md)||!md.includes('phase: '+phase)||!md.includes('type: '+type)||/^(features|includes):/m.test(md))throw Error('unreviewed module phase '+name);
+ const testPath=modulePrefix+'lab-phase-'+name,controlPath=modulePrefix+'lab-phase-control-'+name;
+ const instrumented='globalThis.__labBodyEntered=true;\n'+s.text;
+ const resources=Object.fromEntries([[testPath,instrumented],[controlPath,control],[modulePrefix+'lab-phase-export.js','export const labValue=19;'],...deps.map(n=>[modulePrefix+n,source('test262',moduleDir+n).text]),[modulePrefix+'harness-sta.js',harness[0].text],[modulePrefix+'harness-assert.js',harness[1].text]]);
+ upstreamCases.push({id:'test262-phase-'+name.slice(0,-3),spec:'Test262',module:'js/modules',suite:'test262',kind:'module-phase',html:'<!doctype html><meta charset="utf-8"><script src="harness-sta.js"></script><script src="harness-assert.js"></script>',fixture:modulePrefix+'phase-'+name+'.html',source:s.entry,negative:{phase,type},moduleSource:instrumented,controlSource:control,moduleFixture:testPath,controlFixture:controlPath,resources});
+}

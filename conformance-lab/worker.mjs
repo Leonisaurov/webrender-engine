@@ -7,6 +7,7 @@ import pixelmatch from 'pixelmatch';
 import {pixelMetrics,within,graphSatisfied} from './reftest-policy.mjs';
 import {moduleNegativeVerdict} from './module-negative-policy.mjs';
 import {graphOrder,evaluateGraph} from './recursive-policy.mjs';
+import {infraWithin,infraVerdict} from './wpt-infra-policy.mjs';
 const [id,out,base]=process.argv.slice(2);
 const t=cases.find(c=>c.id===id);
 const viewport=t.viewport??{width:320,height:200};
@@ -33,7 +34,7 @@ async function runProbe(evalFn){
  throw Error('async completion missing after polling');
 }
 try{
- browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...((t.kind==='reftest-graph'||t.kind==='reftest-recursive'||t.kind==='mutation-stress'||t.foreground)?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
+ browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...((t.kind==='wpt-infra'||t.kind==='reftest-graph'||t.kind==='reftest-recursive'||t.kind==='mutation-stress'||t.foreground)?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
  const chrome=await browser.connection.send('Browser.getVersion');
  ref=await browser.newPage({viewport,deviceScaleFactor:1});
  aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
@@ -149,6 +150,26 @@ try{
    return {control:controlResult,controlMarker:marker===true,test:invoke(code,testUrl)};
   },{control:t.controlSource,code:t.moduleSource,controlUrl:base+'/lab-fixtures/'+t.controlFixture,testUrl:base+'/lab-fixtures/'+t.moduleFixture}));
   Object.assign(result,{reference,actual,negative:t.negative,...moduleNegativeVerdict(reference,actual,t.negative)});
+ }else if(t.kind==='module-phase'){
+  const reference=await safe(()=>ref.evaluate(async ({control,test})=>{
+   const capture=async url=>{try{await import(url);return {completed:true}}catch(e){return {completed:false,error:{name:e?.constructor?.name??e?.name,message:String(e?.message??e)}}}};
+   const controlResult=await capture(control);globalThis.__labBodyEntered=false;
+   const run=await capture(test);return {control:controlResult,controlMarker:globalThis.__labPhaseControl===true,test:run,bodyEntered:globalThis.__labBodyEntered===true};
+  },{control:base+'/lab-fixtures/'+t.controlFixture,test:base+'/lab-fixtures/'+t.moduleFixture}));
+  const actual=await safe(()=>aur.evaluate(({control,code,controlUrl,testUrl})=>{
+   const e=window.__ENGINE__,rt=e.scriptRuntime,old=rt.onError;
+   const invoke=(s,u)=>{const errors=[];rt.onError=(err,filename)=>errors.push({name:err?.name??null,message:String(err?.message??err),filename});try{e.runScript(s,u,true);return {errors}}finally{rt.onError=old}};
+   const controlResult=invoke(control,controlUrl);
+   const controlMarker=rt.evalScript('globalThis.__labPhaseControl===true','phase-control.js')===true;
+   rt.evalScript('globalThis.__labBodyEntered=false','phase-reset.js');
+   const test=invoke(code,testUrl);
+   return {control:controlResult,controlMarker,test,bodyEntered:rt.evalScript('globalThis.__labBodyEntered===true','phase-observe.js')===true};
+  },{control:t.controlSource,code:t.moduleSource,controlUrl:base+'/lab-fixtures/'+t.controlFixture,testUrl:base+'/lab-fixtures/'+t.moduleFixture}));
+  const n=reference.value,g=actual.value,bodyExpected=t.negative.phase==='runtime';
+  const oracle=n?.control?.completed&&n.controlMarker&&n.test?.error?.name===t.negative.type&&n.bodyEntered===bodyExpected;
+  const supported=g?.controlMarker&&g.control?.errors?.length===0&&!g.test?.errors?.some(e=>/unsupported keyword|not implemented|not supported/i.test(e.message));
+  const exact=g?.test?.errors?.length===1&&g.test.errors[0].name===t.negative.type&&g.bodyEntered===bodyExpected;
+  Object.assign(result,{reference,actual,negative:t.negative,bodyExpected,phaseEvidence:'body entry marker on served copy; original source retained unchanged',status:!oracle||!g?'blocked':!supported?'blocked':exact?'passed':'failed',blockKind:!oracle||!g?'infrastructure':!supported?'capability':undefined,reason:!oracle?'native phase oracle invalid':!g?'guest probe unavailable':!supported?'corresponding module grammar/import control not supported':undefined});
  }else if(t.kind==='testharness'){
   const readResult=async evalFn=>{
    for(let i=0;i<80;i++){
@@ -198,6 +219,40 @@ try{
   const referenceValid=frames.every(f=>f.geometryReference&&(!f.visual||f.visual.referenceValid));
   const actualValid=frames.every(f=>f.geometryActual&&(!f.visual||f.visual.actualValid));
   Object.assign(result,{frames,paths,status:!referenceValid?'blocked':actualValid?'passed':'failed',stress:{steps:t.steps,captures:t.captureSteps.length,actualTimes,referenceTimes,scope:'Aurora mutation + synchronous layout + paint; Chromium mutation + forced geometry only; timings NOT equivalent compositor benchmarks'}});
+ }else if(t.kind==='wpt-infra'){
+  const paths={},edges=[],samples={};
+  const nativeCapture=async()=>{await ref.send('Page.bringToFront');await ref.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));return PNG.sync.read(await ref.screenshot())};
+  const waitReady=async(side)=>{
+   const isAur=side==='actual',evalFn=code=>isAur?aurEval(aur,code):ref.evaluate(code);
+   if(!isAur){await ref.send('Page.bringToFront');await ref.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})}
+   if(t.wait){
+    const before=await evalFn('document.documentElement.classList.contains("reftest-wait")');
+    await evalFn('document.documentElement.dispatchEvent(new Event("TestRendered",{bubbles:true})); true');
+    let complete=false;
+    for(let i=0;i<160;i++){if(await evalFn('!document.documentElement.classList.contains("reftest-wait")')===true){complete=true;break}await new Promise(r=>setTimeout(r,50))}
+    samples[side]={before,complete};
+    if(!complete)throw Error(side+' reftest-wait did not complete');
+   }
+  };
+  await waitReady('reference');const ct=await nativeCapture();
+  await waitReady('actual');const at=await captureAur(aur);
+  paths.auroraTest=savePNG('aurora-test',at);paths.chromiumTest=savePNG('chromium-test',ct);
+  for(const [i,l] of t.refs.entries()){
+   const u=base+'/lab-fixtures/upstream/wpt/'+l.url;
+   phase='infra reference '+i;
+   await navigate(ref,u);const cb=await nativeCapture();
+   await navigate(aur,aurUrl(u));await aur.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
+   const ident=await aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
+   if(ident.url!==u||ident.viewport.width!==viewport.width||ident.viewport.height!==viewport.height||ident.dpr!==1)throw Error('reference identity mismatch '+u);
+   const ab=await captureAur(aur),{diff:ad,...am}=pixelMetrics(at,ab),{diff:cd,...cm}=pixelMetrics(ct,cb);
+   const png=d=>{const p=new PNG({width:viewport.width,height:viewport.height});p.data=Buffer.from(d);return p};
+   paths['auroraRef'+i]=savePNG('aurora-reference-'+i,ab);paths['chromiumRef'+i]=savePNG('chromium-reference-'+i,cb);
+   paths['auroraDiff'+i]=savePNG('aurora-diff-'+i,png(ad));paths['chromiumDiff'+i]=savePNG('chromium-diff-'+i,png(cd));
+   edges.push({rel:l.rel,url:l.url,source:l.source,tolerance:l.tolerance,actual:{...am,equal:infraWithin(am,l.tolerance)},reference:{...cm,equal:infraWithin(cm,l.tolerance)}});
+   Object.assign(result,{paths,edges,samples});writeFileSync(join(out,id+'.json'),JSON.stringify(result,null,2));
+  }
+  const actual=infraVerdict(edges.map(e=>({rel:e.rel,equal:e.actual.equal}))),reference=infraVerdict(edges.map(e=>({rel:e.rel,equal:e.reference.equal})));
+  Object.assign(result,{paths,edges,samples,expectedVerdict:t.expectedVerdict,actualVerdict:actual,referenceVerdict:reference,status:reference!==t.expectedVerdict?'blocked':actual===t.expectedVerdict?'passed':'failed',blockKind:reference!==t.expectedVerdict?'infrastructure':undefined});
  }else if(t.kind==='reftest-recursive'){
   const order=graphOrder(t.root,t.nodes),images={},paths={},edges=[];
   for(const key of order){

@@ -14,11 +14,11 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 });
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
- assert.equal(cases.filter(c=>c.suite==='test262').length,24);
+ assert.equal(cases.filter(c=>c.suite==='test262').length,27);
  assert.equal(cases.filter(c=>c.suite==='wpt').length,18);
- assert.equal(manifest.files.length,54);
+ assert.equal(manifest.files.length,78);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
- assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
+ assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
 });
 
@@ -134,4 +134,18 @@ test('recursive references require a complete passing path and negative constrai
  assert.equal(evaluateGraph(t.root,t.nodes,rows.map(e=>e.to==='red'?{...e,equal:true}:e)).passed,false);
  assert.throws(()=>evaluateGraph(t.root,t.nodes,rows.slice(1)),/missing comparison/);
  assert.throws(()=>graphOrder('a',{a:{links:[{rel:'match',to:'b'}]},b:{links:[{rel:'match',to:'a'}]}}),/cyclic/);
+});
+
+test('official infrastructure references preserve query identity, relative paths and fuzzy special cases',async()=>{
+ const {parseInfra,infraWithin,infraVerdict}=await import('./wpt-infra-policy.mjs');
+ const edges=parseInfra('infrastructure/reftest/legacy/test.html','<link rel=match href=../green.html><link rel=mismatch href=../green.html?2>');
+ assert.equal(edges[0].url,'infrastructure/reftest/green.html');assert.equal(edges[1].url,'infrastructure/reftest/green.html?2');
+ assert.throws(()=>parseInfra('infrastructure/reftest/test.html','<link rel=match href=../../outside.html>'),/escape/);
+ const fuzzy=parseInfra('infrastructure/reftest/test.html','<link rel=match href=green.html><meta name=fuzzy content="green.html:128;0-100">')[0].tolerance;
+ assert.equal(infraWithin({maxDifference:0,totalPixels:0},fuzzy),true);
+ assert.equal(infraWithin({maxDifference:128,totalPixels:100},fuzzy),true);
+ assert.equal(infraWithin({maxDifference:127,totalPixels:100},fuzzy),false);
+ assert.equal(infraVerdict([{rel:'match',equal:true},{rel:'mismatch',equal:true}]),false);
+ assert.equal(cases.filter(c=>c.suite==='wpt-infra').length,16);
+ assert.equal(cases.filter(c=>c.kind==='module-phase').length,3);
 });

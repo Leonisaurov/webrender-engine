@@ -10,6 +10,7 @@ case "$mode" in
  legacy) node conformance-lab/run.mjs --legacy ;;
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
+ infra) LAB_OUT=lab-infra node conformance-lab/run.mjs --infra ;;
  endurance)
    result=0
    for i in 1 2 3; do LAB_OUT="lab-endurance/round-$i" node conformance-lab/run.mjs --endurance || result=1; done
