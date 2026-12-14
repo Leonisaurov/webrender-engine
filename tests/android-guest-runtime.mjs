@@ -994,7 +994,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -2172,6 +2172,23 @@ assert.equal(await vm.runInContext('pipeThroughPromise', context), 'A|B|true',
   'ReadableStream.pipeThrough returns and fills the transform readable while piping into its writable');
 assert.equal(await vm.runInContext('transformStreamPromise', context), 'start|A|end|true|false|false',
   'TransformStream runs start/transform/flush and connects readable and writable sides');
+runtime.evalScript(`globalThis.textEncodingStreamsPromise = (async () => {
+  const encoder = new TextEncoderStream(), encodedChunks = [];
+  const encodingDone = encoder.readable.pipeTo(new WritableStream({ write(chunk) { encodedChunks.push([...chunk].join(',')); } }));
+  const encoderWriter = encoder.writable.getWriter(); await encoderWriter.write('A'); await encoderWriter.write('😀');
+  await encoderWriter.close(); encoderWriter.releaseLock(); await encodingDone;
+  const decoder = new TextDecoderStream('utf-8', { fatal: true }), decodedChunks = [];
+  const decodingDone = decoder.readable.pipeTo(new WritableStream({ write(value) { decodedChunks.push(value); } }));
+  const decoderWriter = decoder.writable.getWriter(); await decoderWriter.write(new Uint8Array([240, 159]));
+  await decoderWriter.write(new Uint8Array([152, 128])); await decoderWriter.close();
+  decoderWriter.releaseLock(); await decodingDone;
+  return [encoder instanceof TextEncoderStream, Object.prototype.toString.call(encoder), encoder.encoding,
+    encodedChunks.join('|'), decoder instanceof TextDecoderStream, Object.prototype.toString.call(decoder),
+    decoder.encoding, decoder.fatal, decoder.ignoreBOM, decodedChunks.join('|')].join('|');
+})();`);
+assert.equal(await vm.runInContext('textEncodingStreamsPromise', context),
+  'true|[object TextEncoderStream]|utf-8|65|240,159,152,128|true|[object TextDecoderStream]|utf-8|true|false|😀',
+  'TextEncoderStream encodes chunks and TextDecoderStream preserves UTF-8 sequences split across chunks');
 runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
   const request = new Request('/upload', { method: 'POST', body: 'request body' });
   const clone = request.clone(), reader = request.body.getReader();
