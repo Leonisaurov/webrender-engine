@@ -531,6 +531,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("htmlCanvasExport", markerStatus(lastScheduledPageText, "AURORA_HTML_CANVAS_EXPORT_OK", "bounded toBlob and toDataURL PNG output"));
             result.putString("imageDecode", markerStatus(lastScheduledPageText, "AURORA_IMAGE_DECODE_OK", "asynchronous image completion and natural dimensions"));
             result.putString("imageBitmap", markerStatus(lastScheduledPageText, "AURORA_IMAGE_BITMAP_OK", "image snapshots, drawImage and close"));
+            String canvasReadbackDebugHtml = "<!doctype html><html><body><p id=canvas-readback>pending</p><script>"
+                    + "const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;"
+                    + "canvas.getContext('2d').fillRect(0,0,1,1);let detail='';"
+                    + "try{detail='OK:'+canvas.toDataURL('image/png').slice(0,40)}"
+                    + "catch(error){detail=error.name+':'+error.message}"
+                    + "document.getElementById('canvas-readback').textContent='AURORA_CANVAS_READBACK_DIAGNOSTIC:'+detail;"
+                    + "</script></body></html>";
+            String canvasReadbackDebugPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(canvasReadbackDebugHtml)
+                            + ",320,600,'http://127.0.0.1:4174/canvas-readback-debug.html')",
+                    "load-canvas-readback-debug.js", 20_000);
+            result.putString("canvasReadbackDebug", displayListText(canvasReadbackDebugPage));
             result.putString("intersectionObserver", markerStatus(lastScheduledPageText, "AURORA_INTERSECTION_OBSERVER_OK", "viewport ratio and branded entry"));
             result.putString("intersectionObserverClip", markerStatus(lastScheduledPageText, "AURORA_INTERSECTION_CLIP_OK", "overflow ancestor scrollport clipping"));
             result.putString("blobUrl", markerStatus(lastScheduledPageText, "AURORA_BLOB_URL_OK", "bounded object URLs, Fetch, HEAD and revoke"));
