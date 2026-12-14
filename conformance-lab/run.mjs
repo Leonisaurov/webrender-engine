@@ -1,5 +1,6 @@
 import {cases} from './cases.mjs';
 import {selectCases} from './selection.mjs';
+import {reusable,sealEvidence,restoreEvidence,buildIdentity} from './resume-policy.mjs';
 import {manifest,harnessResources} from './upstream.mjs';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,openSync,closeSync,renameSync,unlinkSync,mkdtempSync,rmSync} from 'node:fs';
@@ -21,13 +22,17 @@ const selectionArgs=process.argv.slice(2).filter(a=>!['--legacy','--smoke','--pe
 const selection=selectCases(cases,selectionArgs);
 if(selection&&(legacy||smoke||perf||graph||infra||endurance||stress))throw Error('Selection cannot be combined with legacy/special modes');
 const selectionIds=selection?new Set(selection.ids):null;
+const resumeFrom=process.env.LAB_RESUME_FROM;
+const maxNew=process.env.LAB_MAX_NEW===undefined?null:Number(process.env.LAB_MAX_NEW);
+if((resumeFrom||maxNew!==null)&&selection?.category!=='test262')throw Error('Recovery and bounded batches currently require --category=test262');
+if(maxNew!==null&&(!/^\d+$/.test(process.env.LAB_MAX_NEW)||!Number.isSafeInteger(maxNew)||maxNew<1))throw Error('Invalid LAB_MAX_NEW');
 const infraIds=new Set(['control-wrong-oracle',...cases.filter(c=>c.kind==='wpt-infra').map(c=>c.id)]);
 const stressIds=new Set(['control-wrong-oracle','stress-relayout-grid','stress-relayout-flex']);
 const graphIds=new Set(['control-wrong-oracle','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch','lab-recursive-reference']);
 const perfIds=new Set(['es-map','css-selector','layout-grid','control-wrong-oracle']);
 const smokeIds=new Set(['html-entities','dom-reorder','es-map','css-selector','layout-box','sticky-horizontal-reference','paint-block','paint-svg','event-bubble','async-promise','control-wrong-oracle','test262-0-sloppy','test262-0-strict','wpt-body-background-propagation','wpt-selector-nth-last-of-type','test262-module-eval-this','wpt-timer-cross-clear','wpt-grid-fractional-fr','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch','stress-relayout-grid','test262-module-early-strict-mode','wpt-grid-dynamic-display-001','lab-recursive-reference','wpt-flex-vertical-003','wpt-grid-safe-overflow']);
 const out=resolve(process.env.LAB_OUT||(legacy?'lab-baseline':'lab-results'));
-if(selection&&existsSync(join(out,'report.json')))throw Error('Use a fresh LAB_OUT for selected execution');
+if(selection&&existsSync(out)&&readdirSync(out).length)throw Error('Use an empty LAB_OUT for selected execution');
 mkdirSync(out,{recursive:true});
 const git=(...args)=>{try{return execFileSync('git',args,{encoding:'utf8'}).trim()}catch{return null}};
 const suites=legacy?[
@@ -92,11 +97,15 @@ function run(cmd,args,id,ms){
   });
  });
 }
-save();
 if(process.platform!=='linux')throw Error('D1 process-tree supervisor is Linux only');
 if(process.env.LAB_REQUIRE_ISOLATION==='1'&&!isolated)throw Error('Expected loopback-only network namespace; found '+interfaces.join(','));
 if(!realChrome)throw Error('Chromium executable missing');
 if(!existsSync('dist/index.html'))throw Error('Run npm run build first');
+if(selection?.category==='test262'){
+ meta.executionIdentity={buildSha256:buildIdentity('dist'),chromium:execFileSync(realChrome,['--version'],{encoding:'utf8'}).trim()};
+ if(resumeFrom)meta.recovery=restoreEvidence(resolve(resumeFrom),out,meta,results);
+}
+save();
 if(!(await fetch(base+'/').then(r=>r.ok).catch(()=>false)))throw Error('Start npm run serve on port 3000');
 if(!legacy){
  mkdirSync('dist/resources',{recursive:true});
@@ -114,9 +123,12 @@ if(!legacy){
 const watchdog=await run(process.execPath,['-e','setInterval(()=>{},1000)'],'watchdog-control',250);
 meta.watchdog=watchdog;save();
 if(!watchdog.timedOut||watchdog.signal!=='SIGKILL'||!watchdog.profileRootRemoved)throw Error('Watchdog control failed');
+let freshCases=0,budgetStopped=false;
 for(const [i,t] of suites.entries()){
  if(t.skip)continue;
  if(selectionIds&&!selectionIds.has(t.id))continue;
+ if(results[i].recovered)continue;
+ if(!t.control&&maxNew!==null&&freshCases>=maxNew){budgetStopped=true;break;}
  if(smoke&&!smokeIds.has(t.id))continue;
  if(perf&&!perfIds.has(t.id))continue;
  if(graph&&!graphIds.has(t.id))continue;
@@ -145,15 +157,19 @@ for(const [i,t] of suites.entries()){
  }
  if(r.timedOut||r.error||(!legacy&&r.code!==0))observed={...observed,status:'blocked',blockKind:'infrastructure',reason:r.timedOut?'wall-clock timeout':r.error||'worker nonzero exit'};
  results[i]={...results[i],...observed,executed:true,process:r,log:t.id+'.log'};
+ if(selection?.category==='test262'&&reusable(results[i]))results[i].evidence=sealEvidence(out,results[i]);
+ if(!t.control)freshCases++;
  console.log(t.id,results[i].status,r.durationMs+'ms',observed.error??observed.reason??'');
  save();
  if(!legacy&&i===0&&observed.status==='blocked'&&observed.phase&&observed.phase!=='probe'){console.error('Boot preflight failed; remaining cases not executed');break;}
 }
+if(selection){meta.execution={freshCases,recovered:results.filter(r=>r.recovered).length,budgetStopped};save();}
 if(!legacy){
  const control=results.find(r=>r.control);
  const genuine=control?.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3;
  if(!genuine||(!selection&&!results.some(r=>!r.control&&r.status==='passed'))||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
- if(selection&&results.filter(r=>selectionIds.has(r.id)).some(r=>!r.executed||(r.status==='blocked'&&r.blockKind!=='capability')))process.exitCode=1;
+ if(selection&&results.filter(r=>selectionIds.has(r.id)).some(r=>r.executed&&(r.status==='blocked'&&r.blockKind!=='capability')))process.exitCode=1;
+ if(selection&&results.filter(r=>selectionIds.has(r.id)).some(r=>!r.executed))process.exitCode=budgetStopped&&genuine&&!process.exitCode?75:1;
  if(infra&&results.filter(r=>r.suite==='wpt-infra').some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
  if(endurance&&results.filter(r=>r.id.startsWith('endurance-')).some(r=>!r.executed||r.status==='blocked'||!r.process?.memory?.completePssSamples))process.exitCode=1;
  if(stress&&results.filter(r=>stressIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'||(r.id.startsWith('stress-')&&!r.process?.memory?.completeRssSamples)))process.exitCode=1;

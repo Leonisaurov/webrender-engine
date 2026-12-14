@@ -189,3 +189,28 @@ test('D7 aggregation verifies complete partition, provenance and fingerprints',(
  const wrong=structuredClone(shards);wrong[0].meta.commit='other';
  assert.throws(()=>aggregateShards(full,wrong),/provenance mismatch/);
 });
+
+import {restoreEvidence,sealEvidence,reusable,buildIdentity} from './resume-policy.mjs';
+test('D7 recovery reuses only sealed terminal results, rejects changed bytes and provenance',async()=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const dir=mkdtempSync(join(tmpdir(),'aurora-resume-'));
+ try{
+  const source=join(dir,'source'),target=join(dir,'target'),bad=join(dir,'bad');for(const d of [source,target,bad])mkdirSync(d);
+  const meta={commit:'commit',ci:'run',dirty:'',engineBase:'base',node:'v22',platform:'linux',environment:{},network:{loopbackOnly:true},filesystem:{},externalRevisions:{},selection:{category:'test262',ids:['control','one','two']},executionIdentity:{buildSha256:'abc',chromium:'Chrome'},generated:'date',watchdog:{timedOut:true,signal:'SIGKILL',profileRootRemoved:true}};
+  const raw={id:'one',status:'passed',actual:{value:7}};
+  const one={...raw,suite:'test262',fingerprint:'one',executed:true,process:{code:0,profileRootRemoved:true}};
+  writeFileSync(join(source,'one.json'),JSON.stringify(raw));writeFileSync(join(source,'one.log'),'log');
+  one.evidence=sealEvidence(source,one);
+  const rows=[{id:'control',control:true,fingerprint:'c',executed:false},{id:'one',suite:'test262',fingerprint:'one',executed:false},{id:'two',suite:'test262',fingerprint:'two',executed:false}];
+  writeFileSync(join(source,'report.json'),JSON.stringify({meta,results:[{...rows[0],executed:true},one,{...rows[2],executed:true,status:'blocked',blockKind:'infrastructure'}]}));
+  const restored=structuredClone(rows);assert.equal(restoreEvidence(source,target,meta,restored).recovered,1);
+  assert.equal(restored[0].executed,false);assert.equal(restored[1].recovered,true);assert.equal(restored[2].executed,false);
+  assert.equal(readFileSync(join(target,'one.log'),'utf8'),'log');
+  assert.equal(reusable({...one,process:{code:1,profileRootRemoved:true}}),false);
+  assert.throws(()=>restoreEvidence(source,bad,{...meta,commit:'other'},structuredClone(rows)),/provenance mismatch/);
+  writeFileSync(join(source,'one.log'),'changed');
+  assert.throws(()=>restoreEvidence(source,bad,meta,structuredClone(rows)),/digest mismatch/);
+  assert.notEqual(buildIdentity(source),buildIdentity(target));
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});

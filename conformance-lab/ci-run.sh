@@ -11,6 +11,15 @@ case "$mode" in
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
  scale-0|scale-1|scale-2) LAB_OUT=lab-results node conformance-lab/run.mjs --category=test262 --shard="${mode#scale-}/3" ;;
+ resume)
+   set +e
+   LAB_OUT=lab-resume/partial LAB_MAX_NEW=2 node conformance-lab/run.mjs --category=test262 --limit=4
+   status=$?
+   set -e
+   test "$status" = 75
+   LAB_OUT=lab-resume/complete LAB_RESUME_FROM=lab-resume/partial node conformance-lab/run.mjs --category=test262 --limit=4
+   node -e 'const a=require("./lab-resume/partial/report.json"),b=require("./lab-resume/complete/report.json");if(a.meta.execution.freshCases!==2||!a.meta.execution.budgetStopped||b.meta.execution.freshCases!==2||b.meta.execution.recovered!==2||b.meta.execution.budgetStopped||b.results.filter(r=>r.recovered).length!==2||!b.results.find(r=>r.control)?.executed)process.exit(1)'
+   ;;
  infra) LAB_OUT=lab-infra node conformance-lab/run.mjs --infra ;;
  endurance)
    result=0
