@@ -1127,6 +1127,29 @@ for (let poll = 0; poll < 2; poll++) {
 }
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('fetchResult', context), '200:ready', 'page fetch resolves a bounded response through the isolated guest API');
+const beaconRequestsBefore = startedPageRequests.size;
+runtime.evalScript(`globalThis.sendBeaconResult = [navigator.sendBeacon('/beacon', 'telemetry'),
+  navigator.sendBeacon('/beacon', 'x'.repeat(65528)), navigator.sendBeacon('/beacon', 'x'.repeat(65537))].join('|');`);
+assert.equal(vm.runInContext('sendBeaconResult', context), 'true|false|false',
+  'navigator.sendBeacon accepts a bounded body and reports full/oversized queues');
+let beaconRequest = [...startedPageRequests.values()].at(-1);
+assert.equal(startedPageRequests.size, beaconRequestsBefore + 1);
+assert.equal(beaconRequest.url, 'https://aurora.test/beacon');
+assert.equal(beaconRequest.method, 'POST');
+assert.equal(beaconRequest.options.headers['content-type'], 'text/plain;charset=UTF-8');
+assert.equal(beaconRequest.options.bodyLength, 9);
+assert.equal(Buffer.from(beaconRequest.options.bodyBase64, 'base64').toString(), 'telemetry');
+const runBeaconPoll = async () => {
+  const [timerId, callback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId); callback();
+  await new Promise(resolve => setImmediate(resolve));
+};
+await runBeaconPoll(); await runBeaconPoll();
+runtime.evalScript(`globalThis.sendBeaconReleased = navigator.sendBeacon('/beacon', 'done');`);
+assert.equal(vm.runInContext('sendBeaconReleased', context), true, 'completed beacons release the bounded upload queue');
+beaconRequest = [...startedPageRequests.values()].at(-1);
+assert.equal(beaconRequest.options.bodyLength, 4);
+await runBeaconPoll(); await runBeaconPoll();
 runtime.evalScript(`
   globalThis.blobUrlFetchResult = 'pending';
   const localBlob = new Blob(['blob data 🌌'], { type: 'text/plain;charset=utf-8' });
@@ -1185,7 +1208,7 @@ for (let poll = 0; poll < 2; poll++) {
 }
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('fetchWriteResult', context), '200:created:post-body', 'same-origin page fetch sends bounded method, header and body metadata');
-const postedRequest = [...startedPageRequests.values()].find(request => request.method === 'POST');
+const postedRequest = [...startedPageRequests.values()].find(request => request.method === 'POST' && request.options.headers['x-aurora-probe'] === 'guest');
 assert.equal(postedRequest.options.headers['x-aurora-probe'], 'guest');
 assert.equal(postedRequest.options.bodyLength, Buffer.byteLength('post-body'));
 assert.equal(Buffer.from(postedRequest.options.bodyBase64, 'base64').toString('utf8'), 'post-body');
