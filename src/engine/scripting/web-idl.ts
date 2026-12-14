@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState'
+  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -299,6 +299,11 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     name: 'ValidityState', attributes: [attr('valid', 'boolean', 'ValidityState.valid')], operations: [],
   },
   {
+    name: 'Performance', attributes: [], operations: [
+      op('now', 'Performance.now', 'double'),
+    ],
+  },
+  {
     name: 'Event',
     attributes: [
       attr('type', 'DOMString', 'Event.type'), attr('target', 'EventTarget?', 'Event.target'),
@@ -351,6 +356,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('localStorage', 'Storage', 'Window.localStorage'),
       attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
       attr('location', 'Location', 'Window.location'),
+      attr('performance', 'Performance', 'Window.performance'),
     ],
     operations: [
       op('setTimeout', 'Window.setTimeout', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),

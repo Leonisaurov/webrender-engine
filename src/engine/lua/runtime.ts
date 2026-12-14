@@ -8,6 +8,7 @@ import {
   LuaMutationObserver,
   LuaMutationRecord,
   LuaLocationFacade,
+  LuaPerformanceFacade,
   LuaURLFacade,
   LuaURLSearchParamsFacade,
   LuaFormDataFacade,
@@ -402,6 +403,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   readonly engine: any;
   readonly windowFacade: LuaWindowFacade = { __auroraLuaWindow: true };
   readonly locationFacade: LuaLocationFacade;
+  readonly performanceFacade: LuaPerformanceFacade = new LuaPerformanceFacade(monotonicNow);
   readonly consoleFacade: LuaConsoleFacade = { __auroraLuaConsole: true };
   private module: LuaWasmModule | null = null;
   private state = 0;

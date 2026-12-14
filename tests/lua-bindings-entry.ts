@@ -16,7 +16,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
-  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
@@ -42,6 +42,7 @@ const expectedParents: Record<string, string | undefined> = {
   URLSearchParams: undefined,
   FormData: undefined,
   ValidityState: undefined,
+  Performance: undefined,
   Window: 'EventTarget',
   Console: undefined,
 };
@@ -630,6 +631,12 @@ const source = `
     and #htmlAnchor.childNodes == 2, "an invalid position leaves the DOM unchanged")
 
   assert(window.devicePixelRatio == 2, "Window.devicePixelRatio reads the Engine DPR")
+  local performance = window.performance
+  assert(performance == window.performance, "Window.performance preserves identity")
+  local firstPerformanceTime = performance:now()
+  local secondPerformanceTime = performance:now()
+  assert(firstPerformanceTime >= 0 and secondPerformanceTime >= firstPerformanceTime,
+    "Performance.now returns monotonic timestamps")
   assert(window.innerWidth == 800 and window.outerWidth == 800
     and window.innerHeight == 600 and window.outerHeight == 600,
     "Window inner and outer dimensions reflect the Engine viewport")

@@ -494,6 +494,12 @@ function FormDataObject:set(name, value) end
 ---@field valid boolean (read-only)
 local ValidityState = {}
 
+---@class Performance
+local Performance = {}
+
+---@return number
+function Performance:now() end
+
 ---@class Event
 ---@field type string (read-only)
 ---@field target EventTarget|nil (read-only)
@@ -560,6 +566,7 @@ local MutationRecord = {}
 ---@field localStorage Storage (read-only)
 ---@field sessionStorage Storage (read-only)
 ---@field location Location (read-only)
+---@field performance Performance (read-only)
 local Window = {}
 
 ---@param callback fun(...: any): any

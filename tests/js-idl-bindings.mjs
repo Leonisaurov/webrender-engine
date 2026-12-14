@@ -226,6 +226,7 @@ try {
         URLSearchParams: [new URLSearchParams('x=1')],
         FormData: [new FormData()],
         ValidityState: [input.validity],
+        Performance: [window.performance],
         Event: [event, keyboardEvent, mouseEvent],
         MutationObserver: [observer],
         MutationRecord: [record],
@@ -237,6 +238,11 @@ try {
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
+      const firstPerformanceTime = window.performance.now();
+      const secondPerformanceTime = performance.now();
+      assertGuest(window.performance === performance && firstPerformanceTime >= 0 &&
+        secondPerformanceTime >= firstPerformanceTime,
+        'Window.performance shares the monotonic Performance surface');
       assertGuest(window.outerWidth === ${JSON.stringify(expectedViewportWidth)} &&
         window.outerHeight === ${JSON.stringify(expectedViewportHeight)},
         'Window.outerWidth and outerHeight reflect the Engine viewport');

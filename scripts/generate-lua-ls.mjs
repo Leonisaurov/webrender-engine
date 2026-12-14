@@ -54,6 +54,7 @@ const baseTypes = {
   URLSearchParams: 'URLSearchParams',
   FormData: 'FormData',
   ValidityState: 'ValidityState',
+  Performance: 'Performance',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
   'sequence<EventTarget>': 'EventTarget[]',

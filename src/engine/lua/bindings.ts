@@ -37,6 +37,7 @@ export interface LuaBindingContext {
   cancelRaf(id: number): void;
   writeConsole(level: 'log' | 'info' | 'warn' | 'error', values: LuaValue[]): void;
   locationFacade: LuaLocationFacade;
+  performanceFacade: LuaPerformanceFacade;
 }
 
 export interface LuaWindowFacade {
@@ -50,6 +51,10 @@ export interface LuaConsoleFacade {
 export class LuaLocationFacade {
   readonly __auroraLuaLocation = true;
   constructor(readonly engine: any) {}
+}
+
+export class LuaPerformanceFacade {
+  constructor(readonly now: () => number) {}
 }
 
 export class LuaURLFacade {
@@ -291,6 +296,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
   if (value instanceof LuaValidityStateFacade) return findInterface('ValidityState');
+  if (value instanceof LuaPerformanceFacade) return findInterface('Performance');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaFormDataFacade) return findInterface('FormData');
@@ -447,6 +453,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     : null,
   'Element.validity': (target) => new LuaValidityStateFacade(!!target.validity?.valid),
   'ValidityState.valid': (target) => target.valid,
+  'Performance.now': (target) => (target as LuaPerformanceFacade).now(),
   'Element.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
     else return target.value;
@@ -773,6 +780,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.localStorage': (_target, _args, context) => context.engine.localStorageArea,
   'Window.sessionStorage': (_target, _args, context) => context.engine.sessionStorageArea,
   'Window.location': (_target, _args, context) => context.locationFacade,
+  'Window.performance': (_target, _args, context) => context.performanceFacade,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.clearTimeout': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
