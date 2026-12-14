@@ -382,3 +382,24 @@ test('guest navigation oracle distinguishes same/cross origin state and host-onl
  assert.equal(navigationVerdict(ref,{...ref,targetObserved:false},cross).status,'failed');
  assert.equal(navigationVerdict({...ref,values:null},ref,cross).blockKind,'infrastructure');
 });
+
+import {auditApps} from './app-audit.mjs';
+test('app audit detects guard drift, missing canaries and guest result disagreement',async()=>{
+ const {createHash}=await import('node:crypto');
+ const c={id:'nav-guest-cross-origin',suite:'local-app',module:'web/navigation'};
+ const control={id:'control',control:true,executed:true,status:'failed',actual:{value:2},reference:{value:2},expected:3,process:{profileRootRemoved:true}};
+ const row={id:c.id,suite:c.suite,status:'failed',executed:true,chrome:'Chrome/test',networkIsolation:true,process:{profileRootRemoved:true},fingerprint:createHash('sha256').update(JSON.stringify(c)).digest('hex'),reference:{targetObserved:true,url:'next',values:['undefined','B',null]},actual:{targetObserved:true,url:'next',values:['string','A','secret']}};
+ const report=mode=>({meta:{commit:'c',ci:'ci',dirty:'',network:{loopbackOnly:true},filesystem:{landlock:mode==='guarded',privateTmp:mode==='guarded'},watchdog:{timedOut:true,signal:'SIGKILL',profileRootRemoved:true},...(mode==='full'?{}:{selection:{category:'local-app'}})},...(mode==='full'?{}:{selectedExecution:{planned:1,executed:1,recovered:0}}),results:[control,structuredClone(row)]});
+ const reports={full:report('full'),normal:report('normal'),guarded:report('guarded')};
+ const ns={interfaces:['lo'],routes:[],noNewPrivs:true,tmpfs:' /tmp - tmpfs tmpfs ',loopbackFixture:true};
+ const log='outside read/write denied; workspace write denied; designated output read/write permitted';
+ const run=(r=reports,n=ns,l=log)=>auditApps(r,[c],n,l);
+ assert.equal(run().passed,true);
+ assert.equal(run().externalSiteReadiness.ready,false);
+ assert.equal(run(reports,{...ns,noNewPrivs:false}).passed,false);
+ assert.equal(run(reports,ns,'').passed,false);
+ const altered=structuredClone(reports);altered.guarded.results[1].actual.values[0]='different';
+ assert.ok(run(altered).issues.some(i=>i.category==='disagreement'));
+ altered.guarded.meta.filesystem.landlock=false;
+ assert.ok(run(altered).issues.some(i=>i.category==='isolation'));
+});
